@@ -1,4 +1,4 @@
-// DSH 0.2.3-alpha.2 compatibility contracts that the plugin can check by itself.
+// DSH 0.2.3-alpha.3 compatibility contracts that the plugin can check by itself.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { BrowserToolError, toBrowserToolError } from '../src/tool-browser/errors.ts'
 import { readSurface } from '../src/tool-browser/state.ts'
@@ -61,10 +62,10 @@ test('the surface is read from DSH_HOME only, never a machine-specific path', ()
   }
 })
 
-test('the host patch accepts DSH 0.2.3-alpha.2 and refuses to write when its artefacts do not match', () => {
+test('the host patch accepts DSH 0.2.3-alpha.3 and refuses to write when its artefacts do not match', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-host-patch-023-'))
   try {
-    const pkg = JSON.stringify({ name: '@deepseek-ai/dsh-client-ui-sidebar-right', version: '0.2.3-alpha.2' })
+    const pkg = JSON.stringify({ name: '@deepseek-ai/dsh-client-ui-sidebar-right', version: '0.2.3-alpha.3' })
     writeFileSync(join(dir, 'package.json'), pkg)
     const script = join(repo, 'dsh-host-patch', 'apply.mjs')
     const run = command => {
@@ -75,13 +76,13 @@ test('the host patch accepts DSH 0.2.3-alpha.2 and refuses to write when its art
         return { code: error.status, result: JSON.parse(error.stdout) }
       }
     }
-    // 0.2.3-alpha.2 now has a spec, so the version on its own is no longer a reason to refuse. What
+    // 0.2.3-alpha.3 now has a spec, so the version on its own is no longer a reason to refuse. What
     // must still hold is that a package whose artefacts are missing (here: no lib/client.js) is
     // rejected without writing anything — that is the safety property, and it is version-agnostic.
     for (const command of ['status', 'apply']) {
       const { code, result } = run(command)
       assert.equal(code, 1, `${command} exits non-zero while the artefacts are missing`)
-      assert.notEqual(result.status, 'unsupported version', '0.2.3-alpha.2 has a spec now')
+      assert.notEqual(result.status, 'unsupported version', '0.2.3-alpha.3 has a spec now')
       assert.ok(result.reason, `${command} explains why it refused`)
     }
     assert.deepEqual(readdirSync(dir), ['package.json'], 'no backup, no patched file')
@@ -100,12 +101,29 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     return
   }
   const installed = JSON.parse(readFileSync(manifestPath, 'utf8')).version
-  if (installed !== '0.2.3-alpha.2') {
-    t.skip(`installed sidebar is ${installed}; the 0.2.3 spec only claims 0.2.3-alpha.2`)
+  if (installed !== '0.2.3-alpha.3') {
+    t.skip(`installed sidebar is ${installed}; the 0.2.3 spec only claims 0.2.3-alpha.3`)
     return
   }
   const script = join(repo, 'dsh-host-patch', 'apply.mjs')
   const out = execFileSync(process.execPath, [script, 'status', sidebar], { encoding: 'utf8', stdio: 'pipe' })
   const result = JSON.parse(out)
   assert.equal(result.status, 'absent', 'ready to apply: version accepted and every anchor resolved')
+
+  // Alpha.3 minifies the sidebar onto lines whose method boundaries differ from alpha.2. Apply the
+  // patch to a disposable copy and parse the result: a missed brace there is otherwise only found
+  // after the host has already loaded a broken client bundle.
+  const copy = mkdtempSync(join(tmpdir(), 'dsh-alpha3-patch-client-'))
+  try {
+    mkdirSync(join(copy, 'lib'), { recursive: true })
+    writeFileSync(join(copy, 'package.json'), readFileSync(manifestPath))
+    const original = readFileSync(bundle, 'utf8')
+    writeFileSync(join(copy, 'lib', 'client.js'), original)
+    execFileSync(process.execPath, [script, 'apply', copy], { encoding: 'utf8', stdio: 'pipe' })
+    new vm.Script(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'))
+    execFileSync(process.execPath, [script, 'restore', copy], { encoding: 'utf8', stdio: 'pipe' })
+    assert.equal(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'), original, 'restore is byte-identical')
+  } finally {
+    rmSync(copy, { recursive: true, force: true })
+  }
 })

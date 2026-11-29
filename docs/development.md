@@ -165,10 +165,12 @@ node scripts/verify-runtime-status.mjs        # 与上面同一个 profile 解�
 
 位置不是随便选的。DSH 从 0.2.1-alpha.3 之后改成:**有 `engines.dsh` 就只看它,`@deepseek-ai/dsh*` 的 `peerDependencies` 被忽略;没有 `engines.dsh` 才回退到 peer 规则**(`packages/boot/app-boot/src/plugin-compatibility.ts`;官方迁移指南在 `docs/upgrade-guide/v0.2.1-alpha.3/plugin-engines-dsh/`)。
 
-本插件 1.0.x 依赖 `@deepseek-ai/dsh-error` 及 `0.2.2-rc.3+` 宿主契约，迁入 monorepo 后 peers 使用 `workspace:^`（发布时解析为 `^0.2.2-rc.3`），CI 持续验证 `0.2.2-rc.3` 与 `0.2.3-alpha.2` 两条基线。`engines.dsh` 与实际下限对齐后，仍停留在 `0.2.2-rc.1` 等更早版本的宿主会在安装检查阶段得到明确拒绝，而不是放行后再因缺少 peer 包而回滚。
+本插件 1.0.x 依赖 `@deepseek-ai/dsh-error` 及 `0.2.2-rc.3+` 宿主契约，迁入 monorepo 后 peers 使用 `workspace:^`（发布时解析为 `^0.2.2-rc.3`），持续验证 `0.2.2-rc.3` 与 `0.2.3-alpha.3` 两条基线。`engines.dsh` 与实际下限对齐后，仍停留在 `0.2.2-rc.1` 等更早版本的宿主会在安装检查阶段得到明确拒绝，而不是放行后再因缺少 peer 包而回滚。
 
-这个范围在 **semver 默认语义**下**不匹配**任何带预发布标签的版本(如 `0.2.3-alpha.2`)—— 规范如此:预发布只被"同一 major.minor.patch 元组"的比较器允许。
+这个范围在 **semver 默认语义**下**不匹配**任何带预发布标签的版本(如 `0.2.3-alpha.3`)—— 规范如此:预发布只被"同一 major.minor.patch 元组"的比较器允许。
 
-DSH 判定时用的是 `includePrerelease: true`,因此 `0.2.2-rc.3+` 与 `0.2.3-alpha.2` 等预发布宿主**实际都在范围内**。若某个外部工具用默认语义得出"不兼容",那是它的语义与 DSH 不同,不是这里的声明写错了。
+DSH 判定时用的是 `includePrerelease: true`,因此 `0.2.2-rc.3+` 与 `0.2.3-alpha.3` 等预发布宿主**实际都在范围内**。若某个外部工具用默认语义得出"不兼容",那是它的语义与 DSH 不同,不是这里的声明写错了。
 
 `engines.dsh` 里不接受 `workspace:` 值(只有 peers 接受);写成那样等于声明不兼容。
+
+`dsh-host-patch/v023-alpha3.json` 的 Web 侧边栏锚点来自 npm 发布的 `@deepseek-ai/dsh-client-ui-sidebar-right@0.2.3-alpha.3`；`@deepseek-ai/dsh-desktop` 不发布到 npm，所以桌面端 `lib/main.js` 与 `lib/preload-app.cjs` 锚点和哈希取自上游 tag `dsh-v0.2.3-alpha.3` 的干净源码构建。alpha.3 的桌面 `main.js` 已经从 `@deepseek-ai/dsh-error` 导入 `HarnessError`，spec 不能再内联同名类；侧边栏产物是压缩单文件，插入 `openReservedTab` 时必须显式闭合方法并让结果通过解析。更新该 spec 时必须重新做 `status → apply → status → restore` 全目标往返，核对恢复后的 sha256 与原始产物一致，并解析三个 patched artifacts。
