@@ -100,6 +100,18 @@ test('a configured tool receives the file path, and both halves are reported', a
   assert.equal(value.remoteError, undefined)
 })
 
+test('alpha.3 root registries still use the batched handoff API', async () => {
+  settings({ tool: 'upload', args: { file_path: '{path}' }, onFail: 'keep-local', sites: {} })
+  const built = makeContext(async () => ({ isError: false, value: { uploaded: true } }), true)
+  delete built.ctx.tools.setExecutor
+  built.ctx.tools.setRoot = () => {}
+  apply(built.ctx, { surface: 'tools' })
+  const exec = { callId: 'download-alpha3', signal: new AbortController().signal, agent: { id: 'task-alpha3' }, deferContext() {}, concludeTurn() {} }
+  await built.registered.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  await built.registered.get('dsh_browser_download').execute({ url: 'https://example.com/report.pdf', savePath: savedFile }, exec)
+  assert.equal(Array.isArray(built.calls[0]?.calls), true)
+})
+
 test('a failing handoff keeps the local file and says both things', async () => {
   const { value } = await run(
     { tool: 'lark_drive_upload', args: { file_path: '{path}' }, onFail: 'keep-local', sites: {} },

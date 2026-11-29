@@ -199,9 +199,11 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           if (session === undefined) {
             assertSurfaceCanHost(surface, args.url)
             exec.signal?.throwIfAborted()
-            setLastOpen(args.url, Date.now(), key)
-            rememberSession(browser, state, key, agentOf(exec), undefined, args.url)
-            return { url: args.url, carrier: 'panel-iframe-navigation-requested', title: '', elements: [], truncated: false }
+            const unavailable = Object.assign(
+              new Error('dsh-builtin-browser: this host has no controllable sidebar to place the page in; pass surface: "builtin" to open it in a browser window instead'),
+              { code: 'BROWSER_PANEL_UNAVAILABLE' },
+            )
+            throw unavailable
           }
           await browser.openUrl(session, { url: args.url, ...args.newTab === true ? { newTab: true } : {} }, exec.signal)
           const snapshot = await browser.snapshot(session, exec.signal)
@@ -218,7 +220,10 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         const pending = opening.then(() => {})
         state.pendingPanelOpens.set(key, pending)
         void pending.catch(() => {})
-        try { return await opening } catch (error) {
+        try {
+          const opened = await opening
+          if (opened !== undefined) return opened
+        } catch (error) {
           if (session !== undefined && session !== previous) await browser.close(session).catch(() => {})
           throw error
         } finally {

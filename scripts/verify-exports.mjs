@@ -1,9 +1,60 @@
 // 出口守卫：在构建结束时断言两套出口与 DSH 0.2.3 客户端产物信封形态，避免「dev 指向打包产物」
 // 或「旧自注入 <style> 逻辑回流」等问题再次复发。
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
+import { join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8').replace(/^\uFEFF/, ''))
 const problems = []
+
+// 发布包安装后不携带自己的 node_modules：宿主侧 lib 只能裸导入宿主 peer（以及 Electron 宿主自身）。
+// 其他运行期依赖必须像 tldts/undici 一样在构建时内联，否则 tarball 解包后入口会在 import 阶段失败。
+const root = fileURLToPath(new URL('..', import.meta.url))
+const libRoot = join(root, 'lib')
+const hostProvided = new Set([...Object.keys(manifest.peerDependencies ?? {}), 'electron'])
+
+function javascriptFiles(directory) {
+  if (!existsSync(directory)) return []
+  const files = []
+  for (const entry of readdirSync(directory)) {
+    const file = join(directory, entry)
+    if (statSync(file).isDirectory()) files.push(...javascriptFiles(file))
+    else if (entry.endsWith('.js')) files.push(file)
+  }
+  return files
+}
+
+function packageRoot(specifier) {
+  const parts = specifier.split('/')
+  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]
+}
+
+function externalSpecifiers(code) {
+  const specifiers = []
+  const patterns = [
+    /(?:^|[;\n])\s*(?:import\s+(?:[^'";]+\s+from\s+)?|export\s+[^'";]+\s+from\s+)['"]([^'"]+)['"]/gu,
+    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/gu,
+  ]
+  for (const pattern of patterns) {
+    for (const match of code.matchAll(pattern)) {
+      const specifier = match[1]
+      if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('data:') || isBuiltin(specifier)) continue
+      specifiers.push(specifier)
+    }
+  }
+  return [...new Set(specifiers)]
+}
+
+for (const file of javascriptFiles(libRoot)) {
+  const local = relative(libRoot, file).split('\\').join('/')
+  if (local === 'client.js') continue
+  for (const specifier of externalSpecifiers(readFileSync(file, 'utf8'))) {
+    if (!hostProvided.has(packageRoot(specifier))) {
+      problems.push(`${local}: 裸导入 ${specifier} 会在无 node_modules 的发布包里失败；请内联该运行期依赖`)
+    }
+  }
+}
 
 if (manifest.exports?.['./host-main'] !== undefined || manifest.publishConfig?.exports?.['./host-main'] !== undefined) {
   problems.push('standalone host-main must not be exported by the sidebar-only package')

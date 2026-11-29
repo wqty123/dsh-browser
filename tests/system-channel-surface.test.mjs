@@ -114,9 +114,8 @@ test('Web dsh_browser_open with channel=chrome drives the system browser instead
   const state = await tools.get('dsh_browser_state').execute({}, exec)
   assert.equal(state.summary.title, '百度一下，你就知道')
 
-  // An explicit per-call surface: 'panel' still reaches the panel path.
-  const explicitPanel = await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'panel' }, exec)
-  assert.equal(explicitPanel.carrier, 'panel-iframe-navigation-requested')
+  // An explicit per-call surface: 'panel' is refused when this host has no controllable sidebar.
+  await assert.rejects(tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'panel' }, exec), /no controllable sidebar/)
 })
 
 test('readDesktopIdentity does not spam console.error on ENOENT candidate directories', t => {

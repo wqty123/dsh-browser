@@ -172,3 +172,5 @@ node scripts/verify-runtime-status.mjs        # 与上面同一个 profile 解�
 DSH 判定时用的是 `includePrerelease: true`,因此 `0.2.2-rc.3+` 与 `0.2.3-alpha.3` 等预发布宿主**实际都在范围内**。若某个外部工具用默认语义得出"不兼容",那是它的语义与 DSH 不同,不是这里的声明写错了。
 
 `engines.dsh` 里不接受 `workspace:` 值(只有 peers 接受);写成那样等于声明不兼容。
+
+`dsh-host-patch/v023-alpha3.json` 的 Web 侧边栏锚点来自 npm 发布的 `@deepseek-ai/dsh-client-ui-sidebar-right@0.2.3-alpha.3`；`@deepseek-ai/dsh-desktop` 不发布到 npm，所以桌面端 `lib/main.js` 与 `lib/preload-app.cjs` 锚点和哈希取自上游 tag `dsh-v0.2.3-alpha.3` 的干净源码构建。alpha.3 的桌面 `main.js` 已经从 `@deepseek-ai/dsh-error` 导入 `HarnessError`，spec 不能再内联同名类；侧边栏产物是压缩单文件，插入 `openReservedTab` 时必须显式闭合方法并让结果通过解析。更新该 spec 时必须重新做 `status → apply → status → restore` 全目标往返，核对恢复后的 sha256 与原始产物一致，并解析三个 patched artifacts。

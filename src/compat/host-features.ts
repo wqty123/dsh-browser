@@ -9,7 +9,11 @@
 import type { DesktopBrowserBridge, DesktopBrowserChildTabs, DesktopNativeChildTabs, DesktopNativeViews } from '../types.ts'
 
 interface ServiceLookup { readonly get?: (name: string) => unknown }
-interface ToolRegistry { readonly register: (tool: never, options?: never) => unknown }
+interface ToolRegistry {
+  readonly register: (tool: never, options?: never) => unknown
+  /** Present on DSH 0.2.3-alpha.3's root-registry service; conditional registration is gone there. */
+  readonly setRoot?: unknown
+}
 
 interface ScopedExecutors { readonly selectExecutor?: (scope?: unknown) => { readonly describe?: (tools: readonly never[]) => { readonly knownNames?: readonly string[] } } }
 
@@ -44,7 +48,11 @@ export function ptcRuntimeActive(ctx: unknown, scope?: { readonly agent?: unknow
  */
 export function registerTool<C>(registry: ToolRegistry, tool: unknown, when?: (context?: C) => boolean): unknown {
   const register = registry.register as (tool: unknown, options?: { when: (context?: C) => boolean }) => unknown
-  return when === undefined ? register.call(registry, tool) : register.call(registry, tool, { when })
+  // Alpha.3's root registries make a non-PTC-only tool unnecessary: a PTC root exposes only
+  // run_code to the model and binds every registration inside programs. Passing a removed
+  // `when` option there would be dead compatibility weight; older hosts still need it.
+  if (when === undefined || typeof registry.setRoot === 'function') return register.call(registry, tool)
+  return register.call(registry, tool, { when })
 }
 
 interface DesktopCarrier { readonly protocolVersion?: unknown; readonly browser?: DesktopBrowserBridge }
