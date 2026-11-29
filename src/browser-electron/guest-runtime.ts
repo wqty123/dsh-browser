@@ -20,9 +20,9 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       delete: async () => false, keys: async () => [] };
     Object.defineProperty(window, 'caches', { configurable: true, enumerable: true, get: () => caches });
   });
-  ${storage === undefined ? '' : 'attempt(() => { ' + guestStorageScript(storage) + ' });'}
+  ${storage === undefined ? '' : 'attempt(() => { ' + guestStorageScript(storage, 'accessToken') + ' });'}
   const storageContext = ${JSON.stringify(storage?.context ?? '')};
-  const accessToken = ${JSON.stringify(accessToken).replace(/</gu, '\\u003c')};
+  let accessToken = ${JSON.stringify(accessToken).replace(/</gu, '\\u003c')};
   const contextual = value => {
     if (!storageContext && !accessToken) return value;
     const url = new URL(value, location.href);
@@ -195,6 +195,18 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   });
   attempt(() => window.addEventListener('message', event => {
     if (event.source !== parent || !event.data) return;
+    if (event.data.type === 'dsh.browser.guest.access') {
+      // Nested guests receive this from an opaque parent whose event.origin is "null"; event.source is the trust boundary.
+      if (typeof event.data.token !== 'string' || !/^[\\w-]{32,128}$/u.test(event.data.token)) return;
+      accessToken = event.data.token;
+      if (typeof document.querySelectorAll === 'function') for (const frame of document.querySelectorAll('iframe')) {
+        try {
+          const src = new URL(frame.getAttribute('src') || '', location.href);
+          if (src.origin === location.origin && src.pathname === route) frame.contentWindow?.postMessage(event.data, '*');
+        } catch { /* One malformed or unloading frame must not stop rotation in the rest of the tree. */ }
+      }
+      return;
+    }
     if (event.data.type === 'dsh.browser.guest.navigation.request') {
       if (!Number.isSafeInteger(event.data.loadId) || event.data.loadId <= 0) return;
       loadId = event.data.loadId;

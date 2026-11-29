@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { guestRuntimeScript } from '../src/browser-electron/guest-runtime.ts'
 import { GUEST_ROUTE, guestPath, relayTag } from '../src/browser-electron/guest-route.ts'
-import { GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
+import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
 
-function page(storage, storageAvailable = true, referrerPolicy) {
+function page(storage, storageAvailable = true, referrerPolicy, accessToken = '') {
   const requests = [], navigations = [], listeners = new Map(), observers = []
   class Element {
     nodeType = 1
@@ -56,7 +56,7 @@ function page(storage, storageAvailable = true, referrerPolicy) {
   context.window = context
   if (!storageAvailable) delete context.Storage
   vm.createContext(context)
-  vm.runInContext(guestRuntimeScript('https://ordinary.example/dir/page', storage, referrerPolicy), context)
+  vm.runInContext(guestRuntimeScript('https://ordinary.example/dir/page', storage, referrerPolicy, accessToken), context)
   return { context, requests, navigations, listeners, Element, Form, XHR, observers }
 }
 
@@ -68,6 +68,30 @@ test('guest navigation carries the tab storage context without changing the upst
     assert.equal(new URL(proxied.searchParams.get('u')).origin,
       value === '/next' ? 'https://ordinary.example' : 'https://other.example')
   }
+})
+
+test('the owning parent can rotate the embedded guest capability', () => {
+  const oldToken = 'a'.repeat(32)
+  const newToken = 'b'.repeat(32)
+  const { context, listeners } = page(undefined, true, undefined, oldToken)
+  const tokenOf = () => new URL(context.__dshGuestToProxy('/next'), context.location.href).searchParams.get(GUEST_ACCESS_PARAM)
+  assert.equal(tokenOf(), oldToken)
+  listeners.get('message')({ source: {}, origin: context.location.origin,
+    data: { type: 'dsh.browser.guest.access', token: newToken } })
+  assert.equal(tokenOf(), oldToken, 'only the parent window can rotate the capability')
+  listeners.get('message')({ source: context.parent, origin: 'null',
+    data: { type: 'dsh.browser.guest.access', token: 'short' } })
+  assert.equal(tokenOf(), oldToken, 'malformed capabilities are ignored')
+  const forwarded = []
+  const nested = { getAttribute: name => name === 'src' ? guestPath('https://nested.example/') : null,
+    contentWindow: { postMessage(data) { forwarded.push(data) } } }
+  const ordinary = { getAttribute: name => name === 'src' ? 'https://ordinary.example/frame' : null,
+    contentWindow: { postMessage(data) { forwarded.push(['unexpected', data]) } } }
+  context.document.querySelectorAll = selector => selector === 'iframe' ? [nested, ordinary] : []
+  listeners.get('message')({ source: context.parent, origin: 'null',
+    data: { type: 'dsh.browser.guest.access', token: newToken } })
+  assert.equal(tokenOf(), newToken)
+  assert.deepEqual(forwarded, [{ type: 'dsh.browser.guest.access', token: newToken }], 'rotation propagates only down proxied guest frames')
 })
 
 test('an unavailable Storage shim cannot prevent the document identity handshake', () => {

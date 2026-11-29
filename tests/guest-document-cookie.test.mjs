@@ -13,6 +13,7 @@ import { loadGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
 import { GuestStorage } from '../src/browser-electron/guest-storage.ts'
 import { guestStorageScript } from '../src/browser-electron/guest-storage-runtime.ts'
 import { guestPath, handleGuest } from '../src/browser-electron/guest-route.ts'
+import { GUEST_ACCESS_PARAM } from '../assets/browser-policy.mjs'
 import { chromiumPage } from './fixtures/chromium-page.mjs'
 
 test('document cookie grammar enforces HttpOnly, expiry, prefixes, path, domains and SameSite', t => {
@@ -126,6 +127,28 @@ test('Document prototype cookie accessors handle empty jars, writes, snapshots a
   }
   assert.throws(() => descriptor.get.call({}), error => error.name === 'TypeError')
   assert.throws(() => descriptor.set.call({}, 'x=y'), error => error.name === 'TypeError')
+})
+
+test('guest storage RPCs use the current rotated guest capability', () => {
+  const endpoints = []
+  class Document {}
+  class XHR {
+    open(method, endpoint, async) { this.endpoint = endpoint }
+    setRequestHeader() {}
+    send() { endpoints.push(this.endpoint); this.status = 200; this.responseText = JSON.stringify({ ok: true, value: null }) }
+  }
+  const context = { Document, document: new Document(), Storage: class {}, XMLHttpRequest: XHR, DOMException,
+    location: { pathname: '/dsh-builtin-browser/browser-view/isolated-guest' } }
+  context.window = context
+  vm.createContext(context)
+  vm.runInContext(`let real = 'https://site.example/path'; let accessToken = '${'a'.repeat(32)}';`
+    + 'globalThis.rotateAccessToken = value => { accessToken = value };'
+    + guestStorageScript({ token: 'capability', context: 'test-context', accessToken: 'a'.repeat(32) }, 'accessToken'), context)
+  context.localStorage.setItem('key', 'value')
+  assert.equal(new URL(endpoints[0], 'https://dsh.example').searchParams.get(GUEST_ACCESS_PARAM), 'a'.repeat(32))
+  context.rotateAccessToken('b'.repeat(32))
+  context.localStorage.setItem('key', 'next')
+  assert.equal(new URL(endpoints[1], 'https://dsh.example').searchParams.get(GUEST_ACCESS_PARAM), 'b'.repeat(32))
 })
 
 test('opaque Chromium documents synchronously share script and server cookies with the persistent proxy jar', {

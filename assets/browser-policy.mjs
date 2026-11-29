@@ -52,6 +52,10 @@ export const PREVIEW_ROUTE = '/dsh-builtin-browser/browser-view/frame'
 export const PREVIEW_SESSIONS_ROUTE = '/dsh-builtin-browser/browser-view/sessions'
 export const BRIDGE_STATUS_ROUTE = '/dsh-builtin-browser/bridge-status'
 export const GUEST_ROUTE = '/dsh-builtin-browser/browser-view/isolated-guest'
+/** Same-origin route the trusted app document uses to renew or revoke its guest capability. */
+export const GUEST_ACCESS_ROUTE = '/dsh-builtin-browser/browser-view/guest-access'
+/** Unauthenticated revocation route: possessing a bearer capability is enough to drop it. */
+export const GUEST_ACCESS_REVOKE_ROUTE = '/dsh-builtin-browser/browser-view/guest-access/revoke'
 /** Query parameter carrying the guest proxy capability minted into the owning app document. */
 export const GUEST_ACCESS_PARAM = 'access-token'
 /** Query parameter marking one guest navigation as a browser download. */
