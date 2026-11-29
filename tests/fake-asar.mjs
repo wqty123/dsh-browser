@@ -13,20 +13,35 @@ import { dirname, join } from 'node:path'
  *
  * Layout the readers parse: an 8-byte outer pickle whose second u32 is the header-pickle size, the
  * header pickle (u32 JSON length, then JSON), then the file contents. Only single-file entries are
- * needed here; nested paths are folded into the tree.
+ * needed here; nested paths are folded into the tree. A `{ unpacked: true, contents }` value writes
+ * the real file beside the archive under `<archive>.unpacked` and only records it in the header,
+ * the way the official Windows build ships its native modules.
  * @param archivePath - where to write the archive.
- * @param files - map of slash-separated path to string or Buffer contents.
+ * @param files - map of slash-separated path to string or Buffer contents, or a
+ *   `{ unpacked: true, contents }` entry.
  */
 export function writeAsar(archivePath, files) {
   const tree = { files: {} }
   let content = Buffer.alloc(0)
   for (const [path, value] of Object.entries(files)) {
-    const bytes = Buffer.isBuffer(value) ? value : Buffer.from(String(value), 'utf8')
+    const unpacked = value !== null && typeof value === 'object' && value.unpacked === true
+    const bytes = unpacked
+      ? (Buffer.isBuffer(value.contents) ? value.contents : Buffer.from(String(value.contents), 'utf8'))
+      : (Buffer.isBuffer(value) ? value : Buffer.from(String(value), 'utf8'))
     let node = tree
     const parts = path.split('/')
     for (const part of parts.slice(0, -1)) {
       node.files[part] ??= { files: {} }
       node = node.files[part]
+    }
+    if (unpacked) {
+      // `size` lets a fixture record a different size than the bytes on disk — a signed module's
+      // header keeps the pre-signing (unsigned image) size while the file carries the signature.
+      node.files[parts.at(-1)] = { size: value.size ?? bytes.length, offset: '0', unpacked: true }
+      const source = join(`${archivePath}.unpacked`, ...parts)
+      mkdirSync(dirname(source), { recursive: true })
+      writeFileSync(source, bytes)
+      continue
     }
     node.files[parts.at(-1)] = { size: bytes.length, offset: String(content.length) }
     content = Buffer.concat([content, bytes])
@@ -41,6 +56,33 @@ export function writeAsar(archivePath, files) {
   outer.writeUInt32LE(headerPickle.length, 4)
   mkdirSync(dirname(archivePath), { recursive: true })
   writeFileSync(archivePath, Buffer.concat([outer, headerPickle, content]))
+}
+
+/**
+ * A minimal PE32+ image with an Authenticode certificate table appended — the shape a signed
+ * Windows `.node`/`.exe` has: the security directory (data directory 4) declares that the bytes
+ * after the unsigned image are exactly one WIN_CERTIFICATE table.
+ * @param options - unsigned image length and the certificate table's length (8-aligned).
+ * @returns `{ bytes, imageSize }` — the signed file, and the size the asar header records.
+ */
+export function signedPeImage({ imageSize = 512, certificateSize = 24 } = {}) {
+  if (imageSize < 0x98 + 0xf0 || certificateSize < 8 || certificateSize % 8 !== 0) {
+    throw new Error('signed PE fixture needs imageSize >= 632 and an 8-aligned certificateSize >= 8')
+  }
+  const bytes = Buffer.alloc(imageSize + certificateSize)
+  bytes.writeUInt16LE(0x5a4d, 0)
+  bytes.writeUInt32LE(0x80, 0x3c)
+  bytes.writeUInt32LE(0x4550, 0x80)
+  bytes.writeUInt16LE(0xf0, 0x80 + 20)
+  bytes.writeUInt16LE(0x20b, 0x98)
+  bytes.writeUInt32LE(16, 0x98 + 108)
+  bytes.writeUInt32LE(imageSize, 0x98 + 112 + 4 * 8)
+  bytes.writeUInt32LE(certificateSize, 0x98 + 112 + 4 * 8 + 4)
+  bytes.writeUInt32LE(certificateSize, imageSize)
+  bytes.writeUInt16LE(0x0200, imageSize + 4)
+  bytes.writeUInt16LE(0x0002, imageSize + 6)
+  bytes.fill(0xa5, imageSize + 8)
+  return { bytes, imageSize }
 }
 
 /** The shell entry body used by every fixture: parseable, with the trailing `export {};` the installer inserts before. */

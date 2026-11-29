@@ -521,6 +521,102 @@ function readAsarHeader(file) {
 }
 
 /**
+ * The byte range an Authenticode signature appends to a PE image, or undefined.
+ *
+ * WHY A SIGNED NATIVE IS BIGGER THAN THE HEADER SAYS
+ * The official Windows build signs the native modules in `app.asar.unpacked` AFTER the archive is
+ * packed (measured on DSH 0.2.3-alpha.3: `frame-forwarding.node`, `shared-texture-hop.node` and
+ * `shared-texture-ingress.node` all carry an appended signature). The header keeps the size the
+ * packer knew — the unsigned image — while the file on disk is larger, so an exact-size check
+ * rejects a genuine install as "unpacked size does not match the header".
+ *
+ * The acceptable growth is not "anything appended": the PE security directory (data directory
+ * entry 4) must declare that the extra bytes are exactly one certificate table — it starts where
+ * the unsigned image ends, reaches the end of the file, and every WIN_CERTIFICATE inside it is
+ * well formed. A truncated, replaced, or merely padded file still fails the size check.
+ * @param file - an unpacked entry on disk.
+ * @returns `{ imageSize, fileSize }` — the unsigned size the header records and the size on disk.
+ */
+const WIN_CERT_REVISIONS = new Set([0x0100, 0x0200])
+const WIN_CERT_TYPES = new Set([0x0001, 0x0002, 0x0003, 0x0004])
+function authenticodeOverlay(file) {
+  let fileSize
+  try {
+    fileSize = archiveFs.statSync(file).size
+  } catch {
+    return undefined
+  }
+  if (fileSize < 64) return undefined
+  let fd
+  try {
+    fd = archiveFs.openSync(file, 'r')
+    const read = (length, offset) => {
+      const buffer = Buffer.alloc(length)
+      return archiveFs.readSync(fd, buffer, 0, length, offset) === length ? buffer : undefined
+    }
+    const head = read(64, 0)
+    if (head === undefined || head.readUInt16LE(0) !== 0x5a4d) return undefined
+    const peOffset = head.readUInt32LE(0x3c)
+    if (peOffset + 26 > fileSize || peOffset > 16 * 1024 * 1024) return undefined
+    const peHeader = read(26, peOffset)
+    if (peHeader === undefined || peHeader.readUInt32LE(0) !== 0x4550) return undefined
+    const optionalSize = peHeader.readUInt16LE(20)
+    const optionalOffset = peOffset + 24
+    if (optionalSize < 116 || optionalOffset + optionalSize > fileSize) return undefined
+    const optional = read(optionalSize, optionalOffset)
+    if (optional === undefined) return undefined
+    const magic = optional.readUInt16LE(0)
+    const directoryBase = magic === 0x10b ? 96 : magic === 0x20b ? 112 : undefined
+    if (directoryBase === undefined || directoryBase + 5 * 8 > optionalSize) return undefined
+    const directoryCount = optional.readUInt32LE(magic === 0x10b ? 92 : 108)
+    if (directoryCount < 5) return undefined
+    const certificateAt = optional.readUInt32LE(directoryBase + 4 * 8)
+    const certificateSize = optional.readUInt32LE(directoryBase + 4 * 8 + 4)
+    if (certificateSize < 8 || certificateAt + certificateSize !== fileSize) return undefined
+    const table = read(certificateSize, certificateAt)
+    if (table === undefined) return undefined
+    // WIN_CERTIFICATE entries — [dwLength][wRevision][wCertificateType][bCertificate…] — each
+    // padded to an 8-byte boundary; the table ends exactly where the last one does.
+    let cursor = 0
+    while (cursor < certificateSize) {
+      const length = table.readUInt32LE(cursor)
+      // dwLength covers the 8-byte entry header plus the certificate itself; an entry without
+      // certificate bytes is not a signature.
+      if (length <= 8 || length > certificateSize - cursor) return undefined
+      const revision = table.readUInt16LE(cursor + 4)
+      const type = table.readUInt16LE(cursor + 6)
+      if (!WIN_CERT_REVISIONS.has(revision) || !WIN_CERT_TYPES.has(type)) return undefined
+      cursor += (length + 7) & ~7
+    }
+    if (cursor !== certificateSize) return undefined
+    return { imageSize: certificateAt, fileSize }
+  } catch {
+    return undefined
+  } finally {
+    if (fd !== undefined) {
+      try { archiveFs.closeSync(fd) } catch { /* already closed */ }
+    }
+  }
+}
+
+/**
+ * Whether an unpacked entry's size on disk is one the header is allowed to mean: exactly the
+ * declared size, or the declared size plus the Authenticode signature appended after packing.
+ * @param source - the entry under `app.asar.unpacked`.
+ * @param declared - the size the archive header records.
+ * @returns the size on disk when it is acceptable, or undefined.
+ */
+function unpackedEntrySize(source, declared) {
+  const actual = archiveFs.statSync(source).size
+  if (actual === declared) return actual
+  if (actual > declared) {
+    const signed = authenticodeOverlay(source)
+    if (signed !== undefined && signed.imageSize === declared) return actual
+  }
+  return undefined
+}
+
+/**
  * Write one asar tree to disk, taking `unpacked` entries from the sibling
  * `.unpacked` directory — their bytes are not in the archive.
  * @param asar - the archive path.
@@ -553,8 +649,13 @@ function extractAsar(asar, outDir) {
         archiveFs.readSync(fd, buffer, 0, entry.size, contentBase + Number(entry.offset))
         writeFileSync(target, buffer)
       }
+      // Exact size is still required for bytes read from the archive; an unpacked entry may
+      // legitimately be larger by its Authenticode signature (appended after packing).
       const actual = statSync(target).size
-      if (actual !== entry.size) throw new Error(`size mismatch for ${relativePath}: header ${entry.size}, wrote ${actual}`)
+      const expected = entry.unpacked === true
+        ? unpackedEntrySize(target, entry.size)
+        : (actual === entry.size ? actual : undefined)
+      if (expected === undefined) throw new Error(`size mismatch for ${relativePath}: header ${entry.size}, wrote ${actual}`)
       files += 1
       bytes += actual
     }
@@ -808,7 +909,7 @@ function validateArchive(archive) {
             problems.push(`${relativePath}: listed as unpacked but ${source} is missing`)
             continue
           }
-          if (statSync(source).size !== size) problems.push(`${relativePath}: unpacked size does not match the header`)
+          if (unpackedEntrySize(source, size) === undefined) problems.push(`${relativePath}: unpacked size does not match the header`)
           continue
         }
         const offset = Number(entry.offset)
