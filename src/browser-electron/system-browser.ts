@@ -1299,9 +1299,53 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     const session = cachedView.session
     const targetId = this.sessions.get(session)
     this.sessions.delete(session)
-    // Nothing to close if the browser was never started.
-    if (targetId !== undefined && this.client !== undefined) {
+    // Nothing to close if the browser was never started. The view itself only
+    // detaches; closing its page is releasePage's explicit, ownership-gated job.
+    if (targetId !== undefined) {
       void cachedView.client.send('Target.detachFromTarget', { sessionId: session }).catch(() => undefined)
+    }
+  }
+
+  /**
+   * Close the pages this host created for one conversation. Never starts the browser,
+   * and never closes adopted or pre-existing pages.
+   */
+  async releasePage(scope?: BrowserSessionWireId): Promise<void> {
+    const client = this.client
+    if (this.disposed || client === undefined || !client.isAlive()) return
+    // Only a browser this host owns may have pages closed automatically. A personal,
+    // adopted or otherwise borrowed endpoint stays detach-only even when this host
+    // created the target on it.
+    if (this.ownedClients.get(client) === undefined) return
+    const created = this.createdTargets.get(client)
+    if (created === undefined || created.size === 0) return
+    const wanted = scope === undefined ? undefined : resolveSessionHandle(scope)
+    const closing: Promise<void>[] = []
+    for (const [targetId, viewId] of [...created]) {
+      if (wanted !== undefined) {
+        try { resolveTabHandle(wanted, viewId) } catch { continue }
+      }
+      // A detached target may since have been adopted by another conversation. The
+      // original conversation's cleanup must not close that conversation's active page.
+      const currentView = [...this.views.entries()].find(([, view]) => this.sessions.get(view.session) === targetId)?.[0]
+      if (currentView !== undefined && currentView !== viewId) continue
+      closing.push(client.send('Target.closeTarget', { targetId })
+        .then(answer => {
+          if ((answer as { success?: boolean } | undefined)?.success === true) created.delete(targetId)
+        }, () => undefined))
+    }
+    await Promise.all(closing)
+  }
+
+  /** Forget a conversation's views without closing pages that outlive it. */
+  async retireSession(scope: BrowserSessionWireId): Promise<void> {
+    const wanted = resolveSessionHandle(scope)
+    for (const [viewId, view] of [...this.views]) {
+      try { resolveTabHandle(wanted, viewId) } catch { continue }
+      this.views.delete(viewId)
+      if (this.sessions.delete(view.session)) {
+        await view.client.send('Target.detachFromTarget', { sessionId: view.session }).catch(() => undefined)
+      }
     }
   }
 

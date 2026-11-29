@@ -193,6 +193,23 @@ for (const mode of [{ adopted: true }, { managed: false }, { endpointPid: 900008
   })
 }
 
+test('releasePage closes this conversation\'s pages only on an owned endpoint', async t => {
+  const { browser, host, view, scope } = await carrier(t)
+  await view.sendCommand('Runtime.evaluate', { expression: '1' })
+  const target = browser.created.at(-1)
+  await host.releasePage(scope)
+  assert.deepEqual(browser.closed, [target])
+})
+
+for (const mode of [{ adopted: true }, { managed: false }, { endpointPid: 900008 }]) {
+  test(`releasePage never closes a borrowed, personal or mismatched endpoint: ${JSON.stringify(mode)}`, async t => {
+    const { browser, host, view, scope } = await carrier(t, mode)
+    await view.sendCommand('Runtime.evaluate', { expression: '1' })
+    await host.releasePage(scope)
+    assert.deepEqual(browser.closed, [])
+  })
+}
+
 test('owned endpoint is gracefully closed only after fresh identity verification', async t => {
   const { browser, host } = await carrier(t)
   host.dispose()

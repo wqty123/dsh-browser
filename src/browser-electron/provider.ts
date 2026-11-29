@@ -464,7 +464,8 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     const existing = this.sessions.get(session)
     if (existing !== undefined) {
       this.sessions.delete(session)
-      for (const tab of existing.tabs) this.destroyTab(tab)
+      const keepPages = this.settingsSource === undefined || this.settingsSource().ui.closeWithSession !== true
+      for (const tab of existing.tabs) this.destroyTab(tab, { keepPage: keepPages })
       // Releasing the browser at session end is a setting, not fixed behaviour
       // (requirements §3). A self-hosted carrier already tore its window down with
       // the views above; the desktop's sidebar does not, so it is asked explicitly
