@@ -31,6 +31,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private workspaceKey: string | undefined
   private initializing: Promise<void> | undefined
   private initializingAttachment: AbortController | undefined
+  private elementAttachment: AbortController | undefined
   private ready = false
   private pending: BrowserTarget | undefined
   private revision = 0
@@ -124,6 +125,10 @@ export class ElectronWebViewImpl implements BrowserFrame {
       stale.abort()
       this.attachment = new AbortController()
     }
+    // An element a superseded attempt finished creating is orphaned: its event
+    // listeners died with the attempt's aborted signal, so it renders but can
+    // never observe, load or fail again. Drop it before bootstrapping a guest.
+    if (this.element !== undefined && this.elementAttachment !== undefined && this.elementAttachment.signal.aborted) void this.dropGuest()
     this.initialize()
   }
 
@@ -187,8 +192,13 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.initializingAttachment = attachment
     const signal = AbortSignal.any([this.lifetime.signal, attachment.signal])
     const init = this.createGuest(signal, attachment).catch(async (error: unknown) => {
-      await this.dropGuest()
-      if (!signal.aborted) this.commandFailed(error)
+      // A superseded attempt owns nothing shared: dropping here would tear down
+      // the replacement attempt's element and lease (late failure blanking a
+      // reloaded tab). Only an attempt still owning the attachment may drop.
+      if (!signal.aborted) {
+        await this.dropGuest()
+        this.commandFailed(error)
+      }
     }).finally(() => {
       if (this.initializing === init) this.initializing = undefined
       if (this.initializingAttachment === attachment) this.initializingAttachment = undefined
@@ -243,6 +253,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
       throw error
     }
     this.element = element
+    this.elementAttachment = attachment
     this.carrier.set({ stage: 'guest' })
     const requested = (request: BrowserChildTabRequest): BrowserChildTabResult => {
       const result = dispatchChildTab(request, location.origin, this.options.openRequested, this.element === element && !signal.aborted)
@@ -378,6 +389,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.guestLifetime = undefined
     this.presentation.clear()
     this.element = undefined
+    this.elementAttachment = undefined
     this.ready = false
     this.firstDocument = true
     const lease = this.lease

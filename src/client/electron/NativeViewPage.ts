@@ -27,6 +27,8 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
   private pending: BrowserTarget | undefined
   private initialization: Promise<void> | undefined
   private initializedWith: { viewport: string; lifetime: AbortController } | undefined
+  private staleRetried = false
+  private staleRetry = false
   private readonly releases = new Set<Promise<void>>()
   private disposed = false
   private revision = 0
@@ -164,6 +166,7 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
         })() : { lease: child.lease }
       const { lease } = reservation
       if (signal.aborted) { this.release(lease); return }
+      this.staleRetried = false
       this.lease = lease
       this.unsubscribe = this.native.onState(lease, event => { this.observe(lease, event) })
       if (child === undefined) await this.native.attach(lease, slot)
@@ -183,11 +186,28 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
         this.releaseChildOwner = release
       }
       this.navigatePending()
-    })().catch(error => {
-      if (!attachment.lifetime.signal.aborted) this.fail(error)
+    })().catch(async error => {
+      if (attachment.lifetime.signal.aborted) return
+      // A superseded attempt can still hold a view of this scope while its
+      // release settles, so a retry can race it and get HANDLE_STALE. Retry
+      // once after the pending releases drain instead of failing the load.
+      if (error instanceof Error && (error as { code?: unknown }).code === 'BROWSER_HANDLE_STALE' && !this.staleRetried) {
+        this.staleRetried = true
+        await Promise.all(this.releases)
+        // Re-enter from this attempt's .finally once the attempt markers are
+        // cleared; calling initialize() here would see this attempt as still
+        // running on the current attachment and return early.
+        if (!attachment.lifetime.signal.aborted) this.staleRetry = true
+        return
+      }
+      this.fail(error)
     }).finally(() => {
       if (this.initialization === init) this.initialization = undefined
       if (this.initializedWith === attempt) this.initializedWith = undefined
+      if (this.staleRetry) {
+        this.staleRetry = false
+        if (this.mounted !== undefined && !attachment.lifetime.signal.aborted) { this.initialize(); return }
+      }
       if (this.mounted !== undefined && this.mounted !== mounted && (this.pending !== undefined || (this.options.tabId !== undefined && this.children?.child(this.options.tabId) !== undefined))) this.initialize()
     })
     this.initialization = init
