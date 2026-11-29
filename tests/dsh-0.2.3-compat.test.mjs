@@ -94,6 +94,26 @@ test('the host patch accepts DSH 0.2.3-alpha.3 and refuses to write when its art
   }
 })
 
+test('the alpha3 main-extension patch imports the runtime helpers it inserts', () => {
+  const spec = JSON.parse(readFileSync(join(repo, 'dsh-host-patch', 'v023-alpha3.json'), 'utf8'))
+  const main = spec.targets.find(target => target.id === 'main')
+  assert.ok(main, 'alpha3 spec has a desktop main target')
+  const importEdit = moduleName => {
+    const edit = main.edits.find(edit => edit.before.includes(`from "${moduleName}"`))
+    assert.ok(edit, `${moduleName} import is rewritten`)
+    return edit.after
+  }
+  const inserted = main.edits.map(edit => edit.after).join('\n')
+  const use = name => new RegExp(`(?<![\\w$])${name}(?![\\w$])`)
+  for (const name of ['realpath', 'relative', 'pathToFileURL', 'chmod']) {
+    assert.match(inserted, use(name), `${name} is used by inserted main-extension code`)
+  }
+  assert.match(importEdit('node:fs/promises'), /\bchmod\b/, 'chmod is imported for persistent browser profile preparation')
+  assert.match(importEdit('node:fs/promises'), /\brealpath\b/, 'realpath is imported for extension discovery')
+  assert.match(importEdit('node:path'), /\brelative\b/, 'relative is imported for package containment checks')
+  assert.match(importEdit('node:url'), /\bpathToFileURL\b/, 'pathToFileURL is imported for dynamic extension loading')
+})
+
 test('the 0.2.3 spec resolves against the installed DSH artefacts when they are present', t => {
   const sidebar = join(repo, 'node_modules', '@deepseek-ai', 'dsh-client-ui-sidebar-right')
   const manifestPath = join(sidebar, 'package.json')
