@@ -2,9 +2,10 @@
 // `meta().stylesheets`, so a bundle that only ships that envelope renders unstyled and the
 // native viewport flex chain collapses to a 0-height guest surface. Every stylesheet must
 // therefore also self-inject as `<style data-plugin-css>`, the way rc.5 built-ins deliver CSS,
-// and the injected tags must be removed on unload. On 0.2.3 they must not install at all:
-// DocumentStyles already owns the same CSS, and a second factory-owned copy can go stale while
-// its stable Lightning CSS class names still match the current toolbar DOM.
+// and the injected tags must be removed on unload. Once a host actually consumes the envelope
+// (it calls the registration's `meta()` — rc.5's loader never does), the fallback must not
+// install or must drop its tags: DocumentStyles already owns the same CSS, and a second
+// factory-owned copy can go stale while its stable Lightning CSS class names still match.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -13,17 +14,24 @@ import { clientBundle } from './helpers/client-build.mjs'
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
+/** Source text of the bundle's `meta: () => {...}` function, for sandbox evaluation. */
+function metaFunctionSource(code) {
+  const start = code.indexOf('meta: () => {')
+  assert.notEqual(start, -1, 'the 0.2.3 stylesheets envelope is still emitted')
+  const trimmed = code.trimEnd()
+  assert.ok(trimmed.endsWith('} });'), 'the meta() function is not terminated as expected')
+  return trimmed.slice(start + 'meta: '.length, trimmed.length - 4)
+}
+
 /** Stylesheet keys handed to the host through `meta().stylesheets`. */
 function metaStylesheetKeys(code) {
-  const metaIndex = code.indexOf('meta: () => ({ stylesheets: {')
-  assert.notEqual(metaIndex, -1, 'the 0.2.3 stylesheets envelope is still emitted')
-  const tail = code.slice(metaIndex)
-  return [...tail.matchAll(/"([^"]+)": \{ text:/g)].map(match => match[1])
+  const meta = vm.runInNewContext(`(${metaFunctionSource(code)})`, { __dshMetaConsumed: false, __dshStyleTags: [] })
+  return Object.keys(meta().stylesheets)
 }
 
 /** The factory-scope `<style data-plugin-css>` self-injection statements. */
 function injectionStatements(code) {
-  return code.match(/if \(!__dshMetaStyles && typeof document !== "undefined" && document\.querySelector\("style\[data-plugin="[^\n]*\}\n/g) ?? []
+  return code.match(/if \(!__dshMetaConsumed && typeof document !== "undefined" && document\.querySelector\("style\[data-plugin="[^\n]*\}\n/g) ?? []
 }
 
 /** The apply() wrapper that unloads the injected tags through `ctx.effect`. */
@@ -73,7 +81,7 @@ test('self-injection appends a deduped <style data-plugin-css> per stylesheet', 
 
   const { document, appended } = stubDocument()
   const __dshStyleTags = []
-  const sandbox = { document, JSON, __dshStyleTags, __dshMetaStyles: false }
+  const sandbox = { document, JSON, __dshStyleTags, __dshMetaConsumed: false }
   for (const statement of statements) vm.runInNewContext(statement, sandbox)
   assert.equal(appended.length, statements.length)
   assert.deepEqual(__dshStyleTags, appended, 'every injected tag is captured for unload')
@@ -91,38 +99,41 @@ test('self-injection appends a deduped <style data-plugin-css> per stylesheet', 
   assert.equal(appended.length, statements.length, 'no tag is appended twice')
 })
 
-test('0.2.3 hosts use only the meta().stylesheets ownership path', () => {
+test('consuming the envelope drops every fallback tag and blocks injection', () => {
   const code = clientBundle()
-  const start = code.indexOf('var __dshMetaStyles = false;')
-  const end = code.indexOf('if (!__dshMetaStyles', start)
-  assert.notEqual(start, -1, 'the bundle carries the host-capability gate')
-  assert.notEqual(end, -1, 'the gate precedes the fallback injections')
-  const gate = code.slice(start, end)
+  const { document, appended } = stubDocument()
+  const sandbox = { document, JSON, __dshStyleTags: [], __dshMetaConsumed: false }
 
-  for (const [version, expected] of [
-    ['0.2.2-rc.5', false],
-    ['0.2.3-alpha.3', true],
-    ['1.0.0', true],
-  ]) {
-    const sandbox = { __DSH_BOOT__: { release: { version } } }
-    vm.runInNewContext(gate, sandbox)
-    assert.equal(sandbox.__dshMetaStyles, expected, `${version} chooses the wrong stylesheet delivery path`)
+  // Pre-consumption (rc.5): the fallback injects.
+  for (const statement of injectionStatements(code)) vm.runInNewContext(statement, sandbox)
+  assert.equal(appended.length, injectionStatements(code).length)
+  const injected = appended.slice()
+  for (const tag of injected) {
+    tag.removed = false
+    tag.remove = () => { tag.removed = true }
   }
 
-  const { document, appended } = stubDocument()
-  const __dshStyleTags = []
-  const sandbox = { document, JSON, __dshStyleTags, __dshMetaStyles: true }
+  // The host calls meta(): the envelope is consumed, fallback tags are dropped.
+  const meta = vm.runInNewContext(`(${metaFunctionSource(code)})`, sandbox)
+  vm.createContext(sandbox)
+  const result = meta()
+  assert.equal(sandbox.__dshMetaConsumed, true, 'calling meta() marks the envelope as consumed')
+  assert.ok(Object.keys(result.stylesheets).length > 0, 'meta() still returns the stylesheets')
+  assert.equal(sandbox.__dshStyleTags.length, 0, 'the fallback tags are forgotten once the host owns the CSS')
+  for (const tag of injected) assert.equal(tag.removed, true, 'the fallback tag is removed on consumption')
+
+  // A late second injection attempt installs nothing.
   for (const statement of injectionStatements(code)) vm.runInNewContext(statement, sandbox)
-  assert.equal(appended.length, 0, 'a 0.2.3 host must not receive duplicate factory-owned stylesheet copies')
-  assert.equal(__dshStyleTags.length, 0)
+  assert.equal(appended.length, injected.length, 'no factory-owned copy lands after consumption')
 })
+
 
 test('a pre-0.2.3 fallback never duplicates a host-installed stylesheet', () => {
   const statements = injectionStatements(clientBundle())
   const keys = metaStylesheetKeys(clientBundle())
   const { document, appended } = stubDocument()
   document.hostExisting.add(keys[0])
-  const sandbox = { document, JSON, __dshStyleTags: [], __dshMetaStyles: false }
+  const sandbox = { document, JSON, __dshStyleTags: [], __dshMetaConsumed: false }
   vm.runInNewContext(statements[0], sandbox)
   assert.equal(appended.length, 0, 'the alpha.3 DocumentStyles element is recognized by data-plugin/data-path')
 })
@@ -131,7 +142,10 @@ test('the injected styles are removed on unload and re-appended on re-apply', ()
   const code = clientBundle()
   const wrapper = unloadWrapper(code)
   const appended = []
-  const document = { head: { appendChild: element => { element.isConnected = true; appended.push(element) } } }
+  const document = {
+    querySelector: () => null,
+    head: { appendChild: element => { element.isConnected = true; appended.push(element) } },
+  }
   const tag = {
     dataset: { pluginCss: `${manifest.name}/x.module.css` },
     isConnected: true,
@@ -140,7 +154,7 @@ test('the injected styles are removed on unload and re-appended on re-apply', ()
   }
   const effects = []
   const moduleObject = { exports: { apply: () => 'applied' } }
-  vm.runInNewContext(`var __dshStyleTags = [injectedTag];\n` + wrapper, {
+  vm.runInNewContext(`var __dshMetaConsumed = false;\nvar __dshStyleTags = [injectedTag];\n` + wrapper, {
     module: moduleObject,
     injectedTag: tag,
     document,
@@ -158,4 +172,33 @@ test('the injected styles are removed on unload and re-appended on re-apply', ()
   moduleObject.exports.apply({ effect: cleanup => effects.push(cleanup) })
   assert.equal(appended.length, 1, 'a detached tag is re-appended on re-apply')
   assert.equal(tag.isConnected, true)
+})
+
+test('a consuming host retires the fallback tags on the next apply', () => {
+  const code = clientBundle()
+  const wrapper = unloadWrapper(code)
+  const appended = []
+  const document = {
+    querySelector: () => null,
+    head: { appendChild: element => { element.isConnected = true; appended.push(element) } },
+  }
+  const tag = {
+    dataset: { pluginCss: `${manifest.name}/x.module.css` },
+    isConnected: true,
+    removed: false,
+    remove() { this.removed = true; this.isConnected = false },
+  }
+  const effects = []
+  const moduleObject = { exports: { apply: () => 'applied' } }
+  // The envelope was already consumed (0.2.3 host called meta()): the host's
+  // DocumentStyles owns the CSS and the fallback copy must be dropped, not re-appended.
+  vm.runInNewContext(`var __dshMetaConsumed = true;\nvar __dshStyleTags = [injectedTag];\n` + wrapper, {
+    module: moduleObject,
+    injectedTag: tag,
+    document,
+  })
+  moduleObject.exports.apply({ effect: cleanup => effects.push(cleanup) })
+  assert.equal(tag.removed, true, 'the fallback tag is removed once the host owns the CSS')
+  assert.equal(appended.length, 0, 'a consumed host never gets a factory-owned copy re-appended')
+  assert.equal(effects.length, 0, 'no unload cleanup is needed for dropped tags')
 })

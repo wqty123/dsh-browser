@@ -294,32 +294,37 @@ async function buildClient() {
       .sort((left, right) => left.path.localeCompare(right.path))
       .map(style => `${JSON.stringify(style.path)}: { text: (context) => ${JSON.stringify(style.css)} }`)
       .join(',')
-    const metaSnippet = entries.length === 0 ? '' : `, meta: () => ({ stylesheets: {${entries}} })`
+    // The gate is consumption, not a version check: rc.5's loader never calls a registration's
+    // `meta()`, while 0.2.3 hosts call it to read `stylesheets` and hand the CSS to DocumentStyles.
+    // `__dshMetaConsumed` flips only on hosts that actually consume the envelope, so the
+    // `data-plugin-css` self-injection fallback stays a fallback instead of a second owner.
+    const metaSnippet = entries.length === 0 ? '' : `, meta: () => { __dshMetaConsumed = true; for (var __m = 0; __m < __dshStyleTags.length; __m++) { __dshStyleTags[__m].remove(); } __dshStyleTags = []; return { stylesheets: {${entries}} }; }`
     // 0.2.2-rc.5 fallback: rc.5's loader ignores `meta().stylesheets`; its built-ins deliver CSS
-    // by self-injecting `<style data-plugin-css="<id>/<path>">` at module scope. Mirror that only on
-    // pre-0.2.3 hosts. On 0.2.3, DocumentStyles owns the same rules and orders replacement module
-    // records; a second factory-owned copy can outlive or re-order that ownership. Lightning CSS
-    // `[hash]` is stable across stylesheet content, so a stale copy still matches the current DOM
-    // and can win the cascade, producing the sparse alpha.3 toolbar even though CSS is present.
-    const gate = `var __dshMetaStyles = false;\n`
-      + `try { var __boot = typeof globalThis !== "undefined" ? globalThis.__DSH_BOOT__ : undefined; var __version = __boot && __boot.release && __boot.release.version; var __match = typeof __version === "string" ? /^(\\d+)\\.(\\d+)\\.(\\d+)(?:[-+]|$)/.exec(__version) : null; __dshMetaStyles = __match !== null && (Number(__match[1]) > 0 || Number(__match[2]) > 2 || (Number(__match[2]) === 2 && Number(__match[3]) >= 3)); } catch (_) {}\n`
-      + `var __dshStyleTags = [];\n`
-    const injection = gate + [...resources.values()]
+    // by self-injecting `<style data-plugin-css="<id>/<path>">` at module scope. Mirror that only
+    // while the host is not consuming the envelope. On 0.2.3, DocumentStyles owns the same rules
+    // and orders replacement module records; a second factory-owned copy can outlive or re-order
+    // that ownership. Lightning CSS `[hash]` is stable across stylesheet content, so a stale copy
+    // still matches the current DOM and can win the cascade even though CSS is present.
+    const injection = [...resources.values()]
       .map(style => {
         const tagId = `${PLUGIN_ID}/${style.path}`
         const fallbackSelector = `style[data-plugin-css=" + JSON.stringify(${JSON.stringify(tagId)}) + "]`
         const hostSelector = `style[data-plugin=" + JSON.stringify(${JSON.stringify(PLUGIN_ID)}) + "][data-path=" + JSON.stringify(${JSON.stringify(style.path)}) + "]`
-        return `if (!__dshMetaStyles && typeof document !== "undefined" && document.querySelector("${hostSelector}") === null && document.querySelector("${fallbackSelector}") === null) { var __tag = document.createElement("style"); __tag.dataset.plugin = ${JSON.stringify(PLUGIN_ID)}; __tag.dataset.pluginCss = ${JSON.stringify(tagId)}; __tag.textContent = ${JSON.stringify(style.css)}; document.head.appendChild(__tag); __dshStyleTags.push(__tag); }\n`
+        return `if (!__dshMetaConsumed && typeof document !== "undefined" && document.querySelector("${hostSelector}") === null && document.querySelector("${fallbackSelector}") === null) { var __tag = document.createElement("style"); __tag.dataset.plugin = ${JSON.stringify(PLUGIN_ID)}; __tag.dataset.pluginCss = ${JSON.stringify(tagId)}; __tag.textContent = ${JSON.stringify(style.css)}; document.head.appendChild(__tag); __dshStyleTags.push(__tag); }\n`
       })
       .join('')
     // Remove the tags the plugin injected when the plugin unloads (0.2.3's DocumentStyles does the
     // same for meta-installed styles); wrapped around `apply`, so it must run after the chunk.
-    // Re-apply re-appends any tag the cleanup detached: cordis may call `apply` on a fresh context
-    // without re-running this factory, and the styles must come back with it.
+    // Re-apply reconciles first: once the host consumed the envelope or installed its own
+    // data-plugin/data-path elements, the fallback tags are dropped for good; otherwise any tag
+    // the cleanup detached is re-appended, since cordis may call `apply` on a fresh context
+    // without re-running this factory.
+    const hostOwnedSelector = `style[data-plugin=" + JSON.stringify(${JSON.stringify(PLUGIN_ID)}) + "][data-path]`
     const unloadWrap = `var __dshApply = module.exports.apply;\n`
-      + `if (typeof __dshApply === "function" && __dshStyleTags.length !== 0) { module.exports.apply = function (ctx) { if (typeof document !== "undefined") { for (var __r = 0; __r < __dshStyleTags.length; __r++) { if (!__dshStyleTags[__r].isConnected) { document.head.appendChild(__dshStyleTags[__r]); } } } var __result = __dshApply.apply(this, arguments); if (ctx !== undefined && ctx !== null && typeof ctx.effect === "function") { var __tags = __dshStyleTags.slice(); ctx.effect(function () { return function () { for (var __i = 0; __i < __tags.length; __i++) { __tags[__i].remove(); } }; }); } return __result; }; }\n`
+      + `if (typeof __dshApply === "function" && __dshStyleTags.length !== 0) { module.exports.apply = function (ctx) { var __live = __dshStyleTags; if (typeof document !== "undefined") { __live = []; for (var __r = 0; __r < __dshStyleTags.length; __r++) { var __t = __dshStyleTags[__r]; if (__dshMetaConsumed || document.querySelector("${hostOwnedSelector}") !== null) { __t.remove(); } else { __live.push(__t); if (!__t.isConnected) { document.head.appendChild(__t); } } } __dshStyleTags = __live; } var __result = __dshApply.apply(this, arguments); if (__live.length !== 0 && ctx !== undefined && ctx !== null && typeof ctx.effect === "function") { var __tags = __live.slice(); ctx.effect(function () { return function () { for (var __i = 0; __i < __tags.length; __i++) { __tags[__i].remove(); } }; }); } return __result; }; }\n`
     const banner = `window.__ModuleLoader__.load({ id: ${JSON.stringify(PLUGIN_ID)}, factory: (require) => {\nvar module = { exports: {} }; var exports = module.exports;\n`
-    const finalCode = `${banner}${injection}${chunk.code}\n${unloadWrap}return module.exports; }${metaSnippet} });\n`
+    const preamble = entries.length === 0 ? '' : `var __dshMetaConsumed = false;\nvar __dshStyleTags = [];\n`
+    const finalCode = `${preamble}${banner}${injection}${chunk.code}\n${unloadWrap}return module.exports; }${metaSnippet} });\n`
     await mkdir(dirname(OUT_FILE), { recursive: true })
     await writeFile(OUT_FILE, finalCode, 'utf8')
     console.log(`[build-client] 已生成 lib/client.js（${resources.size} 份样式表：meta().stylesheets + data-plugin-css 自注入回退）`)
