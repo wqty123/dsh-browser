@@ -104,7 +104,19 @@ export function managedElectronDir(home: string = dshHome()): string {
 
 function managedElectronBinary(): string | undefined {
   const pkgRoot = join(managedElectronDir(), 'node_modules', 'electron')
-  return electronDistExe(pkgRoot)
+  const executable = electronDistExe(pkgRoot)
+  if (executable === undefined) return undefined
+  // Match the upstream installer's own completeness test. A crashed extraction can leave
+  // dist/electron present before path.txt and dist/version are written; accepting that file as
+  // the managed runtime would make every later provisioning pass believe setup was already done.
+  const platformPath = process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : process.platform === 'win32' ? 'electron.exe' : 'electron'
+  try {
+    if (readFileSync(join(pkgRoot, 'path.txt'), 'utf8') !== platformPath) return undefined
+    if (readFileSync(join(pkgRoot, 'dist', 'version'), 'utf8').replace(/^v/, '') !== pkgVersion(pkgRoot)) return undefined
+  } catch {
+    return undefined
+  }
+  return executable
 }
 
 function resolveElectronPath(): string {
