@@ -76,15 +76,22 @@ test('the owning parent can rotate the embedded guest capability', () => {
   const { context, listeners } = page(undefined, true, undefined, oldToken)
   const tokenOf = () => new URL(context.__dshGuestToProxy('/next'), context.location.href).searchParams.get(GUEST_ACCESS_PARAM)
   assert.equal(tokenOf(), oldToken)
-  listeners.get('message')({ source: context.parent, origin: 'https://evil.example',
+  listeners.get('message')({ source: {}, origin: context.location.origin,
     data: { type: 'dsh.browser.guest.access', token: newToken } })
-  assert.equal(tokenOf(), oldToken, 'another origin cannot rotate the capability')
-  listeners.get('message')({ source: context.parent, origin: context.location.origin,
+  assert.equal(tokenOf(), oldToken, 'only the parent window can rotate the capability')
+  listeners.get('message')({ source: context.parent, origin: 'null',
     data: { type: 'dsh.browser.guest.access', token: 'short' } })
   assert.equal(tokenOf(), oldToken, 'malformed capabilities are ignored')
-  listeners.get('message')({ source: context.parent, origin: context.location.origin,
+  const forwarded = []
+  const nested = { getAttribute: name => name === 'src' ? guestPath('https://nested.example/') : null,
+    contentWindow: { postMessage(data) { forwarded.push(data) } } }
+  const ordinary = { getAttribute: name => name === 'src' ? 'https://ordinary.example/frame' : null,
+    contentWindow: { postMessage(data) { forwarded.push(['unexpected', data]) } } }
+  context.document.querySelectorAll = selector => selector === 'iframe' ? [nested, ordinary] : []
+  listeners.get('message')({ source: context.parent, origin: 'null',
     data: { type: 'dsh.browser.guest.access', token: newToken } })
   assert.equal(tokenOf(), newToken)
+  assert.deepEqual(forwarded, [{ type: 'dsh.browser.guest.access', token: newToken }], 'rotation propagates only down proxied guest frames')
 })
 
 test('an unavailable Storage shim cannot prevent the document identity handshake', () => {
