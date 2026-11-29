@@ -8,9 +8,10 @@ export interface ReferenceSourcePage {
   readonly reveal?: (snapshot: FrozenSnapshot, partId: string | undefined, signal: AbortSignal) => Promise<RevealStatus>
 }
 
-export type GuestReferenceCommand = (operation: 'text' | 'highlight' | 'element' | 'summary', spec: object, signal: AbortSignal) => Promise<Record<string, unknown>>
+export type GuestReferenceCommand = (operation: 'text' | 'highlight' | 'element' | 'summary' | 'autofill', spec: object, signal: AbortSignal) => Promise<Record<string, unknown>>
 
 const sources = new Map<string, { readonly owner: string; readonly reveal: NonNullable<ReferenceSourcePage['reveal']> }>()
+const autofillSources = new Map<string, { readonly owner: string; readonly fill: (url: string, credential: { username: string; password: string }, signal: AbortSignal) => Promise<Record<string, unknown>> }>()
 const pages = new Map<string, { readonly pageId: string; readonly url: string; readonly navigationUrl?: string }>()
 const pageListeners = new Set<() => void>()
 
@@ -36,6 +37,10 @@ export function registerIframePage(owner: string, viewportId: string, pageId: st
 
 export function registerIframeReference(pageId: string, owner: string, commands: (url: string) => GuestReferenceCommand): () => void {
   const key = referenceOwnerKey(owner)
+  autofillSources.set(pageId, { owner: key, fill: async (url, credential, signal) => {
+    signal.throwIfAborted()
+    return await commands(url)('autofill', credential, signal)
+  } })
   sources.set(pageId, { owner: key, reveal: async (snapshot, partId, signal) => {
     signal.throwIfAborted()
     if (referenceOwnerKey(snapshot.owner.sessionId ?? '') !== key) return 'session-mismatch'
@@ -57,7 +62,17 @@ export function registerIframeReference(pageId: string, owner: string, commands:
     }, signal)
     return result.ok === true && result.status === 'found' ? 'revealed' : result.status === 'ambiguous' ? 'ambiguous' : 'missing'
   } })
-  return () => { sources.delete(pageId) }
+  return () => { sources.delete(pageId); autofillSources.delete(pageId) }
+}
+
+export async function autofillIframePage(pageId: string, owner: string, url: string, credential: { username: string; password: string }, signal: AbortSignal): Promise<Record<string, unknown>> {
+  const source = autofillSources.get(pageId)
+  if (source === undefined || source.owner !== referenceOwnerKey(owner)) throw new Error('autofill target is unavailable')
+  try {
+    return await source.fill(url, credential, signal)
+  } finally {
+    credential.password = ''
+  }
 }
 
 export function iframeReferenceSource(pageId: string, owner: string): ReferenceSourcePage | undefined {

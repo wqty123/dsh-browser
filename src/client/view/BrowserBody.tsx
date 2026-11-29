@@ -24,11 +24,87 @@ import type { BrowserStore } from '../browser/store.ts'
 import { EngineSettingsDialog, SearchEngineMenu, ShortcutDialog, StartPage } from './StartPage.tsx'
 import { TakeoverBanner } from './TakeoverBanner.tsx'
 import { connectBrowserTakeover } from '../browser/takeover-channel.ts'
-import { iframePage, subscribeIframePages } from '../browser/iframe-reference.ts'
+import { autofillIframePage, iframePage, subscribeIframePages } from '../browser/iframe-reference.ts'
+import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
 import type { TakeoverNotice } from '../../takeover-protocol.ts'
 import css from './Browser.module.css'
 
 const EMPTY_FRAME = emptyBrowserFrame()
+
+interface CredentialMeta {
+  readonly id: string
+  readonly origin: string
+  readonly username: string
+}
+
+function PasswordFillControl(props: {
+  readonly owner: string
+  readonly pageId: string | undefined
+  readonly url: string | undefined
+  readonly t: BrowserBodyProps['t']
+}): ReactNode {
+  const { owner, pageId, url, t } = props
+  const [matches, setMatches] = useState<readonly CredentialMeta[]>([])
+  const [selected, setSelected] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (url === undefined || pageId === undefined) { setMatches([]); return }
+    let origin = ''
+    try { origin = new URL(url).origin } catch { setMatches([]); return }
+    const lifetime = new AbortController()
+    setFailed(false)
+    fetch(`${CREDENTIALS_ROUTE}?origin=${encodeURIComponent(origin)}`, { headers: { accept: 'application/json' }, signal: lifetime.signal })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || data.ok !== true || !Array.isArray(data.credentials)) throw new Error('credential lookup failed')
+        setMatches(data.credentials)
+        setSelected(data.credentials[0]?.id ?? '')
+      })
+      .catch(() => { if (!lifetime.signal.aborted) setMatches([]) })
+    return () => { lifetime.abort() }
+  }, [owner, pageId, url])
+  if (pageId === undefined || url === undefined || matches.length === 0) return null
+
+  const fill = async (): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    setFailed(false)
+    const lifetime = new AbortController()
+    try {
+      const credentialMeta = matches.find(item => item.id === selected) ?? matches[0]
+      const origin = new URL(url).origin
+      const response = await fetch(CREDENTIALS_ROUTE, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'use', id: credentialMeta.id, origin }),
+        signal: lifetime.signal,
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.ok !== true) throw new Error('credential read failed')
+      const credential = data.credential as { username: string; password: string }
+      const result = await autofillIframePage(pageId, owner, url, credential, lifetime.signal)
+      credential.password = ''
+      if (Number(result.filled ?? 0) < 1) throw new Error('login form not found')
+    } catch {
+      setFailed(true)
+    } finally {
+      lifetime.abort()
+      setBusy(false)
+    }
+  }
+
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      {matches.length > 1 && <select aria-label={t('password.fill')} value={selected} onChange={event => { setSelected(event.currentTarget.value) }} style={{ maxWidth: 120, font: 'inherit' }}>
+        {matches.map(item => <option key={item.id} value={item.id}>{item.username}</option>)}
+      </select>}
+      <button type="button" className={css.tool} aria-label={t('password.fill')} title={failed ? t('password.failed') : t('password.fill')} disabled={busy} onClick={() => { void fill() }}>
+        🔑
+      </button>
+    </span>
+  )
+}
 
 function SandboxPolicyIcon({ sandboxed }: { readonly sandboxed: boolean }): ReactNode {
   return (
@@ -238,6 +314,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           {unknown && <span className={css.addressChanged}>{t('address.changed')}</span>}
           <button type="submit" className={[css.tool, css.addressGo].join(' ')} aria-label={t('go')} title={t('go')}><IconLinkOutlineRegular /></button>
         </div>
+        <PasswordFillControl owner={sessionId} pageId={takeoverWebPage?.pageId} url={takeoverWebPage?.url} t={t} />
         <button type="button" className={css.tool} aria-label={t('external')} title={t('external')} disabled={externalUrl === undefined}
           onClick={externalUrl === undefined ? undefined : () => { window.open(externalUrl, '_blank', 'noopener,noreferrer') }}
         ><IconRightUpOutlineRegular size={14} /></button>
