@@ -14,7 +14,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import * as React from 'react'
 import { loadSettingsPanel } from './panel.ts'
-import { claimSettingsMount, markSettingsMounted } from './mount-guard.ts'
 
 /** 旧面板在运行期需要的模块；它只 require('react') 一个。 */
 function panelRequire(id: string): unknown {
@@ -27,15 +26,12 @@ function panelRequire(id: string): unknown {
  * @param ctx - 客户端上下文（`slots` 与 `locale` 由面板自己使用）。
  */
 export function applySettingsSection(ctx: Context): void {
-  // The host keeps the slot registration from the first apply, and HMR replaces this module in
-  // place, so a re-apply would register the same `settings.section` id twice — the host then fails
-  // the whole client registration and the panel disappears (issue #132). The flag is per page and
-  // is set only after a successful mount, so a genuinely failed mount still retries.
-  const scope = globalThis as unknown as Record<string, unknown>
-  if (!claimSettingsMount(scope)) return
+  // DSH 0.2.3 replacement tears down the old entry before applying the new bundle, so this
+  // registration must not carry a page-global “already mounted” latch: that latch outlives the
+  // replacement and permanently hides the section. The duplicate seen in issue #132 came from the
+  // upstream sidebar-browser client being active at the same time, not from a hot re-apply.
   try {
     loadSettingsPanel(panelRequire).apply(ctx as never)
-    markSettingsMounted(scope)
   } catch (error) {
     console.warn('[dsh-builtin-browser] settings section failed to mount', error)
   }

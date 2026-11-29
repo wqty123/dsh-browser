@@ -9,9 +9,11 @@
 # 这里刻意不写 `!!js` 之类自定义标签：bundle patch 由装配器按固定 schema 解析，
 # 只保留 patch 操作本身，取值走各行自己的配置默认值。
 
-# 1) 让位：DSH 自带（`dsh-web-app` bundle）的侧栏浏览器行 `ui-sidebar-browser` 与本包的同名能力
-#    争同一个标签类型，而 builtin 优先级更高——桌面端实测显示的是**上游那套面板**（没有起始页、
-#    没有本包的设置分节），表现为「快捷访问没了」。关掉它，由本包的客户端半提供面板。
+# 1) 让位：DSH 自带（`dsh-web-app` bundle）的侧栏浏览器行 `ui-sidebar-browser` 与本包
+#    提供同一类浏览器能力。这个 disable 只是首选布局：bundle patch 严格按
+#    `dsh.profile.bundles` 顺序覆盖，且用户 profile 层最后应用；因此它不能保证所有
+#    迁移/手工 profile 都禁用上游。正确性不依赖它——本包客户端用独立 locale / tab id /
+#    slot key 与上游共存，并通过 extension 优先级接管 `browser` kind（issue #132）。
 - id: ui-sidebar-browser
   disabled: true
 
