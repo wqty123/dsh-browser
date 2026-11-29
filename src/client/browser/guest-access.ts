@@ -21,12 +21,13 @@ function guestAccessToken(): string {
   return typeof token === 'string' ? token : ''
 }
 
-function writeGuestAccess(token: string, expiresAt: unknown): void {
+function writeGuestAccess(token: string, expiresAt: unknown, revocation: unknown): void {
   const previous = guestAccessToken()
   ;(globalThis as Record<string, unknown>)[GUEST_ACCESS_GLOBAL] = {
     ...guestAccess(),
     token,
     ...typeof expiresAt === 'number' ? { expiresAt } : {},
+    ...typeof revocation === 'string' && revocation !== '' ? { revocation } : {},
   }
   if (token === previous || typeof document === 'undefined') return
   for (const frame of document.querySelectorAll('iframe[data-sidebar-browser-frame="iframe"]')) {
@@ -49,7 +50,7 @@ async function renewGuestAccess(): Promise<void> {
     return
   }
   const body = await response.json() as { token?: unknown; expiresAt?: unknown }
-  if (typeof body.token === 'string' && body.token !== '') writeGuestAccess(body.token, body.expiresAt)
+  if (typeof body.token === 'string' && body.token !== '') writeGuestAccess(body.token, body.expiresAt, body.revocation)
 }
 
 function revokeGuestAccess(persisted: boolean): void {

@@ -73,6 +73,9 @@ test('a rotated capability is broadcast into live opaque guest frames', async t 
   t.after(mounted.cleanup)
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(sent, [{ type: 'dsh.browser.guest.access', token: 'b'.repeat(32) }])
+  mounted.calls.length = 0
+  mounted.listeners.pagehide({ persisted: false })
+  assert.deepEqual(mounted.calls[0].body, { token: 'b'.repeat(32), revocation: 'new-revocation' })
 })
 
 test('pagehide revokes the capability with a keepalive request unless the page is persisted', async t => {
