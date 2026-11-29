@@ -405,7 +405,20 @@ async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, de
     ...(Number.isSafeInteger(guestId) && guestId > 0) || typeof guestId === 'string' ? { guestId } : {},
   })
   const expression = `(async () => {
-    const api = globalThis.__dshBuiltinBrowser;
+    const api = (() => {
+      // The client publishes each live panel service into __dshBuiltinBrowserPanelServices and
+      // keeps __dshBuiltinBrowser pointing at the best one. Older builds only wrote the plain
+      // global, and other publishers can still overwrite it with a service this bridge cannot
+      // drive — the registry survives both, so prefer it when it holds anything.
+      const services = globalThis.__dshBuiltinBrowserPanelServices;
+      let best;
+      if (services && typeof services[Symbol.iterator] === 'function') {
+        for (const candidate of services) {
+          if (candidate && (best === undefined || (candidate.panelProtocol ?? 0) > (best.panelProtocol ?? 0))) best = candidate;
+        }
+      }
+      return best ?? globalThis.__dshBuiltinBrowser;
+    })();
     if (!api || api.panelProtocol < 5 || typeof api.initializePanel !== 'function') {
       return JSON.stringify({ ok: false, code: 'panel-initialization-failed', reason: 'reload the browser plugin client for transactional sidebar initialization' });
     }

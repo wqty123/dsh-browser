@@ -2714,3 +2714,38 @@ test('a third-party desktop shell hides bridge install / repair and recommends t
   assert.match(second, /官方 DeepSeek Harness Desktop 或 DSH Web/, 'the native sidebar follows')
   assert.match(textOf(tree).join(' | '), /第三方 Desktop 外壳/)
 })
+
+test('disposing the newest panel service republishes the surviving instance', async () => {
+  const host = makeHost(DEFAULT_SETTINGS)
+  const exports = bundleFactory()(host.requireFn)
+  // A ctx like mount()'s, except effect() keeps the returned cleanup so the test can dispose one
+  // "plugin instance" — the shape cordis produces when session plugin contexts are re-applied and
+  // disposed while another instance of this client is still live in the same renderer.
+  const makeCtx = () => {
+    const cleanups = []
+    return {
+      cleanups,
+      ctx: {
+        effect: (fn) => { const cleanup = fn(); if (typeof cleanup === 'function') cleanups.push(cleanup) },
+        locale: { register: () => {}, bind: () => (key) => key },
+        slots: { inject: (_name, fn) => fn(), register: () => {} },
+        inject: (_names, fn) => fn({ effect: (run) => { const cleanup = run(); if (typeof cleanup === 'function') cleanups.push(cleanup) } }),
+      },
+    }
+  }
+  if (activeSandbox.dshDesktop === undefined) activeSandbox.dshDesktop = {}
+  const first = makeCtx()
+  exports.apply(first.ctx)
+  const firstApi = activeSandbox.__dshBuiltinBrowser
+  assert.ok(firstApi && typeof firstApi.initializePanel === 'function', 'the first apply publishes its panel service')
+  const second = makeCtx()
+  exports.apply(second.ctx)
+  const secondApi = activeSandbox.__dshBuiltinBrowser
+  assert.ok(secondApi && secondApi !== firstApi, 'the second apply publishes its own panel service')
+  // The regression this guards: the last applier's cleanup deleted the global outright, so the
+  // bridge saw no api at all while an earlier, still-live instance went unpublished.
+  for (const cleanup of second.cleanups) cleanup()
+  assert.equal(activeSandbox.__dshBuiltinBrowser, firstApi, 'the surviving instance is republished')
+  for (const cleanup of first.cleanups) cleanup()
+  assert.equal(activeSandbox.__dshBuiltinBrowser, undefined, 'the global goes only when no service remains')
+})

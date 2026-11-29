@@ -2305,12 +2305,33 @@ const react = require("react")
       },
     }
     ctx.effect(() => {
-      globalThis.__dshBuiltinBrowser = api
+      // More than one copy of this client can be alive in one renderer at once: the host re-applies
+      // plugin contexts when sessions mount/unmount, and the upstream sidebar-browser client can
+      // stay enabled beside this one (issue #132). A bare `globalThis.__dshBuiltinBrowser = api`
+      // has two failure shapes there:
+      //   - the LAST applier's cleanup deletes the global while an earlier, still-live instance is
+      //     never republished → the bridge sees no api at all;
+      //   - a foreign publisher overwrites the global with an api this bridge cannot drive
+      //     (`panelProtocol` too low / no `initializePanel`).
+      // So every instance registers into a shared set and the global always names the best live
+      // service — the bridge reads the registry first, so a stale overwrite cannot shadow us.
+      const registry = globalThis.__dshBuiltinBrowserPanelServices ??= new Set()
+      registry.add(api)
+      const publish = () => {
+        let selected
+        for (const candidate of registry) {
+          if (selected === undefined || (candidate?.panelProtocol ?? -1) >= (selected?.panelProtocol ?? -1)) selected = candidate
+        }
+        if (selected !== undefined) globalThis.__dshBuiltinBrowser = selected
+        else if (globalThis.__dshBuiltinBrowser === api) delete globalThis.__dshBuiltinBrowser
+      }
+      publish()
       return () => {
         for (const transaction of initializing.values()) transaction.controller.abort(new Error("the panel service was disposed"))
         initializing.clear()
         releaseAllRendering()
-        if (globalThis.__dshBuiltinBrowser === api) delete globalThis.__dshBuiltinBrowser
+        registry.delete(api)
+        publish()
       }
     }, "dsh-builtin-browser: conversation panel service")
   }
