@@ -11,7 +11,7 @@
 
 ## Web 隔离与站点兼容性
 
-网页和嵌套 iframe 由代理承载，站点 Cookie 由插件保管，不读取 DSH 应用自己的凭据。DSH 0.2.3 的 Host 围栏会拒绝隔离来源发出的 `Origin: null` / cross-site 请求；插件因此只在精确 guest 代理路由上、且请求携带注入到所属应用文档的随机能力时，才通过宿主支持的 `webserver/request` 钩子提前接管。其它路由和缺少/错误能力的请求仍走原围栏。沙箱不放开 `allow-same-origin`，网页保持 opaque origin，不能触达 DSH 同源存储与接口。
+网页和嵌套 iframe 由代理承载，站点 Cookie 由插件保管，不读取 DSH 应用自己的凭据。DSH 0.2.3 的 Host 围栏会拒绝隔离来源发出的 `Origin: null` / cross-site 请求；插件因此只在精确 guest 代理路由上、且请求携带注入到所属应用文档、并随所属 Peer 失效的随机能力时，才通过宿主支持的 `webserver/request` 钩子提前接管。其它路由和缺少/错误能力的请求仍走原围栏。沙箱不放开 `allow-same-origin`，网页保持 opaque origin，不能触达 DSH 同源存储与接口。
 
 依赖跨窗口登录、worker 或其它受限能力的页面仍可能需要 Desktop 原生侧栏或本机浏览器。
 

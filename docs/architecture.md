@@ -16,7 +16,7 @@
 
 ## Web：隔离 guest 与引用通道
 
-手动 Web 浏览使用代理承载的 iframe，站点 Cookie 由代理负责，不与 DSH 应用认证共享。DSH 0.2.3 的 Host 围栏拒绝 opaque guest 的 `Origin: null` / cross-site 子资源请求；插件用宿主支持的 `webserver/request` 钩子只放行携带应用文档内随机能力的精确 guest 代理请求，因此沙箱不需要 `allow-same-origin`，网页继续保持 opaque origin。选区与回到原文指令通过校验的消息通道与所属对话交互；跨导航时必须匹配当前页面身份。引用先冻结结构化内容，再经同一个预览与定位流程供草稿、已发送消息和原文回跳使用。已发胶囊不需要重新抓取页面来还原预览。
+手动 Web 浏览使用代理承载的 iframe，站点 Cookie 由代理负责，不与 DSH 应用认证共享。DSH 0.2.3 的 Host 围栏拒绝 opaque guest 的 `Origin: null` / cross-site 子资源请求；插件用宿主支持的 `webserver/request` 钩子只放行携带应用文档内随机能力、且该能力所属 Peer 仍存活的精确 guest 代理请求，因此沙箱不需要 `allow-same-origin`，网页继续保持 opaque origin。选区与回到原文指令通过校验的消息通道与所属对话交互；跨导航时必须匹配当前页面身份。引用先冻结结构化内容，再经同一个预览与定位流程供草稿、已发送消息和原文回跳使用。已发胶囊不需要重新抓取页面来还原预览。
 
 Web 不提供原生子页或 CDP 工具。不能提供的能力显式报错，无独立 Electron 进程回退。
 

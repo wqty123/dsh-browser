@@ -1,7 +1,7 @@
 import { guestReferenceHandlerScript } from '../browser-reference/page-script.ts'
 import { guestStorageScript, type GuestStorageConfig } from './guest-storage-runtime.ts'
 import { guestCssRuntimeScript } from './guest-css-runtime.ts'
-import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../../assets/browser-policy.mjs'
+import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../../assets/browser-policy.mjs'
 
 /** Early, self-contained interception for documents served from the guest proxy. */
 export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig, referrerPolicy = '', accessToken = ''): string {
@@ -11,6 +11,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   let real = ${JSON.stringify(pageUrl).replace(/</gu, '\\u003c')};
   const route = ${JSON.stringify(GUEST_ROUTE)};
   const downloadParam = ${JSON.stringify(GUEST_DOWNLOAD_PARAM)};
+  const accessParam = ${JSON.stringify(GUEST_ACCESS_PARAM)};
   const attempt = fn => { try { return fn(); } catch {} };
   attempt(() => {
     const cache = { match: async () => undefined, matchAll: async () => [], keys: async () => [],
@@ -26,7 +27,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     if (!storageContext && !accessToken) return value;
     const url = new URL(value, location.href);
     if (storageContext) url.searchParams.set('storage-context', storageContext);
-    if (accessToken) url.searchParams.set('access-token', accessToken);
+    if (accessToken) url.searchParams.set(accessParam, accessToken);
     return value.startsWith('/') ? url.pathname + url.search + url.hash : url.href;
   };
   const realURL = value => {

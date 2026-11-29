@@ -39,7 +39,6 @@ function isGuestRequest(request: IncomingMessage): boolean {
   return request.url?.split('?')[0] === GUEST_ROUTE
 }
 
-
 /**
  * 浮条安装脚本；链接和表单由 guest runtime 统一处理。
  * @returns 注入到每个代理 HTML 末尾的 `<script>`。
