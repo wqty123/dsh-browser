@@ -7,9 +7,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
+import { gunzipSync } from 'node:zlib'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { BrowserToolError, toBrowserToolError } from '../src/tool-browser/errors.ts'
 import { readSurface } from '../src/tool-browser/state.ts'
+import { patchText } from '../dsh-host-patch/apply.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 const manifest = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'))
@@ -125,6 +127,16 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     assert.match(patched, /occurrence,retainTab,active,renderingHeld,useShortcuts/, 'RightbarSeat accepts the render hold passed to SidebarPanel')
     execFileSync(process.execPath, [script, 'restore', copy], { encoding: 'utf8', stdio: 'pipe' })
     assert.equal(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'), original, 'restore is byte-identical')
+
+    const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', 'v023-alpha3-revision1.json.gz'))).toString('utf8'))
+    const previousTarget = previous.targets.find(target => target.id === 'client')
+    const target = join(copy, 'lib', 'client.js')
+    writeFileSync(target, patchText(original, previousTarget))
+    writeFileSync(target + '.before-dsh-host-patch', original)
+    execFileSync(process.execPath, [script, 'apply', copy], { encoding: 'utf8', stdio: 'pipe' })
+    assert.match(readFileSync(target, 'utf8'), /occurrence,retainTab,active,renderingHeld,useShortcuts/, 'revision 1 upgrades instead of refusing its own backup')
+    execFileSync(process.execPath, [script, 'restore', copy], { encoding: 'utf8', stdio: 'pipe' })
+    assert.equal(readFileSync(target, 'utf8'), original, 'restore after the upgrade is byte-identical')
   } finally {
     rmSync(copy, { recursive: true, force: true })
   }

@@ -6,7 +6,7 @@
       "id": "client",
       "packageName": "@deepseek-ai/dsh-client-ui-sidebar-right",
       "file": "lib/client.js",
-      "marker": "cancelAnimationFrame(frame)",
+      "marker": "active,renderingHeld,useShortcuts",
       "edits": [
         {
           "before": "eact_dom=require(\"react-dom\");function TabMenuContent({targe",
