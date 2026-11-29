@@ -100,6 +100,9 @@ async function protectMasterKey(key: Buffer, keyFile: string): Promise<KeyEnvelo
   if (process.platform === 'win32') {
     try {
       const protectedKey = await windowsDpapi(key, true)
+      // A DPAPI-wrapped vault must not leave the same raw master key behind from an
+      // earlier file-key vault; possession of both files would bypass DPAPI entirely.
+      try { rmSync(keyFile, { force: true }) } catch { /* The vault still uses DPAPI; cleanup is best effort. */ }
       return { kind: 'windows-dpapi', data: protectedKey.toString('base64') }
     } catch {
       // The fallback is explicit in protection diagnostics. A failed DPAPI probe must not
