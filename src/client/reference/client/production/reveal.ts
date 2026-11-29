@@ -102,9 +102,7 @@ export function createRevealAdapter(options: ProductionRevealerOptions): RevealA
     validate(request: RevealRequest) {
       const owner = resolveOwner(request.referenceId)
       if (owner === undefined) return 'unknown-reference'
-      if (owner.sessionId !== request.sessionId || request.sessionId !== currentSessionId()) {
-        return 'session-mismatch'
-      }
+      if (owner.sessionId !== request.sessionId) return 'session-mismatch'
       return 'ok'
     },
     async locate(request: RevealRequest, _signal: AbortSignal): Promise<RevealLocation> {
@@ -153,10 +151,13 @@ export function createProductionRevealer(options: ProductionRevealerOptions): Pr
     if (parsed === undefined) {
       status = 'unknown-reference'
     } else {
+      const owner = options.resolveOwner(parsed.referenceId)
       const request: RevealRequest = {
         referenceId: parsed.referenceId,
         ...(parsed.partId === undefined ? {} : { partId: parsed.partId }),
-        sessionId: options.currentSessionId(),
+        // The frozen reference owns its conversation. A hidden dock must not make the link in
+        // another conversation report a spurious session mismatch just because it mounted later.
+        sessionId: owner?.sessionId ?? options.currentSessionId(),
         ...sourcePageId === undefined ? {} : { sourcePageId },
         ...navigate ? { navigate: true } : {},
       }

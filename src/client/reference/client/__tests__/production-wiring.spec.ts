@@ -239,6 +239,39 @@ describe('foundation #1 — the runtime follows the visible Session', () => {
   })
 })
 
+describe('foundation #1.5 — kept-alive docks cannot oscillate the runtime session', () => {
+  it('polls bound sessions in turn and keeps their cards separated', async () => {
+    const { runtime, transport } = harness('')
+    runtime.bindSession('sess-A')
+    runtime.bindSession('sess-B')
+    transport.records = [
+      makeDelivery({ state: 'prepared', sequence: 1, sessionId: 'sess-A' }),
+      makeDelivery({ state: 'prepared', sequence: 2, sessionId: 'sess-B', referenceId: 'ref-b', intentId: 'ref-b' }),
+    ]
+
+    await runtime.pollOnce()
+    await runtime.pollOnce()
+
+    expect(transport.deliveryCalls.map(call => call.sessionId)).toEqual(['sess-A', 'sess-B'])
+    expect(runtime.cards('sess-A')).toHaveLength(1)
+    expect(runtime.cards('sess-B')).toHaveLength(1)
+    expect(runtime.snapshot('sess-A').sessionId).toBe('sess-A')
+    expect(runtime.snapshot('sess-B').sessionId).toBe('sess-B')
+    expect(runtime.currentSessionId()).toBe('', 'binding a dock never moves a shared current session')
+  })
+
+  it('treats repeated dock binding as a no-op instead of publishing again', () => {
+    const { runtime } = harness('')
+    const listener = vi.fn()
+    runtime.subscribe(listener)
+    for (let index = 0; index < 20; index += 1) {
+      runtime.bindSession('sess-A')
+      runtime.bindSession('sess-B')
+    }
+    expect(listener).not.toHaveBeenCalled()
+  })
+})
+
 describe('foundation #2 — the dock repaints from the subscription', () => {
   it('notifies subscribers only when the visible content changes', async () => {
     const { runtime, transport } = harness()

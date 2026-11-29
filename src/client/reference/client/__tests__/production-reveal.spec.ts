@@ -61,10 +61,10 @@ describe('createProductionRevealer — /reference/reveal + understandable states
     expect(http.revealCalls).toEqual([{ referenceId: 'ref-mixed-1', partId: 'tb-1' }])
   })
 
-  it('reports session-mismatch when the link belongs to another DSH session (no reveal call)', async () => {
+  it('reveals through the frozen owner even when another dock mounted later', async () => {
     const { http, revealer } = setup({ current: 'sess-B' })
-    expect(await revealer.activate(URI)).toBe('session-mismatch')
-    expect(http.revealCalls).toHaveLength(0)
+    expect(await revealer.activate(URI)).toBe('revealed')
+    expect(http.revealCalls).toEqual([{ referenceId: 'ref-mixed-1', partId: 'tb-1' }])
   })
 
   it('reports unknown-reference for an id not in the knowledge set', async () => {

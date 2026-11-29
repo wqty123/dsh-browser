@@ -572,7 +572,7 @@ describe('production assembly — shared composer and sent capsules', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
-  it('refuses missing and cross-session references without opening a tab or contacting reveal', async () => {
+  it('refuses missing references while keeping the frozen owner usable after a session switch', async () => {
     const app = await assembled()
     await send(app.runtime)
     const missing = await app.sent(encodeBrowserRefUri({ referenceId: 'missing' }))
@@ -580,12 +580,10 @@ describe('production assembly — shared composer and sent capsules', () => {
     expect(app.runtime.referenceDetail('missing')).toBeUndefined()
     expect(app.runtime.snapshot().reveal?.status).toBe('unknown-reference')
     app.runtime.setSession('sess-B')
-    const foreign = await app.sent()
-    expect(foreign.querySelector('[data-reference-id]')).toBeNull()
-    await act(async () => { foreign.querySelector('button')!.click() })
-    expect(app.runtime.snapshot().reveal?.status).toBe('session-mismatch')
-    expect(app.reveals).toHaveLength(0)
-    expect(app.openTabIn).not.toHaveBeenCalled()
+    const owned = await app.sent()
+    expect(owned.querySelector('[data-reference-id]')).not.toBeNull()
+    await act(async () => { owned.querySelector('button')!.click() })
+    expect(app.reveals).toHaveLength(1)
   })
 
   it('never calls a tab-open request or an unacknowledged reply a successful reveal', async () => {
