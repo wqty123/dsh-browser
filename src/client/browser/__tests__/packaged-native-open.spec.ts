@@ -161,6 +161,7 @@ it('opens native documents through the shipped plugin and rc.3 sidebar bundles, 
     ]))
     const cssText = Object.values(stylesheets).map(sheet => sheet.text({ asset: url => url })).join('\n')
     expect(cssText).toMatch(/height:38px/)
+    expect(cssText).toMatch(/--dsw-alias-label-quaternary,color-mix\(in srgb, var\(--dsw-alias-label-secondary\) 40%, transparent\)/)
     const results = []
     for (const [viewId, url] of [['first', 'https://example.test/one'], ['first', 'https://example.test/one'], ['retry', 'https://example.test/two']]) {
       const result = await h.api.initializePanel('session-packaged', url, { viewId, deadline: Date.now() + 1500 })
