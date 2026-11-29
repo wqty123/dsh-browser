@@ -86,3 +86,16 @@ test('metadata-only inspection does not create or rewrite the cookie file', t =>
   assert.equal(peekLocalGuestCookies().inspect(new URL('https://example.com/')).state, 'cookie-none')
   assert.equal(readFileSync(file, 'utf8'), '{broken json')
 })
+
+
+test('reissuing an expired cookie gives it a new creation order', t => {
+  let now = 1_800_000_000_000
+  t.mock.method(Date, 'now', () => now)
+  const jar = new GuestCookieJar()
+  const url = new URL('https://www.example.com/')
+  jar.setCookies(url, ['SESSION=reissued; Max-Age=1; Path=/'])
+  now += 2_000
+  jar.setCookies(url, ['SESSION=older; Domain=example.com; Max-Age=3600; Path=/'])
+  jar.setCookies(url, ['SESSION=reissued; Max-Age=3600; Path=/'])
+  assert.equal(jar.getCookieHeader(url), 'SESSION=older; SESSION=reissued')
+})

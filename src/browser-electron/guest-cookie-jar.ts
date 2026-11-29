@@ -150,7 +150,10 @@ export class GuestCookieJar {
         && (entry.expiresAt === undefined || entry.expiresAt > now)
         && (domainMatches(cookie.domain, entry.domain) || domainMatches(entry.domain, cookie.domain))
         && pathMatches(path, entry.path))) continue
-      const key = matching[0]?.[0] ?? cookie.domain + '\0' + path + '\0' + name
+      const previous = matching[0]
+      const previousExpired = previous !== undefined && previous[1].expiresAt !== undefined && previous[1].expiresAt <= now
+      const key = previous !== undefined && !previousExpired ? previous[0] : cookie.domain + '\0' + path + '\0' + name
+      if (previous !== undefined && previousExpired) this.store.delete(previous[0])
       for (const [other] of matching) if (other !== key) this.store.delete(other)
       if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) this.store.delete(key)
       else this.store.set(key, cookie)
