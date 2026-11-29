@@ -89,6 +89,8 @@ export interface GuestCookieStatus {
   readonly nearestExpiry?: number
 }
 
+const MAX_EXPIRED_COOKIE_RECORDS = 200
+
 export class GuestCookieJar {
   private readonly store = new Map<string, ScopedCookie>()
   private readonly changed?: (cookies: readonly StoredCookie[]) => void
@@ -193,13 +195,19 @@ export class GuestCookieJar {
   getCookieHeader(target: URL, script = false, context?: { readonly site: URL; readonly topLevel: boolean; readonly method: string }): string | undefined {
     const now = Date.now()
     const matched: StoredCookie[] = []
+    let expiredRecords = 0
     for (const [key, value] of this.store) {
       const cookie = normalizeStoredCookie(value)
       if (cookie === undefined) {
         this.store.delete(key)
         continue
       }
-      if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) continue
+      if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) {
+        expiredRecords++
+        if (expiredRecords > MAX_EXPIRED_COOKIE_RECORDS) this.store.delete(key)
+        else if (cookie.value !== '') this.store.set(key, { ...cookie, value: '' })
+        continue
+      }
       if ((cookie.hostOnly ? cookie.domain !== target.hostname : !domainMatches(target.hostname, cookie.domain))
         || (cookie.secure && target.protocol !== 'https:')
         || (script && cookie.httpOnly)
