@@ -703,8 +703,9 @@ export async function handleGuest(
       return
     }
     if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
+      const bytes = Buffer.from(await upstream.arrayBuffer())
       writeHead(upstream.status, Object.fromEntries(out))
-      response.end(Buffer.from(await upstream.arrayBuffer()))
+      response.end(bytes)
       return
     }
     if (/^text\/css(?:;|$)/iu.test(type) && !(upstream.status >= 300 && upstream.status < 400)) {
