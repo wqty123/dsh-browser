@@ -2,6 +2,7 @@
 import type { DesktopBrowserReservation } from '../../types.ts'
 import type { BrowserPresentation } from '../view/BrowserPresentation.ts'
 import css from '../view/Browser.module.css'
+import { occlusionSamplePoints, webviewOccluded } from './webview-occlusion.ts'
 
 /** The Electron tag API used by its navigation provider. */
 export interface WebviewElement extends HTMLElement {
@@ -29,9 +30,22 @@ export interface ElectronPresentationEvents {
 
 /** Owns tag creation and attachment, without measuring or following another element. */
 export class ElectronWebviewPresentation implements BrowserPresentation {
+  /** Host attribute changes that can open, move or close a cover over the guest. */
+  static readonly occlusionAttributes = ['class', 'style', 'hidden', 'open', 'aria-hidden', 'inert']
   private element: WebviewElement | undefined
   private host: HTMLElement | undefined
   private zoomRevision = 0
+  private occlusionObserver: MutationObserver | undefined
+  private occlusionResizer: ResizeObserver | undefined
+  private occlusionQueued = false
+  private readonly queueOcclusionCheck = (): void => {
+    if (this.occlusionQueued) return
+    this.occlusionQueued = true
+    requestAnimationFrame(() => {
+      this.occlusionQueued = false
+      this.syncOcclusion()
+    })
+  }
   private scaleQuery: MediaQueryList | undefined
   private readonly ready = (): void => { void this.syncZoom() }
   private readonly scaleChanged = (): void => {
@@ -86,6 +100,7 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
     this.element = element
     element.addEventListener('dom-ready', this.ready)
     this.host.append(element)
+    this.startOcclusionWatch()
   }
 
   /**
@@ -99,6 +114,7 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
   /** Destroy only the guest DOM; a replacement may use the same mounted container. */
   clear(): void {
     this.zoomRevision++
+    this.stopOcclusionWatch()
     this.element?.removeEventListener('dom-ready', this.ready)
     this.element?.remove()
     this.element = undefined
@@ -109,6 +125,59 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
     this.clear()
     this.unwatchScale()
     this.host = undefined
+  }
+
+  /**
+   * A <webview> guest paints above every element in the host document: DOM
+   * z-index cannot cover it, so a modal or menu rendered over the sidebar
+   * area would sit under the guest. Watch the host for overlay, layout and
+   * resize changes — there is no interval poll — and hide the guest while
+   * any sampled point of its box is covered, restoring it when the cover
+   * clears.
+   */
+  private startOcclusionWatch(): void {
+    this.stopOcclusionWatch()
+    const element = this.element
+    if (element === undefined) return
+    this.occlusionObserver = new MutationObserver(mutations => {
+      // The guest's own attribute writes (the visibility this sets) must not
+      // requeue a check; every other host change can open or move a cover.
+      if (mutations.every(mutation => mutation.target === element)) return
+      this.queueOcclusionCheck()
+    })
+    this.occlusionObserver.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ElectronWebviewPresentation.occlusionAttributes,
+    })
+    this.occlusionResizer = new ResizeObserver(this.queueOcclusionCheck)
+    this.occlusionResizer.observe(element)
+    window.addEventListener('resize', this.queueOcclusionCheck)
+    this.queueOcclusionCheck()
+  }
+
+  private stopOcclusionWatch(): void {
+    this.occlusionObserver?.disconnect()
+    this.occlusionObserver = undefined
+    this.occlusionResizer?.disconnect()
+    this.occlusionResizer = undefined
+    window.removeEventListener('resize', this.queueOcclusionCheck)
+    this.occlusionQueued = false
+  }
+
+  private syncOcclusion(): void {
+    const element = this.element
+    if (element === undefined) {
+      this.stopOcclusionWatch()
+      return
+    }
+    const rect = element.getBoundingClientRect()
+    const tops = rect.width > 0 && rect.height > 0
+      ? occlusionSamplePoints(rect).map(([x, y]) => document.elementFromPoint(x, y))
+      : []
+    const visibility = webviewOccluded(element, tops, rect) ? 'hidden' : ''
+    if (element.style.visibility !== visibility) element.style.visibility = visibility
   }
 
   private watchScale(): void {
