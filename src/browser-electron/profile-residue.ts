@@ -1,7 +1,32 @@
-import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
+import { lstat, readdir, readFile, realpath, rm } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
 import { MAIN_EXTENSION_NAME } from './profile-extension.ts'
 import { runProfileCommand } from './profile-command.ts'
+
+/**
+ * Whether the profile dependency is gone after `pnpm remove`. Removing a `link:` dependency
+ * drops its manifest line but leaves the node_modules symlink behind; a link the manifest no
+ * longer owns is residue pointing at the caller's checkout, so it is deleted and counted absent.
+ * A real directory left behind is a genuine removal failure and is still reported installed.
+ */
+export async function profileDependencyAbsent(home: string): Promise<boolean> {
+  const profile = join(home, 'profiles', 'desktop')
+  const manifest = JSON.parse(await readFile(join(profile, 'package.json'), 'utf8')) as {
+    dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown>; optionalDependencies?: Record<string, unknown>
+  }
+  if (manifest.dependencies?.[MAIN_EXTENSION_NAME] !== undefined || manifest.devDependencies?.[MAIN_EXTENSION_NAME] !== undefined
+    || manifest.optionalDependencies?.[MAIN_EXTENSION_NAME] !== undefined) return false
+  const leftover = join(profile, 'node_modules', MAIN_EXTENSION_NAME)
+  const stat = await lstat(leftover).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined
+    throw error
+  })
+  if (stat === undefined) return true
+  // Junctions also report isSymbolicLink() via lstat; deleting a link touches only the profile's own edge.
+  if (!stat.isSymbolicLink()) return false
+  await rm(leftover, { force: true })
+  return true
+}
 
 export async function inspectProfileResidue(home: string): Promise<readonly string[]> {
   const profile = join(home, 'profiles', 'desktop')
