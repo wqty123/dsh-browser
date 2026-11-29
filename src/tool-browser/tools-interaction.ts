@@ -653,14 +653,16 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         const tools = (ctx as unknown as { get?: (name: string) => {
           execute?: (input: unknown) => Promise<unknown>
           setExecutor?: unknown
+          setRoot?: unknown
         } | undefined }).get?.('tools')
         if (tools?.execute === undefined) throw new Error('the tools service is not available on this surface')
         if (plan.tool === 'dsh_browser_download') throw new Error('the delivery tool must be a different tool from dsh_browser_download')
         exec.signal.throwIfAborted()
         const callId = 'handoff-' + globalThis.crypto.randomUUID()
-        // DSH's executor service accepts raw batches. Earlier runtimes accept one parsed call.
+        // DSH's executor service accepts raw batches. Alpha.3 keeps that batch API while
+        // replacing executor selection with root registries; earlier runtimes accept one parsed call.
         // Select the API before dispatch so a retry can never upload the same file twice.
-        const batched = typeof tools.setExecutor === 'function'
+        const batched = typeof tools.setExecutor === 'function' || typeof tools.setRoot === 'function'
         const answer = await tools.execute(batched ? {
           calls: [{ type: 'tool-call', id: callId, name: plan.tool, arguments: JSON.stringify(plan.args) }],
           agent: exec.agent,

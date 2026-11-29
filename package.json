@@ -94,8 +94,11 @@
     "@deepseek-ai/dsh-session": "workspace:^",
     "@deepseek-ai/dsh-settings": "workspace:^",
     "@types/node": "^22.0.0",
+    "@types/react": "~19.3.2",
+    "@types/react-dom": "~19.3.0",
     "lightningcss": "^1.32.0",
-    "react-dom": "^18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tldts": "6.1.86",
     "typescript": "^5.5.0",
     "undici": "7.30.1"
