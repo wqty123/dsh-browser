@@ -11,6 +11,7 @@ const previousSpecs = ['rc3', 'rc5'].flatMap(name => [9, 8, 7, 6, 5, 4, 3, 2, 1]
     ? gunzipSync(fs.readFileSync(new URL(`./${name}-revision${revision}.json.gz`, import.meta.url))).toString('utf8')
     : fs.readFileSync(new URL(`./${name}-revision${revision}.json`, import.meta.url), 'utf8'))))
   .concat(JSON.parse(fs.readFileSync(new URL('./tauri-revision1.json', import.meta.url), 'utf8')))
+  .concat([2, 1].map(revision => JSON.parse(gunzipSync(fs.readFileSync(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url))).toString('utf8'))))
 const suffix = '.before-dsh-host-patch'
 const digest = value => createHash('sha256').update(value).digest('hex')
 
