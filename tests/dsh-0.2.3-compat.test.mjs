@@ -145,18 +145,23 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     const patched = readFileSync(join(copy, 'lib', 'client.js'), 'utf8')
     new vm.Script(patched)
     assert.match(patched, /occurrence,retainTab,active,renderingHeld,useShortcuts/, 'RightbarSeat accepts the render hold passed to SidebarPanel')
+    const declared = new Set([...patched.matchAll(/(?:let|var|const|function|class)\s+(_deepseek_ai\w*)/g)].map(match => match[1]))
+    const used = new Set([...patched.matchAll(/\b(_deepseek_ai\w*)/g)].map(match => match[1]))
+    assert.deepEqual([...used].filter(name => !declared.has(name)), [], 'patched bundle only references bindings it declares')
     execFileSync(process.execPath, [script, 'restore', copy], { encoding: 'utf8', stdio: 'pipe' })
     assert.equal(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'), original, 'restore is byte-identical')
 
-    const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', 'v023-alpha3-revision1.json.gz'))).toString('utf8'))
-    const previousTarget = previous.targets.find(target => target.id === 'client')
     const target = join(copy, 'lib', 'client.js')
-    writeFileSync(target, patchText(original, previousTarget))
-    writeFileSync(target + '.before-dsh-host-patch', original)
-    execFileSync(process.execPath, [script, 'apply', copy], { encoding: 'utf8', stdio: 'pipe' })
-    assert.match(readFileSync(target, 'utf8'), /occurrence,retainTab,active,renderingHeld,useShortcuts/, 'revision 1 upgrades instead of refusing its own backup')
-    execFileSync(process.execPath, [script, 'restore', copy], { encoding: 'utf8', stdio: 'pipe' })
-    assert.equal(readFileSync(target, 'utf8'), original, 'restore after the upgrade is byte-identical')
+    for (const revision of [1, 2, 3]) {
+      const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', `v023-alpha3-revision${revision}.json.gz`))).toString('utf8'))
+      const previousTarget = previous.targets.find(item => item.id === 'client')
+      writeFileSync(target, patchText(original, previousTarget))
+      writeFileSync(target + '.before-dsh-host-patch', original)
+      execFileSync(process.execPath, [script, 'apply', copy], { encoding: 'utf8', stdio: 'pipe' })
+      assert.equal(readFileSync(target, 'utf8'), patched, `revision ${revision} upgrades byte-identical to the current patch`)
+      execFileSync(process.execPath, [script, 'restore', copy], { encoding: 'utf8', stdio: 'pipe' })
+      assert.equal(readFileSync(target, 'utf8'), original, 'restore after the upgrade is byte-identical')
+    }
   } finally {
     rmSync(copy, { recursive: true, force: true })
   }
