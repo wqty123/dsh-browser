@@ -485,7 +485,9 @@ export interface CdpCookie {
  *
  * CDP returns `cssContentSize` (the whole document) and `cssLayoutViewport` (what is
  * visible); the newer spellings `contentSize` / `layoutViewport` appear on some
- * versions, so both are accepted. Returns undefined when neither is usable, leaving the
+ * versions, so both are accepted. A content box serializes its dimensions as
+ * `width`/`height`, while a layout viewport serializes them as `clientWidth`/`clientHeight`
+ * beside its page offset. Returns undefined when neither is usable, leaving the
  * caller to capture unscaled rather than guess.
  * @param metrics - the raw CDP response.
  * @returns the document and viewport size in CSS pixels.
@@ -494,9 +496,11 @@ export function layoutSize(metrics: Record<string, unknown>): { width: number; h
   const pick = (candidates: readonly unknown[]): { width: number; height: number } | undefined => {
     for (const candidate of candidates) {
       if (typeof candidate !== 'object' || candidate === null) continue
-      const box = candidate as { width?: unknown; height?: unknown }
-      if (typeof box.width === 'number' && typeof box.height === 'number' && box.width > 0 && box.height > 0) {
-        return { width: box.width, height: box.height }
+      const box = candidate as { width?: unknown; height?: unknown; clientWidth?: unknown; clientHeight?: unknown }
+      const width = typeof box.width === 'number' ? box.width : box.clientWidth
+      const height = typeof box.height === 'number' ? box.height : box.clientHeight
+      if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) {
+        return { width, height }
       }
     }
     return undefined

@@ -500,15 +500,16 @@ export abstract class ProviderMedia extends ProviderInteraction {
       )
       const size = layoutSize(metrics)
       if (size !== undefined) {
+        const width = request.fullPage === true ? size.width : size.viewportWidth
         const height = request.fullPage === true ? size.height : size.viewportHeight
-        const byWidth = request.maxWidth !== undefined && size.width > 0 ? request.maxWidth / size.width : 1
+        const byWidth = request.maxWidth !== undefined && width > 0 ? request.maxWidth / width : 1
         const byHeight = request.maxHeight !== undefined && height > 0 ? request.maxHeight / height : 1
         const scale = Math.min(1, byWidth, byHeight)
         // What the caller will actually receive. Recorded before the branch below, because the
         // size is worth reporting even when no scaling happened (scale 1).
-        rendered = { width: Math.round(size.width * scale), height: Math.round(height * scale) }
+        rendered = { width: Math.round(width * scale), height: Math.round(height * scale) }
         if (scale < 1) {
-          params.clip = { x: 0, y: 0, width: size.width, height, scale }
+          params.clip = { x: 0, y: 0, width, height, scale }
           // The clip defines the captured area; captureBeyondViewport must not also apply.
           delete params.captureBeyondViewport
         }

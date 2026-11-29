@@ -72,7 +72,7 @@ test('a cookie with no usable domain is skipped, not sent to CDP malformed', () 
 test('the layout size accepts both CDP spellings', () => {
   const modern = layoutSize({
     cssContentSize: { width: 1000, height: 2000 },
-    cssLayoutViewport: { width: 1000, height: 800 },
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 800 },
   })
   assert.deepEqual(modern, { width: 1000, height: 2000, viewportHeight: 800, viewportWidth: 1000 })
 
