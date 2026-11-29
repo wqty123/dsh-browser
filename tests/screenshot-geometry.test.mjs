@@ -1,4 +1,6 @@
 // Issue #140: a screenshot whose native capture describes another surface must not reach the caller.
+// Issue #146: CDP's real viewport keys are `clientWidth`/`clientHeight`; missing them makes a
+// viewport capture scale itself by the document height and become a narrow strip.
 //
 // Measured on a real machine: the page reported a 1254×707 layout viewport, while the native capture
 // answered 231×960 — same document (a magenta background set through `execute` was in the image), but
@@ -11,29 +13,27 @@ import assert from 'node:assert/strict'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
 
-const VIEWPORT = { cssLayoutViewport: { width: 1254, height: 707 }, cssContentSize: { width: 1254, height: 1500 } }
+const VIEWPORT = {
+  cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1254, clientHeight: 707 },
+  cssContentSize: { width: 1254, height: 1500 },
+}
 
-/** A self-hosted view: it has `capture` (the native path) and answers CDP commands. */
-function makeHost(nativeSize) {
-  const sent = []
-  const view = {
-    id: 'view1',
-    async capture() {
-      return { base64: Buffer.from('native').toString('base64'), mime: 'image/png', width: nativeSize.width, height: nativeSize.height }
-    },
-    async sendCommand(method, params, options) {
-      sent.push({ method, params, options })
-      if (method === 'Runtime.evaluate') {
-        const expression = params?.expression ?? ''
-        if (expression.includes('timeOrigin')) return { result: { value: '1|complete' } }
-        if (expression.includes('document.title')) return { result: { value: 'about:blank\u0000Example' } }
-        return { result: { value: { ok: true } } }
-      }
-      if (method === 'Page.getLayoutMetrics') return VIEWPORT
-      if (method === 'Page.captureScreenshot') return { data: Buffer.from('cdp').toString('base64') }
-      return {}
-    },
+function answers(view, sent) {
+  view.sendCommand = async (method, params, options) => {
+    sent.push({ method, params, options })
+    if (method === 'Runtime.evaluate') {
+      const expression = params?.expression ?? ''
+      if (expression.includes('timeOrigin')) return { result: { value: '1|complete' } }
+      if (expression.includes('document.title')) return { result: { value: 'about:blank\u0000Example' } }
+      return { result: { value: { ok: true } } }
+    }
+    if (method === 'Page.getLayoutMetrics') return view.metrics
+    if (method === 'Page.captureScreenshot') return { data: Buffer.from('cdp').toString('base64') }
+    return {}
   }
+}
+
+function hostOf(view, sent) {
   return {
     sent,
     createView() { return view },
@@ -43,6 +43,28 @@ function makeHost(nativeSize) {
     showView() {},
     async presentView() {},
   }
+}
+
+/** A self-hosted view: it has `capture` (the native path) and answers CDP commands. */
+function makeHost(nativeSize) {
+  const sent = []
+  const view = {
+    id: 'view1',
+    metrics: VIEWPORT,
+    async capture() {
+      return { base64: Buffer.from('native').toString('base64'), mime: 'image/png', width: nativeSize.width, height: nativeSize.height }
+    },
+  }
+  answers(view, sent)
+  return hostOf(view, sent)
+}
+
+/** An installed-browser view: no native capture, so the screenshot must use CDP. */
+function makeCdpHost(metrics) {
+  const sent = []
+  const view = { id: 'view1', metrics }
+  answers(view, sent)
+  return hostOf(view, sent)
 }
 
 test('a native capture that disagrees with the page viewport is replaced by a CDP viewport clip', async () => {
@@ -73,4 +95,122 @@ test('a capture with a different device scale factor but the same shape is kept'
   host.sent.length = 0
   await provider.screenshot(session)
   assert.equal(host.sent.some(entry => entry.method === 'Page.captureScreenshot'), false, 'aspect ratio is the test, not pixel equality')
+})
+
+test('a viewport screenshot is scaled by the viewport, never by the document size', async () => {
+  const host = makeCdpHost({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1029, clientHeight: 769 },
+    cssContentSize: { width: 4096, height: 5145 },
+  })
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  const shot = await provider.screenshot(session, { maxWidth: 1280, maxHeight: 960 })
+  const capture = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
+  assert.deepEqual(capture.params.clip, { x: 0, y: 0, width: 1029, height: 769, scale: 1 })
+  assert.deepEqual({ width: shot.width, height: shot.height }, { width: 1029, height: 769 })
+})
+
+test('a high-DPI viewport is downscaled to the bitmap caps', async () => {
+  const host = makeCdpHost({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1029, clientHeight: 769 },
+    layoutViewport: { pageX: 0, pageY: 0, clientWidth: 2058, clientHeight: 1538 },
+    cssContentSize: { width: 1029, height: 5145 },
+    contentSize: { width: 2058, height: 10290 },
+  })
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  const shot = await provider.screenshot(session, { maxWidth: 1280, maxHeight: 960 })
+  const capture = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
+  assert.deepEqual(capture.params.clip, { x: 0, y: 0, width: 1029, height: 769, scale: 1280 / 2058 })
+  assert.deepEqual({ width: shot.width, height: shot.height }, { width: 1280, height: 957 })
+})
+
+test('browser zoom converts the viewport clip to DIPs before applying bitmap caps', async () => {
+  const host = makeCdpHost({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 500 },
+    layoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 500 },
+    cssVisualViewport: { clientWidth: 1000, clientHeight: 500, zoom: 0.5 },
+    cssContentSize: { width: 1000, height: 5000 },
+    contentSize: { width: 1000, height: 5000 },
+  })
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  const shot = await provider.screenshot(session, { maxWidth: 500, maxHeight: 960 })
+  const capture = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
+  assert.deepEqual(capture.params.clip, { x: 0, y: 0, width: 500, height: 250, scale: 0.5 })
+  assert.deepEqual({ width: shot.width, height: shot.height }, { width: 500, height: 250 })
+})
+
+test('a region clip is converted from document CSS pixels to capture DIPs', async () => {
+  const host = makeCdpHost({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 500 },
+    layoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 500 },
+    cssVisualViewport: { clientWidth: 1000, clientHeight: 500, zoom: 0.5 },
+    cssContentSize: { width: 1000, height: 5000 },
+  })
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  await provider.screenshot(session, { clip: { x: 10, y: 20, width: 100, height: 200 } })
+  const capture = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
+  assert.deepEqual(capture.params.clip, { x: 5, y: 10, width: 50, height: 100, scale: 1 })
+})
+
+test('cancelling a region screenshot during its metrics lookup prevents the capture', async () => {
+  const host = makeCdpHost({})
+  const view = host.createView()
+  let releaseMetrics
+  view.sendCommand = async (method, params, options) => {
+    host.sent.push({ method, params, options })
+    if (method === 'Runtime.evaluate') return { result: { value: { ok: true } } }
+    if (method === 'Page.getLayoutMetrics') return await new Promise(resolve => { releaseMetrics = resolve })
+    if (method === 'Page.captureScreenshot') return { data: Buffer.from('cdp').toString('base64') }
+    return {}
+  }
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  const controller = new AbortController()
+  const shot = provider.screenshot(session, { clip: { x: 10, y: 20, width: 100, height: 200 } }, controller.signal)
+  await new Promise(resolve => setImmediate(resolve))
+  controller.abort(new Error('turn stopped'))
+  await assert.rejects(shot, /turn stopped/)
+  releaseMetrics?.({ cssVisualViewport: { zoom: 1 } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(host.sent.some(entry => entry.method === 'Page.captureScreenshot'), false)
+})
+
+test('a viewport width cap still downscales a wide viewport', async () => {
+  const host = makeCdpHost({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1500, clientHeight: 1000 },
+    cssContentSize: { width: 1500, height: 5145 },
+  })
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  const shot = await provider.screenshot(session, { maxWidth: 1024, maxHeight: 960 })
+  const capture = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
+  assert.equal(capture.params.clip.width, 1500)
+  assert.equal(capture.params.clip.height, 1000)
+  assert.equal(capture.params.clip.scale, 1024 / 1500)
+  assert.deepEqual({ width: shot.width, height: shot.height }, { width: 1024, height: 683 })
+})
+
+test('a full-page screenshot still scales by the whole document', async () => {
+  const host = makeCdpHost({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1029, clientHeight: 769 },
+    cssContentSize: { width: 4096, height: 5145 },
+  })
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  await provider.screenshot(session, { fullPage: true, maxWidth: 1280, maxHeight: 960 })
+  const capture = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
+  assert.equal(capture.params.clip.width, 4096)
+  assert.equal(capture.params.clip.height, 5145)
+  assert.equal(capture.params.captureBeyondViewport, true, 'scaling must not turn off whole-document rendering')
+  assert.ok(capture.params.clip.scale < 1, 'the document is downscaled to fit the requested image bounds')
 })

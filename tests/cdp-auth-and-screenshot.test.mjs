@@ -72,7 +72,7 @@ test('a cookie with no usable domain is skipped, not sent to CDP malformed', () 
 test('the layout size accepts both CDP spellings', () => {
   const modern = layoutSize({
     cssContentSize: { width: 1000, height: 2000 },
-    cssLayoutViewport: { width: 1000, height: 800 },
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 800 },
   })
   assert.deepEqual(modern, { width: 1000, height: 2000, viewportHeight: 800, viewportWidth: 1000 })
 
@@ -99,13 +99,16 @@ test('a size without a viewport falls back to the document height', () => {
 // The scale itself is computed inside the screenshot path, but its inputs are these
 // values; pinning the arithmetic here keeps the formula honest.
 test('the downscale factor never upscales', () => {
-  const scaleFor = (maxWidth, maxHeight, width, height) => {
-    const byWidth = maxWidth !== undefined && width > 0 ? maxWidth / width : 1
-    const byHeight = maxHeight !== undefined && height > 0 ? maxHeight / height : 1
+  const scaleFor = (maxWidth, maxHeight, width, height, raster = 1) => {
+    const bitmapWidth = width * raster
+    const bitmapHeight = height * raster
+    const byWidth = maxWidth !== undefined && bitmapWidth > 0 ? maxWidth / bitmapWidth : 1
+    const byHeight = maxHeight !== undefined && bitmapHeight > 0 ? maxHeight / bitmapHeight : 1
     return Math.min(1, byWidth, byHeight)
   }
   assert.equal(scaleFor(500, undefined, 1000, 800), 0.5, 'half the width')
   assert.equal(scaleFor(undefined, 200, 1000, 800), 0.25, 'a quarter for the height')
   assert.equal(scaleFor(2000, 2000, 1000, 800), 1, 'a larger cap does not enlarge the image')
   assert.equal(scaleFor(500, 200, 1000, 800), 0.25, 'the tighter of the two caps wins')
+  assert.equal(scaleFor(1000, 2000, 1000, 800, 2), 0.5, 'the caps bound device pixels, not CSS pixels')
 })
