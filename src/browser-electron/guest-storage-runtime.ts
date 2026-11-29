@@ -1,4 +1,4 @@
-export interface GuestStorageConfig { readonly token: string; readonly context: string; readonly cookies?: string }
+export interface GuestStorageConfig { readonly token: string; readonly context: string; readonly cookies?: string; readonly accessToken?: string }
 
 /** Synchronous Web Storage remains isolated from the application's real origin. */
 export function guestStorageScript(config: GuestStorageConfig): string {
@@ -6,7 +6,8 @@ export function guestStorageScript(config: GuestStorageConfig): string {
     const config = ${JSON.stringify(config).replace(/</gu, '\\u003c')};
     const XHR = XMLHttpRequest, open = XHR.prototype.open, send = XHR.prototype.send, header = XHR.prototype.setRequestHeader;
     const rpc = (area, op, key, value) => {
-      const endpoint = location.pathname + '?u=' + encodeURIComponent(real) + '&storage-token=' + encodeURIComponent(config.token);
+      const endpoint = location.pathname + '?u=' + encodeURIComponent(real) + '&storage-token=' + encodeURIComponent(config.token)
+        + (config.accessToken ? '&access-token=' + encodeURIComponent(config.accessToken) : '');
       const xhr = new XHR();
       open.call(xhr, 'POST', endpoint, false);
       header.call(xhr, 'content-type', 'text/plain;charset=UTF-8');

@@ -1,5 +1,5 @@
 /// <reference path="../css-modules.d.ts" />
-import { GUEST_ROUTE, RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../../../assets/browser-policy.mjs'
+import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM, GUEST_ROUTE, RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../../../assets/browser-policy.mjs'
 /** Iframe DOM and revision-tagged load observations. */
 import type { BrowserTarget } from '../browser/url.ts'
 import type { BrowserPresentation } from './BrowserPresentation.ts'
@@ -15,10 +15,18 @@ import { reportReferenceCaptureFailure } from '../reference-intents.ts'
 import type { BrowserChildTabRequest } from '../../types.ts'
 
 /** Route Web pages through the opaque-origin proxy. */
+function guestAccessToken(): string {
+  const access = (globalThis as Record<string, unknown>)[GUEST_ACCESS_GLOBAL]
+  if (access !== null && typeof access === 'object' && typeof (access as { token?: unknown }).token === 'string') return (access as { token: string }).token
+  return ''
+}
+
 function guestProxyUrl(url: string, context: string): string {
   if (!/^https?:\/\//iu.test(url)) return url
   if (url.includes(GUEST_ROUTE)) return url
+  const token = guestAccessToken()
   return `${location.origin}${GUEST_ROUTE}?u=${encodeURIComponent(url)}&runtime=3&storage-context=${encodeURIComponent(context)}`
+    + (token === '' ? '' : `&${GUEST_ACCESS_PARAM}=${encodeURIComponent(token)}`)
 }
 
 function capturedSourceUrl(value: unknown): unknown {
@@ -79,11 +87,9 @@ export class IframePresentation implements BrowserPresentation {
   private identityTimer: ReturnType<typeof setTimeout> | undefined
   private identityRetried = false
   private readonly receive = (event: MessageEvent): void => {
-    // A sandboxed guest posts from the opaque origin `null`. A carrier that granted the guest its
-    // own origin (storage-compatible mode) posts from this application's origin instead. Both can
-    // only be this frame's own document; the source check is what proves it, and any other origin
-    // is a different frame and is dropped.
-    const ownOrigin = event.origin === 'null' || event.origin === location.origin
+    // A sandboxed guest posts from the opaque origin `null`. The source check proves the frame, and
+    // any other origin — including this application's own — belongs to a different, trusted frame.
+    const ownOrigin = event.origin === 'null'
     if (!ownOrigin || event.source !== this.element?.contentWindow) return
     const data = event.data
     if (data?.type === 'dsh.browser.guest.child.request') {

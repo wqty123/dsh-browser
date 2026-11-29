@@ -16,7 +16,7 @@ jobs:
       matrix:
         # The lines this plugin verifies: the oldest one the host patch supports, the line the
         # official desktop ships, and the newest DSH prerelease.
-        dsh: ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.2']
+        dsh: ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.3']
     name: test (DSH ${{ matrix.dsh }})
     env:
       DSH_VERSION: ${{ matrix.dsh }}

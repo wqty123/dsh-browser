@@ -169,6 +169,6 @@ node scripts/verify-runtime-status.mjs        # 与上面同一个 profile 解�
 
 这个范围在 **semver 默认语义**下**不匹配**任何带预发布标签的版本(如 `0.2.3-alpha.2`)—— 规范如此:预发布只被"同一 major.minor.patch 元组"的比较器允许。
 
-DSH 判定时用的是 `includePrerelease: true`,因此 `0.2.2-rc.3+` 与 `0.2.3-alpha.2` 等预发布宿主**实际都在范围内**。若某个外部工具用默认语义得出"不兼容",那是它的语义与 DSH 不同,不是这里的声明写错了。
+DSH 判定时用的是 `includePrerelease: true`,因此 `0.2.2-rc.3+` 与 `0.2.3-alpha.3` 等预发布宿主**实际都在范围内**。若某个外部工具用默认语义得出"不兼容",那是它的语义与 DSH 不同,不是这里的声明写错了。
 
 `engines.dsh` 里不接受 `workspace:` 值(只有 peers 接受);写成那样等于声明不兼容。

@@ -1,5 +1,5 @@
 import { hostMessages } from '../../assets/browser-messages.mjs'
-import { GUEST_ROUTE, RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../../assets/browser-policy.mjs'
+import { GUEST_ACCESS_PARAM, GUEST_ROUTE, RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../../assets/browser-policy.mjs'
 /**
  * Web guests execute in CSP-sandboxed opaque origins, including direct document loads.
  * Only this proxy prefix is available to guest network requests. App storage, APIs,
@@ -198,12 +198,13 @@ const DROP_RESPONSE_HEADERS = new Set([
 /**
  * Encode a target URL for the proxy prefix.
  * @param target - absolute http(s) URL.
+ * @param accessToken - opaque-guest capability to preserve in the rewritten reference.
  * @returns the path the iframe navigates to.
  */
-export function guestPath(target: string): string {
+export function guestPath(target: string, accessToken = ''): string {
   // The host's route registry only registers EXACT paths, so the target rides in a query parameter
-  // instead of the path. Every rewritten reference keeps the same shape.
-  return `${GUEST_ROUTE}?u=${encodeURIComponent(target)}`
+  // instead of the path. Every rewritten reference keeps the same shape, including the opaque-guest capability.
+  return `${GUEST_ROUTE}?u=${encodeURIComponent(target)}` + (accessToken === '' ? '' : `&${GUEST_ACCESS_PARAM}=${encodeURIComponent(accessToken)}`)
 }
 
 /**
@@ -250,13 +251,13 @@ function escapeAttribute(value: string, quote: string): string {
   })
 }
 
-function proxyReference(raw: string, base: URL): string | undefined {
+function proxyReference(raw: string, base: URL, accessToken = ''): string | undefined {
   const trimmed = raw.trim()
   if (trimmed === '' || trimmed.startsWith('#')) return undefined
   try {
     const absolute = new URL(trimmed, base)
     if (absolute.protocol !== 'http:' && absolute.protocol !== 'https:') return undefined
-    return guestPath(absolute.href)
+    return guestPath(absolute.href, accessToken)
   } catch {
     return undefined
   }
@@ -281,10 +282,11 @@ function stripDocumentPolicies(html: string): string {
  * Rewrite one document so its own links and assets stay inside the proxy.
  * @param html - the fetched document.
  * @param base - the original document URL used for relative references.
+ * @param accessToken - opaque-guest capability to preserve in every rewritten reference.
  * @returns the rewritten document.
  */
-export function rewriteDocument(html: string, base: URL): string {
-  const proxied = (raw: string): string | undefined => proxyReference(raw, base)
+export function rewriteDocument(html: string, base: URL, accessToken = ''): string {
+  const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken)
   const attributes = (tag: string): string => {
     const isLink = /^<link\b/iu.test(tag)
     return tag.replace(
@@ -372,6 +374,7 @@ export async function handleGuest(
   }
   const query = new URLSearchParams((request.url ?? '').split('?')[1] ?? '')
   const session = query.get('s') ?? sessionId
+  const accessToken = query.get(GUEST_ACCESS_PARAM) ?? ''
   const target = guestTarget(request.url ?? '')
   if (target === undefined) {
     writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
@@ -594,7 +597,7 @@ export async function handleGuest(
         response.end('guest proxy: redirect target is not allowed')
         return
       }
-      out.set('location', guestPath(next.href) + (session === '' ? '' : '&s=' + encodeURIComponent(session)))
+      out.set('location', guestPath(next.href, accessToken) + (session === '' ? '' : '&s=' + encodeURIComponent(session)))
     }
     const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
     const length = Number(upstream.headers.get('content-length') ?? '0')
@@ -611,7 +614,7 @@ export async function handleGuest(
         response.end(bytes)
         return
       }
-      const css = rewriteCss(decoded, value => proxyReference(value, target))
+      const css = rewriteCss(decoded, value => proxyReference(value, target, accessToken))
       out.delete('etag')
       out.delete('content-md5')
       out.set('content-type', 'text/css; charset=utf-8')
@@ -632,9 +635,9 @@ export async function handleGuest(
     const context = query.get('storage-context') ?? randomUUID()
     const storageConfig = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
       && /^[\w:-]{16,128}$/u.test(context)
-      ? { token: (storage ?? localGuestStorage()).issue(target.origin, context), context, cookies: cookieJar.getDocumentCookie(target) } : undefined
-    const runtime = '<script data-dsh-guest-runtime="1">' + guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '') + '</script>'
-    let body = rewriteDocument(raw, target)
+      ? { token: (storage ?? localGuestStorage()).issue(target.origin, context), context, cookies: cookieJar.getDocumentCookie(target), accessToken } : undefined
+    const runtime = '<script data-dsh-guest-runtime="1">' + guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken) + '</script>'
+    let body = rewriteDocument(raw, target, accessToken)
     if (/<head\b[^>]*>/iu.test(body)) body = body.replace(/<head\b[^>]*>/iu, match => match + runtime)
     else if (/<html\b[^>]*>/iu.test(body)) body = body.replace(/<html\b[^>]*>/iu, match => match + '<head>' + runtime + '</head>')
     else body = runtime + body

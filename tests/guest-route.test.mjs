@@ -681,7 +681,7 @@ test('HTML sub-requests stay raw by explicit marker or fetch destination; framin
     assert.equal(result.headers['content-type'], 'text/html')
     assert.equal(result.body, '<a href="/raw">fragment</a>')
     assert.equal(result.headers['x-frame-options'], undefined)
-    assert.match(result.headers['content-security-policy'], /sandbox allow-scripts allow-forms allow-same-origin;/)
+    assert.match(result.headers['content-security-policy'], /sandbox allow-scripts allow-forms;/)
   }
 })
 
@@ -721,10 +721,9 @@ test('guest CSP permits proxied and data image/font resources without admitting 
     const [directive, ...sources] = value.trim().split(/\s+/u)
     return [directive, sources]
   }))
-  // Same-origin is granted on purpose: DSH 0.2.3's Host admission rejects `Origin: null`, and an
-  // opaque guest sends exactly that on every subresource (images and styles answer 403, so pages
-  // lose their formatting). See docs/limitations.md; the sources below still exclude app APIs.
-  assert.deepEqual(csp.sandbox, ['allow-scripts', 'allow-forms', 'allow-same-origin'])
+  // The sandbox stays opaque; the capability-gated Host exemption, not same-origin access, carries
+  // subresources through DSH 0.2.3. The sources below still exclude app APIs.
+  assert.deepEqual(csp.sandbox, ['allow-scripts', 'allow-forms'])
   for (const directive of ['img-src', 'font-src']) {
     assert.ok(csp[directive].includes('data:'))
     assert.ok(csp[directive].every(value => value === 'data:' || value === 'blob:' || value.endsWith('/dsh-builtin-browser/browser-view/isolated-guest')))
@@ -741,7 +740,7 @@ test('one authoritative guest policy permits data fonts for documents, subreques
     const result = await call(guestPath('https://ordinary.example' + path), { headers })
     assert.equal(result.status, 200)
     assert.match(result.headers['content-security-policy'], /(?:^|;)\s*font-src [^;]*\bdata:/u)
-    assert.match(result.headers['content-security-policy'], /sandbox allow-scripts allow-forms allow-same-origin;/u)
+    assert.match(result.headers['content-security-policy'], /sandbox allow-scripts allow-forms;/u)
     assert.doesNotMatch(result.headers['content-security-policy'], /font-src 'none'/u)
     assert.equal(result.headers['content-security-policy-report-only'], undefined)
     if (path.endsWith('doc')) {
@@ -907,4 +906,25 @@ test('a bracketed IPv6 image URL is looked up unbracketed and loopback is refuse
 test('a server-side guest resource fetch refuses the DSH Host it was reached on', async () => {
   await assert.rejects(fetchGuestResource('https://client-only.example/a.png', { dshHost: 'client-only.example:3102', maxBytes: 1024 }), /not allowed/u)
   await assert.rejects(fetchGuestResource('https://dsh.example/a.png', { dshHost: 'DSH.example.:3180', maxBytes: 1024 }), /not allowed/u)
+})
+
+test('rewritten HTML, CSS, redirects and the runtime propagate the opaque-guest capability', async () => {
+  const token = 'capability-token_123'
+  const base = new URL('https://ordinary.example/dir/page')
+  const html = rewriteDocument('<a href="/next">next</a><img src="/pic.png"><form action="/search"></form>', base, token)
+  for (const target of ['https://ordinary.example/next', 'https://ordinary.example/pic.png', 'https://ordinary.example/search']) {
+    assert.ok(html.includes(guestPath(target, token).replaceAll('&', '&amp;')), target)
+  }
+  const navigation = { headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' } }
+  const access = '&access-token=' + encodeURIComponent(token)
+  const document = await call(guestPath('https://ordinary.example/doc') + access, navigation)
+  assert.equal(document.status, 200)
+  assert.ok(document.body.includes(guestPath('https://ordinary.example/pic.png', token).replaceAll('&', '&amp;')))
+  assert.ok(document.body.includes(JSON.stringify(token)))
+  const sheet = await call(guestPath('https://ordinary.example/styles/site.css') + access, { headers: { 'x-dsh-guest-sub': '1' } })
+  assert.equal(sheet.status, 200)
+  assert.ok(sheet.body.includes(guestPath('https://ordinary.example/assets/img/logo.png', token)))
+  const redirect = await call(guestPath('https://ordinary.example/login') + access, { method: 'POST', body: 'login=1' })
+  assert.equal(redirect.status, 303)
+  assert.ok(String(redirect.headers.location).includes('access-token=' + encodeURIComponent(token)))
 })

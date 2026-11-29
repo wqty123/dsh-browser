@@ -4,7 +4,7 @@ import { guestCssRuntimeScript } from './guest-css-runtime.ts'
 import { GUEST_ROUTE } from '../../assets/browser-policy.mjs'
 
 /** Early, self-contained interception for documents served from the guest proxy. */
-export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig, referrerPolicy = ''): string {
+export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig, referrerPolicy = '', accessToken = ''): string {
   return `(() => {
   if (window.__dshGuestRuntime) return;
   window.__dshGuestRuntime = true;
@@ -20,10 +20,12 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   });
   ${storage === undefined ? '' : 'attempt(() => { ' + guestStorageScript(storage) + ' });'}
   const storageContext = ${JSON.stringify(storage?.context ?? '')};
+  const accessToken = ${JSON.stringify(accessToken).replace(/</gu, '\\u003c')};
   const contextual = value => {
-    if (!storageContext) return value;
+    if (!storageContext && !accessToken) return value;
     const url = new URL(value, location.href);
-    url.searchParams.set('storage-context', storageContext);
+    if (storageContext) url.searchParams.set('storage-context', storageContext);
+    if (accessToken) url.searchParams.set('access-token', accessToken);
     return value.startsWith('/') ? url.pathname + url.search + url.hash : url.href;
   };
   const realURL = value => {
