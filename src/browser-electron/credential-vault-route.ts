@@ -29,12 +29,20 @@ const fillTokens = new Map<string, number>()
 
 function chromeReferer(request: IncomingMessage): boolean {
   const referer = String(request.headers.referer ?? '')
-  if (referer === '') return false
-  try {
-    return !new URL(referer).pathname.startsWith(GUEST_ROUTE)
-  } catch {
-    return false
+  if (referer !== '') {
+    try {
+      return !new URL(referer).pathname.startsWith(GUEST_ROUTE)
+    } catch {
+      return false
+    }
   }
+  // Desktop custom-scheme documents can omit Referer. Their POSTs still carry a shell or
+  // opaque Origin; a proxied guest is same-origin with the app and cannot use either value.
+  const origin = String(request.headers.origin ?? '').trim().toLowerCase()
+  // Older desktop shells may omit both Referer and Origin; sameOrigin() has already
+  // admitted only the legacy shell-shaped local request in that case. A same-origin
+  // proxied guest cannot omit Origin on a readable POST, so absence is desktop evidence.
+  return origin === '' || origin.startsWith('dsh-app:') || origin.startsWith('dsh-desktop:')
 }
 
 function fillToken(): string {
