@@ -296,15 +296,20 @@ async function buildClient() {
       .join(',')
     const metaSnippet = entries.length === 0 ? '' : `, meta: () => ({ stylesheets: {${entries}} })`
     // 0.2.2-rc.5 fallback: rc.5's loader ignores `meta().stylesheets`; its built-ins deliver CSS
-    // by self-injecting `<style data-plugin-css="<id>/<path>">` at module scope. Mirror that here so
-    // the same bundle styles itself on rc.5 while the 0.2.3 envelope keeps serving alpha.3 hosts.
-    // The `data-plugin-css` querySelector keeps either side from installing a rule twice, and the
-    // tags the plugin itself created are removed on unload through `ctx.effect` (the same lifecycle
-    // DocumentStyles gives meta-installed styles on 0.2.3), so they cannot outlive the plugin.
-    const injection = `var __dshStyleTags = [];\n` + [...resources.values()]
+    // by self-injecting `<style data-plugin-css="<id>/<path>">` at module scope. Mirror that only on
+    // pre-0.2.3 hosts. On 0.2.3, DocumentStyles owns the same rules and orders replacement module
+    // records; a second factory-owned copy can outlive or re-order that ownership. Lightning CSS
+    // `[hash]` is stable across stylesheet content, so a stale copy still matches the current DOM
+    // and can win the cascade, producing the sparse alpha.3 toolbar even though CSS is present.
+    const gate = `var __dshMetaStyles = false;\n`
+      + `try { var __boot = typeof globalThis !== "undefined" ? globalThis.__DSH_BOOT__ : undefined; var __version = __boot && __boot.release && __boot.release.version; var __match = typeof __version === "string" ? /^(\\d+)\\.(\\d+)\\.(\\d+)(?:[-+]|$)/.exec(__version) : null; __dshMetaStyles = __match !== null && (Number(__match[1]) > 0 || Number(__match[2]) > 2 || (Number(__match[2]) === 2 && Number(__match[3]) >= 3)); } catch (_) {}\n`
+      + `var __dshStyleTags = [];\n`
+    const injection = gate + [...resources.values()]
       .map(style => {
         const tagId = `${PLUGIN_ID}/${style.path}`
-        return `if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=" + JSON.stringify(${JSON.stringify(tagId)}) + "]") === null) { var __tag = document.createElement("style"); __tag.dataset.plugin = ${JSON.stringify(PLUGIN_ID)}; __tag.dataset.pluginCss = ${JSON.stringify(tagId)}; __tag.textContent = ${JSON.stringify(style.css)}; document.head.appendChild(__tag); __dshStyleTags.push(__tag); }\n`
+        const fallbackSelector = `style[data-plugin-css=" + JSON.stringify(${JSON.stringify(tagId)}) + "]`
+        const hostSelector = `style[data-plugin=" + JSON.stringify(${JSON.stringify(PLUGIN_ID)}) + "][data-path=" + JSON.stringify(${JSON.stringify(style.path)}) + "]`
+        return `if (!__dshMetaStyles && typeof document !== "undefined" && document.querySelector("${hostSelector}") === null && document.querySelector("${fallbackSelector}") === null) { var __tag = document.createElement("style"); __tag.dataset.plugin = ${JSON.stringify(PLUGIN_ID)}; __tag.dataset.pluginCss = ${JSON.stringify(tagId)}; __tag.textContent = ${JSON.stringify(style.css)}; document.head.appendChild(__tag); __dshStyleTags.push(__tag); }\n`
       })
       .join('')
     // Remove the tags the plugin injected when the plugin unloads (0.2.3's DocumentStyles does the

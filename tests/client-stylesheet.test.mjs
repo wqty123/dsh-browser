@@ -2,7 +2,9 @@
 // `meta().stylesheets`, so a bundle that only ships that envelope renders unstyled and the
 // native viewport flex chain collapses to a 0-height guest surface. Every stylesheet must
 // therefore also self-inject as `<style data-plugin-css>`, the way rc.5 built-ins deliver CSS,
-// and the injected tags must be removed on unload so they cannot outlive the plugin on 0.2.3.
+// and the injected tags must be removed on unload. On 0.2.3 they must not install at all:
+// DocumentStyles already owns the same CSS, and a second factory-owned copy can go stale while
+// its stable Lightning CSS class names still match the current toolbar DOM.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -21,7 +23,7 @@ function metaStylesheetKeys(code) {
 
 /** The factory-scope `<style data-plugin-css>` self-injection statements. */
 function injectionStatements(code) {
-  return code.match(/if \(typeof document !== "undefined" && document\.querySelector\("style\[data-plugin-css="[^\n]*\}\n/g) ?? []
+  return code.match(/if \(!__dshMetaStyles && typeof document !== "undefined" && document\.querySelector\("style\[data-plugin="[^\n]*\}\n/g) ?? []
 }
 
 /** The apply() wrapper that unloads the injected tags through `ctx.effect`. */
@@ -36,9 +38,13 @@ function stubDocument() {
   const appended = []
   const document = {
     existing: new Set(),
+    hostExisting: new Set(),
     querySelector(selector) {
-      const id = selector.match(/data-plugin-css=(".*?")/)?.[1]
-      return this.existing.has(JSON.parse(id)) ? {} : null
+      const fallbackId = selector.match(/data-plugin-css="([^"]+)"/)?.[1]
+      if (fallbackId !== undefined) return this.existing.has(fallbackId) ? {} : null
+      const hostPath = selector.match(/data-path="([^"]+)"/)?.[1]
+      if (hostPath !== undefined) return this.hostExisting.has(hostPath) ? {} : null
+      return null
     },
     createElement: () => ({ dataset: {}, textContent: '', removed: false, remove() { this.removed = true } }),
     head: { appendChild: element => appended.push(element) },
@@ -52,8 +58,8 @@ test('every meta().stylesheets entry is also self-injected with the rc.5 tag con
   assert.ok(keys.length > 0, 'the bundle ships at least one stylesheet')
   const covered = new Set(
     injectionStatements(code)
-      .map(statement => statement.match(/JSON\.stringify\((".*?")\) \+ "\]"/)?.[1])
-      .map(literal => (literal === undefined ? undefined : JSON.parse(literal))),
+      .flatMap(statement => [...statement.matchAll(/JSON\.stringify\((".*?")\)/g)].map(match => JSON.parse(match[1])))
+      .filter(value => value.startsWith(`${manifest.name}/`)),
   )
   for (const key of keys) {
     const tagId = `${manifest.name}/${key}`
@@ -67,7 +73,7 @@ test('self-injection appends a deduped <style data-plugin-css> per stylesheet', 
 
   const { document, appended } = stubDocument()
   const __dshStyleTags = []
-  const sandbox = { document, JSON, __dshStyleTags }
+  const sandbox = { document, JSON, __dshStyleTags, __dshMetaStyles: false }
   for (const statement of statements) vm.runInNewContext(statement, sandbox)
   assert.equal(appended.length, statements.length)
   assert.deepEqual(__dshStyleTags, appended, 'every injected tag is captured for unload')
@@ -83,6 +89,42 @@ test('self-injection appends a deduped <style data-plugin-css> per stylesheet', 
   for (const tag of appended) document.existing.add(tag.dataset.pluginCss)
   for (const statement of statements) vm.runInNewContext(statement, sandbox)
   assert.equal(appended.length, statements.length, 'no tag is appended twice')
+})
+
+test('0.2.3 hosts use only the meta().stylesheets ownership path', () => {
+  const code = clientBundle()
+  const start = code.indexOf('var __dshMetaStyles = false;')
+  const end = code.indexOf('if (!__dshMetaStyles', start)
+  assert.notEqual(start, -1, 'the bundle carries the host-capability gate')
+  assert.notEqual(end, -1, 'the gate precedes the fallback injections')
+  const gate = code.slice(start, end)
+
+  for (const [version, expected] of [
+    ['0.2.2-rc.5', false],
+    ['0.2.3-alpha.3', true],
+    ['1.0.0', true],
+  ]) {
+    const sandbox = { __DSH_BOOT__: { release: { version } } }
+    vm.runInNewContext(gate, sandbox)
+    assert.equal(sandbox.__dshMetaStyles, expected, `${version} chooses the wrong stylesheet delivery path`)
+  }
+
+  const { document, appended } = stubDocument()
+  const __dshStyleTags = []
+  const sandbox = { document, JSON, __dshStyleTags, __dshMetaStyles: true }
+  for (const statement of injectionStatements(code)) vm.runInNewContext(statement, sandbox)
+  assert.equal(appended.length, 0, 'a 0.2.3 host must not receive duplicate factory-owned stylesheet copies')
+  assert.equal(__dshStyleTags.length, 0)
+})
+
+test('a pre-0.2.3 fallback never duplicates a host-installed stylesheet', () => {
+  const statements = injectionStatements(clientBundle())
+  const keys = metaStylesheetKeys(clientBundle())
+  const { document, appended } = stubDocument()
+  document.hostExisting.add(keys[0])
+  const sandbox = { document, JSON, __dshStyleTags: [], __dshMetaStyles: false }
+  vm.runInNewContext(statements[0], sandbox)
+  assert.equal(appended.length, 0, 'the alpha.3 DocumentStyles element is recognized by data-plugin/data-path')
 })
 
 test('the injected styles are removed on unload and re-appended on re-apply', () => {
