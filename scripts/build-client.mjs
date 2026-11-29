@@ -298,15 +298,21 @@ async function buildClient() {
     // 0.2.2-rc.5 fallback: rc.5's loader ignores `meta().stylesheets`; its built-ins deliver CSS
     // by self-injecting `<style data-plugin-css="<id>/<path>">` at module scope. Mirror that here so
     // the same bundle styles itself on rc.5 while the 0.2.3 envelope keeps serving alpha.3 hosts.
-    // The `data-plugin-css` querySelector keeps either side from installing a rule twice.
-    const injection = [...resources.values()]
+    // The `data-plugin-css` querySelector keeps either side from installing a rule twice, and the
+    // tags the plugin itself created are removed on unload through `ctx.effect` (the same lifecycle
+    // DocumentStyles gives meta-installed styles on 0.2.3), so they cannot outlive the plugin.
+    const injection = `var __dshStyleTags = [];\n` + [...resources.values()]
       .map(style => {
         const tagId = `${PLUGIN_ID}/${style.path}`
-        return `if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=" + JSON.stringify(${JSON.stringify(tagId)}) + "]") === null) { var __tag = document.createElement("style"); __tag.dataset.plugin = ${JSON.stringify(PLUGIN_ID)}; __tag.dataset.pluginCss = ${JSON.stringify(tagId)}; __tag.textContent = ${JSON.stringify(style.css)}; document.head.appendChild(__tag); }\n`
+        return `if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=" + JSON.stringify(${JSON.stringify(tagId)}) + "]") === null) { var __tag = document.createElement("style"); __tag.dataset.plugin = ${JSON.stringify(PLUGIN_ID)}; __tag.dataset.pluginCss = ${JSON.stringify(tagId)}; __tag.textContent = ${JSON.stringify(style.css)}; document.head.appendChild(__tag); __dshStyleTags.push(__tag); }\n`
       })
       .join('')
+    // Remove the tags the plugin injected when the plugin unloads (0.2.3's DocumentStyles does the
+    // same for meta-installed styles); wrapped around `apply`, so it must run after the chunk.
+    const unloadWrap = `var __dshApply = module.exports.apply;\n`
+      + `if (typeof __dshApply === "function" && __dshStyleTags.length !== 0) { module.exports.apply = function (ctx) { var __result = __dshApply.apply(this, arguments); if (ctx !== undefined && ctx !== null && typeof ctx.effect === "function") { var __tags = __dshStyleTags.slice(); ctx.effect(function () { return function () { for (var __i = 0; __i < __tags.length; __i++) { __tags[__i].remove(); } }; }); } return __result; }; }\n`
     const banner = `window.__ModuleLoader__.load({ id: ${JSON.stringify(PLUGIN_ID)}, factory: (require) => {\nvar module = { exports: {} }; var exports = module.exports;\n`
-    const finalCode = `${banner}${injection}${chunk.code}\nreturn module.exports; }${metaSnippet} });\n`
+    const finalCode = `${banner}${injection}${chunk.code}\n${unloadWrap}return module.exports; }${metaSnippet} });\n`
     await mkdir(dirname(OUT_FILE), { recursive: true })
     await writeFile(OUT_FILE, finalCode, 'utf8')
     console.log(`[build-client] 已生成 lib/client.js（${resources.size} 份样式表：meta().stylesheets + data-plugin-css 自注入回退）`)
