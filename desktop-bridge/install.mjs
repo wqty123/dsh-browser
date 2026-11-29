@@ -538,6 +538,7 @@ function readAsarHeader(file) {
  * @returns `{ imageSize, fileSize }` — the unsigned size the header records and the size on disk.
  */
 const WIN_CERT_REVISIONS = new Set([0x0100, 0x0200])
+const WIN_CERT_TYPES = new Set([0x0001, 0x0002, 0x0003, 0x0004])
 function authenticodeOverlay(file) {
   let fileSize
   try {
@@ -579,10 +580,12 @@ function authenticodeOverlay(file) {
     let cursor = 0
     while (cursor < certificateSize) {
       const length = table.readUInt32LE(cursor)
-      if (length < 8 || length > certificateSize - cursor) return undefined
+      // dwLength covers the 8-byte entry header plus the certificate itself; an entry without
+      // certificate bytes is not a signature.
+      if (length <= 8 || length > certificateSize - cursor) return undefined
       const revision = table.readUInt16LE(cursor + 4)
       const type = table.readUInt16LE(cursor + 6)
-      if (!WIN_CERT_REVISIONS.has(revision) || type === 0) return undefined
+      if (!WIN_CERT_REVISIONS.has(revision) || !WIN_CERT_TYPES.has(type)) return undefined
       cursor += (length + 7) & ~7
     }
     if (cursor !== certificateSize) return undefined

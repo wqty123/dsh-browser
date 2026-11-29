@@ -89,6 +89,28 @@ test('a certificate table starting mid-image is refused', () => {
   assert.match(result.out, /unpacked size does not match the header/)
 })
 
+test('a certificate table with an unknown entry type is refused', () => {
+  const root = sandbox.temp('dsh-unknowncert-')
+  const signed = signedPeImage()
+  const unknown = Buffer.from(signed.bytes)
+  unknown.writeUInt16LE(0x9999, signed.imageSize + 6)
+  makePacked(root, { unpacked: true, contents: unknown, size: signed.imageSize })
+  const result = run([root])
+  assert.equal(result.code, 1)
+  assert.match(result.out, /unpacked size does not match the header/)
+})
+
+test('a certificate table whose entry carries no certificate is refused', () => {
+  const root = sandbox.temp('dsh-emptycert-')
+  const signed = signedPeImage({ certificateSize: 16 })
+  const empty = Buffer.from(signed.bytes)
+  empty.writeUInt32LE(8, signed.imageSize)
+  makePacked(root, { unpacked: true, contents: empty, size: signed.imageSize })
+  const result = run([root])
+  assert.equal(result.code, 1)
+  assert.match(result.out, /unpacked size does not match the header/)
+})
+
 test('a truncated unpacked native is still refused', () => {
   const root = sandbox.temp('dsh-truncated-')
   const signed = signedPeImage()
