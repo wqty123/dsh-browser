@@ -85,6 +85,14 @@ function PasswordFillControl(props: {
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [vaultRevision, setVaultRevision] = useState(0)
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return undefined
+    const channel = new BroadcastChannel('dsh-browser:credentials-changed')
+    const changed = (): void => { setVaultRevision(value => value + 1) }
+    channel.addEventListener('message', changed)
+    return () => { channel.removeEventListener('message', changed); channel.close() }
+  }, [])
   useEffect(() => {
     if (url === undefined || (pageId === undefined && nativePageId === undefined)) { setMatches([]); return }
     let origin = ''
@@ -100,7 +108,7 @@ function PasswordFillControl(props: {
       })
       .catch(() => { if (!lifetime.signal.aborted) setMatches([]) })
     return () => { lifetime.abort() }
-  }, [owner, pageId, nativePageId, url])
+  }, [owner, pageId, nativePageId, url, vaultRevision])
   if ((pageId === undefined && nativePageId === undefined) || url === undefined || matches.length === 0) return null
 
   const fill = async (): Promise<void> => {

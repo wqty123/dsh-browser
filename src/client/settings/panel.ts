@@ -1052,6 +1052,15 @@ const react = require("react")
     ])
   }
 
+  function announceCredentialsChanged() {
+    try {
+      if (typeof BroadcastChannel === "undefined") return
+      const channel = new BroadcastChannel("dsh-browser:credentials-changed")
+      channel.postMessage("changed")
+      channel.close()
+    } catch { /* Settings still saves when the host lacks BroadcastChannel. */ }
+  }
+
   /** Account/password vault management. Metadata only is listed; passwords are write-only. */
   function CredentialsSettings() {
     const t = translate
@@ -1105,6 +1114,7 @@ const react = require("react")
         if (!alive.current) return
         fields.namedItem("password").value = ""
         setEditing(null)
+        announceCredentialsChanged()
         load()
       }).catch(failure => { if (alive.current) setError(String(failure && failure.message ? failure.message : failure)) })
         .finally(() => { if (alive.current) setBusy(false) })
@@ -1121,6 +1131,7 @@ const react = require("react")
       }).then(async response => {
         const data = await response.json().catch(() => ({}))
         if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
+        announceCredentialsChanged()
         load()
       }).catch(failure => setError(String(failure && failure.message ? failure.message : failure)))
         .finally(() => setBusy(false))
