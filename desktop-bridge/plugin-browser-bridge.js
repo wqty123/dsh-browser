@@ -409,7 +409,9 @@ async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, de
       // The client publishes each live panel service into __dshBuiltinBrowserPanelServices and
       // keeps __dshBuiltinBrowser pointing at the best one. Older builds only wrote the plain
       // global, and other publishers can still overwrite it with a service this bridge cannot
-      // drive — the registry survives both, so prefer it when it holds anything.
+      // drive — the registry survives both, so prefer it when it holds anything. Iteration is
+      // insertion order, so on equal protocol the first live (longest-lived) service wins, same
+      // as the client's own publish.
       const services = globalThis.__dshBuiltinBrowserPanelServices;
       let best;
       if (services && typeof services[Symbol.iterator] === 'function') {

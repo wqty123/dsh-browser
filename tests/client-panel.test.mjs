@@ -2740,12 +2740,13 @@ test('disposing the newest panel service republishes the surviving instance', as
   assert.ok(firstApi && typeof firstApi.initializePanel === 'function', 'the first apply publishes its panel service')
   const second = makeCtx()
   exports.apply(second.ctx)
-  const secondApi = activeSandbox.__dshBuiltinBrowser
-  assert.ok(secondApi && secondApi !== firstApi, 'the second apply publishes its own panel service')
+  // The longest-lived service keeps control: it owns the holds and tab bindings the bridge built
+  // through it, and a fresh instance must not displace them while it lives.
+  assert.equal(activeSandbox.__dshBuiltinBrowser, firstApi, 'a second apply does not displace the live service')
   // The regression this guards: the last applier's cleanup deleted the global outright, so the
   // bridge saw no api at all while an earlier, still-live instance went unpublished.
   for (const cleanup of second.cleanups) cleanup()
-  assert.equal(activeSandbox.__dshBuiltinBrowser, firstApi, 'the surviving instance is republished')
+  assert.equal(activeSandbox.__dshBuiltinBrowser, firstApi, 'disposing the newest keeps the surviving instance published')
   for (const cleanup of first.cleanups) cleanup()
   assert.equal(activeSandbox.__dshBuiltinBrowser, undefined, 'the global goes only when no service remains')
 })

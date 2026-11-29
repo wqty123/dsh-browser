@@ -2315,12 +2315,17 @@ const react = require("react")
       //     (`panelProtocol` too low / no `initializePanel`).
       // So every instance registers into a shared set and the global always names the best live
       // service — the bridge reads the registry first, so a stale overwrite cannot shadow us.
+      //
+      // "Best" is the highest protocol, then the LONGEST-lived: the service that has been here the
+      // longest owns the holds and tab bindings the bridge built through it, and handing control to
+      // a fresher instance strands that state while its owner is still alive. Control changes only
+      // when the owning service is actually disposed.
       const registry = globalThis.__dshBuiltinBrowserPanelServices ??= new Set()
       registry.add(api)
       const publish = () => {
         let selected
         for (const candidate of registry) {
-          if (selected === undefined || (candidate?.panelProtocol ?? -1) >= (selected?.panelProtocol ?? -1)) selected = candidate
+          if (selected === undefined || (candidate?.panelProtocol ?? -1) > (selected?.panelProtocol ?? -1)) selected = candidate
         }
         if (selected !== undefined) globalThis.__dshBuiltinBrowser = selected
         else if (globalThis.__dshBuiltinBrowser === api) delete globalThis.__dshBuiltinBrowser
