@@ -104,7 +104,7 @@ function PasswordFillControl(props: {
         const data = await response.json().catch(() => ({}))
         if (!response.ok || data.ok !== true || !Array.isArray(data.credentials)) throw new Error('credential lookup failed')
         setMatches(data.credentials)
-        setSelected(data.credentials[0]?.id ?? '')
+        setSelected(current => data.credentials.some((item: CredentialMeta) => item.id === current) ? current : data.credentials[0]?.id ?? '')
       })
       .catch(() => { if (!lifetime.signal.aborted) setMatches([]) })
     return () => { lifetime.abort() }
