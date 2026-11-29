@@ -535,6 +535,20 @@ export function layoutDeviceScale(metrics: Record<string, unknown>): number {
 }
 
 /**
+ * Browser zoom as CDP reports it: the ratio from CSS pixels to the device-independent pixels
+ * that `Page.captureScreenshot`'s clip uses. At 100% the units coincide; at 90% one CSS pixel
+ * is 0.9 DIPs, so passing a CSS width directly would capture too wide a region.
+ */
+export function layoutCssZoom(metrics: Record<string, unknown>): number {
+  for (const candidate of [metrics.cssVisualViewport, metrics.visualViewport]) {
+    if (typeof candidate !== 'object' || candidate === null) continue
+    const zoom = (candidate as { zoom?: unknown }).zoom
+    if (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) return zoom
+  }
+  return 1
+}
+
+/**
  * Map CDP cookies onto the shape `dsh_browser_auth` exports.
  *
  * CDP reports a cookie as domain + path rather than a URL, and in seconds rather than

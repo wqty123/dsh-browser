@@ -4,7 +4,7 @@ import { writeFileNoReplace } from './file-write.ts'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import type { BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
-import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout } from './provider-core.ts'
+import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout } from './provider-core.ts'
 import { ProviderInteraction } from './provider-interaction.ts'
 
 /**
@@ -460,7 +460,13 @@ export abstract class ProviderMedia extends ProviderInteraction {
         value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 8192,
       ) && region.width > 0 && region.height > 0
       if (!valid) throw new BrowserError('browser: screenshot region is out of range', 'BROWSER_SCREENSHOT_FAILED')
-      params.clip = { x: region.x, y: region.y, width: region.width, height: region.height, scale: 1 }
+      // The public region is in document CSS pixels (see BrowserScreenshotRequest), while CDP's
+      // clip is in device-independent pixels. They differ whenever browser zoom is not 100%.
+      let zoom = 1
+      try {
+        zoom = layoutCssZoom(await handle.sendCommand('Page.getLayoutMetrics', {}) as Record<string, unknown>)
+      } catch { /* without metrics the units are unknowable; keep the historical 100% behaviour */ }
+      params.clip = { x: region.x * zoom, y: region.y * zoom, width: region.width * zoom, height: region.height * zoom, scale: 1 }
       params.fromSurface = true
       params.captureBeyondViewport = false
     }
@@ -475,7 +481,8 @@ export abstract class ProviderMedia extends ProviderInteraction {
       const metrics = await withTimeout(handle.sendCommand('Page.getLayoutMetrics', {}), timeoutMs, signal, `browser: screenshot timed out after ${timeoutMs}ms`)
       const size = layoutSize(metrics as Record<string, unknown>)
       if (size !== undefined && size.viewportWidth > 0 && size.viewportHeight > 0) {
-        params.clip = { x: 0, y: 0, width: size.viewportWidth, height: size.viewportHeight, scale: 1 }
+        const zoom = layoutCssZoom(metrics as Record<string, unknown>)
+        params.clip = { x: 0, y: 0, width: size.viewportWidth * zoom, height: size.viewportHeight * zoom, scale: 1 }
         params.fromSurface = true
         params.captureBeyondViewport = false
       }
@@ -517,7 +524,8 @@ export abstract class ProviderMedia extends ProviderInteraction {
         // size is worth reporting even when no scaling happened (scale 1).
         rendered = { width: Math.round(bitmapWidth * scale), height: Math.round(bitmapHeight * scale) }
         if (scale < 1) {
-          params.clip = { x: 0, y: 0, width, height, scale }
+          const zoom = layoutCssZoom(metrics as Record<string, unknown>)
+          params.clip = { x: 0, y: 0, width: width * zoom, height: height * zoom, scale }
           // The clip defines the captured area; captureBeyondViewport must not also apply.
           delete params.captureBeyondViewport
         }

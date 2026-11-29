@@ -19,7 +19,7 @@ import { browserSessionHandle, resolveSessionHandle, resolveTabHandle, sessionWi
 import { PROVIDER_TIMEOUTS, withTimeout, handleSendEvaluate, type BrowserUserAction, type ElectronViewHandle, type Tab, type Session, type ElectronBrowserProviderConfig } from './provider-core.ts'
 import { ProviderMedia } from './provider-media.ts'
 
-export { ELECTRON_BROWSER_PROVIDER_ID, CDP_PAGE_CAPTURE_SCREENSHOT, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, CDP_RUNTIME_EVALUATE, CDP_PAGE_NAVIGATE, BROWSER_KEY_NAMES } from './provider-core.ts'
+export { ELECTRON_BROWSER_PROVIDER_ID, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, CDP_RUNTIME_EVALUATE, CDP_PAGE_NAVIGATE, BROWSER_KEY_NAMES } from './provider-core.ts'
 export type { ElectronBrowserViewHost, QuietRevealOptions, BrowserUserAction, ElectronViewHandle, ElectronBrowserProviderConfig, CdpNavigateParams, CdpMouseParams, CdpInsertTextParams, CdpEvaluateParams, PresentOptions, CommandOptions, ScreenshotOptions } from './provider-core.ts'
 
 /**

@@ -127,6 +127,38 @@ test('a high-DPI viewport is downscaled to the bitmap caps', async () => {
   assert.deepEqual({ width: shot.width, height: shot.height }, { width: 1280, height: 957 })
 })
 
+test('browser zoom converts the viewport clip to DIPs before applying bitmap caps', async () => {
+  const host = makeCdpHost({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 500 },
+    layoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 500 },
+    cssVisualViewport: { clientWidth: 1000, clientHeight: 500, zoom: 0.5 },
+    cssContentSize: { width: 1000, height: 5000 },
+    contentSize: { width: 1000, height: 5000 },
+  })
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  const shot = await provider.screenshot(session, { maxWidth: 500, maxHeight: 960 })
+  const capture = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
+  assert.deepEqual(capture.params.clip, { x: 0, y: 0, width: 500, height: 250, scale: 0.5 })
+  assert.deepEqual({ width: shot.width, height: shot.height }, { width: 500, height: 250 })
+})
+
+test('a region clip is converted from document CSS pixels to capture DIPs', async () => {
+  const host = makeCdpHost({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 500 },
+    layoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 500 },
+    cssVisualViewport: { clientWidth: 1000, clientHeight: 500, zoom: 0.5 },
+    cssContentSize: { width: 1000, height: 5000 },
+  })
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  await provider.screenshot(session, { clip: { x: 10, y: 20, width: 100, height: 200 } })
+  const capture = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
+  assert.deepEqual(capture.params.clip, { x: 5, y: 10, width: 50, height: 100, scale: 1 })
+})
+
 test('a viewport width cap still downscales a wide viewport', async () => {
   const host = makeCdpHost({
     cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1500, clientHeight: 1000 },
