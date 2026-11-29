@@ -111,6 +111,22 @@ test('a viewport screenshot is scaled by the viewport, never by the document siz
   assert.deepEqual({ width: shot.width, height: shot.height }, { width: 1029, height: 769 })
 })
 
+test('a viewport width cap still downscales a wide viewport', async () => {
+  const host = makeCdpHost({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1500, clientHeight: 1000 },
+    cssContentSize: { width: 1500, height: 5145 },
+  })
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  const shot = await provider.screenshot(session, { maxWidth: 1024, maxHeight: 960 })
+  const capture = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
+  assert.equal(capture.params.clip.width, 1500)
+  assert.equal(capture.params.clip.height, 1000)
+  assert.equal(capture.params.clip.scale, 1024 / 1500)
+  assert.deepEqual({ width: shot.width, height: shot.height }, { width: 1024, height: 683 })
+})
+
 test('a full-page screenshot still scales by the whole document', async () => {
   const host = makeCdpHost({
     cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1029, clientHeight: 769 },
