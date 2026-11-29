@@ -20,7 +20,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       delete: async () => false, keys: async () => [] };
     Object.defineProperty(window, 'caches', { configurable: true, enumerable: true, get: () => caches });
   });
-  ${storage === undefined ? '' : 'attempt(() => { ' + guestStorageScript(storage) + ' });'}
+  ${storage === undefined ? '' : 'attempt(() => { ' + guestStorageScript(storage, 'accessToken') + ' });'}
   const storageContext = ${JSON.stringify(storage?.context ?? '')};
   let accessToken = ${JSON.stringify(accessToken).replace(/</gu, '\\u003c')};
   const contextual = value => {
