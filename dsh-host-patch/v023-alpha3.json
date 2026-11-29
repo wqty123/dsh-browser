@@ -74,12 +74,24 @@
       "id": "main",
       "packageName": "@deepseek-ai/dsh-desktop",
       "file": "lib/main.js",
-      "marker": "clearTimeout(force)",
+      "marker": "readdir, realpath, rename",
       "sha256": "86e6b39f2744a2a2f234e5b3fb9af1659c9ae3da059b551a4a86c24b85e1ccf9",
       "edits": [
         {
           "before": "import { BrowserWindow, Menu, Notification, Tray, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, protocol, session, sharedTexture, shell, systemPreferences } from \"electron\";",
           "after": "import { BrowserWindow, Menu, Notification, Tray, View, WebContentsView, app, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, protocol, session, sharedTexture, shell, systemPreferences, webContents } from \"electron\";"
+        },
+        {
+          "before": "import fsPromises, { access, lstat, mkdir, mkdtemp, open, readFile as readFile$1, readdir, rename, rm, stat, unlink, writeFile } from \"node:fs/promises\";",
+          "after": "import fsPromises, { access, chmod, lstat, mkdir, mkdtemp, open, readFile as readFile$1, readdir, realpath, rename, rm, stat, unlink, writeFile } from \"node:fs/promises\";"
+        },
+        {
+          "before": "import path, { basename, delimiter, dirname, extname, isAbsolute, join, normalize, resolve, sep, win32 } from \"node:path\";",
+          "after": "import path, { basename, delimiter, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep, win32 } from \"node:path\";"
+        },
+        {
+          "before": "import url, { fileURLToPath } from \"node:url\";",
+          "after": "import url, { fileURLToPath, pathToFileURL } from \"node:url\";"
         },
         {
           "before": "}\n//#endregion\n//#region lib/types/ipc.js\n/** IPC channel names kept private to the desktop application bundle. */\nconst DESKTOP_IPC = {\n\tfileSave: \"dsh-desktop:file-save\",\n\tclipboardImageRead: \"dsh-desktop:clipboard-image-read\",\n\tshortcutsInput: \"dsh-desktop:shortcuts-input\",\n",
