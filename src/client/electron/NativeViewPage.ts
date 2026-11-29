@@ -219,12 +219,14 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
     }).finally(() => {
       if (this.initialization === init) this.initialization = undefined
       if (this.initializedWith === attempt) this.initializedWith = undefined
+      // Delete before any early return: a settled attempt left behind would
+      // keep later stale retries waiting on it and grow the set unboundedly.
+      this.attempts.delete(init)
       if (this.staleRetry) {
         this.staleRetry = false
         if (this.mounted !== undefined && !attachment.lifetime.signal.aborted) { this.initialize(); return }
       }
       if (this.mounted !== undefined && this.mounted !== mounted && (this.pending !== undefined || (this.options.tabId !== undefined && this.children?.child(this.options.tabId) !== undefined))) this.initialize()
-      this.attempts.delete(init)
     })
     this.initialization = init
     this.attempts.add(init)
