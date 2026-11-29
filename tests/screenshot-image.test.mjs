@@ -104,10 +104,9 @@ test('missing model/service also fails closed to text only', async t => {
   assert.deepEqual((await h.capture()).content.map(block => block.type), ['text'])
 })
 
-test('Web iframe returns explicit unavailable, without native capture or image attachment', async t => {
+test('an uncontrollable Web iframe refuses explicit panel use before any capture work', async t => {
   const h = mount({ web: true }); t.after(() => h.dispose())
-  await h.open()
-  await assert.rejects(h.capture(), /Web 侧栏暂不支持截图：iframe 无法被网页静默截图/)
+  await assert.rejects(h.tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'panel' }, h.exec), /no controllable sidebar/)
   assert.deepEqual(h.calls, [])
 })
 

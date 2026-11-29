@@ -81,23 +81,26 @@ test('default panel open drives every operation on its live sidebar session, wit
   assert.equal(references.references[0].carrier, 'sidebar')
 })
 
-test('a Web panel queues explicit iframe navigation without claiming a live task session or fallback browser', async () => {
+test('explicit panel use refuses a host without a controllable sidebar without claiming success', async () => {
   const { run, calls } = mount({ openPanel: async () => undefined })
-  const opened = await run('open', { url: 'https://example.com/' })
-  assert.equal(opened.carrier, 'panel-iframe-navigation-requested')
-  assert.equal(getLastOpen().owner, 'panel-task', 'a different foreground conversation must not consume this tool open')
-  assert.deepEqual(opened.elements, [])
-  for (const [name, args] of [...operations, ['state', {}]]) {
-    await assert.rejects(run(name, args), error => {
-      assert.match(error.message, /panel surface/)
-      assert.match(error.message, /CDP-backed DSH desktop sidebar/)
-      assert.doesNotMatch(error.message, /nothing is open/)
-      return true
-    })
-  }
+  await assert.rejects(run('open', { url: 'https://example.com/', surface: 'panel' }), error => {
+    assert.equal(error.code, 'BROWSER_PANEL_UNAVAILABLE')
+    assert.match(error.message, /no controllable sidebar/)
+    assert.match(error.message, /surface: "builtin"/)
+    return true
+  })
+  for (const [name, args] of [...operations, ['state', {}]]) await assert.rejects(run(name, args), /nothing is open/)
   assert.deepEqual(calls, [], 'neither a static refetch nor another browser was used')
   await run('reset_session')
   await assert.rejects(run('a11y'), /nothing is open/)
+})
+
+test('a default panel open falls back to builtin when no controllable sidebar exists', async () => {
+  const { run, calls } = mount({ openPanel: async () => undefined })
+  const opened = await run('open', { url: 'https://example.com/' })
+  assert.equal(opened.title, 'Visible page')
+  assert.deepEqual(calls.map(call => call.name), ['open', 'openUrl', 'snapshot'])
+  assert.equal(calls.at(-1).session, 'browser:builtin')
 })
 
 test('reading an unopened task never opens any surface', async () => {
@@ -106,9 +109,9 @@ test('reading an unopened task never opens any surface', async () => {
   assert.deepEqual(calls, [])
 })
 
-test('a queued iframe open can be retried after a CDP provider connects', async () => {
-  const { run, browser, calls } = mount({ openPanel: undefined })
-  assert.equal((await run('open', { url: 'https://example.com/' })).carrier, 'panel-iframe-navigation-requested')
+test('an unavailable explicit panel does not poison the task before a CDP provider connects', async () => {
+  const { run, browser, calls } = mount({ openPanel: async () => undefined })
+  await assert.rejects(run('open', { url: 'https://example.com/', surface: 'panel' }), /no controllable sidebar/)
   assert.deepEqual(calls, [])
   browser.openPanel = async () => 'browser:panel'
   assert.equal((await run('open', { url: 'https://example.com/' })).title, 'Visible page')
@@ -130,15 +133,15 @@ test('builtin -> CDP panel -> builtin switches sessions instead of driving a sta
   assert.ok(calls.some(call => call.name === 'close' && call.session === 'browser:panel'))
 })
 
-test('a queued Web panel switch closes the old session instead of driving its stale page', async () => {
+test('an unavailable explicit panel switch preserves the working builtin session', async () => {
   const { run, calls } = mount({ openPanel: async () => undefined })
   await run('open', { url: 'https://old.example/', surface: 'builtin' })
-  assert.equal((await run('open', { url: 'https://new.example/' })).carrier, 'panel-iframe-navigation-requested')
-  assert.equal(getLastOpen().url, 'https://new.example/')
   const before = calls.length
-  await assert.rejects(run('content', { format: 'txt' }), /panel surface has no live CDP session/)
+  await assert.rejects(run('open', { url: 'https://new.example/', surface: 'panel' }), /no controllable sidebar/)
   assert.equal(calls.length, before)
-  assert.ok(calls.some(call => call.name === 'close' && call.session === 'browser:builtin'))
+  await run('content', { format: 'txt' })
+  assert.equal(calls.at(-1).session, 'browser:builtin')
+  assert.equal(calls.some(call => call.name === 'close'), false)
 })
 
 test('panel navigation errors propagate, close the failed session, and never fall back to builtin', async () => {
