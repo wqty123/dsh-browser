@@ -16,6 +16,9 @@ export type NativeSlotRegistrar = (tab: TabId, scope: string, viewportId: string
 
 function failure(code: string): Error { return Object.assign(new Error(code), { code }) }
 
+/** How long a handle-stale retry may wait for superseded attempts to settle. */
+const STALE_ATTEMPT_GRACE_MS = 5_000
+
 /** Native leases share one attachment lifetime and never create a webview or another carrier. */
 export class NativeViewPage implements BrowserFrame, BrowserPresentation {
   private readonly state = createSnapshotStore<BrowserFrameState>(emptyBrowserFrame())
@@ -30,6 +33,7 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
   private staleRetried = false
   private staleRetry = false
   private readonly releases = new Set<Promise<void>>()
+  private readonly attempts = new Set<Promise<void>>()
   private disposed = false
   private revision = 0
   private attached = false
@@ -193,6 +197,17 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
       // once after the pending releases drain instead of failing the load.
       if (error instanceof Error && (error as { code?: unknown }).code === 'BROWSER_HANDLE_STALE' && !this.staleRetried) {
         this.staleRetried = true
+        // A superseded attempt's own host calls can still be in flight — a
+        // register/acquire that claims the scope before it notices the abort and
+        // releases it. Waiting only on `releases` lets the retry lose that race,
+        // so give those attempts a bounded window to settle too. The bound keeps
+        // a genuinely hung attempt from wedging this retry the way it wedged the
+        // first one.
+        const others = [...this.attempts].filter(candidate => candidate !== init)
+        await Promise.race([
+          Promise.all(others).then(() => undefined, () => undefined),
+          new Promise(resolve => setTimeout(resolve, STALE_ATTEMPT_GRACE_MS)),
+        ])
         await Promise.all(this.releases)
         // Re-enter from this attempt's .finally once the attempt markers are
         // cleared; calling initialize() here would see this attempt as still
@@ -209,8 +224,10 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
         if (this.mounted !== undefined && !attachment.lifetime.signal.aborted) { this.initialize(); return }
       }
       if (this.mounted !== undefined && this.mounted !== mounted && (this.pending !== undefined || (this.options.tabId !== undefined && this.children?.child(this.options.tabId) !== undefined))) this.initialize()
+      this.attempts.delete(init)
     })
     this.initialization = init
+    this.attempts.add(init)
   }
 
   private navigatePending(): void {

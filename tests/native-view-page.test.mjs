@@ -397,11 +397,48 @@ test('a handle-stale acquire retries once after the superseded attempt releases'
     assert.equal(acquisitions.length, 1)
     f.page.reload()
     await flush(); await flush(); await flush()
+    // The retry waits for the superseded attempt to settle and release its lease.
+    assert.equal(acquisitions.length, 2)
+    first.resolve()
+    for (let i = 0; i < 6; i++) await flush()
     // The stale acquire retries once on its own instead of failing the load.
     assert.equal(acquisitions.length, 3)
-    // The superseded attempt settles late; its abort check releases the lease.
-    first.resolve()
+    assert.deepEqual(f.released, ['lease-1'])
+    f.listeners.get('lease-3')({ stage: 'document', generation: 'recovered', frameId: 'frame', loaderId: 'loader' })
+    await flush()
+    assert.equal(f.page.getSnapshot().documentReady, true)
+    assert.equal(f.page.getSnapshot().error, undefined)
+  } finally { await f.page.dispose(); globalThis.document = previous }
+})
+
+test('a handle-stale retry waits for a still-flying superseded attempt before re-acquiring', async () => {
+  const previous = globalThis.document
+  globalThis.document = { getElementById: () => ({ dataset: {} }) }
+  const acquisitions = []
+  const first = { resolve: undefined }
+  let supersededSettled = false
+  const f = fixture({ acquire: scope => {
+    acquisitions.push(scope)
+    if (acquisitions.length === 1) return new Promise(resolve => { first.resolve = () => { supersededSettled = true; resolve({ lease: 'lease-1' }) } })
+    if (acquisitions.length === 2) return Promise.reject(Object.assign(new Error('the browser tab handle is stale'), { code: 'BROWSER_HANDLE_STALE' }))
+    // The retry must not fire while the superseded attempt is still in flight;
+    // if it races ahead it loses the scope a second time.
+    if (!supersededSettled) return Promise.reject(Object.assign(new Error('the browser tab handle is stale'), { code: 'BROWSER_HANDLE_STALE' }))
+    return Promise.resolve({ lease: 'lease-' + acquisitions.length })
+  } })
+  try {
+    f.page.loadUrl(target)
+    f.page.mount('viewport')
     await flush(); await flush()
+    assert.equal(acquisitions.length, 1)
+    f.page.reload()
+    await flush(); await flush(); await flush()
+    // Still waiting on the superseded attempt: no premature third acquire.
+    assert.equal(acquisitions.length, 2)
+    // The superseded attempt claims the scope, notices the abort, releases it.
+    first.resolve()
+    for (let i = 0; i < 6; i++) await flush()
+    assert.equal(acquisitions.length, 3)
     assert.deepEqual(f.released, ['lease-1'])
     f.listeners.get('lease-3')({ stage: 'document', generation: 'recovered', frameId: 'frame', loaderId: 'loader' })
     await flush()
