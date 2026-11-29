@@ -11,7 +11,7 @@ const previousSpecs = ['rc3', 'rc5'].flatMap(name => [9, 8, 7, 6, 5, 4, 3, 2, 1]
     ? gunzipSync(fs.readFileSync(new URL(`./${name}-revision${revision}.json.gz`, import.meta.url))).toString('utf8')
     : fs.readFileSync(new URL(`./${name}-revision${revision}.json`, import.meta.url), 'utf8'))))
   .concat(JSON.parse(fs.readFileSync(new URL('./tauri-revision1.json', import.meta.url), 'utf8')))
-  .concat([3, 2, 1].map(revision => JSON.parse(gunzipSync(fs.readFileSync(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url))).toString('utf8'))))
+  .concat([3, 2, 1].map(revision => Object.assign(JSON.parse(gunzipSync(fs.readFileSync(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url))).toString('utf8')), { alpha3: revision })))
 const suffix = '.before-dsh-host-patch'
 const digest = value => createHash('sha256').update(value).digest('hex')
 
@@ -129,7 +129,7 @@ function plan(packages, restoring, io) {
         if (original === undefined) throw new Error('no backup for the previous host patch revision')
         if (patchText(patchSource(original, previousTarget, path, io), previousTarget) !== text) throw new Error('previous patch revision differs from its recorded backup; refusing to overwrite other edits')
         return { path, backup, text, output: restoring ? original : patchText(patchSource(original, target, path, io), target),
-          applied: false, previous: version === 'tauri' ? 'tauri' : version === '0.2.3-alpha.3' ? 'alpha3' : 'electron', held, mode: io.statSync(path).mode }
+          applied: false, previous: previousTarget.alpha3 !== undefined ? 'alpha3' : version === 'tauri' ? 'tauri' : 'electron', held, mode: io.statSync(path).mode }
       }
       if (restoring) {
         if (original !== undefined && original !== text) throw new Error('file changed after restore or Desktop update')
