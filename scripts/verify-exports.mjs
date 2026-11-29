@@ -1,5 +1,5 @@
 // 出口守卫：在构建结束时断言两套出口与 DSH 0.2.3 客户端产物信封形态，避免「dev 指向打包产物」
-// 或「旧自注入 <style> 逻辑回流」等问题再次复发。
+// 或样式投递通道丢失等问题再次复发。
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
 import { join, relative } from 'node:path'
@@ -89,8 +89,9 @@ if (!existsSync(clientBundleUrl)) {
   if (!clientCode.includes('meta: () => ({ stylesheets:')) {
     problems.push('lib/client.js 必须通过 meta: () => ({ stylesheets: ... }) 向宿主移交样式表')
   }
-  if (clientCode.includes('data-plugin-css')) {
-    problems.push('lib/client.js 不得残留旧版运行期 <style data-plugin-css> 自注入逻辑')
+  if (!clientCode.includes('data-plugin-css')) {
+    problems.push('lib/client.js 必须同时携带 <style data-plugin-css> 自注入回退：0.2.2-rc.5 宿主不消费 meta().stylesheets，'
+      + '缺失时插件整棵样式树失效、原生视口塌成 575×0 空白页')
   }
 }
 
@@ -106,4 +107,4 @@ if (problems.length > 0) {
   for (const problem of problems) console.error(`  - ${problem}`)
   process.exit(1)
 }
-console.log('[exports-guard] 通过：dev→src / publish→lib + lib/client.js（0.2.3 信封与 meta().stylesheets）')
+console.log('[exports-guard] 通过：dev→src / publish→lib + lib/client.js（0.2.3 信封 meta().stylesheets + rc.5 自注入回退）')

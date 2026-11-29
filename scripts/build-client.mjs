@@ -8,7 +8,10 @@
  *
  * CSS Modules (`*.module.css`) and global stylesheets (e.g. `katex/dist/katex.min.css`)
  * are compiled with lightningcss (`pattern: '[hash]_[local]'`, `minify: true`) and handed
- * off through `meta().stylesheets` instead of self-injecting `<style>` tags at runtime.
+ * off through `meta().stylesheets` (the 0.2.3 envelope). The same rules are also
+ * self-injected as `<style data-plugin-css>` tags the way 0.2.2 built-ins do it: rc.5's
+ * client-module loader never consumes `meta().stylesheets`, so without the fallback the
+ * plugin renders unstyled and its viewport flex chain collapses to zero height.
  */
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -292,11 +295,21 @@ async function buildClient() {
       .map(style => `${JSON.stringify(style.path)}: { text: (context) => ${JSON.stringify(style.css)} }`)
       .join(',')
     const metaSnippet = entries.length === 0 ? '' : `, meta: () => ({ stylesheets: {${entries}} })`
+    // 0.2.2-rc.5 fallback: rc.5's loader ignores `meta().stylesheets`; its built-ins deliver CSS
+    // by self-injecting `<style data-plugin-css="<id>/<path>">` at module scope. Mirror that here so
+    // the same bundle styles itself on rc.5 while the 0.2.3 envelope keeps serving alpha.3 hosts.
+    // The `data-plugin-css` querySelector keeps either side from installing a rule twice.
+    const injection = [...resources.values()]
+      .map(style => {
+        const tagId = `${PLUGIN_ID}/${style.path}`
+        return `if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=" + JSON.stringify(${JSON.stringify(tagId)}) + "]") === null) { var __tag = document.createElement("style"); __tag.dataset.plugin = ${JSON.stringify(PLUGIN_ID)}; __tag.dataset.pluginCss = ${JSON.stringify(tagId)}; __tag.textContent = ${JSON.stringify(style.css)}; document.head.appendChild(__tag); }\n`
+      })
+      .join('')
     const banner = `window.__ModuleLoader__.load({ id: ${JSON.stringify(PLUGIN_ID)}, factory: (require) => {\nvar module = { exports: {} }; var exports = module.exports;\n`
-    const finalCode = `${banner}${chunk.code}\nreturn module.exports; }${metaSnippet} });\n`
+    const finalCode = `${banner}${injection}${chunk.code}\nreturn module.exports; }${metaSnippet} });\n`
     await mkdir(dirname(OUT_FILE), { recursive: true })
     await writeFile(OUT_FILE, finalCode, 'utf8')
-    console.log(`[build-client] 已生成 lib/client.js（${resources.size} 份样式表已挂入 meta().stylesheets）`)
+    console.log(`[build-client] 已生成 lib/client.js（${resources.size} 份样式表：meta().stylesheets + data-plugin-css 自注入回退）`)
   } finally {
     await build.close()
   }

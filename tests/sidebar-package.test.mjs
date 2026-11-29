@@ -33,7 +33,7 @@ test('export guard accepts sidebar exports and refuses either standalone subpath
   } else {
     writeFileSync(
       targetClient,
-      `window.__ModuleLoader__.load({ id: ${JSON.stringify(manifest.name)}, factory: (require) => {\n  return {}\n}, meta: () => ({ stylesheets: {} }) })\n`,
+      `window.__ModuleLoader__.load({ id: ${JSON.stringify(manifest.name)}, factory: (require) => {\n  if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=x]") === null) return {}\n  return {}\n}, meta: () => ({ stylesheets: {} }) })\n`,
     )
   }
   for (const target of [undefined, 'exports', 'publishConfig']) {
