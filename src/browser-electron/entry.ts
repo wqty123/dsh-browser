@@ -514,6 +514,19 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       sweepAbandonedEphemeralProfiles(profileRoot, 'electron')
       claimEphemeralProfile(ephemeralDir)
     }
+    // Selecting the standalone carrier is the user's explicit opt-in to the one-time runtime
+    // download. Start it here rather than inside package installation: install-time scripts are
+    // blocked by pnpm and must never decide whether the plugin itself installs (issue #41), but
+    // merely registering the carrier must not leave the runtime forever unprepared either (issue
+    // #106). The attempt is shared per process and never blocks carrier registration; readiness
+    // reports its progress and the panel's prepare button remains the explicit retry path.
+    void provisionElectronInBackground(
+      message => ctx.logger?.info?.(`dsh-builtin-browser: ${message}`),
+    ).then(result => {
+      if ((result.status === 'ready' || result.status === 'present') && adoptedCarrier instanceof RemoteElectronViewHost) {
+        adoptedCarrier.refreshAvailability()
+      }
+    })
     ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'standalone-electron'
     adopt(new RemoteElectronViewHost(defaultHostMainPath(), undefined, undefined, ephemeralDir),
       `will drive the standalone Electron browser window (on-demand runtime${persist ? '' : ', ephemeral profile'})`, choice)

@@ -1,7 +1,7 @@
 {
   "name": "dsh-builtin-browser",
   "version": "1.1.0",
-  "description": "Sidebar browser for DeepSeek Harness with navigation, structured references and dsh_browser_* tools. Browser tools require a controllable host-provided sidebar. External Chrome or Edge requires explicit opt-in; no standalone Electron fallback.",
+  "description": "Sidebar browser for DeepSeek Harness with navigation, structured references and dsh_browser_* tools. Browser tools require a controllable host-provided sidebar. External Chrome, Edge, or a standalone Electron window requires explicit opt-in; automatic modes never open native windows.",
   "keywords": [
     "browser",
     "cdp",

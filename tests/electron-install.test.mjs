@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const source = fileURLToPath(new URL('../scripts/install-electron.mjs', import.meta.url))
@@ -69,6 +69,64 @@ test('when DSH_BROWSER_ELECTRON_PACKAGE is unset, an already-staged managed pack
   const result = spawnSync(process.execPath, [wrapper], { cwd: root, env, encoding: 'utf8', timeout: 10_000 })
   assert.equal(result.status, 0, result.stderr)
   assert.equal(readFileSync(marker, 'utf8'), 'managed-ran')
+})
+
+test('the managed bootstrap keeps the installer dependency closure', t => {
+  const { root } = fixture(t)
+  const home = join(root, 'managed home')
+  const bin = join(root, 'mock npm bin')
+  mkdirSync(bin, { recursive: true })
+  const mock = join(bin, 'npm-mock.mjs')
+  writeFileSync(mock, `
+    import { mkdirSync, writeFileSync } from 'node:fs'
+    import { join } from 'node:path'
+    const prefix = process.argv[process.argv.indexOf('--prefix') + 1]
+    const modules = join(prefix, 'node_modules')
+    for (const name of ['@electron/get', '@electron-internal/extract-zip', '@types/node']) {
+      const dir = join(modules, ...name.split('/'))
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
+    }
+    const electron = join(modules, 'electron')
+    mkdirSync(electron, { recursive: true })
+    writeFileSync(join(electron, 'package.json'), JSON.stringify({ name: 'electron', version: '44.10.0' }))
+    writeFileSync(join(electron, 'install.js'), \`
+      require.resolve('@electron/get/package.json')
+      require.resolve('@electron-internal/extract-zip/package.json')
+      require('node:fs').writeFileSync(process.env.DSH_INSTALL_TEST_MARKER, 'dependency closure present')
+    \`)
+  `)
+  const shell = join(bin, 'npm')
+  writeFileSync(shell, '#!/bin/sh\nexec node "$(dirname "$0")/npm-mock.mjs" "$@"\n')
+  chmodSync(shell, 0o755)
+  writeFileSync(join(bin, 'npm.cmd'), '@echo off\r\nnode "%~dp0npm-mock.mjs" %*\r\n')
+  const corruptPkg = join(home, 'dsh-builtin-browser-host', 'electron-runtime', 'node_modules', 'electron')
+  mkdirSync(corruptPkg, { recursive: true })
+  writeFileSync(join(corruptPkg, 'package.json'), JSON.stringify({
+    name: 'electron',
+    version: '44.10.0',
+    dependencies: { '@electron/get': '^5.0.0' },
+  }))
+  writeFileSync(join(corruptPkg, 'install.js'), 'process.exit(42)\n')
+  const marker = join(root, 'managed marker.json')
+  const wrapper = join(root, 'plugin with spaces', 'scripts', 'install-electron.mjs')
+  const env = {
+    ...process.env,
+    NODE_PATH: '',
+    ELECTRON_RUN_AS_NODE: '0',
+    DSH_HOME: home,
+    DSH_INSTALL_TEST_MARKER: marker,
+    PATH: bin + delimiter + process.env.PATH,
+  }
+  delete env.DSH_BROWSER_ELECTRON_PACKAGE
+  delete env.ELECTRON_SKIP_BINARY_DOWNLOAD
+  const result = spawnSync(process.execPath, [wrapper], { cwd: root, env, encoding: 'utf8', timeout: 10_000 })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(readFileSync(marker, 'utf8'), 'dependency closure present')
+  const modules = join(home, 'dsh-builtin-browser-host', 'electron-runtime', 'node_modules')
+  for (const name of ['electron', '@electron/get', '@electron-internal/extract-zip', '@types/node']) {
+    assert.equal(existsSync(join(modules, ...name.split('/'), 'package.json')), true, name)
+  }
 })
 
 test('a different external package is rejected before executing its installer', t => {

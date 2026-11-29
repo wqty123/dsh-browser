@@ -43,6 +43,10 @@ dsh plugin --profile desktop add dsh-builtin-browser@VERSION
 
 Web 侧栏并不是远程 Desktop：仅提供不依赖 opener 的子标签，不提供原生 CDP。网页功能如果依赖弹窗句柄、跨窗口消息或沙箱没有开放的 API，DSH 不会代替你在外部打开它。若任务需要原生控制，改用受支持的桌面侧栏，或显式选择运行 DSH 那台机器上的 Chrome / Edge。
 
+## 独立 Electron 窗口
+
+在设置里选择 **独立 Electron 窗口**。第一次选择后插件自动把 Electron 运行时下载到 `DSH_HOME/dsh-builtin-browser-host/electron-runtime`；这只发生在显式选择之后，插件安装本身不会触网或运行 install-time 脚本。环境检查会显示“正在下载 / 准备失败 / 已就绪”，失败后可从那里重试，也可用 `ELECTRON_PATH` 指向已有的 bare Electron。窗口使用插件管理的配置，不读取日常 Chrome / Edge 的登录态。
+
 ## Chrome / Edge：独立配置或自己的浏览器
 
 在设置里显式选择 Chrome 或 Edge。默认使用 DSH 管理的独立配置，与日常浏览器的登录态分开。
@@ -67,7 +71,7 @@ Web 侧栏并不是远程 Desktop：仅提供不依赖 opener 的子标签，不
 | 本机浏览器窗口模式 | 仅控制使用 DSH 独立配置启动的 Chrome / Edge；不是侧栏的无头开关。 |
 | 下载交付 | 把已保存的文件交给 DSH 中配置好的上传工具，遵循原任务权限。 |
 
-`browser.channel` 默认是 `sidebar`；旧的 `bundled`、`auto` 同样表示仅侧栏。外部浏览器用 `chrome` 或 `edge` 显式选择。不同会话的标签独立；侧栏站点登录状态可在同一个 `DSH_HOME` 内共享，Desktop 和 Web 各自保存，不互相复制。
+`browser.channel` 默认是 `sidebar`；旧的 `bundled`、`auto` 同样表示仅侧栏。外部浏览器用 `chrome` 或 `edge` 显式选择，独立窗口用 `electron` 显式选择。不同会话的标签独立；侧栏站点登录状态可在同一个 `DSH_HOME` 内共享，Desktop 和 Web 各自保存，不互相复制。
 
 ## 给 Agent 的示例
 

@@ -1,6 +1,6 @@
 import { BROWSER_PROFILE_DIR, LOOPBACK_IPV4 } from '../../assets/browser-policy.mjs'
 /**
- * Legacy standalone Electron browser host (not a supported package export): an
+ * Standalone Electron browser host (internal, not a package export): an
  * {@link ElectronBrowserViewHost} implementation that spawns the plugin's own
  * Electron child process (host-main.js) and drives it over line-delimited
  * JSON-RPC on a loopback TCP socket.
@@ -163,10 +163,12 @@ function resolveElectronPathImpl(inputs: ElectronPathInputs): string {
   if (hostExe !== undefined) return hostExe
   throw new Error(
     'dsh-builtin-browser: cannot locate a spawnable Electron binary. ' +
-    'Select "Standalone Electron window" in Settings → Browser and click "Prepare the bundled browser" ' +
-    '(or run `npx --no dsh-browser-install-electron`) to download it once into your DSH data directory, ' +
-    'or set ELECTRON_PATH to an existing electron executable. Note: a packaged Electron app executable ' +
-    '(e.g. DSH Desktop.exe) cannot be reused — only a bare electron binary can be spawned.',
+    'The standalone Electron channel prepares that binary automatically when selected; right after ' +
+    'selection this can mean the one-time download is still running. Settings → Browser → Readiness ' +
+    'shows that state and can retry it. To prepare it by hand instead, run `npx --no ' +
+    'dsh-browser-install-electron`, or set ELECTRON_PATH to an existing electron executable. Note: a ' +
+    'packaged Electron app executable (e.g. DSH Desktop.exe) cannot be reused — only a bare electron ' +
+    'binary can be spawned.',
   )
 }
 

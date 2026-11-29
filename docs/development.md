@@ -24,10 +24,9 @@ workspace source exports; do not interpret `skipLibCheck` as isolation in that c
 
 # 开发
 
-The supported package is sidebar-only: neither `./host-main` nor
-`RemoteElectronViewHost` is a public export. Legacy standalone sources remain
-for protocol regression tests, not as a missing-sidebar fallback. Native windows
-are not reopened automatically. Browser launches never add `--no-sandbox`;
+Neither `./host-main` nor `RemoteElectronViewHost` is a public export. The
+standalone Electron carrier is internal to the explicit `electron` channel and
+is never a missing-sidebar fallback. Native windows are not reopened automatically. Browser launches never add `--no-sandbox`;
 environments that cannot run Chromium sandboxed must fail rather than silently
 weaken isolation. Diagnostics use the same resolved DSH home as plugin state:
 `<DSH_HOME or ~/.dsh>/logs/dsh-builtin-browser-host.log`.
