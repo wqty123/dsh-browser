@@ -192,10 +192,11 @@ export class GuestCookieJar {
     const matched: StoredCookie[] = []
     for (const [key, value] of this.store) {
       const cookie = normalizeStoredCookie(value)
-      if (cookie === undefined || (cookie.expiresAt !== undefined && cookie.expiresAt <= now)) {
+      if (cookie === undefined) {
         this.store.delete(key)
         continue
       }
+      if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) continue
       if ((cookie.hostOnly ? cookie.domain !== target.hostname : !domainMatches(target.hostname, cookie.domain))
         || (cookie.secure && target.protocol !== 'https:')
         || (script && cookie.httpOnly)
