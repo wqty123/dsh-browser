@@ -308,6 +308,7 @@ test('download anchors keep native cancellation and carry attachment markers in 
     anchor.tagName = 'A'
     anchor.setAttribute('href', '/download/report.pdf')
     anchor.setAttribute('download', filename)
+    if (filename === 'report.pdf') anchor.setAttribute('target', '_blank')
     if (filename === '') observers[0].callback([{ type: 'attributes', target: anchor }])
     let prevented = false
     listeners.get('click')({ target: { parentNode: anchor }, preventDefault() { prevented = true } })
@@ -316,6 +317,7 @@ test('download anchors keep native cancellation and carry attachment markers in 
     assert.equal(marked.pathname, GUEST_ROUTE)
     assert.equal(marked.searchParams.get('u'), 'https://ordinary.example/download/report.pdf')
     assert.equal(marked.searchParams.get(GUEST_DOWNLOAD_PARAM), filename)
+    assert.equal(anchor.getAttribute('target'), filename === 'report.pdf' ? '_self' : null)
   }
   assert.equal(navigations.length, 0)
 })

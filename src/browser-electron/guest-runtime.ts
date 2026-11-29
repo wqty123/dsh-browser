@@ -399,6 +399,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         proxied.searchParams.set(downloadParam, node.getAttribute('download') || '');
         const next = proxied.pathname + proxied.search + proxied.hash;
         if (next !== href) node.setAttribute('href', next);
+        if ((node.getAttribute('target') || '_self').toLowerCase() !== '_self') node.setAttribute('target', '_self');
         return;
       }
       event.preventDefault();
