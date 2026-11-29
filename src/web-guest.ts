@@ -17,7 +17,7 @@ import { replyJson } from './browser-electron/json-reply.ts'
 const guestAccessTokens = new Map<string, GuestAccessRecord>()
 const guestAccessRevocations = new Map<string, string>()
 const revokedGuestAccessKeys = new Map<string, ReturnType<typeof setTimeout>>()
-const MAX_GUEST_ACCESS_TOKENS = 4096
+export const MAX_GUEST_ACCESS_TOKENS = 4096
 export const GUEST_ACCESS_IDLE_TIMEOUT_MS = 5 * 60_000
 
 interface GuestInjectionPeer {
@@ -29,6 +29,7 @@ interface GuestAccessRecord {
   abort?: () => void
   readonly revocation: string
   expiresAt: number
+  expired: boolean
   timer: ReturnType<typeof setTimeout> | undefined
 }
 
@@ -62,17 +63,26 @@ function rememberRevokedGuestAccessKey(revocation: string): void {
   }
 }
 
+function expireGuestAccessToken(token: string): void {
+  const record = guestAccessTokens.get(token)
+  if (record === undefined) return
+  if (record.timer !== undefined) clearTimeout(record.timer)
+  record.timer = undefined
+  record.expired = true
+}
+
 function scheduleGuestAccessExpiry(token: string, record: GuestAccessRecord): void {
   if (record.timer !== undefined) clearTimeout(record.timer)
+  record.expired = false
   record.expiresAt = Date.now() + GUEST_ACCESS_IDLE_TIMEOUT_MS
-  record.timer = setTimeout(() => { revokeGuestAccessToken(token) }, GUEST_ACCESS_IDLE_TIMEOUT_MS)
+  record.timer = setTimeout(() => { expireGuestAccessToken(token) }, GUEST_ACCESS_IDLE_TIMEOUT_MS)
   ;(record.timer as { unref?: () => void }).unref?.()
 }
 
 function issueGuestAccessToken(peer: GuestInjectionPeer | undefined, revocation = randomBytes(18).toString('base64url')): GuestAccessGrant {
   const token = randomBytes(24).toString('base64url')
   const signal = peer?.signal
-  const record: GuestAccessRecord = { peer, revocation, expiresAt: 0, timer: undefined }
+  const record: GuestAccessRecord = { peer, revocation, expiresAt: 0, expired: false, timer: undefined }
   const previous = guestAccessRevocations.get(revocation)
   if (previous !== undefined) revokeGuestAccessToken(previous)
   if (signal !== undefined) {
@@ -103,8 +113,10 @@ function renewGuestAccessToken(token: unknown, peer: BrowserHttpPeer | undefined
   const record = typeof token === 'string' ? guestAccessTokens.get(token) : undefined
   if (record !== undefined) {
     if (!sameGuestPeer(record, peer) || !revocationMatches(record, revocation)) return undefined
-    scheduleGuestAccessExpiry(token as string, record)
-    return { token: token as string, expiresAt: record.expiresAt, revocation: record.revocation }
+    if (!record.expired) {
+      scheduleGuestAccessExpiry(token as string, record)
+      return { token: token as string, expiresAt: record.expiresAt, revocation: record.revocation }
+    }
   }
   return issueGuestAccessToken(peer, revocation)
 }
@@ -118,7 +130,6 @@ function revocationMatches(record: GuestAccessRecord, revocation: unknown): bool
 
 function revokeOwnedGuestAccessToken(token: unknown, peer: BrowserHttpPeer | undefined, revocation: unknown): void {
   if (typeof token !== 'string' || typeof revocation !== 'string' || revocation === '') return
-  rememberRevokedGuestAccessKey(revocation)
   let currentToken = token
   let record = guestAccessTokens.get(currentToken)
   if (record === undefined) {
@@ -130,6 +141,7 @@ function revokeOwnedGuestAccessToken(token: unknown, peer: BrowserHttpPeer | und
   }
   if (record !== undefined && sameGuestPeer(record, peer) && revocationMatches(record, revocation)) {
     revokeGuestAccessToken(currentToken)
+    rememberRevokedGuestAccessKey(revocation)
   }
 }
 
@@ -137,7 +149,8 @@ function guestAccessToken(request: IncomingMessage): string | undefined {
   const query = request.url?.split('?')[1]
   if (query === undefined) return undefined
   const token = new URLSearchParams(query).get(GUEST_ACCESS_PARAM) ?? undefined
-  return token !== undefined && guestAccessTokens.has(token) ? token : undefined
+  const record = token === undefined ? undefined : guestAccessTokens.get(token)
+  return record !== undefined && !record.expired ? token : undefined
 }
 
 function isGuestRequest(request: IncomingMessage): boolean {

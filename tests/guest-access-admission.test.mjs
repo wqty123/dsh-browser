@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { registerWebGuest, GUEST_ACCESS_IDLE_TIMEOUT_MS } from '../src/web-guest.ts'
+import { registerWebGuest, GUEST_ACCESS_IDLE_TIMEOUT_MS, MAX_GUEST_ACCESS_TOKENS } from '../src/web-guest.ts'
 import { guestPath } from '../src/browser-electron/guest-route.ts'
 import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM, GUEST_ACCESS_ROUTE, GUEST_ACCESS_REVOKE_ROUTE, GUEST_ROUTE } from '../assets/browser-policy.mjs'
 
@@ -199,4 +199,29 @@ test('explicit revocation tombstones an already expired document key', async t =
   const renewed = makeResponse()
   await access.handler(makePost({ token, revocation }), renewed, peer)
   assert.equal(renewed.status, 401, 'a close racing the expiry cannot recreate the document capability')
+})
+
+
+test('anonymous revocation noise cannot evict a validated close tombstone', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { listeners, routes } = mount()
+  const access = routes.find(route => route.path === GUEST_ACCESS_ROUTE)
+  const revocationRoute = routes.find(route => route.path === GUEST_ACCESS_REVOKE_ROUTE)
+  const peer = { signal: new AbortController().signal }
+  const { token, revocation } = mint(listeners, peer)
+
+  t.mock.timers.tick(GUEST_ACCESS_IDLE_TIMEOUT_MS + 1)
+  const revoked = makeResponse()
+  await revocationRoute.handler(makePost({ token, revocation }), revoked)
+  assert.equal(revoked.status, 200)
+
+  for (let index = 0; index < MAX_GUEST_ACCESS_TOKENS + 1; index++) {
+    const noise = makeResponse()
+    await revocationRoute.handler(makePost({ token: `noise-token-${index}`, revocation: `noise-key-${index}` }), noise)
+    assert.equal(noise.status, 200)
+  }
+
+  const renewed = makeResponse()
+  await access.handler(makePost({ token, revocation }), renewed, peer)
+  assert.equal(renewed.status, 401, 'unverified anonymous keys must not evict the validated revocation tombstone')
 })
