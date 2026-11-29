@@ -33,6 +33,10 @@
           "after": "active:panel.active||background,"
         },
         {
+          "before": "occurrence,retainTab,active,useShortcuts",
+          "after": "occurrence,retainTab,active,renderingHeld,useShortcuts"
+        },
+        {
           "before": "return()=>{disposed=true}},[sessionId,shown,track,fullscreen,syncPresentation,active]);(0,react.useLayoutEffect)(()=>active?()=>{syncPresentation({shown:false,track:false,fullscreen:false})}:void 0,[syncPresentation,active]);if(surface===void 0)return null;return(0,react_jsx_runtime.jsx)(SidebarPanel,{sessionId,actions,t,renderSlot,surface,openTab,closeTab,getTabTriggerProps,tabMenuOpen,useTabTypes,useTabNavigation,useStore,useFlash,occurrence,fullscreen,autoFullscreen,reportRoom,active,retainTab,shortcuts,splitPane,toggleFullscreen,width,panelRef})}function openWithPaneFocus(document,sessionId,open){let paneId;(0,react_dom.flushSync)(()=>{paneId=open()});if(paneId!==void 0)visibleSidebarPane(document,sessionId,paneId)?.focus({preventScroll:true})}function closeWithPaneFocus(document,sessionId,paneId,close){const before=document.activeElement;const owner=before?.closest(`[data-sidebar-right-session]`);",
           "after": "return()=>{disposed=true}},[sessionId,shown,track,fullscreen,syncPresentation,active]);(0,react.useLayoutEffect)(()=>active?()=>{syncPresentation({shown:false,track:false,fullscreen:false})}:void 0,[syncPresentation,active]);if(surface===void 0)return null;return(0,react_jsx_runtime.jsx)(SidebarPanel,{sessionId,actions,t,renderSlot,surface,openTab,closeTab,getTabTriggerProps,tabMenuOpen,useTabTypes,useTabNavigation,useStore,useFlash,occurrence,fullscreen,autoFullscreen,reportRoom,active,renderingHeld,retainTab,shortcuts,splitPane,toggleFullscreen,width,panelRef})}function openWithPaneFocus(document,sessionId,open){let paneId;(0,react_dom.flushSync)(()=>{paneId=open()});if(paneId!==void 0)visibleSidebarPane(document,sessionId,paneId)?.focus({preventScroll:true})}function closeWithPaneFocus(document,sessionId,paneId,close){const before=document.activeElement;const owner=before?.closest(`[data-sidebar-right-session]`);"
         },

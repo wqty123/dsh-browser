@@ -120,7 +120,9 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     const original = readFileSync(bundle, 'utf8')
     writeFileSync(join(copy, 'lib', 'client.js'), original)
     execFileSync(process.execPath, [script, 'apply', copy], { encoding: 'utf8', stdio: 'pipe' })
-    new vm.Script(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'))
+    const patched = readFileSync(join(copy, 'lib', 'client.js'), 'utf8')
+    new vm.Script(patched)
+    assert.match(patched, /occurrence,retainTab,active,renderingHeld,useShortcuts/, 'RightbarSeat accepts the render hold passed to SidebarPanel')
     execFileSync(process.execPath, [script, 'restore', copy], { encoding: 'utf8', stdio: 'pipe' })
     assert.equal(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'), original, 'restore is byte-identical')
   } finally {
