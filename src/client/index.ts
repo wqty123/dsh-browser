@@ -30,6 +30,7 @@ import type { BrowserPageFactory } from './browser/BrowserPage.ts'
 import { BROWSER_ID, BROWSER_KIND, browserDefinition } from './definition.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, SIDEBAR_BROWSER_LOCALE_NS } from './locales.ts'
 import { createBrowserStore } from './browser/store.ts'
+import { watchGuestAccess } from './browser/guest-access.ts'
 import { StartPageBinding } from './startpage/binding.ts'
 import { openShortcutTarget } from './shortcut-open.ts'
 import { StartPageController } from './startpage/controller.ts'
@@ -161,6 +162,7 @@ export function apply(ctx: Context): void {
   // client registration with it (issue #132: one failing registration left the settings section
   // missing altogether).
   try { watchClientVersion(ctx) } catch (error) { console.warn('[dsh-builtin-browser] client version watch failed to start', error) }
+  try { watchGuestAccess(ctx) } catch (error) { console.warn('[dsh-builtin-browser] guest access lifecycle failed to start', error) }
   // 鍏堣寮曠敤鍧烇細瀹冩槸杈撳叆鏍忛偅涓€渚х殑娉ㄥ唽锛屼笌渚ф爮鏍囩浜掍笉渚濊禆銆?
   // 姣忎釜娉ㄥ唽鍚勮嚜闅旂锛氫竴涓け璐ュ彧涓竴鍧楄兘鍔涳紝涓嶈兘鎶婂悓涓€ apply 閲岀殑鍏朵綑娉ㄥ唽涓€璧锋帎鏂€?
   try { applyReference(ctx as never) } catch (error) { console.warn('[dsh-builtin-browser] reference dock failed to mount', error) }

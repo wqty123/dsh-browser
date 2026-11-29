@@ -18,7 +18,11 @@ test('the root registers only the isolated endpoint, never the old DSH-origin gu
     assert.deepEqual(names, ['webServer'])
     install({ effect: callback => callback(), webServer: { register: route => { routes.push(route); return () => {} } } })
   } })
-  assert.deepEqual(routes.map(route => route.path), ['/dsh-builtin-browser/browser-view/isolated-guest'])
+  assert.deepEqual(routes.map(route => route.path), [
+    '/dsh-builtin-browser/browser-view/guest-access/revoke',
+    '/dsh-builtin-browser/browser-view/guest-access',
+    '/dsh-builtin-browser/browser-view/isolated-guest',
+  ])
   assert.notEqual(GUEST_ROUTE, '/dsh-builtin-browser/browser-view/guest')
 })
 

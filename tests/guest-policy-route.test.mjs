@@ -4,7 +4,7 @@ import { createServer, request } from 'node:http'
 import { once } from 'node:events'
 import { promises as dns } from 'node:dns'
 import { registerWebGuest } from '../src/web-guest.ts'
-import { guestPath } from '../src/browser-electron/guest-route.ts'
+import { GUEST_ROUTE, guestPath } from '../src/browser-electron/guest-route.ts'
 import { RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../assets/browser-policy.mjs'
 
 test('registered guest route commits the same data-font policy on HTML navigations and every response branch', async t => {
@@ -15,8 +15,8 @@ test('registered guest route commits the same data-font policy on HTML navigatio
     assert.deepEqual(names, ['webServer'])
     install({ effect: callback => callback(), webServer: { register(route) { routes.push(route); return () => {} } } })
   } })
-  assert.equal(routes.length, 1)
-  const route = routes[0]
+  const route = routes.find(candidate => candidate.path === GUEST_ROUTE)
+  assert.notEqual(route, undefined)
   assert.equal(route.kind, 'exact')
   assert.equal(route.auth, 'anonymous')
   dns.lookup = async hostname => [{ address: hostname === 'dsh.example' ? '93.184.216.35' : '93.184.216.34', family: 4 }]

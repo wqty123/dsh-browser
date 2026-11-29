@@ -22,7 +22,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   });
   ${storage === undefined ? '' : 'attempt(() => { ' + guestStorageScript(storage) + ' });'}
   const storageContext = ${JSON.stringify(storage?.context ?? '')};
-  const accessToken = ${JSON.stringify(accessToken).replace(/</gu, '\\u003c')};
+  let accessToken = ${JSON.stringify(accessToken).replace(/</gu, '\\u003c')};
   const contextual = value => {
     if (!storageContext && !accessToken) return value;
     const url = new URL(value, location.href);
@@ -195,6 +195,10 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   });
   attempt(() => window.addEventListener('message', event => {
     if (event.source !== parent || !event.data) return;
+    if (event.data.type === 'dsh.browser.guest.access') {
+      if (event.origin === location.origin && typeof event.data.token === 'string' && /^[\\w-]{32,128}$/u.test(event.data.token)) accessToken = event.data.token;
+      return;
+    }
     if (event.data.type === 'dsh.browser.guest.navigation.request') {
       if (!Number.isSafeInteger(event.data.loadId) || event.data.loadId <= 0) return;
       loadId = event.data.loadId;
