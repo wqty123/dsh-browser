@@ -348,3 +348,33 @@ test('trusted native transport dispatches only scoped capabilities and revokes c
   assert.equal(guest.isDestroyed(), true)
   assert.equal(registry.get(42), undefined)
 })
+
+test('a restored tab whose carrier attempt never settles still recovers on reload', async () => {
+  const previous = globalThis.document
+  globalThis.document = { getElementById: () => ({ dataset: {} }) }
+  const acquisitions = []
+  const f = fixture({ acquire: scope => new Promise(resolve => {
+    // The first attempt hangs forever, like a slot call waiting on a host that
+    // is still restarting. Later attempts resolve.
+    acquisitions.push(scope)
+    if (acquisitions.length > 1) resolve({ lease: 'lease-' + acquisitions.length })
+  }) })
+  try {
+    f.page.loadUrl(target)
+    f.page.mount('viewport')
+    await flush(); await flush()
+    assert.equal(acquisitions.length, 1)
+    f.page.reload()
+    await flush(); await flush()
+    assert.equal(acquisitions.length, 2)
+    f.listeners.get('lease-2')({ stage: 'document', generation: 'recovered', frameId: 'frame', loaderId: 'loader' })
+    await flush()
+    assert.equal(f.page.getSnapshot().documentReady, true)
+    assert.equal(f.page.getSnapshot().error, undefined)
+    f.listeners.get('lease-2')({ stage: 'failed', generation: 'failed', code: 'BROWSER_GUEST_CLOSED' })
+    await flush()
+    f.page.reload()
+    await flush(); await flush()
+    assert.equal(acquisitions.length, 3)
+  } finally { await f.page.dispose(); globalThis.document = previous }
+})

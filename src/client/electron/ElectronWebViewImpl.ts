@@ -30,6 +30,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private lease: DesktopBrowserLeaseId | undefined
   private workspaceKey: string | undefined
   private initializing: Promise<void> | undefined
+  private initializingAttachment: AbortController | undefined
   private ready = false
   private pending: BrowserTarget | undefined
   private revision = 0
@@ -106,7 +107,24 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.store.set({ ...current, navigationId, target, address: 'requested', loading: true, documentReady: false, error: undefined })
     this.persist(target)
     if (this.ready) this.loadPending()
-    else this.initialize()
+    else {
+      this.retryInitialization()
+    }
+  }
+
+  /** Cancel a superseded in-flight bootstrap (if any) and initialize again.
+   *  A guest bootstrap that never settles (a hung workspace/acquire call, e.g.
+   *  a session-restored tab attaching while the host is still coming up) would
+   *  otherwise wedge every later load or reload: initialize() only skips an
+   *  attempt that still owns the CURRENT attachment, so supersede the
+   *  cancelled one and let a fresh attempt start. */
+  private retryInitialization(): void {
+    if (this.initializing !== undefined && this.element === undefined && this.attachment !== undefined) {
+      const stale = this.attachment
+      stale.abort()
+      this.attachment = new AbortController()
+    }
+    this.initialize()
   }
 
   /** Move backward through Chromium history. */
@@ -128,7 +146,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
       this.pending = current.target
       this.store.set({ ...current, loading: true, documentReady: false, error: undefined })
       if (this.ready) this.loadPending()
-      else this.initialize()
+      else this.retryInitialization()
     } else this.navigate('reload')
   }
 
@@ -162,15 +180,21 @@ export class ElectronWebViewImpl implements BrowserFrame {
 
   private initialize(): void {
     const attachment = this.attachment
-    if (attachment === undefined || this.initializing !== undefined || this.element !== undefined || this.lifetime.signal.aborted) return
+    if (attachment === undefined || this.element !== undefined || this.lifetime.signal.aborted) return
+    // An attempt already running on the current attachment is fine; one running
+    // on a superseded attachment is cancelled work, so it must not gate a retry.
+    if (this.initializing !== undefined && this.initializingAttachment === attachment) return
+    this.initializingAttachment = attachment
     const signal = AbortSignal.any([this.lifetime.signal, attachment.signal])
-    this.initializing = this.createGuest(signal, attachment).catch(async (error: unknown) => {
+    const init = this.createGuest(signal, attachment).catch(async (error: unknown) => {
       await this.dropGuest()
       if (!signal.aborted) this.commandFailed(error)
     }).finally(() => {
-      this.initializing = undefined
+      if (this.initializing === init) this.initializing = undefined
+      if (this.initializingAttachment === attachment) this.initializingAttachment = undefined
       if (this.attachment !== attachment && this.pending !== undefined) this.initialize()
     })
+    this.initializing = init
   }
 
   /** True when a guest's attachment was invalidated by detach/remount or disposal. */

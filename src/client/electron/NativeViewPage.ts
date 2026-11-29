@@ -26,6 +26,7 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
   private unsubscribe: (() => void) | undefined
   private pending: BrowserTarget | undefined
   private initialization: Promise<void> | undefined
+  private initializedWith: { viewport: string; lifetime: AbortController } | undefined
   private readonly releases = new Set<Promise<void>>()
   private disposed = false
   private revision = 0
@@ -81,7 +82,15 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
     this.state.set({ ...this.state.getSnapshot(), target, navigationId, address: 'requested', loading: true, documentReady: false, error: undefined })
     this.options.persist(browserAddressCheckpoint(target, this.revision))
     if (this.lease !== undefined && this.attached) this.navigatePending()
-    else this.initialize()
+    else {
+      // A carrier attempt that never settles (a hung slot/acquire call, e.g. a
+      // session-restored tab attaching while the host is still restarting)
+      // would otherwise wedge every later load or reload: initialize() only
+      // skips an attempt that still owns the CURRENT attachment, so cancel the
+      // superseded one and let a fresh attempt start.
+      if (this.initialization !== undefined && this.lease === undefined) this.releaseAttachment()
+      this.initialize()
+    }
   }
 
   goBack(): void { void this.history(-1) }
@@ -135,8 +144,12 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
     const mounted = this.mounted
     this.attachment ??= { viewport: this.mounted.viewport, lifetime: new AbortController() }
     const attachment = this.attachment
-    if (attachment === undefined || this.initialization !== undefined || this.lease !== undefined) return
-    this.initialization = (async () => {
+    if (attachment === undefined || this.lease !== undefined) return
+    // An attempt already running on the current attachment is fine; one running
+    // on a superseded attachment is cancelled work, so it must not gate a retry.
+    if (this.initialization !== undefined && this.initializedWith === attachment) return
+    const attempt = this.initializedWith = attachment
+    const init = (async () => {
       await Promise.all(this.releases)
       const signal = attachment.lifetime.signal
       signal.throwIfAborted()
@@ -173,9 +186,11 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
     })().catch(error => {
       if (!attachment.lifetime.signal.aborted) this.fail(error)
     }).finally(() => {
-      this.initialization = undefined
+      if (this.initialization === init) this.initialization = undefined
+      if (this.initializedWith === attempt) this.initializedWith = undefined
       if (this.mounted !== undefined && this.mounted !== mounted && (this.pending !== undefined || (this.options.tabId !== undefined && this.children?.child(this.options.tabId) !== undefined))) this.initialize()
     })
+    this.initialization = init
   }
 
   private navigatePending(): void {
