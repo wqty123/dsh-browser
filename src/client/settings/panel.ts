@@ -1080,7 +1080,8 @@ const react = require("react")
     const submit = event => {
       event.preventDefault()
       const fields = event.currentTarget.elements
-      const origin = fields.namedItem("origin").value.trim()
+      const originField = fields.namedItem("origin")
+      const origin = editing === null && originField !== null ? originField.value.trim() : editing?.origin ?? ""
       const username = fields.namedItem("username").value.trim()
       const password = fields.namedItem("password").value
       const note = fields.namedItem("note").value.trim()
