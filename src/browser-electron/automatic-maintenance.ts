@@ -522,13 +522,7 @@ async function clearStaleLock(lockPath: string, home: string): Promise<boolean> 
     const prior = readAutomaticMaintenance(home)
     if (prior === undefined || prior.id !== id) return true
     if (terminal.has(prior.phase)) return true
-    const pid = Number(prior.workerPid)
-    if (Number.isSafeInteger(pid) && pid > 0) {
-      try { process.kill(pid, 0) } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ESRCH') return true
-      }
-    }
-    return false
+    return !(await maintenanceWorkerAliveLive(prior))
   } catch (error) {
     reportMaintenanceFailure('cannot inspect a stale maintenance lock', error)
     return false
