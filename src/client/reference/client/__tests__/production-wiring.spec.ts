@@ -252,17 +252,23 @@ describe('foundation #1 — the runtime follows the visible Session', () => {
       })
     }
 
+    let publishes = 0
+    const unsubscribeDock = runtime.subscribe(() => { publishes += 1 })
     renderDock('session-A')
     renderDock('session-B')
     expect(runtime.currentSessionId()).toBe('')
     expect(runtime.snapshot('A').sessionId).toBe('A')
     expect(runtime.snapshot('B').sessionId).toBe('B')
+    expect(publishes).toBe(0)
 
     selectionValue = { key: 'session-A' }
     for (const listener of selectionListeners) listener()
     expect(runtime.currentSessionId()).toBe('A')
-    renderDock('session-B')
+    publishes = 0
+    for (let index = 0; index < 20; index += 1) renderDock(index % 2 === 0 ? 'session-B' : 'session-A')
     expect(runtime.currentSessionId()).toBe('A')
+    expect(publishes).toBe(0)
+    unsubscribeDock()
     runtime.dispose()
   })
 
