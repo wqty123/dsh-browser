@@ -4,8 +4,10 @@
  * @module dsh-browser/browser-electron/credential-vault-route
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { URL_PARSE_BASE } from '../../assets/browser-policy.mjs'
+import { randomUUID } from 'node:crypto'
+import { GUEST_ROUTE, URL_PARSE_BASE } from '../../assets/browser-policy.mjs'
 import { openCredentialVault, type CredentialVault } from './credential-vault.ts'
+import { isDirectLoopback } from './authenticated-route.ts'
 import { readJsonBody } from './http-body.ts'
 import { writeJsonText } from './json-reply.ts'
 import { sameOrigin } from './settings-route.ts'
@@ -22,6 +24,34 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+
+const fillTokens = new Map<string, number>()
+
+function chromeReferer(request: IncomingMessage): boolean {
+  const referer = String(request.headers.referer ?? '')
+  if (referer === '') return false
+  try {
+    return !new URL(referer).pathname.startsWith(GUEST_ROUTE)
+  } catch {
+    return false
+  }
+}
+
+function fillToken(): string {
+  const now = Date.now()
+  for (const [token, expires] of fillTokens) if (expires <= now) fillTokens.delete(token)
+  const token = randomUUID()
+  fillTokens.set(token, now + 15_000)
+  return token
+}
+
+function consumeFillToken(token: string): boolean {
+  const expires = fillTokens.get(token)
+  if (expires === undefined) return false
+  fillTokens.delete(token)
+  return expires > Date.now()
+}
+
 interface CredentialActionBody {
   action?: string
   id?: string
@@ -29,6 +59,7 @@ interface CredentialActionBody {
   username?: string
   password?: string
   note?: string
+  token?: string
 }
 
 export async function handleCredentialsRequest(
@@ -37,7 +68,7 @@ export async function handleCredentialsRequest(
   openVault: () => Promise<CredentialVault> = () => openCredentialVault(),
 ): Promise<void> {
   const method = request.method ?? 'GET'
-  if (!sameOrigin(request, method !== 'GET')) {
+  if (!sameOrigin(request, method !== 'GET') || !isDirectLoopback(request)) {
     reply(response, 403, { ok: false, error: 'cross-origin request refused' })
     return
   }
@@ -76,10 +107,22 @@ export async function handleCredentialsRequest(
       return
     }
     if (body.action === 'remove') {
-      reply(response, 200, { ok: true, removed: vault.remove(String(body.id ?? '')) })
+      reply(response, 200, { ok: true, removed: await vault.remove(String(body.id ?? '')) })
+      return
+    }
+    if (body.action === 'prepare-use') {
+      if (!chromeReferer(request)) {
+        reply(response, 403, { ok: false, error: 'credential fill requires the browser chrome' })
+        return
+      }
+      reply(response, 200, { ok: true, token: fillToken() })
       return
     }
     if (body.action === 'use') {
+      if (request.headers['x-dsh-browser-user-fill'] !== '1' || !chromeReferer(request) || !consumeFillToken(String(body.token ?? ''))) {
+        reply(response, 403, { ok: false, error: 'credential fill requires a user action in the browser chrome' })
+        return
+      }
       const credential = await vault.use(String(body.id ?? ''), String(body.origin ?? ''))
       reply(response, 200, { ok: true, credential })
       return

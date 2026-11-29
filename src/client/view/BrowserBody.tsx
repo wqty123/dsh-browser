@@ -33,11 +33,12 @@ import css from './Browser.module.css'
 const EMPTY_FRAME = emptyBrowserFrame()
 
 
-function fillLoginScript(username: string, password: string): string {
+function fillLoginScript(username: string, password: string, expectedOrigin: string): string {
   return `(() => {
     const spec = { username: ${JSON.stringify('${USERNAME}')}, password: ${JSON.stringify('${PASSWORD')} };
     spec.username = ${JSON.stringify(username)};
     spec.password = ${JSON.stringify(password)};
+    if (new URL(location.href).origin !== ${JSON.stringify(expectedOrigin)}) return { filled: 0, reason: 'origin-changed' };
     const passwords = [...document.querySelectorAll('input[type="password"]')].filter(input => !input.disabled && !input.readOnly);
     if (passwords.length === 0) return { filled: 0, reason: 'password-field-not-found' };
     const passwordInput = passwords[0];
@@ -110,10 +111,18 @@ function PasswordFillControl(props: {
     try {
       const credentialMeta = matches.find(item => item.id === selected) ?? matches[0]
       const origin = new URL(url).origin
-      const response = await fetch(CREDENTIALS_ROUTE, {
+      const prepare = await fetch(CREDENTIALS_ROUTE, {
         method: 'POST',
         headers: { accept: 'application/json', 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'use', id: credentialMeta.id, origin }),
+        body: JSON.stringify({ action: 'prepare-use' }),
+        signal: lifetime.signal,
+      })
+      const prepared = await prepare.json().catch(() => ({}))
+      if (!prepare.ok || prepared.ok !== true || typeof prepared.token !== 'string') throw new Error('credential fill preparation failed')
+      const response = await fetch(CREDENTIALS_ROUTE, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json', 'x-dsh-browser-user-fill': '1' },
+        body: JSON.stringify({ action: 'use', id: credentialMeta.id, origin, token: prepared.token }),
         signal: lifetime.signal,
       })
       const data = await response.json().catch(() => ({}))
@@ -126,7 +135,7 @@ function PasswordFillControl(props: {
         const views = nativeViews()
         if (views === undefined || nativePageId === undefined) throw new Error('autofill target is unavailable')
         const answer = await views.command(nativePageId, 'Runtime.evaluate', {
-          expression: fillLoginScript(credential.username, credential.password), returnByValue: true,
+          expression: fillLoginScript(credential.username, credential.password, origin), returnByValue: true,
         }) as { result?: { value?: Record<string, unknown> } }
         result = answer.result?.value ?? {}
       }
