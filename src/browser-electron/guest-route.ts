@@ -344,6 +344,58 @@ function guestPolicy(authority: string, framed: boolean): string {
     + "; object-src 'none'; worker-src 'none'; base-uri 'none'"
 }
 
+function splitHeaderParameters(header: string): string[] {
+  const parts: string[] = []
+  let current = ''
+  let quoted = false
+  let escaped = false
+  for (const char of header) {
+    if (escaped) {
+      current += char
+      escaped = false
+    } else if (char === '\\' && quoted) {
+      current += char
+      escaped = true
+    } else if (char === '"') {
+      current += char
+      quoted = !quoted
+    } else if (char === ';' && !quoted) {
+      parts.push(current)
+      current = ''
+    } else current += char
+  }
+  parts.push(current)
+  return parts
+}
+
+function headerParameterValue(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('"') || !trimmed.endsWith('"')) return trimmed
+  return trimmed.slice(1, -1).replace(/\\(.)/gu, '$1')
+}
+
+function contentDispositionFileName(header: string | null): string | undefined {
+  if (header === null) return undefined
+  const parameters = new Map<string, string>()
+  for (const part of splitHeaderParameters(header).slice(1)) {
+    const equals = part.indexOf('=')
+    if (equals < 0) continue
+    parameters.set(part.slice(0, equals).trim().toLowerCase(), headerParameterValue(part.slice(equals + 1)))
+  }
+  const extended = parameters.get('filename*')
+  if (extended !== undefined) {
+    const match = /^([^']*)'[^']*'([\s\S]*)$/u.exec(extended)
+    if (match !== null && /^utf-8$/iu.test(match[1])) {
+      try {
+        const decoded = decodeURIComponent(match[2])
+        if (decoded !== '') return decoded
+      } catch { /* Invalid RFC 5987 encoding falls back to filename. */ }
+    }
+  }
+  const name = parameters.get('filename')
+  return name === undefined || name === '' ? undefined : name
+}
+
 function attachmentDisposition(rawName: string, target: URL): string {
   let name = rawName.trim()
   if (name === '') {
@@ -621,13 +673,19 @@ export async function handleGuest(
         + (downloadName === undefined ? '' : `&${GUEST_DOWNLOAD_PARAM}=${encodeURIComponent(downloadName)}`))
     }
     if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
-      out.set('content-disposition', attachmentDisposition(downloadName, target))
+      const upstreamName = downloadName === '' ? contentDispositionFileName(upstream.headers.get('content-disposition')) : undefined
+      out.set('content-disposition', attachmentDisposition(upstreamName ?? downloadName, target))
     }
     const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
     const length = Number(upstream.headers.get('content-length') ?? '0')
     if (method === 'HEAD' || upstream.body === null) {
       writeHead(upstream.status, Object.fromEntries(out))
       response.end()
+      return
+    }
+    if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
+      writeHead(upstream.status, Object.fromEntries(out))
+      response.end(Buffer.from(await upstream.arrayBuffer()))
       return
     }
     if (/^text\/css(?:;|$)/iu.test(type) && !(upstream.status >= 300 && upstream.status < 400)) {

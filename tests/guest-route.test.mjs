@@ -9,7 +9,7 @@ import { loadGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
+import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../assets/browser-policy.mjs'
 
 // The proxy's one retry pauses first; nothing here measures the pause.
 process.env.DSH_BROWSER_BLOCK_RETRY_MS ??= '0'
@@ -96,6 +96,18 @@ before(async () => {
       res.writeHead(200, { 'content-type': 'text/html', 'x-frame-options': 'DENY',
         'cache-control': 'public, max-age=86400', 'last-modified': 'Mon, 01 Jan 2024 00:00:00 GMT' })
       res.end('<html><head><script>original()</script></head><body><img src="pic.png"></body></html>')
+    } else if (req.url === '/download-page') {
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.end('<html><head></head><body><a href="/original">original</a></body></html>')
+    } else if (req.url === '/download-styles.css') {
+      res.writeHead(200, { 'content-type': 'text/css' })
+      res.end('.original{background:url(/original.png)}')
+    } else if (req.url === '/export') {
+      res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="report.csv"' })
+      res.end('name,value\nreport,1\n')
+    } else if (req.url === '/export-encoded') {
+      res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': "attachment; filename*=UTF-8''%E6%8A%A5%E8%A1%A8.csv" })
+      res.end('name,value\nreport,1\n')
     } else if (req.url === '/csp-doc' || req.url === '/large-csp-doc') {
       res.writeHead(200, { 'content-type': 'text/html',
         'content-security-policy': "default-src 'self'; font-src 'none'",
@@ -931,6 +943,28 @@ test('download-marked guest navigations answer as attachments and survive redire
   const downloaded = await call(location.pathname + location.search)
   assert.equal(downloaded.status, 200)
   assert.equal(downloaded.headers['content-disposition'], "attachment; filename=\"account\"; filename*=UTF-8''account")
+})
+
+test('downloaded HTML and CSS stay byte-identical instead of being rewritten for display', async () => {
+  for (const [path, expected] of [
+    ['/download-page', '<html><head></head><body><a href="/original">original</a></body></html>'],
+    ['/download-styles.css', '.original{background:url(/original.png)}'],
+  ]) {
+    const downloaded = await call(guestPath('https://ordinary.example' + path) + `&${GUEST_DOWNLOAD_PARAM}=`)
+    assert.equal(downloaded.status, 200)
+    assert.equal(downloaded.body, expected)
+    assert.equal(downloaded.body.includes(GUEST_ROUTE), false)
+    assert.equal(downloaded.body.includes('dsh-guest-runtime'), false)
+  }
+})
+
+test('empty download attributes inherit server filenames and explicit names still win', async () => {
+  const inherited = await call(guestPath('https://ordinary.example/export') + `&${GUEST_DOWNLOAD_PARAM}=`)
+  assert.equal(inherited.headers['content-disposition'], "attachment; filename=\"report.csv\"; filename*=UTF-8''report.csv")
+  const encoded = await call(guestPath('https://ordinary.example/export-encoded') + `&${GUEST_DOWNLOAD_PARAM}=`)
+  assert.equal(encoded.headers['content-disposition'], "attachment; filename=\"__.csv\"; filename*=UTF-8''%E6%8A%A5%E8%A1%A8.csv")
+  const explicit = await call(guestPath('https://ordinary.example/export') + `&${GUEST_DOWNLOAD_PARAM}=` + encodeURIComponent('explicit.csv'))
+  assert.equal(explicit.headers['content-disposition'], "attachment; filename=\"explicit.csv\"; filename*=UTF-8''explicit.csv")
 })
 
 test('rewritten HTML, CSS, redirects and the runtime propagate the opaque-guest capability', async () => {
