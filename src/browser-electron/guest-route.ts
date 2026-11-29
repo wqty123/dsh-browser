@@ -1,5 +1,5 @@
 import { hostMessages } from '../../assets/browser-messages.mjs'
-import { GUEST_ACCESS_PARAM, GUEST_ROUTE, RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../../assets/browser-policy.mjs'
+import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM, GUEST_ROUTE, RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../../assets/browser-policy.mjs'
 /**
  * Web guests execute in CSP-sandboxed opaque origins, including direct document loads.
  * Only this proxy prefix is available to guest network requests. App storage, APIs,
@@ -340,6 +340,21 @@ function guestPolicy(authority: string, framed: boolean): string {
     + "; object-src 'none'; worker-src 'none'; base-uri 'none'"
 }
 
+function attachmentDisposition(rawName: string, target: URL): string {
+  let name = rawName.trim()
+  if (name === '') {
+    const leaf = target.pathname.split('/').filter(part => part !== '').pop() ?? 'download'
+    try { name = decodeURIComponent(leaf) } catch { name = leaf }
+  }
+  name = name.replace(/[\\/\u0000-\u001f\u007f"]/gu, '_').slice(0, 200).trim() || 'download'
+  const fallback = name.replace(/[^\x20-\x7e]/gu, '_').replace(/["\\]/gu, '_')
+  let encoded = 'download'
+  try {
+    encoded = encodeURIComponent(name).replace(/[!'()*]/gu, char => '%' + char.charCodeAt(0).toString(16).toUpperCase())
+  } catch { /* Lone surrogates fall back to the neutral ASCII name. */ }
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`
+}
+
 /** Forward a document or sub-request, keeping upstream cookies off the DSH origin. */
 export async function handleGuest(
   request: IncomingMessage,
@@ -375,6 +390,7 @@ export async function handleGuest(
   const query = new URLSearchParams((request.url ?? '').split('?')[1] ?? '')
   const session = query.get('s') ?? sessionId
   const accessToken = query.get(GUEST_ACCESS_PARAM) ?? ''
+  const downloadName = query.has(GUEST_DOWNLOAD_PARAM) ? query.get(GUEST_DOWNLOAD_PARAM) ?? '' : undefined
   const target = guestTarget(request.url ?? '')
   if (target === undefined) {
     writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
@@ -597,7 +613,11 @@ export async function handleGuest(
         response.end('guest proxy: redirect target is not allowed')
         return
       }
-      out.set('location', guestPath(next.href, accessToken) + (session === '' ? '' : '&s=' + encodeURIComponent(session)))
+      out.set('location', guestPath(next.href, accessToken) + (session === '' ? '' : '&s=' + encodeURIComponent(session))
+        + (downloadName === undefined ? '' : `&${GUEST_DOWNLOAD_PARAM}=${encodeURIComponent(downloadName)}`))
+    }
+    if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
+      out.set('content-disposition', attachmentDisposition(downloadName, target))
     }
     const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
     const length = Number(upstream.headers.get('content-length') ?? '0')

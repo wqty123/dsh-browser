@@ -9,6 +9,7 @@ import { loadGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
 
 // The proxy's one retry pauses first; nothing here measures the pause.
 process.env.DSH_BROWSER_BLOCK_RETRY_MS ??= '0'
@@ -906,6 +907,20 @@ test('a bracketed IPv6 image URL is looked up unbracketed and loopback is refuse
 test('a server-side guest resource fetch refuses the DSH Host it was reached on', async () => {
   await assert.rejects(fetchGuestResource('https://client-only.example/a.png', { dshHost: 'client-only.example:3102', maxBytes: 1024 }), /not allowed/u)
   await assert.rejects(fetchGuestResource('https://dsh.example/a.png', { dshHost: 'DSH.example.:3180', maxBytes: 1024 }), /not allowed/u)
+})
+
+test('download-marked guest navigations answer as attachments and survive redirects', async () => {
+  const named = await call(guestPath('https://ordinary.example/download/report.pdf') + `&${GUEST_DOWNLOAD_PARAM}=` + encodeURIComponent('report final.pdf'))
+  assert.equal(named.status, 200)
+  assert.equal(named.headers['content-disposition'], "attachment; filename=\"report final.pdf\"; filename*=UTF-8''report%20final.pdf")
+
+  const redirect = await call(guestPath('https://ordinary.example/login') + `&${GUEST_DOWNLOAD_PARAM}=`, { method: 'POST', body: 'login=1' })
+  assert.equal(redirect.status, 303)
+  const location = new URL(String(redirect.headers.location), 'https://dsh.example')
+  assert.equal(location.searchParams.has(GUEST_DOWNLOAD_PARAM), true)
+  const downloaded = await call(location.pathname + location.search)
+  assert.equal(downloaded.status, 200)
+  assert.equal(downloaded.headers['content-disposition'], "attachment; filename=\"account\"; filename*=UTF-8''account")
 })
 
 test('rewritten HTML, CSS, redirects and the runtime propagate the opaque-guest capability', async () => {

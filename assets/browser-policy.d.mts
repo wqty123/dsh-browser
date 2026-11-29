@@ -50,6 +50,7 @@ export const PREVIEW_SESSIONS_ROUTE: string
 export const BRIDGE_STATUS_ROUTE: string
 export const GUEST_ROUTE: string
 export const GUEST_ACCESS_PARAM: string
+export const GUEST_DOWNLOAD_PARAM: string
 export const GUEST_ACCESS_GLOBAL: string
 /** Sidebar/host handshake routes; declared here so host and client cannot drift apart. */
 export const OPEN_REQUEST_ROUTE: string

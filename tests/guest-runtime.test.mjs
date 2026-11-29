@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { guestRuntimeScript } from '../src/browser-electron/guest-runtime.ts'
 import { GUEST_ROUTE, guestPath, relayTag } from '../src/browser-electron/guest-route.ts'
+import { GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
 
 function page(storage, storageAvailable = true, referrerPolicy) {
   const requests = [], navigations = [], listeners = new Map(), observers = []
@@ -290,16 +291,22 @@ test('installer tolerates missing optional APIs and safely embeds unusual URLs',
   assert.doesNotThrow(() => vm.runInNewContext(source, context))
 })
 
-test('download anchors, including empty download attributes, retain native browser handling', () => {
+test('download anchors navigate through the proxy as attachment requests', () => {
   const { listeners, navigations, Element } = page()
   for (const filename of ['', 'report.pdf']) {
     const anchor = new Element()
     anchor.tagName = 'A'
     anchor.setAttribute('href', '/download/report.pdf')
     anchor.setAttribute('download', filename)
-    listeners.get('click')({ target: { parentNode: anchor }, preventDefault() { assert.fail('download intercepted') } })
-    assert.equal(navigations.length, 0)
+    let prevented = false
+    listeners.get('click')({ target: { parentNode: anchor }, preventDefault() { prevented = true } })
+    assert.equal(prevented, true)
+    const assigned = new URL(navigations.pop(), 'https://dsh.example')
+    assert.equal(assigned.pathname, GUEST_ROUTE)
+    assert.equal(assigned.searchParams.get('u'), 'https://ordinary.example/download/report.pdf')
+    assert.equal(assigned.searchParams.get(GUEST_DOWNLOAD_PARAM), filename)
   }
+  assert.equal(navigations.length, 0)
 })
 
 test('the reference relay sends data to the parent without authenticated requests', async () => {

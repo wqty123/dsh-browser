@@ -1,7 +1,7 @@
 import { guestReferenceHandlerScript } from '../browser-reference/page-script.ts'
 import { guestStorageScript, type GuestStorageConfig } from './guest-storage-runtime.ts'
 import { guestCssRuntimeScript } from './guest-css-runtime.ts'
-import { GUEST_ROUTE } from '../../assets/browser-policy.mjs'
+import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../../assets/browser-policy.mjs'
 
 /** Early, self-contained interception for documents served from the guest proxy. */
 export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig, referrerPolicy = '', accessToken = ''): string {
@@ -10,6 +10,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   window.__dshGuestRuntime = true;
   let real = ${JSON.stringify(pageUrl).replace(/</gu, '\\u003c')};
   const route = ${JSON.stringify(GUEST_ROUTE)};
+  const downloadParam = ${JSON.stringify(GUEST_DOWNLOAD_PARAM)};
   const attempt = fn => { try { return fn(); } catch {} };
   attempt(() => {
     const cache = { match: async () => undefined, matchAll: async () => [], keys: async () => [],
@@ -355,11 +356,17 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     attempt(() => {
       let node = event.target;
       while (node && node.tagName !== 'A') node = node.parentNode;
-      if (!node || !node.hasAttribute('href') || node.hasAttribute('download')) return;
+      if (!node || !node.hasAttribute('href')) return;
       const href = node.getAttribute('href');
       const url = realURL(href);
       if (!/^https?:$/.test(url.protocol)) return;
       event.preventDefault();
+      if (node.hasAttribute('download')) {
+        const proxied = new URL(toProxy(href), location.href);
+        proxied.searchParams.set(downloadParam, node.getAttribute('download') || '');
+        location.assign(proxied.pathname + proxied.search + proxied.hash);
+        return;
+      }
       const target = (node.getAttribute('target') || '_self').toLowerCase();
       if (target !== '_self') {
         const opener = /(?:^|\\s)opener(?:\\s|$)/i.test(node.getAttribute('rel') || '');

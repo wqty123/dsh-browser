@@ -54,6 +54,8 @@ export const BRIDGE_STATUS_ROUTE = '/dsh-builtin-browser/bridge-status'
 export const GUEST_ROUTE = '/dsh-builtin-browser/browser-view/isolated-guest'
 /** Query parameter carrying the guest proxy capability minted into the owning app document. */
 export const GUEST_ACCESS_PARAM = 'access-token'
+/** Query parameter marking one guest navigation as a browser download. */
+export const GUEST_DOWNLOAD_PARAM = 'download'
 /** Boot-time global that carries the guest proxy capability to this plugin's client. */
 export const GUEST_ACCESS_GLOBAL = '__dshBuiltinBrowserGuestAccess'
 /** Sidebar/host handshake routes; declared here so host and client cannot drift apart. */
