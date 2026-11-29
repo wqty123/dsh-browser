@@ -133,6 +133,20 @@ function readSurfaceForRoute(): 'panel' | 'builtin' {
 /** open 记录的有效期：超过就不再重放。这是一次即时事件，客户端 2 秒轮询一次，10 秒足够送达；
  *  留得越久，「关掉侧栏后刷新又被拉起来」的窗口越大（实测复现过）。 */
 const OPEN_REQUEST_TTL_MS = 10_000
+/**
+ * Backstop for calls that land while the patched shell is still coming up. Instrumented on
+ * signed alpha3, the shell publishes its endpoint ~4 s after launch — the patch's main
+ * extension loads inside `backend.start`, ~0.5 s into it, well before the first window —
+ * so the wait is only here for an abnormally slow first launch (e.g. an AV rescan of the
+ * freshly rewritten install tree after maintenance), not for a delay the patch creates.
+ * Past this deadline the call fails exactly as the short probe always did.
+ */
+const BRIDGE_STARTUP_WAIT_MS = 20_000
+/** Test/debug override for {@link BRIDGE_STARTUP_WAIT_MS}; parsed per call, like other env seams here. */
+const bridgeStartupWaitMs = (): number => {
+  const override = Number(process.env.DSH_BROWSER_BRIDGE_STARTUP_WAIT_MS)
+  return Number.isFinite(override) && override >= 0 ? override : BRIDGE_STARTUP_WAIT_MS
+}
 /** The client declares which surface it can host, so the host needs no file sniffing. */
 
 export {
@@ -279,7 +293,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     }
     if (panelOpening === undefined) {
       const opening = (async () => {
-        const host = await DesktopBridgeViewHost.discover(sessionId, () => settings.get().ui.quiet)
+        const host = await discoverPanelBridge()
         if (host === undefined) return undefined
         if (panelsDisposed) { host.dispose(); return undefined }
         const provider = new ElectronBrowserProvider(host, providerConfig)
@@ -316,15 +330,57 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       : 'the desktop shell is running, but its sidebar browser panel cannot be driven'
     ctx.logger?.warn?.(`dsh-builtin-browser: ${detail} (${reason}); the next operation requires the DSH sidebar. No standalone fallback will be opened.`)
   }
+  /**
+   * Discover the shell's bridge, waiting out its startup window when the patch is applied.
+   * The shell publishes its bridge endpoint only after startup finishes (~60-75 s measured
+   * on Windows), so an applied patch must keep waiting past the short probe or every early
+   * call fails. A missing patch keeps the fast failure: there is no endpoint coming for it.
+   */
+  // A published endpoint is what tells a waiting call that a patched shell ran here before and
+  // will publish again once its startup finishes — that file is the gate. A bridge that never
+  // published (no patch, or a patch whose first launch has not reached the endpoint yet) gets the
+  // fast failure exactly as before.
+  const bridgeExpected = (): boolean => {
+    try {
+      return readBridgeEndpoint().present
+    } catch {
+      return false
+    }
+  }
+  const discoverOnce = (): Promise<DesktopBridgeViewHost | undefined> =>
+    DesktopBridgeViewHost.discover(sessionId, () => settings.get().ui.quiet)
+  const discoverSidebarBridge = async (signal?: AbortSignal): Promise<DesktopBridgeViewHost | undefined> => {
+    const deadline = Date.now() + (bridgeExpected() ? bridgeStartupWaitMs() : 0)
+    for (const pause of [0, 1_000, 3_000, 8_000]) {
+      signal?.throwIfAborted()
+      if (pause > 0) await wait(pause, undefined, { signal })
+      const sidebar = await discoverOnce()
+      if (sidebar !== undefined) return sidebar
+      if (DesktopBridgeViewHost.refusedIframePanel()) return undefined
+    }
+    while (Date.now() < deadline) {
+      signal?.throwIfAborted()
+      await wait(5_000, undefined, { signal })
+      const sidebar = await discoverOnce()
+      if (sidebar !== undefined) return sidebar
+      if (DesktopBridgeViewHost.refusedIframePanel()) return undefined
+    }
+    return undefined
+  }
+  /** The panel path's single attempt, plus the same startup-window wait when a bridge is expected. */
+  const discoverPanelBridge = async (): Promise<DesktopBridgeViewHost | undefined> => {
+    const deadline = Date.now() + (bridgeExpected() ? bridgeStartupWaitMs() : 0)
+    for (;;) {
+      const host = await discoverOnce()
+      if (host !== undefined || DesktopBridgeViewHost.refusedIframePanel()) return host
+      if (Date.now() >= deadline) return undefined
+      await wait(5_000)
+    }
+  }
   const requiredSidebar = (): SidebarOnlyHost => {
     const host = new SidebarOnlyHost(async signal => {
-      for (const pause of [0, 1_000, 3_000, 8_000]) {
-        signal.throwIfAborted()
-        if (pause > 0) await wait(pause, undefined, { signal })
-        const sidebar = await DesktopBridgeViewHost.discover(sessionId, () => settings.get().ui.quiet)
-        if (sidebar !== undefined) return sidebar
-        if (DesktopBridgeViewHost.refusedIframePanel()) break
-      }
+      const sidebar = await discoverSidebarBridge(signal)
+      if (sidebar !== undefined) return sidebar
       const detail = DesktopBridgeViewHost.refusedIframePanel()
         ? 'the DSH sidebar is an iframe and cannot support CDP tools'
         : 'no controllable DSH sidebar is available'

@@ -249,6 +249,30 @@ test('legacy auto with no installed browser replaces an explicit carrier with th
   assert.equal(h.current.constructor.name, 'SidebarOnlyHost')
 })
 
+test('a published endpoint keeps the sidebar probe alive through the shell startup window', async t => {
+  // A bridge that published before will publish again on the shell's next launch (measured ~4 s
+  // after spawn on signed alpha3), so a call landing inside that window retries past the short
+  // probe instead of failing at ~12 s — the wait is only a backstop.
+  const waitOverride = 'DSH_BROWSER_BRIDGE_STARTUP_WAIT_MS'
+  const oldWait = process.env[waitOverride]
+  process.env[waitOverride] = '30000'
+  t.after(() => { if (oldWait === undefined) delete process.env[waitOverride]; else process.env[waitOverride] = oldWait })
+  let discoveries = 0
+  const h = harness(t, 'bundled', async () => { discoveries += 1; return discoveries > 4 ? new Sidebar() : undefined })
+  fs.writeFileSync(join(process.env.DSH_HOME, 'dsh-builtin-browser-bridge.json'),
+    JSON.stringify({ port: 9, token: 'ephemeral', pid: process.pid }))
+  const reply = await h.current.createView(testTab('task')).sendCommand('Runtime.evaluate')
+  assert.equal(reply.owner, 'task')
+  assert.ok(discoveries > 4, `discovery retried past the short probe (got ${discoveries} calls)`)
+})
+
+test('with no endpoint published and no patch installed, the sidebar probe fails fast', async t => {
+  let discoveries = 0
+  const h = harness(t, 'bundled', async () => { discoveries += 1; return undefined })
+  await assert.rejects(h.current.createView(testTab('task')).sendCommand('Runtime.evaluate'), /no controllable|unavailable/i)
+  assert.ok(discoveries <= 4, `no startup wait without a prior endpoint (got ${discoveries} calls)`)
+})
+
 test('a stale sidebar discovery cannot overwrite a newer explicit selection', async t => {
   let resolveDiscovery
   const h = harness(t, 'bundled', () => new Promise(resolve => { resolveDiscovery = resolve }))
