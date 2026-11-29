@@ -7,7 +7,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { URL_PARSE_BASE } from '../../assets/browser-policy.mjs'
 import { isDirectLoopback } from './authenticated-route.ts'
 import type { GuestCookieJar } from './guest-cookie-jar.ts'
-import { localGuestCookies } from './guest-cookie-store.ts'
+import { peekLocalGuestCookies } from './guest-cookie-store.ts'
 import { writeJsonText } from './json-reply.ts'
 import { sameOrigin } from './settings-route.ts'
 
@@ -22,7 +22,7 @@ function reply(response: ServerResponse, status: number, body: unknown): void {
 export function handleCookieStatusRequest(
   request: IncomingMessage,
   response: ServerResponse,
-  cookies: () => GuestCookieJar = () => localGuestCookies(),
+  cookies: () => GuestCookieJar = () => peekLocalGuestCookies(),
 ): void {
   if ((request.method ?? 'GET') !== 'GET') {
     response.writeHead(405, { allow: 'GET' })

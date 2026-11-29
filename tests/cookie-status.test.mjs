@@ -2,7 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, request } from 'node:http'
 import { once } from 'node:events'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { GuestCookieJar } from '../src/browser-electron/guest-cookie-jar.ts'
+import { peekLocalGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
 import { handleCookieStatusRequest } from '../src/browser-electron/cookie-status-route.ts'
 
 async function call(jar, origin, headers = {}) {
@@ -50,6 +54,7 @@ test('expired cookies remain diagnosable in memory but are never sent', async t 
   jar.setCookies(new URL('https://example.com/'), ['expired-name=expired-value; Max-Age=1; Path=/'])
   now += 2_000
   const url = new URL('https://example.com/')
+  assert.equal(jar.getCookieHeader(url), undefined)
   const result = await call(jar, 'https://example.com')
   assert.equal(result.status, 200)
   assert.equal(result.json.status.state, 'cookie-expired')
@@ -62,4 +67,22 @@ test('cookie status rejects invalid origins and forwarded callers', async () => 
   const jar = new GuestCookieJar()
   assert.equal((await call(jar, 'not-a-url')).status, 400)
   assert.equal((await call(jar, 'https://example.com', { forwarded: 'for=203.0.113.1' })).status, 403)
+})
+
+
+test('metadata-only inspection does not create or rewrite the cookie file', t => {
+  const home = mkdtempSync(join(tmpdir(), 'cookie-status-home-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  t.after(() => { if (previous === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previous })
+  const file = join(home, 'dsh-builtin-browser-host', 'web-cookies', 'cookies.json')
+
+  assert.equal(peekLocalGuestCookies().inspect(new URL('https://example.com/')).state, 'cookie-none')
+  assert.equal(existsSync(file), false)
+
+  mkdirSync(join(home, 'dsh-builtin-browser-host', 'web-cookies'), { recursive: true })
+  writeFileSync(file, '{broken json')
+  assert.equal(peekLocalGuestCookies().inspect(new URL('https://example.com/')).state, 'cookie-none')
+  assert.equal(readFileSync(file, 'utf8'), '{broken json')
 })
