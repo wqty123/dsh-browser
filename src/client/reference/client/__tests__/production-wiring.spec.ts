@@ -23,6 +23,7 @@ import {
 } from '../production/runtime.ts'
 import { apply } from '../production/assembly.ts'
 import type { HostContext } from '../production/assembly.ts'
+import { ROUTES } from '../production/protocol.ts'
 import type {
   AckRequest,
   AckResponse,
@@ -236,6 +237,75 @@ describe('foundation #1 — the runtime follows the visible Session', () => {
     const rendered = dock!(props) as { props: Record<string, unknown> }
     expect(rendered).toBeTruthy()
     void runtime
+  })
+})
+
+
+describe('foundation #1.6 — a session switch cancels only delivery reads', () => {
+  it('does not abort an in-flight card removal when the conversation changes', async () => {
+    const delivery = makeDelivery({ state: 'prepared', sequence: 1, sessionId: 'sess-A' })
+    let removeSignal: AbortSignal | undefined
+    const response = (body: unknown) => ({
+      ok: true,
+      status: 200,
+      json: async () => body,
+      arrayBuffer: async () => new ArrayBuffer(0),
+    })
+    const fetchImpl = vi.fn(async (input: string, init?: {
+      method?: string
+      headers?: Record<string, string>
+      body?: string | Uint8Array
+      credentials?: RequestCredentials
+      signal?: AbortSignal
+    }) => {
+      const url = new URL(input, 'https://dsh.test')
+      if (url.pathname === ROUTES.deliveries) {
+        return response({ ok: true, sequence: 1, deliveries: [delivery] })
+      }
+      if (url.pathname === ROUTES.asset) {
+        const key = url.searchParams.get('key') ?? ''
+        return response(assetOf(key, new Uint8Array([1])))
+      }
+      if (url.pathname === ROUTES.ack) {
+        const body = JSON.parse(String(init?.body)) as AckRequest & { phase?: string }
+        return response({
+          ok: true,
+          intentId: body.intentId,
+          state: body.phase ?? 'acknowledged',
+          draftRev: body.draftRev,
+          assetKeys: [...body.assetKeys],
+        })
+      }
+      if (url.pathname === ROUTES.remove) {
+        removeSignal = init?.signal
+        return new Promise(() => {})
+      }
+      throw new Error(`unexpected request ${url.pathname}`)
+    })
+    const ctx: HostContext = {
+      get: () => undefined,
+      provide: () => undefined,
+      effect: () => {},
+      slots: {
+        inject: () => {},
+        register: () => () => {},
+      },
+    }
+    const runtime = apply(ctx, {
+      fetchImpl: fetchImpl as never,
+      storage: memoryKV(),
+      initialSessionId: 'sess-A',
+      hostInputFor: () => fakeHostInput(),
+    })
+
+    await runtime.pollOnce()
+    expect(runtime.cards('sess-A')).toHaveLength(1)
+
+    void runtime.removeCard(delivery.referenceId, 'sess-A')
+    expect(removeSignal).toBeDefined()
+    runtime.setSession('sess-B')
+    expect(removeSignal?.aborted).toBe(false)
+    runtime.dispose()
   })
 })
 

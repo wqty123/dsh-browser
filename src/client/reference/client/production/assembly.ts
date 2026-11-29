@@ -20,10 +20,12 @@ import { createMemoryStorage, type KeyValueStorage } from '../types.ts'
 import {
   createFetchRequest,
   createReferenceHttpClient,
+  type ReferenceHttpClient,
   type RequestLike,
 } from './http-transport.ts'
 import {
   createCancellationSource,
+  type CancellationSource,
   type PollerScheduler,
 } from './delivery-client.ts'
 import {
@@ -313,11 +315,27 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
   const elementFactory: HostElementFactory = config.createElement ?? deps?.createElement
     ?? ((tag, props, ...children) => ({ tag, props, children }))
   const baseUrl = config.baseUrl ?? deps?.baseUrl
-  const cancellation = createCancellationSource()
-  const http = createReferenceHttpClient({
-    ...(baseUrl === undefined ? {} : { baseUrl }),
-    request: requestOrDefault(config, () => cancellation.signal()),
+  // Only the delivery READ is session-cancellable. Resetting that signal on a
+  // conversation switch must not abort a user action already accepted by the
+  // server (remove/reveal/export): the action can succeed remotely while its
+  // aborted response looks like a local failure.
+  const pollingCancellation = createCancellationSource()
+  const operationCancellation = createCancellationSource()
+  const cancellation: CancellationSource = {
+    signal: () => pollingCancellation.signal(),
+    reset: () => { pollingCancellation.reset() },
+    abort: () => { pollingCancellation.abort(); operationCancellation.abort() },
+  }
+  const clientOptions = { ...(baseUrl === undefined ? {} : { baseUrl }) }
+  const pollingHttp = createReferenceHttpClient({
+    ...clientOptions,
+    request: requestOrDefault(config, () => pollingCancellation.signal()),
   })
+  const operationHttp = createReferenceHttpClient({
+    ...clientOptions,
+    request: requestOrDefault(config, () => operationCancellation.signal()),
+  })
+  const http: ReferenceHttpClient = { ...operationHttp, deliveries: pollingHttp.deliveries }
   const runtime = createProductionRuntime({
     http,
     storage: storageOrDefault(config),
