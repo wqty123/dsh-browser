@@ -11,7 +11,7 @@ const previousSpecs = ['rc3', 'rc5'].flatMap(name => [9, 8, 7, 6, 5, 4, 3, 2, 1]
     ? gunzipSync(fs.readFileSync(new URL(`./${name}-revision${revision}.json.gz`, import.meta.url))).toString('utf8')
     : fs.readFileSync(new URL(`./${name}-revision${revision}.json`, import.meta.url), 'utf8'))))
   .concat(JSON.parse(fs.readFileSync(new URL('./tauri-revision1.json', import.meta.url), 'utf8')))
-  .concat([2, 1].map(revision => JSON.parse(gunzipSync(fs.readFileSync(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url))).toString('utf8'))))
+  .concat([3, 2, 1].map(revision => Object.assign(JSON.parse(gunzipSync(fs.readFileSync(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url))).toString('utf8')), { alpha3: revision })))
 const suffix = '.before-dsh-host-patch'
 const digest = value => createHash('sha256').update(value).digest('hex')
 
@@ -122,14 +122,15 @@ function plan(packages, restoring, io) {
         if (restoring && original === undefined) throw new Error('no backup for this already patched host')
         return { path, backup, text, output: restoring ? original : text, applied, held, mode: io.statSync(path).mode }
       }
-      const previousTarget = previousSpecs.filter(item => item.version === version).flatMap(item => item.targets)
-        .find(item => item.id === target.id && item.marker !== target.marker && text.includes(item.marker))
+      const previousSpec = previousSpecs.find(item => item.version === version && item.targets.some(candidate =>
+        candidate.id === target.id && candidate.marker !== target.marker && text.includes(candidate.marker)))
+      const previousTarget = previousSpec?.targets.find(item => item.id === target.id && item.marker !== target.marker && text.includes(item.marker))
       const previous = previousTarget !== undefined && text.includes(previousTarget.marker)
       if (previous) {
         if (original === undefined) throw new Error('no backup for the previous host patch revision')
         if (patchText(patchSource(original, previousTarget, path, io), previousTarget) !== text) throw new Error('previous patch revision differs from its recorded backup; refusing to overwrite other edits')
         return { path, backup, text, output: restoring ? original : patchText(patchSource(original, target, path, io), target),
-          applied: false, previous: version === 'tauri' ? 'tauri' : 'electron', held, mode: io.statSync(path).mode }
+          applied: false, previous: previousSpec.alpha3 !== undefined ? 'alpha3' : version === 'tauri' ? 'tauri' : 'electron', held, mode: io.statSync(path).mode }
       }
       if (restoring) {
         if (original !== undefined && original !== text) throw new Error('file changed after restore or Desktop update')
@@ -152,6 +153,8 @@ function inspect(packages, restoring, io) {
     return { status: entries.every(entry => entry.applied) ? 'applied' : 'absent',
       ...(entries.some(entry => entry.previous) ? { reason: entries.some(entry => entry.previous === 'tauri')
         ? 'host patch revision 1; explicit bootstrap upgrade to revision 2 required'
+        : entries.some(entry => entry.previous === 'alpha3')
+        ? 'host patch revision 1 or 2 or 3; explicit bootstrap upgrade to revision 4 required'
         : 'host patch revision 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8; explicit bootstrap upgrade to revision 9 required' } : {}), entries }
   } catch (error) {
     return { status: error.status ?? 'anchors mismatch', reason: String(error.message ?? error) }

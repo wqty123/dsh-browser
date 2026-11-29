@@ -6,7 +6,7 @@
       "id": "client",
       "packageName": "@deepseek-ai/dsh-client-ui-sidebar-right",
       "file": "lib/client.js",
-      "marker": "active,renderingHeld,useShortcuts",
+      "marker": "_deepseek_ai_dsh_client_ui_dockkit_client.getPane)(state,paneId).tabs.length",
       "edits": [
         {
           "before": "eact_dom=require(\"react-dom\");function TabMenuContent({targe",
@@ -14,7 +14,7 @@
         },
         {
           "before": ",sessionId,surface=>surface)},setExpanded:(d,sessionId,expan",
-          "after": ",sessionId,surface=>surface)},openReservedTab:(d,sessionId,tab)=>{d.bySession=seat(d,sessionId,s=>advance(s,state=>{if(state.tabs[tab.id]!==void 0)return[];const paneId=(0,_deepseek_ai_dsh_client_ui_dockkit.activeDockPaneId)(state);return[...(0,_deepseek_ai_dsh_client_ui_dockkit.planSetExpanded)(state,true),{type:`openTab`,paneId,tab,index:(0,_deepseek_ai_dsh_client_ui_dockkit.getPane)(state,paneId).tabs.length},{type:`focusTab`,tabId:tab.id}]},seed))},setExpanded:(d,sessionId,expan"
+          "after": ",sessionId,surface=>surface)},openReservedTab:(d,sessionId,tab)=>{d.bySession=seat(d,sessionId,s=>advance(s,state=>{if(state.tabs[tab.id]!==void 0)return[];const paneId=(0,_deepseek_ai_dsh_client_ui_dockkit_client.activeDockPaneId)(state);return[...(0,_deepseek_ai_dsh_client_ui_dockkit_client.planSetExpanded)(state,true),{type:`openTab`,paneId,tab,index:(0,_deepseek_ai_dsh_client_ui_dockkit_client.getPane)(state,paneId).tabs.length},{type:`focusTab`,tabId:tab.id}]},seed))},setExpanded:(d,sessionId,expan"
         },
         {
           "before": "[data-sidebar-right-flash]{animation-timing-function:step-end}}",
