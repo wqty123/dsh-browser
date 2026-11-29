@@ -1,7 +1,9 @@
 import { BROWSER_PROFILE_DIR, MAINTENANCE_PLAN_MAX_AGE_MS, MAINTENANCE_QUIT_WAIT_MS, MAINTENANCE_RESULT_CACHE_MS } from '../../assets/browser-policy.mjs'
 /** User-requested Desktop maintenance (Windows and macOS), coordinated outside the Desktop process tree. */
 import { execFile, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
+import { connect, createServer, type Server } from 'node:net'
 import { existsSync, readFileSync } from 'node:fs'
 import { cp, mkdir, open, readFile, stat as statAsync, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -24,7 +26,7 @@ const { hostPatchStatus }: { hostPatchStatus: (packages: readonly string[], opti
 const { stripLegacyBridge }: { stripLegacyBridge: (text: string) => string | undefined } = await import(new URL('../../dsh-host-patch/legacy-bridge.mjs', import.meta.url).href)
 
 interface DesktopProcess { readonly pid: number; readonly path: string; readonly command: string; readonly started: string }
-export interface AutomaticMaintenanceJob extends MaintenanceState { readonly id: string; readonly workerPid?: number; readonly startedAt?: string }
+export interface AutomaticMaintenanceJob extends MaintenanceState { readonly id: string; readonly workerPid?: number; readonly workerPipe?: string; readonly startedAt?: string }
 export interface AutomaticMaintenanceOptions {
   readonly locale?: 'zh' | 'en'
 }
@@ -223,6 +225,67 @@ export async function runReinstallTransaction(steps: ReinstallSteps, action: 're
 }
 
 const terminal = new Set(['completed', 'failed', 'cancelled'])
+/** A recorded worker id that no longer exists means its non-terminal job died rather than runs. */
+function maintenanceWorkerAlive(workerPid: unknown): boolean {
+  const pid = Number(workerPid)
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false
+  if (pid === process.pid) return true
+  try { process.kill(pid, 0); return true } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+/**
+ * Whether the last job needs the user's retry instead of silently staying where it died.
+ * A failed or cancelled job is always retryable; so is one whose worker vanished mid-flight —
+ * its phase still says "closing", but nothing is running and no answer will ever arrive. The
+ * maintenance GET publishes this so the panel and the sidebar banner can say "bridge not
+ * applied — retry" instead of a cancelled job looking like a finished one.
+ */
+export function maintenanceRetryable(job: AutomaticMaintenanceJob | undefined): boolean {
+  if (job === undefined) return false
+  if (terminal.has(job.phase)) return job.phase !== 'completed'
+  return !maintenanceWorkerAlive(job.workerPid)
+}
+
+const MAINTENANCE_PIPE_PREFIX = '\\\\.\\pipe\\dsh-browser-maint-'
+const MAINTENANCE_PIPE_PROBE_MS = 1000
+
+/** The liveness pipe the worker holds open for the job's life; the OS closes it when the worker dies. */
+export function maintenanceWorkerPipeName(home: string, jobId: string): string {
+  return `${MAINTENANCE_PIPE_PREFIX}${createHash('sha256').update(home).digest('hex').slice(0, 16)}-${jobId}`
+}
+
+function maintenancePipeAnswers(name: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const socket = connect(name)
+    const done = (alive: boolean): void => { clearTimeout(timer); socket.destroy(); resolve(alive) }
+    const timer = setTimeout(() => done(true), MAINTENANCE_PIPE_PROBE_MS)
+    socket.once('connect', () => done(true))
+    socket.once('error', error => {
+      const code = (error as NodeJS.ErrnoException).code
+      done(code !== 'ENOENT' && code !== 'ECONNREFUSED')
+    })
+  })
+}
+
+/**
+ * Windows reuses PIDs quickly, so a live PID alone cannot prove the worker still runs: the pipe
+ * the worker published in its state is what identifies it. A job written before the pipe existed
+ * keeps the PID-only check — its worker never published one.
+ */
+export async function maintenanceWorkerAliveLive(job: AutomaticMaintenanceJob | undefined): Promise<boolean> {
+  if (job === undefined || !maintenanceWorkerAlive(job.workerPid)) return false
+  if (process.platform !== 'win32') return true
+  if (typeof job.workerPipe !== 'string' || !job.workerPipe.startsWith(MAINTENANCE_PIPE_PREFIX)) return true
+  return maintenancePipeAnswers(job.workerPipe)
+}
+
+/** maintenanceRetryable with the pipe-backed liveness check; use where the call can be async. */
+export async function maintenanceRetryableLive(job: AutomaticMaintenanceJob | undefined): Promise<boolean> {
+  if (job === undefined) return false
+  if (terminal.has(job.phase)) return job.phase !== 'completed'
+  return !(await maintenanceWorkerAliveLive(job))
+}
 const workerPath = fileURLToPath(new URL('./automatic-maintenance.js', import.meta.url))
 const quitPath = fileURLToPath(new URL('../../desktop-bridge/request-desktop-quit.ps1', import.meta.url))
 const progressPath = fileURLToPath(new URL('../../desktop-bridge/maintenance-progress.ps1', import.meta.url))
@@ -459,13 +522,7 @@ async function clearStaleLock(lockPath: string, home: string): Promise<boolean> 
     const prior = readAutomaticMaintenance(home)
     if (prior === undefined || prior.id !== id) return true
     if (terminal.has(prior.phase)) return true
-    const pid = Number(prior.workerPid)
-    if (Number.isSafeInteger(pid) && pid > 0) {
-      try { process.kill(pid, 0) } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ESRCH') return true
-      }
-    }
-    return false
+    return !(await maintenanceWorkerAliveLive(prior))
   } catch (error) {
     reportMaintenanceFailure('cannot inspect a stale maintenance lock', error)
     return false
@@ -620,12 +677,25 @@ async function runWorker(path: string): Promise<void> {
     if (existsSync(join(plan.directory, 'cancel.json'))) throw new Error('bridge maintenance was cancelled before Desktop exited')
   }
   process.env.DSH_HOME = plan.home
+  // On Windows the worker's identity is its pipe, not its PID: the pipe dies with it, however it
+  // ends, and can never be inherited by a reused PID the way a bare process.kill check can.
+  let workerPipe: string | undefined
+  const livenessServer: Server = createServer(socket => socket.destroy())
+  if (process.platform === 'win32') {
+    livenessServer.unref()
+    await new Promise<void>(resolve => {
+      livenessServer.once('error', () => resolve())
+      livenessServer.listen(maintenanceWorkerPipeName(plan.home, plan.id), () => resolve())
+    })
+    if (livenessServer.listening) workerPipe = maintenanceWorkerPipeName(plan.home, plan.id)
+  }
   const publish = async (state: MaintenanceState): Promise<void> => {
     // If the host gave up on this job (readiness timeout), its terminal state wins. Without this
     // a late worker flips "failed" back to "armed" and the settings page oscillates.
     const prior = readAutomaticMaintenance(plan.home)
     if (prior?.id === plan.id && terminal.has(prior.phase)) return
-    await atomicJson(join(plan.directory, 'state.json'), { ...state, id: plan.id, workerPid: process.pid, startedAt: plan.createdAt })
+    await atomicJson(join(plan.directory, 'state.json'), { ...state, id: plan.id, workerPid: process.pid,
+      ...(workerPipe === undefined ? {} : { workerPipe }), startedAt: plan.createdAt })
   }
   try {
     checkCancelled()

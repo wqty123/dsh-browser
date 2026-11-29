@@ -4,7 +4,7 @@ import { sameOrigin } from './settings-route.ts'
 import { isDirectLoopback } from './authenticated-route.ts'
 import { replyJson } from './json-reply.ts'
 import { readJsonBody } from './http-body.ts'
-import type { AutomaticMaintenanceJob, AutomaticMaintenanceOptions } from './automatic-maintenance.ts'
+import { maintenanceRetryableLive, type AutomaticMaintenanceJob, type AutomaticMaintenanceOptions } from './automatic-maintenance.ts'
 
 import { AUTOMATIC_MAINTENANCE_ROUTE } from '../../assets/browser-policy.mjs'
 export { AUTOMATIC_MAINTENANCE_ROUTE }
@@ -29,7 +29,10 @@ export function createAutomaticMaintenanceHandler(deps: AutomaticMaintenanceRout
     if (!isDirectLoopback(request)) { replyJson(response, 403, { ok: false, error: 'local-request-required' }); return }
     if (request.method === 'GET') {
       const job = deps.read()
-      replyJson(response, 200, { ok: true, protocol: 1, supported: deps.supported(), ...job === undefined ? {} : { job } })
+      // `retryable` answers the question a cancelled or dead job leaves behind: the panel and the
+      // sidebar banner turn it into "bridge not applied — retry" instead of silence.
+      replyJson(response, 200, { ok: true, protocol: 1, supported: deps.supported(),
+        ...job === undefined ? {} : { job, retryable: await maintenanceRetryableLive(job) } })
       return
     }
     if (!deps.supported()) { replyJson(response, 409, { ok: false, error: 'automatic bridge maintenance requires DSH Desktop on Windows or macOS' }); return }
