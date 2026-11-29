@@ -211,7 +211,13 @@ export class CredentialVault {
       return new CredentialVault(file, keyFile, key, document.protector, entries)
     }
 
-    const key = randomBytes(32)
+    let key = randomBytes(32)
+    if (existsSync(keyFile)) {
+      try {
+        const existing = Buffer.from(readFileSync(keyFile, 'utf8').trim(), 'base64')
+        if (existing.length === 32) key = existing
+      } catch { /* A damaged fallback key is replaced below with a fresh owner-only key. */ }
+    }
     const protector = await protectMasterKey(key, keyFile)
     const vault = new CredentialVault(file, keyFile, key, protector, [])
     vault.save()
@@ -229,6 +235,30 @@ export class CredentialVault {
     }
   }
 
+  private async reload(): Promise<void> {
+    if (!existsSync(this.#file)) {
+      this.#entries = []
+      return
+    }
+    const parsed: unknown = JSON.parse(readFileSync(this.#file, 'utf8'))
+    if (typeof parsed !== 'object' || parsed === null) throw new Error('credential vault is not an object')
+    const document = parsed as Partial<VaultDocument>
+    if (document.schema !== CREDENTIAL_VAULT_SCHEMA) throw new Error('credential vault schema is unsupported')
+    if (!Array.isArray(document.entries)) throw new Error('credential vault entries are invalid')
+    this.#entries = document.entries.filter(validEntry)
+  }
+
+  private commit(entries: StoredCredentialEntry[]): void {
+    const previous = this.#entries
+    this.#entries = entries
+    try {
+      this.save()
+    } catch (error) {
+      this.#entries = previous
+      throw error
+    }
+  }
+
   list(originInput?: string): CredentialEntryMeta[] {
     const origin = originInput === undefined || originInput === '' ? undefined : canonicalOrigin(originInput)
     return this.#entries
@@ -238,6 +268,7 @@ export class CredentialVault {
   }
 
   async add(input: { origin: string; username: string; password: string; note?: string }): Promise<CredentialEntryMeta> {
+    await this.reload()
     const origin = canonicalOrigin(input.origin)
     const username = String(input.username ?? '').trim()
     if (username === '') throw new Error('username is required')
@@ -252,12 +283,12 @@ export class CredentialVault {
       ...(input.note === undefined || input.note.trim() === '' ? {} : { note: input.note.trim().slice(0, 300) }),
       secret: encryptSecret(this.#key, input.password),
     }
-    this.#entries = [...this.#entries.filter(existing => !(existing.origin === origin && existing.username === username)), entry]
-    this.save()
+    this.commit([...this.#entries.filter(existing => !(existing.origin === origin && existing.username === username)), entry])
     return publicEntry(entry)
   }
 
   async update(id: string, input: { username?: string; password?: string; note?: string }): Promise<CredentialEntryMeta> {
+    await this.reload()
     const index = this.#entries.findIndex(entry => entry.id === id)
     if (index < 0) throw new Error('credential not found')
     const current = this.#entries[index]
@@ -270,19 +301,20 @@ export class CredentialVault {
     }
     if (next.username === '') throw new Error('username is required')
     if (input.note !== undefined && input.note.trim() === '') delete (next as { note?: string }).note
-    this.#entries = this.#entries.map((entry, position) => position === index ? next : entry)
-    this.save()
+    this.commit(this.#entries.map((entry, position) => position === index ? next : entry))
     return publicEntry(next)
   }
 
-  remove(id: string): boolean {
+  async remove(id: string): Promise<boolean> {
+    await this.reload()
     const before = this.#entries.length
     this.#entries = this.#entries.filter(entry => entry.id !== id)
-    if (this.#entries.length !== before) this.save()
+    if (this.#entries.length !== before) this.commit(this.#entries)
     return this.#entries.length !== before
   }
 
   async use(id: string, originInput: string): Promise<{ id: string; origin: string; username: string; password: string }> {
+    await this.reload()
     const origin = canonicalOrigin(originInput)
     const index = this.#entries.findIndex(entry => entry.id === id)
     if (index < 0) throw new Error('credential not found')
