@@ -85,19 +85,35 @@ test('self-injection appends a deduped <style data-plugin-css> per stylesheet', 
   assert.equal(appended.length, statements.length, 'no tag is appended twice')
 })
 
-test('the injected styles are removed when the plugin unloads', () => {
+test('the injected styles are removed on unload and re-appended on re-apply', () => {
   const code = clientBundle()
   const wrapper = unloadWrapper(code)
-  const tag = { dataset: { pluginCss: `${manifest.name}/x.module.css` }, removed: false, remove() { this.removed = true } }
+  const appended = []
+  const document = { head: { appendChild: element => { element.isConnected = true; appended.push(element) } } }
+  const tag = {
+    dataset: { pluginCss: `${manifest.name}/x.module.css` },
+    isConnected: true,
+    removed: false,
+    remove() { this.removed = true; this.isConnected = false },
+  }
   const effects = []
   const moduleObject = { exports: { apply: () => 'applied' } }
   vm.runInNewContext(`var __dshStyleTags = [injectedTag];\n` + wrapper, {
     module: moduleObject,
     injectedTag: tag,
+    document,
   })
   const result = moduleObject.exports.apply({ effect: cleanup => effects.push(cleanup) })
   assert.equal(result, 'applied', 'apply still returns the wrapped result')
   assert.equal(effects.length, 1, 'one cleanup is registered through ctx.effect')
+  assert.equal(appended.length, 0, 'a connected tag is not re-appended')
   effects[0]()()
   assert.equal(tag.removed, true, 'the injected style tag is removed on unload')
+  assert.equal(tag.isConnected, false)
+
+  // Cordis may call apply() again on a fresh context without re-running the factory
+  // (service reload); the styles must come back with it.
+  moduleObject.exports.apply({ effect: cleanup => effects.push(cleanup) })
+  assert.equal(appended.length, 1, 'a detached tag is re-appended on re-apply')
+  assert.equal(tag.isConnected, true)
 })

@@ -309,8 +309,10 @@ async function buildClient() {
       .join('')
     // Remove the tags the plugin injected when the plugin unloads (0.2.3's DocumentStyles does the
     // same for meta-installed styles); wrapped around `apply`, so it must run after the chunk.
+    // Re-apply re-appends any tag the cleanup detached: cordis may call `apply` on a fresh context
+    // without re-running this factory, and the styles must come back with it.
     const unloadWrap = `var __dshApply = module.exports.apply;\n`
-      + `if (typeof __dshApply === "function" && __dshStyleTags.length !== 0) { module.exports.apply = function (ctx) { var __result = __dshApply.apply(this, arguments); if (ctx !== undefined && ctx !== null && typeof ctx.effect === "function") { var __tags = __dshStyleTags.slice(); ctx.effect(function () { return function () { for (var __i = 0; __i < __tags.length; __i++) { __tags[__i].remove(); } }; }); } return __result; }; }\n`
+      + `if (typeof __dshApply === "function" && __dshStyleTags.length !== 0) { module.exports.apply = function (ctx) { if (typeof document !== "undefined") { for (var __r = 0; __r < __dshStyleTags.length; __r++) { if (!__dshStyleTags[__r].isConnected) { document.head.appendChild(__dshStyleTags[__r]); } } } var __result = __dshApply.apply(this, arguments); if (ctx !== undefined && ctx !== null && typeof ctx.effect === "function") { var __tags = __dshStyleTags.slice(); ctx.effect(function () { return function () { for (var __i = 0; __i < __tags.length; __i++) { __tags[__i].remove(); } }; }); } return __result; }; }\n`
     const banner = `window.__ModuleLoader__.load({ id: ${JSON.stringify(PLUGIN_ID)}, factory: (require) => {\nvar module = { exports: {} }; var exports = module.exports;\n`
     const finalCode = `${banner}${injection}${chunk.code}\n${unloadWrap}return module.exports; }${metaSnippet} });\n`
     await mkdir(dirname(OUT_FILE), { recursive: true })
