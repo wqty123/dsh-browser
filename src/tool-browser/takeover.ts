@@ -84,7 +84,8 @@ export class BrowserTakeovers {
         if (this.disposed) { finish(undefined, new Error('Browser takeover service was disposed.')); return }
         const candidates = [...this.pages.values()].filter(page => page.owner === referenceOwnerKey(owner) && page.active && Date.now() - page.seen < 3000)
         if (candidates.length > 1) finish(undefined, new Error('Browser takeover requires one selected, visible sidebar tab. Close or hide the other browser panes and retry.'))
-        else if (candidates[0] && (navigationUrl === undefined || candidates[0].url === navigationUrl || candidates[0].navigationUrl === navigationUrl)) finish(candidates[0])
+        else if (candidates[0] && (navigationUrl === undefined || candidates[0].navigationUrl === undefined
+          || candidates[0].url === navigationUrl || candidates[0].navigationUrl === navigationUrl)) finish(candidates[0])
       }
       const timer = setTimeout(() => finish(undefined, new Error('Browser takeover requires one active, connected sidebar tab in this conversation. Select the browser tab, wait for it to load, and retry.')), timeoutMs)
       this.changed.add(check)
