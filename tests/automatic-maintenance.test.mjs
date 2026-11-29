@@ -123,6 +123,16 @@ test('a cancelled job never reaches the force-kill fallback, and an exit at the 
     waitMs: 1,
   })
   assert.deepEqual(terminated, [])
+  // A terminate refusal (a windowed Desktop that may be waiting on a user confirmation)
+  // propagates as the job's error instead of being retried or swallowed.
+  let refusalClock = 0
+  await assert.rejects(waitForDesktopExitOrTerminate({
+    inspect: async () => [desktopProcess],
+    checkCancelled: () => {},
+    terminate: async () => { throw new Error('a remaining window or confirmation stays under your control.') },
+    now: () => refusalClock,
+    pause: async () => { refusalClock += 1_000 },
+  }), /stays under your control/)
 })
 
 test('inspection failures and explicit cancellation are not retried as shutdown races', async () => {

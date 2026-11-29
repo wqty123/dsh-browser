@@ -353,15 +353,32 @@ export async function waitForDesktopExit(deps: {
 }
 const MAINTENANCE_FORCE_QUIT_WAIT_MS = 15_000
 
-/** Terminate the Desktop processes a graceful quit could not stop. */
+/** Count leftover Desktop processes that still own a window. Windows only. */
+async function desktopWindowedProcesses(processes: readonly DesktopProcess[]): Promise<number> {
+  const ids = processes.map(p => p.pid).join(',')
+  const script = `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue'; ConvertTo-Json -Compress -InputObject @{count=@((Get-Process -Id @(${ids}) -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count)}`
+  const r = await execute(windowsPowerShellPath(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShellScript(script)], 15_000)
+  if (r.code !== 0) throw new Error('cannot check whether leftover Desktop processes have a window')
+  const parsed = JSON.parse(r.stdout.replace(/^\uFEFF/, '').trim()) as { count?: unknown }
+  return typeof parsed?.count === 'number' ? parsed.count : 0
+}
+
+/**
+ * Terminate the Desktop processes a graceful quit could not stop — but only a windowless
+ * one. A Desktop that stayed open WITH a window may be waiting on a user confirmation
+ * (a declined running-task prompt); killing it would bypass that consent. A windowless
+ * leftover cannot be waiting on a click: it is the wedged kind this fallback exists for.
+ */
 async function terminateDesktopProcesses(processes: readonly DesktopProcess[]): Promise<void> {
+  if (process.platform !== 'win32') {
+    throw new Error('Desktop did not exit; any running-task confirmation remains under your control.')
+  }
+  if (await desktopWindowedProcesses(processes) > 0) {
+    throw new Error('Desktop did not exit; a remaining window or confirmation stays under your control.')
+  }
   for (const p of processes) {
-    if (process.platform === 'win32') {
-      // Exit races are expected: the process may be gone by the time taskkill runs.
-      await execute('taskkill', ['/F', '/PID', String(p.pid)], 15_000).catch(() => {})
-    } else {
-      try { process.kill(p.pid, 'SIGKILL') } catch {}
-    }
+    // Exit races are expected: the process may be gone by the time taskkill runs.
+    await execute('taskkill', ['/F', '/PID', String(p.pid)], 15_000).catch(() => {})
   }
 }
 
