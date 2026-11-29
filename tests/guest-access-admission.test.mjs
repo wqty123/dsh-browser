@@ -20,7 +20,8 @@ test('the host hook mints a document capability and owns only credentialed exact
   assert.equal(typeof listeners['webserver/request'], 'function')
 
   const table = []
-  listeners['webserver/index-inject'](table, {})
+  const lifetime = new AbortController()
+  listeners['webserver/index-inject'](table, { signal: lifetime.signal })
   assert.equal(table.length, 1)
   assert.equal(table[0].kind, 'global')
   assert.equal(table[0].name, GUEST_ACCESS_GLOBAL)
@@ -50,4 +51,14 @@ test('the host hook mints a document capability and owns only credentialed exact
       assert.match(String(response.body), /not allowed/u)
     } else assert.equal(response.status, undefined)
   }
+
+  lifetime.abort()
+  const revoked = makeResponse()
+  let delegated = false
+  await listeners['webserver/request'](
+    makeRequest(guestPath('http://127.0.0.1/private') + `&${GUEST_ACCESS_PARAM}=${encodeURIComponent(token)}`),
+    revoked,
+    async () => { delegated = true },
+  )
+  assert.equal(delegated, true, 'disposing the owning Peer revokes the guest capability')
 })

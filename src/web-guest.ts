@@ -6,14 +6,25 @@ import { overlayScript } from './browser-reference/entry.ts'
 import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM } from '../assets/browser-policy.mjs'
 import { GUEST_ROUTE, handleGuest } from './browser-electron/guest-route.ts'
 
-/** Live capabilities minted into app documents; bounded because host tokens die with the host process. */
-const guestAccessTokens = new Map<string, true>()
+/** Live capabilities minted into app documents; each dies with the Peer that owns that document. */
+const guestAccessTokens = new Map<string, () => void>()
 const MAX_GUEST_ACCESS_TOKENS = 4096
 
-function issueGuestAccessToken(): string {
+interface GuestInjectionPeer {
+  readonly signal?: AbortSignal
+}
+
+function issueGuestAccessToken(peer: GuestInjectionPeer | undefined): string {
   const token = randomBytes(24).toString('base64url')
-  guestAccessTokens.set(token, true)
-  if (guestAccessTokens.size > MAX_GUEST_ACCESS_TOKENS) guestAccessTokens.delete(guestAccessTokens.keys().next().value!)
+  const signal = peer?.signal
+  if (signal === undefined || signal.aborted) return token
+  const revoke = (): void => {
+    guestAccessTokens.delete(token)
+    signal.removeEventListener('abort', revoke)
+  }
+  guestAccessTokens.set(token, revoke)
+  signal.addEventListener('abort', revoke, { once: true })
+  if (guestAccessTokens.size > MAX_GUEST_ACCESS_TOKENS) guestAccessTokens.get(guestAccessTokens.keys().next().value!)?.()
   return token
 }
 
@@ -55,8 +66,8 @@ interface WebGuestHost {
  */
 function registerGuestAdmission(host: WebGuestHost): () => void {
   if (typeof host.on !== 'function') return () => {}
-  const offInject = host.on('webserver/index-inject', ((table: unknown[]) => {
-    table.push({ kind: 'global', name: GUEST_ACCESS_GLOBAL, value: { token: issueGuestAccessToken() } })
+  const offInject = host.on('webserver/index-inject', ((table: unknown[], peer: GuestInjectionPeer) => {
+    table.push({ kind: 'global', name: GUEST_ACCESS_GLOBAL, value: { token: issueGuestAccessToken(peer) } })
   }) as never)
   const offRequest = host.on('webserver/request', (async (request: IncomingMessage, response: ServerResponse, next: () => Promise<void>) => {
     if (!isGuestRequest(request) || guestAccessToken(request) === undefined) return await next()
