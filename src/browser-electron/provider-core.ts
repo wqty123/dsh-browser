@@ -492,16 +492,22 @@ export interface CdpCookie {
  * @param metrics - the raw CDP response.
  * @returns the document and viewport size in CSS pixels.
  */
+function sizedBox(candidate: unknown): { width: number; height: number } | undefined {
+  if (typeof candidate !== 'object' || candidate === null) return undefined
+  const box = candidate as { width?: unknown; height?: unknown; clientWidth?: unknown; clientHeight?: unknown }
+  const width = typeof box.width === 'number' ? box.width : box.clientWidth
+  const height = typeof box.height === 'number' ? box.height : box.clientHeight
+  if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) {
+    return { width, height }
+  }
+  return undefined
+}
+
 export function layoutSize(metrics: Record<string, unknown>): { width: number; height: number; viewportHeight: number; viewportWidth: number } | undefined {
   const pick = (candidates: readonly unknown[]): { width: number; height: number } | undefined => {
     for (const candidate of candidates) {
-      if (typeof candidate !== 'object' || candidate === null) continue
-      const box = candidate as { width?: unknown; height?: unknown; clientWidth?: unknown; clientHeight?: unknown }
-      const width = typeof box.width === 'number' ? box.width : box.clientWidth
-      const height = typeof box.height === 'number' ? box.height : box.clientHeight
-      if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) {
-        return { width, height }
-      }
+      const box = sizedBox(candidate)
+      if (box !== undefined) return box
     }
     return undefined
   }
@@ -509,6 +515,23 @@ export function layoutSize(metrics: Record<string, unknown>): { width: number; h
   const viewport = pick([metrics.cssLayoutViewport, metrics.layoutViewport])
   if (content === undefined) return undefined
   return { width: content.width, height: content.height, viewportHeight: viewport?.height ?? content.height, viewportWidth: viewport?.width ?? content.width }
+}
+
+/**
+ * The raster scale of a CDP screenshot, inferred from the metric pair CDP already provides:
+ * non-`css*` boxes are device pixels while `css*` boxes are CSS pixels. Chromium multiplies
+ * `clip.scale` by this factor when it writes the bitmap, so image pixel caps need the ratio even
+ * though layout math itself is in CSS pixels. Width and height can differ by a rounding fraction;
+ * their average is the scale, with 1 as the safe answer when the pair is unavailable.
+ */
+export function layoutDeviceScale(metrics: Record<string, unknown>): number {
+  const css = sizedBox(metrics.cssLayoutViewport) ?? sizedBox(metrics.cssVisualViewport)
+  const device = sizedBox(metrics.layoutViewport) ?? sizedBox(metrics.visualViewport)
+  if (css === undefined || device === undefined) return 1
+  const byWidth = device.width / css.width
+  const byHeight = device.height / css.height
+  if (!Number.isFinite(byWidth) || !Number.isFinite(byHeight) || byWidth <= 0 || byHeight <= 0) return 1
+  return (byWidth + byHeight) / 2
 }
 
 /**

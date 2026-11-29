@@ -4,7 +4,7 @@ import { writeFileNoReplace } from './file-write.ts'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import type { BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
-import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutSize, toExportedCookies, toCdpCookie, withTimeout } from './provider-core.ts'
+import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout } from './provider-core.ts'
 import { ProviderInteraction } from './provider-interaction.ts'
 
 /**
@@ -502,12 +502,20 @@ export abstract class ProviderMedia extends ProviderInteraction {
       if (size !== undefined) {
         const width = request.fullPage === true ? size.width : size.viewportWidth
         const height = request.fullPage === true ? size.height : size.viewportHeight
-        const byWidth = request.maxWidth !== undefined && width > 0 ? request.maxWidth / width : 1
-        const byHeight = request.maxHeight !== undefined && height > 0 ? request.maxHeight / height : 1
+        // `maxWidth`/`maxHeight` bound the bitmap the caller receives, and Chromium writes
+        // `width × clip.scale × device scale` pixels. The native capture path applies the same
+        // caps after capturePage(), whose NativeImage is already in physical pixels, so CDP must
+        // include the raster scale here or a DPR-2 viewport twice the cap is delivered and the
+        // attachment guard rejects it.
+        const raster = layoutDeviceScale(metrics as Record<string, unknown>)
+        const bitmapWidth = width * raster
+        const bitmapHeight = height * raster
+        const byWidth = request.maxWidth !== undefined && bitmapWidth > 0 ? request.maxWidth / bitmapWidth : 1
+        const byHeight = request.maxHeight !== undefined && bitmapHeight > 0 ? request.maxHeight / bitmapHeight : 1
         const scale = Math.min(1, byWidth, byHeight)
         // What the caller will actually receive. Recorded before the branch below, because the
         // size is worth reporting even when no scaling happened (scale 1).
-        rendered = { width: Math.round(width * scale), height: Math.round(height * scale) }
+        rendered = { width: Math.round(bitmapWidth * scale), height: Math.round(bitmapHeight * scale) }
         if (scale < 1) {
           params.clip = { x: 0, y: 0, width, height, scale }
           // The clip defines the captured area; captureBeyondViewport must not also apply.

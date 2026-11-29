@@ -18,16 +18,13 @@ function pngSize(dataUrl) {
   return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
 }
 
-test('a real CDP viewport screenshot keeps the viewport width on a tall page', {
-  skip: !process.env.DSH_TEST_CHROME && 'set DSH_TEST_CHROME to a Chromium executable',
-  timeout: 30000,
-}, async t => {
+async function captureTallPage(t, extraArgs) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-shot-geometry-'))
   const profile = join(root, 'profile')
   const host = new SystemBrowserViewHost(
     { kind: 'chrome', path: process.env.DSH_TEST_CHROME },
     profile,
-    [],
+    extraArgs,
     profile,
     undefined,
     'headless',
@@ -58,13 +55,35 @@ test('a real CDP viewport screenshot keeps the viewport width on a tall page', {
     script: '({ width: document.documentElement.clientWidth, height: window.innerHeight, dpr: window.devicePixelRatio })',
   })
   assert.equal(geometry.ok, true)
-  const page = geometry.value
   const shot = await provider.screenshot(session, { maxWidth: 1280, maxHeight: 960 })
-  const pixels = pngSize(shot.dataUrl)
+  return { page: geometry.value, shot, pixels: pngSize(shot.dataUrl) }
+}
 
-  assert.equal(shot.width, page.width, 'the logical width is the viewport, not the document-scaled width')
-  assert.equal(shot.height, page.height, 'the logical height is the viewport, not the document height')
-  assert.equal(pixels.width, Math.round(page.width * page.dpr))
-  assert.equal(pixels.height, Math.round(page.height * page.dpr))
+test('a real CDP viewport screenshot keeps the viewport width on a tall page', {
+  skip: !process.env.DSH_TEST_CHROME && 'set DSH_TEST_CHROME to a Chromium executable',
+  timeout: 30000,
+}, async t => {
+  const { page, shot, pixels } = await captureTallPage(t, ['--force-device-scale-factor=1'])
+  assert.equal(shot.width, page.width, 'the width is the viewport, not the document-scaled width')
+  assert.equal(shot.height, page.height, 'the height is the viewport, not the document height')
+  assert.equal(pixels.width, page.width)
+  assert.equal(pixels.height, page.height)
   assert.ok(pixels.width > 100, `the capture is not a narrow strip (got ${pixels.width}x${pixels.height})`)
+})
+
+test('a real DPR2 CDP screenshot still fits the bitmap caps without becoming narrow', {
+  skip: !process.env.DSH_TEST_CHROME && 'set DSH_TEST_CHROME to a Chromium executable',
+  timeout: 30000,
+}, async t => {
+  const { page, shot, pixels } = await captureTallPage(t, ['--force-device-scale-factor=2'])
+  assert.equal(page.dpr, 2)
+  assert.ok(pixels.width <= 1280, `bitmap width ${pixels.width} exceeds the cap`)
+  assert.ok(pixels.height <= 960, `bitmap height ${pixels.height} exceeds the cap`)
+  assert.ok(Math.abs(pixels.width - shot.width) <= 2, `metadata width ${shot.width}, bitmap width ${pixels.width}`)
+  assert.ok(Math.abs(pixels.height - shot.height) <= 2, `metadata height ${shot.height}, bitmap height ${pixels.height}`)
+  const viewportShape = page.width / page.height
+  const bitmapShape = pixels.width / pixels.height
+  assert.ok(Math.abs(bitmapShape - viewportShape) / viewportShape <= 0.03,
+    `bitmap shape ${pixels.width}x${pixels.height} does not match viewport ${page.width}x${page.height}`)
+  assert.ok(bitmapShape > 1, `the capture is not a narrow strip (got ${pixels.width}x${pixels.height})`)
 })

@@ -6,7 +6,7 @@
 // screenshot of a tall page is scaled into a narrow strip (issue #146).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { layoutSize } from '../src/browser-electron/provider-core.ts'
+import { layoutDeviceScale, layoutSize } from '../src/browser-electron/provider-core.ts'
 
 test('the layout size prefers CSS boxes and takes the viewport height from the layout viewport', () => {
   assert.deepEqual(layoutSize({
@@ -39,4 +39,12 @@ test('the older width/height viewport spelling remains accepted', () => {
     cssContentSize: { width: 1029, height: 3200 },
     cssLayoutViewport: { width: 1029, height: 768 },
   }), { width: 1029, height: 3200, viewportHeight: 768, viewportWidth: 1029 })
+})
+
+test('the raster scale comes from the device-pixel and CSS viewport pair', () => {
+  assert.equal(layoutDeviceScale({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 620, clientHeight: 405 },
+    layoutViewport: { pageX: 0, pageY: 0, clientWidth: 1240, clientHeight: 810 },
+  }), 2)
+  assert.equal(layoutDeviceScale({ cssLayoutViewport: { clientWidth: 620, clientHeight: 405 } }), 1)
 })
