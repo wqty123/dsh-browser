@@ -240,7 +240,7 @@ describe('foundation #1 — the runtime follows the visible Session', () => {
 })
 
 describe('foundation #1.5 — kept-alive docks cannot oscillate the runtime session', () => {
-  it('polls bound sessions in turn and keeps their cards separated', async () => {
+  it('polls only the host-selected session while keeping bound cards separated', async () => {
     const { runtime, transport } = harness('')
     runtime.bindSession('sess-A')
     runtime.bindSession('sess-B')
@@ -250,6 +250,11 @@ describe('foundation #1.5 — kept-alive docks cannot oscillate the runtime sess
     ]
 
     await runtime.pollOnce()
+    expect(transport.deliveryCalls).toHaveLength(0)
+
+    runtime.setSession('sess-A')
+    await runtime.pollOnce()
+    runtime.setSession('sess-B')
     await runtime.pollOnce()
 
     expect(transport.deliveryCalls.map(call => call.sessionId)).toEqual(['sess-A', 'sess-B'])
@@ -257,7 +262,6 @@ describe('foundation #1.5 — kept-alive docks cannot oscillate the runtime sess
     expect(runtime.cards('sess-B')).toHaveLength(1)
     expect(runtime.snapshot('sess-A').sessionId).toBe('sess-A')
     expect(runtime.snapshot('sess-B').sessionId).toBe('sess-B')
-    expect(runtime.currentSessionId()).toBe('', 'binding a dock never moves a shared current session')
   })
 
   it('treats repeated dock binding as a no-op instead of publishing again', () => {

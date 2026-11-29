@@ -75,7 +75,7 @@ declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
 /** Required Browser services. */
 // 寮曠敤鍧烇紙鍒掗€夆啋娴潯鈫掕緭鍏ユ爮鑳跺泭锛変笌渚ф爮鏍囩鍚屽睘杩欎竴涓寘锛屽鎴风鍏ュ彛鎶婁袱鑰呬竴璧锋敞鍐屻€?
 // uiConversation 鏄紩鐢ㄥ潪闇€瑕佺殑浼氳瘽闈㈡湇鍔°€?
-export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiConversation']
+export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiConversation', 'uiSession']
 
 /** Register the Browser type, localized guide entry, body, and title. */
 /** sessionStorage 閿細鏈〉鍔犺浇鏃剁湅鍒扮殑瀹㈡埛绔骇鐗╃増鏈€?*/

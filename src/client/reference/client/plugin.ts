@@ -31,7 +31,7 @@ import type { ProductionRuntime } from './production/runtime.ts'
 import type { ReferenceChipInsert } from './types.ts'
 
 /** Slots render the dock, uiConversation parses source links, and locale supplies labels. */
-export const inject = ['slots', 'uiConversation', 'locale']
+export const inject = ['slots', 'uiConversation', 'uiSession', 'locale']
 
 /** The caret span the host editor hands out (`captureInsertion`). */
 interface CaretSpan {
@@ -153,6 +153,24 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
       try { runtime.noteDraft(sessionId, readDraft()) } catch { /* 清理是尽力而为 */ }
     },
   })
+
+  // Host Session selection is the only visibility signal a hidden kept-alive dock cannot forge.
+  // It, not a dock render, decides which conversation's deliveries may enter its composer.
+  const selection = (ctx.get('uiSession') as {
+    readonly adapter?: { readonly current?: {
+      getSnapshot(): { readonly key?: string }
+      subscribe(listener: () => void): () => void
+    } | undefined }
+  } | undefined)?.adapter?.current
+  if (selection !== undefined) {
+    const syncSelection = (): void => {
+      const key = selection.getSnapshot().key
+      runtime.setSession(typeof key === 'string' ? referenceOwnerKey(key) : '')
+    }
+    syncSelection()
+    const unsubscribe = selection.subscribe(syncSelection)
+    ctx.effect(() => unsubscribe, 'ui-browser-reference: session selection')
+  }
 
   runtime.setSourceOpener(async (url, signal, ownerSession) => {
     const sessionId = referenceOwnerKey(ownerSession ?? '')

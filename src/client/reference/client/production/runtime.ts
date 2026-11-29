@@ -252,8 +252,6 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
   const cachedSnapshots = new Map<string, DockSnapshot>()
   const listeners = new Set<() => void>()
   const boundSessions = new Set<string>()
-  let pollIndex = -1
-  let pollingSession = ''
   // `undefined` until the first publish, so startup itself is not a change.
   let lastAvailabilityStatus: string | undefined
 
@@ -693,31 +691,20 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
     const key = referenceOwnerKey(sessionId)
     if (key === '' || boundSessions.has(key)) return
     boundSessions.add(key)
-    // Materialize the stores once. Polling rotates across every bound
-    // conversation, so a dock render never has to move a shared "current" pointer.
+    // Materialize the stores once. Only the host-selected conversation is polled;
+    // hidden docks keep isolated state without competing for insertion into an unavailable editor.
     draftStoreFor(key)
     assetStoreFor(key)
   }
   if (current !== '') bindSession(current)
-
-  const nextPollingSession = (): string => {
-    const sessions = [...boundSessions]
-    if (sessions.length === 0) {
-      pollingSession = current
-      return pollingSession
-    }
-    pollIndex = (pollIndex + 1) % sessions.length
-    pollingSession = sessions[pollIndex]!
-    return pollingSession
-  }
 
   let lastReport: PollReport | undefined
   /** 只有显式 start() 之后，会话绑定才自动重起轮询（测试里用 pollOnce 手动驱动）。 */
   let pollingRequested = false
   const poller = createDeliveryPoller({
     http,
-    getSessionId: () => nextPollingSession(),
-    getSince: () => draftStoreFor(pollingSession || current).state().since,
+    getSessionId: () => current,
+    getSince: () => draftStoreFor(current).state().since,
     onCycle: async (response, sessionId, isActive) => {
       const report = await runCycle(response, sessionId, isActive)
       // A switch mid-cycle invalidates this (OLD session) report.
@@ -986,6 +973,7 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
       draftStoreFor(sessionId)
       assetStoreFor(sessionId)
       bindSession(sessionId)
+      poller.setSession(sessionId)
       // 自愈：dev 下插件 fiber 可能被热替换重挂载，旧实例的 disposer 会停掉轮询，而 dock 仍挂在
       // 页面上。此时「有投递却永远不上卡、发送永远禁用」。会话每次绑定都确认轮询活着，停了就重起。
       if (pollingRequested && !disposed && !poller.isPolling()) poller.start()
