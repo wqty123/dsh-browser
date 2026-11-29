@@ -77,6 +77,18 @@ function pathMatches(pathname: string, path: string): boolean {
   return pathname === path || (pathname.startsWith(path) && (path.endsWith('/') || pathname[path.length] === '/'))
 }
 
+
+export interface GuestCookieStatus {
+  readonly state: 'cookie-present' | 'cookie-expired' | 'cookie-none'
+  readonly applicable: number
+  readonly matching: number
+  readonly expired: number
+  readonly session: number
+  readonly persistent: number
+  readonly secure: number
+  readonly nearestExpiry?: number
+}
+
 export class GuestCookieJar {
   private readonly store = new Map<string, ScopedCookie>()
   private readonly changed?: (cookies: readonly StoredCookie[]) => void
@@ -144,6 +156,31 @@ export class GuestCookieJar {
       else this.store.set(key, cookie)
     }
     if (values.length > 0) this.save()
+  }
+
+
+  /** Count persisted login-state cookies without exposing names or values. */
+  inspect(target: URL): GuestCookieStatus {
+    const now = Date.now()
+    let applicable = 0, matching = 0, expired = 0, session = 0, persistent = 0, secure = 0, nearestExpiry: number | undefined
+    for (const value of this.store.values()) {
+      const cookie = normalizeStoredCookie(value)
+      if (cookie === undefined) continue
+      const inScope = cookie.hostOnly ? cookie.domain === target.hostname : domainMatches(target.hostname, cookie.domain)
+      if (!inScope) continue
+      if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) { expired++; continue }
+      applicable++
+      if (cookie.expiresAt === undefined) session++
+      else {
+        persistent++
+        if (nearestExpiry === undefined || cookie.expiresAt < nearestExpiry) nearestExpiry = cookie.expiresAt
+      }
+      if (cookie.secure) secure++
+      if ((cookie.secure && target.protocol !== 'https:') || !pathMatches(target.pathname, cookie.path)) continue
+      matching++
+    }
+    const state = applicable > 0 ? 'cookie-present' : expired > 0 ? 'cookie-expired' : 'cookie-none'
+    return { state, applicable, matching, expired, session, persistent, secure, ...(nearestExpiry === undefined ? {} : { nearestExpiry }) }
   }
 
   getDocumentCookie(target: URL): string { return this.getCookieHeader(target, true) ?? '' }

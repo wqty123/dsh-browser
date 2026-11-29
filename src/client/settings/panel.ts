@@ -1,6 +1,6 @@
 import { zh, en } from '../../../assets/browser-panel-locales.mjs'
 import { REFERENCE_REVEAL_ROUTE, REFERENCE_INSERT_ROUTE, REFERENCE_IMPORT_ROUTE, REFERENCE_DELIVERY_REMOVE_ROUTE, REFERENCE_LIST_ROUTE, REFERENCE_EXPORT_ROUTE, OPEN_REQUEST_ROUTE, HOST_PATCH_ROUTE, AUTOMATIC_MAINTENANCE_ROUTE, PREVIEW_ROUTE, PREVIEW_SESSIONS_ROUTE, BRIDGE_STATUS_ROUTE, RUNTIME_STATUS_ROUTE, RUNTIME_PROVISION_ROUTE } from '../../../assets/browser-policy.mjs'
-import { SETTINGS_ROUTE, EXTENSION_INSTALL_ROUTE, CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
+import { SETTINGS_ROUTE, EXTENSION_INSTALL_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
 /**
  * 设置面板（客户端半）：从旧插件的 ModuleLoader bundle 机械移植而来，内部实现未改一行。
@@ -1052,6 +1052,56 @@ const react = require("react")
     ])
   }
 
+  /** Metadata-only login-state diagnostics for the proxied web guest sidebar. */
+  function CookieDiagnostics() {
+    const t = translate
+    const [result, setResult] = useState(null)
+    const [error, setError] = useState("")
+    const [busy, setBusy] = useState(false)
+
+    const submit = event => {
+      event.preventDefault()
+      const input = event.currentTarget.elements.namedItem("cookieOrigin")
+      const origin = input.value.trim()
+      if (busy || origin === "") return
+      setBusy(true)
+      setError("")
+      setResult(null)
+      fetch(COOKIE_STATUS_ROUTE + "?origin=" + encodeURIComponent(origin), { headers: { accept: "application/json" } })
+        .then(async response => {
+          const data = await response.json().catch(() => ({}))
+          if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
+          setResult(data)
+        })
+        .catch(failure => setError(String(failure && failure.message ? failure.message : failure)))
+        .finally(() => setBusy(false))
+    }
+
+    const status = result?.status
+    return h("details", { key: "cookie-diagnostics", style: { marginTop: "12px" } }, [
+      h("summary", { key: "title" }, t("cookies.title")),
+      h("p", { key: "hint", style: styles.hint }, t("cookies.hint")),
+      h("form", { key: "form", onSubmit: submit }, [
+        h("label", { key: "field", style: styles.label }, [
+          h("span", { key: "label" }, t("cookies.origin")),
+          h("input", { key: "control", name: "cookieOrigin", className: "dsh-bb-input", required: true, placeholder: "https://example.com", autoComplete: "off" }),
+        ]),
+        h("button", { key: "check", type: "submit", style: styles.button, disabled: busy }, busy ? t("cookies.checking") : t("cookies.check")),
+      ]),
+      error !== "" ? h("p", { key: "error", role: "alert", style: styles.error }, error) : null,
+      result !== null ? h("div", { key: "result", role: "status", style: styles.hint }, [
+        h("p", { key: "state" }, t("cookies.state." + status.state)),
+        h("p", { key: "counts" }, t("cookies.counts")
+          .replace("{applicable}", String(status.applicable))
+          .replace("{matching}", String(status.matching))
+          .replace("{session}", String(status.session))
+          .replace("{persistent}", String(status.persistent))
+          .replace("{expired}", String(status.expired))),
+        status.nearestExpiry ? h("p", { key: "expiry" }, t("cookies.nearestExpiry").replace("{time}", new Date(status.nearestExpiry).toLocaleString())) : null,
+      ]) : null,
+    ])
+  }
+
   /** Account/password vault management. Metadata only is listed; passwords are write-only. */
   function CredentialsSettings() {
     const t = translate
@@ -1521,7 +1571,7 @@ const react = require("react")
         toggle("credentials", "allowRead"),
         toggle("actions", "allowCredentialWrite", "actions.allowCredentialWrite", "actions.allowCredentialWrite.hint"),
       ]),
-      section("passwords.title", [h(CredentialsSettings, { key: "password-manager" })]),
+      section("passwords.title", [h(CredentialsSettings, { key: "password-manager" }), h(CookieDiagnostics, { key: "cookie-diagnostics" })]),
       h("details", { key: "advanced", style: styles.group, onToggle: event => setAdvancedOpen(event.currentTarget.open) }, [
         h("summary", { key: "title", style: styles.groupTitle }, t("settings.advanced")),
         // The host patch is a maintenance surface, not a daily control: it lives here with the other

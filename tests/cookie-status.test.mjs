@@ -1,0 +1,65 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer, request } from 'node:http'
+import { once } from 'node:events'
+import { GuestCookieJar } from '../src/browser-electron/guest-cookie-jar.ts'
+import { handleCookieStatusRequest } from '../src/browser-electron/cookie-status-route.ts'
+
+async function call(jar, origin, headers = {}) {
+  const server = createServer((req, res) => handleCookieStatusRequest(req, res, () => jar))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const address = server.address()
+    const response = await new Promise((resolve, reject) => {
+      const req = request({
+        host: '127.0.0.1', port: address.port, path: '/dsh-builtin-browser/cookie-status?origin=' + encodeURIComponent(origin),
+        headers: { 'user-agent': 'Mozilla/5.0 test', 'accept-language': 'en', ...headers },
+      }, resolve)
+      req.end()
+      req.on('error', reject)
+    })
+    let body = ''
+    for await (const chunk of response) body += chunk
+    return { status: response.statusCode, body, json: JSON.parse(body) }
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
+}
+
+test('cookie status reports counts and state without cookie names or values', async () => {
+  const jar = new GuestCookieJar()
+  const url = new URL('https://example.com/')
+  jar.setCookies(url, ['sensitive-name=secret-value; Path=/', 'persisted=one; Secure; HttpOnly; Max-Age=3600; Path=/account'])
+  const result = await call(jar, 'https://example.com')
+  assert.equal(result.status, 200)
+  assert.deepEqual({ ...result.json.status, nearestExpiry: undefined }, {
+    state: 'cookie-present', applicable: 2, matching: 1, expired: 0, session: 1, persistent: 1, secure: 1, nearestExpiry: undefined,
+  })
+  assert.equal(typeof result.json.status.nearestExpiry, 'number')
+  assert.equal(result.json.scope, 'sidebar-web-guest')
+  assert.equal(result.body.includes('sensitive-name'), false)
+  assert.equal(result.body.includes('secret-value'), false)
+})
+
+test('expired cookies remain diagnosable in memory but are never sent', async t => {
+  let now = 1_800_000_000_000
+  t.mock.method(Date, 'now', () => now)
+  const jar = new GuestCookieJar()
+  jar.setCookies(new URL('https://example.com/'), ['expired-name=expired-value; Max-Age=1; Path=/'])
+  now += 2_000
+  const url = new URL('https://example.com/')
+  const result = await call(jar, 'https://example.com')
+  assert.equal(result.status, 200)
+  assert.equal(result.json.status.state, 'cookie-expired')
+  assert.equal(result.json.status.expired, 1)
+  assert.equal(result.body.includes('expired-name'), false)
+  assert.equal(jar.getCookieHeader(url), undefined)
+})
+
+test('cookie status rejects invalid origins and forwarded callers', async () => {
+  const jar = new GuestCookieJar()
+  assert.equal((await call(jar, 'not-a-url')).status, 400)
+  assert.equal((await call(jar, 'https://example.com', { forwarded: 'for=203.0.113.1' })).status, 403)
+})
