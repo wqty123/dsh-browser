@@ -261,13 +261,13 @@ function renderSentCapsule(runtime: ProductionRuntime, createElement: HostElemen
   try { referenceId = decodeBrowserRefUri(uri).referenceId } catch { /* invalid URI */ }
   const detail = referenceId === undefined ? undefined : runtime.referenceDetail(referenceId)
   const owner = referenceId === undefined ? undefined : runtime.ownerFor(referenceId)
-  if (detail !== undefined && owner !== undefined) {
+  if (detail !== undefined && owner?.sessionId === runtime.currentSessionId()) {
     const index = Number(/引用来源\s*(\d+)/u.exec(label ?? '')?.[1]) || detail.card.index
     return element(SentReferenceCapsules, {
       key: String(key ?? uri),
       runtime,
       capsule: {
-        sessionId: owner.sessionId,
+        sessionId: runtime.currentSessionId(),
         cards: [{ ...detail.card, index }],
         labels: referenceLabels(),
         actions: { onReveal: () => { void runtime.activateUri(uri) } },
