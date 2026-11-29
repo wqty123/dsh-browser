@@ -295,6 +295,10 @@ export function rewriteDocument(html: string, base: URL, accessToken = ''): stri
         const value = decodeAttribute(doubleQuoted ?? singleQuoted ?? bare ?? '')
         const attribute = name.toLowerCase()
         if (isLink && attribute === 'integrity') return ''
+        if (attribute === 'crossorigin' && value.trim().toLowerCase() === 'use-credentials') {
+          const quote = singleQuoted === undefined ? '"' : "'"
+          return space + name + equals + quote + 'anonymous' + quote
+        }
         let next: string | undefined
         if (['href', 'src', 'poster', 'data-src', 'action'].includes(attribute)) next = proxied(value)
         else if (attribute === 'srcset') {

@@ -265,6 +265,9 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         this.removeAttribute('integrity');
         return;
       }
+      if (/^crossorigin$/i.test(name) && String(value).trim().toLowerCase() === 'use-credentials') {
+        return set.call(this, name, 'anonymous');
+      }
       return set.call(this, name, /^(src|href|action|poster|srcset|style)$/i.test(name) ? resourceAttribute(name, value) : value);
     };
     for (const [name, prop] of [['HTMLImageElement', 'src'], ['HTMLScriptElement', 'src'],
@@ -277,9 +280,20 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         set(value) { descriptor.set.call(this, resourceAttribute(prop, value)); }
       }));
     });
+    for (const name of ['HTMLImageElement', 'HTMLLinkElement', 'HTMLScriptElement', 'HTMLMediaElement']) attempt(() => {
+      const proto = window[name].prototype;
+      const descriptor = Object.getOwnPropertyDescriptor(proto, 'crossOrigin');
+      if (!descriptor || !descriptor.set) return;
+      Object.defineProperty(proto, 'crossOrigin', Object.assign({}, descriptor, {
+        set(value) {
+          descriptor.set.call(this, String(value).trim().toLowerCase() === 'use-credentials' ? 'anonymous' : value);
+        }
+      }));
+    });
     const rewriteResource = node => {
       if (!node || node.nodeType !== 1) return;
       if (node.tagName === 'LINK' && node.hasAttribute('integrity')) node.removeAttribute('integrity');
+      if (String(node.getAttribute('crossorigin') || '').trim().toLowerCase() === 'use-credentials') node.setAttribute('crossorigin', 'anonymous');
       rewriteStyleText(node);
       const attributes = /^(A|FORM)$/.test(node.tagName) ? ['style'] : ['src', 'href', 'srcset', 'poster', 'style'];
       for (const attribute of attributes) attempt(() => {
@@ -349,7 +363,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       });
     });
     observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true,
-      attributeFilter: ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity'] });
+      attributeFilter: ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity', 'crossorigin'] });
     rewriteTree(document.documentElement);
   });
   attempt(() => document.addEventListener('click', event => {

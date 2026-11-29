@@ -814,6 +814,16 @@ test('static rewriting keeps supported asset forms and special URLs intact', () 
   assert.equal(rewriteDocument(html, base), html)
 })
 
+test('credentialed CORS resource attributes become anonymous in the opaque guest', () => {
+  const base = new URL('https://ordinary.example/dir/page')
+  assert.equal(
+    rewriteDocument('<script src="/a.js" crossorigin="use-credentials"></script><link href="/a.css" crossorigin=use-credentials rel="stylesheet">', base),
+    `<script src="${guestPath('https://ordinary.example/a.js')}" crossorigin="anonymous"></script><link href="${guestPath('https://ordinary.example/a.css')}" crossorigin="anonymous" rel="stylesheet">`,
+  )
+  assert.equal(rewriteDocument('<img crossorigin="anonymous" src="/a.png">', base),
+    `<img crossorigin="anonymous" src="${guestPath('https://ordinary.example/a.png')}">`)
+})
+
 test('HTML rewriting does not reinterpret raw text, comments or attribute values as markup', () => {
   const base = new URL('https://ordinary.example/dir/page')
   for (const kind of ['script', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes']) {

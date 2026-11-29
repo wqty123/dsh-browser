@@ -46,7 +46,12 @@ function page(storage, storageAvailable = true, referrerPolicy) {
     context[name] = class extends Element {}
     Object.defineProperty(context[name].prototype, prop, { configurable: true,
       get() { return this.value }, set(value) { this.value = value } })
+    Object.defineProperty(context[name].prototype, 'crossOrigin', { configurable: true,
+      get() { return this.corsValue }, set(value) { this.corsValue = String(value) } })
   }
+  context.HTMLMediaElement = class extends Element {}
+  Object.defineProperty(context.HTMLMediaElement.prototype, 'crossOrigin', { configurable: true,
+    get() { return this.corsValue }, set(value) { this.corsValue = String(value) } })
   context.parent = { postMessage() {} }
   context.window = context
   if (!storageAvailable) delete context.Storage
@@ -217,6 +222,11 @@ test('history updates the real resolution base and dynamic attributes and proper
     node[prop] = '/asset'
     assert.equal(node[prop], guestPath('https://ordinary.example/asset'))
   }
+  element.setAttribute('crossorigin', 'use-credentials')
+  assert.equal(element.getAttribute('crossorigin'), 'anonymous')
+  const image = new context.HTMLImageElement()
+  image.crossOrigin = 'use-credentials'
+  assert.equal(image.crossOrigin, 'anonymous')
 })
 
 test('anchor clicks and GET forms navigate self; POST forms retain native body encoding', () => {
@@ -331,7 +341,7 @@ test('observer proxies parsed resource subtrees and attribute mutations without 
   assert.equal(observer.options.subtree, true)
   assert.equal(observer.options.attributes, true)
   assert.equal(observer.options.characterData, true)
-  assert.deepEqual(Array.from(observer.options.attributeFilter), ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity'])
+  assert.deepEqual(Array.from(observer.options.attributeFilter), ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity', 'crossorigin'])
   const link = new Element()
   link.tagName = 'LINK'
   link.attributes.set('href', '/rp/style.css')
