@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { commitAutomaticMaintenance, identifyDesktopProcesses, maintenanceProgressLaunchOptions, readAutomaticMaintenance, startAutomaticMaintenance, startMaintenanceProgressNotification, waitForDesktopExit } from '../lib/browser-electron/automatic-maintenance.js'
+import { commitAutomaticMaintenance, identifyDesktopProcesses, maintenanceProgressLaunchOptions, readAutomaticMaintenance, startAutomaticMaintenance, startMaintenanceProgressNotification, waitForDesktopExit, waitForDesktopExitOrTerminate } from '../lib/browser-electron/automatic-maintenance.js'
 import { runMaintenanceLifecycle } from '../lib/browser-electron/maintenance-lifecycle.js'
 
 const processRoot = join(tmpdir(), 'desktop-process-fixture')
@@ -70,6 +70,59 @@ test('persistent identity loss or a live Desktop times out without authorizing w
     assert.equal(f.reads(), 60)
     assert.equal(modified, false)
   }
+})
+
+test('a wedged quit is force-terminated after the graceful deadline so the upgrade can proceed', async () => {
+  // rev4's will-quit handler re-quits with no windows left: the process stays alive
+  // forever, so the upgrade that would fix it can never start. The worker terminates
+  // the leftover processes once the graceful wait is exhausted.
+  let wedged = true
+  const terminated = []
+  let clock = 0
+  const deps = {
+    inspect: async () => wedged ? [desktopProcess] : [],
+    checkCancelled: () => {},
+    terminate: async processes => { terminated.push(...processes.map(p => p.pid)); wedged = false },
+    now: () => clock,
+    pause: async () => { clock += 1_000 },
+  }
+  const calls = []
+  const result = await runMaintenanceLifecycle('reinstall', {
+    requestQuit: async () => { calls.push('quit') },
+    waitUntilClosed: async () => await waitForDesktopExitOrTerminate(deps),
+    maintain: async () => { calls.push('install'); return { ok: true, code: 0, output: 'installed', command: 'fixture' } },
+    restart: async () => { calls.push('restart'); return 12345 },
+    verify: async () => { calls.push('verify') },
+    publish: async () => {},
+  })
+  assert.equal(result.phase, 'completed')
+  assert.deepEqual(terminated, [desktopProcess.pid])
+  assert.deepEqual(calls, ['quit', 'install', 'restart', 'verify'])
+})
+
+test('a cancelled job never reaches the force-kill fallback, and an exit at the deadline boundary skips it', async () => {
+  const terminated = []
+  let clock = 0
+  const terminate = async processes => { terminated.push(...processes.map(p => p.pid)) }
+  // User cancel during the graceful wait propagates; the fallback must not run.
+  await assert.rejects(waitForDesktopExitOrTerminate({
+    inspect: async () => [desktopProcess],
+    checkCancelled: () => { throw new Error('job cancelled') },
+    terminate,
+    now: () => clock,
+    pause: async () => { clock += 1_000 },
+  }), /job cancelled/)
+  assert.deepEqual(terminated, [])
+  // The app may exit right at the deadline boundary: an empty leftover snapshot means no kill.
+  let reads = 0
+  await waitForDesktopExitOrTerminate({
+    inspect: async () => reads++ === 0 ? [desktopProcess] : [],
+    checkCancelled: () => {},
+    terminate,
+    now: () => 0,
+    waitMs: 1,
+  })
+  assert.deepEqual(terminated, [])
 })
 
 test('inspection failures and explicit cancellation are not retried as shutdown races', async () => {
