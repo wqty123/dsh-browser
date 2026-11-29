@@ -203,8 +203,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
               new Error('dsh-builtin-browser: this host has no controllable sidebar to place the page in; pass surface: "builtin" to open it in a browser window instead'),
               { code: 'BROWSER_PANEL_UNAVAILABLE' },
             )
-            if (surfaceHint !== undefined) throw unavailable
-            return undefined
+            throw unavailable
           }
           await browser.openUrl(session, { url: args.url, ...args.newTab === true ? { newTab: true } : {} }, exec.signal)
           const snapshot = await browser.snapshot(session, exec.signal)

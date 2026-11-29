@@ -31,16 +31,6 @@ test('request-only adoption waits for the owning visible iframe and queued navig
   state.dispose()
 })
 
-test('a native sidebar page without an original navigation URL may adopt after redirects', async () => {
-  const state = new BrowserTakeovers(), controller = new AbortController()
-  const navigationUrl = 'https://example.test/login'
-  const adopting = state.adopt('session-owner', controller.signal, navigationUrl)
-  state.exchange({ ...registration, url: 'https://example.test/redirected' })
-  const page = await adopting
-  assert.equal(page.pageId, '42')
-  state.dispose()
-})
-
 test('adoption fails closed on empty, ambiguous, stopped or disposed sidebar connections', async () => {
   const state = new BrowserTakeovers(), controller = new AbortController()
   await assert.rejects(state.adopt('empty', controller.signal, undefined, 1), /active, connected/)

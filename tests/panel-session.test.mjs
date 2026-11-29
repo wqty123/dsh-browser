@@ -95,12 +95,10 @@ test('explicit panel use refuses a host without a controllable sidebar without c
   await assert.rejects(run('a11y'), /nothing is open/)
 })
 
-test('a default panel open falls back to builtin when no controllable sidebar exists', async () => {
+test('a default panel open refuses a host without a controllable sidebar', async () => {
   const { run, calls } = mount({ openPanel: async () => undefined })
-  const opened = await run('open', { url: 'https://example.com/' })
-  assert.equal(opened.title, 'Visible page')
-  assert.deepEqual(calls.map(call => call.name), ['open', 'openUrl', 'snapshot'])
-  assert.equal(calls.at(-1).session, 'browser:builtin')
+  await assert.rejects(run('open', { url: 'https://example.com/' }), /no controllable sidebar/)
+  assert.deepEqual(calls, [])
 })
 
 test('reading an unopened task never opens any surface', async () => {
