@@ -42,7 +42,7 @@ class FakeContents extends EventEmitter {
   executeJavaScript (code) { return globalThis.__evalInShell__(this.id, code) }
 }
 
-const world = { contents: [] }
+const world = { contents: [], apiHosts: new Set([1]) }
 
 globalThis.__electronStub__ = {
   app: { whenReady: async () => {}, on () {}, getPath: () => 'D:/tmp', quit () {} },
@@ -74,7 +74,7 @@ src = src.replace(
 src += '\nglobalThis.__bridge_handle__ = handle;\nglobalThis.__bridge_handles__ = handles;\n'
 
 /** Everything the harness observed, reset per scenario. */
-const seen = { evaluates: [], reads: [], placements: [], navigations: [], keys: [], clicks: [] }
+const seen = { evaluates: [], reads: [], placements: [], navigations: [], keys: [], clicks: [], shellProbes: [] }
 
 /**
  * Scripted shell.
@@ -95,6 +95,8 @@ let cancelInitialization = () => false
  * attaches one asynchronously after the tab is placed.
  */
 globalThis.__evalInShell__ = async (id, code) => {
+  // The shell-resolution probe (issue #148): only windows in `apiHosts` claim a live panel service.
+  if (code.includes('panelProtocol >= 5')) { seen.shellProbes.push(id); return world.apiHosts.has(id) }
   if (code.includes('api?.holdRendering')) return false
   seen.evaluates.push({ id, expression: code })
   if (code.includes('cancelPanelInitialization')) return cancelInitialization(code)
@@ -164,7 +166,9 @@ function reset (script, guest = null) {
   seen.navigations.length = 0
   seen.keys.length = 0
   seen.clicks.length = 0
+  seen.shellProbes.length = 0
   world.contents = [shell]
+  world.apiHosts = new Set([1])
 }
 
 test('a conversation with no page gets one, and the call carries its own id', async () => {
@@ -347,4 +351,28 @@ test('the old path is gone from the file, not merely unreachable', () => {
   const opening = source.slice(source.indexOf("if (op === 'ensureSidebar')"), source.indexOf("if (op === 'showTab')"))
   assert.ok(!/Input\.dispatchKeyEvent|sendInputEvent/.test(opening), 'opening the sidebar uses its service rather than a shortcut')
   assert.ok(!/if \(op === 'ensureTabs'\)/.test(source), 'the counting-only tab op is removed too')
+})
+
+test('a guest page window sorting ahead of the app shell is never evaluated as the shell', async () => {
+  // alpha3 loads the sidebar's target page in its own 'window' BrowserWindow, which can sort ahead
+  // of the app shell in getAllWebContents() — evaluating the panel service probe there returns the
+  // missing-api failure while the healthy shell sits idle (issue #148's observed mechanism).
+  const guestWindow = new FakeContents(3, 'window', 'https://example.org/')
+  const guest = new FakeContents(7, 'webview', 'https://example.com/')
+  reset(async () => {
+    await new Promise(resolve => setImmediate(resolve))
+    return { ok: true, created: true, panel: true, guestId: 7, url: 'https://example.com/', rendererNavigation: true, initialization: { stage: 'attached', guestId: '7' } }
+  }, guest)
+  world.contents = [guestWindow, shell]
+  world.apiHosts = new Set([1, 3]) // the guest even spoofs a live api; it still must not win
+
+  const answer = await handle({ op: 'ensureSidebar', handle: wire('session-a'), url: 'https://example.com/' })
+
+  assert.equal(answer.ok, true, 'the open succeeds even though a guest window sorts first')
+  // The dsh-app:// shell outranks http(s) guest windows, so it answers first and the guest is
+  // never consulted.
+  assert.deepEqual(seen.shellProbes, [1, 1])
+  for (const read of seen.evaluates) {
+    assert.equal(read.id, 1, 'every panel evaluation lands in the app shell, never the guest window')
+  }
 })
