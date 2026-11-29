@@ -216,10 +216,33 @@ async function evaluateInPanel(shellId, sessionId, method, params) {
  * The webContents rendering the DSH shell. Desktop's shell is its BrowserWindow; a host whose shell is
  * a view (DSH Tauri's electron-rs) names it through `api.shellContents`.
  */
-function shellContents() {
+function namedShellContents() {
   const named = globalThis[ACTIVE]?.api?.shellContents
-  const shell = typeof named === 'function' ? named() : webContents.getAllWebContents().find(contents => contents.getType() === 'window')
+  const shell = typeof named === 'function' ? named() : undefined
   return shell !== undefined && shell !== null && !shell.isDestroyed() ? shell : undefined
+}
+
+/**
+ * The shell is the window that hosts the panel service, not the first 'window' in the list: on
+ * desktop, sidebar pages load in their own 'window' BrowserWindow and can sort ahead of the app
+ * shell in getAllWebContents(), so first-match selection evaluates the service probe in a guest
+ * page window (issue #148). Pick the window that actually exposes a live panel service (the
+ * multi-instance registry, or the legacy single global for older clients); when none does, keep
+ * the previous first-window choice so the probe still names the real failure.
+ */
+async function resolveShell() {
+  const named = namedShellContents()
+  if (named !== undefined) return named
+  const windows = webContents.getAllWebContents().filter(contents => contents.getType() === 'window' && !contents.isDestroyed())
+  if (windows.length < 2) return windows[0]
+  for (const candidate of windows) {
+    let hosts
+    try {
+      hosts = await candidate.executeJavaScript(`(() => { const registry = globalThis.__dshBuiltinBrowserPanelServices; if (registry instanceof Set && registry.size > 0) return true; const api = globalThis.__dshBuiltinBrowser; return !!(api && api.panelProtocol >= 5 && typeof api.initializePanel === 'function') })()`)
+    } catch { continue }
+    if (hosts === true) return candidate
+  }
+  return windows[0]
 }
 
 function guestById(id) {
@@ -593,7 +616,7 @@ async function handle(request, signal) {
   }
   checkCurrent()
   const shell = /^session-/.test(owner)
-    ? shellContents() : undefined
+    ? await resolveShell() : undefined
   const token = randomBytes(16).toString('hex')
   const holdDeadline = Number.isFinite(request.deadline) ? request.deadline : Date.now() + RENDERING_HOLD_MS
   let held
@@ -667,7 +690,7 @@ async function handleRequest(request, checkCancelled, controller) {
     if (typeof request.transactionId !== 'string' || pending?.transactionId !== request.transactionId) return { ok: true, cancelled: false }
     pending.cancelled = true
     pending.abort()
-    const shell = shellContents()
+    const shell = await resolveShell()
     if (shell) await shell.executeJavaScript(`globalThis.__dshBuiltinBrowser?.cancelPanelInitialization?.(${JSON.stringify(scope.owner)}, ${JSON.stringify(key)}, ${JSON.stringify(request.transactionId)})`)
     return { ok: true, cancelled: true }
   }
@@ -739,7 +762,7 @@ async function dispatch(request, checkCurrent) {
       mainExtension: typeof api?.mainExtensions?.status === 'function'
         ? await api.mainExtensions.status('dsh-builtin-browser') : { code: 'DESKTOP_MAIN_EXTENSION_UNSUPPORTED' } }
   }
-  const shell = shellContents()
+  const shell = await resolveShell()
   if (op === 'list') {
     const frame = await sidebarFrameKind(shell?.id)
     if (request.handle === undefined) return { ok: true, protocol: PROTOCOL, frame }
