@@ -96,7 +96,7 @@ let cancelInitialization = () => false
  */
 globalThis.__evalInShell__ = async (id, code) => {
   // The shell-resolution probe (issue #148): only windows in `apiHosts` claim a live panel service.
-  if (code.includes('registry instanceof Set')) { seen.shellProbes.push(id); return world.apiHosts.has(id) }
+  if (code.includes('panelProtocol >= 5')) { seen.shellProbes.push(id); return world.apiHosts.has(id) }
   if (code.includes('api?.holdRendering')) return false
   seen.evaluates.push({ id, expression: code })
   if (code.includes('cancelPanelInitialization')) return cancelInitialization(code)
@@ -351,36 +351,6 @@ test('the old path is gone from the file, not merely unreachable', () => {
   const opening = source.slice(source.indexOf("if (op === 'ensureSidebar')"), source.indexOf("if (op === 'showTab')"))
   assert.ok(!/Input\.dispatchKeyEvent|sendInputEvent/.test(opening), 'opening the sidebar uses its service rather than a shortcut')
   assert.ok(!/if \(op === 'ensureTabs'\)/.test(source), 'the counting-only tab op is removed too')
-})
-
-test('the panel service selection prefers the live registry over a stale global', async () => {
-  const source = readFileSync(BRIDGE, 'utf8')
-  const match = source.match(/const expression = `([\s\S]*?)`\n  \/\//)
-  assert.ok(match, 'the bridge still evaluates one embedded expression')
-  const expression = new Function('sessionId', 'url', 'target', 'return `' + match[1] + '`')(
-    'session-a', 'https://example.com/', JSON.stringify({ viewId: 'v', deadline: 0, transactionId: undefined }),
-  )
-  const vm = await import('node:vm')
-  const stale = { panelProtocol: 2 }
-  const live = {
-    panelProtocol: 5,
-    initializePanel: async () => ({ ok: true, panel: true, created: true, url: 'https://example.com/' }),
-  }
-  const evaluate = async (globals) => {
-    const sandbox = { ...globals }
-    vm.createContext(sandbox)
-    const answer = await vm.runInContext(expression, sandbox)
-    return JSON.parse(answer)
-  }
-  assert.equal((await evaluate({ __dshBuiltinBrowser: stale, __dshBuiltinBrowserPanelServices: new Set([live]) })).ok, true,
-    'a foreign legacy global cannot shadow a registered live service')
-  assert.equal((await evaluate({ __dshBuiltinBrowser: live })).ok, true,
-    'the plain global alone still answers')
-  assert.equal((await evaluate({ __dshBuiltinBrowser: live, __dshBuiltinBrowserPanelServices: new Set() })).ok, true,
-    'an empty registry falls back to the plain global')
-  const missing = await evaluate({ __dshBuiltinBrowser: stale })
-  assert.equal(missing.ok, false)
-  assert.equal(missing.code, 'panel-initialization-failed', 'a foreign api alone is still the named failure')
 })
 
 test('a guest page window sorting ahead of the app shell is never evaluated as the shell', async () => {

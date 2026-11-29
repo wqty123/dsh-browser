@@ -226,9 +226,9 @@ function namedShellContents() {
  * The shell is the window that hosts the panel service, not the first 'window' in the list: on
  * desktop, sidebar pages load in their own 'window' BrowserWindow and can sort ahead of the app
  * shell in getAllWebContents(), so first-match selection evaluates the service probe in a guest
- * page window (issue #148). Pick the window that actually exposes a live panel service (the
- * multi-instance registry, or the legacy single global for older clients); when none does, keep
- * the previous first-window choice so the probe still names the real failure.
+ * page window (issue #148). Pick the window that actually exposes a live protocol-5 panel
+ * service; when none does, keep the previous first-window choice so the probe still names the
+ * real failure.
  */
 async function resolveShell() {
   const named = namedShellContents()
@@ -238,7 +238,7 @@ async function resolveShell() {
   for (const candidate of windows) {
     let hosts
     try {
-      hosts = await candidate.executeJavaScript(`(() => { const registry = globalThis.__dshBuiltinBrowserPanelServices; if (registry instanceof Set && registry.size > 0) return true; const api = globalThis.__dshBuiltinBrowser; return !!(api && api.panelProtocol >= 5 && typeof api.initializePanel === 'function') })()`)
+      hosts = await candidate.executeJavaScript(`(() => { const api = globalThis.__dshBuiltinBrowser; return !!(api && api.panelProtocol >= 5 && typeof api.initializePanel === 'function') })()`)
     } catch { continue }
     if (hosts === true) return candidate
   }
@@ -428,22 +428,7 @@ async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, de
     ...(Number.isSafeInteger(guestId) && guestId > 0) || typeof guestId === 'string' ? { guestId } : {},
   })
   const expression = `(async () => {
-    const api = (() => {
-      // The client publishes each live panel service into __dshBuiltinBrowserPanelServices and
-      // keeps __dshBuiltinBrowser pointing at the best one. Older builds only wrote the plain
-      // global, and other publishers can still overwrite it with a service this bridge cannot
-      // drive — the registry survives both, so prefer it when it holds anything. Iteration is
-      // insertion order, so on equal protocol the first live (longest-lived) service wins, same
-      // as the client's own publish.
-      const services = globalThis.__dshBuiltinBrowserPanelServices;
-      let best;
-      if (services && typeof services[Symbol.iterator] === 'function') {
-        for (const candidate of services) {
-          if (candidate && (best === undefined || (candidate.panelProtocol ?? 0) > (best.panelProtocol ?? 0))) best = candidate;
-        }
-      }
-      return best ?? globalThis.__dshBuiltinBrowser;
-    })();
+    const api = globalThis.__dshBuiltinBrowser;
     if (!api || api.panelProtocol < 5 || typeof api.initializePanel !== 'function') {
       return JSON.stringify({ ok: false, code: 'panel-initialization-failed', reason: 'reload the browser plugin client for transactional sidebar initialization' });
     }

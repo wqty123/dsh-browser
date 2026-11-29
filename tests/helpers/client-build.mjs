@@ -19,7 +19,7 @@ export function clientBundle() {
 /** The compiled code of each inlined module, keyed by its source path. */
 export function bundledModules(source = clientBundle()) {
   const modules = new Map()
-  const markers = [...source.matchAll(/^\t*\/\/(?:#region\s+| )((?:assets|src)\/[\w./-]+\.(?:mjs|js|ts|tsx))$/gm)]
+  const markers = [...source.matchAll(/^\t*\/\/ ((?:assets|src)\/[\w./-]+\.(?:mjs|js|ts|tsx))$/gm)]
   markers.forEach((marker, index) => {
     const end = index + 1 < markers.length ? markers[index + 1].index : source.length
     modules.set(marker[1], source.slice(marker.index, end))
