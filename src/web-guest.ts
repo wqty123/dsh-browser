@@ -117,7 +117,8 @@ function revocationMatches(record: GuestAccessRecord, revocation: unknown): bool
 }
 
 function revokeOwnedGuestAccessToken(token: unknown, peer: BrowserHttpPeer | undefined, revocation: unknown): void {
-  if (typeof token !== 'string' || typeof revocation !== 'string') return
+  if (typeof token !== 'string' || typeof revocation !== 'string' || revocation === '') return
+  rememberRevokedGuestAccessKey(revocation)
   let currentToken = token
   let record = guestAccessTokens.get(currentToken)
   if (record === undefined) {
@@ -129,7 +130,6 @@ function revokeOwnedGuestAccessToken(token: unknown, peer: BrowserHttpPeer | und
   }
   if (record !== undefined && sameGuestPeer(record, peer) && revocationMatches(record, revocation)) {
     revokeGuestAccessToken(currentToken)
-    rememberRevokedGuestAccessKey(revocation)
   }
 }
 

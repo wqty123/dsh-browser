@@ -181,3 +181,22 @@ test('explicit revocation wins close and renewal races across rotation', async t
   await access.handler(makePost({ token, revocation }), renewed, peer)
   assert.equal(renewed.status, 401, 'an in-flight renewal cannot recreate an explicitly revoked document capability')
 })
+
+
+test('explicit revocation tombstones an already expired document key', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { listeners, routes } = mount()
+  const access = routes.find(route => route.path === GUEST_ACCESS_ROUTE)
+  const revocationRoute = routes.find(route => route.path === GUEST_ACCESS_REVOKE_ROUTE)
+  const peer = { signal: new AbortController().signal }
+  const { token, revocation } = mint(listeners, peer)
+
+  t.mock.timers.tick(GUEST_ACCESS_IDLE_TIMEOUT_MS + 1)
+  const revoked = makeResponse()
+  await revocationRoute.handler(makePost({ token, revocation }), revoked)
+  assert.equal(revoked.status, 200)
+
+  const renewed = makeResponse()
+  await access.handler(makePost({ token, revocation }), renewed, peer)
+  assert.equal(renewed.status, 401, 'a close racing the expiry cannot recreate the document capability')
+})
