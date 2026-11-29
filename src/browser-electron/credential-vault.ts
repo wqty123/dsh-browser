@@ -313,6 +313,9 @@ export class CredentialVault {
       ...(input.password === undefined || input.password === '' ? {} : { secret: encryptSecret(this.#key, input.password) }),
     }
     if (next.username === '') throw new Error('username is required')
+    if (this.#entries.some((entry, position) => position !== index && entry.origin === next.origin && entry.username === next.username)) {
+      throw new Error('a credential already exists for this origin and username')
+    }
     if (input.note !== undefined && input.note.trim() === '') delete (next as { note?: string }).note
     this.commit(this.#entries.map((entry, position) => position === index ? next : entry))
     return publicEntry(next)
