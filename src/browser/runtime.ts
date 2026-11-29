@@ -226,7 +226,9 @@ export class BrowserRuntime extends Service {
       }
       throw new BrowserError(
         `browser provider(s) ${registered.join(', ')} are registered but report themselves unavailable — `
-        + 'for dsh-builtin-browser this means no spawnable Electron binary was found; run `npx install-electron` in the active profile or set ELECTRON_PATH',
+        + 'for dsh-builtin-browser this means no spawnable Electron binary was found; the standalone Electron '
+        + 'channel downloads it automatically after selection, and Settings → Browser → Readiness shows progress '
+        + 'and retry. Alternatively run `npx --no dsh-browser-install-electron` or set ELECTRON_PATH',
         'BROWSER_PROVIDER_UNAVAILABLE',
       )
     }

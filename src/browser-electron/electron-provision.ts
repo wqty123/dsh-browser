@@ -120,7 +120,13 @@ function electronInstallerScript(): string | undefined {
     const metadata = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { name?: unknown }
     if (metadata.name !== 'electron') return undefined
     const script = join(directory, 'install.js')
-    return existsSync(script) ? script : undefined
+    if (!existsSync(script)) return undefined
+    // A wrapper left by the old partial move has install.js but none of the dependencies that
+    // script requires. Treat it as not bootstrapped so the managed package is fetched again instead
+    // of rerunning an installer that cannot even resolve @electron/get. External override packages
+    // are the operator's responsibility and keep their own visible failure.
+    if (process.env.DSH_BROWSER_ELECTRON_PACKAGE === undefined && !dependencyClosureComplete(directory, managedElectronDir())) return undefined
+    return script
   } catch {
     return undefined
   }
@@ -138,6 +144,29 @@ function electronVersion(): string {
   }
 }
 
+
+/** Whether the staged npm dependency closure needed by `install.js` is intact inside the managed runtime. */
+function dependencyClosureComplete(packageDir: string, runtimeDir: string, seen: ReadonlySet<string> = new Set()): boolean {
+  if (seen.has(packageDir)) return true
+  const nextSeen = new Set(seen)
+  nextSeen.add(packageDir)
+  let dependencies: unknown
+  try {
+    dependencies = (JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as { dependencies?: unknown }).dependencies
+  } catch {
+    return false
+  }
+  if (dependencies === undefined) return true
+  if (typeof dependencies !== 'object' || dependencies === null || Array.isArray(dependencies)) return false
+  for (const name of Object.keys(dependencies)) {
+    const nested = join(packageDir, 'node_modules', name)
+    const hoisted = join(runtimeDir, 'node_modules', name)
+    const dependencyDir = existsSync(join(nested, 'package.json')) ? nested : existsSync(join(hoisted, 'package.json')) ? hoisted : undefined
+    if (dependencyDir === undefined || !dependencyClosureComplete(dependencyDir, runtimeDir, nextSeen)) return false
+  }
+  return true
+}
+
 /**
  * Fetch the lightweight `electron` npm wrapper (`--ignore-scripts`, ~100 KB) into the managed runtime
  * directory so its `install.js` can subsequently download the platform binary with full mirror/proxy support.
@@ -148,7 +177,7 @@ async function bootstrapManagedPackage(signal?: AbortSignal): Promise<{ ok: bool
   }
   const runtimeDir = managedElectronDir()
   const targetPkg = join(runtimeDir, 'node_modules', 'electron')
-  if (existsSync(join(targetPkg, 'install.js'))) return { ok: true }
+  if (existsSync(join(targetPkg, 'install.js')) && dependencyClosureComplete(targetPkg, runtimeDir)) return { ok: true }
   mkdirSync(runtimeDir, { recursive: true })
   const stagingDir = join(runtimeDir, `.staging-${process.pid}-${randomUUID()}`)
   mkdirSync(stagingDir, { recursive: true })
@@ -156,7 +185,7 @@ async function bootstrapManagedPackage(signal?: AbortSignal): Promise<{ ok: bool
   const spec = `electron@${process.env.DSH_BROWSER_ELECTRON_VERSION || MANAGED_ELECTRON_VERSION}`
   try {
     const outcome = await new Promise<{ code: number | null; detail?: string }>(resolve => {
-      const child = spawn(npm, ['install', '--no-save', '--no-package-lock', '--ignore-scripts', '--prefix', stagingDir, spec], {
+      const child = spawn(npm, ['install', '--no-save', '--no-package-lock', '--ignore-scripts', '--prefix', process.platform === 'win32' ? `"${stagingDir}"` : stagingDir, spec], {
         env: { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
         stdio: ['ignore', 'ignore', 'pipe'],
         shell: process.platform === 'win32',
@@ -181,9 +210,26 @@ async function bootstrapManagedPackage(signal?: AbortSignal): Promise<{ ok: bool
     if (!existsSync(join(stagedPkg, 'install.js'))) {
       return { ok: false, detail: `downloaded ${spec} package is missing install.js` }
     }
-    mkdirSync(join(runtimeDir, 'node_modules'), { recursive: true })
-    rmSync(targetPkg, { recursive: true, force: true })
-    renameSync(stagedPkg, targetPkg)
+    // Keep the whole staged dependency closure, not just the electron wrapper: install.js
+    // requires @electron/get and @electron-internal/extract-zip as ordinary dependencies.
+    // Moving only `electron` and then deleting the staging directory leaves a package whose
+    // installer cannot even start (the standalone download failure behind issue #106).
+    const stagedModules = join(stagingDir, 'node_modules')
+    const modulesDir = join(runtimeDir, 'node_modules')
+    const backupDir = join(runtimeDir, `.node_modules-previous-${process.pid}-${randomUUID()}`)
+    let backedUp = false
+    try {
+      if (existsSync(modulesDir)) {
+        renameSync(modulesDir, backupDir)
+        backedUp = true
+      }
+      renameSync(stagedModules, modulesDir)
+      rmSync(backupDir, { recursive: true, force: true })
+    } catch (error) {
+      rmSync(modulesDir, { recursive: true, force: true })
+      if (backedUp && existsSync(backupDir)) renameSync(backupDir, modulesDir)
+      throw error
+    }
     return { ok: true }
   } catch (error) {
     return { ok: false, detail: String(error) }

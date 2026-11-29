@@ -34,6 +34,7 @@ If already installed, run `dsh plugin --profile desktop remove dsh-builtin-brows
 | --- | --- |
 | DSH Sidebar (default) | Uses the selected host's sidebar. If the needed capability is missing, it reports why instead of opening another window. |
 | Chrome / Edge | Uses a DSH-managed profile by default. If you prefer your own browser, the optional extension can use its sign-in state; when the extension is unavailable, a new session uses the managed profile. |
+| Standalone Electron window | Uses a plugin-managed separate window. Selecting it prepares the Electron runtime once automatically; Environment check shows download progress and retry. |
 | Bundled / Auto (legacy values) | Both now mean sidebar only. Neither downloads Electron or picks an external browser. |
 
 ## Quote a page in chat

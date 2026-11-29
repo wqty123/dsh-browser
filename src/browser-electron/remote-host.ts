@@ -1,6 +1,6 @@
 import { BROWSER_PROFILE_DIR, LOOPBACK_IPV4 } from '../../assets/browser-policy.mjs'
 /**
- * Legacy standalone Electron browser host (not a supported package export): an
+ * Standalone Electron browser host (internal, not a package export): an
  * {@link ElectronBrowserViewHost} implementation that spawns the plugin's own
  * Electron child process (host-main.js) and drives it over line-delimited
  * JSON-RPC on a loopback TCP socket.
@@ -104,7 +104,19 @@ export function managedElectronDir(home: string = dshHome()): string {
 
 function managedElectronBinary(): string | undefined {
   const pkgRoot = join(managedElectronDir(), 'node_modules', 'electron')
-  return electronDistExe(pkgRoot)
+  const executable = electronDistExe(pkgRoot)
+  if (executable === undefined) return undefined
+  // Match the upstream installer's own completeness test. A crashed extraction can leave
+  // dist/electron present before path.txt and dist/version are written; accepting that file as
+  // the managed runtime would make every later provisioning pass believe setup was already done.
+  const platformPath = process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : process.platform === 'win32' ? 'electron.exe' : 'electron'
+  try {
+    if (readFileSync(join(pkgRoot, 'path.txt'), 'utf8') !== platformPath) return undefined
+    if (readFileSync(join(pkgRoot, 'dist', 'version'), 'utf8').replace(/^v/, '') !== pkgVersion(pkgRoot)) return undefined
+  } catch {
+    return undefined
+  }
+  return executable
 }
 
 function resolveElectronPath(): string {
@@ -163,10 +175,12 @@ function resolveElectronPathImpl(inputs: ElectronPathInputs): string {
   if (hostExe !== undefined) return hostExe
   throw new Error(
     'dsh-builtin-browser: cannot locate a spawnable Electron binary. ' +
-    'Select "Standalone Electron window" in Settings → Browser and click "Prepare the bundled browser" ' +
-    '(or run `npx --no dsh-browser-install-electron`) to download it once into your DSH data directory, ' +
-    'or set ELECTRON_PATH to an existing electron executable. Note: a packaged Electron app executable ' +
-    '(e.g. DSH Desktop.exe) cannot be reused — only a bare electron binary can be spawned.',
+    'The standalone Electron channel prepares that binary automatically when selected; right after ' +
+    'selection this can mean the one-time download is still running. Settings → Browser → Readiness ' +
+    'shows that state and can retry it. To prepare it by hand instead, run `npx --no ' +
+    'dsh-browser-install-electron`, or set ELECTRON_PATH to an existing electron executable. Note: a ' +
+    'packaged Electron app executable (e.g. DSH Desktop.exe) cannot be reused — only a bare electron ' +
+    'binary can be spawned.',
   )
 }
 

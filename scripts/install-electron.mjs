@@ -18,6 +18,29 @@ function retryInstructions() {
   console.error(`${label} Run npx --no dsh-browser-install-electron (or set ELECTRON_MIRROR / DSH_BROWSER_ELECTRON_PACKAGE) to retry. The sidebar needs no standalone runtime.`)
 }
 
+
+/** Whether the staged npm dependency closure needed by `install.js` is intact inside the managed runtime. */
+function dependencyClosureComplete(packageDir, runtimeDir, seen = new Set()) {
+  if (seen.has(packageDir)) return true
+  const nextSeen = new Set(seen)
+  nextSeen.add(packageDir)
+  let dependencies
+  try {
+    dependencies = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')).dependencies
+  } catch {
+    return false
+  }
+  if (dependencies === undefined) return true
+  if (typeof dependencies !== 'object' || dependencies === null || Array.isArray(dependencies)) return false
+  for (const name of Object.keys(dependencies)) {
+    const nested = join(packageDir, 'node_modules', name)
+    const hoisted = join(runtimeDir, 'node_modules', name)
+    const dependencyDir = existsSync(join(nested, 'package.json')) ? nested : existsSync(join(hoisted, 'package.json')) ? hoisted : undefined
+    if (dependencyDir === undefined || !dependencyClosureComplete(dependencyDir, runtimeDir, nextSeen)) return false
+  }
+  return true
+}
+
 async function ensurePackage(override) {
   if (override !== undefined) {
     if (!override || !isAbsolute(override)) {
@@ -27,7 +50,7 @@ async function ensurePackage(override) {
   }
   const runtimeDir = managedRuntimeDir()
   const targetPkg = join(runtimeDir, 'node_modules', 'electron')
-  if (existsSync(join(targetPkg, 'install.js'))) return targetPkg
+  if (existsSync(join(targetPkg, 'install.js')) && dependencyClosureComplete(targetPkg, runtimeDir)) return targetPkg
   mkdirSync(runtimeDir, { recursive: true })
   const stagingDir = join(runtimeDir, `.staging-${process.pid}-${randomUUID()}`)
   mkdirSync(stagingDir, { recursive: true })
@@ -36,7 +59,7 @@ async function ensurePackage(override) {
   console.log(`${label} Fetching ${spec} installer metadata into ${runtimeDir}...`)
   try {
     const result = await new Promise((resolve, reject) => {
-      const child = spawn(npm, ['install', '--no-save', '--no-package-lock', '--ignore-scripts', '--prefix', stagingDir, spec], {
+      const child = spawn(npm, ['install', '--no-save', '--no-package-lock', '--ignore-scripts', '--prefix', process.platform === 'win32' ? `"${stagingDir}"` : stagingDir, spec], {
         env: { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
         stdio: ['ignore', 'inherit', 'inherit'],
         shell: process.platform === 'win32',
@@ -52,9 +75,26 @@ async function ensurePackage(override) {
     if (!existsSync(join(stagedPkg, 'install.js'))) {
       throw new Error(`Downloaded ${spec} package is incomplete: missing install.js`)
     }
-    mkdirSync(join(runtimeDir, 'node_modules'), { recursive: true })
-    rmSync(targetPkg, { recursive: true, force: true })
-    renameSync(stagedPkg, targetPkg)
+    // Keep the whole staged dependency closure, not just the electron wrapper: install.js
+    // requires @electron/get and @electron-internal/extract-zip as ordinary dependencies.
+    // Moving only `electron` and then deleting the staging directory leaves a package whose
+    // installer cannot even start.
+    const stagedModules = join(stagingDir, 'node_modules')
+    const modulesDir = join(runtimeDir, 'node_modules')
+    const backupDir = join(runtimeDir, `.node_modules-previous-${process.pid}-${randomUUID()}`)
+    let backedUp = false
+    try {
+      if (existsSync(modulesDir)) {
+        renameSync(modulesDir, backupDir)
+        backedUp = true
+      }
+      renameSync(stagedModules, modulesDir)
+      rmSync(backupDir, { recursive: true, force: true })
+    } catch (error) {
+      rmSync(modulesDir, { recursive: true, force: true })
+      if (backedUp && existsSync(backupDir)) renameSync(backupDir, modulesDir)
+      throw error
+    }
     return targetPkg
   } finally {
     rmSync(stagingDir, { recursive: true, force: true })
