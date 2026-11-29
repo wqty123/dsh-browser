@@ -1325,6 +1325,10 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
       if (wanted !== undefined) {
         try { resolveTabHandle(wanted, viewId) } catch { continue }
       }
+      // A detached target may since have been adopted by another conversation. The
+      // original conversation's cleanup must not close that conversation's active page.
+      const currentView = [...this.views.entries()].find(([, view]) => this.sessions.get(view.session) === targetId)?.[0]
+      if (currentView !== undefined && currentView !== viewId) continue
       closing.push(client.send('Target.closeTarget', { targetId })
         .then(answer => {
           if ((answer as { success?: boolean } | undefined)?.success === true) created.delete(targetId)
