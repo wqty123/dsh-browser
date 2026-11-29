@@ -26,10 +26,45 @@ import { TakeoverBanner } from './TakeoverBanner.tsx'
 import { connectBrowserTakeover } from '../browser/takeover-channel.ts'
 import { autofillIframePage, iframePage, subscribeIframePages } from '../browser/iframe-reference.ts'
 import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
+import { nativeViews } from '../../compat/host-features.ts'
 import type { TakeoverNotice } from '../../takeover-protocol.ts'
 import css from './Browser.module.css'
 
 const EMPTY_FRAME = emptyBrowserFrame()
+
+
+function fillLoginScript(username: string, password: string): string {
+  return `(() => {
+    const spec = { username: ${JSON.stringify('${USERNAME}')}, password: ${JSON.stringify('${PASSWORD')} };
+    spec.username = ${JSON.stringify(username)};
+    spec.password = ${JSON.stringify(password)};
+    const passwords = [...document.querySelectorAll('input[type="password"]')].filter(input => !input.disabled && !input.readOnly);
+    if (passwords.length === 0) return { filled: 0, reason: 'password-field-not-found' };
+    const passwordInput = passwords[0];
+    const form = passwordInput.form || document;
+    const usable = input => {
+      const type = String(input.type || 'text').toLowerCase();
+      return !input.disabled && !input.readOnly && !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(type);
+    };
+    const hint = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').toLowerCase();
+    const inputs = [...form.querySelectorAll('input')].filter(usable);
+    const userInput = inputs.find(input => /user|email|account|login/.test(hint(input))) || inputs[0];
+    const set = (input, value) => {
+      if (!input) return false;
+      const proto = Object.getPrototypeOf(input);
+      const descriptor = Object.getOwnPropertyDescriptor(proto, 'value') || Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      descriptor.set.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    };
+    let filled = 0;
+    if (set(userInput, spec.username)) filled += 1;
+    if (set(passwordInput, spec.password)) filled += 1;
+    spec.password = '';
+    return { filled, username: userInput !== undefined, password: true, submitted: false };
+  })()`
+}
 
 interface CredentialMeta {
   readonly id: string
@@ -40,16 +75,17 @@ interface CredentialMeta {
 function PasswordFillControl(props: {
   readonly owner: string
   readonly pageId: string | undefined
+  readonly nativePageId: string | undefined
   readonly url: string | undefined
   readonly t: BrowserBodyProps['t']
 }): ReactNode {
-  const { owner, pageId, url, t } = props
+  const { owner, pageId, nativePageId, url, t } = props
   const [matches, setMatches] = useState<readonly CredentialMeta[]>([])
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    if (url === undefined || pageId === undefined) { setMatches([]); return }
+    if (url === undefined || (pageId === undefined && nativePageId === undefined)) { setMatches([]); return }
     let origin = ''
     try { origin = new URL(url).origin } catch { setMatches([]); return }
     const lifetime = new AbortController()
@@ -63,8 +99,8 @@ function PasswordFillControl(props: {
       })
       .catch(() => { if (!lifetime.signal.aborted) setMatches([]) })
     return () => { lifetime.abort() }
-  }, [owner, pageId, url])
-  if (pageId === undefined || url === undefined || matches.length === 0) return null
+  }, [owner, pageId, nativePageId, url])
+  if ((pageId === undefined && nativePageId === undefined) || url === undefined || matches.length === 0) return null
 
   const fill = async (): Promise<void> => {
     if (busy) return
@@ -83,7 +119,17 @@ function PasswordFillControl(props: {
       const data = await response.json().catch(() => ({}))
       if (!response.ok || data.ok !== true) throw new Error('credential read failed')
       const credential = data.credential as { username: string; password: string }
-      const result = await autofillIframePage(pageId, owner, url, credential, lifetime.signal)
+      let result: Record<string, unknown>
+      if (pageId !== undefined) {
+        result = await autofillIframePage(pageId, owner, url, credential, lifetime.signal)
+      } else {
+        const views = nativeViews()
+        if (views === undefined || nativePageId === undefined) throw new Error('autofill target is unavailable')
+        const answer = await views.command(nativePageId, 'Runtime.evaluate', {
+          expression: fillLoginScript(credential.username, credential.password), returnByValue: true,
+        }) as { result?: { value?: Record<string, unknown> } }
+        result = answer.result?.value ?? {}
+      }
       credential.password = ''
       if (Number(result.filled ?? 0) < 1) throw new Error('login form not found')
     } catch {
@@ -314,7 +360,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           {unknown && <span className={css.addressChanged}>{t('address.changed')}</span>}
           <button type="submit" className={[css.tool, css.addressGo].join(' ')} aria-label={t('go')} title={t('go')}><IconLinkOutlineRegular /></button>
         </div>
-        <PasswordFillControl owner={sessionId} pageId={takeoverWebPage?.pageId} url={takeoverWebPage?.url} t={t} />
+        <PasswordFillControl owner={sessionId} pageId={takeoverWebPage?.pageId} nativePageId={takeoverWebPage === undefined ? pageId : undefined} url={takeoverWebPage?.url ?? observedPage?.url ?? pageUrl} t={t} />
         <button type="button" className={css.tool} aria-label={t('external')} title={t('external')} disabled={externalUrl === undefined}
           onClick={externalUrl === undefined ? undefined : () => { window.open(externalUrl, '_blank', 'noopener,noreferrer') }}
         ><IconRightUpOutlineRegular size={14} /></button>
