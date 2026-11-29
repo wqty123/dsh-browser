@@ -107,7 +107,7 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
       if (typeof rawSession !== 'string' || typeof sessionId !== 'string' || sessionId === '') return
       hostSessions.set(sessionId, rawSession.trim())
       // Every mounted conversation is bound for itself. A hidden kept-alive dock must not move a
-      // global current session away from the visible one; polling rotates across these bindings.
+      // global current session away from the visible one; host selection alone chooses the polled conversation.
       runtime.bindSession(sessionId)
       if (actions === undefined) return
       const readDraft = (): string => {
