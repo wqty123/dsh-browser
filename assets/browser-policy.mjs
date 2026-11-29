@@ -2,6 +2,7 @@ export const BROWSER_PROFILE_DIR = 'dsh-builtin-browser-host'
 export const LOOPBACK_IPV4 = '127.0.0.1'
 export const URL_PARSE_BASE = 'http://localhost'
 export const SETTINGS_ROUTE = '/dsh-builtin-browser/settings'
+export const CREDENTIALS_ROUTE = '/dsh-builtin-browser/credentials'
 export const EXTENSION_INSTALL_ROUTE = '/dsh-builtin-browser/extension/install'
 export const DEFAULT_OPERATION_TIMEOUT_MS = 30_000
 export const CDP_DEFAULT_ATTACH_PORT = 9222

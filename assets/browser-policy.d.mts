@@ -2,6 +2,7 @@ export const BROWSER_PROFILE_DIR: string
 export const LOOPBACK_IPV4: string
 export const URL_PARSE_BASE: string
 export const SETTINGS_ROUTE: string
+export const CREDENTIALS_ROUTE: string
 export const EXTENSION_INSTALL_ROUTE: string
 export const DEFAULT_OPERATION_TIMEOUT_MS: number
 export const CDP_DEFAULT_ATTACH_PORT: number

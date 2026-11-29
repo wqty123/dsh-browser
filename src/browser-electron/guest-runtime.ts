@@ -176,6 +176,32 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   const documentId = String(Date.now()) + ':' + String(Math.random());
   let referenceRequestId = 0;
   const reference = ${guestReferenceHandlerScript()};
+  const fillLogin = spec => {
+    const passwords = [...document.querySelectorAll('input[type="password"]')].filter(input => !input.disabled && !input.readOnly);
+    if (passwords.length === 0) return { filled: 0, reason: 'password-field-not-found' };
+    const password = passwords[0];
+    const form = password.form || document;
+    const textish = input => {
+      const type = String(input.type || 'text').toLowerCase();
+      return !input.disabled && !input.readOnly && !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(type);
+    };
+    const hint = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').toLowerCase();
+    const inputs = [...form.querySelectorAll('input')].filter(textish);
+    const user = inputs.find(input => /user|email|account|login/.test(hint(input))) || inputs[0];
+    const set = (input, value) => {
+      if (!input) return false;
+      const proto = Object.getPrototypeOf(input);
+      const descriptor = Object.getOwnPropertyDescriptor(proto, 'value') || Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      descriptor.set.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    };
+    let filled = 0;
+    if (set(user, spec.username)) filled += 1;
+    if (set(password, spec.password)) filled += 1;
+    return { filled, username: user !== undefined, password: true, submitted: false };
+  };
   const navType = () => {
     const entry = attempt(() => performance.getEntriesByType && performance.getEntriesByType('navigation')[0]);
     return entry && typeof entry.type === 'string' ? entry.type : undefined;
@@ -221,16 +247,19 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         const current = new URL(real), source = new URL(data.url);
         current.hash = ''; source.hash = '';
         if (current.href !== source.href || document.readyState === 'loading') throw new Error('source document is not ready');
-        if (!data.spec || typeof data.spec !== 'object' || Array.isArray(data.spec) || !['text', 'highlight', 'element', 'summary'].includes(data.operation)) throw new Error('invalid reference command');
-        if (data.operation !== 'element' && (!Number.isSafeInteger(data.spec.maxChars) || data.spec.maxChars <= 0
+        if (!data.spec || typeof data.spec !== 'object' || Array.isArray(data.spec) || !['text', 'highlight', 'element', 'summary', 'autofill'].includes(data.operation)) throw new Error('invalid reference command');
+        if (!['element', 'autofill'].includes(data.operation) && (!Number.isSafeInteger(data.spec.maxChars) || data.spec.maxChars <= 0
           || data.spec.maxChars > 2000000 || typeof data.spec.legacy !== 'boolean')) throw new Error('invalid text specification');
         if (data.operation === 'element' && (!['image', 'table'].includes(data.spec.kind)
           || !data.spec.anchor || typeof data.spec.anchor !== 'object' || Array.isArray(data.spec.anchor))) throw new Error('invalid element specification');
         if (data.operation === 'highlight' && (!Number.isSafeInteger(data.spec.start) || !Number.isSafeInteger(data.spec.end)
           || data.spec.start < 0 || data.spec.end <= data.spec.start)) throw new Error('invalid text positions');
+        if (data.operation === 'autofill' && (typeof data.spec.username !== 'string' || typeof data.spec.password !== 'string'
+          || data.spec.username.length > 512 || data.spec.password.length > 1024)) throw new Error('invalid autofill specification');
         const value = data.operation === 'summary'
           ? { url: real, title: String(document.title || '').slice(0, 1000), snapshotHint: reference('text', { maxChars: 1500, legacy: false }).text, fresh: true }
-          : reference(data.operation, data.spec);
+          : data.operation === 'autofill' ? fillLogin(data.spec) : reference(data.operation, data.spec);
+        if (data.operation === 'autofill') data.spec.password = '';
         parent.postMessage({ ...ack, ok: true, value }, event.origin);
       } catch (error) { parent.postMessage({ ...ack, ok: false, reason: String(error).slice(0, 200) }, event.origin); }
     } else if (event.data.type === 'dsh.browser.guest.history') {

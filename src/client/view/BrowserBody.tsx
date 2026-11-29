@@ -24,11 +24,142 @@ import type { BrowserStore } from '../browser/store.ts'
 import { EngineSettingsDialog, SearchEngineMenu, ShortcutDialog, StartPage } from './StartPage.tsx'
 import { TakeoverBanner } from './TakeoverBanner.tsx'
 import { connectBrowserTakeover } from '../browser/takeover-channel.ts'
-import { iframePage, subscribeIframePages } from '../browser/iframe-reference.ts'
+import { autofillIframePage, iframePage, subscribeIframePages } from '../browser/iframe-reference.ts'
+import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
+import { nativeViews } from '../../compat/host-features.ts'
 import type { TakeoverNotice } from '../../takeover-protocol.ts'
 import css from './Browser.module.css'
 
 const EMPTY_FRAME = emptyBrowserFrame()
+
+
+function fillLoginScript(username: string, password: string, expectedOrigin: string): string {
+  return `(() => {
+    const spec = { username: ${JSON.stringify('${USERNAME}')}, password: ${JSON.stringify('${PASSWORD')} };
+    spec.username = ${JSON.stringify(username)};
+    spec.password = ${JSON.stringify(password)};
+    if (new URL(location.href).origin !== ${JSON.stringify(expectedOrigin)}) return { filled: 0, reason: 'origin-changed' };
+    const passwords = [...document.querySelectorAll('input[type="password"]')].filter(input => !input.disabled && !input.readOnly);
+    if (passwords.length === 0) return { filled: 0, reason: 'password-field-not-found' };
+    const passwordInput = passwords[0];
+    const form = passwordInput.form || document;
+    const usable = input => {
+      const type = String(input.type || 'text').toLowerCase();
+      return !input.disabled && !input.readOnly && !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(type);
+    };
+    const hint = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').toLowerCase();
+    const inputs = [...form.querySelectorAll('input')].filter(usable);
+    const userInput = inputs.find(input => /user|email|account|login/.test(hint(input))) || inputs[0];
+    const set = (input, value) => {
+      if (!input) return false;
+      const proto = Object.getPrototypeOf(input);
+      const descriptor = Object.getOwnPropertyDescriptor(proto, 'value') || Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      descriptor.set.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    };
+    let filled = 0;
+    if (set(userInput, spec.username)) filled += 1;
+    if (set(passwordInput, spec.password)) filled += 1;
+    spec.password = '';
+    return { filled, username: userInput !== undefined, password: true, submitted: false };
+  })()`
+}
+
+interface CredentialMeta {
+  readonly id: string
+  readonly origin: string
+  readonly username: string
+}
+
+function PasswordFillControl(props: {
+  readonly owner: string
+  readonly pageId: string | undefined
+  readonly nativePageId: string | undefined
+  readonly url: string | undefined
+  readonly t: BrowserBodyProps['t']
+}): ReactNode {
+  const { owner, pageId, nativePageId, url, t } = props
+  const [matches, setMatches] = useState<readonly CredentialMeta[]>([])
+  const [selected, setSelected] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (url === undefined || (pageId === undefined && nativePageId === undefined)) { setMatches([]); return }
+    let origin = ''
+    try { origin = new URL(url).origin } catch { setMatches([]); return }
+    const lifetime = new AbortController()
+    setFailed(false)
+    fetch(`${CREDENTIALS_ROUTE}?origin=${encodeURIComponent(origin)}`, { headers: { accept: 'application/json' }, signal: lifetime.signal })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || data.ok !== true || !Array.isArray(data.credentials)) throw new Error('credential lookup failed')
+        setMatches(data.credentials)
+        setSelected(data.credentials[0]?.id ?? '')
+      })
+      .catch(() => { if (!lifetime.signal.aborted) setMatches([]) })
+    return () => { lifetime.abort() }
+  }, [owner, pageId, nativePageId, url])
+  if ((pageId === undefined && nativePageId === undefined) || url === undefined || matches.length === 0) return null
+
+  const fill = async (): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    setFailed(false)
+    const lifetime = new AbortController()
+    try {
+      const credentialMeta = matches.find(item => item.id === selected) ?? matches[0]
+      const origin = new URL(url).origin
+      const prepare = await fetch(CREDENTIALS_ROUTE, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'prepare-use' }),
+        signal: lifetime.signal,
+      })
+      const prepared = await prepare.json().catch(() => ({}))
+      if (!prepare.ok || prepared.ok !== true || typeof prepared.token !== 'string') throw new Error('credential fill preparation failed')
+      const response = await fetch(CREDENTIALS_ROUTE, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json', 'x-dsh-browser-user-fill': '1' },
+        body: JSON.stringify({ action: 'use', id: credentialMeta.id, origin, token: prepared.token }),
+        signal: lifetime.signal,
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.ok !== true) throw new Error('credential read failed')
+      const credential = data.credential as { username: string; password: string }
+      let result: Record<string, unknown>
+      if (pageId !== undefined) {
+        result = await autofillIframePage(pageId, owner, url, credential, lifetime.signal)
+      } else {
+        const views = nativeViews()
+        if (views === undefined || nativePageId === undefined) throw new Error('autofill target is unavailable')
+        const answer = await views.command(nativePageId, 'Runtime.evaluate', {
+          expression: fillLoginScript(credential.username, credential.password, origin), returnByValue: true,
+        }) as { result?: { value?: Record<string, unknown> } }
+        result = answer.result?.value ?? {}
+      }
+      credential.password = ''
+      if (Number(result.filled ?? 0) < 1) throw new Error('login form not found')
+    } catch {
+      setFailed(true)
+    } finally {
+      lifetime.abort()
+      setBusy(false)
+    }
+  }
+
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      {matches.length > 1 && <select aria-label={t('password.fill')} value={selected} onChange={event => { setSelected(event.currentTarget.value) }} style={{ maxWidth: 120, font: 'inherit' }}>
+        {matches.map(item => <option key={item.id} value={item.id}>{item.username}</option>)}
+      </select>}
+      <button type="button" className={css.tool} aria-label={t('password.fill')} title={failed ? t('password.failed') : t('password.fill')} disabled={busy} onClick={() => { void fill() }}>
+        🔑
+      </button>
+    </span>
+  )
+}
 
 function SandboxPolicyIcon({ sandboxed }: { readonly sandboxed: boolean }): ReactNode {
   return (
@@ -238,6 +369,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           {unknown && <span className={css.addressChanged}>{t('address.changed')}</span>}
           <button type="submit" className={[css.tool, css.addressGo].join(' ')} aria-label={t('go')} title={t('go')}><IconLinkOutlineRegular /></button>
         </div>
+        <PasswordFillControl owner={sessionId} pageId={takeoverWebPage?.pageId} nativePageId={takeoverWebPage === undefined ? pageId : undefined} url={takeoverWebPage?.url ?? observedPage?.url ?? pageUrl} t={t} />
         <button type="button" className={css.tool} aria-label={t('external')} title={t('external')} disabled={externalUrl === undefined}
           onClick={externalUrl === undefined ? undefined : () => { window.open(externalUrl, '_blank', 'noopener,noreferrer') }}
         ><IconRightUpOutlineRegular size={14} /></button>

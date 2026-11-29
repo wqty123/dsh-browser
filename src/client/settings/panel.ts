@@ -1,6 +1,6 @@
 import { zh, en } from '../../../assets/browser-panel-locales.mjs'
 import { REFERENCE_REVEAL_ROUTE, REFERENCE_INSERT_ROUTE, REFERENCE_IMPORT_ROUTE, REFERENCE_DELIVERY_REMOVE_ROUTE, REFERENCE_LIST_ROUTE, REFERENCE_EXPORT_ROUTE, OPEN_REQUEST_ROUTE, HOST_PATCH_ROUTE, AUTOMATIC_MAINTENANCE_ROUTE, PREVIEW_ROUTE, PREVIEW_SESSIONS_ROUTE, BRIDGE_STATUS_ROUTE, RUNTIME_STATUS_ROUTE, RUNTIME_PROVISION_ROUTE } from '../../../assets/browser-policy.mjs'
-import { SETTINGS_ROUTE, EXTENSION_INSTALL_ROUTE } from '../../../assets/browser-policy.mjs'
+import { SETTINGS_ROUTE, EXTENSION_INSTALL_ROUTE, CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
 /**
  * 设置面板（客户端半）：从旧插件的 ModuleLoader bundle 机械移植而来，内部实现未改一行。
@@ -1052,6 +1052,115 @@ const react = require("react")
     ])
   }
 
+  /** Account/password vault management. Metadata only is listed; passwords are write-only. */
+  function CredentialsSettings() {
+    const t = translate
+    const [items, setItems] = useState(null)
+    const [protection, setProtection] = useState(null)
+    const [error, setError] = useState("")
+    const [busy, setBusy] = useState(false)
+    const [editing, setEditing] = useState(null)
+    const alive = useRef(true)
+
+    const load = useCallback(() => {
+      setError("")
+      fetch(CREDENTIALS_ROUTE, { headers: { accept: "application/json" } })
+        .then(async response => {
+          const data = await response.json().catch(() => ({}))
+          if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
+          if (!alive.current) return
+          setItems(data.credentials || [])
+          setProtection(data.protection || null)
+        })
+        .catch(failure => { if (alive.current) setError(String(failure && failure.message ? failure.message : failure)) })
+    }, [])
+
+    useEffect(() => {
+      alive.current = true
+      load()
+      return () => { alive.current = false }
+    }, [load])
+
+    const submit = event => {
+      event.preventDefault()
+      const fields = event.currentTarget.elements
+      const originField = fields.namedItem("origin")
+      const origin = editing === null && originField !== null ? originField.value.trim() : editing?.origin ?? ""
+      const username = fields.namedItem("username").value.trim()
+      const password = fields.namedItem("password").value
+      const note = fields.namedItem("note").value.trim()
+      if (busy || origin === "" || username === "" || (editing === null && password === "")) return
+      setBusy(true)
+      setError("")
+      const body = editing === null
+        ? { action: "add", origin, username, password, note }
+        : { action: "update", id: editing.id, username, note, ...(password === "" ? {} : { password }) }
+      fetch(CREDENTIALS_ROUTE, {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }).then(async response => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
+        if (!alive.current) return
+        fields.namedItem("password").value = ""
+        setEditing(null)
+        load()
+      }).catch(failure => { if (alive.current) setError(String(failure && failure.message ? failure.message : failure)) })
+        .finally(() => { if (alive.current) setBusy(false) })
+    }
+
+    const remove = item => {
+      if (!window.confirm(t("passwords.confirmDelete").replace("{account}", `${item.username} · ${item.origin}`))) return
+      setBusy(true)
+      setError("")
+      fetch(CREDENTIALS_ROUTE, {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify({ action: "remove", id: item.id }),
+      }).then(async response => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
+        load()
+      }).catch(failure => setError(String(failure && failure.message ? failure.message : failure)))
+        .finally(() => setBusy(false))
+    }
+
+    const field = (name, control, hintKey) => h("label", { key: name, style: styles.label }, [
+      h("span", { key: "label" }, t("passwords." + name)),
+      control,
+      hintKey ? h("span", { key: "hint", style: styles.hint }, t(hintKey)) : null,
+    ])
+
+    return h("div", { key: "passwords" }, [
+      protection?.warning ? h("p", { key: "warning", role: "status", style: styles.hint }, t("passwords.fileKeyWarning")) : null,
+      items === null && error === "" ? h("p", { key: "loading", role: "status", style: styles.hint }, t("loading")) : null,
+      error !== "" ? h("p", { key: "error", role: "alert", style: styles.error }, error) : null,
+      ...(items || []).map(item => h("div", { key: item.id, className: "dsh-bb-row", style: styles.row }, [
+        h("span", { key: "text", style: styles.label }, [
+          h("span", { key: "label" }, item.username),
+          h("span", { key: "hint", style: styles.hint }, item.origin + (item.lastUsedAt ? " · " + item.lastUsedAt.slice(0, 10) : "")),
+        ]),
+        h("span", { key: "actions", style: { display: "flex", gap: "6px" } }, [
+          h("button", { key: "edit", type: "button", style: styles.button, disabled: busy, onClick: () => setEditing(item) }, t("passwords.edit")),
+          h("button", { key: "delete", type: "button", style: styles.button, disabled: busy, onClick: () => remove(item) }, t("passwords.delete")),
+        ]),
+      ])),
+      h("form", { key: editing?.id ?? "new", onSubmit: submit }, [
+        h("fieldset", { key: "fields", disabled: busy, style: { border: 0, margin: 0, padding: 0, display: "grid", gap: "10px" } }, [
+          editing === null ? field("origin", h("input", { key: "control", name: "origin", className: "dsh-bb-input", required: true, placeholder: "https://example.com" }), "passwords.originHint") : null,
+          field("username", h("input", { key: "control", name: "username", className: "dsh-bb-input", required: true, defaultValue: editing?.username ?? "", autoComplete: "off" })),
+          field("password", h("input", { key: "control", name: "password", type: "password", className: "dsh-bb-input", required: editing === null, autoComplete: "new-password" }), editing === null ? undefined : "passwords.keepPassword"),
+          field("note", h("input", { key: "control", name: "note", className: "dsh-bb-input", defaultValue: editing?.note ?? "", autoComplete: "off" })),
+          h("div", { key: "actions", style: { display: "flex", gap: "8px" } }, [
+            h("button", { key: "save", type: "submit", style: styles.button, disabled: busy }, editing === null ? t("passwords.add") : t("passwords.save")),
+            editing !== null ? h("button", { key: "cancel", type: "button", style: styles.button, disabled: busy, onClick: () => setEditing(null) }, t("passwords.cancel")) : null,
+          ]),
+        ]),
+      ]),
+    ])
+  }
+
   /** The settings page section. */
   /**
    * The references section: what was selected in a page earlier, and the way back.
@@ -1412,6 +1521,7 @@ const react = require("react")
         toggle("credentials", "allowRead"),
         toggle("actions", "allowCredentialWrite", "actions.allowCredentialWrite", "actions.allowCredentialWrite.hint"),
       ]),
+      section("passwords.title", [h(CredentialsSettings, { key: "password-manager" })]),
       h("details", { key: "advanced", style: styles.group, onToggle: event => setAdvancedOpen(event.currentTarget.open) }, [
         h("summary", { key: "title", style: styles.groupTitle }, t("settings.advanced")),
         // The host patch is a maintenance surface, not a daily control: it lives here with the other
