@@ -122,14 +122,15 @@ function plan(packages, restoring, io) {
         if (restoring && original === undefined) throw new Error('no backup for this already patched host')
         return { path, backup, text, output: restoring ? original : text, applied, held, mode: io.statSync(path).mode }
       }
-      const previousTarget = previousSpecs.filter(item => item.version === version).flatMap(item => item.targets)
-        .find(item => item.id === target.id && item.marker !== target.marker && text.includes(item.marker))
+      const previousSpec = previousSpecs.find(item => item.version === version && item.targets.some(candidate =>
+        candidate.id === target.id && candidate.marker !== target.marker && text.includes(candidate.marker)))
+      const previousTarget = previousSpec?.targets.find(item => item.id === target.id && item.marker !== target.marker && text.includes(item.marker))
       const previous = previousTarget !== undefined && text.includes(previousTarget.marker)
       if (previous) {
         if (original === undefined) throw new Error('no backup for the previous host patch revision')
         if (patchText(patchSource(original, previousTarget, path, io), previousTarget) !== text) throw new Error('previous patch revision differs from its recorded backup; refusing to overwrite other edits')
         return { path, backup, text, output: restoring ? original : patchText(patchSource(original, target, path, io), target),
-          applied: false, previous: previousTarget.alpha3 !== undefined ? 'alpha3' : version === 'tauri' ? 'tauri' : 'electron', held, mode: io.statSync(path).mode }
+          applied: false, previous: previousSpec.alpha3 !== undefined ? 'alpha3' : version === 'tauri' ? 'tauri' : 'electron', held, mode: io.statSync(path).mode }
       }
       if (restoring) {
         if (original !== undefined && original !== text) throw new Error('file changed after restore or Desktop update')
