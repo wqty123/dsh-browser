@@ -52,6 +52,12 @@ export const PREVIEW_ROUTE = '/dsh-builtin-browser/browser-view/frame'
 export const PREVIEW_SESSIONS_ROUTE = '/dsh-builtin-browser/browser-view/sessions'
 export const BRIDGE_STATUS_ROUTE = '/dsh-builtin-browser/bridge-status'
 export const GUEST_ROUTE = '/dsh-builtin-browser/browser-view/isolated-guest'
+/** Query parameter carrying the guest proxy capability minted into the owning app document. */
+export const GUEST_ACCESS_PARAM = 'access-token'
+/** Query parameter marking one guest navigation as a browser download. */
+export const GUEST_DOWNLOAD_PARAM = 'download'
+/** Boot-time global that carries the guest proxy capability to this plugin's client. */
+export const GUEST_ACCESS_GLOBAL = '__dshBuiltinBrowserGuestAccess'
 /** Sidebar/host handshake routes; declared here so host and client cannot drift apart. */
 export const OPEN_REQUEST_ROUTE = '/dsh-builtin-browser/browser/open-request'
 export const SURFACE_DECL_ROUTE = '/dsh-builtin-browser/browser/declare-surface'
@@ -60,15 +66,10 @@ export const HOST_PATCH_ROUTE = '/dsh-builtin-browser/host-patch-maintenance'
 export const AUTOMATIC_MAINTENANCE_ROUTE = '/dsh-builtin-browser/bridge-maintenance'
 export const TAKEOVER_ROUTE = '/dsh-builtin-browser/browser/takeover'
 export const WEB_SOURCE_ROUTE = '/dsh-builtin-browser/reference/source'
-// `allow-same-origin` is not a convenience here: DSH 0.2.3's Host admission rejects any request that
-// carries `Origin: null`, and a sandboxed opaque-origin document sends exactly that on every
-// subresource (image, stylesheet, script). Measured on 0.2.3-alpha.2: the host answers 403 to
-// `GET /` with `Origin: null`, and with an opaque guest every image and stylesheet of a real page
-// came back 403, so pages rendered without formatting or images. Granting the guest this origin is
-// what lets those subrequests through. The consequence is that a browsed page shares this
-// application's origin and must be treated as trusted; `docs/limitations.md` states it, and the
-// long-term fix is a Host-side exemption for this route so the guest can stay opaque.
-export const WEB_BROWSER_SANDBOX = 'allow-scripts allow-forms allow-same-origin'
+// The Web guest must stay an opaque origin. DSH 0.2.3's Host fence rejects its `Origin: null`
+// and cross-site fetch metadata, so the plugin admits only credentialed guest-proxy requests through
+// the host's `webserver/request` hook instead of giving browsed pages this application's origin.
+export const WEB_BROWSER_SANDBOX = 'allow-scripts allow-forms'
 export const RELAXED_BROWSER_SANDBOX = `${WEB_BROWSER_SANDBOX} allow-downloads allow-modals allow-pointer-lock allow-orientation-lock allow-presentation allow-storage-access-by-user-activation`
 export const RUNTIME_STATUS_ROUTE = '/dsh-builtin-browser/runtime-status'
 export const RUNTIME_PROVISION_ROUTE = '/dsh-builtin-browser/runtime-provision'

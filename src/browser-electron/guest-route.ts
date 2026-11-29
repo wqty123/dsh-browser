@@ -1,5 +1,5 @@
 import { hostMessages } from '../../assets/browser-messages.mjs'
-import { GUEST_ROUTE, RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../../assets/browser-policy.mjs'
+import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM, GUEST_ROUTE, RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../../assets/browser-policy.mjs'
 /**
  * Web guests execute in CSP-sandboxed opaque origins, including direct document loads.
  * Only this proxy prefix is available to guest network requests. App storage, APIs,
@@ -198,12 +198,13 @@ const DROP_RESPONSE_HEADERS = new Set([
 /**
  * Encode a target URL for the proxy prefix.
  * @param target - absolute http(s) URL.
+ * @param accessToken - opaque-guest capability to preserve in the rewritten reference.
  * @returns the path the iframe navigates to.
  */
-export function guestPath(target: string): string {
+export function guestPath(target: string, accessToken = ''): string {
   // The host's route registry only registers EXACT paths, so the target rides in a query parameter
-  // instead of the path. Every rewritten reference keeps the same shape.
-  return `${GUEST_ROUTE}?u=${encodeURIComponent(target)}`
+  // instead of the path. Every rewritten reference keeps the same shape, including the opaque-guest capability.
+  return `${GUEST_ROUTE}?u=${encodeURIComponent(target)}` + (accessToken === '' ? '' : `&${GUEST_ACCESS_PARAM}=${encodeURIComponent(accessToken)}`)
 }
 
 /**
@@ -250,16 +251,31 @@ function escapeAttribute(value: string, quote: string): string {
   })
 }
 
-function proxyReference(raw: string, base: URL): string | undefined {
+function proxyReference(raw: string, base: URL, accessToken = ''): string | undefined {
   const trimmed = raw.trim()
   if (trimmed === '' || trimmed.startsWith('#')) return undefined
   try {
     const absolute = new URL(trimmed, base)
     if (absolute.protocol !== 'http:' && absolute.protocol !== 'https:') return undefined
-    return guestPath(absolute.href)
+    return guestPath(absolute.href, accessToken)
   } catch {
     return undefined
   }
+}
+
+function downloadReference(rewritten: string | undefined, downloadName: string | undefined): string | undefined {
+  if (rewritten === undefined || downloadName === undefined) return rewritten
+  const url = new URL(rewritten, 'https://guest.invalid')
+  url.searchParams.set(GUEST_DOWNLOAD_PARAM, downloadName)
+  return url.pathname + url.search + url.hash
+}
+
+function tagDownloadName(tag: string): string | undefined {
+  if (!/^<a\b/iu.test(tag)) return undefined
+  for (const attribute of tag.matchAll(/\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu)) {
+    if (attribute[1]?.toLowerCase() === 'download') return decodeAttribute(attribute[2] ?? attribute[3] ?? attribute[4] ?? '')
+  }
+  return undefined
 }
 
 function stripDocumentPolicies(html: string): string {
@@ -281,20 +297,29 @@ function stripDocumentPolicies(html: string): string {
  * Rewrite one document so its own links and assets stay inside the proxy.
  * @param html - the fetched document.
  * @param base - the original document URL used for relative references.
+ * @param accessToken - opaque-guest capability to preserve in every rewritten reference.
  * @returns the rewritten document.
  */
-export function rewriteDocument(html: string, base: URL): string {
-  const proxied = (raw: string): string | undefined => proxyReference(raw, base)
+export function rewriteDocument(html: string, base: URL, accessToken = ''): string {
+  const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken)
   const attributes = (tag: string): string => {
     const isLink = /^<link\b/iu.test(tag)
+    const downloadName = tagDownloadName(tag)
     return tag.replace(
       /(\s+)([^\s"'<>/=]+)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+))/gu,
       (match, space: string, name: string, equals: string, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
         const value = decodeAttribute(doubleQuoted ?? singleQuoted ?? bare ?? '')
         const attribute = name.toLowerCase()
         if (isLink && attribute === 'integrity') return ''
+        if (attribute === 'crossorigin' && value.trim().toLowerCase() === 'use-credentials') {
+          const quote = singleQuoted === undefined ? '"' : "'"
+          return space + name + equals + quote + 'anonymous' + quote
+        }
         let next: string | undefined
-        if (['href', 'src', 'poster', 'data-src', 'action'].includes(attribute)) next = proxied(value)
+        if (['href', 'src', 'poster', 'data-src', 'action'].includes(attribute)) {
+          next = proxied(value)
+          if (attribute === 'href') next = downloadReference(next, downloadName)
+        }
         else if (attribute === 'srcset') {
           next = value.split(',').map(part => {
             const [url, descriptor] = part.trim().split(/\s+/u)
@@ -338,6 +363,73 @@ function guestPolicy(authority: string, framed: boolean): string {
     + "; object-src 'none'; worker-src 'none'; base-uri 'none'"
 }
 
+function splitHeaderParameters(header: string): string[] {
+  const parts: string[] = []
+  let current = ''
+  let quoted = false
+  let escaped = false
+  for (const char of header) {
+    if (escaped) {
+      current += char
+      escaped = false
+    } else if (char === '\\' && quoted) {
+      current += char
+      escaped = true
+    } else if (char === '"') {
+      current += char
+      quoted = !quoted
+    } else if (char === ';' && !quoted) {
+      parts.push(current)
+      current = ''
+    } else current += char
+  }
+  parts.push(current)
+  return parts
+}
+
+function headerParameterValue(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('"') || !trimmed.endsWith('"')) return trimmed
+  return trimmed.slice(1, -1).replace(/\\(.)/gu, '$1')
+}
+
+function contentDispositionFileName(header: string | null): string | undefined {
+  if (header === null) return undefined
+  const parameters = new Map<string, string>()
+  for (const part of splitHeaderParameters(header).slice(1)) {
+    const equals = part.indexOf('=')
+    if (equals < 0) continue
+    parameters.set(part.slice(0, equals).trim().toLowerCase(), headerParameterValue(part.slice(equals + 1)))
+  }
+  const extended = parameters.get('filename*')
+  if (extended !== undefined) {
+    const match = /^([^']*)'[^']*'([\s\S]*)$/u.exec(extended)
+    if (match !== null && /^utf-8$/iu.test(match[1])) {
+      try {
+        const decoded = decodeURIComponent(match[2])
+        if (decoded !== '') return decoded
+      } catch { /* Invalid RFC 5987 encoding falls back to filename. */ }
+    }
+  }
+  const name = parameters.get('filename')
+  return name === undefined || name === '' ? undefined : name
+}
+
+function attachmentDisposition(rawName: string, target: URL): string {
+  let name = rawName.trim()
+  if (name === '') {
+    const leaf = target.pathname.split('/').filter(part => part !== '').pop() ?? 'download'
+    try { name = decodeURIComponent(leaf) } catch { name = leaf }
+  }
+  name = name.replace(/[\\/\u0000-\u001f\u007f"]/gu, '_').slice(0, 200).trim() || 'download'
+  const fallback = name.replace(/[^\x20-\x7e]/gu, '_').replace(/["\\]/gu, '_')
+  let encoded = 'download'
+  try {
+    encoded = encodeURIComponent(name).replace(/[!'()*]/gu, char => '%' + char.charCodeAt(0).toString(16).toUpperCase())
+  } catch { /* Lone surrogates fall back to the neutral ASCII name. */ }
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`
+}
+
 /** Forward a document or sub-request, keeping upstream cookies off the DSH origin. */
 export async function handleGuest(
   request: IncomingMessage,
@@ -372,6 +464,8 @@ export async function handleGuest(
   }
   const query = new URLSearchParams((request.url ?? '').split('?')[1] ?? '')
   const session = query.get('s') ?? sessionId
+  const accessToken = query.get(GUEST_ACCESS_PARAM) ?? ''
+  const downloadName = query.has(GUEST_DOWNLOAD_PARAM) ? query.get(GUEST_DOWNLOAD_PARAM) ?? '' : undefined
   const target = guestTarget(request.url ?? '')
   if (target === undefined) {
     writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
@@ -594,13 +688,24 @@ export async function handleGuest(
         response.end('guest proxy: redirect target is not allowed')
         return
       }
-      out.set('location', guestPath(next.href) + (session === '' ? '' : '&s=' + encodeURIComponent(session)))
+      out.set('location', guestPath(next.href, accessToken) + (session === '' ? '' : '&s=' + encodeURIComponent(session))
+        + (downloadName === undefined ? '' : `&${GUEST_DOWNLOAD_PARAM}=${encodeURIComponent(downloadName)}`))
+    }
+    if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
+      const upstreamName = downloadName === '' ? contentDispositionFileName(upstream.headers.get('content-disposition')) : undefined
+      out.set('content-disposition', attachmentDisposition(upstreamName ?? downloadName, target))
     }
     const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
     const length = Number(upstream.headers.get('content-length') ?? '0')
     if (method === 'HEAD' || upstream.body === null) {
       writeHead(upstream.status, Object.fromEntries(out))
       response.end()
+      return
+    }
+    if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
+      const bytes = Buffer.from(await upstream.arrayBuffer())
+      writeHead(upstream.status, Object.fromEntries(out))
+      response.end(bytes)
       return
     }
     if (/^text\/css(?:;|$)/iu.test(type) && !(upstream.status >= 300 && upstream.status < 400)) {
@@ -611,7 +716,7 @@ export async function handleGuest(
         response.end(bytes)
         return
       }
-      const css = rewriteCss(decoded, value => proxyReference(value, target))
+      const css = rewriteCss(decoded, value => proxyReference(value, target, accessToken))
       out.delete('etag')
       out.delete('content-md5')
       out.set('content-type', 'text/css; charset=utf-8')
@@ -632,9 +737,9 @@ export async function handleGuest(
     const context = query.get('storage-context') ?? randomUUID()
     const storageConfig = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
       && /^[\w:-]{16,128}$/u.test(context)
-      ? { token: (storage ?? localGuestStorage()).issue(target.origin, context), context, cookies: cookieJar.getDocumentCookie(target) } : undefined
-    const runtime = '<script data-dsh-guest-runtime="1">' + guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '') + '</script>'
-    let body = rewriteDocument(raw, target)
+      ? { token: (storage ?? localGuestStorage()).issue(target.origin, context), context, cookies: cookieJar.getDocumentCookie(target), accessToken } : undefined
+    const runtime = '<script data-dsh-guest-runtime="1">' + guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken) + '</script>'
+    let body = rewriteDocument(raw, target, accessToken)
     if (/<head\b[^>]*>/iu.test(body)) body = body.replace(/<head\b[^>]*>/iu, match => match + runtime)
     else if (/<html\b[^>]*>/iu.test(body)) body = body.replace(/<html\b[^>]*>/iu, match => match + '<head>' + runtime + '</head>')
     else body = runtime + body

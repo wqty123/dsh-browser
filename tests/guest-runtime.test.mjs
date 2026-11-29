@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { guestRuntimeScript } from '../src/browser-electron/guest-runtime.ts'
 import { GUEST_ROUTE, guestPath, relayTag } from '../src/browser-electron/guest-route.ts'
+import { GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
 
 function page(storage, storageAvailable = true, referrerPolicy) {
   const requests = [], navigations = [], listeners = new Map(), observers = []
@@ -45,7 +46,12 @@ function page(storage, storageAvailable = true, referrerPolicy) {
     context[name] = class extends Element {}
     Object.defineProperty(context[name].prototype, prop, { configurable: true,
       get() { return this.value }, set(value) { this.value = value } })
+    Object.defineProperty(context[name].prototype, 'crossOrigin', { configurable: true,
+      get() { return this.corsValue }, set(value) { this.corsValue = String(value) } })
   }
+  context.HTMLMediaElement = class extends Element {}
+  Object.defineProperty(context.HTMLMediaElement.prototype, 'crossOrigin', { configurable: true,
+    get() { return this.corsValue }, set(value) { this.corsValue = String(value) } })
   context.parent = { postMessage() {} }
   context.window = context
   if (!storageAvailable) delete context.Storage
@@ -216,6 +222,11 @@ test('history updates the real resolution base and dynamic attributes and proper
     node[prop] = '/asset'
     assert.equal(node[prop], guestPath('https://ordinary.example/asset'))
   }
+  element.setAttribute('crossorigin', 'use-credentials')
+  assert.equal(element.getAttribute('crossorigin'), 'anonymous')
+  const image = new context.HTMLImageElement()
+  image.crossOrigin = 'use-credentials'
+  assert.equal(image.crossOrigin, 'anonymous')
 })
 
 test('anchor clicks and GET forms navigate self; POST forms retain native body encoding', () => {
@@ -290,16 +301,25 @@ test('installer tolerates missing optional APIs and safely embeds unusual URLs',
   assert.doesNotThrow(() => vm.runInNewContext(source, context))
 })
 
-test('download anchors, including empty download attributes, retain native browser handling', () => {
-  const { listeners, navigations, Element } = page()
+test('download anchors keep native cancellation and carry attachment markers in their href', () => {
+  const { listeners, navigations, Element, observers } = page()
   for (const filename of ['', 'report.pdf']) {
     const anchor = new Element()
     anchor.tagName = 'A'
     anchor.setAttribute('href', '/download/report.pdf')
     anchor.setAttribute('download', filename)
-    listeners.get('click')({ target: { parentNode: anchor }, preventDefault() { assert.fail('download intercepted') } })
-    assert.equal(navigations.length, 0)
+    if (filename === 'report.pdf') anchor.setAttribute('target', '_blank')
+    if (filename === '') observers[0].callback([{ type: 'attributes', target: anchor }])
+    let prevented = false
+    listeners.get('click')({ target: { parentNode: anchor }, preventDefault() { prevented = true } })
+    assert.equal(prevented, false)
+    const marked = new URL(anchor.getAttribute('href'), 'https://dsh.example')
+    assert.equal(marked.pathname, GUEST_ROUTE)
+    assert.equal(marked.searchParams.get('u'), 'https://ordinary.example/download/report.pdf')
+    assert.equal(marked.searchParams.get(GUEST_DOWNLOAD_PARAM), filename)
+    assert.equal(anchor.getAttribute('target'), filename === 'report.pdf' ? '_self' : null)
   }
+  assert.equal(navigations.length, 0)
 })
 
 test('the reference relay sends data to the parent without authenticated requests', async () => {
@@ -324,7 +344,7 @@ test('observer proxies parsed resource subtrees and attribute mutations without 
   assert.equal(observer.options.subtree, true)
   assert.equal(observer.options.attributes, true)
   assert.equal(observer.options.characterData, true)
-  assert.deepEqual(Array.from(observer.options.attributeFilter), ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity'])
+  assert.deepEqual(Array.from(observer.options.attributeFilter), ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity', 'crossorigin', 'download'])
   const link = new Element()
   link.tagName = 'LINK'
   link.attributes.set('href', '/rp/style.css')

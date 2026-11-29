@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { IframePresentation } from '../../view/IframePresentation.ts'
+import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM } from '../../../../assets/browser-policy.mjs'
 
 afterEach(() => { vi.useRealTimers(); document.body.replaceChildren() })
 
@@ -21,6 +22,23 @@ it('keeps one storage context across a tab navigation and separates other tabs',
     presentation.dispose()
   }
   expect(contexts[0]).not.toBe(contexts[1])
+})
+
+
+it('carries the host-minted guest capability into the opaque proxy URL', () => {
+  ;(globalThis as Record<string, unknown>)[GUEST_ACCESS_GLOBAL] = { token: 'host-minted-capability' }
+  try {
+    const host = document.createElement('div')
+    host.id = 'guest-capability'
+    document.body.append(host)
+    const presentation = new IframePresentation({ loaded: vi.fn(), observed: vi.fn(), failed: vi.fn(), remounted: vi.fn() })
+    presentation.mount(host.id)
+    presentation.show({ target: { kind: 'https', url: 'https://example.test/', title: '' }, revision: 1, sandboxed: true })
+    const src = new URL(host.querySelector('iframe')!.src)
+    expect(src.searchParams.get(GUEST_ACCESS_PARAM)).toBe('host-minted-capability')
+    expect(host.querySelector('iframe')!.getAttribute('sandbox')).not.toContain('allow-same-origin')
+    presentation.dispose()
+  } finally { delete (globalThis as Record<string, unknown>)[GUEST_ACCESS_GLOBAL] }
 })
 
 it('accepts only opaque-origin reference intents from its own mounted frame', () => {

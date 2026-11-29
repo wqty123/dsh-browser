@@ -1,15 +1,17 @@
 import { guestReferenceHandlerScript } from '../browser-reference/page-script.ts'
 import { guestStorageScript, type GuestStorageConfig } from './guest-storage-runtime.ts'
 import { guestCssRuntimeScript } from './guest-css-runtime.ts'
-import { GUEST_ROUTE } from '../../assets/browser-policy.mjs'
+import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../../assets/browser-policy.mjs'
 
 /** Early, self-contained interception for documents served from the guest proxy. */
-export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig, referrerPolicy = ''): string {
+export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig, referrerPolicy = '', accessToken = ''): string {
   return `(() => {
   if (window.__dshGuestRuntime) return;
   window.__dshGuestRuntime = true;
   let real = ${JSON.stringify(pageUrl).replace(/</gu, '\\u003c')};
   const route = ${JSON.stringify(GUEST_ROUTE)};
+  const downloadParam = ${JSON.stringify(GUEST_DOWNLOAD_PARAM)};
+  const accessParam = ${JSON.stringify(GUEST_ACCESS_PARAM)};
   const attempt = fn => { try { return fn(); } catch {} };
   attempt(() => {
     const cache = { match: async () => undefined, matchAll: async () => [], keys: async () => [],
@@ -20,10 +22,12 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   });
   ${storage === undefined ? '' : 'attempt(() => { ' + guestStorageScript(storage) + ' });'}
   const storageContext = ${JSON.stringify(storage?.context ?? '')};
+  const accessToken = ${JSON.stringify(accessToken).replace(/</gu, '\\u003c')};
   const contextual = value => {
-    if (!storageContext) return value;
+    if (!storageContext && !accessToken) return value;
     const url = new URL(value, location.href);
-    url.searchParams.set('storage-context', storageContext);
+    if (storageContext) url.searchParams.set('storage-context', storageContext);
+    if (accessToken) url.searchParams.set(accessParam, accessToken);
     return value.startsWith('/') ? url.pathname + url.search + url.hash : url.href;
   };
   const realURL = value => {
@@ -262,6 +266,9 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         this.removeAttribute('integrity');
         return;
       }
+      if (/^crossorigin$/i.test(name) && String(value).trim().toLowerCase() === 'use-credentials') {
+        return set.call(this, name, 'anonymous');
+      }
       return set.call(this, name, /^(src|href|action|poster|srcset|style)$/i.test(name) ? resourceAttribute(name, value) : value);
     };
     for (const [name, prop] of [['HTMLImageElement', 'src'], ['HTMLScriptElement', 'src'],
@@ -274,9 +281,20 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         set(value) { descriptor.set.call(this, resourceAttribute(prop, value)); }
       }));
     });
+    for (const name of ['HTMLImageElement', 'HTMLLinkElement', 'HTMLScriptElement', 'HTMLMediaElement']) attempt(() => {
+      const proto = window[name].prototype;
+      const descriptor = Object.getOwnPropertyDescriptor(proto, 'crossOrigin');
+      if (!descriptor || !descriptor.set) return;
+      Object.defineProperty(proto, 'crossOrigin', Object.assign({}, descriptor, {
+        set(value) {
+          descriptor.set.call(this, String(value).trim().toLowerCase() === 'use-credentials' ? 'anonymous' : value);
+        }
+      }));
+    });
     const rewriteResource = node => {
       if (!node || node.nodeType !== 1) return;
       if (node.tagName === 'LINK' && node.hasAttribute('integrity')) node.removeAttribute('integrity');
+      if (String(node.getAttribute('crossorigin') || '').trim().toLowerCase() === 'use-credentials') node.setAttribute('crossorigin', 'anonymous');
       rewriteStyleText(node);
       const attributes = /^(A|FORM)$/.test(node.tagName) ? ['style'] : ['src', 'href', 'srcset', 'poster', 'style'];
       for (const attribute of attributes) attempt(() => {
@@ -284,6 +302,25 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         if (!value || !value.trim()) return;
         const next = resourceAttribute(attribute, value);
         if (next !== value) node.setAttribute(attribute, next);
+      });
+      if (node.tagName === 'A') attempt(() => {
+        const href = node.getAttribute('href');
+        if (!href || !href.trim()) return;
+        const current = new URL(href, location.href);
+        if (current.origin !== location.origin || current.pathname !== route) {
+          if (!node.hasAttribute('download')) return;
+        } else if (!node.hasAttribute('download')) {
+          if (!current.searchParams.has(downloadParam)) return;
+          current.searchParams.delete(downloadParam);
+          const unmarked = current.pathname + current.search + current.hash;
+          if (unmarked !== href) node.setAttribute('href', unmarked);
+          return;
+        }
+        const proxied = new URL(toProxy(href), location.href);
+        if (proxied.origin !== location.origin || proxied.pathname !== route) return;
+        proxied.searchParams.set(downloadParam, node.getAttribute('download') || '');
+        const next = proxied.pathname + proxied.search + proxied.hash;
+        if (next !== href) node.setAttribute('href', next);
       });
     };
     const rewriteTree = node => {
@@ -346,17 +383,25 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       });
     });
     observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true,
-      attributeFilter: ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity'] });
+      attributeFilter: ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity', 'crossorigin', 'download'] });
     rewriteTree(document.documentElement);
   });
   attempt(() => document.addEventListener('click', event => {
     attempt(() => {
       let node = event.target;
       while (node && node.tagName !== 'A') node = node.parentNode;
-      if (!node || !node.hasAttribute('href') || node.hasAttribute('download')) return;
+      if (!node || !node.hasAttribute('href')) return;
       const href = node.getAttribute('href');
       const url = realURL(href);
       if (!/^https?:$/.test(url.protocol)) return;
+      if (node.hasAttribute('download')) {
+        const proxied = new URL(toProxy(href), location.href);
+        proxied.searchParams.set(downloadParam, node.getAttribute('download') || '');
+        const next = proxied.pathname + proxied.search + proxied.hash;
+        if (next !== href) node.setAttribute('href', next);
+        if ((node.getAttribute('target') || '_self').toLowerCase() !== '_self') node.setAttribute('target', '_self');
+        return;
+      }
       event.preventDefault();
       const target = (node.getAttribute('target') || '_self').toLowerCase();
       if (target !== '_self') {

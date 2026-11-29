@@ -9,6 +9,7 @@ import { loadGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../assets/browser-policy.mjs'
 
 // The proxy's one retry pauses first; nothing here measures the pause.
 process.env.DSH_BROWSER_BLOCK_RETRY_MS ??= '0'
@@ -95,6 +96,18 @@ before(async () => {
       res.writeHead(200, { 'content-type': 'text/html', 'x-frame-options': 'DENY',
         'cache-control': 'public, max-age=86400', 'last-modified': 'Mon, 01 Jan 2024 00:00:00 GMT' })
       res.end('<html><head><script>original()</script></head><body><img src="pic.png"></body></html>')
+    } else if (req.url === '/download-page') {
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.end('<html><head></head><body><a href="/original">original</a></body></html>')
+    } else if (req.url === '/download-styles.css') {
+      res.writeHead(200, { 'content-type': 'text/css' })
+      res.end('.original{background:url(/original.png)}')
+    } else if (req.url === '/export') {
+      res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="report.csv"' })
+      res.end('name,value\nreport,1\n')
+    } else if (req.url === '/export-encoded') {
+      res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': "attachment; filename*=UTF-8''%E6%8A%A5%E8%A1%A8.csv" })
+      res.end('name,value\nreport,1\n')
     } else if (req.url === '/csp-doc' || req.url === '/large-csp-doc') {
       res.writeHead(200, { 'content-type': 'text/html',
         'content-security-policy': "default-src 'self'; font-src 'none'",
@@ -681,7 +694,7 @@ test('HTML sub-requests stay raw by explicit marker or fetch destination; framin
     assert.equal(result.headers['content-type'], 'text/html')
     assert.equal(result.body, '<a href="/raw">fragment</a>')
     assert.equal(result.headers['x-frame-options'], undefined)
-    assert.match(result.headers['content-security-policy'], /sandbox allow-scripts allow-forms allow-same-origin;/)
+    assert.match(result.headers['content-security-policy'], /sandbox allow-scripts allow-forms;/)
   }
 })
 
@@ -721,10 +734,9 @@ test('guest CSP permits proxied and data image/font resources without admitting 
     const [directive, ...sources] = value.trim().split(/\s+/u)
     return [directive, sources]
   }))
-  // Same-origin is granted on purpose: DSH 0.2.3's Host admission rejects `Origin: null`, and an
-  // opaque guest sends exactly that on every subresource (images and styles answer 403, so pages
-  // lose their formatting). See docs/limitations.md; the sources below still exclude app APIs.
-  assert.deepEqual(csp.sandbox, ['allow-scripts', 'allow-forms', 'allow-same-origin'])
+  // The sandbox stays opaque; the capability-gated Host exemption, not same-origin access, carries
+  // subresources through DSH 0.2.3. The sources below still exclude app APIs.
+  assert.deepEqual(csp.sandbox, ['allow-scripts', 'allow-forms'])
   for (const directive of ['img-src', 'font-src']) {
     assert.ok(csp[directive].includes('data:'))
     assert.ok(csp[directive].every(value => value === 'data:' || value === 'blob:' || value.endsWith('/dsh-builtin-browser/browser-view/isolated-guest')))
@@ -741,7 +753,7 @@ test('one authoritative guest policy permits data fonts for documents, subreques
     const result = await call(guestPath('https://ordinary.example' + path), { headers })
     assert.equal(result.status, 200)
     assert.match(result.headers['content-security-policy'], /(?:^|;)\s*font-src [^;]*\bdata:/u)
-    assert.match(result.headers['content-security-policy'], /sandbox allow-scripts allow-forms allow-same-origin;/u)
+    assert.match(result.headers['content-security-policy'], /sandbox allow-scripts allow-forms;/u)
     assert.doesNotMatch(result.headers['content-security-policy'], /font-src 'none'/u)
     assert.equal(result.headers['content-security-policy-report-only'], undefined)
     if (path.endsWith('doc')) {
@@ -812,6 +824,16 @@ test('static rewriting keeps supported asset forms and special URLs intact', () 
   }
   const html = '<a href="#top">t</a><img src="data:image/gif;base64,AA">'
   assert.equal(rewriteDocument(html, base), html)
+})
+
+test('credentialed CORS resource attributes become anonymous in the opaque guest', () => {
+  const base = new URL('https://ordinary.example/dir/page')
+  assert.equal(
+    rewriteDocument('<script src="/a.js" crossorigin="use-credentials"></script><link href="/a.css" crossorigin=use-credentials rel="stylesheet">', base),
+    `<script src="${guestPath('https://ordinary.example/a.js')}" crossorigin="anonymous"></script><link href="${guestPath('https://ordinary.example/a.css')}" crossorigin="anonymous" rel="stylesheet">`,
+  )
+  assert.equal(rewriteDocument('<img crossorigin="anonymous" src="/a.png">', base),
+    `<img crossorigin="anonymous" src="${guestPath('https://ordinary.example/a.png')}">`)
 })
 
 test('HTML rewriting does not reinterpret raw text, comments or attribute values as markup', () => {
@@ -907,4 +929,73 @@ test('a bracketed IPv6 image URL is looked up unbracketed and loopback is refuse
 test('a server-side guest resource fetch refuses the DSH Host it was reached on', async () => {
   await assert.rejects(fetchGuestResource('https://client-only.example/a.png', { dshHost: 'client-only.example:3102', maxBytes: 1024 }), /not allowed/u)
   await assert.rejects(fetchGuestResource('https://dsh.example/a.png', { dshHost: 'DSH.example.:3180', maxBytes: 1024 }), /not allowed/u)
+})
+
+test('download-marked guest navigations answer as attachments and survive redirects', async () => {
+  const named = await call(guestPath('https://ordinary.example/download/report.pdf') + `&${GUEST_DOWNLOAD_PARAM}=` + encodeURIComponent('report final.pdf'))
+  assert.equal(named.status, 200)
+  assert.equal(named.headers['content-disposition'], "attachment; filename=\"report final.pdf\"; filename*=UTF-8''report%20final.pdf")
+
+  const redirect = await call(guestPath('https://ordinary.example/login') + `&${GUEST_DOWNLOAD_PARAM}=`, { method: 'POST', body: 'login=1' })
+  assert.equal(redirect.status, 303)
+  const location = new URL(String(redirect.headers.location), 'https://dsh.example')
+  assert.equal(location.searchParams.has(GUEST_DOWNLOAD_PARAM), true)
+  const downloaded = await call(location.pathname + location.search)
+  assert.equal(downloaded.status, 200)
+  assert.equal(downloaded.headers['content-disposition'], "attachment; filename=\"account\"; filename*=UTF-8''account")
+})
+
+test('downloaded HTML and CSS stay byte-identical instead of being rewritten for display', async () => {
+  for (const [path, expected] of [
+    ['/download-page', '<html><head></head><body><a href="/original">original</a></body></html>'],
+    ['/download-styles.css', '.original{background:url(/original.png)}'],
+  ]) {
+    const downloaded = await call(guestPath('https://ordinary.example' + path) + `&${GUEST_DOWNLOAD_PARAM}=`)
+    assert.equal(downloaded.status, 200)
+    assert.equal(downloaded.body, expected)
+    assert.equal(downloaded.body.includes(GUEST_ROUTE), false)
+    assert.equal(downloaded.body.includes('dsh-guest-runtime'), false)
+  }
+})
+
+test('empty download attributes inherit server filenames and explicit names still win', async () => {
+  const inherited = await call(guestPath('https://ordinary.example/export') + `&${GUEST_DOWNLOAD_PARAM}=`)
+  assert.equal(inherited.headers['content-disposition'], "attachment; filename=\"report.csv\"; filename*=UTF-8''report.csv")
+  const encoded = await call(guestPath('https://ordinary.example/export-encoded') + `&${GUEST_DOWNLOAD_PARAM}=`)
+  assert.equal(encoded.headers['content-disposition'], "attachment; filename=\"__.csv\"; filename*=UTF-8''%E6%8A%A5%E8%A1%A8.csv")
+  const explicit = await call(guestPath('https://ordinary.example/export') + `&${GUEST_DOWNLOAD_PARAM}=` + encodeURIComponent('explicit.csv'))
+  assert.equal(explicit.headers['content-disposition'], "attachment; filename=\"explicit.csv\"; filename*=UTF-8''explicit.csv")
+})
+
+test('statically rewritten download anchors carry the attachment marker', () => {
+  const base = new URL('https://ordinary.example/dir/page')
+  for (const attribute of ['download', 'download="report.pdf"', 'download=report.pdf']) {
+    const rewritten = rewriteDocument(`<a href="/export" ${attribute}>export</a>`, base)
+    const href = /href="([^"]+)"/u.exec(rewritten)?.[1].replaceAll('&amp;', '&')
+    assert.ok(href, rewritten)
+    const url = new URL(href, 'https://dsh.example')
+    assert.equal(url.searchParams.get('u'), 'https://ordinary.example/export')
+    assert.equal(url.searchParams.get(GUEST_DOWNLOAD_PARAM), attribute.includes('report.pdf') ? 'report.pdf' : '')
+  }
+})
+
+test('rewritten HTML, CSS, redirects and the runtime propagate the opaque-guest capability', async () => {
+  const token = 'capability-token_123'
+  const base = new URL('https://ordinary.example/dir/page')
+  const html = rewriteDocument('<a href="/next">next</a><img src="/pic.png"><form action="/search"></form>', base, token)
+  for (const target of ['https://ordinary.example/next', 'https://ordinary.example/pic.png', 'https://ordinary.example/search']) {
+    assert.ok(html.includes(guestPath(target, token).replaceAll('&', '&amp;')), target)
+  }
+  const navigation = { headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' } }
+  const access = '&access-token=' + encodeURIComponent(token)
+  const document = await call(guestPath('https://ordinary.example/doc') + access, navigation)
+  assert.equal(document.status, 200)
+  assert.ok(document.body.includes(guestPath('https://ordinary.example/pic.png', token).replaceAll('&', '&amp;')))
+  assert.ok(document.body.includes(JSON.stringify(token)))
+  const sheet = await call(guestPath('https://ordinary.example/styles/site.css') + access, { headers: { 'x-dsh-guest-sub': '1' } })
+  assert.equal(sheet.status, 200)
+  assert.ok(sheet.body.includes(guestPath('https://ordinary.example/assets/img/logo.png', token)))
+  const redirect = await call(guestPath('https://ordinary.example/login') + access, { method: 'POST', body: 'login=1' })
+  assert.equal(redirect.status, 303)
+  assert.ok(String(redirect.headers.location).includes('access-token=' + encodeURIComponent(token)))
 })

@@ -164,7 +164,7 @@ node scripts/verify-runtime-status.mjs        # 与上面同一个 profile 解�
 
 位置不是随便选的。DSH 从 0.2.1-alpha.3 之后改成:**有 `engines.dsh` 就只看它,`@deepseek-ai/dsh*` 的 `peerDependencies` 被忽略;没有 `engines.dsh` 才回退到 peer 规则**(`packages/boot/app-boot/src/plugin-compatibility.ts`;官方迁移指南在 `docs/upgrade-guide/v0.2.1-alpha.3/plugin-engines-dsh/`)。
 
-本插件 1.0.x 依赖 `@deepseek-ai/dsh-error` 及 `0.2.2-rc.3+` 宿主契约，迁入 monorepo 后 peers 使用 `workspace:^`（发布时解析为 `^0.2.2-rc.3`），持续验证 `0.2.2-rc.3` 与 `0.2.3-alpha.3` 两条基线。`engines.dsh` 与实际下限对齐后，仍停留在 `0.2.2-rc.1` 等更早版本的宿主会在安装检查阶段得到明确拒绝，而不是放行后再因缺少 peer 包而回滚。
+本插件 1.0.x 依赖 `@deepseek-ai/dsh-error` 及 `0.2.2-rc.3+` 宿主契约，迁入 monorepo 后 peers 使用 `workspace:^`（发布时解析为 `^0.2.2-rc.3`），CI 持续验证 `0.2.2-rc.3`、`0.2.2-rc.5` 与 `0.2.3-alpha.3` 三条基线。`engines.dsh` 与实际下限对齐后，仍停留在 `0.2.2-rc.1` 等更早版本的宿主会在安装检查阶段得到明确拒绝，而不是放行后再因缺少 peer 包而回滚。
 
 这个范围在 **semver 默认语义**下**不匹配**任何带预发布标签的版本(如 `0.2.3-alpha.3`)—— 规范如此:预发布只被"同一 major.minor.patch 元组"的比较器允许。
 
