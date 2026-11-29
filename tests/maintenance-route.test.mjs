@@ -134,3 +134,21 @@ test('no job means nothing to retry', async () => {
   assert.equal(r.statusCode, 200)
   assert.equal(r.body.retryable, undefined)
 })
+
+test('on Windows a live PID alone does not keep a dead worker alive: the worker pipe must answer', async (t) => {
+  if (process.platform !== 'win32') { t.skip('Windows-only PID-reuse check'); return }
+  const { maintenanceWorkerPipeName } = await import('../lib/browser-electron/automatic-maintenance.js')
+  const { createServer } = await import('node:net')
+  const pipe = maintenanceWorkerPipeName('reused-pid-home', 'job-id')
+  // A live PID that is not the worker (this very process) plus the pipe it would have opened.
+  // Nothing listens on it, so the worker is dead despite the PID looking alive.
+  const dead = { ...job, phase: 'closing', workerPid: process.pid, workerPipe: pipe }
+  assert.equal((await fixture({ read: () => dead }).request({ method: 'GET' })).body.retryable, true)
+  // The same PID with its pipe actually answering is a live worker: not retryable.
+  const server = createServer(socket => socket.destroy())
+  await new Promise(resolve => { server.once('error', resolve); server.listen(pipe, () => resolve()) })
+  try {
+    assert.equal(server.listening, true)
+    assert.equal((await fixture({ read: () => dead }).request({ method: 'GET' })).body.retryable, false)
+  } finally { server.close() }
+})
