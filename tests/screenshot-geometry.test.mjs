@@ -159,6 +159,30 @@ test('a region clip is converted from document CSS pixels to capture DIPs', asyn
   assert.deepEqual(capture.params.clip, { x: 5, y: 10, width: 50, height: 100, scale: 1 })
 })
 
+test('cancelling a region screenshot during its metrics lookup prevents the capture', async () => {
+  const host = makeCdpHost({})
+  const view = host.createView()
+  let releaseMetrics
+  view.sendCommand = async (method, params, options) => {
+    host.sent.push({ method, params, options })
+    if (method === 'Runtime.evaluate') return { result: { value: { ok: true } } }
+    if (method === 'Page.getLayoutMetrics') return await new Promise(resolve => { releaseMetrics = resolve })
+    if (method === 'Page.captureScreenshot') return { data: Buffer.from('cdp').toString('base64') }
+    return {}
+  }
+  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const session = await provider.open()
+  host.sent.length = 0
+  const controller = new AbortController()
+  const shot = provider.screenshot(session, { clip: { x: 10, y: 20, width: 100, height: 200 } }, controller.signal)
+  await new Promise(resolve => setImmediate(resolve))
+  controller.abort(new Error('turn stopped'))
+  await assert.rejects(shot, /turn stopped/)
+  releaseMetrics?.({ cssVisualViewport: { zoom: 1 } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(host.sent.some(entry => entry.method === 'Page.captureScreenshot'), false)
+})
+
 test('a viewport width cap still downscales a wide viewport', async () => {
   const host = makeCdpHost({
     cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1500, clientHeight: 1000 },

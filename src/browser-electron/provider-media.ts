@@ -464,8 +464,11 @@ export abstract class ProviderMedia extends ProviderInteraction {
       // clip is in device-independent pixels. They differ whenever browser zoom is not 100%.
       let zoom = 1
       try {
-        zoom = layoutCssZoom(await handle.sendCommand('Page.getLayoutMetrics', {}) as Record<string, unknown>)
-      } catch { /* without metrics the units are unknowable; keep the historical 100% behaviour */ }
+        zoom = layoutCssZoom(await withTimeout(handle.sendCommand('Page.getLayoutMetrics', {}), timeoutMs, signal, `browser: screenshot timed out after ${timeoutMs}ms`) as Record<string, unknown>)
+      } catch (error) {
+        if (signal?.aborted === true) throw error
+        // Without metrics the units are unknowable; keep the historical 100% behaviour.
+      }
       params.clip = { x: region.x * zoom, y: region.y * zoom, width: region.width * zoom, height: region.height * zoom, scale: 1 }
       params.fromSurface = true
       params.captureBeyondViewport = false

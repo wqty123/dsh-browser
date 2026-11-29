@@ -789,6 +789,13 @@ export function withTimeout<T>(
   onCancel?: (timedOut: boolean) => void,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    // The abort event is edge-triggered: a signal that already fired will never fire again for
+    // this operation. Checking only the listener would let a cancelled call continue as soon as
+    // one awaited step ended and the next one started.
+    if (signal?.aborted === true) {
+      reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'))
+      return
+    }
     let done = false
     const timer = setTimeout(() => {
       if (done) return
