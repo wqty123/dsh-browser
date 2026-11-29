@@ -163,7 +163,11 @@ export function apply(ctx: Context): void {
   try { watchClientVersion(ctx) } catch (error) { console.warn('[dsh-builtin-browser] client version watch failed to start', error) }
   // 鍏堣寮曠敤鍧烇細瀹冩槸杈撳叆鏍忛偅涓€渚х殑娉ㄥ唽锛屼笌渚ф爮鏍囩浜掍笉渚濊禆銆?
   // 姣忎釜娉ㄥ唽鍚勮嚜闅旂锛氫竴涓け璐ュ彧涓竴鍧楄兘鍔涳紝涓嶈兘鎶婂悓涓€ apply 閲岀殑鍏朵綑娉ㄥ唽涓€璧锋帎鏂€?
-  try { applyReference(ctx as never) } catch (error) { console.warn('[dsh-builtin-browser] reference dock failed to mount', error) }
+  let activateReferenceSession: (sessionId: string) => void = () => {}
+  try {
+    const referenceRuntime = applyReference(ctx as never)
+    activateReferenceSession = sessionId => { referenceRuntime.setSession(sessionId) }
+  } catch (error) { console.warn('[dsh-builtin-browser] reference dock failed to mount', error) }
   // 鍐嶈璁剧疆椤靛垎鑺傦細鏃ф彃浠剁殑璁剧疆闈㈡澘锛堝涓?/dsh-builtin-browser/settings 鐨?UI锛夈€?
   try { applySettingsSection(ctx) } catch (error) { console.warn('[dsh-builtin-browser] settings section failed to mount', error) }
 
@@ -300,7 +304,7 @@ export function apply(ctx: Context): void {
   }
   const lifetime = new AbortController()
   ctx.effect(() => () => { lifetime.abort() }, 'dsh-builtin-browser: reference capture')
-  const capture = createReferenceCapture(ctx as unknown as ReferenceCaptureContext, lifetime.signal)
+  const capture = createReferenceCapture(ctx as unknown as ReferenceCaptureContext, lifetime.signal, activateReferenceSession)
   if (desktop === undefined) {
     installFrames(ctx, sessionId => options => createIframePage(options, sessionId, capture))
   }
