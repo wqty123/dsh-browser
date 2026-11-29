@@ -59,7 +59,7 @@ async function ensurePackage(override) {
   console.log(`${label} Fetching ${spec} installer metadata into ${runtimeDir}...`)
   try {
     const result = await new Promise((resolve, reject) => {
-      const child = spawn(npm, ['install', '--no-save', '--no-package-lock', '--ignore-scripts', '--prefix', stagingDir, spec], {
+      const child = spawn(npm, ['install', '--no-save', '--no-package-lock', '--ignore-scripts', '--prefix', process.platform === 'win32' ? `"${stagingDir}"` : stagingDir, spec], {
         env: { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
         stdio: ['ignore', 'inherit', 'inherit'],
         shell: process.platform === 'win32',

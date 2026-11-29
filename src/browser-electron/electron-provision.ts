@@ -185,7 +185,7 @@ async function bootstrapManagedPackage(signal?: AbortSignal): Promise<{ ok: bool
   const spec = `electron@${process.env.DSH_BROWSER_ELECTRON_VERSION || MANAGED_ELECTRON_VERSION}`
   try {
     const outcome = await new Promise<{ code: number | null; detail?: string }>(resolve => {
-      const child = spawn(npm, ['install', '--no-save', '--no-package-lock', '--ignore-scripts', '--prefix', stagingDir, spec], {
+      const child = spawn(npm, ['install', '--no-save', '--no-package-lock', '--ignore-scripts', '--prefix', process.platform === 'win32' ? `"${stagingDir}"` : stagingDir, spec], {
         env: { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
         stdio: ['ignore', 'ignore', 'pipe'],
         shell: process.platform === 'win32',
