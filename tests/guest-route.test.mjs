@@ -967,6 +967,18 @@ test('empty download attributes inherit server filenames and explicit names stil
   assert.equal(explicit.headers['content-disposition'], "attachment; filename=\"explicit.csv\"; filename*=UTF-8''explicit.csv")
 })
 
+test('statically rewritten download anchors carry the attachment marker', () => {
+  const base = new URL('https://ordinary.example/dir/page')
+  for (const attribute of ['download', 'download="report.pdf"', 'download=report.pdf']) {
+    const rewritten = rewriteDocument(`<a href="/export" ${attribute}>export</a>`, base)
+    const href = /href="([^"]+)"/u.exec(rewritten)?.[1].replaceAll('&amp;', '&')
+    assert.ok(href, rewritten)
+    const url = new URL(href, 'https://dsh.example')
+    assert.equal(url.searchParams.get('u'), 'https://ordinary.example/export')
+    assert.equal(url.searchParams.get(GUEST_DOWNLOAD_PARAM), attribute.includes('report.pdf') ? 'report.pdf' : '')
+  }
+})
+
 test('rewritten HTML, CSS, redirects and the runtime propagate the opaque-guest capability', async () => {
   const token = 'capability-token_123'
   const base = new URL('https://ordinary.example/dir/page')

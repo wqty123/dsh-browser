@@ -301,20 +301,21 @@ test('installer tolerates missing optional APIs and safely embeds unusual URLs',
   assert.doesNotThrow(() => vm.runInNewContext(source, context))
 })
 
-test('download anchors navigate through the proxy as attachment requests', () => {
-  const { listeners, navigations, Element } = page()
+test('download anchors keep native cancellation and carry attachment markers in their href', () => {
+  const { listeners, navigations, Element, observers } = page()
   for (const filename of ['', 'report.pdf']) {
     const anchor = new Element()
     anchor.tagName = 'A'
     anchor.setAttribute('href', '/download/report.pdf')
     anchor.setAttribute('download', filename)
+    if (filename === '') observers[0].callback([{ type: 'attributes', target: anchor }])
     let prevented = false
     listeners.get('click')({ target: { parentNode: anchor }, preventDefault() { prevented = true } })
-    assert.equal(prevented, true)
-    const assigned = new URL(navigations.pop(), 'https://dsh.example')
-    assert.equal(assigned.pathname, GUEST_ROUTE)
-    assert.equal(assigned.searchParams.get('u'), 'https://ordinary.example/download/report.pdf')
-    assert.equal(assigned.searchParams.get(GUEST_DOWNLOAD_PARAM), filename)
+    assert.equal(prevented, false)
+    const marked = new URL(anchor.getAttribute('href'), 'https://dsh.example')
+    assert.equal(marked.pathname, GUEST_ROUTE)
+    assert.equal(marked.searchParams.get('u'), 'https://ordinary.example/download/report.pdf')
+    assert.equal(marked.searchParams.get(GUEST_DOWNLOAD_PARAM), filename)
   }
   assert.equal(navigations.length, 0)
 })
@@ -341,7 +342,7 @@ test('observer proxies parsed resource subtrees and attribute mutations without 
   assert.equal(observer.options.subtree, true)
   assert.equal(observer.options.attributes, true)
   assert.equal(observer.options.characterData, true)
-  assert.deepEqual(Array.from(observer.options.attributeFilter), ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity', 'crossorigin'])
+  assert.deepEqual(Array.from(observer.options.attributeFilter), ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity', 'crossorigin', 'download'])
   const link = new Element()
   link.tagName = 'LINK'
   link.attributes.set('href', '/rp/style.css')

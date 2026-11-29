@@ -303,6 +303,25 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         const next = resourceAttribute(attribute, value);
         if (next !== value) node.setAttribute(attribute, next);
       });
+      if (node.tagName === 'A') attempt(() => {
+        const href = node.getAttribute('href');
+        if (!href || !href.trim()) return;
+        const current = new URL(href, location.href);
+        if (current.origin !== location.origin || current.pathname !== route) {
+          if (!node.hasAttribute('download')) return;
+        } else if (!node.hasAttribute('download')) {
+          if (!current.searchParams.has(downloadParam)) return;
+          current.searchParams.delete(downloadParam);
+          const unmarked = current.pathname + current.search + current.hash;
+          if (unmarked !== href) node.setAttribute('href', unmarked);
+          return;
+        }
+        const proxied = new URL(toProxy(href), location.href);
+        if (proxied.origin !== location.origin || proxied.pathname !== route) return;
+        proxied.searchParams.set(downloadParam, node.getAttribute('download') || '');
+        const next = proxied.pathname + proxied.search + proxied.hash;
+        if (next !== href) node.setAttribute('href', next);
+      });
     };
     const rewriteTree = node => {
       rewriteResource(node);
@@ -364,7 +383,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       });
     });
     observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true,
-      attributeFilter: ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity', 'crossorigin'] });
+      attributeFilter: ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity', 'crossorigin', 'download'] });
     rewriteTree(document.documentElement);
   });
   attempt(() => document.addEventListener('click', event => {
@@ -375,13 +394,14 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       const href = node.getAttribute('href');
       const url = realURL(href);
       if (!/^https?:$/.test(url.protocol)) return;
-      event.preventDefault();
       if (node.hasAttribute('download')) {
         const proxied = new URL(toProxy(href), location.href);
         proxied.searchParams.set(downloadParam, node.getAttribute('download') || '');
-        location.assign(proxied.pathname + proxied.search + proxied.hash);
+        const next = proxied.pathname + proxied.search + proxied.hash;
+        if (next !== href) node.setAttribute('href', next);
         return;
       }
+      event.preventDefault();
       const target = (node.getAttribute('target') || '_self').toLowerCase();
       if (target !== '_self') {
         const opener = /(?:^|\\s)opener(?:\\s|$)/i.test(node.getAttribute('rel') || '');

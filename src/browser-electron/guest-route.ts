@@ -263,6 +263,21 @@ function proxyReference(raw: string, base: URL, accessToken = ''): string | unde
   }
 }
 
+function downloadReference(rewritten: string | undefined, downloadName: string | undefined): string | undefined {
+  if (rewritten === undefined || downloadName === undefined) return rewritten
+  const url = new URL(rewritten, 'https://guest.invalid')
+  url.searchParams.set(GUEST_DOWNLOAD_PARAM, downloadName)
+  return url.pathname + url.search + url.hash
+}
+
+function tagDownloadName(tag: string): string | undefined {
+  if (!/^<a\b/iu.test(tag)) return undefined
+  for (const attribute of tag.matchAll(/\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu)) {
+    if (attribute[1]?.toLowerCase() === 'download') return decodeAttribute(attribute[2] ?? attribute[3] ?? attribute[4] ?? '')
+  }
+  return undefined
+}
+
 function stripDocumentPolicies(html: string): string {
   return html.replace(
     /<!--[\s\S]*?-->|<(script|style|textarea|title)\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/\1\s*>|<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu,
@@ -289,6 +304,7 @@ export function rewriteDocument(html: string, base: URL, accessToken = ''): stri
   const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken)
   const attributes = (tag: string): string => {
     const isLink = /^<link\b/iu.test(tag)
+    const downloadName = tagDownloadName(tag)
     return tag.replace(
       /(\s+)([^\s"'<>/=]+)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+))/gu,
       (match, space: string, name: string, equals: string, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
@@ -300,7 +316,10 @@ export function rewriteDocument(html: string, base: URL, accessToken = ''): stri
           return space + name + equals + quote + 'anonymous' + quote
         }
         let next: string | undefined
-        if (['href', 'src', 'poster', 'data-src', 'action'].includes(attribute)) next = proxied(value)
+        if (['href', 'src', 'poster', 'data-src', 'action'].includes(attribute)) {
+          next = proxied(value)
+          if (attribute === 'href') next = downloadReference(next, downloadName)
+        }
         else if (attribute === 'srcset') {
           next = value.split(',').map(part => {
             const [url, descriptor] = part.trim().split(/\s+/u)
