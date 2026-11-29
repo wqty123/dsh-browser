@@ -96,6 +96,9 @@ const retiredHandles = new Set()
 const retiredSessions = new Set()
 // Only pending URL opens participate. A passive guest lookup never cancels a navigation.
 const pendingSidebarOpens = new Map()
+// Cancels that arrived while the open's shell resolution was still in flight (the probe is
+// async, so a cancel can reach cancelSidebar before the open registers): key -> transactionId.
+const cancelledSidebarOpens = new Map()
 const activeRequests = new Set()
 
 /**
@@ -223,17 +226,31 @@ function namedShellContents() {
 }
 
 /**
+ * Probe order for a 'window' webContents. The app shell loads from an app scheme (dsh-app:, a
+ * packaged file, or localhost in dev); sidebar pages are ordinary http(s) guests, and a guest
+ * page could answer the capability probe with its own spoofed api — so guests are asked last,
+ * and only ever win when nothing that could be the app shell carries a live panel service.
+ */
+function shellLikeness(contents) {
+  const url = contents.getURL()
+  if (!/^https?:\/\//i.test(url)) return 0
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/i.test(url)) return 1
+  return 2
+}
+
+/**
  * The shell is the window that hosts the panel service, not the first 'window' in the list: on
  * desktop, sidebar pages load in their own 'window' BrowserWindow and can sort ahead of the app
  * shell in getAllWebContents(), so first-match selection evaluates the service probe in a guest
- * page window (issue #148). Pick the window that actually exposes a live protocol-5 panel
- * service; when none does, keep the previous first-window choice so the probe still names the
- * real failure.
+ * page window (issue #148). Probe each window for a live protocol-5 panel service, most
+ * shell-like first; when none answers, keep the previous first-window choice so the probe
+ * still names the real failure.
  */
 async function resolveShell() {
   const named = namedShellContents()
   if (named !== undefined) return named
   const windows = webContents.getAllWebContents().filter(contents => contents.getType() === 'window' && !contents.isDestroyed())
+    .sort((a, b) => shellLikeness(a) - shellLikeness(b))
   if (windows.length < 2) return windows[0]
   for (const candidate of windows) {
     let hosts
@@ -672,7 +689,13 @@ async function handleRequest(request, checkCancelled, controller) {
   const key = request.handle
   if (op === 'cancelSidebar') {
     const pending = pendingSidebarOpens.get(key)
-    if (typeof request.transactionId !== 'string' || pending?.transactionId !== request.transactionId) return { ok: true, cancelled: false }
+    if (typeof request.transactionId !== 'string' || pending?.transactionId !== request.transactionId) {
+      if (typeof request.transactionId === 'string') {
+        cancelledSidebarOpens.set(key, request.transactionId)
+        if (cancelledSidebarOpens.size > 1024) cancelledSidebarOpens.delete(cancelledSidebarOpens.keys().next().value)
+      }
+      return { ok: true, cancelled: false }
+    }
     pending.cancelled = true
     pending.abort()
     const shell = await resolveShell()
@@ -682,6 +705,11 @@ async function handleRequest(request, checkCancelled, controller) {
   const token = { transactionId: request.transactionId, cancelled: false,
     abort: () => controller.abort(codedError('BROWSER_NAVIGATION_CANCELLED', 'sidebar initialization was cancelled')) }
   pendingSidebarOpens.set(key, token)
+  if (cancelledSidebarOpens.get(key) === token.transactionId) {
+    cancelledSidebarOpens.delete(key)
+    pendingSidebarOpens.delete(key)
+    throw codedError('BROWSER_NAVIGATION_CANCELLED', 'sidebar initialization was cancelled')
+  }
   const checkCurrent = () => {
     checkCancelled?.()
     if (token.cancelled) throw codedError('BROWSER_NAVIGATION_CANCELLED', 'sidebar initialization was cancelled')

@@ -364,12 +364,14 @@ test('a guest page window sorting ahead of the app shell is never evaluated as t
     return { ok: true, created: true, panel: true, guestId: 7, url: 'https://example.com/', rendererNavigation: true, initialization: { stage: 'attached', guestId: '7' } }
   }, guest)
   world.contents = [guestWindow, shell]
+  world.apiHosts = new Set([1, 3]) // the guest even spoofs a live api; it still must not win
 
   const answer = await handle({ op: 'ensureSidebar', handle: wire('session-a'), url: 'https://example.com/' })
 
   assert.equal(answer.ok, true, 'the open succeeds even though a guest window sorts first')
-  // Each shell resolution probes the guest first and keeps looking until the api host answers.
-  assert.deepEqual(seen.shellProbes, [3, 1, 3, 1])
+  // The dsh-app:// shell outranks http(s) guest windows, so it answers first and the guest is
+  // never consulted.
+  assert.deepEqual(seen.shellProbes, [1, 1])
   for (const read of seen.evaluates) {
     assert.equal(read.id, 1, 'every panel evaluation lands in the app shell, never the guest window')
   }
