@@ -678,7 +678,7 @@ const react = require("react")
     }, [])
 
     const bridgeActivePhases = ["armed", "closing", "installing", "restarting", "verifying"]
-    const bridgeActive = bridgeJob !== null && bridgeActivePhases.includes(bridgeJob.phase)
+    const bridgeActive = bridgeJob !== null && bridgeRetryable !== true && bridgeActivePhases.includes(bridgeJob.phase)
     const readBridgeJob = useCallback(async () => {
       try {
         const response = await fetch(AUTOMATIC_MAINTENANCE_ROUTE, { headers: { accept: "application/json" } })
@@ -687,7 +687,9 @@ const react = require("react")
         if (!alive.current || bridgeSubmitting.current || data.ok !== true || data.protocol !== 1 || !data.job || typeof data.job.id !== "string") return
         if (bridgePending.current && bridgeJobId.current !== null && bridgeJobId.current !== data.job.id) return
         bridgeJobId.current = data.job.id
-        bridgePending.current = ["armed", "closing", "installing", "restarting", "verifying"].includes(data.job.phase)
+        // A retryable job is dead, whatever its saved phase says: it must not keep the button
+        // disabled or the panel reporting progress for a worker that no longer exists.
+        bridgePending.current = data.retryable !== true && ["armed", "closing", "installing", "restarting", "verifying"].includes(data.job.phase)
         setBridgeJob(data.job)
         setBridgeRetryable(data.retryable === true)
         if (data.job.phase === "completed") void read()
