@@ -40,6 +40,9 @@ test('`when` is passed only when given, and an older registry that ignores it st
   const legacy = { tools: [], register(tool) { this.tools.push(tool) } }
   registerTool(legacy, 'c', when)
   assert.deepEqual(legacy.tools, ['c'])
+  const alpha3 = { setRoot() {}, register(tool, options) { calls.push([tool, options, true]) } }
+  registerTool(alpha3, 'd', when)
+  assert.equal(calls.at(-1)[1], undefined, 'alpha.3 root registries have no conditional registration option')
 })
 
 test('the desktop bridge is used only at protocolVersion 1', () => {

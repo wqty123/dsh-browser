@@ -20,12 +20,16 @@ if (!pluginRepo || !workspace) {
 
 const DSH_VERSION = process.env.DSH_VERSION ?? '0.2.2-rc.3'
 // Not versioned with the DSH packages: the ranges @deepseek-ai/dsh-tools of each DSH line declares.
-const OWN_RANGES_BY_LINE = {
-  '0.2.2': { '@deepseek-ai/cordis': '~4.1.0', '@deepseek-ai/schemastery': '~3.19.0' },
-  '0.2.3': { '@deepseek-ai/cordis': '~4.2.0-alpha.1', '@deepseek-ai/schemastery': '~3.20.0-alpha.1' },
+const LINE_FEATURES = {
+  '0.2.2': { ranges: { '@deepseek-ai/cordis': '~4.1.0', '@deepseek-ai/schemastery': '~3.19.0' } },
+  '0.2.3-alpha.2': { ranges: { '@deepseek-ai/cordis': '~4.2.0-alpha.1', '@deepseek-ai/schemastery': '~3.20.0-alpha.1' } },
+  '0.2.3-alpha.3': {
+    ranges: { '@deepseek-ai/cordis': '~4.2.0-alpha.2', '@deepseek-ai/schemastery': '~3.20.0-alpha.2' },
+    react19Client: true,
+  },
 }
-const OWN_RANGES = OWN_RANGES_BY_LINE[DSH_VERSION.split('-')[0]]
-if (!OWN_RANGES) {
+const LINE = LINE_FEATURES[DSH_VERSION] ?? LINE_FEATURES[DSH_VERSION.split('-')[0]]
+if (!LINE) {
   console.error(`[ci-workspace] no cordis/schemastery ranges known for DSH ${DSH_VERSION}`)
   process.exit(2)
 }
@@ -51,10 +55,20 @@ cpSync(join(pluginRepo, 'devpackages/devkit/tsconfig.json'), join(workspace, 'de
 
 const root = readJson(join(pluginRepo, 'package.json'))
 const pick = names => Object.fromEntries(names.map(name => [name, root.devDependencies[name]]))
+const REACT_19_CLIENT = LINE.react19Client === true
 const ROOT_DEV_DEPENDENCIES = {
   '@local/dts-prepare': 'workspace:*',
   '@local/tsdown-plugin-cordis': 'workspace:*',
-  ...pick(['@types/node', '@types/react', '@types/react-dom', 'react', 'react-dom', 'rolldown', 'tsdown', 'typescript']),
+  ...pick(['@types/node', 'rolldown', 'tsdown', 'typescript']),
+  ...REACT_19_CLIENT ? {} : pick(['@types/react', '@types/react-dom', 'react', 'react-dom']),
+  // DSH 0.2.3-alpha.3's client module table is React 19; the build workspace must type and
+  // bundle against that runtime even while the upstream build-plugin monorepo still pins React 18.
+  ...REACT_19_CLIENT ? {
+    '@types/react': '~19.3.2',
+    '@types/react-dom': '~19.3.0',
+    react: '^19.3.1',
+    'react-dom': '^19.3.1',
+  } : {},
   tsx: '^4.20.0',
 }
 writeJson(join(workspace, 'package.json'), {
@@ -75,13 +89,18 @@ const manifest = readJson(join(pkgDir, 'package.json'))
 // each one, as the host checkout does in the monorepo.
 for (const field of ['dependencies', 'devDependencies']) {
   for (const [name, range] of Object.entries(manifest[field] ?? {})) {
-    if (range.startsWith('workspace:')) manifest[field][name] = OWN_RANGES[name] ?? DSH_VERSION
+    if (range.startsWith('workspace:')) manifest[field][name] = LINE.ranges[name] ?? DSH_VERSION
   }
 }
 for (const [name, range] of Object.entries(manifest.peerDependencies ?? {})) {
   if (range.startsWith('workspace:')) {
-    manifest.devDependencies = { ...manifest.devDependencies, [name]: OWN_RANGES[name] ?? DSH_VERSION }
+    manifest.devDependencies = { ...manifest.devDependencies, [name]: LINE.ranges[name] ?? DSH_VERSION }
   }
+}
+if (!REACT_19_CLIENT) {
+  // The package now types against alpha.3's React 19 runtime. Older-line CI still verifies
+  // the plugin against the React 18 runtime those hosts actually load.
+  Object.assign(manifest.devDependencies, pick(['@types/react', '@types/react-dom', 'react', 'react-dom']))
 }
 // The pack tests stage a copy of the package beside its own node_modules, so the build tools the
 // monorepo root provides must be linked there too.
@@ -92,7 +111,9 @@ writeJson(join(pkgDir, 'package.json'), manifest)
 
 // The monorepo's version pins (its `overrides`), minus links into its vendored upstream checkout.
 const overrides = Object.entries(readWorkspaceOverrides(join(pluginRepo, 'pnpm-workspace.yaml')))
-  .filter(([, version]) => !version.startsWith('link:'))
+  // The build-plugin monorepo still pins the React 18 runtime. DSH 0.2.3-alpha.3 loads React 19,
+  // so these four overrides must not win over the versions pinned in ROOT_DEV_DEPENDENCIES.
+  .filter(([name, version]) => !version.startsWith('link:') && (!REACT_19_CLIENT || !['react', 'react-dom', '@types/react', '@types/react-dom'].includes(name)))
   .map(([name, version]) => `  ${JSON.stringify(name)}: ${JSON.stringify(version)}`)
 writeFileSync(join(workspace, 'pnpm-workspace.yaml'), [
   'packages:',
