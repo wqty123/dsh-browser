@@ -12,8 +12,8 @@ const SETTLE_POLL_MS = 25
 
 export abstract class ProviderNavigation extends ProviderTabs {
   async openUrl(session: BrowserSessionId, request: BrowserOpenRequest, signal?: AbortSignal): Promise<void> {
-    try { setLastOpen(request.url, Date.now()) } catch { /* best effort */ }
     const s = this.session(session)
+    try { setLastOpen(request.url, Date.now(), s.label) } catch { /* best effort */ }
     await this.prepareCarrier(signal, s.id)
     if (request.newTab === true) {
       this.newTab(s)
