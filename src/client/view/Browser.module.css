@@ -99,7 +99,7 @@
 }
 
 .tool:disabled {
-  color: var(--dsw-alias-label-quaternary);
+  color: var(--dsw-alias-label-quaternary, color-mix(in srgb, var(--dsw-alias-label-secondary) 40%, transparent));
   cursor: default;
 }
 
