@@ -22,6 +22,7 @@ import {
   type ProductionRuntime,
 } from '../production/runtime.ts'
 import { apply } from '../production/assembly.ts'
+import { apply as applyReferencePlugin } from '../plugin.ts'
 import type { HostContext } from '../production/assembly.ts'
 import { ROUTES } from '../production/protocol.ts'
 import type {
@@ -196,6 +197,73 @@ describe('foundation #1 — the runtime follows the visible Session', () => {
     transport.records = []
     await runtime.pollOnce()
     expect(transport.deliveryCalls.at(-1)?.sessionId).toBe('sess-B')
+  })
+
+
+  it('lets only the host selection move current while kept-alive dock renders bind their own sessions', () => {
+    const selectionListeners = new Set<() => void>()
+    let selectionValue: { readonly key?: string } = { key: undefined }
+    const selection = {
+      getSnapshot: () => selectionValue,
+      subscribe(listener: () => void) {
+        selectionListeners.add(listener)
+        return () => { selectionListeners.delete(listener) }
+      },
+    }
+    const registrations: { readonly registration: any; readonly component: any }[] = []
+    const ctx: HostContext = {
+      get: name => name === 'uiSession' ? { adapter: { current: selection } } : undefined,
+      provide: () => undefined,
+      effect: (callback: unknown) => {
+        if (typeof callback === 'function') (callback as () => unknown)()
+      },
+      slots: {
+        inject: (_name: string, producer: () => Iterable<unknown>) => { for (const _ of producer()) void _ },
+        register: (registration: unknown, component: unknown) => {
+          registrations.push({ registration, component })
+          return () => {}
+        },
+      } as never,
+    }
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, sequence: 0, deliveries: [] }),
+      arrayBuffer: async () => new ArrayBuffer(0),
+    }))
+    const runtime = applyReferencePlugin(ctx, {
+      fetchImpl: fetchImpl as never,
+      storage: memoryKV(),
+    })
+    const entry = registrations.find(item => item.registration.name === 'conversation.input.dock')
+    expect(entry).toBeDefined()
+    const renderDock = (sessionId: string): void => {
+      const injected = entry!.registration.inject(sessionId)
+      entry!.component({
+        sessionId,
+        session: { sessionId },
+        input: { draft: '' },
+        inputActions: {
+          captureInsertion: () => ({ start: 0, end: 0, draftRev: 0 }),
+          insertText: () => true,
+          persistDraft: () => {},
+        },
+        useDockCards: (selector: (value: unknown) => unknown) => selector(injected.hooks.dockCards.getSnapshot()),
+      })
+    }
+
+    renderDock('session-A')
+    renderDock('session-B')
+    expect(runtime.currentSessionId()).toBe('')
+    expect(runtime.snapshot('A').sessionId).toBe('A')
+    expect(runtime.snapshot('B').sessionId).toBe('B')
+
+    selectionValue = { key: 'session-A' }
+    for (const listener of selectionListeners) listener()
+    expect(runtime.currentSessionId()).toBe('A')
+    renderDock('session-B')
+    expect(runtime.currentSessionId()).toBe('A')
+    runtime.dispose()
   })
 
   it('binds the dock props to the runtime (session id + that session’s input face)', () => {
