@@ -821,10 +821,6 @@ export function withTimeout<T>(
       value => finish(() => resolve(value)),
       error => finish(() => reject(error)),
     )
-    // The abort event is edge-triggered: a signal that already fired will never fire again for
-    // this operation. Handle it only after subscribing to the command promise, so a late command
-    // failure is still observed instead of becoming an unhandled rejection.
-    if (signal?.aborted === true) onAbort()
   })
 }
 
