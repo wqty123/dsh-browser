@@ -34,7 +34,7 @@ test('packed host and cookie jar load after extraction without plugin node_modul
   const license = readFileSync(join(pkg, 'lib/browser-electron/guest-cookie-jar.LICENSE.txt'), 'utf8')
   assert.match(license, /tldts-core/); assert.match(license, /Permission is hereby granted, free of charge/)
   const undiciLicense = readFileSync(join(pkg, 'lib/browser-electron/undici-runtime.LICENSE.txt'), 'utf8')
-  assert.match(undiciLicense, /undici/); assert.match(undiciLicense, /Permission is hereby granted, free of charge/)
+  assert.match(undiciLicense, /undici/); assert.match(undiciLicense, /Ethan Arrowood/); assert.match(undiciLicense, /Permission is hereby granted, free of charge/)
   const jarUrl = pathToFileURL(join(pkg, 'lib/browser-electron/guest-cookie-jar.js')).href
   writeFileSync(join(pkg, 'unbundled.js'), "export { getDomain } from 'tldts'")
   run(process.execPath, ['--input-type=module', '-e', `import assert from 'node:assert/strict';
