@@ -187,5 +187,6 @@ test('a full-page screenshot still scales by the whole document', async () => {
   const capture = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
   assert.equal(capture.params.clip.width, 4096)
   assert.equal(capture.params.clip.height, 5145)
+  assert.equal(capture.params.captureBeyondViewport, true, 'scaling must not turn off whole-document rendering')
   assert.ok(capture.params.clip.scale < 1, 'the document is downscaled to fit the requested image bounds')
 })

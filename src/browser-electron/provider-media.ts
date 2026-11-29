@@ -526,8 +526,9 @@ export abstract class ProviderMedia extends ProviderInteraction {
         if (scale < 1) {
           const zoom = layoutCssZoom(metrics as Record<string, unknown>)
           params.clip = { x: 0, y: 0, width: width * zoom, height: height * zoom, scale }
-          // The clip defines the captured area; captureBeyondViewport must not also apply.
-          delete params.captureBeyondViewport
+          // The clip names the captured area, but a full-page capture still needs Chromium's
+          // whole-document rendering pass; without it below-the-fold layers can be missing.
+          if (request.fullPage !== true) delete params.captureBeyondViewport
         }
       }
     }
