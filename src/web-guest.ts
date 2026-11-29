@@ -15,6 +15,8 @@ import { replyJson } from './browser-electron/json-reply.ts'
  * page captured cannot keep itself alive after the owning document goes away.
  */
 const guestAccessTokens = new Map<string, GuestAccessRecord>()
+const guestAccessRevocations = new Map<string, string>()
+const revokedGuestAccessKeys = new Map<string, ReturnType<typeof setTimeout>>()
 const MAX_GUEST_ACCESS_TOKENS = 4096
 export const GUEST_ACCESS_IDLE_TIMEOUT_MS = 5 * 60_000
 
@@ -40,8 +42,24 @@ function revokeGuestAccessToken(token: string): void {
   const record = guestAccessTokens.get(token)
   if (record === undefined) return
   guestAccessTokens.delete(token)
+  if (guestAccessRevocations.get(record.revocation) === token) guestAccessRevocations.delete(record.revocation)
   if (record.timer !== undefined) clearTimeout(record.timer)
   if (record.abort !== undefined) record.peer?.signal?.removeEventListener('abort', record.abort)
+}
+
+function rememberRevokedGuestAccessKey(revocation: string): void {
+  const existing = revokedGuestAccessKeys.get(revocation)
+  if (existing !== undefined) clearTimeout(existing)
+  const timer = setTimeout(() => { revokedGuestAccessKeys.delete(revocation) }, GUEST_ACCESS_IDLE_TIMEOUT_MS)
+  ;(timer as { unref?: () => void }).unref?.()
+  revokedGuestAccessKeys.set(revocation, timer)
+  if (revokedGuestAccessKeys.size > MAX_GUEST_ACCESS_TOKENS) {
+    const oldest = revokedGuestAccessKeys.keys().next().value
+    if (oldest !== undefined) {
+      clearTimeout(revokedGuestAccessKeys.get(oldest))
+      revokedGuestAccessKeys.delete(oldest)
+    }
+  }
 }
 
 function scheduleGuestAccessExpiry(token: string, record: GuestAccessRecord): void {
@@ -51,16 +69,19 @@ function scheduleGuestAccessExpiry(token: string, record: GuestAccessRecord): vo
   ;(record.timer as { unref?: () => void }).unref?.()
 }
 
-function issueGuestAccessToken(peer: GuestInjectionPeer | undefined): GuestAccessGrant {
+function issueGuestAccessToken(peer: GuestInjectionPeer | undefined, revocation = randomBytes(18).toString('base64url')): GuestAccessGrant {
   const token = randomBytes(24).toString('base64url')
   const signal = peer?.signal
-  const record: GuestAccessRecord = { peer, revocation: randomBytes(18).toString('base64url'), expiresAt: 0, timer: undefined }
+  const record: GuestAccessRecord = { peer, revocation, expiresAt: 0, timer: undefined }
+  const previous = guestAccessRevocations.get(revocation)
+  if (previous !== undefined) revokeGuestAccessToken(previous)
   if (signal !== undefined) {
     const abort = (): void => { revokeGuestAccessToken(token) }
     record.abort = abort
     signal.addEventListener('abort', abort, { once: true })
   }
   guestAccessTokens.set(token, record)
+  guestAccessRevocations.set(revocation, token)
   scheduleGuestAccessExpiry(token, record)
   if (guestAccessTokens.size > MAX_GUEST_ACCESS_TOKENS) {
     const oldest = guestAccessTokens.keys().next().value
@@ -77,14 +98,15 @@ function livePeer(peer: GuestInjectionPeer | undefined): boolean {
   return peer?.signal?.aborted !== true
 }
 
-function renewGuestAccessToken(token: unknown, peer: BrowserHttpPeer | undefined): GuestAccessGrant | undefined {
-  if (!livePeer(peer)) return undefined
+function renewGuestAccessToken(token: unknown, peer: BrowserHttpPeer | undefined, revocation: unknown): GuestAccessGrant | undefined {
+  if (!livePeer(peer) || typeof revocation !== 'string' || revocation === '' || revokedGuestAccessKeys.has(revocation)) return undefined
   const record = typeof token === 'string' ? guestAccessTokens.get(token) : undefined
-  if (record !== undefined && sameGuestPeer(record, peer)) {
+  if (record !== undefined) {
+    if (!sameGuestPeer(record, peer) || !revocationMatches(record, revocation)) return undefined
     scheduleGuestAccessExpiry(token as string, record)
     return { token: token as string, expiresAt: record.expiresAt, revocation: record.revocation }
   }
-  return issueGuestAccessToken(peer)
+  return issueGuestAccessToken(peer, revocation)
 }
 
 function revocationMatches(record: GuestAccessRecord, revocation: unknown): boolean {
@@ -95,9 +117,20 @@ function revocationMatches(record: GuestAccessRecord, revocation: unknown): bool
 }
 
 function revokeOwnedGuestAccessToken(token: unknown, peer: BrowserHttpPeer | undefined, revocation: unknown): void {
-  if (typeof token !== 'string') return
-  const record = guestAccessTokens.get(token)
-  if (record !== undefined && sameGuestPeer(record, peer) && revocationMatches(record, revocation)) revokeGuestAccessToken(token)
+  if (typeof token !== 'string' || typeof revocation !== 'string') return
+  let currentToken = token
+  let record = guestAccessTokens.get(currentToken)
+  if (record === undefined) {
+    const rotated = guestAccessRevocations.get(revocation)
+    if (rotated !== undefined) {
+      currentToken = rotated
+      record = guestAccessTokens.get(currentToken)
+    }
+  }
+  if (record !== undefined && sameGuestPeer(record, peer) && revocationMatches(record, revocation)) {
+    revokeGuestAccessToken(currentToken)
+    rememberRevokedGuestAccessKey(revocation)
+  }
 }
 
 function guestAccessToken(request: IncomingMessage): string | undefined {
@@ -175,13 +208,13 @@ async function handleGuestAccess(request: IncomingMessage, response: ServerRespo
     replyJson(response, 400, { error: 'invalid-json' })
     return
   }
-  const grant = renewGuestAccessToken(body.token, peer)
+  const grant = renewGuestAccessToken(body.token, peer, body.revocation)
   if (grant === undefined) replyJson(response, 401, { error: 'unauthorized' })
   else replyJson(response, 200, grant)
 }
 
 /**
- * Drop a bearer capability with its separate revocation key. The key stays in the trusted app
+ * Drop a bearer capability with its stable document control key. The key stays in the trusted app
  * document instead of propagating into guest URLs, so a browsed page cannot use what it sees in
  * its own links to revoke or renew the capability. The alpha.3 Host fence also rejects cross-site calls.
  */

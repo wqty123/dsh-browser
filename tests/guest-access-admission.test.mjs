@@ -113,10 +113,14 @@ test('the authenticated renewal route extends only the owning peer capability', 
   const access = routes.find(route => route.path === GUEST_ACCESS_ROUTE)
   const lifetime = new AbortController()
   const peer = { signal: lifetime.signal }
-  const { token } = mint(listeners, peer)
+  const { token, revocation } = mint(listeners, peer)
+
+  const impostor = makeResponse()
+  await access.handler(makePost({ token, revocation: 'forged' }), impostor, peer)
+  assert.equal(impostor.status, 401, 'the bearer token alone cannot renew or rotate the capability')
 
   const renewal = makeResponse()
-  await access.handler(makePost({ token }), renewal, peer)
+  await access.handler(makePost({ token, revocation }), renewal, peer)
   assert.equal(renewal.status, 200)
   assert.equal(renewal.json().token, token)
 
@@ -126,9 +130,10 @@ test('the authenticated renewal route extends only the owning peer capability', 
   assert.equal(await guestDelegated(listeners, token), true, 'renewal expiry is bounded')
 
   const rotated = makeResponse()
-  await access.handler(makePost({ token }), rotated, peer)
+  await access.handler(makePost({ token, revocation }), rotated, peer)
   assert.equal(rotated.status, 200)
   const replacement = rotated.json().token
+  assert.equal(rotated.json().revocation, revocation, 'rotation keeps the document control key stable')
   assert.notEqual(replacement, token, 'an expired capability rotates instead of becoming valid again')
   assert.equal(await guestDelegated(listeners, replacement), false)
 })
@@ -148,4 +153,31 @@ test('explicit revocation invalidates the capability immediately', async () => {
   await revocation.handler(makePost({ token, revocation: key }), revoked)
   assert.equal(revoked.status, 200)
   assert.equal(await guestDelegated(listeners, token), true, 'owning document revocation is immediate')
+})
+
+
+test('explicit revocation wins close and renewal races across rotation', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { listeners, routes } = mount()
+  const access = routes.find(route => route.path === GUEST_ACCESS_ROUTE)
+  const revocationRoute = routes.find(route => route.path === GUEST_ACCESS_REVOKE_ROUTE)
+  const lifetime = new AbortController()
+  const peer = { signal: lifetime.signal }
+  const { token, revocation } = mint(listeners, peer)
+
+  t.mock.timers.tick(GUEST_ACCESS_IDLE_TIMEOUT_MS + 1)
+  const rotated = makeResponse()
+  await access.handler(makePost({ token, revocation }), rotated, peer)
+  assert.equal(rotated.status, 200)
+  const replacement = rotated.json().token
+  assert.notEqual(replacement, token)
+
+  const revoked = makeResponse()
+  await revocationRoute.handler(makePost({ token, revocation }), revoked)
+  assert.equal(revoked.status, 200)
+  assert.equal(await guestDelegated(listeners, replacement), true, 'a superseded-token close revocation revokes the rotated replacement')
+
+  const renewed = makeResponse()
+  await access.handler(makePost({ token, revocation }), renewed, peer)
+  assert.equal(renewed.status, 401, 'an in-flight renewal cannot recreate an explicitly revoked document capability')
 })
