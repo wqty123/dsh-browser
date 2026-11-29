@@ -20,10 +20,12 @@ import { createMemoryStorage, type KeyValueStorage } from '../types.ts'
 import {
   createFetchRequest,
   createReferenceHttpClient,
+  type ReferenceHttpClient,
   type RequestLike,
 } from './http-transport.ts'
 import {
   createCancellationSource,
+  type CancellationSource,
   type PollerScheduler,
 } from './delivery-client.ts'
 import {
@@ -46,6 +48,7 @@ import { ReferenceDock } from './ReferenceDock.tsx'
 import { ReferenceCapsules } from './ReferenceCapsules.tsx'
 import { ReferenceFeedback } from './ReferenceFeedback.tsx'
 import { referenceCopy, referenceLabels, REFERENCE_LOCALE, type ReferenceLabels, type ReferenceLabelKey } from './reference-labels.ts'
+import { referenceOwnerKey } from '../../../../reference-owner.ts'
 
 /** Services this plugin needs from the host context (cordis `inject`). */
 export const inject = [
@@ -167,11 +170,13 @@ export function createLiveCardDockComponent(
     // instance, so every hook threw "invalid hook call" and the dock never mounted.
     const face = props as {
       readonly useDockCards?: (selector: (value: DockSnapshot) => DockSnapshot) => DockSnapshot
+      readonly session?: { readonly sessionId?: unknown }
       readonly noteDockProps?: (props: unknown) => void
       readonly t?: (key: ReferenceLabelKey, args?: { count: number }) => string
     } | undefined
     face?.noteDockProps?.(props)
-    const view = face?.useDockCards === undefined ? runtime.snapshot() : face.useDockCards(value => value)
+    const sessionId = referenceOwnerKey(typeof face?.session?.sessionId === 'string' ? face.session.sessionId : '')
+    const view = face?.useDockCards === undefined ? runtime.snapshot(sessionId) : face.useDockCards(value => value)
     // 这里曾经在 render 里写 `document.documentElement.dataset.dshChips`，为的是让上游发送闸门能读到
     // 胶囊数量（那需要改上游，已弃）。这条写入现在没有任何读方，却在**每次渲染**时改 `<html>` 的属性：
     // 每次写入都让整篇文档的样式失效 → 布局重算 → 所有 ResizeObserver（上游输入区自适应、主视觉 canvas）
@@ -188,7 +193,7 @@ export function createLiveCardDockComponent(
         onReveal: (referenceId) => { void runtime.revealReference(referenceId) },
       // The dock chip keeps its remove affordance. Dropping this in the submission-seam rework left
       // the chip unremovable even though the capsules still render the button when it exists.
-      onRemove: (referenceId) => { void runtime.removeCard(referenceId) },
+      onRemove: (referenceId) => { void runtime.removeCard(referenceId, view.sessionId) },
       },
       ...(view.issue === undefined ? {} : { notice: view.issue }),
     })
@@ -310,11 +315,27 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
   const elementFactory: HostElementFactory = config.createElement ?? deps?.createElement
     ?? ((tag, props, ...children) => ({ tag, props, children }))
   const baseUrl = config.baseUrl ?? deps?.baseUrl
-  const cancellation = createCancellationSource()
-  const http = createReferenceHttpClient({
-    ...(baseUrl === undefined ? {} : { baseUrl }),
-    request: requestOrDefault(config, () => cancellation.signal()),
+  // Only the delivery READ is session-cancellable. Resetting that signal on a
+  // conversation switch must not abort a user action already accepted by the
+  // server (remove/reveal/export): the action can succeed remotely while its
+  // aborted response looks like a local failure.
+  const pollingCancellation = createCancellationSource()
+  const operationCancellation = createCancellationSource()
+  const cancellation: CancellationSource = {
+    signal: () => pollingCancellation.signal(),
+    reset: () => { pollingCancellation.reset() },
+    abort: () => { pollingCancellation.abort(); operationCancellation.abort() },
+  }
+  const clientOptions = { ...(baseUrl === undefined ? {} : { baseUrl }) }
+  const pollingHttp = createReferenceHttpClient({
+    ...clientOptions,
+    request: requestOrDefault(config, () => pollingCancellation.signal()),
   })
+  const operationHttp = createReferenceHttpClient({
+    ...clientOptions,
+    request: requestOrDefault(config, () => operationCancellation.signal()),
+  })
+  const http: ReferenceHttpClient = { ...operationHttp, deliveries: pollingHttp.deliveries }
   const runtime = createProductionRuntime({
     http,
     storage: storageOrDefault(config),
@@ -401,9 +422,12 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
       // locale service, so the rail's copy follows the active language.
       locale: REFERENCE_LOCALE,
       // `hooks.dockCards` becomes the host-bound selector hook.
-      inject: () => ({
-        hooks: { dockCards: { getSnapshot: () => runtime.snapshot(), subscribe: (listener: () => void) => runtime.subscribe(listener) } },
-      }),
+      inject: (sessionId?: string) => {
+        const owner = referenceOwnerKey(sessionId ?? '')
+        return {
+          hooks: { dockCards: { getSnapshot: () => runtime.snapshot(owner), subscribe: (listener: () => void) => runtime.subscribe(listener) } },
+        }
+      },
     }, dockComponent)
   })
   ctx.slots.inject('conversation.user.text.node', function* () {

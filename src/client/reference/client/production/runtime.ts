@@ -172,15 +172,17 @@ export interface ProductionRuntime {
   readonly disposed: boolean
   readonly poller: DeliveryPoller
   readonly cancellation: CancellationSource
-  /** Dock cards for the current session (content-complete view models). */
-  cards(): readonly CardViewModel[]
+  /** Bind one conversation dock. Binding is idempotent and never switches another dock away. */
+  bindSession(sessionId: string): void
+  /** Dock cards for one conversation (content-complete view models). */
+  cards(sessionId?: string): readonly CardViewModel[]
   /**
    * Stable, declarative view of the dock: the SAME object identity until
    * something actually changed. `subscribe` + this method are what the React
    * dock reads through `useSyncExternalStore`, so a delivery that lands in the
    * background repaints without the user typing.
    */
-  snapshot(): DockSnapshot
+  snapshot(sessionId?: string): DockSnapshot
   /** Subscribe to dock changes (delivery, comment edit, removal, session switch). */
   subscribe(listener: () => void): () => void
   /**
@@ -192,7 +194,7 @@ export interface ProductionRuntime {
   /** All sessions' reflections, for reveal routing. */
   ownerFor(referenceId: string): RevealOwner | undefined
   /** Remove a card for good: tombstoned locally and dropped on the plugin side. */
-  removeCard(referenceId: string): Promise<void>
+  removeCard(referenceId: string, sessionId?: string): Promise<void>
   /** Jump the sidebar browser back to a reference's原文 and highlight it. */
   revealReference(referenceId: string, partId?: string): Promise<RevealStatus>
   /**
@@ -202,7 +204,7 @@ export interface ProductionRuntime {
    * another page (or none at all) the only useful answer is to open the stored
    * URL there and try again, not to explain that it could not.
    */
-  setSourceOpener(opener: ((url: string, signal: AbortSignal) => Promise<ReferenceSourcePage>) | undefined): void
+  setSourceOpener(opener: ((url: string, signal: AbortSignal, sessionId?: string) => Promise<ReferenceSourcePage>) | undefined): void
   /** 一条引用的可展示详情（消息胶囊悬停卡用）。 */
   referenceDetail(referenceId: string): (StoredReflection & { readonly sessionId: string; readonly card: CardViewModel }) | undefined
   /** Activate a canonical `dsh-browser-ref:` URI (reply-side link bridge). */
@@ -235,8 +237,8 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
   const sessionListeners = new Set<(sessionId: string) => void>()
   /** 每条引用的插入尝试次数（本运行时实例内有效），用于限次重试。 */
   const insertAttempts = new Map<string, number>()
-  /** 上一次看到的草稿文本，用于识别「发送后草稿被清空」。 */
-  let lastDraft = ''
+  /** 每个会话上一次看到的草稿文本，用于识别「发送后草稿被清空」。 */
+  const lastDrafts = new Map<string, string>()
   let disposed = false
 
   // --- declarative dock state -------------------------------------------------
@@ -247,8 +249,9 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
   // comment editor while the user is typing).
   let dirty = 0
   let published = 0
-  let cachedSnapshot: DockSnapshot | undefined
+  const cachedSnapshots = new Map<string, DockSnapshot>()
   const listeners = new Set<() => void>()
+  const boundSessions = new Set<string>()
   // `undefined` until the first publish, so startup itself is not a change.
   let lastAvailabilityStatus: string | undefined
 
@@ -258,11 +261,11 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
    * the source page: only the outcome the person ends up with is reported.
    */
   let mutedReveal = 0
-  let sourceOpener: ((url: string, signal: AbortSignal) => Promise<ReferenceSourcePage>) | undefined
+  let sourceOpener: ((url: string, signal: AbortSignal, sessionId?: string) => Promise<ReferenceSourcePage>) | undefined
   let sourceOpening: AbortController | undefined
   let revealIntent = 0
   let pendingReveal: { readonly referenceId: string; readonly partId: string | undefined; readonly intent: number; readonly promise: Promise<RevealStatus> } | undefined
-  let lastIssue: string | undefined
+  const issues = new Map<string, string | undefined>()
   const REVEAL_HINT_MS = 5_000
   let revealTimer: ReturnType<typeof setTimeout> | undefined
   const clearRevealHint = (): void => {
@@ -313,7 +316,7 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
     lastAvailabilityStatus = status
     if (dirty === published) return
     published = dirty
-    cachedSnapshot = undefined
+    cachedSnapshots.clear()
     for (const listener of [...listeners]) listener()
   }
 
@@ -668,7 +671,7 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
     // 临时诊断：把这一轮每个投递的处置结果挂到 window，定位「有投递但不上卡」。
     // The banner follows the newest cycle: it appears while work is stuck and
     // clears by itself as soon as that work lands.
-    if (lastIssue !== issue) { lastIssue = issue; markDirty() }
+    if (issues.get(sessionId) !== issue) { issues.set(sessionId, issue); markDirty() }
     // A batch made only of OTHER sessions' deliveries used to pin the cursor at
     // `since` forever, replaying the same records every 1.5 s. With no own
     // unfinished work it is safe to jump to the queue's global high-water mark.
@@ -684,8 +687,19 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
     return { sessionId, since: next, outcomes, ...(internalErrors.length > 0 ? { internalErrors } : {}) }
   }
 
+  const bindSession = (sessionId: string): void => {
+    const key = referenceOwnerKey(sessionId)
+    if (key === '' || boundSessions.has(key)) return
+    boundSessions.add(key)
+    // Materialize the stores once. Only the host-selected conversation is polled;
+    // hidden docks keep isolated state without competing for insertion into an unavailable editor.
+    draftStoreFor(key)
+    assetStoreFor(key)
+  }
+  if (current !== '') bindSession(current)
+
   let lastReport: PollReport | undefined
-  /** 只有显式 start() 之后，setSession 才自动重起轮询（测试里用 pollOnce 手动驱动）。 */
+  /** 只有显式 start() 之后，会话绑定才自动重起轮询（测试里用 pollOnce 手动驱动）。 */
   let pollingRequested = false
   const poller = createDeliveryPoller({
     http,
@@ -818,8 +832,8 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
     const opening = new AbortController()
     sourceOpening = opening
     const intent = ++revealIntent
-    const sessionId = current
-    const active = (): boolean => !disposed && intent === revealIntent && current === sessionId
+    // Reveal ownership comes from the frozen reference, not from whichever dock mounted last.
+    const active = (): boolean => !disposed && intent === revealIntent
     const uri = encodeBrowserRefUri({ referenceId, ...(partId === undefined ? {} : { partId }) })
     const attempt = async (sourcePageId?: string): Promise<RevealStatus> => {
       if (!active()) return 'superseded'
@@ -836,7 +850,8 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
     try {
       const url = referenceDetail(referenceId)?.snapshot.source.pageUrl
       if (active() && bridgeFailure() === undefined && (status === 'session-unavailable' || status === 'page-mismatch' || status === 'unavailable') && url && sourceOpener !== undefined) {
-        const ready = await sourceOpener(url, opening.signal)
+        const owner = referenceDetail(referenceId)
+        const ready = await sourceOpener(url, opening.signal, owner?.sessionId ?? current)
         const detail = referenceDetail(referenceId)
         if (!active()) return 'superseded'
         status = ready.reveal !== undefined && detail !== undefined
@@ -852,30 +867,34 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
     return status
   }
 
-  const snapshot = (): DockSnapshot => {
+  const snapshot = (sessionId = current): DockSnapshot => {
+    const key = referenceOwnerKey(sessionId)
+    const issue = issues.get(key)
     const availability = availabilityOf(poller.lastError)
     // The availability status is part of the cached view: a transport that went
     // from ok to offline must rebuild the snapshot even when no card changed,
     // otherwise the banner would only appear on the next unrelated repaint.
-    if (cachedSnapshot !== undefined
-      && cachedSnapshot.availability.status === availability.status
-      && cachedSnapshot.issue === lastIssue) {
-      return cachedSnapshot
+    const cached = cachedSnapshots.get(key)
+    if (cached !== undefined
+      && cached.availability.status === availability.status
+      && cached.issue === issue) {
+      return cached
     }
-    const store = draftStoreFor(current)
-    const assetStore = assetStoreFor(current)
+    const store = draftStoreFor(key)
+    const assetStore = assetStoreFor(key)
     const cards = store.state().reflections
       .filter(reflection => !store.isTombstoned(reflection.referenceId))
       .map((reflection, index) => buildCardViewModel(reflection, assetStore, index + 1))
-    cachedSnapshot = {
-      sessionId: current,
+    const next: DockSnapshot = {
+      sessionId: key,
       revision: published,
       cards,
       availability,
       ...lastReveal === undefined || lastReveal.message === '' ? {} : { reveal: lastReveal },
-      ...lastIssue === undefined ? {} : { issue: lastIssue },
+      ...issue === undefined ? {} : { issue },
     }
-    return cachedSnapshot
+    cachedSnapshots.set(key, next)
+    return next
   }
 
   /**
@@ -912,8 +931,9 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
     },
     noteDraft(sessionId, draft) {
       if (disposed) return
-      const previous = lastDraft
-      lastDraft = draft
+      sessionId = referenceOwnerKey(sessionId)
+      const previous = lastDrafts.get(sessionId) ?? ''
+      lastDrafts.set(sessionId, draft)
       const store = draftStoreFor(sessionId)
       const ids = store.state().groups.map(group => group.referenceId)
       // 上游接受消息后会清空草稿：这一刻把本会话的引用全部退役，输入框里的胶囊随之消失。
@@ -945,7 +965,6 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
       revealIntent += 1
       clearRevealHint()
       lastReveal = undefined
-      lastIssue = undefined
       // A switch must not hand the NEW conversation the OLD session's report.
       lastReport = undefined
       current = sessionId
@@ -953,6 +972,7 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
       // switch instantly exposes its recovered cards/assets/cursor.
       draftStoreFor(sessionId)
       assetStoreFor(sessionId)
+      bindSession(sessionId)
       poller.setSession(sessionId)
       // 自愈：dev 下插件 fiber 可能被热替换重挂载，旧实例的 disposer 会停掉轮询，而 dock 仍挂在
       // 页面上。此时「有投递却永远不上卡、发送永远禁用」。会话每次绑定都确认轮询活着，停了就重起。
@@ -1004,8 +1024,9 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
     get disposed() { return disposed },
     poller,
     cancellation,
-    cards() {
-      return snapshot().cards
+    bindSession,
+    cards(sessionId) {
+      return snapshot(sessionId).cards
     },
     snapshot,
     subscribe(listener) {
@@ -1029,10 +1050,11 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
       // A card that was never materialised in a live store (recovered later).
       return false
     },
-    async removeCard(referenceId) {
-      const store = draftStoreFor(current)
+    async removeCard(referenceId, sessionId = current) {
+      sessionId = referenceOwnerKey(sessionId)
+      const store = draftStoreFor(sessionId)
       if (!store.state().reflections.some(entry => entry.referenceId === referenceId)) return
-      removeReferences(current, [referenceId])
+      removeReferences(sessionId, [referenceId])
     },
     revealReference,
     setSourceOpener(opener) { sourceOpener = opener },

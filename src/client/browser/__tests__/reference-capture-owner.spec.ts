@@ -54,6 +54,15 @@ it.each([false, true])('submits to the host-scoped unsent Session without requir
   expect(JSON.parse(String(h.request.mock.calls[0]![1]!.body)).sessionId).toBe('unsent')
 })
 
+it('activates the unresolved owner that accepted a quote in an unsent conversation', async () => {
+  const h = host()
+  const activate = vi.fn()
+  const capture = createReferenceCapture({ get: name => h.services[name] }, h.lifetime.signal, activate)
+  await capture(intent, 'session-unsent')
+  expect(activate).toHaveBeenCalledWith('session-unsent')
+  expect(JSON.parse(String(h.request.mock.calls[0]![1]!.body)).sessionId).toBe('unsent')
+})
+
 it('does not block an already selected Session behind another capture opening a Workspace', async () => {
   const h = host()
   let complete!: () => void

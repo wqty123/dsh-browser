@@ -18,7 +18,6 @@ import { createElement } from 'react'
 import { referenceOwnerKey } from '../../../reference-owner.ts'
 import type { BrowserInitializationReader } from '../../browser/initialization.ts'
 import { openReferenceSource, type SourceSidebar } from './production/source-opener.ts'
-import { createSessionScheduler } from './session-schedule.ts'
 import {
   apply as applyProduction,
   type AssemblyConfig,
@@ -32,7 +31,7 @@ import type { ProductionRuntime } from './production/runtime.ts'
 import type { ReferenceChipInsert } from './types.ts'
 
 /** Slots render the dock, uiConversation parses source links, and locale supplies labels. */
-export const inject = ['slots', 'uiConversation', 'locale']
+export const inject = ['slots', 'uiConversation', 'uiSession', 'locale']
 
 /** The caret span the host editor hands out (`captureInsertion`). */
 interface CaretSpan {
@@ -95,15 +94,6 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
   const bindingFor = (sessionId: string): HostInputFace =>
     (sessionId === '' ? undefined : bindings.get(sessionId)?.face) ?? inertFace
 
-  // Two dock components can be mounted at once (one per kept-alive conversation), and each one's
-  // render reported its own Session here. Switching the runtime synchronously during render
-  // notified the other dock, which rendered and switched back — an unbounded render↔publish cycle
-  // that React reports as "Maximum update depth exceeded" (issue #127). The switch is deferred and
-  // only the last report of a tick survives (see session-schedule.ts).
-  const scheduleSession = createSessionScheduler(
-    sessionId => runtime.setSession(sessionId),
-    task => queueMicrotask(task),
-  )
   const runtime: ProductionRuntime = applyProduction(ctx, {
     ...config,
     createElement: (config.createElement ?? createElement) as unknown as HostElementFactory,
@@ -114,12 +104,11 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
       const rawSession = dock?.sessionId ?? dock?.session?.sessionId
       const sessionId = typeof rawSession === 'string' ? referenceOwnerKey(rawSession) : undefined
       const actions = dock?.inputActions
-      if (typeof rawSession !== 'string' || typeof sessionId !== 'string' || sessionId === '') { scheduleSession(''); return }
+      if (typeof rawSession !== 'string' || typeof sessionId !== 'string' || sessionId === '') return
       hostSessions.set(sessionId, rawSession.trim())
-      // The visible Session becomes the active one: this is what makes the
-      // default entry poll a real conversation instead of the empty id, and it
-      // keeps an async delivery bound to the Session it belongs to.
-      scheduleSession(sessionId)
+      // Every mounted conversation is bound for itself. A hidden kept-alive dock must not move a
+      // global current session away from the visible one; host selection alone chooses the polled conversation.
+      runtime.bindSession(sessionId)
       if (actions === undefined) return
       const readDraft = (): string => {
         const text = dock?.input?.draft
@@ -165,41 +154,26 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
     },
   })
 
-  // 侧栏页（同源 guest）需要知道「这条引用属于哪个会话」。旧实现把应答放在设置面板里，于是
-  // 只在设置页打开时才成立；现在由客户端半自己应答：页面加载时会 postMessage 询问，这里回当前的
-  // 会话 id，并把已知的同源 iframe 一并推一遍（会话切换后已加载的页面也能收到）。
-  if (typeof window !== 'undefined') {
-    // 页面可能在会话还没绑定好之前就发问（面板先挂载、dock props 后到）。早退会让它永远拿不到
-    // 会话 id，引用就落到空会话上——于是「卡片不出现、发送被禁用」。挂起的询问在这里等 id 到手
-    // 再回，而不是丢掉。
-    const pendingAsks = new Set<{ readonly source: Window; readonly origin: string }>()
-    const answer = (ask: { readonly source: Window; readonly origin: string }, sessionId: string): void => {
-      try {
-        ask.source.postMessage({ type: 'dsh.sidebar.session', sessionId }, ask.origin)
-      } catch {
-        // 跨源或已卸载的窗口：它不是我们的侧栏页，忽略。
-      }
+  // Host Session selection is the only visibility signal a hidden kept-alive dock cannot forge.
+  // It, not a dock render, decides which conversation's deliveries may enter its composer.
+  const selection = (ctx.get('uiSession') as {
+    readonly adapter?: { readonly current?: {
+      getSnapshot(): { readonly key?: string }
+      subscribe(listener: () => void): () => void
+    } | undefined }
+  } | undefined)?.adapter?.current
+  if (selection !== undefined) {
+    const syncSelection = (): void => {
+      const key = selection.getSnapshot().key
+      runtime.setSession(typeof key === 'string' ? referenceOwnerKey(key) : '')
     }
-    const respond = (event: MessageEvent): void => {
-      const data = event.data as { readonly type?: string } | null
-      if (data === null || data.type !== 'dsh.sidebar.session.request') return
-      const source = event.source as Window | null
-      if (source === null) return
-      const ask = { source, origin: event.origin }
-      const sessionId = runtime.currentSessionId()
-      if (sessionId === '') { pendingAsks.add(ask); return }
-      answer(ask, sessionId)
-    }
-    window.addEventListener('message', respond)
-    runtime.onSessionChange((sessionId) => {
-      for (const ask of pendingAsks) answer(ask, sessionId)
-      pendingAsks.clear()
-    })
-    ctx.effect(() => () => { window.removeEventListener('message', respond) }, 'ui-browser-reference: guest session responder')
+    syncSelection()
+    const unsubscribe = selection.subscribe(syncSelection)
+    ctx.effect(() => unsubscribe, 'ui-browser-reference: session selection')
   }
 
-  runtime.setSourceOpener(async (url, signal) => {
-    const sessionId = runtime.currentSessionId()
+  runtime.setSourceOpener(async (url, signal, ownerSession) => {
+    const sessionId = referenceOwnerKey(ownerSession ?? '')
     if (sessionId === '') throw new Error('reference source requires a conversation')
     return openReferenceSource(ctx.get('sidebarRight') as SourceSidebar,
       ctx.get('sidebarBrowserInitialization') as BrowserInitializationReader, hostSessions.get(sessionId) ?? sessionId, url, signal)

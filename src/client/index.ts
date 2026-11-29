@@ -76,7 +76,7 @@ declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
 /** Required Browser services. */
 // 寮曠敤鍧烇紙鍒掗€夆啋娴潯鈫掕緭鍏ユ爮鑳跺泭锛変笌渚ф爮鏍囩鍚屽睘杩欎竴涓寘锛屽鎴风鍏ュ彛鎶婁袱鑰呬竴璧锋敞鍐屻€?
 // uiConversation 鏄紩鐢ㄥ潪闇€瑕佺殑浼氳瘽闈㈡湇鍔°€?
-export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiConversation']
+export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiConversation', 'uiSession']
 
 /** Register the Browser type, localized guide entry, body, and title. */
 /** sessionStorage 閿細鏈〉鍔犺浇鏃剁湅鍒扮殑瀹㈡埛绔骇鐗╃増鏈€?*/
@@ -165,7 +165,11 @@ export function apply(ctx: Context): void {
   try { watchGuestAccess(ctx) } catch (error) { console.warn('[dsh-builtin-browser] guest access lifecycle failed to start', error) }
   // 鍏堣寮曠敤鍧烇細瀹冩槸杈撳叆鏍忛偅涓€渚х殑娉ㄥ唽锛屼笌渚ф爮鏍囩浜掍笉渚濊禆銆?
   // 姣忎釜娉ㄥ唽鍚勮嚜闅旂锛氫竴涓け璐ュ彧涓竴鍧楄兘鍔涳紝涓嶈兘鎶婂悓涓€ apply 閲岀殑鍏朵綑娉ㄥ唽涓€璧锋帎鏂€?
-  try { applyReference(ctx as never) } catch (error) { console.warn('[dsh-builtin-browser] reference dock failed to mount', error) }
+  let activateReferenceSession: (sessionId: string) => void = () => {}
+  try {
+    const referenceRuntime = applyReference(ctx as never)
+    activateReferenceSession = sessionId => { referenceRuntime.setSession(sessionId) }
+  } catch (error) { console.warn('[dsh-builtin-browser] reference dock failed to mount', error) }
   // 鍐嶈璁剧疆椤靛垎鑺傦細鏃ф彃浠剁殑璁剧疆闈㈡澘锛堝涓?/dsh-builtin-browser/settings 鐨?UI锛夈€?
   try { applySettingsSection(ctx) } catch (error) { console.warn('[dsh-builtin-browser] settings section failed to mount', error) }
 
@@ -302,7 +306,7 @@ export function apply(ctx: Context): void {
   }
   const lifetime = new AbortController()
   ctx.effect(() => () => { lifetime.abort() }, 'dsh-builtin-browser: reference capture')
-  const capture = createReferenceCapture(ctx as unknown as ReferenceCaptureContext, lifetime.signal)
+  const capture = createReferenceCapture(ctx as unknown as ReferenceCaptureContext, lifetime.signal, activateReferenceSession)
   if (desktop === undefined) {
     installFrames(ctx, sessionId => options => createIframePage(options, sessionId, capture))
   }

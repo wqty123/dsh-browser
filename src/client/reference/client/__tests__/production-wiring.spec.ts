@@ -22,7 +22,9 @@ import {
   type ProductionRuntime,
 } from '../production/runtime.ts'
 import { apply } from '../production/assembly.ts'
+import { apply as applyReferencePlugin } from '../plugin.ts'
 import type { HostContext } from '../production/assembly.ts'
+import { ROUTES } from '../production/protocol.ts'
 import type {
   AckRequest,
   AckResponse,
@@ -197,6 +199,79 @@ describe('foundation #1 — the runtime follows the visible Session', () => {
     expect(transport.deliveryCalls.at(-1)?.sessionId).toBe('sess-B')
   })
 
+
+  it('lets only the host selection move current while kept-alive dock renders bind their own sessions', () => {
+    const selectionListeners = new Set<() => void>()
+    let selectionValue: { readonly key?: string } = { key: undefined }
+    const selection = {
+      getSnapshot: () => selectionValue,
+      subscribe(listener: () => void) {
+        selectionListeners.add(listener)
+        return () => { selectionListeners.delete(listener) }
+      },
+    }
+    const registrations: { readonly registration: any; readonly component: any }[] = []
+    const ctx: HostContext = {
+      get: name => name === 'uiSession' ? { adapter: { current: selection } } : undefined,
+      provide: () => undefined,
+      effect: (callback: unknown) => {
+        if (typeof callback === 'function') (callback as () => unknown)()
+      },
+      slots: {
+        inject: (_name: string, producer: () => Iterable<unknown>) => { for (const _ of producer()) void _ },
+        register: (registration: unknown, component: unknown) => {
+          registrations.push({ registration, component })
+          return () => {}
+        },
+      } as never,
+    }
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, sequence: 0, deliveries: [] }),
+      arrayBuffer: async () => new ArrayBuffer(0),
+    }))
+    const runtime = applyReferencePlugin(ctx, {
+      fetchImpl: fetchImpl as never,
+      storage: memoryKV(),
+    })
+    const entry = registrations.find(item => item.registration.name === 'conversation.input.dock')
+    expect(entry).toBeDefined()
+    const renderDock = (sessionId: string): void => {
+      const injected = entry!.registration.inject(sessionId)
+      entry!.component({
+        sessionId,
+        session: { sessionId },
+        input: { draft: '' },
+        inputActions: {
+          captureInsertion: () => ({ start: 0, end: 0, draftRev: 0 }),
+          insertText: () => true,
+          persistDraft: () => {},
+        },
+        useDockCards: (selector: (value: unknown) => unknown) => selector(injected.hooks.dockCards.getSnapshot()),
+      })
+    }
+
+    let publishes = 0
+    const unsubscribeDock = runtime.subscribe(() => { publishes += 1 })
+    renderDock('session-A')
+    renderDock('session-B')
+    expect(runtime.currentSessionId()).toBe('')
+    expect(runtime.snapshot('A').sessionId).toBe('A')
+    expect(runtime.snapshot('B').sessionId).toBe('B')
+    expect(publishes).toBe(0)
+
+    selectionValue = { key: 'session-A' }
+    for (const listener of selectionListeners) listener()
+    expect(runtime.currentSessionId()).toBe('A')
+    publishes = 0
+    for (let index = 0; index < 20; index += 1) renderDock(index % 2 === 0 ? 'session-B' : 'session-A')
+    expect(runtime.currentSessionId()).toBe('A')
+    expect(publishes).toBe(0)
+    unsubscribeDock()
+    runtime.dispose()
+  })
+
   it('binds the dock props to the runtime (session id + that session’s input face)', () => {
     const { runtime } = harness('')
     const registered: ((props?: unknown) => unknown)[] = []
@@ -236,6 +311,112 @@ describe('foundation #1 — the runtime follows the visible Session', () => {
     const rendered = dock!(props) as { props: Record<string, unknown> }
     expect(rendered).toBeTruthy()
     void runtime
+  })
+})
+
+
+describe('foundation #1.6 — a session switch cancels only delivery reads', () => {
+  it('does not abort an in-flight card removal when the conversation changes', async () => {
+    const delivery = makeDelivery({ state: 'prepared', sequence: 1, sessionId: 'sess-A' })
+    let removeSignal: AbortSignal | undefined
+    const response = (body: unknown) => ({
+      ok: true,
+      status: 200,
+      json: async () => body,
+      arrayBuffer: async () => new ArrayBuffer(0),
+    })
+    const fetchImpl = vi.fn(async (input: string, init?: {
+      method?: string
+      headers?: Record<string, string>
+      body?: string | Uint8Array
+      credentials?: RequestCredentials
+      signal?: AbortSignal
+    }) => {
+      const url = new URL(input, 'https://dsh.test')
+      if (url.pathname === ROUTES.deliveries) {
+        return response({ ok: true, sequence: 1, deliveries: [delivery] })
+      }
+      if (url.pathname === ROUTES.asset) {
+        const key = url.searchParams.get('key') ?? ''
+        return response(assetOf(key, new Uint8Array([1])))
+      }
+      if (url.pathname === ROUTES.ack) {
+        const body = JSON.parse(String(init?.body)) as AckRequest & { phase?: string }
+        return response({
+          ok: true,
+          intentId: body.intentId,
+          state: body.phase ?? 'acknowledged',
+          draftRev: body.draftRev,
+          assetKeys: [...body.assetKeys],
+        })
+      }
+      if (url.pathname === ROUTES.remove) {
+        removeSignal = init?.signal
+        return new Promise(() => {})
+      }
+      throw new Error(`unexpected request ${url.pathname}`)
+    })
+    const ctx: HostContext = {
+      get: () => undefined,
+      provide: () => undefined,
+      effect: () => {},
+      slots: {
+        inject: () => {},
+        register: () => () => {},
+      },
+    }
+    const runtime = apply(ctx, {
+      fetchImpl: fetchImpl as never,
+      storage: memoryKV(),
+      initialSessionId: 'sess-A',
+      hostInputFor: () => fakeHostInput(),
+    })
+
+    await runtime.pollOnce()
+    expect(runtime.cards('sess-A')).toHaveLength(1)
+
+    void runtime.removeCard(delivery.referenceId, 'sess-A')
+    expect(removeSignal).toBeDefined()
+    runtime.setSession('sess-B')
+    expect(removeSignal?.aborted).toBe(false)
+    runtime.dispose()
+  })
+})
+
+describe('foundation #1.5 — kept-alive docks cannot oscillate the runtime session', () => {
+  it('polls only the host-selected session while keeping bound cards separated', async () => {
+    const { runtime, transport } = harness('')
+    runtime.bindSession('sess-A')
+    runtime.bindSession('sess-B')
+    transport.records = [
+      makeDelivery({ state: 'prepared', sequence: 1, sessionId: 'sess-A' }),
+      makeDelivery({ state: 'prepared', sequence: 2, sessionId: 'sess-B', referenceId: 'ref-b', intentId: 'ref-b' }),
+    ]
+
+    await runtime.pollOnce()
+    expect(transport.deliveryCalls).toHaveLength(0)
+
+    runtime.setSession('sess-A')
+    await runtime.pollOnce()
+    runtime.setSession('sess-B')
+    await runtime.pollOnce()
+
+    expect(transport.deliveryCalls.map(call => call.sessionId)).toEqual(['sess-A', 'sess-B'])
+    expect(runtime.cards('sess-A')).toHaveLength(1)
+    expect(runtime.cards('sess-B')).toHaveLength(1)
+    expect(runtime.snapshot('sess-A').sessionId).toBe('sess-A')
+    expect(runtime.snapshot('sess-B').sessionId).toBe('sess-B')
+  })
+
+  it('treats repeated dock binding as a no-op instead of publishing again', () => {
+    const { runtime } = harness('')
+    const listener = vi.fn()
+    runtime.subscribe(listener)
+    for (let index = 0; index < 20; index += 1) {
+      runtime.bindSession('sess-A')
+      runtime.bindSession('sess-B')
+    }
+    expect(listener).not.toHaveBeenCalled()
   })
 })
 
