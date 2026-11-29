@@ -632,6 +632,7 @@ const react = require("react")
     const [busy, setBusy] = useState(false)
     const [bridgeBusy, setBridgeBusy] = useState(null)
     const [bridgeJob, setBridgeJob] = useState(null)
+    const [bridgeRetryable, setBridgeRetryable] = useState(false)
     const [bridgePollVersion, setBridgePollVersion] = useState(0)
     const [bridgeError, setBridgeError] = useState(null)
     const [extensionMessage, setExtensionMessage] = useState('')
@@ -688,6 +689,7 @@ const react = require("react")
         bridgeJobId.current = data.job.id
         bridgePending.current = ["armed", "closing", "installing", "restarting", "verifying"].includes(data.job.phase)
         setBridgeJob(data.job)
+        setBridgeRetryable(data.retryable === true)
         if (data.job.phase === "completed") void read()
       } catch { /* The desktop is briefly offline while maintenance restarts it. Keep its job. */ }
       finally { if (alive.current) setBridgePollVersion(version => version + 1) }
@@ -906,7 +908,7 @@ const react = require("react")
             `${t("readiness.bridge.extension." + runtime.bridge.mainExtension.state)}${runtime.bridge.mainExtension.version ? " · " + runtime.bridge.mainExtension.version : ""}${runtime.bridge.mainExtension.code ? " · " + runtime.bridge.mainExtension.code : ""}`) : null,
         h("div", { key: "row", className: "dsh-bb-row", style: styles.row }, [
           h("span", { key: "title" }, t("readiness.bridge")),
-          h("button", { key: "reinstall", type: "button", style: bridgeButtonStyle, disabled: controlsBusy || preparing, "aria-busy": bridgeButtonBusy ? "true" : undefined, onClick: () => bridgeAction("reinstall") }, t("readiness.bridge.reinstall")),
+          h("button", { key: "reinstall", type: "button", style: bridgeButtonStyle, disabled: controlsBusy || preparing, "aria-busy": bridgeButtonBusy ? "true" : undefined, onClick: () => bridgeAction("reinstall") }, t(bridgeRetryable ? "readiness.bridge.retry" : "readiness.bridge.reinstall")),
           // The only way out when the desktop integration itself is the problem: revert and stop,
           // instead of reinstall-and-repatch (#126). Kept next to reinstall so the row stays honest.
           h("button", { key: "uninstall", type: "button", style: bridgeButtonStyle, disabled: controlsBusy || preparing, onClick: () => bridgeAction("uninstall") }, t("readiness.bridge.uninstall")),
@@ -2668,10 +2670,18 @@ const react = require("react")
       // Only the two states a user can act on: an installed bridge needs no notice, and a host
       // without a desktop install has nothing to repair here.
       if (status.state === "installed" || status.present !== true) return
+      // A maintenance job the user never saw finish is the silent half-install: say it needs a
+      // retry, not only that the bridge is absent.
+      let retryable = false
+      try {
+        const response = await fetch(AUTOMATIC_MAINTENANCE_ROUTE, { headers: { accept: "application/json" } })
+        if (response.ok) retryable = (await response.json())?.retryable === true
+      } catch { /* no maintenance answer keeps the plain banner */ }
       const notice = make("div", "dsh-bw-watch-bridge")
       const line = make("div", "dsh-bw-watch-bridge-line",
         status.state === "stale" ? say("watch.bridgeStale") : say("watch.bridgeMissing"))
       notice.appendChild(line)
+      if (retryable) notice.appendChild(make("div", "dsh-bw-watch-bridge-line", say("watch.bridgeRetry")))
       if (typeof status.command === "string" && status.command !== "" && typeof window.dshDesktop?.mainExtensions?.status !== "function") {
         const code = make("code", "dsh-bw-watch-bridge-cmd", status.command)
         notice.appendChild(code)

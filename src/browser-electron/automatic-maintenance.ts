@@ -223,6 +223,27 @@ export async function runReinstallTransaction(steps: ReinstallSteps, action: 're
 }
 
 const terminal = new Set(['completed', 'failed', 'cancelled'])
+/** A recorded worker id that no longer exists means its non-terminal job died rather than runs. */
+function maintenanceWorkerAlive(workerPid: unknown): boolean {
+  const pid = Number(workerPid)
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false
+  if (pid === process.pid) return true
+  try { process.kill(pid, 0); return true } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+/**
+ * Whether the last job needs the user's retry instead of silently staying where it died.
+ * A failed or cancelled job is always retryable; so is one whose worker vanished mid-flight —
+ * its phase still says "closing", but nothing is running and no answer will ever arrive. The
+ * maintenance GET publishes this so the panel and the sidebar banner can say "bridge not
+ * applied — retry" instead of a cancelled job looking like a finished one.
+ */
+export function maintenanceRetryable(job: AutomaticMaintenanceJob | undefined): boolean {
+  if (job === undefined) return false
+  if (terminal.has(job.phase)) return job.phase !== 'completed'
+  return !maintenanceWorkerAlive(job.workerPid)
+}
 const workerPath = fileURLToPath(new URL('./automatic-maintenance.js', import.meta.url))
 const quitPath = fileURLToPath(new URL('../../desktop-bridge/request-desktop-quit.ps1', import.meta.url))
 const progressPath = fileURLToPath(new URL('../../desktop-bridge/maintenance-progress.ps1', import.meta.url))

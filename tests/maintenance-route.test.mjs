@@ -110,3 +110,27 @@ test('missing dependency preflight returns its structured error and never commit
   assert.equal(r.body.code, 'REINSTALL_DEPENDENCY_MISSING')
   assert.equal(commits, 0)
 })
+
+test('an interrupted or dead job reads as retryable; a finished or live one does not', async () => {
+  const deadWorker = 2_000_000_000 - 1
+  for (const [phase, workerPid, expected] of [
+    ['cancelled', undefined, true],
+    ['failed', undefined, true],
+    ['completed', undefined, false],
+    ['closing', deadWorker, true],
+    ['closing', process.pid, false],
+  ]) {
+    const last = { ...job, phase, ...(workerPid === undefined ? {} : { workerPid }) }
+    const f = fixture({ read: () => last })
+    const r = await f.request({ method: 'GET' })
+    assert.equal(r.statusCode, 200)
+    assert.equal(r.body.retryable, expected, `phase ${phase} pid ${workerPid}`)
+  }
+})
+
+test('no job means nothing to retry', async () => {
+  const f = fixture()
+  const r = await f.request({ method: 'GET' })
+  assert.equal(r.statusCode, 200)
+  assert.equal(r.body.retryable, undefined)
+})

@@ -50,7 +50,7 @@ import { readHostExtensionStatus } from './profile-extension.ts'
 import { readBridgeEndpoint } from './bridge-endpoint.ts'
 import { runBridgeAction } from './bridge-install.ts'
 import { prepareBridgeMaintenance } from './bridge-maintenance.ts'
-import { automaticMaintenanceSupported, commitAutomaticMaintenance, readAutomaticMaintenance, startAutomaticMaintenance } from './automatic-maintenance.ts'
+import { automaticMaintenanceSupported, commitAutomaticMaintenance, maintenanceRetryable, readAutomaticMaintenance, startAutomaticMaintenance } from './automatic-maintenance.ts'
 import { AUTOMATIC_MAINTENANCE_ROUTE, createAutomaticMaintenanceHandler } from './maintenance-route.ts'
 import { HOST_PATCH_ROUTE, createHostPatchMaintenance, servedClientModules } from './host-patch-maintenance.ts'
 import { runWithManualBridgePreference } from './bridge-auto.ts'
@@ -327,7 +327,13 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       const detail = DesktopBridgeViewHost.refusedIframePanel()
         ? 'the DSH sidebar is an iframe and cannot support CDP tools'
         : 'no controllable DSH sidebar is available'
-      throw Object.assign(new Error(`dsh-builtin-browser: ${detail}. Use a host-provided sidebar/webview carrier or install the DSH native-view host patch, then retry. The Web panel supports manual browsing, not CDP tools. No standalone browser will be opened.`), { code: 'BROWSER_NATIVE_SURFACE_UNAVAILABLE' })
+      // An interrupted maintenance job is the likeliest cause of a missing bridge; name the
+      // retry instead of leaving the agent (and the user reading the transcript) guessing.
+      const job = readAutomaticMaintenance()
+      const retryHint = maintenanceRetryable(job)
+        ? ` Bridge maintenance ${job?.phase === 'cancelled' ? 'was cancelled' : 'did not finish'} before the bridge was applied; retry it from Settings → Browser.`
+        : ''
+      throw Object.assign(new Error(`dsh-builtin-browser: ${detail}. Use a host-provided sidebar/webview carrier or install the DSH native-view host patch, then retry.${retryHint} The Web panel supports manual browsing, not CDP tools. No standalone browser will be opened.`), { code: 'BROWSER_NATIVE_SURFACE_UNAVAILABLE' })
     })
     host.onLost(reportCarrierLoss)
     return host
