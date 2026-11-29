@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { withProfileCheckpoint as checkpoint } from '../src/browser-electron/profile-checkpoint.ts'
 import { runProfileCommand } from '../src/browser-electron/profile-command.ts'
-import { cleanProfileResidue, inspectProfileResidue } from '../src/browser-electron/profile-residue.ts'
+import { cleanProfileResidue, inspectProfileResidue, profileDependencyAbsent } from '../src/browser-electron/profile-residue.ts'
 import { runReinstallTransaction } from '../lib/browser-electron/automatic-maintenance.js'
 import { runMaintenanceLifecycle } from '../src/browser-electron/maintenance-lifecycle.ts'
 import { writeAsar } from './fake-asar.mjs'
@@ -357,4 +357,18 @@ test('package runner kills descendants on timeout before allowing rollback', { s
   assert.match(result.output, /child launched/)
   await new Promise(resolve => setTimeout(resolve, 1200))
   assert.equal(existsSync(marker), false)
+})
+
+test('a link dependency the manifest no longer owns is absent residue; real directories still count installed', async t => {
+  const f = fixture(t)
+  assert.equal(await profileDependencyAbsent(f.home), false)
+  const external = join(f.root, 'checkout')
+  renameSync(f.plugin, external)
+  symlinkSync(external, f.plugin, process.platform === 'win32' ? 'junction' : 'dir')
+  writeFileSync(join(f.profile, 'package.json'), '{}')
+  assert.equal(await profileDependencyAbsent(f.home), true)
+  assert.equal(existsSync(f.plugin), false)
+  assert.equal(existsSync(external), true)
+  mkdirSync(f.plugin, { recursive: true })
+  assert.equal(await profileDependencyAbsent(f.home), false)
 })

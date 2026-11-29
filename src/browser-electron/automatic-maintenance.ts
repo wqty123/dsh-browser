@@ -18,7 +18,7 @@ import { isDesktopExecutable } from '../../desktop-bridge/desktop-processes.mjs'
 import { installedProfileExtension, repairProfileExtension, reconcileProfile, profileDependencySpec, profileRuntimeDirectory, MAIN_EXTENSION_NAME, type InstalledExtension } from './profile-extension.ts'
 import { withProfileCheckpoint } from './profile-checkpoint.ts'
 import { runProfileCommand } from './profile-command.ts'
-import { cleanProfileResidue, inspectProfileResidue } from './profile-residue.ts'
+import { cleanProfileResidue, inspectProfileResidue, profileDependencyAbsent } from './profile-residue.ts'
 
 const { hostPatchStatus }: { hostPatchStatus: (packages: readonly string[], options?: { fs: object }) => HostPatchResult } = await import(new URL('../../dsh-host-patch/apply.mjs', import.meta.url).href)
 const { stripLegacyBridge }: { stripLegacyBridge: (text: string) => string | undefined } = await import(new URL('../../dsh-host-patch/legacy-bridge.mjs', import.meta.url).href)
@@ -684,10 +684,7 @@ async function runWorker(path: string): Promise<void> {
           const result = await runReinstallTransaction({
             // The action rides on the plan; the worker only executes what it was committed to.
             remove: () => profile('uninstall'),
-            absent: async () => {
-              const manifest = JSON.parse(await readFile(join(plan.home, 'profiles', 'desktop', 'package.json'), 'utf8')) as { dependencies?: Record<string, unknown> }
-              return manifest.dependencies?.[MAIN_EXTENSION_NAME] === undefined && !existsSync(join(plan.home, 'profiles', 'desktop', 'node_modules', MAIN_EXTENSION_NAME))
-            },
+            absent: () => profileDependencyAbsent(plan.home),
             revert: () => bridge('uninstall'),
             hostAbsent: () => inspectReinstallHost(plan.root).status === 'absent',
             apply: () => bridge('install'), add: () => profile('install'),
