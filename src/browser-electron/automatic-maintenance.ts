@@ -392,9 +392,10 @@ export async function waitForDesktopExit(deps: {
   readonly checkCancelled: () => void
   readonly pause?: () => Promise<void>
   readonly now?: () => number
+  readonly waitMs?: number
 }): Promise<void> {
   const now = deps.now ?? Date.now
-  const deadline = now() + MAINTENANCE_QUIT_WAIT_MS
+  const deadline = now() + (deps.waitMs ?? MAINTENANCE_QUIT_WAIT_MS)
   let incomplete = false
   while (now() < deadline) {
     deps.checkCancelled()
@@ -413,6 +414,72 @@ export async function waitForDesktopExit(deps: {
     ? 'cannot verify that DSH Desktop exited: process identity remains unavailable; maintenance was cancelled'
     : 'Desktop did not exit; maintenance was cancelled. Any running-task confirmation remains under your control.')
 }
+const MAINTENANCE_FORCE_QUIT_WAIT_MS = 15_000
+
+/** Count leftover Desktop processes that still own a window. Windows only. */
+async function desktopWindowedProcesses(processes: readonly DesktopProcess[]): Promise<number> {
+  const ids = processes.map(p => p.pid).join(',')
+  const script = `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue'; ConvertTo-Json -Compress -InputObject @{count=@((Get-Process -Id @(${ids}) -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count)}`
+  const r = await execute(windowsPowerShellPath(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShellScript(script)], 15_000)
+  if (r.code !== 0) throw new Error('cannot check whether leftover Desktop processes have a window')
+  const parsed = JSON.parse(r.stdout.replace(/^\uFEFF/, '').trim()) as { count?: unknown }
+  return typeof parsed?.count === 'number' ? parsed.count : 0
+}
+
+/**
+ * Terminate the Desktop processes a graceful quit could not stop — but only a windowless
+ * one. A Desktop that stayed open WITH a window may be waiting on a user confirmation
+ * (a declined running-task prompt); killing it would bypass that consent. A windowless
+ * leftover cannot be waiting on a click: it is the wedged kind this fallback exists for.
+ */
+async function terminateDesktopProcesses(processes: readonly DesktopProcess[]): Promise<void> {
+  if (process.platform !== 'win32') {
+    throw new Error('Desktop did not exit; any running-task confirmation remains under your control.')
+  }
+  if (await desktopWindowedProcesses(processes) > 0) {
+    throw new Error('Desktop did not exit; a remaining window or confirmation stays under your control.')
+  }
+  for (const p of processes) {
+    // Exit races are expected: the process may be gone by the time taskkill runs.
+    await execute('taskkill', ['/F', '/PID', String(p.pid)], 15_000).catch(() => {})
+  }
+}
+
+/**
+ * Wait for Desktop to exit gracefully, and if the deadline passes with processes still
+ * alive, terminate them and wait once more. A wedged quit — a will-quit handler that
+ * re-quits after every window is gone (rev4) leaves the main process windowless and
+ * alive forever — is a permanent dead end without this escape: the upgrade that would
+ * fix the wedge can never start because its own quit never finishes.
+ */
+export async function waitForDesktopExitOrTerminate(deps: {
+  readonly inspect: () => Promise<readonly DesktopProcess[]>
+  readonly checkCancelled: () => void
+  readonly terminate: (processes: readonly DesktopProcess[]) => Promise<void>
+  readonly pause?: () => Promise<void>
+  readonly now?: () => number
+  readonly waitMs?: number
+  readonly forceWaitMs?: number
+}): Promise<void> {
+  try {
+    await waitForDesktopExit(deps)
+    return
+  } catch (error) {
+    // A user cancellation always wins over the fallback.
+    deps.checkCancelled()
+    let leftover: readonly DesktopProcess[]
+    try {
+      leftover = await deps.inspect()
+    } catch {
+      // Identity was already unreliable during the graceful wait; keep that error.
+      throw error
+    }
+    if (leftover.length === 0) return
+    await deps.terminate(leftover)
+    await waitForDesktopExit({ ...deps, waitMs: deps.forceWaitMs ?? MAINTENANCE_FORCE_QUIT_WAIT_MS })
+  }
+}
+
 async function atomicJson(path: string, value: unknown, exclusive = false): Promise<void> {
   if (exclusive && existsSync(path)) {
     const error: NodeJS.ErrnoException = new Error(`EEXIST: ${path} already exists`)
@@ -736,7 +803,11 @@ async function runWorker(path: string): Promise<void> {
         if (result.code !== 0) throw new Error(result.output || 'the official Desktop Quit menu was not available')
       },
       waitUntilClosed: async () => {
-        await waitForDesktopExit({ inspect: async () => await desktopProcesses(plan.root, true), checkCancelled })
+        await waitForDesktopExitOrTerminate({
+          inspect: async () => await desktopProcesses(plan.root, true),
+          checkCancelled,
+          terminate: async processes => await terminateDesktopProcesses(processes),
+        })
       },
       maintain: async () => {
         checkCancelled()

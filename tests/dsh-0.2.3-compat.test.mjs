@@ -114,6 +114,27 @@ test('the alpha3 main-extension patch imports the runtime helpers it inserts', (
   assert.match(importEdit('node:url'), /\bpathToFileURL\b/, 'pathToFileURL is imported for dynamic extension loading')
 })
 
+test('the alpha3 will-quit patch exits instead of re-quitting', () => {
+  // Regression: on signed alpha3 the sidebar-storage will-quit handler prevented the quit,
+  // flushed, then re-called app.quit() — but by then every window was closed, so Electron
+  // never emitted OnWindowAllClosed again, the quit FSM wedged, and the process stayed
+  // alive and windowless holding the single-instance lock (the maintenance quit timed out
+  // and cancelled the reinstall). Exiting directly is the fix; no watchdog is needed.
+  const spec = JSON.parse(readFileSync(join(repo, 'dsh-host-patch', 'v023-alpha3.json'), 'utf8'))
+  const main = spec.targets.find(target => target.id === 'main')
+  const quit = main.edits.find(edit => edit.after.includes('browserGuests.shutdown()'))
+  assert.ok(quit, 'the sidebar-storage will-quit edit is present')
+  assert.match(quit.after, /sidebarStorageClosed = true;[\s\S]*app\.exit\(0\);[\s\S]*\}\)/,
+    'the re-quit exits the process directly')
+  assert.equal(/sidebarStorageClosed = true;[\s\S]*app\.quit\(\);/.test(quit.after), false,
+    'no re-quit survives in the will-quit handler')
+  const wholeSpec = JSON.stringify(spec)
+  assert.equal(wholeSpec.includes('setTimeout(resolve, 15000)'), false, 'no watchdog deadlines remain: every named cleanup settles')
+  const pristine = quit.before
+  assert.match(patchText(pristine, { file: 'lib/main.js', marker: main.marker, edits: [quit] }), /app\.exit\(0\)/,
+    'the patched block parses through patchText')
+})
+
 test('the 0.2.3 spec resolves against the installed DSH artefacts when they are present', t => {
   const sidebar = join(repo, 'node_modules', '@deepseek-ai', 'dsh-client-ui-sidebar-right')
   const manifestPath = join(sidebar, 'package.json')
@@ -152,7 +173,7 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     assert.equal(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'), original, 'restore is byte-identical')
 
     const target = join(copy, 'lib', 'client.js')
-    for (const revision of [1, 2, 3]) {
+    for (const revision of [1, 2, 3, 4]) {
       const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', `v023-alpha3-revision${revision}.json.gz`))).toString('utf8'))
       const previousTarget = previous.targets.find(item => item.id === 'client')
       writeFileSync(target, patchText(original, previousTarget))
