@@ -51,8 +51,8 @@ export interface CapabilityInventory {
   }
   readonly protocols: {
     readonly browserBridge?: { readonly version?: number; readonly methods: readonly string[]; readonly errorCodes: readonly string[] }
-    readonly nativeViews?: { readonly version?: number; readonly persistentSession?: boolean }
-    readonly childTabs?: { readonly version?: number; readonly modes: readonly ('url-only' | 'native-opener')[] }
+    readonly nativeViews?: { readonly version?: number; readonly persistentSession?: boolean; readonly methods?: readonly string[] }
+    readonly childTabs?: { readonly version?: number; readonly modes: readonly ('url-only' | 'native-opener')[]; readonly methods?: readonly string[] }
   }
   readonly generatedAt: string
   readonly cacheKey: string

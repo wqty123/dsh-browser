@@ -25,7 +25,7 @@ export const SCOPES = Object.freeze({
       protocolVersion: 1,
       browser: {
         acquire: fn, release: fn, onOpenRequested: fn,
-        nativeViews: { protocolVersion: 1, persistentSession: true, acquire: fn, release: fn },
+        nativeViews: { protocolVersion: 1, persistentSession: true, acquire: fn, attach: fn, command: fn, onState: fn, release: fn },
         childTabs: { protocolVersion: 2, registerOwner: fn, onCreated: fn, onClosed: fn, adopt: fn },
       },
     },
@@ -35,7 +35,7 @@ export const SCOPES = Object.freeze({
       protocolVersion: 1,
       browser: {
         acquire: fn, release: fn, onOpenRequested: fn,
-        nativeViews: { protocolVersion: 1, acquire: fn, release: fn },
+        nativeViews: { protocolVersion: 1, acquire: fn, attach: fn, command: fn, onState: fn, release: fn },
         childTabs: { protocolVersion: 1, onRequested: fn },
       },
     },
@@ -45,7 +45,7 @@ export const SCOPES = Object.freeze({
       protocolVersion: 1,
       browser: {
         acquire: fn, release: fn, onOpenRequested: fn,
-        nativeViews: { protocolVersion: 1, acquire: fn, release: fn },
+        nativeViews: { protocolVersion: 1, acquire: fn, attach: fn, command: fn, onState: fn, release: fn },
       },
     },
   }),

@@ -194,8 +194,8 @@ The input is a JSON description of the renderer-facing protocol surface:
 ```json
 {
   "browserBridge": { "methods": ["acquire", "release", "onOpenRequested"], "persistentSession": true },
-  "nativeViews": { "present": true, "persistentSession": true },
-  "childTabs": { "version": 2 },
+  "nativeViews": { "present": true, "methods": ["acquire", "attach", "command", "onState", "release"], "persistentSession": true },
+  "childTabs": { "version": 2, "methods": ["registerOwner", "onCreated", "onClosed", "adopt"] },
   "settings": {},
   "webPanelPresent": false
 }

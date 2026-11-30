@@ -6,6 +6,10 @@ import type { CapabilityInventory, EvidenceRef } from './contracts.ts'
 import { desktopBrowserBridge, nativeChildTabs, nativeViews, urlChildTabs } from './host-features.ts'
 import { evidence } from './fact-utils.ts'
 
+const NATIVE_VIEW_METHODS = ['acquire', 'attach', 'command', 'onState', 'release']
+const URL_CHILD_TAB_METHODS = ['onRequested']
+const NATIVE_CHILD_TAB_METHODS = ['registerOwner', 'onCreated', 'onClosed', 'adopt']
+
 export interface ProtocolFacts {
   readonly protocols: CapabilityInventory['protocols']
   readonly evidence: readonly EvidenceRef[]
@@ -41,7 +45,7 @@ export function probeHostProtocols(scope: object = globalThis, at?: string): Pro
   }
 
   if (views !== undefined) {
-    protocols.nativeViews = { version: 1, ...views.persistentSession === true ? { persistentSession: true } : {} }
+    protocols.nativeViews = { version: 1, methods: functionNames(views, NATIVE_VIEW_METHODS), ...views.persistentSession === true ? { persistentSession: true } : {} }
     details.push(evidence('native-views-probe', 'probed', `protocol 1${views.persistentSession === true ? ' with persistentSession' : ''}`, at))
   } else {
     details.push(evidence('native-views-probe', 'absent', 'nativeViews protocol 1 not present', at))
@@ -51,7 +55,13 @@ export function probeHostProtocols(scope: object = globalThis, at?: string): Pro
   if (urlTabs !== undefined) modes.push('url-only')
   if (nativeTabs !== undefined) modes.push('native-opener')
   if (modes.length > 0) {
-    protocols.childTabs = { version: nativeTabs !== undefined ? 2 : 1, modes: Object.freeze(modes) }
+    const version = nativeTabs !== undefined ? 2 : 1
+    const tabObject = nativeTabs ?? urlTabs
+    protocols.childTabs = {
+      version,
+      modes: Object.freeze(modes),
+      methods: tabObject === undefined ? [] : functionNames(tabObject, version === 2 ? NATIVE_CHILD_TAB_METHODS : URL_CHILD_TAB_METHODS),
+    }
     details.push(evidence('child-tabs-probe', 'probed', `modes: ${modes.join(', ')}`, at))
   } else {
     details.push(evidence('child-tabs-probe', 'absent', 'childTabs protocol not present', at))

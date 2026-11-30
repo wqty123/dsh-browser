@@ -61,31 +61,62 @@ function sidebarFacts(input: CarrierFactsInput): CarrierFacts {
   const at = input.at
   const protocols = input.protocols ?? {}
   const facts: CarrierFacts = {}
+  const missingMethods = (methods: readonly string[] | undefined, required: readonly string[]): readonly string[] =>
+    required.filter(name => methods?.includes(name) !== true)
+  const methodLimitations = (prefix: string, missing: readonly string[]): readonly string[] =>
+    missing.length === 0 ? [] : [`${prefix}-missing-methods:${missing.join('+')}`]
+
   const bridge = protocols.browserBridge !== undefined
+  const bridgeMissing = missingMethods(protocols.browserBridge?.methods, ['acquire', 'release', 'onOpenRequested'])
+  const bridgeComplete = bridge && bridgeMissing.length === 0
   const hostCanSidebar = input.host.kind === 'official-supported' || input.host.kind === 'tauri'
   const bridgeEvidence = [
-    evidence('sidebar-facts', bridge ? 'probed' : 'absent', bridge ? 'desktop browser bridge protocol present' : 'desktop browser bridge protocol not present', at),
+    evidence('sidebar-facts', bridge ? 'probed' : 'absent', bridge
+      ? bridgeComplete ? 'desktop browser bridge protocol present' : `desktop browser bridge missing method(s): ${bridgeMissing.join(', ')}`
+      : 'desktop browser bridge protocol not present', at),
     ...(input.protocolEvidence ?? []),
   ]
-  const sidebarStatus: SupportStatus = bridge ? 'available' : hostCanSidebar ? 'unknown' : 'unavailable'
-  const sidebarFact = fact(sidebarStatus, bridge ? [] : ['bridge-not-probed'], bridgeEvidence)
+  const sidebarStatus: SupportStatus = bridgeComplete ? 'available' : bridge ? 'unavailable' : hostCanSidebar ? 'unknown' : 'unavailable'
+  const sidebarFact = fact(sidebarStatus, bridgeComplete ? [] : bridge ? ['bridge-incomplete', ...methodLimitations('bridge', bridgeMissing)] : ['bridge-not-probed'], bridgeEvidence)
   facts.sidebar = sidebarFact
   put(facts, MANUAL_CAPABILITIES, sidebarFact)
 
-  const nativeStatus: SupportStatus = protocols.nativeViews !== undefined ? 'available' : bridge ? 'unavailable' : sidebarStatus === 'unavailable' ? 'unavailable' : 'unknown'
-  const nativeEvidence = [evidence('sidebar-facts', protocols.nativeViews !== undefined ? 'probed' : bridge ? 'probed' : 'absent', protocols.nativeViews !== undefined ? 'nativeViews protocol present' : 'nativeViews protocol not present', at)]
-  facts.nativeViews = fact(nativeStatus, nativeStatus === 'available' ? [] : ['nativeViews-unavailable-or-unprobed'], nativeEvidence)
+  const nativePresent = protocols.nativeViews !== undefined
+  const nativeMissing = missingMethods(protocols.nativeViews?.methods, ['acquire', 'attach', 'command', 'onState', 'release'])
+  const nativeComplete = nativePresent && nativeMissing.length === 0
+  const nativeStatus: SupportStatus = nativeComplete ? 'available' : nativePresent || bridge ? 'unavailable' : sidebarStatus === 'unavailable' ? 'unavailable' : 'unknown'
+  const nativeEvidence = [evidence('sidebar-facts', nativePresent ? 'probed' : bridge ? 'probed' : 'absent', nativePresent
+    ? nativeComplete ? 'nativeViews protocol present' : `nativeViews protocol missing method(s): ${nativeMissing.join(', ')}`
+    : 'nativeViews protocol not present', at)]
+  facts.nativeViews = fact(nativeStatus, nativeComplete ? [] : ['nativeViews-unavailable-or-unprobed', ...methodLimitations('nativeViews', nativeMissing)], nativeEvidence)
 
   const modes = protocols.childTabs?.modes ?? []
-  const childStatus: SupportStatus = modes.includes('native-opener') ? 'available' : modes.includes('url-only') ? 'degraded' : nativeStatus === 'available' ? 'unavailable' : nativeStatus
-  const childLimitations = modes.includes('native-opener') ? [] : modes.includes('url-only') ? ['url-only', 'no-native-opener'] : ['childTabs-unavailable-or-unprobed']
-  facts['childTabs'] = fact(childStatus, childLimitations, [evidence('sidebar-facts', modes.length > 0 ? 'probed' : 'absent', modes.length > 0 ? `childTabs modes: ${modes.join(', ')}` : 'childTabs protocol not present', at)])
+  const childRequired = modes.includes('native-opener')
+    ? ['registerOwner', 'onCreated', 'onClosed', 'adopt']
+    : modes.includes('url-only') ? ['onRequested'] : []
+  const childMissing = missingMethods(protocols.childTabs?.methods, childRequired)
+  const childComplete = modes.length > 0 && childMissing.length === 0
+  const childStatus: SupportStatus = modes.includes('native-opener') && childComplete
+    ? 'available'
+    : modes.includes('url-only') && childComplete
+      ? 'degraded'
+      : modes.length > 0 || nativeStatus === 'available'
+        ? 'unavailable'
+        : nativeStatus
+  const childLimitations = modes.includes('native-opener') && childComplete
+    ? []
+    : modes.includes('url-only') && childComplete
+      ? ['url-only', 'no-native-opener']
+      : ['childTabs-unavailable-or-unprobed', ...methodLimitations('childTabs', childMissing)]
+  facts['childTabs'] = fact(childStatus, childLimitations, [evidence('sidebar-facts', modes.length > 0 ? 'probed' : 'absent', modes.length > 0
+    ? childComplete ? `childTabs modes: ${modes.join(', ')}` : `childTabs missing method(s): ${childMissing.join(', ')}`
+    : 'childTabs protocol not present', at)])
 
   const automationStatus: SupportStatus = nativeStatus === 'available' ? 'available' : bridge ? 'unknown' : nativeStatus
   const automationLimitations = automationStatus === 'available'
     ? []
     : bridge
-      ? ['legacy-automation-endpoint-not-probed', 'nativeViews-unavailable']
+      ? ['legacy-automation-endpoint-not-probed', 'nativeViews-unavailable', ...methodLimitations('nativeViews', nativeMissing)]
       : ['nativeViews-or-automation-endpoint-required']
   const automationDetail = nativeStatus === 'available'
     ? 'sidebar automation inferred from nativeViews command surface'
