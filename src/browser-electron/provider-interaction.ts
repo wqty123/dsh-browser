@@ -371,7 +371,11 @@ export abstract class ProviderInteraction extends ProviderObservation {
       const active = typeof focused?.active === 'string' ? `focus is on ${focused.active}` : 'nothing has focus'
       throw new BrowserError(`browser: type needs a focused text field, and ${active}; pass a target, or tap the field first`, 'BROWSER_TYPE_NO_FOCUS')
     }
-    const sensitive = focused.sensitive === true
+    // Cross-origin iframes/frames and closed shadow roots cannot be inspected for
+    // <input type="password">; leave sensitivity undefined (unknown) rather than
+    // asserting false so callers can fall back to target/step context.
+    const opaqueFocus = typeof focused.active === 'string' && (focused.active === 'IFRAME' || focused.active === 'FRAME' || focused.active.includes('-'))
+    const sensitive: boolean | undefined = focused.sensitive === true ? true : opaqueFocus ? undefined : false
     try {
       await withTimeout(
         handle.sendCommand('Input.insertText', { text } satisfies CdpInsertTextParams),
@@ -380,13 +384,14 @@ export abstract class ProviderInteraction extends ProviderObservation {
         `browser: type timed out after ${timeoutMs}ms`,
       )
     } catch (error) {
-      const detail = sensitive ? scrubSecret(String(error), text) : String(error)
+      const mayBeSensitive = sensitive === true || (sensitive === undefined && hasTarget && isLikelyPasswordTarget(request.target))
+      const detail = mayBeSensitive ? scrubSecret(String(error), text) : String(error)
       throw new BrowserError(`browser: type failed: ${detail}`, 'BROWSER_TYPE_FAILED', { cause: error })
     }
     // Store the full text so replay re-issues the same input; the history
     // tool masks values when rendering.
     this.record(s, 'type', { text, ...hasTarget ? { target: request.target } : {} }, true)
-    return { sensitive }
+    return sensitive !== undefined ? { sensitive } : {}
   }
 
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */

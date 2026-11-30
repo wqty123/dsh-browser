@@ -149,6 +149,16 @@ test('provider type detects focused password inputs (including shadow DOM/iframe
     err => !err.message.includes(SECRET) && err.message.includes(hiddenPasswordMarker(SECRET)),
   )
   await failingProvider.close(sid2)
+
+  // Cross-origin iframe focus cannot be inspected, so sensitive must be omitted (unknown), not false
+  const iframeHost = makeHost({
+    focused: () => ({ editable: true, active: 'IFRAME' }),
+  })
+  const iframeProvider = new ElectronBrowserProvider(iframeHost)
+  const sid3 = await iframeProvider.open()
+  const iframeRes = await iframeProvider.type(sid3, { text: SECRET })
+  assert.deepEqual(iframeRes, {})
+  await iframeProvider.close(sid3)
 })
 
 test('provider setValue redacts password input values and history while preserving ordinary inputs', async () => {
