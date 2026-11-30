@@ -191,7 +191,9 @@ export function apply(ctx: Context, config: Config = {}): void {
           if (browser === undefined) return undefined
           try { return browser.providerIdForSession(session) } catch { return undefined }
         }
-        const pageBefore = await epochFor(initialSession)
+        // Epoch observation must not delay or reorder the action it describes. Start it in parallel;
+        // the completion path attaches whatever the carrier could observe.
+        const pageBeforeReading = epochFor(initialSession)
         const receipt = browserInvocations.begin({
           tool: name,
           owner,
@@ -200,14 +202,14 @@ export function apply(ctx: Context, config: Config = {}): void {
           tab: argumentTab,
           carrier: carrierFor(initialSession),
           policyRevision: policyRevision(),
-          pageBefore,
         })
         const finish = async (outcome: 'ok' | 'error', error?: unknown) => {
           const finalSession = state.sessionsByTask.get(owner) ?? initialSession
           browserInvocations.finish(receipt, outcome, {
             session: finalSession,
             carrier: carrierFor(finalSession),
-            pageAfter: await epochFor(finalSession),
+            pageBefore: await pageBeforeReading,
+            pageAfter: ['dsh_browser_close_tab', 'dsh_browser_reset', 'dsh_browser_reset_session'].includes(name) ? undefined : await epochFor(finalSession),
             ...outcome === 'error' ? { errorCode: invocationErrorCode(error) } : {},
           })
         }

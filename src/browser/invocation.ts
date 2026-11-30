@@ -37,7 +37,10 @@ export interface ActionReceipt {
 /** Bounded in-memory receipt ledger. Oldest receipts are dropped first. */
 export class InvocationLedger {
   private readonly receipts: ActionReceipt[] = []
-  constructor(private readonly capacity = 512) {}
+  private readonly capacity: number
+  constructor(capacity = 512) {
+    this.capacity = capacity
+  }
 
   begin(input: Omit<ActionReceipt, 'schema' | 'traceId' | 'startedAt' | 'outcome'>): ActionReceipt {
     const receipt: ActionReceipt = {
@@ -52,7 +55,7 @@ export class InvocationLedger {
     return receipt
   }
 
-  finish(receipt: ActionReceipt, outcome: 'ok' | 'error', patch: Partial<Pick<ActionReceipt, 'pageAfter' | 'errorCode' | 'session' | 'tab' | 'carrier'>> = {}): ActionReceipt {
+  finish(receipt: ActionReceipt, outcome: 'ok' | 'error', patch: Partial<Pick<ActionReceipt, 'pageBefore' | 'pageAfter' | 'errorCode' | 'session' | 'tab' | 'carrier'>> = {}): ActionReceipt {
     const finished: ActionReceipt = { ...receipt, ...patch, outcome, finishedAt: new Date().toISOString() }
     const index = this.receipts.indexOf(receipt)
     if (index !== -1) this.receipts[index] = finished
@@ -81,4 +84,14 @@ export function invocationErrorCode(error: unknown): string {
   const code = (error as { code?: unknown } | undefined)?.code
   if (typeof code === 'string' && code !== '') return code
   return error instanceof Error ? error.name || 'Error' : 'Error'
+}
+
+/** Receipt-safe page locator: scheme and host only, never credentials, path, query, or fragment. */
+export function epochUrl(url: string): string {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'about:' ? url : parsed.origin
+  } catch {
+    return 'unknown'
+  }
 }

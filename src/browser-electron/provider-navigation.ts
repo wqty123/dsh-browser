@@ -4,6 +4,7 @@ import { forgetCursor } from './virtual-cursor.ts'
 import { documentReady, mainDocument, type DocumentIdentity } from './document-readiness.ts'
 import type { BrowserOpenRequest, BrowserSessionId } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
+import { epochUrl } from '../browser/invocation.ts'
 import { PROVIDER_TIMEOUTS, CDP_PAGE_NAVIGATE, delay, withTimeout, handleSendEvaluate, type ElectronViewHandle, type Tab, type Session, type CdpNavigateParams } from './provider-core.ts'
 import { ProviderTabs } from './provider-tabs.ts'
 
@@ -39,8 +40,11 @@ export abstract class ProviderNavigation extends ProviderTabs {
   async pageEpoch(session: BrowserSessionId, signal?: AbortSignal): Promise<import('../browser/invocation.ts').PageEpoch | undefined> {
     try {
       const tab = this.activeTab(this.session(session))
-      const document = await this.documentIdentity(tab.handle, signal)
-      return { frameId: document.id, loaderId: document.loaderId, url: document.url }
+      // Receipts are observational, so this probe must not use documentIdentity()'s timeout
+      // interrupt/quarantine path. A frame-tree read failure simply means no epoch was available.
+      const tree = await tab.handle.sendCommand('Page.getFrameTree', undefined, { present: false, initialize: false })
+      const document = mainDocument(tree, { allowErrorDocument: true })
+      return { frameId: document.id, loaderId: document.loaderId, url: epochUrl(document.url) }
     } catch {
       return undefined
     }
