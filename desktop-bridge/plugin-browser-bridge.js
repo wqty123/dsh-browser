@@ -786,6 +786,52 @@ function bindGuest(handle, guest) {
   handles.set(handle, { ...scope, guest })
 }
 
+/**
+ * Close exactly the sidebar tab hosting this guest, through the client's own API.
+ *
+ * The guest's identity (a webContents id for webview guests, a lease for native ones) is enough:
+ * `closePanelGuest` refuses anything that does not belong to this conversation's panel, so a close
+ * here can never reach another session's page.
+ *
+ * @param shell - the shell window's webContents.
+ * @param owner - the conversation whose panel owns the tab.
+ * @param guestId - the guest id as `panelGuests` reports it.
+ */
+async function closePanelGuestById(shell, owner, guestId) {
+  const value = await shell.executeJavaScript(`(() => {
+    const api = globalThis.__dshBuiltinBrowser;
+    if (!api || typeof api.closePanelGuest !== 'function') throw new Error('sidebar close API is unavailable; refresh or upgrade the browser plugin client');
+    return JSON.stringify(api.closePanelGuest(${JSON.stringify(owner)}, ${JSON.stringify(guestId)}));
+  })()`, true)
+  let answer
+  try { answer = JSON.parse(value) } catch { throw new Error('invalid sidebar close reply') }
+  if (answer?.ok !== true || answer.closed !== 1) throw new Error(String(answer?.reason ?? 'the sidebar did not close the requested page'))
+  const guest = guestById(guestId)
+  if (guest === undefined) return
+  const deadline = Date.now() + 2_000
+  while (Date.now() < deadline) {
+    if (guestById(guestId) !== guest || guest.isDestroyed()) {
+      for (const [key, entry] of handles) if (entry.guest === guest) retireHandle(key)
+      return
+    }
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  throw new Error('the sidebar close action did not remove the requested page')
+}
+
+/**
+ * A guest the panel produced that no handle references. Best-effort: an initialization that failed
+ * after the panel created its guest leaves a live tab behind, and without this the only recovery
+ * (`close`/`releaseSession`) had nothing to close it by.
+ */
+async function discardUnclaimedGuest(shell, owner, guestId) {
+  if (shell === undefined || guestId === null || guestId === undefined) return
+  const guest = guestById(guestId)
+  if (guest === undefined || guest.isDestroyed()) return
+  for (const entry of handles.values()) if (entry.guest === guest) return
+  try { await closePanelGuestById(shell, owner, guestId) } catch { /* best effort */ }
+}
+
 async function dispatch(request, checkCurrent, hooks) {
   checkCurrent?.()
   const op = String(request?.op ?? '')
@@ -827,6 +873,22 @@ async function dispatch(request, checkCurrent, hooks) {
     return { ok: true }
   }
   if (op === 'releaseSession') {
+    // `closePages` marks the explicit release (releasePage) that asks for the conversation's panel
+    // PAGES to go, not only the handles that name them: a guest whose ensureSidebar failed is bound
+    // to no handle, so retiring handles alone leaves the tab alive and every later open colliding
+    // with it. The panel's own guest list is the complete set — bound or not — and closePanelGuest
+    // scopes every close to this conversation. A plain session close omits the flag so pages keep
+    // living where the client asks for them.
+    const failures = []
+    if (request.closePages === true && shell !== undefined && /^session-/.test(owner)) {
+      let ids = []
+      try { ids = await panelGuestIds(shell, owner) }
+      catch (error) { failures.push(String(error?.message ?? error)) }
+      for (const id of ids) {
+        try { await closePanelGuestById(shell, owner, id) }
+        catch (error) { failures.push(String(error?.message ?? error)) }
+      }
+    }
     retiredSessions.add(request.handle)
     for (const [key, entry] of handles) {
       if (entry.owner === owner && entry.session === scope.session) retireHandle(key)
@@ -835,6 +897,7 @@ async function dispatch(request, checkCurrent, hooks) {
       const values = JSON.parse(decodeURIComponent(key.slice('dsh-tab:v1:'.length)))
       if (values[0] === owner && values[1] === scope.session) token.cancelled = true
     }
+    if (failures.length > 0) throw new Error('the sidebar session was released but some pages could not be closed: ' + failures.join('; '))
     return { ok: true }
   }
   if (op === 'ensureSidebar') {
@@ -847,40 +910,48 @@ async function dispatch(request, checkCurrent, hooks) {
     checkCurrent?.()
     const first = await evaluatePanelService(shell.id, owner, url, request.handle, undefined, deadline, request.transactionId, hooks)
     checkCurrent?.()
-    if (first.ok !== true) {
-      const error = codedError(first.code || (first.reason === 'panel-not-displayed' ? PANEL_NOT_DISPLAYED : 'panel-initialization-failed'), 'sidebar unavailable (' + String(first.reason ?? 'renderer refused initialization') + ')')
-      if (first.initialization) error.initialization = first.initialization
+    try {
+      if (first.ok !== true) {
+        const error = codedError(first.code || (first.reason === 'panel-not-displayed' ? PANEL_NOT_DISPLAYED : 'panel-initialization-failed'), 'sidebar unavailable (' + String(first.reason ?? 'renderer refused initialization') + ')')
+        if (first.initialization) error.initialization = first.initialization
+        throw error
+      }
+      if (first.guestId === null) throw codedError('BROWSER_DOCUMENT_UNACKNOWLEDGED', 'sidebar initialization did not acknowledge a guest')
+      const guest = guestById(first.guestId)
+      if (!guest || guest.isDestroyed() || !['webview', 'native'].includes(guest.getType())) throw codedError('BROWSER_GUEST_CLOSED', 'the acknowledged sidebar guest is gone')
+      if (guest.getType() === 'native') {
+        const admission = wireHandle(guest.scope, 'tab')
+        const state = nativeGuests.state(guest.id)
+        if (admission.owner !== owner || state?.stage !== 'document' || first.nativeState?.guestId !== guest.id
+          || first.nativeState?.generation !== state.generation || first.nativeState?.frameId !== state.frameId
+          || first.nativeState?.loaderId !== state.loaderId) throw codedError('BROWSER_DOCUMENT_UNACKNOWLEDGED', 'native document generation was not acknowledged')
+      }
+      const existing = handles.get(request.handle)
+      if (existing && existing.guest !== guest) throw codedError('BROWSER_HANDLE_STALE', 'the sidebar returned a replacement guest')
+      let navigation
+      if (first.rendererNavigation || (url !== '' && (first.created || first.navigating))) {
+        if (first.initialization?.stage !== 'attached' || first.initialization.guestId !== String(first.guestId)) {
+          throw codedError('BROWSER_DOCUMENT_UNACKNOWLEDGED', 'the native guest does not match its initialization receipt')
+        }
+        navigation = await committedSidebarNavigation(first.guestId, url)
+        checkCurrent?.()
+        if (!navigation) throw codedError('BROWSER_DOCUMENT_UNACKNOWLEDGED', 'the native guest did not acknowledge the requested document')
+      }
+      if (Date.now() >= deadline) throw codedError('BROWSER_DOCUMENT_TIMEOUT', 'sidebar initialization deadline expired')
+      bindGuest(request.handle, guest)
+      if (!request.attachOnly && !guestShows(guest.id, url)) {
+        navigation = await sendCdp(guest.id, 'Page.navigate', { url }, checkCurrent)
+        checkCurrent?.()
+        if (navigation?.errorText) throw codedError('panel-navigation-failed', String(navigation.errorText))
+      }
+      return { ok: true, created: first.created, id: request.handle, via: 'panel', ...navigation ? { navigation } : {} }
+    } catch (error) {
+      // Whatever the panel produced before this failure is now a live tab no handle names, so
+      // `close`/`releaseSession` had nothing to close it by. Retire it here, unless it is already
+      // bound to another handle (the retry that reattaches an existing page).
+      await discardUnclaimedGuest(shell, owner, first?.guestId)
       throw error
     }
-    if (first.guestId === null) throw codedError('BROWSER_DOCUMENT_UNACKNOWLEDGED', 'sidebar initialization did not acknowledge a guest')
-    const guest = guestById(first.guestId)
-    if (!guest || guest.isDestroyed() || !['webview', 'native'].includes(guest.getType())) throw codedError('BROWSER_GUEST_CLOSED', 'the acknowledged sidebar guest is gone')
-    if (guest.getType() === 'native') {
-      const admission = wireHandle(guest.scope, 'tab')
-      const state = nativeGuests.state(guest.id)
-      if (admission.owner !== owner || state?.stage !== 'document' || first.nativeState?.guestId !== guest.id
-        || first.nativeState?.generation !== state.generation || first.nativeState?.frameId !== state.frameId
-        || first.nativeState?.loaderId !== state.loaderId) throw codedError('BROWSER_DOCUMENT_UNACKNOWLEDGED', 'native document generation was not acknowledged')
-    }
-    const existing = handles.get(request.handle)
-    if (existing && existing.guest !== guest) throw codedError('BROWSER_HANDLE_STALE', 'the sidebar returned a replacement guest')
-    let navigation
-    if (first.rendererNavigation || (url !== '' && (first.created || first.navigating))) {
-      if (first.initialization?.stage !== 'attached' || first.initialization.guestId !== String(first.guestId)) {
-        throw codedError('BROWSER_DOCUMENT_UNACKNOWLEDGED', 'the native guest does not match its initialization receipt')
-      }
-      navigation = await committedSidebarNavigation(first.guestId, url)
-      checkCurrent?.()
-      if (!navigation) throw codedError('BROWSER_DOCUMENT_UNACKNOWLEDGED', 'the native guest did not acknowledge the requested document')
-    }
-    if (Date.now() >= deadline) throw codedError('BROWSER_DOCUMENT_TIMEOUT', 'sidebar initialization deadline expired')
-    bindGuest(request.handle, guest)
-    if (!request.attachOnly && !guestShows(guest.id, url)) {
-      navigation = await sendCdp(guest.id, 'Page.navigate', { url }, checkCurrent)
-      checkCurrent?.()
-      if (navigation?.errorText) throw codedError('panel-navigation-failed', String(navigation.errorText))
-    }
-    return { ok: true, created: first.created, id: request.handle, via: 'panel', ...navigation ? { navigation } : {} }
   }
   if (op === 'collapseSidebar') {
     if (!shell) throw new Error('no shell window to drive')
@@ -921,23 +992,8 @@ async function dispatch(request, checkCurrent, hooks) {
   }
   if (op === 'closePage') {
     if (!shell) throw new Error('no shell window to drive')
-    const value = await shell.executeJavaScript(`(() => {
-      const api = globalThis.__dshBuiltinBrowser;
-      if (!api || typeof api.closePanelGuest !== 'function') throw new Error('sidebar close API is unavailable; refresh or upgrade the browser plugin client');
-      return JSON.stringify(api.closePanelGuest(${JSON.stringify(owner)}, ${JSON.stringify(guest.id)}));
-    })()`, true)
-    let answer
-    try { answer = JSON.parse(value) } catch { throw new Error('invalid sidebar close reply') }
-    if (answer?.ok !== true || answer.closed !== 1) throw new Error(String(answer?.reason ?? 'the sidebar did not close the requested page'))
-    const deadline = Date.now() + 2_000
-    while (Date.now() < deadline) {
-      if (guestById(guest.id) !== guest || guest.isDestroyed()) {
-        for (const [key, entry] of handles) if (entry.guest === guest) retireHandle(key)
-        return { ok: true, closed: 1 }
-      }
-      await new Promise(resolve => setTimeout(resolve, 50))
-    }
-    throw new Error('the sidebar close action did not remove the requested page')
+    await closePanelGuestById(shell, owner, guest.id)
+    return { ok: true, closed: 1 }
   }
   throw new Error(`unknown op ${JSON.stringify(op)}`)
 }

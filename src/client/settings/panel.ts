@@ -2169,6 +2169,15 @@ const react = require("react")
       },
       async initializePanel(sessionId, url, options) {
         const refuse = (code, reason) => ({ ok: false, code, reason, panel: false, guestId: null })
+        // A receipt is published by this conversation's panel controller, which only
+        // exists once the shell renders that conversation's sidebar body — a hidden
+        // surface renders only while a rendering hold is held. Hold it ourselves so a
+        // background session's first open mounts its panel instead of hanging on a
+        // receipt that could never arrive.
+        const selfHold = `init-${options.transactionId ?? viewKey(sessionId, options.viewId)}`
+        const selfHeld = onScreenSession() !== sessionId && !api.isBackgroundRendering(sessionId)
+          && api.holdRendering(sessionId, selfHold, Number.isFinite(options.deadline) ? options.deadline : Date.now() + 30_000)
+        try {
         if (onScreenSession() !== sessionId && !api.isBackgroundRendering(sessionId)) {
           // Opening the tab and binding the sidebar are two steps in the shell, and the binding lands a
           // frame or two later. Waiting for it is not the same as switching conversations — the contract
@@ -2222,6 +2231,9 @@ const react = require("react")
           clearTimeout(timer)
           controller.signal.removeEventListener("abort", closeNative)
           if (initializing.get(key) === transaction) initializing.delete(key)
+        }
+        } finally {
+          if (selfHeld) releaseRendering(selfHold)
         }
       },
       get initializationProtocol() { return initializationReader?.protocolVersion ?? 0 },
@@ -2383,7 +2395,18 @@ const react = require("react")
         if (typeof sessionId !== "string" || !/^session-/.test(sessionId)) return refuse("a conversation id is required")
         if (typeof guestId === "string" && nativeViews() !== undefined) {
           const tabs = sidebarRight.tabsIn(sessionId)
-          const tab = tabs.find(tab => tab.kind === "browser" && initializationReader?.current({ sessionId, tabId: tab.id })?.guestId === guestId)
+          // A native tab whose navigation stalls before document-ready still carries its lease on
+          // the pending initialization receipt: `current` reports no guestId until the page is
+          // ready, so fall back to the receipt the tab is initializing with.
+          const leaseOf = tab => {
+            const observed = initializationReader?.current({ sessionId, tabId: tab.id })?.guestId
+            if (observed !== undefined) return observed
+            const pending = Array.from(pendingTabs.values()).find(value => value.sessionId === sessionId && value.id === tab.id)
+            const url = typeof pending?.url === "string" && pending.url !== "" ? pending.url
+              : typeof tab.url === "string" && tab.url !== "" ? tab.url : tab.params?.url
+            return api.panelInitialization(sessionId, tab.id, url)?.guestId
+          }
+          const tab = tabs.find(tab => tab.kind === "browser" && leaseOf(tab) === guestId)
           if (tab === undefined || typeof sidebarRight.closeIn !== "function") return refuse("the native guest does not belong to this conversation")
           sidebarRight.closeIn(sessionId, tab.id)
           return { ok: true, closed: 1 }

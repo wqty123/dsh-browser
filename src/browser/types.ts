@@ -774,8 +774,10 @@ export interface BrowserProvider {
   exists?(session: BrowserSessionId): boolean
   /** Replay one recorded operation by sequence number. */
   replay(session: BrowserSessionId, seq: number): Promise<void>
-  /** Close the session and destroy its backing surface. Idempotent. */
-  close(session: BrowserSessionId): Promise<void>
+  /** Close the session and destroy its backing surface. Idempotent. `releasePages` asks for
+   *  the conversation's pages to go too — the explicit reset's "close it entirely" — instead
+   *  of leaving that to the session-end setting. */
+  close(session: BrowserSessionId, options?: { readonly releasePages?: boolean }): Promise<void>
 }
 
 /**
