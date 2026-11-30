@@ -466,27 +466,43 @@ async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, de
   // published. `executeJavaScript` reaches the page's main world directly, with no attachment to go
   // stale and no reply to be lost. The guest path keeps CDP, because driving a PAGE genuinely needs
   // it (`Runtime.evaluate`, `Page.*`, `Input.*`).
-  const shell = guestById(shellId)
-  if (shell === undefined || shell.isDestroyed()) {
-    return { ok: false, reason: 'the shell window is gone', panel: false, guestId: null, url: '' }
-  }
-  let value
-  try {
-    value = await shell.executeJavaScript(expression, true)
-  } catch (error) {
-    return {
-      ok: false,
-      reason: 'the shell refused the panel request: ' + String((error && error.message) || error),
-      panel: false,
-      guestId: null,
-      url: '',
+  // The renderer API is published by the plugin's client bundle, which the shell loads during
+  // startup — a tool call fired before it mounts (~8-10s after launch measured on signed alpha3)
+  // used to fail instantly. While the refusal means "the API is not there yet", wait it out until
+  // the request's deadline instead of failing; any other refusal still answers at once.
+  const apiAbsent = parsed => parsed !== null && typeof parsed === 'object'
+    && parsed.ok !== true && parsed.code === 'panel-initialization-failed'
+    && /reload the browser plugin client/.test(String(parsed.reason ?? ''))
+  for (;;) {
+    const shell = guestById(shellId)
+    if (shell === undefined || shell.isDestroyed()) {
+      return { ok: false, reason: 'the shell window is gone', panel: false, guestId: null, url: '' }
     }
-  }
-  if (typeof value !== 'string' || value === '') {
-    return { ok: false, reason: 'the shell did not answer the panel request', panel: false, guestId: null, url: '' }
-  }
-  try {
-    const parsed = JSON.parse(value)
+    let value
+    try {
+      value = await shell.executeJavaScript(expression, true)
+    } catch (error) {
+      return {
+        ok: false,
+        reason: 'the shell refused the panel request: ' + String((error && error.message) || error),
+        panel: false,
+        guestId: null,
+        url: '',
+      }
+    }
+    if (typeof value !== 'string' || value === '') {
+      return { ok: false, reason: 'the shell did not answer the panel request', panel: false, guestId: null, url: '' }
+    }
+    let parsed
+    try {
+      parsed = JSON.parse(value)
+    } catch (error) {
+      return { ok: false, reason: 'the shell answered a shape this bridge does not understand', panel: false, guestId: null, url: '' }
+    }
+    if (apiAbsent(parsed) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 300))
+      continue
+    }
     return {
       ok: parsed?.ok === true,
       ...typeof parsed?.code === 'string' ? { code: parsed.code } : {},
@@ -504,10 +520,9 @@ async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, de
       found: parsed?.found === undefined ? undefined : parsed.found,
       ...parsed?.initialization !== null && typeof parsed?.initialization === 'object'
         ? { initialization: parsed.initialization } : {},
-      ...parsed?.nativeState !== null && typeof parsed?.nativeState === 'object' ? { nativeState: parsed.nativeState } : {},
+      ...parsed?.nativeState !== null && typeof parsed?.nativeState === 'object'
+        ? { nativeState: parsed.nativeState } : {},
     }
-  } catch (error) {
-    return { ok: false, reason: 'the shell answered a shape this bridge does not understand', panel: false, guestId: null, url: '' }
   }
 }
 

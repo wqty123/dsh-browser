@@ -376,3 +376,48 @@ test('a guest page window sorting ahead of the app shell is never evaluated as t
     assert.equal(read.id, 1, 'every panel evaluation lands in the app shell, never the guest window')
   }
 })
+
+test('a tool call before the client half mounts waits for it instead of failing', async () => {
+  // The renderer API is published by the plugin's client bundle, which the shell loads during
+  // startup — ensureSidebar fired in that window used to fail instantly. The refusal that means
+  // "the API is not there yet" is retried until the request's deadline; every other refusal
+  // still answers at once.
+  const guest = new FakeContents(7, 'webview', 'https://example.com/')
+  const absent = { ok: false, code: 'panel-initialization-failed', reason: 'reload the browser plugin client for transactional sidebar initialization' }
+  reset(async placement => placement < 4 ? absent
+    : { ok: true, created: true, panel: true, guestId: 7, url: 'https://example.com/', rendererNavigation: true, initialization: { stage: 'attached', guestId: '7' } }, guest)
+
+  const started = Date.now()
+  const answer = await handle({ op: 'ensureSidebar', handle: wire('session-a'), url: 'https://example.com/' })
+
+  assert.equal(answer.ok, true)
+  assert.equal(answer.id, wire('session-a'))
+  assert.equal(seen.placements.length, 4, 'it kept asking until the API mounted')
+  assert.ok(Date.now() - started >= 800, 'it waited for the mount (3 retries), took ' + String(Date.now() - started) + 'ms')
+  assert.deepEqual(seen.clicks, [], 'and still nothing was clicked')
+})
+
+test('a client half that never mounts still fails when the deadline passes', async () => {
+  const absent = { ok: false, code: 'panel-initialization-failed', reason: 'reload the browser plugin client for transactional sidebar initialization' }
+  reset(() => absent)
+
+  const started = Date.now()
+  await assert.rejects(
+    () => handle({ op: 'ensureSidebar', handle: wire('session-a'), url: 'https://example.com/', deadline: Date.now() + 1_000 }),
+    /sidebar initialization deadline expired|reload the browser plugin client/,
+  )
+  assert.ok(Date.now() - started >= 900, 'it honoured the deadline, took ' + String(Date.now() - started) + 'ms')
+  assert.ok(seen.placements.length >= 2, 'the wait actually retried, ' + String(seen.placements.length) + ' placements')
+})
+
+test('a different renderer refusal still answers at once, with no waiting', async () => {
+  reset(() => ({ ok: false, code: 'panel-initialization-failed', reason: 'this conversation\'s sidebar is not mounted', panel: false, guestId: null }))
+
+  const started = Date.now()
+  await assert.rejects(
+    () => handle({ op: 'ensureSidebar', handle: wire('session-a'), url: 'https://example.com/' }),
+    /not mounted/,
+  )
+  assert.ok(Date.now() - started < 800, 'a non-startup refusal is not retried, took ' + String(Date.now() - started) + 'ms')
+  assert.equal(seen.placements.length, 1)
+})
