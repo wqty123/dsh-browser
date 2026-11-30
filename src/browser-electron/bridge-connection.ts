@@ -27,7 +27,7 @@ import { bridgePackageError } from '../bridge-compatibility.ts'
 export type BridgeRequest =
   | { readonly op: 'version' }
   | { readonly op: 'list'; readonly handle?: BrowserSessionWireId }
-  | { readonly op: 'collapseSidebar' | 'releaseSession'; readonly handle: BrowserSessionWireId }
+  | { readonly op: 'collapseSidebar' | 'releaseSession'; readonly handle: BrowserSessionWireId; readonly closePages?: boolean }
   | { readonly op: 'ensureSidebar'; readonly handle: BrowserTabWireId; readonly deadline: number; readonly transactionId: string; readonly url?: string; readonly attachOnly?: boolean }
   | { readonly op: 'cancelSidebar'; readonly handle: BrowserTabWireId; readonly transactionId: string }
   | { readonly op: 'adoptPage' | 'closePage' | 'showTab' | 'releaseTab'; readonly handle: BrowserTabWireId }

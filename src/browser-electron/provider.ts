@@ -459,19 +459,23 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     }
   }
 
-  /** Close the session and destroy all its views. Idempotent. */
-  async close(session: BrowserSessionId): Promise<void> {
+  /** Close the session and destroy all its views. Idempotent. `releasePages` asks for the
+   *  conversation's pages to go too — the explicit reset's "close it entirely" — instead of
+   *  leaving that to the session-end setting. */
+  async close(session: BrowserSessionId, options?: { readonly releasePages?: boolean }): Promise<void> {
     const existing = this.sessions.get(session)
     if (existing !== undefined) {
       this.sessions.delete(session)
-      const keepPages = this.settingsSource === undefined || this.settingsSource().ui.closeWithSession !== true
-      for (const tab of existing.tabs) this.destroyTab(tab, { keepPage: keepPages })
+      const releasePages = options?.releasePages === true
+        || (this.settingsSource !== undefined && this.settingsSource().ui.closeWithSession === true)
+      for (const tab of existing.tabs) this.destroyTab(tab, { keepPage: !releasePages })
       // Releasing the browser at session end is a setting, not fixed behaviour
-      // (requirements §3). A self-hosted carrier already tore its window down with
-      // the views above; the desktop's sidebar does not, so it is asked explicitly
-      // — and its cookies plus the browsing history outlive the page either way.
+      // (requirements §3); an explicit release asks for it directly. A self-hosted carrier
+      // already tore its window down with the views above; the desktop's sidebar does not,
+      // so it is asked explicitly — and its cookies plus the browsing history outlive the
+      // page either way.
       try {
-        if (this.settingsSource !== undefined && this.settingsSource().ui.closeWithSession) {
+        if (releasePages) {
           // Never release another conversation's pages.
           await this.host.releasePage?.(this.carrierScope(existing))
         }

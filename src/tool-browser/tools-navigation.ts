@@ -776,7 +776,9 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       const session = state.sessionsByTask.get(key)
       if (session !== undefined) {
         try {
-          await browser.close(session)
+          // An explicit reset closes the session entirely — pages included, whatever the
+          // session-end keep-pages setting says.
+          await browser.close(session, { releasePages: true })
         } finally {
           // Always forget the mapping so the next call opens a fresh session,
           // even if the provider close threw (the session is half-closed).

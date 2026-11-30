@@ -2395,7 +2395,18 @@ const react = require("react")
         if (typeof sessionId !== "string" || !/^session-/.test(sessionId)) return refuse("a conversation id is required")
         if (typeof guestId === "string" && nativeViews() !== undefined) {
           const tabs = sidebarRight.tabsIn(sessionId)
-          const tab = tabs.find(tab => tab.kind === "browser" && initializationReader?.current({ sessionId, tabId: tab.id })?.guestId === guestId)
+          // A native tab whose navigation stalls before document-ready still carries its lease on
+          // the pending initialization receipt: `current` reports no guestId until the page is
+          // ready, so fall back to the receipt the tab is initializing with.
+          const leaseOf = tab => {
+            const observed = initializationReader?.current({ sessionId, tabId: tab.id })?.guestId
+            if (observed !== undefined) return observed
+            const pending = Array.from(pendingTabs.values()).find(value => value.sessionId === sessionId && value.id === tab.id)
+            const url = typeof pending?.url === "string" && pending.url !== "" ? pending.url
+              : typeof tab.url === "string" && tab.url !== "" ? tab.url : tab.params?.url
+            return api.panelInitialization(sessionId, tab.id, url)?.guestId
+          }
+          const tab = tabs.find(tab => tab.kind === "browser" && leaseOf(tab) === guestId)
           if (tab === undefined || typeof sidebarRight.closeIn !== "function") return refuse("the native guest does not belong to this conversation")
           sidebarRight.closeIn(sessionId, tab.id)
           return { ok: true, closed: 1 }
