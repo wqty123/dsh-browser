@@ -525,26 +525,44 @@ export async function closeStaleMaintenanceProgressWindows(
 ): Promise<number> {
   const base = dirname(directory)
   const current = basename(directory)
-  let closed = 0
   let entries: string[]
   try {
     entries = (await readdir(base, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name)
   } catch {
     return 0
   }
+  const stale: { jobId: string; pid: number }[] = []
   for (const entry of entries) {
     if (entry === current || !/^(?:install|uninstall|reinstall)-[A-Za-z0-9]+$/.test(entry)) continue
     try {
       const record = JSON.parse(await readFile(join(base, entry, 'progress-notification.json'), 'utf8')) as {
         started?: unknown; pid?: unknown; jobId?: unknown
       }
-      if (record?.started !== true || record?.jobId !== entry
-        || typeof record?.pid !== 'number' || !Number.isInteger(record.pid) || record.pid <= 0) continue
-      // Exit races are expected: the window may already be closing on its own timer.
-      if (process.platform === 'win32')
-        await (deps.execute ?? execute)('taskkill', ['/F', '/T', '/PID', String(record.pid)], 15_000).catch(() => {})
-      closed += 1
+      if (record?.started === true && record?.jobId === entry
+        && typeof record?.pid === 'number' && Number.isInteger(record.pid) && record.pid > 0)
+        stale.push({ jobId: entry, pid: record.pid })
     } catch { /* a missing or half-written record is not actionable */ }
+  }
+  if (stale.length === 0 || process.platform !== 'win32') return 0
+  const run = deps.execute ?? execute
+  // A saved pid may have been reused by an unrelated app once its window closed, so kill only
+  // a process whose own command line says it is THAT job's progress window.
+  const script = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'maintenance-progress\\.ps1' } | Select-Object ProcessId, CommandLine | ConvertTo-Json -Compress`
+  const answer = await run(windowsPowerShellPath(),
+    ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShellScript(script)], 15_000).catch(() => undefined)
+  let live: { ProcessId?: unknown; CommandLine?: unknown }[] = []
+  try {
+    const parsed = JSON.parse((answer?.stdout ?? '').replace(/^﻿/, '').trim()) as { ProcessId?: unknown; CommandLine?: unknown } | { ProcessId?: unknown; CommandLine?: unknown }[]
+    live = Array.isArray(parsed) ? parsed : [parsed]
+  } catch { live = [] }
+  let closed = 0
+  for (const window of stale) {
+    const own = live.find(p => p.ProcessId === window.pid && typeof p.CommandLine === 'string'
+      && (p.CommandLine.includes(`-JobId ${window.jobId}`) || p.CommandLine.includes(join(window.jobId, 'state.json'))))
+    if (own === undefined) continue
+    // Exit races are expected: the window may already be closing on its own timer.
+    await run('taskkill', ['/F', '/T', '/PID', String(window.pid)], 15_000).catch(() => {})
+    closed += 1
   }
   return closed
 }

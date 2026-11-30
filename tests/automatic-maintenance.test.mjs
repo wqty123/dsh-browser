@@ -330,21 +330,33 @@ test('the real notification broker remains disabled in the test process', async 
 test('a new progress window supersedes the failure windows of earlier jobs', async t => {
   const f = fixture(t)
   const base = dirname(f.jobDirectory)
-  for (const [jobId, pid] of [['install-a1b2c3', 1111], ['uninstall-d4e5f6', 2222]]) {
+  for (const [jobId, pid] of [['install-a1b2c3', 1111], ['uninstall-d4e5f6', 2222], ['install-aa00bb', 3333]]) {
     const dir = join(base, jobId)
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'progress-notification.json'), JSON.stringify({ started: true, at: '2026-11-30T00:00:00.000Z', pid, jobId }))
   }
   const killed = []
   const closed = await closeStaleMaintenanceProgressWindows(f.jobDirectory, {
-    execute: async (command, args) => { killed.push(args.join(' ')); return { code: 0, output: '', stdout: '' } },
+    execute: async (command, args) => {
+      if (command === 'taskkill') { killed.push(args.join(' ')); return { code: 0, output: '', stdout: '' } }
+      // The live-process query answers only processes whose command line is the helper's —
+      // pid 3333 was reused by an unrelated app and must not be touched.
+      return { code: 0, output: '', stdout: JSON.stringify([
+        { ProcessId: 1111, CommandLine: 'powershell -File maintenance-progress.ps1 -JobId install-a1b2c3' },
+        { ProcessId: 2222, CommandLine: `powershell -File maintenance-progress.ps1 -StatePath ${join(base, 'uninstall-d4e5f6', 'state.json')}` },
+        { ProcessId: 9999, CommandLine: 'powershell -File maintenance-progress.ps1 -JobId install-other' },
+      ]) }
+    },
   })
-  assert.equal(closed, process.platform === 'win32' ? 2 : 2)
   if (process.platform === 'win32') {
+    assert.equal(closed, 2, 'the two stale windows close; the reused pid does not')
     assert.equal(killed.length, 2)
     assert.ok(killed.some(a => a.includes('1111')))
     assert.ok(killed.some(a => a.includes('2222')))
-    assert.ok(killed.every(a => !a.includes('2468')))
+    assert.ok(killed.every(a => !a.includes('3333') && !a.includes('9999')))
+  } else {
+    assert.equal(closed, 0, 'the progress window exists on Windows only')
+    assert.equal(killed.length, 0)
   }
   // The launch path also closes stale windows before its own notification opens.
   let closeCalls = 0
