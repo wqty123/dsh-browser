@@ -525,6 +525,8 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
   private readonly headlessMode: HeadlessMode
   private readonly isQuiet: () => boolean
   private readonly profileError?: string
+  get carrierName(): string { return this.browser.kind }
+
   constructor(
     browser: DetectedBrowser,
     profileDir: string,

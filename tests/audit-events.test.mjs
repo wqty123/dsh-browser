@@ -1,0 +1,86 @@
+import { beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer, request } from 'node:http'
+import { once } from 'node:events'
+import { browserAudit } from '../lib/browser/audit.js'
+import { browserInvocations, InvocationLedger } from '../lib/browser/invocation.js'
+import { handleAudit } from '../lib/browser-electron/audit-route.js'
+
+beforeEach(() => {
+  browserAudit.clear()
+  browserAudit.setEnabled(true)
+  browserInvocations.clear()
+})
+
+async function call(method, body) {
+  const server = createServer((req, res) => handleAudit(req, res))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const address = server.address()
+    const response = await new Promise((resolve, reject) => {
+      const req = request({
+        host: '127.0.0.1', port: address.port, path: '/dsh-builtin-browser/audit', method,
+        headers: { 'user-agent': 'Mozilla/5.0 test', 'accept-language': 'en', 'content-type': 'application/json' },
+      }, resolve)
+      req.end(body === undefined ? undefined : JSON.stringify(body))
+      req.on('error', reject)
+    })
+    let text = ''
+    for await (const chunk of response) text += chunk
+    return { status: response.statusCode, text, json: text === '' ? undefined : JSON.parse(text) }
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
+}
+
+function finish(tool, outcome = 'ok') {
+  const receipt = browserInvocations.begin({ tool, owner: 'owner', session: 'session', carrier: 'carrier', policyRevision: 'policy' })
+  return browserInvocations.finish(receipt, outcome)
+}
+
+test('download auth takeover and reference completions become metadata-only audit events', () => {
+  finish('dsh_browser_download')
+  finish('dsh_browser_auth', 'error')
+  finish('dsh_browser_request_takeover')
+  finish('dsh_browser_reference_capture')
+  finish('dsh_browser_snapshot')
+  const kinds = browserAudit.list().map(event => event.kind)
+  assert.deepEqual(kinds, ['download', 'auth', 'takeover', 'reference'])
+  assert.equal(browserAudit.list().every(event => event.traceId && event.owner === 'owner' && event.session === 'session'), true)
+  assert.equal(browserAudit.list()[1].outcome, 'error')
+  assert.doesNotMatch(JSON.stringify(browserAudit.list()), /cookie|password|secret-value|page-body/i)
+})
+
+test('the audit route exports diagnostics and can disable future recording without deleting receipts', async () => {
+  finish('dsh_browser_download')
+  const before = await call('GET')
+  assert.equal(before.status, 200)
+  assert.equal(before.json.audit.schema, 'dsh.browser.audit-export/v1')
+  assert.equal(before.json.audit.enabled, true)
+  assert.equal(before.json.audit.events.length, 1)
+  assert.equal(before.json.audit.receipts.length, 1)
+
+  const disabled = await call('POST', { enabled: false })
+  assert.equal(disabled.status, 200)
+  finish('dsh_browser_auth')
+  assert.equal(browserAudit.list().length, 1)
+  assert.equal(browserInvocations.list().length, 2)
+
+  const enabled = await call('POST', { enabled: true })
+  assert.equal(enabled.status, 200)
+  finish('dsh_browser_reference_capture')
+  assert.equal(browserAudit.list().length, 2)
+})
+
+test('the audit route clears retained events and rejects malformed writes and foreign metadata', async () => {
+  finish('dsh_browser_download')
+  const cleared = await call('DELETE')
+  assert.equal(cleared.status, 200)
+  assert.equal(browserAudit.list().length, 0)
+  assert.equal(browserInvocations.list().length, 1, 'clearing audit does not destroy invocation receipts')
+
+  assert.equal((await call('POST', {})).status, 400)
+  assert.equal((await call('PUT', { enabled: true })).status, 405)
+})

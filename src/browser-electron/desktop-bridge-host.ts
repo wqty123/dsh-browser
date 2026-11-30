@@ -31,6 +31,7 @@ interface View {
 
 export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
   readonly referenceOverlayOwner = 'client' as const
+  readonly carrierName = 'desktop-sidebar'
   private readonly connection: BridgeConnection
   private readonly views = new Map<string, View>()
   private readonly orphaned = new Map<BrowserTabWireId, BrowserSessionWireId>()
