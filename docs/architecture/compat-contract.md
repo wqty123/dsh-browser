@@ -53,3 +53,8 @@ L2 仍处在 shadow mode：它把 L1 事实和 settings gates 编译为不可变
 - 每个 planned 决策按 `precheck → backup → apply → verify → restore(on-failure)` 排列，并在 `owners` 中指向现有实现（`host-patch-maintenance.ts`、`bridge-maintenance.ts`、`maintenance-broker.ts`、`bridge-install.ts`、`dsh-host-patch/apply.mjs`）。backup 与 host patch 的 restore 标记为 `delegated`：它们发生在 patcher/installer 自己的事务里。
 - `runMaintenancePlan(decision, adapters)` 只调用现有显式入口提供的 adapters：refused 决策不调用任何 adapter；precheck 失败不写也不 restore；backup/apply/verify 失败时只调用一次 owner 的 restore，host patch 的 restore 只报告 patcher 事务回滚的结果，不再写第二次。
 - 写入仍然只发生在原有显式入口（`HOST_PATCH_ROUTE`、`BRIDGE_ACTION_ROUTE`、`AUTOMATIC_MAINTENANCE_ROUTE`）。`tests/maintenance-orchestrator.test.mjs` 冻结第三方零写入、阶段顺序与失败回滚行为。
+## Web iframe manual-navigation degradation
+
+The Web sidebar iframe is a manual-navigation carrier, not an automation carrier. When no controllable sidebar/CDP bridge exists on a Web host, `dsh_browser_open` may place an HTTP(S) page in the iframe and report `carrier: "web-panel-manual"`; it must not fabricate a session, snapshot, or automation success. Tools that need CDP then fail closed with an explicit decision pointing to `surface: "builtin"` or a CDP-backed Chrome/Edge/Desktop sidebar.
+
+This degradation does not relax the guest proxy boundary: loopback, private/link-local addresses, credentials in URLs, non-HTTP(S) schemes, DNS-rebinding resolution changes, and DSH-host targets remain refused by the proxy. Manual means human-visible navigation only, never a network or automation bypass.

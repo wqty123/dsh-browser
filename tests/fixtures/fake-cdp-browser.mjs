@@ -28,7 +28,8 @@ import { createServer } from 'node:http'
 function createFakeBrowser(options = {}) {
   const browserName = options.browserName ?? 'Fake/1.0'
   /** Pages that exist before the client connects; never created by a command. */
-  const preexisting = [...(options.blanks ?? [])]
+  const pageDetails = new Map((options.pages ?? []).map(page => [page.targetId, page]))
+  const preexisting = [...(options.blanks ?? []), ...pageDetails.keys()]
   /** Pages created through `Target.createTarget`. */
   const created = []
   /** Target ids closed through `Target.closeTarget`. */
@@ -115,7 +116,10 @@ function createFakeBrowser(options = {}) {
       const ids = discoveryEnabled ? [...preexisting, ...created] : [...created]
       return {
         id: message.id,
-        result: options.invalidInventory ? {} : { targetInfos: ids.map(targetId => ({ targetId, type: 'page', url: 'about:blank' })) },
+        result: options.invalidInventory ? {} : { targetInfos: ids.map(targetId => {
+          const page = pageDetails.get(targetId)
+          return { targetId, type: page?.type ?? 'page', url: page?.url ?? 'about:blank' }
+        }) },
       }
     }
     if (message.method === 'Target.closeTarget') {

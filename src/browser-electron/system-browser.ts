@@ -197,6 +197,22 @@ function isBlankUrl(url: unknown): boolean {
     || url.startsWith('chrome://new-tab-page')
 }
 
+/**
+ * Whether a page is browser chrome rather than user content.
+ *
+ * Used only for ATTACHMENT choice, never for closing. It is deliberately broader than
+ * {@link isBlankUrl}: chrome://settings is not a page automation should silently take over,
+ * while a loose blank-only rule would count it as user content and block single-page attach.
+ */
+function isInternalTargetUrl(url: unknown): boolean {
+  if (typeof url !== 'string' || url === '') return true
+  return url.startsWith('about:')
+    || url.startsWith('chrome://')
+    || url.startsWith('edge://')
+    || url.startsWith('chrome-extension://')
+    || url.startsWith('devtools://')
+}
+
 function expandLocation(location: string, env: NodeJS.ProcessEnv): string {
   return location.replace(/%([^%]+)%/g, (whole, name: string) =>
     env[name] ?? env[name.toUpperCase()] ?? env[name.toLowerCase()] ?? whole)
@@ -479,6 +495,8 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
    * answering.
    */
   private clientSuspect = false
+  /** Whether the live CDP client belongs to a browser that already existed, rather than one this host launched. */
+  private attachedExistingBrowser = false
   private child: ChildProcess | undefined
   private launchParked = false
   private profileLease: ProfileLease | undefined
@@ -742,6 +760,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
       if (this.disposed || Date.now() >= deadline) { client.close(); return undefined }
       this.launchParked = false
       this.client = client
+      this.attachedExistingBrowser = true
       this.placeOpenedWindows(client)
       this.plainUserAgent = undefined
       return client
@@ -1056,6 +1075,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
               if (this.disposed) { client.close(); break }
               client.headless = launch.headless
               this.client = client
+              this.attachedExistingBrowser = false
               this.placeOpenedWindows(client)
               this.plainUserAgent = undefined
               return client
@@ -1183,7 +1203,12 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
 
   createView(identity?: BrowserTabWireId): ElectronViewHandle {
     const viewId = identity ?? tabWireId({ owner: 'standalone', session: randomUUID(), tab: randomUUID() })
-    readTabHandle(viewId)
+    const handleIdentity = readTabHandle(viewId)
+    const sessionKey = `${handleIdentity.owner}\0${handleIdentity.session}`
+    // The first view a session materializes may inherit a prepared single-page browser. Every
+    // later view is an explicit additional/replacement tab and must get its own target instead.
+    if (this.viewSessions.has(sessionKey)) this.freshTargetViews.add(viewId)
+    else this.viewSessions.add(sessionKey)
     return {
       id: viewId,
       // This is the real browser, not Electron: CDP's JPEG encoder works here, so the
@@ -1295,6 +1320,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
   destroyView(handle: ElectronViewHandle, _options?: { readonly keepPage?: boolean }): void {
     const cachedView = this.views.get(handle.id)
     this.views.delete(handle.id)
+    this.freshTargetViews.delete(handle.id)
     if (cachedView === undefined) return
     const session = cachedView.session
     const targetId = this.sessions.get(session)
@@ -1502,12 +1528,18 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     this.targetBuilds.set(client, building)
     await previous
     try {
-      const adopted = await this.adoptBlankTarget(client)
+      const freshTarget = this.freshTargetViews.has(viewId)
+      const prepared = this.attachedExistingBrowser && !freshTarget
+        ? await this.adoptSingleContentTarget(client)
+        : undefined
+      const adopted = prepared ?? await this.adoptBlankTarget(client)
       const targetId = adopted ?? await this.createTarget(client, viewId)
       const attached = await client.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: string }
       const sessionId = attached?.sessionId
       if (typeof sessionId !== 'string') throw new Error('dsh-builtin-browser: the browser did not attach to the new page')
-      if (adopted !== undefined) this.rememberTarget(client, targetId, viewId)
+      // A blank startup tab carries no user document, so legacy ownership semantics still apply:
+      // the session may explicitly close it. A prepared content page remains detach-only.
+      if (adopted !== undefined && prepared === undefined) this.rememberTarget(client, targetId, viewId)
       await this.clearDisplays(client, sessionId, targetId)
       await this.presentAsChrome(client, sessionId)
       this.sessions.set(sessionId, targetId)
@@ -1542,6 +1574,28 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     this.sessions.set(sessionId, targetId)
     this.views.set(handle.id, { session: sessionId, client })
     return handle
+  }
+
+  /**
+   * Adopt the one user-content page an attached browser already has.
+   *
+   * This mirrors browser-use's CDP attach semantics: when the operator pointed us at a browser
+   * with exactly one real page, that page is the prepared context and a fresh blank tab would hide
+   * it. Two or more content pages are ambiguous, so this returns undefined and the normal blank /
+   * created target path leaves the choice to `list_tabs` instead of guessing.
+   */
+  private async adoptSingleContentTarget(client: CdpClient): Promise<string | undefined> {
+    const listed = await client.send('Target.getTargets', {}) as {
+      targetInfos?: Array<{ targetId?: string; type?: string; url?: string }>
+    }
+    if (!Array.isArray(listed?.targetInfos)) throw new Error('dsh-builtin-browser: the browser did not acknowledge its target inventory')
+    const claimed = new Set(this.sessions.values())
+    const content = listed.targetInfos.filter(entry => entry.type === 'page'
+      && typeof entry.targetId === 'string'
+      && !isInternalTargetUrl(entry.url))
+    if (content.length !== 1) return undefined
+    const targetId = content[0]?.targetId
+    return targetId !== undefined && !claimed.has(targetId) ? targetId : undefined
   }
 
   private async adoptBlankTarget(client: CdpClient): Promise<string | undefined> {
@@ -1863,6 +1917,12 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
 
   /** Serialises page selection/creation and attachment for each browser connection. */
   private readonly targetBuilds = new WeakMap<CdpClient, Promise<void>>()
+
+  /** owner/session pairs that have already minted their first view. */
+  private readonly viewSessions = new Set<string>()
+
+  /** Additional tabs in a session, which must never inherit a prepared browser page. */
+  private readonly freshTargetViews = new Set<string>()
 
   /** sessionId -> targetId, so a destroyed view can close the right page. */
   private readonly sessions = new Map<string, string>()

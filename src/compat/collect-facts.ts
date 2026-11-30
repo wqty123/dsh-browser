@@ -36,6 +36,7 @@ export interface CollectCompatibilityFactsOptions {
   readonly arch?: string
   readonly web?: boolean
   readonly webPanelPresent?: boolean
+  readonly webPatchable?: boolean
   readonly at?: string
 }
 
@@ -56,6 +57,7 @@ export function collectCompatibilityFacts(options: CollectCompatibilityFactsOpti
     platform,
     arch: options.arch,
     web: options.web,
+    webPatchable: options.webPatchable,
     at,
   })
   const protocolFacts = probeHostProtocols(options.scope ?? globalThis, at)

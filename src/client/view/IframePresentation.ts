@@ -14,6 +14,7 @@ import { dispatchChildTab } from '../browser/child-tabs.ts'
 import { discardCredentialCandidates, publishCredentialCandidate } from '../browser/credential-candidates.ts'
 import { reportReferenceCaptureFailure } from '../reference-intents.ts'
 import type { BrowserChildTabRequest } from '../../types.ts'
+import { isGuestProxyUrl } from '../browser/guest-proxy-url.ts'
 
 /** Route Web pages through the opaque-origin proxy. */
 function guestAccessToken(): string {
@@ -24,7 +25,7 @@ function guestAccessToken(): string {
 
 function guestProxyUrl(url: string, context: string): string {
   if (!/^https?:\/\//iu.test(url)) return url
-  if (url.includes(GUEST_ROUTE)) return url
+  if (isGuestProxyUrl(url, location.origin, GUEST_ROUTE)) return url
   const token = guestAccessToken()
   return `${location.origin}${GUEST_ROUTE}?u=${encodeURIComponent(url)}&runtime=3&storage-context=${encodeURIComponent(context)}`
     + (token === '' ? '' : `&${GUEST_ACCESS_PARAM}=${encodeURIComponent(token)}`)

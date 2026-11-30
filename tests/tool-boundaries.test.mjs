@@ -200,3 +200,34 @@ test('batch masks password field and focused password type output while preservi
   assert.match(JSON.stringify(visible), /visible/)
   assert.match(JSON.stringify(visible), /typed/)
 })
+
+test('batch preflights script-only steps while script-free batches still run with execute disabled', async () => {
+  const dir = join(root, 'dsh-builtin-browser-host')
+  await mkdir(dir, { recursive: true })
+  const file = join(dir, 'settings.json')
+  await writeFile(file, JSON.stringify({ actions: { allowExecute: false } }))
+  const browser = {
+    open: async () => 'browser:batch-gate', exists: () => true,
+    execute: async () => { throw new Error('arbitrary script refused') },
+    pageOperation: async () => ({ ok: true, value: 3 }),
+  }
+  const { run } = await mount(browser)
+  const plain = await run('do', { steps: [{ open: 'https://fixture.test/page' }, { sleep_ms: 0 }] })
+  assert.equal(plain.ok, true)
+  await assert.rejects(run('do', { steps: [{ wait_js: 'true' }] }), error => error.code === 'BROWSER_EXECUTE_DISABLED' && /remove eval\/wait_js\/check\.js/.test(error.message))
+  await unlink(file).catch(() => {})
+})
+
+test('auth is hidden only when both cookie gates are off, and operation gates fail before opening a session', async () => {
+  const dir = join(root, 'dsh-builtin-browser-host')
+  await mkdir(dir, { recursive: true })
+  const file = join(dir, 'settings.json')
+  await writeFile(file, JSON.stringify({ credentials: { allowRead: false }, actions: { allowCredentialWrite: false } }))
+  const browser = { open: async () => 'browser:auth-gate', exists: () => true, pageOperation: async () => ({ ok: true, value: 3 }) }
+  const mounted = await mount(browser)
+  assert.equal(mounted.tool('auth'), undefined)
+  await writeFile(file, JSON.stringify({ credentials: { allowRead: false }, actions: { allowCredentialWrite: true } }))
+  const partial = await mount(browser)
+  await assert.rejects(partial.run('auth', { action: 'flush' }), error => error.code === 'BROWSER_AUTH_DISABLED')
+  await unlink(file).catch(() => {})
+})
