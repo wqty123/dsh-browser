@@ -203,6 +203,18 @@ export function apply(ctx: Context, config: Config = {}): void {
           carrier: carrierFor(initialSession),
           policyRevision: policyRevision(),
         })
+        const resultFailure = (value: unknown): { code: string } | undefined => {
+          if (name === 'dsh_browser_reference_capture' && (value as { ok?: unknown } | undefined)?.ok !== true) return { code: 'REFERENCE_CAPTURE_EMPTY' }
+          if (name === 'dsh_browser_reference_reveal') {
+            const status = (value as { status?: unknown } | undefined)?.status
+            if (status !== 'revealed') return { code: `REFERENCE_REVEAL_${typeof status === 'string' ? status.replaceAll('-', '_').toUpperCase() : 'FAILED'}` }
+          }
+          if (name === TAKEOVER_TOOL) {
+            const outcome = (value as { outcome?: unknown } | undefined)?.outcome
+            if (outcome !== 'done') return { code: `BROWSER_TAKEOVER_${typeof outcome === 'string' ? outcome.toUpperCase() : 'FAILED'}` }
+          }
+          return undefined
+        }
         const finish = async (outcome: 'ok' | 'error', error?: unknown) => {
           const finalSession = state.sessionsByTask.get(owner) ?? initialSession
           browserInvocations.finish(receipt, outcome, {
@@ -231,7 +243,8 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           try {
             const value = await execute(args, exec)
-            await finish('ok')
+            const failure = resultFailure(value)
+            await finish(failure === undefined ? 'ok' : 'error', failure)
             return value
           } catch (error) {
             const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
