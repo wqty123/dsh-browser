@@ -275,10 +275,22 @@ test('the probe also waits through a clean restart, when no endpoint file surviv
   t.after(() => { if (oldWait === undefined) delete process.env[waitOverride]; else process.env[waitOverride] = oldWait })
   let discoveries = 0
   const h = harness(t, 'bundled', async () => { discoveries += 1; return discoveries > 4 ? new Sidebar() : undefined })
+  // A clean quit deletes the endpoint file, so the wait needs both halves of the bridge install:
+  // the main extension in this home's desktop profile, and the patch present in the install tree
+  // (a fake patched DSH Desktop: identity manifest + a main entry carrying the extension marker,
+  // no app.asar).
   const markerDir = join(process.env.DSH_HOME, 'profiles', 'desktop', 'node_modules', 'dsh-builtin-browser')
   fs.mkdirSync(markerDir, { recursive: true })
   fs.writeFileSync(join(markerDir, 'package.json'),
     JSON.stringify({ name: 'dsh-builtin-browser', version: '1.1.0', dsh: { desktop: { main: './desktop-bridge/main.mjs' } } }))
+  const install = join(process.env.DSH_HOME, 'fake-install')
+  mkdirSync(join(install, 'resources', 'app', 'lib'), { recursive: true })
+  fs.writeFileSync(join(install, 'resources', 'app', 'package.json'),
+    JSON.stringify({ name: '@deepseek-ai/dsh-desktop', version: '0.2.3' }))
+  fs.writeFileSync(join(install, 'resources', 'app', 'lib', 'main.js'), '//#region lib/types/main-extensions.js\n')
+  const oldPath = process.env.DSH_DESKTOP_PATH
+  process.env.DSH_DESKTOP_PATH = install
+  t.after(() => { if (oldPath === undefined) delete process.env.DSH_DESKTOP_PATH; else process.env.DSH_DESKTOP_PATH = oldPath })
   const reply = await h.current.createView(testTab('task')).sendCommand('Runtime.evaluate')
   assert.equal(reply.owner, 'task')
   assert.ok(discoveries > 4, `discovery retried past the short probe (got ${discoveries} calls)`)

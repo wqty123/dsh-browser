@@ -336,19 +336,22 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
    * alpha3), so the wait is a backstop, not a startup cost. A plugin with no bridge
    * markers keeps the fast failure: there is no endpoint coming for it.
    */
-  // What tells a waiting call that a patched shell will publish a bridge: a previously published
-  // endpoint, OR the main extension still installed in the desktop profile. The endpoint alone
-  // misses the most common case — a clean quit deletes the file, so a plain restart has no
-  // endpoint for the first seconds while the bridge republishes. A plugin with neither marker
-  // (never patched, or fully uninstalled) gets the fast failure exactly as before.
+  // What tells a waiting call that this home's patched shell will publish a bridge: a previously
+  // published endpoint, OR BOTH halves of the bridge install present — the main extension in this
+  // home's desktop profile AND the patch in the install tree. The endpoint alone misses the most
+  // common case: a clean quit deletes it, so a plain restart has no file for its first seconds.
+  // Either half alone is a bridge that cannot start (never patched, patch without the extension,
+  // or a patched install belonging to a different home), and waiting there only delays the error.
   const bridgeExpected = (): boolean => {
     try {
       if (readBridgeEndpoint().present) return true
-    } catch { /* fall through to the profile check */ }
+    } catch { /* fall through to the install checks */ }
     try {
       const marker = join(dshHome(), 'profiles', 'desktop', 'node_modules', 'dsh-builtin-browser', 'package.json')
       const pkg = JSON.parse(readFileSync(marker, 'utf8')) as { dsh?: { desktop?: { main?: unknown } } }
-      return pkg.dsh?.desktop?.main === './desktop-bridge/main.mjs'
+      if (pkg.dsh?.desktop?.main !== './desktop-bridge/main.mjs') return false
+      const root = findDesktopInstall()
+      return root !== undefined && readBridgeStatus(root).state === 'installed'
     } catch {
       return false
     }
