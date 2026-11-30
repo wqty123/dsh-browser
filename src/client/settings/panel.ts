@@ -2776,19 +2776,25 @@ const react = require("react")
     const showBridgeStatus = async () => {
       // Re-entry clears a notice from the last check: a bridge that came back since then must not
       // leave its "maintenance was interrupted" line on screen (the notice outlived a successful
-      // retry before this).
-      if (bridgePoll !== undefined) { clearTimeout(bridgePoll); bridgePoll = undefined }
-      panel.querySelector(".dsh-bw-watch-bridge")?.remove()
+      // retry before this). A failed read keeps the notice — and re-arms the poll — instead of
+      // hiding the retry instructions the moment a restart takes Desktop's routes offline.
+      const wasPolling = bridgePoll !== undefined
+      if (wasPolling) { clearTimeout(bridgePoll); bridgePoll = undefined }
       let status
       try {
         const response = await fetch(BRIDGE_STATUS_ROUTE, { headers: { accept: "application/json" } })
-        if (!response.ok) return
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
         const data = await response.json()
         status = data?.bridge
       } catch {
+        if (wasPolling) bridgePoll = setTimeout(() => { void showBridgeStatus() }, 6000)
         return
       }
-      if (status === undefined) return
+      if (status === undefined) {
+        if (wasPolling) bridgePoll = setTimeout(() => { void showBridgeStatus() }, 6000)
+        return
+      }
+      panel.querySelector(".dsh-bw-watch-bridge")?.remove()
       // Only the two states a user can act on: an installed bridge needs no notice, and a host
       // without a desktop install has nothing to repair here.
       if (status.state === "installed" || status.present !== true) return

@@ -102,7 +102,10 @@ function makeFixture(sessions = [FIRST, LATEST], state = { bridge: { state: 'ins
     const path = String(url)
     requests.push({ path, init })
     if (path.endsWith('/sessions')) return Promise.resolve(reply({ enabled: true, sessions }))
-    if (path.endsWith('/bridge-status')) return Promise.resolve(reply({ bridge: state.bridge }))
+    if (path.endsWith('/bridge-status')) {
+      if (state.offline === true) return Promise.reject(new Error('desktop offline'))
+      return Promise.resolve(reply({ bridge: state.bridge }))
+    }
     if (path.endsWith('/bridge-maintenance')) return Promise.resolve(reply(state.maintenance))
     if (path.includes('/frame?')) {
       return new Promise(resolve => frames.push({ path, resolve: label => resolve({
@@ -259,6 +262,15 @@ test('a completed bridge retry removes the interrupted-maintenance notice', asyn
   await tick()
   assert.ok(notice(), 'the notice stays while the retry is running')
   assert.equal(f.timers.size, 1, 'still polling while the job runs')
+
+  // A status read that fails mid-retry — the maintenance restart takes Desktop's routes offline —
+  // keeps the notice and its poll instead of dropping the retry instructions.
+  state.offline = true
+  for (const fn of [...f.timers.values()]) fn()
+  await tick()
+  assert.ok(notice(), 'the notice survives a failed status read')
+  assert.equal(f.timers.size, 1, 'and the re-check is still armed')
+  state.offline = false
 
   // The job completes and the bridge is installed: the next re-check clears the notice instead
   // of letting it sit beside a working bridge.
