@@ -641,9 +641,9 @@ const react = require("react")
     const bridgeJobId = useRef(null)
     const alive = useRef(true)
 
-    const read = useCallback(async () => {
+    const read = useCallback(async (refresh = false) => {
       try {
-        const response = await fetch(RUNTIME_STATUS_ROUTE, { headers: { accept: "application/json" } })
+        const response = await fetch(refresh ? `${RUNTIME_STATUS_ROUTE}?refresh=1` : RUNTIME_STATUS_ROUTE, { headers: { accept: "application/json" } })
         // A host that predates this route answers 404, and that is a version skew rather than a
         // fault: after an update the client bundle is read at request time while the host's code is
         // what started with the process. Rendering "could not read readiness: HTTP 404" at a user who
@@ -988,7 +988,7 @@ const react = require("react")
           type: "button",
           style: styles.button,
           disabled: controlsBusy || preparing,
-          onClick: () => { void read() },
+          onClick: () => { void read(true) },
         }, t("readiness.recheck")),
       ]),
       runtime.canProvision || preparing

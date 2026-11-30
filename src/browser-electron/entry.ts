@@ -903,8 +903,10 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           handler: authenticated(ctx, async (request, response) => {
             if (request.method === 'GET' && isPreferredCarrier(adoptedCarrier)) {
               // Rate-limit the kicks: without a gap a dead relay chains one slow refresh into the
-              // next poll forever — the pending flag would never let the panel stop polling.
-              if (!carrierRefresh && Date.now() - carrierRefreshAt >= CARRIER_REFRESH_MIN_INTERVAL_MS) {
+              // next poll forever — the pending flag would never let the panel stop polling. The
+              // panel's explicit recheck (`?refresh=1`) asks for a live reading and skips the gap.
+              const forced = request.url?.includes('refresh=1') === true
+              if (!carrierRefresh && (forced || Date.now() - carrierRefreshAt >= CARRIER_REFRESH_MIN_INTERVAL_MS)) {
                 carrierRefreshAt = Date.now()
                 carrierRefresh = kickStatusRefresh(adoptedCarrier)?.finally(() => { carrierRefresh = undefined })
               }
