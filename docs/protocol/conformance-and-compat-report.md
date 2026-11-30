@@ -44,7 +44,7 @@ export interface EvidenceRef {
 | --- | --- |
 | `'verified'` | Directly verified fact (e.g., detected desktop shell identity, parsed settings file, policy gate state, or known structural invariant such as Web iframe lacking CDP). |
 | `'probed'` | Observed via runtime probe (e.g., `desktop-bridge-probe`, `native-views-probe`, `child-tabs-probe`, `tauri-runtime`, binary/CDP probe, explicit `webPanel.present`). |
-| `'inferred'` | Derived from other facts rather than directly probed (e.g., sidebar automation inferred from `nativeViews` or legacy bridge presence, `web-client` flag, malformed settings fallback, or `decision-compiler` limitation summary). |
+| `'inferred'` | Derived from other facts rather than directly probed (e.g., sidebar automation inferred from `nativeViews` command surface, `web-client` flag, malformed settings fallback, or `decision-compiler` limitation summary). |
 | `'absent'` | Target surface or file was checked and not present (e.g., missing `dshDesktop`, missing `nativeViews`, missing `childTabs`, missing settings file, or unprobed binary carrier). |
 
 ### Fail-Closed Rules
@@ -78,10 +78,10 @@ When a community shell (`host.kind === 'third-party-shell'`) exposes renderer pr
 | Shell Implements | `sidebar.sidebar` | `sidebar.nativeViews` | `sidebar.childTabs` | `sidebar.cdp` / automation | `maintenance.patch` |
 | --- | --- | --- | --- | --- | --- |
 | Nothing (no `dshDesktop` v1) | `unavailable` | `unavailable` | `unavailable` | `unavailable` | `unavailable` (`host-third-party-readonly`) |
-| `dshDesktop` v1 (`acquire`, `release`, `onOpenRequested`) | `available` | `unavailable` | `unavailable` | `available` (inferred; limitations: `['legacy-webview', 'nativeViews-unavailable']`) | `unavailable` |
-| + `childTabs` v1 (`url-only`) | `available` | `unavailable` | `degraded` (`['url-only', 'no-native-opener']`) | `available` (legacy webview limitations) | `unavailable` |
-| + `nativeViews` v1 (no `childTabs`) | `available` | `available` | `unavailable` | `available` (no legacy limitations) | `unavailable` |
-| + `nativeViews` v1 + `childTabs` v2 (`native-opener`) | `available` | `available` | `available` | `available` (no legacy limitations) | `unavailable` |
+| `dshDesktop` v1 (`acquire`, `release`, `onOpenRequested`) | `available` | `unavailable` | `unavailable` | `unknown` (`['legacy-automation-endpoint-not-probed', 'nativeViews-unavailable']`) | `unavailable` |
+| + `childTabs` v1 (`url-only`) | `available` | `unavailable` | `degraded` (`['url-only', 'no-native-opener']`) | `unknown` (`['legacy-automation-endpoint-not-probed', 'nativeViews-unavailable']`) | `unavailable` |
+| + `nativeViews` v1 (no `childTabs`) | `available` | `available` | `unavailable` | `available` (inferred from `nativeViews` command surface) | `unavailable` |
+| + `nativeViews` v1 + `childTabs` v2 (`native-opener`) | `available` | `available` | `available` | `available` (inferred from `nativeViews` command surface) | `unavailable` |
 
 Note on `sidebar.childTabs` decision mapping:
 - When `childTabs` is `degraded` (protocol 1 only), `compileCompatibilityDecision` emits `status: 'degraded'`, `reasonCode: 'native-child-unavailable'`, `messageKey: 'compat.error.nativeChildUnavailable'`, and omits `userAction`.
