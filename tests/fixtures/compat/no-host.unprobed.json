@@ -742,7 +742,6 @@
       "reasonCode": "carrier-capability-unknown",
       "messageKey": "compat.status.unknown",
       "userAction": "report-compatibility",
-      "fallback": {"feature":"panel.navigate","carrier":"webPanel","automatic":false},
       "evidence": [
         {"source":"chrome-facts","confidence":"absent","detail":"chrome not probed","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: not-probed"}
