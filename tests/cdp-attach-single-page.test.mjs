@@ -101,3 +101,28 @@ test('a plugin-profile browser adopted after restart does not take over user pag
   assert.equal(browser.created.length, 1)
   assert.deepEqual(browser.attached, browser.created)
 })
+
+test('a requested new tab opens a page instead of taking the user page', async t => {
+  const { browser, host } = await attach(t, [{ targetId: 'user-page', url: 'https://example.com/' }])
+  const sessionTab = host.createView(testTab())
+  const requested = host.createView(testTab())
+  await requested.sendCommand('Runtime.evaluate', { expression: '1' })
+  assert.equal(browser.created.length, 1)
+  assert.deepEqual(browser.attached, browser.created, 'the new tab is an agent page')
+  await sessionTab.sendCommand('Runtime.evaluate', { expression: '1' })
+  assert.equal(browser.created.length, 2, 'the decision is made once per connection')
+  assert.ok(!browser.attached.includes('user-page'))
+})
+
+test('a view rebuilt after its connection drops does not take over the remaining user page', async t => {
+  const { browser, host, open } = await attach(t, [{ targetId: 'user-page', url: 'https://example.com/' }])
+  const view = await open()
+  assert.deepEqual(browser.attached, ['user-page'])
+  browser.dropConnections()
+  for (let attempt = 0; attempt < 50 && host.connectionStatus().connected; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  await view.sendCommand('Runtime.evaluate', { expression: '1' })
+  assert.equal(browser.created.length, 1)
+  assert.deepEqual(browser.attached, ['user-page', browser.created[0]])
+})

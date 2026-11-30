@@ -511,6 +511,10 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
   private readonly ownedClients = new WeakMap<CdpClient, ChildProcess>()
   /** Connections made through `DSH_BROWSER_ATTACH_PORT` to a browser the human started. */
   private readonly externalClients = new WeakSet<CdpClient>()
+  /** External connections whose single-user-page decision has been made; it is made once. */
+  private readonly userPageDecided = new WeakSet<CdpClient>()
+  /** Session scope -> its first view id, or '' once that view has been built. */
+  private readonly firstViews = new Map<string, string>()
   private readonly ownedChildren = new WeakSet<ChildProcess>()
   private readonly createdTargets = new WeakMap<CdpClient, Map<string, BrowserTabWireId>>()
   private readonly browser: DetectedBrowser
@@ -1198,7 +1202,8 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
 
   createView(identity?: BrowserTabWireId): ElectronViewHandle {
     const viewId = identity ?? tabWireId({ owner: 'standalone', session: randomUUID(), tab: randomUUID() })
-    readTabHandle(viewId)
+    const scope = sessionWireId(readTabHandle(viewId))
+    if (!this.firstViews.has(scope)) this.firstViews.set(scope, viewId)
     return {
       id: viewId,
       // This is the real browser, not Electron: CDP's JPEG encoder works here, so the
@@ -1355,6 +1360,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
   /** Forget a conversation's views without closing pages that outlive it. */
   async retireSession(scope: BrowserSessionWireId): Promise<void> {
     const wanted = resolveSessionHandle(scope)
+    this.firstViews.delete(sessionWireId(wanted))
     for (const [viewId, view] of [...this.views]) {
       try { resolveTabHandle(wanted, viewId) } catch { continue }
       this.views.delete(viewId)
@@ -1519,7 +1525,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     try {
       // Attached to the human's own browser with exactly one page of theirs open: drive that page,
       // as browser-use does, instead of opening a tab beside it. It stays detach-only.
-      const userPage = await this.soleUserTarget(client)
+      const userPage = await this.soleUserTarget(client, viewId)
       const adopted = userPage === undefined ? await this.adoptBlankTarget(client) : undefined
       const targetId = userPage ?? adopted ?? await this.createTarget(client, viewId)
       const attached = await client.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: string }
@@ -1583,9 +1589,18 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
    * Zero or several candidates return undefined, so the caller keeps its usual blank-or-create
    * path and the human picks among several through `dsh_browser_list_tabs`. Internal pages and
    * pages this host created are not the user's and are not counted.
+   *
+   * Decided once per connection, and only for a session's first view on its first build: a
+   * requested new tab, a later view, or a view rebuilt after losing its page never takes over
+   * whatever page happens to be left.
    */
-  private async soleUserTarget(client: CdpClient): Promise<string | undefined> {
-    if (!this.externalClients.has(client)) return undefined
+  private async soleUserTarget(client: CdpClient, viewId: string): Promise<string | undefined> {
+    const scope = sessionWireId(readTabHandle(viewId as BrowserTabWireId))
+    const first = this.firstViews.get(scope) === viewId
+    if (first) this.firstViews.set(scope, '')
+    if (!this.externalClients.has(client) || this.userPageDecided.has(client)) return undefined
+    this.userPageDecided.add(client)
+    if (!first) return undefined
     const listed = await client.send('Target.getTargets', {}) as {
       targetInfos?: Array<{ targetId?: string; type?: string; url?: string }>
     }
