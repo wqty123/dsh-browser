@@ -35,6 +35,17 @@ export abstract class ProviderNavigation extends ProviderTabs {
     await this.navigateTab(s, tab, request.url, navigation, signal)
   }
 
+  /** Active main-document epoch, or undefined when the view has no live acknowledged document. */
+  async pageEpoch(session: BrowserSessionId, signal?: AbortSignal): Promise<import('../browser/invocation.ts').PageEpoch | undefined> {
+    try {
+      const tab = this.activeTab(this.session(session))
+      const document = await this.documentIdentity(tab.handle, signal)
+      return { frameId: document.id, loaderId: document.loaderId, url: document.url }
+    } catch {
+      return undefined
+    }
+  }
+
   /** Navigate the active tab's view to a URL, honoring HTTP(S)-only admission. */
   async navigate(session: BrowserSessionId, request: { readonly url: string }, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)

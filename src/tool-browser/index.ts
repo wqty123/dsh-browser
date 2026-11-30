@@ -25,7 +25,13 @@ import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
 import { referenceTools } from './tools-reference.ts'
 import { ptcRuntimeActive, registerTool } from '../compat/host-features.ts'
-import { collectToolProjection, type ToolProjectionEntry } from '../compat/tool-projection.ts'
+import { projectTools, type ToolProjectionEntry } from '../compat/tool-projection.ts'
+import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
+import { compileCapabilityInventory } from '../compat/capability-inventory.ts'
+import { compileCompatibilityDecisions } from '../compat/decision-compiler.ts'
+import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
+import { readSettingsFacts } from '../compat/settings-facts.ts'
+import { compilePolicySnapshot } from '../compat/policy-snapshot.ts'
 
 export { READ_ONLY_TOOLS, internals } from './state.ts'
 
@@ -147,8 +153,20 @@ export function apply(ctx: Context, config: Config = {}): void {
   const loaded = new Set<string>()
   const projectedNames = [...new Set([...REGISTRATION_ORDER, CODE_TOOL, TAKEOVER_TOOL])]
   let projection: ReadonlyMap<string, ToolProjectionEntry> = new Map()
-  try { projection = collectToolProjection(projectedNames) } catch { projection = new Map() }
+  let inventoryCacheKey: string | undefined
+  let initialPolicyRevision: string | undefined
+  try {
+    const facts = collectCompatibilityFacts()
+    const inventory = compileCapabilityInventory(facts)
+    inventoryCacheKey = inventory.cacheKey
+    const policy = compilePolicySnapshot(facts.settings, inventory.cacheKey, facts.generatedAt)
+    initialPolicyRevision = policy.revision
+    projection = projectTools(projectedNames, compileCompatibilityDecisions(inventory, policy))
+  } catch { projection = new Map() }
   const projectionFor = (name: string): ToolProjectionEntry | undefined => projection.get(name)
+  const policyRevision = (): string | undefined => {
+    try { return compilePolicySnapshot(readSettingsFacts(), inventoryCacheKey ?? 'registration-projection-unavailable').revision } catch { return initialPolicyRevision }
+  }
   const initialSettings = settingsStore.get()
   const authEverUseful = initialSettings.credentials.allowRead !== false || initialSettings.actions.allowCredentialWrite !== false
   const initiallyVisible = (name: string): boolean => projectionFor(name)?.visible !== false && (name !== 'dsh_browser_auth' || authEverUseful)
@@ -160,26 +178,71 @@ export function apply(ctx: Context, config: Config = {}): void {
       definition = { ...definition,
         ...projected !== undefined && projected.status !== 'available' ? { description: `${definition.description} Compatibility: ${projected.status} (${projected.reasonCodes.join(', ') || projected.status}).` } : {},
         execute: async (args, exec) => {
-        if (projected?.visible === false) {
-          throw new BrowserToolError(`browser: ${name} is not available in this host (${projected.reasonCodes.join(', ') || projected.status}); see ${COMPAT_REPORT_ROUTE}`, 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
-        }
         const owner = taskKey(exec)
-        if (name !== TAKEOVER_TOOL && takeovers.blocks(owner)
-          && (!READ_ONLY_TOOLS.has(name) || ['dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_reference_reveal'].includes(name))) {
-          const requested = (args as { tabId?: string }).tabId
-          let tab = requested
-          if (requested?.startsWith('dsh-tab:')) {
-            const session = state.sessionsByTask.get(owner)
-            if (session) tab = resolveTabHandle(state.authority.handle(owner, session), requested).tab
-          }
-          if (tab === undefined || takeovers.blocks(owner, tab)) {
-            throw new BrowserToolError('Browser tab is awaiting human takeover. Agent browser actions are refused until the human confirms completion or skips the request.', 'BROWSER_TAKEOVER_PENDING')
-          }
+        const browser = ctx.get('browser')
+        const initialSession = state.sessionsByTask.get(owner)
+        const argumentTab = typeof (args as { tabId?: unknown }).tabId === 'string' ? (args as { tabId: string }).tabId : undefined
+        const epochNeeded = !READ_ONLY_TOOLS.has(name)
+        const epochFor = async (session: typeof initialSession) => {
+          if (!epochNeeded || browser === undefined || session === undefined) return undefined
+          try { return await browser.pageEpoch(session, (exec as { signal?: AbortSignal } | undefined)?.signal) } catch { return undefined }
+        }
+        const carrierFor = (session: typeof initialSession) => {
+          if (browser === undefined) return undefined
+          try { return browser.providerIdForSession(session) } catch { return undefined }
+        }
+        const pageBefore = await epochFor(initialSession)
+        const receipt = browserInvocations.begin({
+          tool: name,
+          owner,
+          feature: projected?.features,
+          session: initialSession,
+          tab: argumentTab,
+          carrier: carrierFor(initialSession),
+          policyRevision: policyRevision(),
+          pageBefore,
+        })
+        const finish = async (outcome: 'ok' | 'error', error?: unknown) => {
+          const finalSession = state.sessionsByTask.get(owner) ?? initialSession
+          browserInvocations.finish(receipt, outcome, {
+            session: finalSession,
+            carrier: carrierFor(finalSession),
+            pageAfter: await epochFor(finalSession),
+            ...outcome === 'error' ? { errorCode: invocationErrorCode(error) } : {},
+          })
         }
         try {
-          return await execute(args, exec)
+          if (projected?.visible === false) {
+            throw new BrowserToolError(`browser: ${name} is not available in this host (${projected.reasonCodes.join(', ') || projected.status}); see ${COMPAT_REPORT_ROUTE}`, 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
+          }
+          if (name !== TAKEOVER_TOOL && takeovers.blocks(owner)
+            && (!READ_ONLY_TOOLS.has(name) || ['dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_reference_reveal'].includes(name))) {
+            const requested = (args as { tabId?: string }).tabId
+            let tab = requested
+            if (requested?.startsWith('dsh-tab:')) {
+              const session = state.sessionsByTask.get(owner)
+              if (session) tab = resolveTabHandle(state.authority.handle(owner, session), requested).tab
+            }
+            if (tab === undefined || takeovers.blocks(owner, tab)) {
+              throw new BrowserToolError('Browser tab is awaiting human takeover. Agent browser actions are refused until the human confirms completion or skips the request.', 'BROWSER_TAKEOVER_PENDING')
+            }
+          }
+          try {
+            const value = await execute(args, exec)
+            await finish('ok')
+            return value
+          } catch (error) {
+            const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+            await finish('error', converted)
+            throw converted
+          }
         } catch (error) {
-          throw toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+          if (browserInvocations.list().find(entry => entry.traceId === receipt.traceId)?.outcome === 'running') {
+            const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+            await finish('error', converted)
+            throw converted
+          }
+          throw error
         }
       } }
       catalog.set(definition.name, definition as unknown as CatalogTool)
