@@ -48,6 +48,7 @@ import type {
   BrowserSnapshotResult,
   BrowserTab,
   BrowserTypeRequest,
+  BrowserTypeResult,
   BrowserWaitRequest,
   BrowserWaitResult,
   BrowserScrollRequest,
@@ -109,6 +110,7 @@ export type {
   BrowserSnapshotResult,
   BrowserTab,
   BrowserTypeRequest,
+  BrowserTypeResult,
   ExportedCookie,
 } from './types.ts'
 
@@ -399,7 +401,7 @@ export class BrowserRuntime extends Service {
     return this.resolveProvider(session).clickSequence(session, request, signal)
   }
   /** Type into the focused element (or a located one) through the selected provider. */
-  async type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void> {
+  async type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void | BrowserTypeResult> {
     return this.resolveProvider(session).type(session, request, signal)
   }
 

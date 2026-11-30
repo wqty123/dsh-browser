@@ -74,6 +74,12 @@ export interface BrowserTypeRequest {
   readonly text: string
 }
 
+/** Optional metadata returned by `type` when the provider inspected the target input type. */
+export interface BrowserTypeResult {
+  /** True when the focused target is `<input type="password">`; false when inspected and not. */
+  readonly sensitive?: boolean
+}
+
 /** Scroll the page: by pixel deltas, to an element, or to top/bottom. */
 export interface BrowserScrollRequest {
   /** Horizontal delta in CSS pixels. */
@@ -123,8 +129,10 @@ export interface BrowserSetValueRequest {
 export interface BrowserSetValueResult {
   /** How the value was applied: input | textarea | select | contenteditable. */
   readonly method: string
-  /** The value as applied. */
+  /** The value as applied (redacted to a hidden/length marker for password inputs). */
   readonly value: string
+  /** True when the target element is `<input type="password">`; false when inspected and not. */
+  readonly sensitive?: boolean
 }
 
 /** Check/uncheck one checkbox or radio. */
@@ -250,6 +258,8 @@ export interface BrowserFillFieldResult {
   readonly method?: string
   /** Error text when the field could not be filled. */
   readonly error?: string
+  /** True when the matched element is `<input type="password">`; false when inspected and not. */
+  readonly sensitive?: boolean
 }
 
 /** Outcome of a batch form fill. */
@@ -702,7 +712,7 @@ export interface BrowserProvider {
    * Type into the focused element, or focus a located element first when the
    * request carries a `target`. Honor `signal` for cancellation.
    */
-  type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void>
+  type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void | BrowserTypeResult>
   /** Set one element's value (native setter + input/change events). */
   setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult>
   /** Check or uncheck one checkbox/radio. */

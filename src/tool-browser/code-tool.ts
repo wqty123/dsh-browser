@@ -14,6 +14,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { CODE_TOOL_DEFAULT_TIMEOUT_MS as DEFAULT_TIMEOUT_MS, CODE_TOOL_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
+import { isLikelyPasswordTarget, isPasswordInput, scrubSecrets, type PasswordTargetLike } from './password-redaction.ts'
 
 export const CODE_TOOL = 'dsh_browser_code'
 const PREFIX = 'dsh_browser_'
@@ -244,6 +245,55 @@ function render(value: { readonly output: string; readonly images: readonly Imag
   ]
 }
 
+/** Extract password plaintexts from a tool call when the target is confirmed or likely a password field. */
+function extractPasswordSecrets(toolName: string, toolArgs: Record<string, unknown>, result?: unknown): string[] {
+  const secrets: string[] = []
+  if (toolName === 'dsh_browser_type') {
+    if (typeof toolArgs.text === 'string' && toolArgs.text !== '' && isPasswordInput(result, toolArgs.target as PasswordTargetLike | undefined)) {
+      secrets.push(toolArgs.text)
+    }
+  } else if (toolName === 'dsh_browser_set_value') {
+    if (typeof toolArgs.value === 'string' && toolArgs.value !== '' && isPasswordInput(result, toolArgs.target as PasswordTargetLike | undefined)) {
+      secrets.push(toolArgs.value)
+    }
+  } else if (toolName === 'dsh_browser_fill') {
+    const fields = Array.isArray(toolArgs.fields) ? toolArgs.fields as Array<PasswordTargetLike & { readonly value?: unknown }> : []
+    const resultFields = Array.isArray((result as { fields?: unknown } | undefined)?.fields)
+      ? (result as { fields: unknown[] }).fields
+      : []
+    for (let i = 0; i < fields.length; i++) {
+      const val = fields[i]?.value
+      if (typeof val === 'string' && val !== '' && isPasswordInput(resultFields[i], fields[i])) {
+        secrets.push(val)
+      }
+    }
+  } else if (toolName === 'dsh_browser_do') {
+    const steps = Array.isArray(toolArgs.steps) ? toolArgs.steps as Record<string, unknown>[] : []
+    const logRows = Array.isArray((result as { log?: unknown } | undefined)?.log)
+      ? (result as { log: Array<{ readonly index?: number; readonly detail?: unknown }> }).log
+      : []
+    for (let i = 0; i < steps.length; i++) {
+      const step = steps[i]
+      if (step === undefined || step === null || typeof step !== 'object') continue
+      const row = logRows.find(r => r.index === i + 1)
+      const redactedInLog = typeof row?.detail === 'string' && row.detail.includes('[hidden password,')
+      if ('field' in step) {
+        const spec = step.field as { readonly target?: unknown; readonly text?: unknown } | undefined
+        if (typeof spec?.text === 'string' && spec.text !== '' && (redactedInLog || (result === undefined && isLikelyPasswordTarget(spec.target as PasswordTargetLike | string | undefined)))) {
+          secrets.push(spec.text)
+        }
+      } else if ('type' in step) {
+        const raw = step.type
+        const text = typeof raw === 'string' ? raw : (raw as { readonly text?: unknown } | undefined)?.text
+        if (typeof text === 'string' && text !== '' && redactedInLog) {
+          secrets.push(text)
+        }
+      }
+    }
+  }
+  return secrets
+}
+
 /** The calls a failed cell made, so the model knows which actions already happened before it retries. */
 function summarize(trace: readonly TraceEntry[]): string {
   const shown = trace.slice(-20)
@@ -381,6 +431,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
         const lines: string[] = []
         const images: ImageAttachment[] = []
         const trace: TraceEntry[] = []
+        const cellSecrets = new Set<string>()
         const running = new Set<Promise<void>>()
         let ok = true
         let started = false
@@ -494,6 +545,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 const before = summarized ? await tabsOf(resolve(LIST_TABS), runContext) : undefined
                 const pageBefore = summarized ? await pulse?.(runContext) : undefined
                 const value = await target.execute(toolArgs as never, { ...exec, signal: controller.signal, ...armed !== undefined ? { armed } : {} } as never)
+                for (const secret of extractPasswordSecrets(target.name, toolArgs, value)) cellSecrets.add(secret)
                 entry.status = 'ok'
                 const after = summarized ? await tabsOf(resolve(LIST_TABS), runContext) : undefined
                 const pageAfter = after !== undefined ? await pulse?.(runContext) : undefined
@@ -505,7 +557,11 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 const text = [...blocks.filter(block => block.type === 'text').map(block => block.text ?? ''), ...summary !== undefined ? [summary] : []].join('\n')
                 worker.send({ type: 'reply', id, value: structuredClone(value), text })
               } catch (error) {
-                const message = error instanceof Error ? error.message : String(error)
+                const rawMessage = error instanceof Error ? error.message : String(error)
+                const callSecrets = entry !== undefined ? extractPasswordSecrets(entry.tool, toolArgs) : []
+                for (const secret of callSecrets) cellSecrets.add(secret)
+                const activeSecrets = [...callSecrets, ...[...cellSecrets].filter(secret => secret.length >= 4)]
+                const message = activeSecrets.length > 0 ? scrubSecrets(rawMessage, activeSecrets) : rawMessage
                 if (entry !== undefined) Object.assign(entry, { status: 'error', error: message })
                 const code = (error as { code?: unknown } | undefined)?.code
                 worker.send({ type: 'reply', id, error: message, ...typeof code === 'string' ? { code } : {} })
@@ -541,11 +597,17 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
         } finally {
           if (!worker.exited) worker.idle()
         }
-        let output = lines.join('\n')
+        const scrubList = [...cellSecrets].filter(secret => secret.length >= 4)
+        const safeLines = scrubList.length > 0 ? lines.map(line => scrubSecrets(line, scrubList)) : lines
+        const safeTrace = trace.map(entry => ({
+          ...entry,
+          ...entry.error !== undefined && scrubList.length > 0 ? { error: scrubSecrets(entry.error, scrubList) } : {},
+        }))
+        let output = safeLines.join('\n')
         if (output === '') output = ok ? '(no output; end the cell with an expression or print() what you need)' : 'Error'
         if (output.length > MAX_OUTPUT_CHARS) output = `${output.slice(0, MAX_OUTPUT_CHARS)}\n[output truncated at ${MAX_OUTPUT_CHARS} chars; print less or slice it]`
-        if (!ok && trace.length > 0) output += `\n${summarize(trace)}`
-        const result: CellResult = { output, ok, calls: trace.length, trace: trace.map(entry => ({ ...entry })), images }
+        if (!ok && safeTrace.length > 0) output += `\n${summarize(safeTrace)}`
+        const result: CellResult = { output, ok, calls: safeTrace.length, trace: safeTrace, images }
         if (exec.signal?.aborted === true) keepPartial(exec.callId, result)
         return result
       })

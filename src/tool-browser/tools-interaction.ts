@@ -7,6 +7,7 @@ import { statSync } from 'node:fs'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
 import { effectProperties, pageFingerprint, observedEffect, effectText, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
+import { hiddenPasswordMarker, isLikelyPasswordTarget, isPasswordInput, scrubError, scrubSecret } from './password-redaction.ts'
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 
@@ -224,8 +225,23 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { typed: { type: 'boolean', required: true }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: value.typed ? `Typed ${String(_args.text).length} chars.` + effectText(value) : 'Type failed.' }],
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          typed: { type: 'boolean', required: true },
+          sensitive: { type: 'boolean', description: 'True when the target input is a password field.' },
+          ...effectProperties,
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.typed
+          ? (value.sensitive === true
+            ? `Typed ${hiddenPasswordMarker(String(_args.text))}.`
+            : `Typed ${String(_args.text).length} chars.`) + effectText(value)
+          : 'Type failed.',
+      }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -243,19 +259,30 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       }
       const index = targetIndex(target)
       const before = await pageFingerprint(browser, session)
-      if (target !== undefined && typeof target.value === 'string' && target.value !== '') {
-        await browser.type(session, {
-          text: args.text,
-          target: {
-            by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
-            value: target.value,
-            ...index !== undefined ? { index } : {},
-          },
-        }, exec.signal)
-      } else {
-        await browser.type(session, { text: args.text }, exec.signal)
+      let typedResult: unknown
+      try {
+        if (target !== undefined && typeof target.value === 'string' && target.value !== '') {
+          typedResult = await browser.type(session, {
+            text: args.text,
+            target: {
+              by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
+              value: target.value,
+              ...index !== undefined ? { index } : {},
+            },
+          }, exec.signal)
+        } else {
+          typedResult = await browser.type(session, { text: args.text }, exec.signal)
+        }
+      } catch (error) {
+        if (isLikelyPasswordTarget(target)) throw scrubError(error, [String(args.text)])
+        throw error
       }
-      return { typed: true, ...await observedEffect(browser, session, before) }
+      const sensitive = isPasswordInput(typedResult, target)
+      return {
+        typed: true,
+        ...sensitive ? { sensitive: true } : {},
+        ...await observedEffect(browser, session, before),
+      }
     },
   }))
 
@@ -353,18 +380,24 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
                 target: { type: 'string', required: true },
                 method: { type: 'string' },
                 error: { type: 'string' },
+                sensitive: { type: 'boolean' },
               },
             },
           },
           submitted: { type: 'boolean', required: true },
         },
       },
-      render: (_args, value) => [{
+      render: (args, value) => [{
         type: 'text',
         text: (() => {
-          const fields = value.fields as { ok: boolean; target: string; method?: string; error?: string }[]
+          const fields = value.fields as { ok: boolean; target: string; method?: string; error?: string; sensitive?: boolean }[]
+          const requested = Array.isArray(args.fields) ? args.fields as { value?: string }[] : []
           const failed = fields.filter(f => !f.ok)
-          const lines = fields.map(f => `${f.ok ? 'OK' : 'FAIL'} ${f.target}${f.ok ? ` (${f.method ?? 'input'})` : `: ${f.error ?? 'unknown error'}`}`)
+          const lines = fields.map((f, i) => {
+            const rawVal = requested[i]?.value
+            const marker = f.sensitive === true && typeof rawVal === 'string' ? `, ${hiddenPasswordMarker(rawVal)}` : ''
+            return `${f.ok ? 'OK' : 'FAIL'} ${f.target}${f.ok ? ` (${f.method ?? 'input'}${marker})` : `: ${f.error ?? 'unknown error'}`}`
+          })
           const head = failed.length === 0
             ? `Filled ${fields.length}/${fields.length} fields${value.submitted ? ' and submitted the form' : ''}.`
             : `Filled ${fields.length - failed.length}/${fields.length} fields; ${failed.length} failed:`
@@ -401,12 +434,34 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           value: parseFillValue(f.value),
         }
       })
-      const result = await browser.fillForm(session, {
-        fields,
-        ...args.submit === true ? { submit: true } : {},
-      }, exec.signal)
+      let result
+      try {
+        result = await browser.fillForm(session, {
+          fields,
+          ...args.submit === true ? { submit: true } : {},
+        }, exec.signal)
+      } catch (error) {
+        const secrets = requested
+          .filter((f: { selector?: string; name?: string; label?: string; placeholder?: string; value?: string }) => isLikelyPasswordTarget(f) && typeof f.value === 'string')
+          .map((f: { value?: string }) => f.value as string)
+        if (secrets.length > 0) throw scrubError(error, secrets)
+        throw error
+      }
       return {
-        fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {} })),
+        fields: result.fields.map((f, index) => {
+          const spec = requested[index] as { selector?: string; name?: string; label?: string; placeholder?: string; value?: string } | undefined
+          const sensitive = isPasswordInput(f, spec)
+          const safeError = f.error !== undefined && sensitive && typeof spec?.value === 'string'
+            ? scrubSecret(f.error, spec.value)
+            : f.error
+          return {
+            ok: f.ok,
+            target: f.target,
+            ...f.method !== undefined ? { method: f.method } : {},
+            ...safeError !== undefined ? { error: safeError } : {},
+            ...sensitive ? { sensitive: true } : {},
+          }
+        }),
         submitted: result.submitted,
       }
     },
@@ -441,9 +496,13 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         properties: {
           method: { type: 'string', required: true, description: 'How the value was applied: input/textarea/select/contenteditable.' },
           value: { type: 'string', required: true },
+          sensitive: { type: 'boolean', description: 'True when the target input is a password field.' },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: `Set via ${value.method}.` }],
+      render: (_args, value) => [{
+        type: 'text',
+        text: value.sensitive === true ? `Set via ${value.method} (${value.value}).` : `Set via ${value.method}.`,
+      }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates a field; exclusive within a task
@@ -453,15 +512,23 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const target = args.target as { by?: string; value: string; index?: number }
-      const result = await browser.setValue(session, {
-        target: {
-          by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
-          value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
-        },
-        value: parseFillValue(args.value),
-      }, exec.signal)
-      return { method: result.method, value: result.value }
+      let result
+      try {
+        result = await browser.setValue(session, {
+          target: {
+            by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
+            value: target.value,
+            ...target.index !== undefined ? { index: target.index } : {},
+          },
+          value: parseFillValue(args.value),
+        }, exec.signal)
+      } catch (error) {
+        if (isLikelyPasswordTarget(target)) throw scrubError(error, [String(args.value)])
+        throw error
+      }
+      const sensitive = isPasswordInput(result, target)
+      const value = sensitive ? hiddenPasswordMarker(String(args.value)) : result.value
+      return { method: result.method, value, ...sensitive ? { sensitive: true } : {} }
     },
   }))
 

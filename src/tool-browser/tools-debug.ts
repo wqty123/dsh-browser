@@ -8,6 +8,7 @@ import { TAKEOVER_TOOL, type TakeoverDecision, type TakeoverOutcome, type Takeov
 import { clearLastOpen, getLastOpen } from '../browser-electron/open-slot.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
 import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, type ProbeRow, runChecks } from './probe-client.ts'
+import { hiddenPasswordMarker, isLikelyPasswordTarget, isPasswordInput, scrubSecret, sensitiveVerdict } from './password-redaction.ts'
 import { formatSnapshot } from './tools-observation.ts'
 
 /**
@@ -602,6 +603,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       // read like a failure before it: measured on the first real benchmark run, where a batch died
       // after the form had already been submitted and the message said nothing about it.
       let dispatched = false
+      let lastFocusedSensitive = false
       const dispatchable = new Set(['tap', 'key', 'eval'])
       const kinds: readonly string[] = DO_STEP_KINDS
 
@@ -635,6 +637,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const url = typeof value === 'string' ? value : (value as { url?: unknown })?.url
             if (typeof url !== 'string') throw new Error('open needs a URL string or {url}')
             await browser.openUrl(session, { url }, exec.signal)
+            lastFocusedSensitive = false
             detail = url
           } else if (kind === 'tap') {
             const target = asTarget((value as { target?: unknown })?.target ?? value)
@@ -656,21 +659,27 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
               }
             }
             await browser.click(session, { target }, exec.signal)
+            lastFocusedSensitive = isLikelyPasswordTarget(target)
           } else if (kind === 'field') {
             const spec = value as { target?: unknown; text?: unknown }
             const target = asTarget(spec?.target)
             if (target === undefined || typeof spec?.text !== 'string') throw new Error('field needs {target, text}')
-            await browser.setValue(session, { target, value: spec.text }, exec.signal)
-            detail = `${target.value} ← ${spec.text.slice(0, 40)}`
+            const set = await browser.setValue(session, { target, value: spec.text }, exec.signal)
+            const sensitive = isPasswordInput(set, target)
+            lastFocusedSensitive = sensitive
+            detail = `${target.value} ← ${sensitive ? hiddenPasswordMarker(spec.text) : spec.text.slice(0, 40)}`
           } else if (kind === 'type') {
             const text = typeof value === 'string' ? value : (value as { text?: unknown })?.text
             if (typeof text !== 'string') throw new Error('type needs a text string or {text}')
-            await browser.type(session, { text }, exec.signal)
-            detail = text.slice(0, 40)
+            const typed = await browser.type(session, { text }, exec.signal)
+            const verdict = sensitiveVerdict(typed)
+            const sensitive = verdict !== undefined ? verdict : lastFocusedSensitive
+            detail = sensitive ? hiddenPasswordMarker(text) : text.slice(0, 40)
           } else if (kind === 'key') {
             const key = typeof value === 'string' ? value : (value as { key?: unknown })?.key
             if (typeof key !== 'string') throw new Error('key needs a key name or {key}')
             await browser.key(session, { key: key as never }, exec.signal)
+            if (key === 'Tab' || key === 'Enter' || key === 'Escape') lastFocusedSensitive = false
             detail = key
           } else if (kind === 'scroll') {
             const deltaY = typeof value === 'number' ? value : Number((value as { deltaY?: unknown })?.deltaY ?? Number.NaN)
@@ -747,14 +756,25 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           if (dispatchable.has(kind)) dispatched = true
           log.push({ index: index + 1, kind, detail })
         } catch (error) {
+          let reason = error instanceof Error ? error.message : String(error)
+          if (kind === 'field') {
+            const spec = value as { target?: unknown; text?: unknown } | undefined
+            const target = asTarget(spec?.target)
+            if (typeof spec?.text === 'string' && isLikelyPasswordTarget(target)) {
+              reason = scrubSecret(reason, spec.text)
+            }
+          } else if (kind === 'type' && lastFocusedSensitive) {
+            const text = typeof value === 'string' ? value : (value as { text?: unknown })?.text
+            if (typeof text === 'string') reason = scrubSecret(reason, text)
+          }
           return {
             ok: false,
             completed: index,
             total: steps.length,
             stoppedAt: index + 1,
-            reason: error instanceof Error ? error.message : String(error),
+            reason,
             sideEffectMayHaveHappened: dispatched,
-            log: [...log, { index: index + 1, kind, detail: `failed: ${error instanceof Error ? error.message : String(error)}` }],
+            log: [...log, { index: index + 1, kind, detail: `failed: ${reason}` }],
           }
         }
       }

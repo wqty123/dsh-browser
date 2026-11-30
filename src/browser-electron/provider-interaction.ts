@@ -1,8 +1,9 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { pageOperationScript } from '../tool-browser/page-probe.ts'
+import { hiddenPasswordMarker, isLikelyPasswordTarget, scrubSecret } from '../tool-browser/password-redaction.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { paintCursor, type CursorAction } from './virtual-cursor.ts'
-import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
+import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, TARGET_SCRIPT_GRACE_MS, pagePollSlice, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
 import { ProviderObservation } from './provider-observation.ts'
@@ -26,7 +27,11 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
   const active = el ? el.tagName : 'nothing'
   if (doc.designMode === 'on' || (el && el.isContentEditable)) return { editable: true, active }
   if (el && el.tagName === 'TEXTAREA') return { editable: !el.readOnly && !el.disabled, active }
-  if (el && el.tagName === 'INPUT') return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active }
+  if (el && el.tagName === 'INPUT') {
+    const type = String(el.type || '').toLowerCase()
+    const editable = !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(type)
+    return type === 'password' ? { editable, active, sensitive: true } : { editable, active }
+  }
   if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active }
   return { editable: false, active }
 })()`
@@ -323,7 +328,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     session: BrowserSessionId,
     request: BrowserTypeRequest | { readonly target: BrowserElementTarget },
     signal?: AbortSignal,
-  ): Promise<void> {
+  ): Promise<BrowserTypeResult> {
     const s = this.session(session)
     // The view the locate runs against. It can stop being the session's active view while
     // the locate waits (the human is invited to drive the same window), so the input below
@@ -361,11 +366,12 @@ export abstract class ProviderInteraction extends ProviderObservation {
       `browser: type focus check timed out after ${PROVIDER_TIMEOUTS.lookup}ms`,
     )
     if (!focus.ok) throw new BrowserError(`browser: type failed: ${focus.exception}`, 'BROWSER_TYPE_FAILED')
-    const focused = focus.value as { editable?: unknown; active?: unknown } | null
+    const focused = focus.value as { editable?: unknown; active?: unknown; sensitive?: unknown } | null
     if (focused?.editable !== true) {
       const active = typeof focused?.active === 'string' ? `focus is on ${focused.active}` : 'nothing has focus'
       throw new BrowserError(`browser: type needs a focused text field, and ${active}; pass a target, or tap the field first`, 'BROWSER_TYPE_NO_FOCUS')
     }
+    const sensitive = focused.sensitive === true
     try {
       await withTimeout(
         handle.sendCommand('Input.insertText', { text } satisfies CdpInsertTextParams),
@@ -374,11 +380,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
         `browser: type timed out after ${timeoutMs}ms`,
       )
     } catch (error) {
-      throw new BrowserError(`browser: type failed: ${String(error)}`, 'BROWSER_TYPE_FAILED', { cause: error })
+      const detail = sensitive ? scrubSecret(String(error), text) : String(error)
+      throw new BrowserError(`browser: type failed: ${detail}`, 'BROWSER_TYPE_FAILED', { cause: error })
     }
     // Store the full text so replay re-issues the same input; the history
-    // tool truncates long values when rendering.
+    // tool masks values when rendering.
     this.record(s, 'type', { text, ...hasTarget ? { target: request.target } : {} }, true)
+    return { sensitive }
   }
 
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */
@@ -584,6 +592,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
         }
         const tag = el.tagName
         const type = (el.type || '').toLowerCase()
+        const sensitive = tag === 'INPUT' && type === 'password'
         try {
           if (tag === 'SELECT') {
             const wanted = String(spec.value)
@@ -594,47 +603,52 @@ export abstract class ProviderInteraction extends ProviderObservation {
                 o.selected = wantedList.includes(o.value) || wantedList.includes((o.textContent || '').trim())
                 if (o.selected) hit = true
               }
-              if (!hit) { out.push({ ok: false, error: 'option not found: ' + wanted, target: describe(spec) }); continue }
+              if (!hit) { out.push({ ok: false, error: 'option not found: ' + wanted, target: describe(spec), sensitive: false }); continue }
             } else {
               let opt = [...el.options].find(o => o.value === wanted)
               if (!opt) opt = [...el.options].find(o => (o.textContent || '').trim() === wanted)
-              if (!opt) { out.push({ ok: false, error: 'option not found: ' + wanted, target: describe(spec) }); continue }
+              if (!opt) { out.push({ ok: false, error: 'option not found: ' + wanted, target: describe(spec), sensitive: false }); continue }
               setNative(el, HTMLSelectElement.prototype, opt.value)
             }
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'select', target: describe(spec) })
+            out.push({ ok: true, method: 'select', target: describe(spec), sensitive: false })
           } else if (type === 'file') {
-            out.push({ ok: false, error: 'file inputs cannot be set from script; use dsh_browser_download or ask the human', target: describe(spec) })
+            out.push({ ok: false, error: 'file inputs cannot be set from script; use dsh_browser_download or ask the human', target: describe(spec), sensitive: false })
           } else if (type === 'checkbox') {
             const want = spec.value === true || spec.value === 'true' || spec.value === 'on'
             if (el.checked !== want) el.click()
-            out.push({ ok: true, method: 'checkbox', target: describe(spec) })
+            out.push({ ok: true, method: 'checkbox', target: describe(spec), sensitive: false })
           } else if (type === 'radio') {
             const wanted = String(spec.value)
             const radio = [...(el.getRootNode().querySelectorAll ? el.getRootNode() : document).querySelectorAll('input[type="radio"][name=' + JSON.stringify(el.name || '') + ']')]
               .filter(r => r.form === el.form)
               .find(r => r.value === wanted || (r === el && (spec.value === true || spec.value === 'true')))
-            if (!radio) { out.push({ ok: false, error: 'radio option not found: ' + wanted, target: describe(spec) }); continue }
+            if (!radio) { out.push({ ok: false, error: 'radio option not found: ' + wanted, target: describe(spec), sensitive: false }); continue }
             if (!radio.checked) radio.click()
-            out.push({ ok: true, method: 'radio', target: describe(spec) })
+            out.push({ ok: true, method: 'radio', target: describe(spec), sensitive: false })
           } else if (el.isContentEditable) {
             el.textContent = String(spec.value)
             el.dispatchEvent(new Event('input', { bubbles: true }))
-            out.push({ ok: true, method: 'contenteditable', target: describe(spec) })
+            out.push({ ok: true, method: 'contenteditable', target: describe(spec), sensitive: false })
           } else if (tag === 'TEXTAREA') {
             setNative(el, HTMLTextAreaElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'textarea', target: describe(spec) })
+            out.push({ ok: true, method: 'textarea', target: describe(spec), sensitive: false })
           } else {
             setNative(el, HTMLInputElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'input', target: describe(spec) })
+            out.push({ ok: true, method: 'input', target: describe(spec), sensitive })
           }
         } catch (e) {
-          out.push({ ok: false, error: String(e), target: describe(spec) })
+          const raw = String(spec.value)
+          let msg = String(e)
+          if (sensitive && raw !== '' && msg.includes(raw)) {
+            msg = msg.split(raw).join('[hidden password, ' + raw.length + ' chars]')
+          }
+          out.push({ ok: false, error: msg, target: describe(spec), sensitive })
         }
       }
       let submitted = false
@@ -838,6 +852,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       }
       const tag = el.tagName
       const type = (el.type || '').toLowerCase()
+      const sensitive = tag === 'INPUT' && type === 'password'
       if (tag === 'SELECT') {
         const wanted = value
         let opt = [...el.options].find(o => o.value === wanted)
@@ -846,30 +861,40 @@ export abstract class ProviderInteraction extends ProviderObservation {
         setNative(el, HTMLSelectElement.prototype, opt.value)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
-        return { ok: true, method: 'select', value: opt.value }
+        return { ok: true, method: 'select', value: opt.value, sensitive: false }
       }
       if (el.isContentEditable) {
         el.textContent = value
         el.dispatchEvent(new Event('input', { bubbles: true }))
-        return { ok: true, method: 'contenteditable', value }
+        return { ok: true, method: 'contenteditable', value, sensitive: false }
       }
       if (tag === 'TEXTAREA') {
         setNative(el, HTMLTextAreaElement.prototype, value)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
-        return { ok: true, method: 'textarea', value }
+        return { ok: true, method: 'textarea', value, sensitive: false }
       }
       setNative(el, HTMLInputElement.prototype, value)
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
-      return { ok: true, method: 'input', value }
+      return { ok: true, method: 'input', value: sensitive ? '[hidden password, ' + value.length + ' chars]' : value, sensitive }
     `
     const script = this.buildTargetScript(request.target, timeoutMs, body)
-    const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_SET_VALUE_FAILED', 'browser: setValue')
+    let out: Record<string, unknown>
+    try {
+      out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_SET_VALUE_FAILED', 'browser: setValue')
+    } catch (error) {
+      if (isLikelyPasswordTarget(request.target) && error instanceof BrowserError) {
+        throw new BrowserError(scrubSecret(error.message, String(request.value)), error.code, { cause: error.cause })
+      }
+      throw error
+    }
     const cursorPoint = scriptPoint(out)
     if (cursorPoint !== undefined) this.showCursor(tab.handle, cursorPoint.x, cursorPoint.y, 'click')
-    this.record(s, 'setValue', { target: request.target, value: String(request.value) }, true, { result: out.method as string })
-    return { method: out.method as string, value: out.value as string }
+    const sensitive = out.sensitive === true
+    const safeValue = sensitive ? hiddenPasswordMarker(String(request.value)) : out.value as string
+    this.record(s, 'setValue', { target: request.target, value: sensitive ? safeValue : String(request.value) }, true, { result: out.method as string })
+    return { method: out.method as string, value: safeValue, sensitive }
   }
 
   /** Check or uncheck one checkbox/radio. */
