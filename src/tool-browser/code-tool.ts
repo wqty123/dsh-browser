@@ -270,8 +270,11 @@ interface Continuation {
 function composeCellResult(lines: readonly string[], ok: boolean, trace: readonly TraceEntry[], images: readonly ImageAttachment[], notice?: string): CellResult {
   let output = lines.join('\n')
   if (output === '') output = ok ? '(no output; end the cell with an expression or print() what you need)' : 'Error'
-  if (notice !== undefined) output += `${output === '' ? '' : '\n'}${notice}`
-  if (output.length > MAX_OUTPUT_CHARS) output = `${output.slice(0, MAX_OUTPUT_CHARS)}\n[output truncated at ${MAX_OUTPUT_CHARS} chars; print less or slice it]`
+  const suffix = notice === undefined ? '' : `${output === '' ? '' : '\n'}${notice}`
+  const truncation = `\n[output truncated at ${MAX_OUTPUT_CHARS} chars; print less or slice it]`
+  const budget = MAX_OUTPUT_CHARS - suffix.length - truncation.length
+  if (output.length > budget) output = `${output.slice(0, Math.max(0, budget))}${truncation}`
+  output += suffix
   if (!ok && trace.length > 0) output += `\n${summarize(trace)}`
   return { output, ok, calls: trace.length, trace: trace.map(entry => ({ ...entry })), images: [...images] }
 }
