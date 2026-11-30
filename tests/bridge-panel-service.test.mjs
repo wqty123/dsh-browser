@@ -421,3 +421,18 @@ test('a different renderer refusal still answers at once, with no waiting', asyn
   assert.ok(Date.now() - started < 800, 'a non-startup refusal is not retried, took ' + String(Date.now() - started) + 'ms')
   assert.equal(seen.placements.length, 1)
 })
+
+test('a cancellation during the mount wait stops the open without creating a tab', async () => {
+  const absent = { ok: false, code: 'panel-initialization-failed', reason: 'reload the browser plugin client for transactional sidebar initialization' }
+  reset(() => absent)
+  const pending = handle({ op: 'ensureSidebar', handle: wire('session-a'), url: 'https://example.com/', transactionId: 'txn-cancel', deadline: Date.now() + 10_000 })
+  const rejected = assert.rejects(pending, { code: 'BROWSER_NAVIGATION_CANCELLED' })
+  await new Promise(r => setTimeout(r, 700))
+  const cancel = await handle({ op: 'cancelSidebar', handle: wire('session-a'), transactionId: 'txn-cancel' })
+  assert.equal(cancel.cancelled, true)
+  await rejected
+  assert.equal(handles.has(wire('session-a')), false, 'the cancelled open bound no tab')
+  const asks = seen.placements.length
+  await new Promise(r => setTimeout(r, 700))
+  assert.ok(seen.placements.length <= asks + 1, 'at most one in-flight eval lands after the cancel: ' + String(seen.placements.length - asks))
+})
