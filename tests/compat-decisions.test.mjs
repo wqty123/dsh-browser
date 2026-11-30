@@ -86,8 +86,18 @@ test('unknown facts stay unknown and expose explicit non-automatic fallback', ()
   })
   const decision = compileCompatibilityDecision(BROWSER_FEATURE_MAP.get('browser.navigate'), inventory, policy)
   assert.equal(decision.status, 'unknown')
-  assert.equal(decision.fallback?.carrier, 'webPanel')
-  assert.equal(decision.fallback?.automatic, false)
+  assert.equal(decision.fallback, undefined)
+
+  const withPanel = fixture({
+    shell: { kind: 'none', patchable: false },
+    scope: {},
+    system: { chrome: { detected: true }, edge: { detected: false }, electron: { detected: false } },
+    webPanelPresent: true,
+  })
+  const fallback = compileCompatibilityDecision(BROWSER_FEATURE_MAP.get('browser.navigate'), withPanel.inventory, withPanel.policy)
+  assert.equal(fallback.status, 'unknown')
+  assert.equal(fallback.fallback?.carrier, 'webPanel')
+  assert.equal(fallback.fallback?.automatic, false)
 })
 
 test('manual panel features degrade explicitly when there is no panel host', () => {
