@@ -559,9 +559,9 @@ export class BrowserRuntime extends Service {
 
   /** Close the session through the selected provider. Idempotent; a missing
    *  provider is treated as already-closed so teardown paths stay no-ops. */
-  async close(session: BrowserSessionId): Promise<void> {
+  async close(session: BrowserSessionId, options?: { readonly releasePages?: boolean }): Promise<void> {
     try {
-      await this.resolveProvider(session).close(session)
+      await this.resolveProvider(session).close(session, options)
     } catch (error) {
       const code = error instanceof BrowserError ? (error as { code?: string }).code : undefined
       if (code === 'BROWSER_PROVIDER_UNAVAILABLE'
