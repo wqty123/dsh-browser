@@ -173,7 +173,7 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     assert.equal(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'), original, 'restore is byte-identical')
 
     const target = join(copy, 'lib', 'client.js')
-    for (const revision of [1, 2, 3, 4]) {
+    for (const revision of [1, 2, 3, 4, 6]) {
       const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', `v023-alpha3-revision${revision}.json.gz`))).toString('utf8'))
       const previousTarget = previous.targets.find(item => item.id === 'client')
       writeFileSync(target, patchText(original, previousTarget))
@@ -185,5 +185,28 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     }
   } finally {
     rmSync(copy, { recursive: true, force: true })
+  }
+})
+
+test('the alpha3 slot release revokes immediately instead of queuing behind placement', () => {
+  // Regression: release() chained bridge.revoke(id) behind the placement queue, so a hung
+  // bridge.update wedged every later revoke — a restored tab's stale-attachment retry could
+  // never release its slot (issue #173 F2). Revoke now fires at once and once more after the
+  // queue settles; the host-side revoke is idempotent, so a late-finishing register is still
+  // cleaned up.
+  const spec = JSON.parse(readFileSync(join(repo, 'dsh-host-patch', 'v023-alpha3.json'), 'utf8'))
+  const client = spec.targets.find(target => target.id === 'client')
+  const edit = client.edits.find(edit => edit.after.includes('Sidebar native slot release failed'))
+  assert.ok(edit, 'the slot-release edit is present')
+  assert.match(edit.after, /revoke\(\);queue\.catch\(_error=>{}\)\.then\(\(\)=>revoke\(\)\)/,
+    'revoke fires immediately, then once more after the queue settles')
+  assert.equal(edit.after.includes('then(()=>bridge.revoke(id))'), false,
+    'the revoke is no longer queued behind placement')
+  const queued = 'queue.catch(_error=>{}).then(()=>bridge.revoke(id))'
+  for (const revision of [1, 2, 3, 4, 6]) {
+    const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', `v023-alpha3-revision${revision}.json.gz`))).toString('utf8'))
+    const previousTarget = previous.targets.find(item => item.id === 'client')
+    assert.ok(JSON.stringify(previousTarget).includes(queued),
+      `revision ${revision} patched output still carries the queued revoke, so the upgrade applies`)
   }
 })
