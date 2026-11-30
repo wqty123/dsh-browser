@@ -225,3 +225,21 @@ test('settings summary stays out of the panel on a host without the route', asyn
   const p = panel(t, () => ({ ok: false, status: 404, json: async () => ({}) }))
   assert.equal(await p.mount(), null)
 })
+
+test('embedded paths with spaces are redacted to the next delimiter', () => {
+  const { report } = buildCompatReport({
+    collect: () => facts({ shell: { kind: 'tauri', patchable: true, runtime: 'C:\\Users\\Alice Smith\\AppData\\Local\\dsh', reason: 'DSH Tauri at C:\\Users\\Alice Smith\\AppData\\Local\\dsh; sidebar host patch absent' } }),
+  })
+  const text = JSON.stringify(report)
+  assert.doesNotMatch(text, /Alice|Smith|AppData/)
+  assert.match(text, /sidebar host patch absent/)
+})
+
+test('browser switch remedies are withheld when that browser was not found', () => {
+  const choices = sample => buildCompatReport({ collect: () => sample })
+  const missing = choices(facts({ shell: { kind: 'none', patchable: false }, scope: {}, system: { chrome: { detected: false }, edge: { detected: false }, electron: { detected: false } } }))
+  assert.ok(missing.report.decisions.some(d => d.userAction === 'choose-chrome'), 'fixture must produce a choose-chrome remedy')
+  assert.ok(missing.actions.every(row => row.id !== 'choose-chrome' && row.id !== 'choose-edge'))
+  const present = choices(facts({ shell: { kind: 'none', patchable: false }, scope: {}, system: { chrome: { detected: true }, edge: { detected: false }, electron: { detected: false } } }))
+  assert.ok(present.actions.some(row => row.id === 'choose-chrome'))
+})

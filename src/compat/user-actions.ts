@@ -61,11 +61,18 @@ export function compatUserAction(id: string | undefined): CompatUserAction | und
 }
 
 /** Group decisions by their structured action; unknown ids are dropped rather than rendered raw. */
-export function summarizeCompatUserActions(decisions: readonly { readonly feature: string; readonly userAction?: string }[]): readonly CompatUserActionSummary[] {
+/**
+ * Group decision remedies into UI actions. `withhold` drops remedies that would not help in this
+ * environment (e.g. switching to a browser that is not installed).
+ */
+export function summarizeCompatUserActions(
+  decisions: readonly { readonly feature: string; readonly userAction?: string }[],
+  withhold: readonly CompatUserActionId[] = [],
+): readonly CompatUserActionSummary[] {
   const grouped = new Map<CompatUserActionId, string[]>()
   for (const decision of decisions) {
     const mapped = compatUserAction(decision.userAction)
-    if (mapped === undefined) continue
+    if (mapped === undefined || withhold.includes(mapped.id)) continue
     const features = grouped.get(mapped.id) ?? []
     features.push(decision.feature)
     grouped.set(mapped.id, features)

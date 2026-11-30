@@ -11,7 +11,8 @@ import { compileCapabilityInventory } from '../compat/capability-inventory.ts'
 import { compilePolicySnapshot } from '../compat/policy-snapshot.ts'
 import { compileCompatibilityDecisions } from '../compat/decision-compiler.ts'
 import { compileCompatReport, type CompatReport } from '../compat/report.ts'
-import { summarizeCompatUserActions, type CompatUserActionSummary } from '../compat/user-actions.ts'
+import { summarizeCompatUserActions, type CompatUserActionId, type CompatUserActionSummary } from '../compat/user-actions.ts'
+import type { CapabilityInventory } from '../compat/contracts.ts'
 import { isDirectLoopback } from './authenticated-route.ts'
 import { replyJson } from './json-reply.ts'
 import { sameOrigin } from './settings-route.ts'
@@ -30,6 +31,13 @@ export interface CompatReportView {
 }
 
 /** Collect, compile and redact one report. Shared by the route and any local debug caller. */
+/** Saving a browser that discovery found missing would replace a working carrier with one that only explains it is absent. */
+function missingBrowserChoices(inventory: CapabilityInventory): CompatUserActionId[] {
+  return (['chrome', 'edge'] as const)
+    .filter(channel => Object.values(inventory.carriers[channel]).some(fact => fact.limitations.includes('executable-or-cdp-unavailable')))
+    .map(channel => `choose-${channel}` as const)
+}
+
 export function buildCompatReport(deps: CompatReportDeps = {}): CompatReportView {
   const facts = (deps.collect ?? (() => collectCompatibilityFacts()))()
   const inventory = compileCapabilityInventory(facts)
@@ -37,7 +45,7 @@ export function buildCompatReport(deps: CompatReportDeps = {}): CompatReportView
   const decisions = compileCompatibilityDecisions(inventory, policy)
   const pluginVersion = deps.pluginVersion?.()
   const report = compileCompatReport({ inventory, policy, decisions, ...pluginVersion === undefined ? {} : { pluginVersion } })
-  return { report, actions: summarizeCompatUserActions(report.decisions) }
+  return { report, actions: summarizeCompatUserActions(report.decisions, missingBrowserChoices(inventory)) }
 }
 
 /**
