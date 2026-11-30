@@ -10,7 +10,7 @@ import { createShortcutStore, type ShortcutSettings } from '../browser-electron/
 import type { BrowserSessionId } from '../browser/types.ts'
 import { browserSessionHandle, resolveTabHandle, scopedTabs, sessionWireId, tabWireId } from '../browser/handles.ts'
 import { ELEMENT_ITEM_SCHEMA, projectElement } from './element-fields.ts'
-import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, type ToolScope, type ToolDefinition } from './state.ts'
+import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, webPanelManualNavigationAvailable, type ToolScope, type ToolDefinition } from './state.ts'
 import { formatSnapshot } from './tools-observation.ts'
 import { blockRetryDelayMs } from '../browser/anti-bot.ts'
 
@@ -138,7 +138,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_open',
-    description: 'Open a URL on the selected controllable surface (default: panel). Success returns a live snapshot and supports subsequent browser tools on that same page. A Web iframe or unavailable desktop bridge is refused; no manual-only navigation is queued. Reading tools never start another browser. newTab is optional on CDP surfaces. Never treat the bare DSH host (e.g. http://127.0.0.1:<port>/) as the target — it needs the authenticated URL printed by `dsh web`, and the bare root is refused. On a blocked page (403, access denied, bot wall), follow any CHALLENGE banner or try the site\'s JSON/API, sitemap, search results, or archives before reporting a blocker.',
+    description: 'Open a URL on the selected controllable surface (default: panel). Success returns a live snapshot and supports subsequent browser tools on that same page. On a Web iframe host without a controllable sidebar the page is still placed for manual navigation and returns carrier "web-panel-manual"; automation tools then refuse explicitly instead of guessing. Reading tools never start another browser. newTab is optional on CDP surfaces. Never treat the bare DSH host (e.g. http://127.0.0.1:<port>/) as the target — it needs the authenticated URL printed by `dsh web`, and the bare root is refused. On a blocked page (403, access denied, bot wall), follow any CHALLENGE banner or try the site\'s JSON/API, sitemap, search results, or archives before reporting a blocker.',
     parameters: {
       url: { type: 'string', required: true, description: 'The URL to open (HTTP/HTTPS).' },
       newTab: { type: 'boolean', description: 'Open in a new tab instead of the active one.' },
@@ -167,7 +167,9 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       // dsh_browser_open is an overview of what just loaded, not a locator: it has no
       // `coords` parameter, so coordinates stay off here (dsh_browser_snapshot owns
       // that switch for callers that actually target pixels).
-      render: (_args, value) => [{ type: 'text', text: formatSnapshot(value, {}) }],
+      render: (_args, value) => [{ type: 'text', text: value.carrier === 'web-panel-manual'
+        ? `Opened ${String(value.url)} in the Web sidebar in manual-navigation mode. Live snapshots and automation are unavailable on this carrier; use surface: "builtin" or a CDP-backed Chrome/Edge/Desktop sidebar for automation.`
+        : formatSnapshot(value, {}) }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // opens tabs / navigates; exclusive within a task
@@ -199,6 +201,14 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           if (session === undefined) {
             assertSurfaceCanHost(surface, args.url)
             exec.signal?.throwIfAborted()
+            if (webPanelManualNavigationAvailable()) {
+              // The Web iframe is a manual-navigation carrier: it can display the proxied page,
+              // but it has no CDP session. Record that state instead of pretending the open failed
+              // or silently starting another browser.
+              setLastOpen(args.url, Date.now())
+              rememberSession(browser, state, key, agentOf(exec), undefined, args.url)
+              return { url: args.url, carrier: 'web-panel-manual', elements: [], truncated: false }
+            }
             const unavailable = Object.assign(
               new Error('dsh-builtin-browser: this host has no controllable sidebar to place the page in; pass surface: "builtin" to open it in a browser window instead'),
               { code: 'BROWSER_PANEL_UNAVAILABLE' },

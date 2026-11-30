@@ -99,6 +99,20 @@ export function assertSurfaceCanHost(surface: 'panel' | 'builtin', url: string):
     + '调试 DSH 请用 surface: "builtin"（内置浏览器），普通网页才走侧栏。')
 }
 
+
+/** Whether this process is the Web host whose sidebar can manually display proxied pages. */
+export function webPanelManualNavigationAvailable(): boolean {
+  return (globalThis as unknown as Record<string, unknown>).__dshBrowserWebPanelManual === true
+}
+
+/**
+ * Remember the manual Web panel mode when no controllable sidebar exists.
+ * Set by the plugin entry only for the Web host; tests may flip it around a case.
+ */
+export function markWebPanelManualNavigation(available: boolean): void {
+  (globalThis as unknown as Record<string, unknown>).__dshBrowserWebPanelManual = available
+}
+
 /** Per-apply (per-context) tool state: sessions, in-flight opens, restriction. */
 export interface ToolBrowserState {
   /** Per-task browser sessions, keyed by the calling DSH session id. */
@@ -279,7 +293,7 @@ export async function ensureSession(browser: NonNullable<Context['browser']>, st
     'dsh-builtin-browser: the panel surface has no live CDP session for this operation. '
     + 'Use the CDP-backed DSH desktop sidebar with a connected desktop bridge and call dsh_browser_open again. '
     + 'The Web iframe panel cannot provide live snapshots, a11y, content, scrape, screenshots, interactions, '
-    + 'uploads, downloads, or reference capture. Reading tools never start a separate browser.')
+    + 'uploads, downloads, or reference capture. Use dsh_browser_open with surface: "builtin" or choose a CDP-backed Chrome/Edge/Desktop sidebar. Reading tools never start a separate browser.')
   // Starting a browser is `dsh_browser_open`'s job and nobody else's. A read tool asking "what is on
   // screen" used to start one — which, with the human's own Edge already running, handed the command over
   // and opened yet another window, reported as "one look, two Edge windows". A reader with nothing open

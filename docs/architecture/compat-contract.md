@@ -44,3 +44,8 @@ L2 仍处在 shadow mode：它把 L1 事实和 settings gates 编译为不可变
 - `src/compat/policy-snapshot.ts` 将 settings gates 和浏览器选择编译为 `PolicySnapshot`。`revision` 同时覆盖 settings hash 与 capability hash；任一 gate 或能力输入变化都必须改变 revision。
 - `src/compat/decision-compiler.ts` 为 feature catalog 中每个 feature 生成 `CompatibilityDecision`。policy gate 优先于 capability；缺失能力按 fail-closed 处理；fallback 只能作为显式 decision 输出，`automatic` 永远保持 catalog 中的 `false`，不得静默切换 carrier。
 - `src/compat/report.ts` 输出 JSON-safe `CompatReport`，包含 host/inventory/policy/decisions/settingsHash/pluginVersion 和状态汇总。默认移除 host root，并脱敏裸绝对路径，便于社区用户提交诊断报告。
+## Web iframe manual-navigation degradation
+
+The Web sidebar iframe is a manual-navigation carrier, not an automation carrier. When no controllable sidebar/CDP bridge exists on a Web host, `dsh_browser_open` may place an HTTP(S) page in the iframe and report `carrier: "web-panel-manual"`; it must not fabricate a session, snapshot, or automation success. Tools that need CDP then fail closed with an explicit decision pointing to `surface: "builtin"` or a CDP-backed Chrome/Edge/Desktop sidebar.
+
+This degradation does not relax the guest proxy boundary: loopback, private/link-local addresses, credentials in URLs, non-HTTP(S) schemes, DNS-rebinding resolution changes, and DSH-host targets remain refused by the proxy. Manual means human-visible navigation only, never a network or automation bypass.

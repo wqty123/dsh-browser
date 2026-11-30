@@ -8,7 +8,8 @@ const home = mkdtempSync(join(tmpdir(), 'dsh-panel-session-'))
 process.env.DSH_HOME = home
 after(() => rmSync(home, { recursive: true, force: true }))
 const { apply } = await import('../lib/tool-browser/index.js')
-const { getLastOpen } = await import('../lib/browser-electron/open-slot.js')
+const { getLastOpen, clearLastOpen } = await import('../lib/browser-electron/open-slot.js')
+const { markWebPanelManualNavigation } = await import('../lib/tool-browser/state.js')
 
 function mount(overrides = {}, owner = 'panel-task') {
   const calls = []
@@ -241,4 +242,22 @@ test('concurrent explicit panel opens serialize navigation and share one live se
   assert.equal(calls.filter(call => call.name === 'openPanel').length, 1)
   assert.deepEqual(calls.filter(call => call.name === 'openUrl').map(call => call.request.url),
     ['https://example.com/first', 'https://example.com/second'])
+})
+
+test('a Web iframe panel degrades to manual navigation without claiming automation', async () => {
+  markWebPanelManualNavigation(true)
+  try {
+    const { run, calls } = mount({ openPanel: async () => undefined })
+    const opened = await run('open', { url: 'https://example.com/', surface: 'panel' })
+    assert.equal(opened.carrier, 'web-panel-manual')
+    assert.equal(opened.url, 'https://example.com/')
+    assert.deepEqual(opened.elements, [])
+    assert.equal(getLastOpen()?.url, 'https://example.com/')
+    assert.deepEqual(calls, [], 'manual navigation is placed through the Web client poll, not a fake CDP session')
+    await assert.rejects(run('screenshot'), /surface: "builtin"|CDP-backed/)
+    assert.deepEqual(calls, [])
+  } finally {
+    markWebPanelManualNavigation(false)
+    clearLastOpen()
+  }
 })
