@@ -32,6 +32,8 @@ const IDLE_MS = 15 * 60_000
 const DRAIN_MS = 5_000
 /** Extra execution time a softened cell gets before the worker is hard-killed as a runaway. */
 const CONTINUATION_HARD_GRACE_MS = 30_000
+/** How long completed continuation output remains collectible before it is discarded. */
+const CONTINUATION_RESULT_RETENTION_MS = 5 * 60_000
 /** Cancelled cells whose partial output waits for DSH's content finalizer. */
 const MAX_PENDING_PARTIALS = 32
 
@@ -520,7 +522,12 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
               continuing = true
               clearTimeout(timer)
               exec.signal?.removeEventListener('abort', onAbort)
-              continuations.set(key, { worker, controller, lines, images, trace, running, completion })
+              const continuation: Continuation = { worker, controller, lines, images, trace, running, completion }
+              continuations.set(key, continuation)
+              void completion.then(() => {
+                const expiry = setTimeout(() => { if (continuations.get(key) === continuation) continuations.delete(key) }, CONTINUATION_RESULT_RETENTION_MS)
+                expiry.unref?.()
+              })
               hardTimer = setTimeout(() => stop(`cell exceeded its continuation hard deadline ${CONTINUATION_HARD_GRACE_MS}ms after the soft deadline`), CONTINUATION_HARD_GRACE_MS)
               hardTimer.unref?.()
               finish({ ok: true, continued: true })
