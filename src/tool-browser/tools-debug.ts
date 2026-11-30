@@ -171,7 +171,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           revoked: { type: 'boolean' },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: value.credentialHandle !== undefined ? `Exported ${value.cookieCount} cookies as an opaque credential handle (expires ${value.expiresAt}); cookie values were not exposed.` : value.revoked === true ? 'Revoked the credential handle.' : `Restored ${value.restored} cookies from an opaque credential handle.` }],
+      render: (_args, value) => [{ type: 'text', text: value.credentialHandle !== undefined ? `Exported ${value.cookieCount} cookies as an opaque credential handle (expires ${value.expiresAt}); cookie values were not exposed.` : value.revoked !== undefined ? value.revoked ? 'Revoked the credential handle.' : 'Credential handle was already unknown, expired, or revoked.' : `Restored ${value.restored} cookies from an opaque credential handle.` }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
