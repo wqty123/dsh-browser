@@ -180,3 +180,25 @@ Community shell authors can verify their integration against the repository's ex
 3. **Attach redacted `CompatReport` JSON to compatibility issues** when reporting host-specific gaps so maintainers can reproduce the exact `HostProfile`, `CapabilityInventory`, `PolicySnapshot`, and `CompatibilityDecision` output without guessing host versions or private paths.
 
 [Back to Protocol Index](README.md) · [Previous: Child Tabs Protocol v1/v2](child-tabs.md)
+
+## 7. Machine-Readable Conformance Command
+
+Community shells can validate a protocol implementation without writing host-specific plugin code:
+
+```sh
+node scripts/compat-conformance.mjs shell-protocol.json
+```
+
+The input is a JSON description of the renderer-facing protocol surface:
+
+```json
+{
+  "browserBridge": { "methods": ["acquire", "release", "onOpenRequested"], "persistentSession": true },
+  "nativeViews": { "present": true, "persistentSession": true },
+  "childTabs": { "version": 2 },
+  "settings": {},
+  "webPanelPresent": false
+}
+```
+
+The command prints `dsh.browser.conformance/v1` JSON containing `ok`, a support `level`, missing required bridge methods, missing protocol objects, the stable error codes implementers must preserve, the relevant compatibility decisions, and the complete redacted `CompatReport`. Exit code `1` means the minimum bridge surface is absent or incomplete; a degraded but conforming automation surface exits successfully with `level: "degraded-sidebar-automation"`.
