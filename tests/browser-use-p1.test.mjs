@@ -220,12 +220,16 @@ print('unreachable')`, { signal: controller.signal })
   assert.equal(afterCancel.output.trim().split('\n').at(-1), 'Items page 1 of 3')
   assert.ok(Date.now() - started < 8000, `a cancelled navigation must not stall the tab into quarantine (took ${Date.now() - started}ms)`)
 
-  // A renderer stuck in page script past the cell deadline: the deadline still returns, and the tab recovers.
+  // A renderer stuck in page script past the soft deadline: the partial cell returns first,
+  // collection waits for the renderer to recover, and the same tab remains usable.
   const busy = await run(`await goto_url(${JSON.stringify(site.url('/slow-script'))})
 print('clicking')
 await js('(() => { const end = Date.now() + 4000; while (Date.now() < end); return 1 })()')`, { timeoutMs: 1500 })
-  assert.equal(busy.ok, false)
-  assert.match(busy.output, /clicking\nError: cell exceeded its 1500ms deadline/)
+  assert.equal(busy.ok, true)
+  assert.match(busy.output, /clicking/)
+  assert.match(busy.output, /reached its 1500ms soft deadline but is still running/)
+  const collectedBusy = await run('', { timeoutMs: 5000 })
+  assert.equal(collectedBusy.ok, true)
   const afterBusy = ok(await run(`await goto_url(${items}); (await page_info()).title`))
   assert.equal(afterBusy.output.trim().split('\n').at(-1), 'Items page 1 of 3')
 })
