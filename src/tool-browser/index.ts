@@ -24,7 +24,10 @@ import { observationTools } from './tools-observation.ts'
 import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
 import { referenceTools } from './tools-reference.ts'
-import { ptcRuntimeActive, registerTool } from '../compat/host-features.ts'
+import { conditionalToolVisibility, ptcRuntimeActive, registerTool } from '../compat/host-features.ts'
+import type { CompatibilityDecision, PolicySnapshot } from '../compat/contracts.ts'
+import { policyGatesFromSettings } from '../compat/settings-facts.ts'
+import { closedGates, gateRefusal, projectBrowserTools, projectionNotes } from '../compat/tool-projection.ts'
 
 export { READ_ONLY_TOOLS, internals } from './state.ts'
 
@@ -53,7 +56,16 @@ export interface Config {
    * every action as its own tool.
    */
   readonly surface?: 'core' | 'code' | 'tools'
+  /**
+   * Compiled compatibility decisions. When given, tools are projected before registration:
+   * unsupported tools are hidden, degraded ones carry a notice, and gated tools are refused at
+   * call time (and hidden while their gate is closed where the registry supports it). Omitted keeps
+   * the unprojected registration.
+   */
+  readonly compatibility?: { readonly decisions: readonly CompatibilityDecision[] }
 }
+
+const GATES_CLOSED: PolicySnapshot['gates'] = { execute: false, download: false, credentialRead: false, credentialWrite: false, remoteView: false, history: false }
 
 /** Tool loaded on demand: registers a group of browser tools for the rest of the run. */
 export const LOAD_TOOL = 'dsh_browser_load_tools'
@@ -142,13 +154,41 @@ export function apply(ctx: Context, config: Config = {}): void {
   // One store for this apply: it caches by mtime, so reading it per download is a stat, not a parse.
   const settingsStore = new SettingsStore()
 
+  const projection = config.compatibility === undefined
+    ? undefined
+    : projectBrowserTools(config.compatibility.decisions, { conditionalVisibility: conditionalToolVisibility(ctx.tools) })
+  const liveGates = (): PolicySnapshot['gates'] => {
+    try { return policyGatesFromSettings(settingsStore.get()) } catch { return GATES_CLOSED }
+  }
+  const refuseClosedGate = (toolName: string): void => {
+    if (projection === undefined) return
+    const closed = closedGates(projection.get(toolName).gates, liveGates())
+    if (closed[0] === undefined) return
+    const refusal = gateRefusal(toolName, closed[0])
+    throw new BrowserToolError(refusal.message, refusal.code)
+  }
+  const gatesOpen = (toolName: string): boolean => projection === undefined || closedGates(projection.get(toolName).gates, liveGates()).length === 0
+  /** Make a catalog tool visible to the model; gated tools hide while closed where the registry can. */
+  const expose = (definition: ReturnType<typeof defineTool>): void => {
+    if (projection?.get(definition.name).hiddenWhileGateClosed === true) registerTool(ctx.tools, definition, () => gatesOpen(definition.name))
+    else ctx.tools.register(definition)
+  }
+  if (projection !== undefined) {
+    const notes = projectionNotes(projection)
+    if (notes.length > 0) ctx.logger?.info?.(`dsh-builtin-browser: compatibility projection — ${notes.join('; ')}`)
+  }
+
   const catalog = new Map<string, CatalogTool>()
   const loaded = new Set<string>()
   const registerSafely = (definition: ReturnType<typeof defineTool>): void => {
     try {
       const execute = definition.execute.bind(definition)
       const name = definition.name
+      const projected = projection?.get(name)
+      if (projected?.mode === 'hide') return
+      if (projected?.mode === 'degrade') definition = { ...definition, description: `${definition.description} Compatibility: degraded on this host (${projected.reasonCode}); expect partial results.` }
       definition = { ...definition, execute: async (args, exec) => {
+        refuseClosedGate(name)
         const owner = taskKey(exec)
         if (name !== TAKEOVER_TOOL && takeovers.blocks(owner)
           && (!READ_ONLY_TOOLS.has(name) || ['dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_reference_reveal'].includes(name))) {
@@ -170,7 +210,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       } }
       catalog.set(definition.name, definition as unknown as CatalogTool)
       if (surface === 'tools' || definition.name === TAKEOVER_TOOL || (surface === 'core' && CORE_TOOLS.has(definition.name))) {
-        ctx.tools.register(definition)
+        expose(definition)
         loaded.add(definition.name)
       }
     } catch (error) {
@@ -182,7 +222,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
   }
 
-  const scope: ToolScope = { ctx, config, state, takeovers, settingsStore, timeoutMs, maxWaitMs, maxFillFields, surface }
+  const scope: ToolScope = { ctx, config, state, takeovers, settingsStore, timeoutMs, maxWaitMs, maxFillFields, surface, ...projection === undefined ? {} : { compatibilityNotes: () => projectionNotes(projection) } }
   const definitions = new Map([
     ...debugTools(scope), ...navigationTools(scope), ...observationTools(scope),
     ...interactionTools(scope), ...referenceTools(scope),
@@ -192,7 +232,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (definition !== undefined) registerSafely(definition)
   }
 
-  if (surface !== 'tools') {
+  if (surface !== 'tools' && projection?.get(CODE_TOOL).mode !== 'hide') {
     try {
       // Reads the page the action left behind without starting a session or installing the probe.
       const pulse = async (exec: never): Promise<PagePulse | undefined> => {
@@ -215,7 +255,11 @@ export function apply(ctx: Context, config: Config = {}): void {
       const code = createCodeTool(catalog, pulse)
       // On the code surface it is the only browser tool, so it stays even under PTC; on `core`,
       // DSH's PTC run_code already batches every tool, so the code tool steps aside.
-      registerTool(ctx.tools, code.tool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
+      const codeExecute = code.tool.execute.bind(code.tool)
+      const codeTool = projection === undefined ? code.tool : { ...code.tool, execute: async (...args: Parameters<typeof codeExecute>) => { refuseClosedGate(CODE_TOOL); return await codeExecute(...args) } }
+      // On the code surface the code tool is the only entry point, so a closed gate refuses it rather than hiding it.
+      const hideWhileGated = surface === 'core' && projection?.get(CODE_TOOL).hiddenWhileGateClosed === true
+      registerTool(ctx.tools, codeTool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) && (!hideWhileGated || gatesOpen(CODE_TOOL)) : undefined)
       ctx.effect(() => code.dispose)
     } catch (error) {
       ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${CODE_TOOL} (${String(error)}).`)
@@ -237,8 +281,10 @@ export function apply(ctx: Context, config: Config = {}): void {
           schema: { type: 'object', additionalProperties: false, properties: {
             loaded: { type: 'array', items: { type: 'string' }, required: true },
             available: { type: 'array', items: { type: 'string' }, required: true },
+            unavailable: { type: 'array', items: { type: 'string' } },
           } },
-          render: (_args, value) => [{ type: 'text', text: value.loaded.length > 0 ? `Loaded: ${value.loaded.join(', ')}.` : `Already loaded: ${value.available.join(', ')}.` }],
+          render: (_args, value) => [{ type: 'text', text: (value.loaded.length > 0 ? `Loaded: ${value.loaded.join(', ')}.` : `Already loaded: ${value.available.join(', ')}.`)
+            + (value.unavailable !== undefined && value.unavailable.length > 0 ? ` Unavailable on this host: ${value.unavailable.join('; ')}. dsh_browser_help topic=compatibility explains why.` : '') }],
         },
         isConcurrencySafe: () => false,
         async execute(args) {
@@ -250,11 +296,16 @@ export function apply(ctx: Context, config: Config = {}): void {
           for (const name of names) {
             const definition = catalog.get(name)
             if (definition === undefined || loaded.has(name)) continue
-            ctx.tools.register(definition as unknown as ReturnType<typeof defineTool>)
+            expose(definition as unknown as ReturnType<typeof defineTool>)
             loaded.add(name)
             fresh.push(name)
           }
-          return { loaded: fresh, available: names }
+          if (projection === undefined) return { loaded: fresh, available: names }
+          const unavailable = [...new Set(groups.flatMap(group => TOOL_GROUPS[group] ?? []))]
+            .map(name => projection.get(name))
+            .filter(entry => entry.mode === 'hide')
+            .map(entry => `${entry.tool} (${entry.reasonCode})`)
+          return { loaded: fresh, available: names, unavailable }
         },
       })
       ctx.tools.register(loader)

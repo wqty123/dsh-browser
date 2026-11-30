@@ -46,16 +46,28 @@ function evaluateCarrier(inventory: CapabilityInventory, carrier: RuntimeCarrier
   }
 }
 
+const GATE_DETAILS: Readonly<Record<PolicyGateName, readonly [string, string, string | undefined]>> = {
+  execute: ['execute-gate-off', 'compat.error.executeDisabled', 'enable-execute'],
+  download: ['download-gate-off', 'compat.error.downloadDisabled', 'enable-download'],
+  credentialRead: ['credential-read-gate-off', 'compat.error.authDisabled', 'open-settings'],
+  credentialWrite: ['credential-write-gate-off', 'compat.error.authWriteDisabled', 'open-settings'],
+  remoteView: ['remote-view-gate-off', 'compat.error.remoteViewDisabled', 'open-settings'],
+  history: ['history-gate-off', 'compat.error.historyDisabled', 'open-settings'],
+}
+
+/** The policy gate a decision's reasonCode reports as closed, if it is a gate decision. */
+export function closedGateOf(decision: Pick<CompatibilityDecision, 'reasonCode'>): PolicyGateName | undefined {
+  return (Object.keys(GATE_DETAILS) as PolicyGateName[]).find(gate => GATE_DETAILS[gate][0] === decision.reasonCode)
+}
+
+/** reasonCode, messageKey and userAction a closed gate reports. */
+export function gateReason(gate: PolicyGateName): { readonly reasonCode: string; readonly messageKey: string; readonly userAction?: string } {
+  const [reasonCode, messageKey, userAction] = GATE_DETAILS[gate] ?? ['policy-gate-off', 'compat.error.policyGate', 'open-settings']
+  return { reasonCode, messageKey, ...userAction === undefined ? {} : { userAction } }
+}
+
 function gateDecision(feature: BrowserFeature, gate: PolicyGateName, policy: PolicySnapshot): CompatibilityDecision {
-  const gateDetails: Record<string, readonly [string, string, string | undefined]> = {
-    execute: ['execute-gate-off', 'compat.error.executeDisabled', 'enable-execute'],
-    download: ['download-gate-off', 'compat.error.downloadDisabled', 'enable-download'],
-    credentialRead: ['credential-read-gate-off', 'compat.error.authDisabled', 'open-settings'],
-    credentialWrite: ['credential-write-gate-off', 'compat.error.authWriteDisabled', 'open-settings'],
-    remoteView: ['remote-view-gate-off', 'compat.error.remoteViewDisabled', 'open-settings'],
-    history: ['history-gate-off', 'compat.error.historyDisabled', 'open-settings'],
-  }
-  const [reasonCode, messageKey, userAction] = gateDetails[gate] ?? ['policy-gate-off', 'compat.error.policyGate', 'open-settings']
+  const { reasonCode, messageKey, userAction } = gateReason(gate)
   return {
     schema: COMPAT_SCHEMA,
     feature: feature.id,

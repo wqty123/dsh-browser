@@ -313,6 +313,8 @@ export interface ToolScope {
   readonly maxWaitMs: number
   readonly maxFillFields: number
   readonly surface: NonNullable<Config['surface']>
+  /** Tools the compatibility projection did not register plainly, one line each. */
+  readonly compatibilityNotes?: () => readonly string[]
 }
 
 /** One tool definition, as `defineTool` returns it. */

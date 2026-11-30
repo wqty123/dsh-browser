@@ -37,6 +37,20 @@ export function ptcRuntimeActive(ctx: unknown, scope?: { readonly agent?: unknow
 }
 
 /**
+ * Whether the registry accepts a `when` visibility predicate.
+ *
+ * Alpha.3's root registries (`setRoot`) dropped conditional registration: a PTC root exposes only
+ * run_code to the model and binds every registration inside programs, so a `when` option there is
+ * dead weight. A registry older than 0.2.2 ignores the option, which this probe cannot see; callers
+ * that hide a tool through `when` must therefore still refuse it at call time.
+ * @param registry - `ctx.tools`.
+ * @returns false when the registry is a root registry, true otherwise.
+ */
+export function conditionalToolVisibility(registry: ToolRegistry): boolean {
+  return typeof registry.setRoot !== 'function'
+}
+
+/**
  * Register a tool, visible only while `when` holds.
  *
  * Registration options arrived with DSH 0.2.2; an older registry ignores the second argument and
@@ -48,10 +62,7 @@ export function ptcRuntimeActive(ctx: unknown, scope?: { readonly agent?: unknow
  */
 export function registerTool<C>(registry: ToolRegistry, tool: unknown, when?: (context?: C) => boolean): unknown {
   const register = registry.register as (tool: unknown, options?: { when: (context?: C) => boolean }) => unknown
-  // Alpha.3's root registries make a non-PTC-only tool unnecessary: a PTC root exposes only
-  // run_code to the model and binds every registration inside programs. Passing a removed
-  // `when` option there would be dead compatibility weight; older hosts still need it.
-  if (when === undefined || typeof registry.setRoot === 'function') return register.call(registry, tool)
+  if (when === undefined || !conditionalToolVisibility(registry)) return register.call(registry, tool)
   return register.call(registry, tool, { when })
 }
 

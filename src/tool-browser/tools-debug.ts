@@ -541,6 +541,12 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         limits: 'There is no CDP escape hatch and no network interception: the probe sees what the page sees. Downloads go through dsh_browser_download and a directory admission gate. Executing page JavaScript is a settings switch the model cannot lift.',
         deliver: 'The browser saves a file and returns an absolute path; sending it to Feishu drive, Baidu Netdisk or any MCP-connected storage is a separate tool call with that path. Report where it sits locally AND what the upload tool answered, never just one. If the upload tool is missing or fails, keep the local file and say so — do not retry somewhere else silently.',
       }
+      const notes = scope.compatibilityNotes?.()
+      if (notes !== undefined) {
+        topics.compatibility = notes.length === 0
+          ? 'Every browser tool is supported on this host.'
+          : `Tools this host does not fully support:\n${notes.join('\n')}\nhide = not registered; refuse = a settings gate is off; degrade = partial support. Report a wrong verdict with dsh_browser_doctor output.`
+      }
       if (args.topic === undefined) {
         return { text: `Topics: ${Object.keys(topics).join(', ')}\nAsk for one with topic=<name>.` }
       }

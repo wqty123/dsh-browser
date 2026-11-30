@@ -33,6 +33,8 @@ L1 只产生事实，不做产品决策，也不改变现有运行路径：
 
 - `tests/compat-contracts.test.mjs` 冻结契约 JSON round-trip 和 schema。
 - `tests/compat-catalog.test.mjs` 冻结 feature/tool/error 登记关系。
+- `tests/compat-tool-capabilities.test.mjs` 冻结工具能力声明：已定义工具、`CORE_TOOLS`、`TOOL_GROUPS`、`dsh_browser_code` 与 `dsh_browser_load_tools` 都必须由 catalog feature 覆盖，双向漂移即失败。
+- `tests/compat-tool-projection.test.mjs` 冻结工具投影：webPanel、gate-off、unknown、显式 fallback 与注册集成。
 - `tests/compat-facts.test.mjs` 冻结 L1 fixture 矩阵：宿主分类、协议 facts、settings fail-closed、carrier unknown/degraded 与稳定 cacheKey。
 - `tests/no-hardcoding-guard.test.mjs` 继续禁止版本号分支、个人路径和不稳定 DOM class。
 
@@ -44,3 +46,13 @@ L2 仍处在 shadow mode：它把 L1 事实和 settings gates 编译为不可变
 - `src/compat/policy-snapshot.ts` 将 settings gates 和浏览器选择编译为 `PolicySnapshot`。`revision` 同时覆盖 settings hash 与 capability hash；任一 gate 或能力输入变化都必须改变 revision。
 - `src/compat/decision-compiler.ts` 为 feature catalog 中每个 feature 生成 `CompatibilityDecision`。policy gate 优先于 capability；缺失能力按 fail-closed 处理；fallback 只能作为显式 decision 输出，`automatic` 永远保持 catalog 中的 `false`，不得静默切换 carrier。
 - `src/compat/report.ts` 输出 JSON-safe `CompatReport`，包含 host/inventory/policy/decisions/settingsHash/pluginVersion 和状态汇总。默认移除 host root，并脱敏裸绝对路径，便于社区用户提交诊断报告。
+
+## L3 工具投影
+
+- `src/compat/tool-capabilities.ts` 从 `BROWSER_FEATURES` 派生每个工具的 feature/gate/capability 声明，不新增第二张映射；`toolCatalogDrift()` 检出注册面与 catalog 的双向漂移。
+- `src/compat/tool-projection.ts` 把编译后的 decisions 投影为每个工具的 `register | degrade | refuse | hide`，在注册前生效：
+  - `available` 注册；`degraded` 注册并在描述中带兼容提示；`unavailable`、`unknown` 与缺失 decision 一律 `hide`（unknown 永不等于 available）。
+  - fallback 只在投影结果与 `dsh_browser_help topic=compatibility` 中报告，`automatic` 恒为 false，不会切换 carrier。
+  - `dsh_browser_help`、`dsh_browser_doctor`、`dsh_browser_load_tools` 是逃生/报告通道，永不隐藏；loader 会列出被隐藏的工具及 reasonCode。
+- **gate-off 的选择**：execute/download/auth 等 gate 是 settings 运行时可切换的，因此 gate 关闭的工具 `refuse` 而不是在 apply 时移除。调用时按当前 settings 抛出结构化 `BrowserToolError`（`BROWSER_EXECUTE_DISABLED` / `BROWSER_DOWNLOAD_DISABLED` / `BROWSER_AUTH_DISABLED` / `BROWSER_AUTH_WRITE_DISABLED`，消息含 reasonCode 与 userAction）。当 registry 支持 `when` 条件可见性（能力探针 `conditionalToolVisibility()`：非 `setRoot` root registry）时，gate 关闭期间同时隐藏；root registry 不支持，工具保持可见并结构化拒绝。旧 registry 可能忽略 `when`，所以调用时拒绝始终保留。`code` surface 上 `dsh_browser_code` 是唯一入口，只拒绝不隐藏。
+- 投影只在 `Config.compatibility.decisions` 提供时启用；未提供时注册行为不变。会话归属（SessionAuthority）不在此层。

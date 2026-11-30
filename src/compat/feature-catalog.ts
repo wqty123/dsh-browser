@@ -23,7 +23,7 @@ export const BROWSER_FEATURES = Object.freeze([
   feature({ id: 'browser.guidance', tier: 'T0', capabilities: [], gates: [], tools: ['dsh_browser_help', 'dsh_browser_load_tools'] }),
   feature({ id: 'panel.open', tier: 'T1', capabilities: ['panel'], gates: [], tools: ['dsh_browser_open'] }),
   feature({ id: 'panel.navigate', tier: 'T1', capabilities: ['panel-navigation'], gates: [], tools: ['dsh_browser_open', 'dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh'] }),
-  feature({ id: 'reference.manual', tier: 'T1', capabilities: ['reference-service'], gates: [], tools: ['dsh_browser_reference_capture', 'dsh_browser_reference_reveal', 'dsh_browser_reference_list'] }),
+  feature({ id: 'reference.manual', tier: 'T1', capabilities: ['reference-service'], gates: [], tools: ['dsh_browser_reference_reveal', 'dsh_browser_reference_list'] }),
   feature({ id: 'browser.navigate', tier: 'T2', capabilities: ['cdp', 'liveSnapshot'], gates: [], tools: ['dsh_browser_open', 'dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_wait'], fallback: { feature: 'panel.navigate', carrier: 'webPanel', automatic: false } }),
   feature({ id: 'browser.observe', tier: 'T2', capabilities: ['cdp', 'liveSnapshot'], gates: [], tools: ['dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_content', 'dsh_browser_find', 'dsh_browser_scrape', 'dsh_browser_state', 'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert'] }),
   feature({ id: 'browser.screenshot', tier: 'T2', capabilities: ['cdp', 'screenshot'], gates: [], tools: ['dsh_browser_screenshot'] }),
