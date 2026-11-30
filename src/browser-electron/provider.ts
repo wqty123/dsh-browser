@@ -64,8 +64,8 @@ function terminatePage(handle: ElectronViewHandle): void {
  */
 export const ELECTRON_CARRIER_CAPABILITIES = Object.freeze({
   carrier: CDP_CARRIER_CAPABILITIES,
-  features: Object.freeze(['browser.navigate', 'browser.observe', 'browser.screenshot', 'browser.interaction', 'browser.execute', 'browser.download', 'browser.auth', 'browser.tabs', 'browser.session', 'reference.capture']),
-  limitations: Object.freeze(['carrier-specific-windowing-not-implied', 'host-patch-not-implied', 'operator-policy-gates-not-implied']),
+  features: Object.freeze(['browser.navigate', 'browser.observe', 'browser.screenshot', 'browser.interaction', 'browser.execute', 'browser.auth', 'browser.tabs', 'browser.session', 'reference.capture']),
+  limitations: Object.freeze(['carrier-specific-windowing-not-implied', 'host-patch-not-implied', 'operator-policy-gates-not-implied', 'download-handle-not-implied']),
 })
 
 export class ElectronBrowserProvider extends ProviderMedia implements BrowserProvider {

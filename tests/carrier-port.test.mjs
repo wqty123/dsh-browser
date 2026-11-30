@@ -13,6 +13,8 @@ test('Electron provider self-reports CDP automation capabilities without implyin
   assert.ok(provider.capabilities.features.includes('browser.execute'))
   assert.ok(provider.capabilities.limitations.includes('host-patch-not-implied'))
   assert.ok(provider.capabilities.limitations.includes('operator-policy-gates-not-implied'))
+  assert.ok(provider.capabilities.limitations.includes('download-handle-not-implied'))
+  assert.equal(provider.capabilities.features.includes('browser.download'), false)
   assert.equal(provider.capabilities.features.includes('maintenance.patch'), false)
   provider.dispose()
 })
