@@ -42,6 +42,9 @@ export function sameOrigin(request: IncomingMessage, writing = false): boolean {
   // gate has already authenticated them; the renderer headers retain compatibility with older
   // shells that omit Origin while forwarding settings writes.
   if (origin === '') {
+    // Fetch metadata is explicit negative evidence even when a read omits Origin. The shell-scheme
+    // exception above remains first because cross-scheme desktop panel requests are marked cross-site.
+    if (site === 'cross-site' || site === 'same-site') return false
     const agent = String(request.headers['user-agent'] ?? '')
     const language = String(request.headers['accept-language'] ?? '')
     if (/^Mozilla\/5\.0/.test(agent) && language !== '') return true

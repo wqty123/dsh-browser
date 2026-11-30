@@ -67,6 +67,8 @@ test('cookie status rejects invalid origins and forwarded callers', async () => 
   const jar = new GuestCookieJar()
   assert.equal((await call(jar, 'not-a-url')).status, 400)
   assert.equal((await call(jar, 'https://example.com', { forwarded: 'for=203.0.113.1' })).status, 403)
+  assert.equal((await call(jar, 'https://example.com', { 'sec-fetch-site': 'cross-site' })).status, 403)
+  assert.equal((await call(jar, 'https://example.com', { 'sec-fetch-site': 'same-site' })).status, 403)
 })
 
 

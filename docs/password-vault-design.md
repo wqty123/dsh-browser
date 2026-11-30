@@ -204,9 +204,9 @@ Cookie 自动登录与密码库是两个机制：
 | `carrier-mismatch` | Cookie 在另一个 carrier/profile | 切回原 carrier，或显式迁移/重新登录 |
 | `restore-error` | Cookie 恢复文件损坏或条目无效 | 查看诊断，必要时重新登录 |
 
-MVP 实现上先做只读诊断 helper：按 origin 检查当前可见 Cookie 持久化状态，不导出 Cookie value。它不证明“一定已登录”，只证明“浏览器是否应当向该站点发送 Cookie”。
+MVP 实现上先做只读诊断 helper：按输入地址的站点主机检查当前可见 Cookie 持久化状态，不导出 Cookie value。它不证明“一定已登录”，只证明“浏览器是否应当向该站点发送 Cookie”。
 
-当前实现的边界：`GET /dsh-builtin-browser/cookie-status?origin=<origin>` 只覆盖 Web 侧栏访客 Cookie，并只返回状态、计数和最近过期时间；不返回 Cookie 名称或值。`cookie-present` 表示至少有一个站点范围内未过期 Cookie，`matching` 才表示会随被检查的根地址发送的数量。Desktop native sidebar、Chrome、Edge 和 Electron profile 使用各自浏览器存储，因此该结果不能直接证明跨 carrier 状态。
+当前实现的边界：`GET /dsh-builtin-browser/cookie-status?origin=<origin>` 只覆盖 Web 侧栏访客 Cookie（Cookie 按浏览器规则不以端口区分），并只返回状态、计数和最近过期时间；不返回 Cookie 名称或值。`cookie-present` 表示至少有一个站点范围内未过期 Cookie，`matching` 才表示会随被检查的根地址发送的数量。Desktop native sidebar、Chrome、Edge 和 Electron profile 使用各自浏览器存储，因此该结果不能直接证明跨 carrier 状态。
 
 ## 8. 失败与滥用防护
 

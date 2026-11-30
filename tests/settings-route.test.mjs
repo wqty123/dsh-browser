@@ -36,6 +36,11 @@ test('a read without an Origin is let through: inspection, not mutation', () => 
   assert.equal(sameOrigin(request({ host: '127.0.0.1:3080' })), true)
 })
 
+test('explicit cross-site fetch metadata is refused even when Origin is absent', () => {
+  assert.equal(sameOrigin(request({ host: '127.0.0.1:3080', 'sec-fetch-site': 'cross-site' }), false), false)
+  assert.equal(sameOrigin(request({ host: '127.0.0.1:3080', 'sec-fetch-site': 'same-site' }), false), false)
+})
+
 test('an Origin naming a different host is refused, in both directions', () => {
   assert.equal(sameOrigin(request({ ...SAME_ORIGIN_WRITE, origin: 'http://evil.example' }), true), false)
   assert.equal(sameOrigin(request({ ...SAME_ORIGIN_WRITE, origin: 'http://evil.example' }), false), false)
