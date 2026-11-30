@@ -14,7 +14,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { CODE_TOOL_DEFAULT_TIMEOUT_MS as DEFAULT_TIMEOUT_MS, CODE_TOOL_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { isLikelyPasswordTarget, isPasswordInput, scrubSecrets, type PasswordTargetLike } from './password-redaction.ts'
+import { isLikelyPasswordTarget, isPasswordField, isPasswordInput, scrubSecrets, type PasswordTargetLike } from './password-redaction.ts'
 
 export const CODE_TOOL = 'dsh_browser_code'
 const PREFIX = 'dsh_browser_'
@@ -263,7 +263,7 @@ function extractPasswordSecrets(toolName: string, toolArgs: Record<string, unkno
       : []
     for (let i = 0; i < fields.length; i++) {
       const val = fields[i]?.value
-      if (typeof val === 'string' && val !== '' && isPasswordInput(resultFields[i], fields[i])) {
+      if (typeof val === 'string' && val !== '' && isPasswordField(resultFields[i], fields[i])) {
         secrets.push(val)
       }
     }

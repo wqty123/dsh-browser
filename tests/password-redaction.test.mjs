@@ -219,7 +219,7 @@ test('dsh_browser_type, dsh_browser_set_value and dsh_browser_fill redact passwo
   const hintArgs = { target: { by: 'css', value: '#password_hint' }, text: 'first pet' }
   const hintVal = await typeTool.execute(hintArgs, exec)
   const hintText = typeTool.output.render(hintArgs, hintVal)[0].text
-  assert.equal(hintVal.sensitive, undefined)
+  assert.equal(hintVal.sensitive, false)
   assert.match(hintText, /Typed 9 chars\./)
   assert.doesNotMatch(hintText, /hidden password/)
 
@@ -237,7 +237,7 @@ test('dsh_browser_type, dsh_browser_set_value and dsh_browser_fill redact passwo
   const userSetArgs = { target: { by: 'css', value: '#username' }, value: 'alice' }
   const userSetVal = await setTool.execute(userSetArgs, exec)
   assert.equal(userSetVal.value, 'alice')
-  assert.equal(userSetVal.sensitive, undefined)
+  assert.equal(userSetVal.sensitive, false)
 
   // dsh_browser_fill on mixed form
   const fillTool = tools.get('dsh_browser_fill')
@@ -382,4 +382,15 @@ test('dsh_browser_code redacts password values across output, error traces, and 
   assert.equal(shortRun.ok, true)
   assert.ok(!shortRun.output.includes(shortPin))
   assert.match(shortRun.output, /\[hidden password, 3 chars\]/)
+
+  // 6. Ordinary inputs with password-like ids (sensitive: false) or values ("password reset") are NOT over-redacted
+  const ordinaryRun = await codeTool.execute({
+    code: `
+      await type('#password_hint', 'first pet')
+      await fill([{ selector: '#subject', value: 'password reset' }])
+      print('hint=first pet subject=password reset')
+    `,
+  }, exec)
+  assert.equal(ordinaryRun.ok, true, ordinaryRun.output)
+  assert.match(ordinaryRun.output, /hint=first pet subject=password reset/)
 })

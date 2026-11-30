@@ -58,6 +58,16 @@ export function isLikelyPasswordTarget(target: PasswordTargetLike | string | und
 }
 
 /**
+ * Fallback heuristic for `dsh_browser_fill` field specs (`{ selector, name, label, placeholder, value }`).
+ * Never inspects `field.value`, because that is the text being entered into the field rather than a locator.
+ */
+export function isLikelyPasswordField(field: PasswordTargetLike | undefined): boolean {
+  if (field === undefined || field === null || typeof field !== 'object') return false
+  const parts = [field.selector, field.name, field.label, field.placeholder]
+  return parts.some(part => typeof part === 'string' && (PASSWORD_TARGET_RE.test(part) || PASSWORD_CAMEL_RE.test(part)))
+}
+
+/**
  * Read the provider's explicit `sensitive` verdict when present:
  * - `true`: actual DOM target is `<input type="password">`
  * - `false`: actual DOM target was inspected and is NOT a password input
@@ -77,6 +87,13 @@ export function isPasswordInput(result: unknown, target?: PasswordTargetLike | s
   const verdict = sensitiveVerdict(result)
   if (verdict !== undefined) return verdict
   return isLikelyPasswordTarget(target)
+}
+
+/** Decide whether a `dsh_browser_fill` field targeted a password input without inspecting `field.value`. */
+export function isPasswordField(result: unknown, field?: PasswordTargetLike): boolean {
+  const verdict = sensitiveVerdict(result)
+  if (verdict !== undefined) return verdict
+  return isLikelyPasswordField(field)
 }
 
 /** Scrub a secret from an Error's message (preserving code/cause when present) before rethrowing. */

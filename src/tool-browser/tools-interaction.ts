@@ -7,7 +7,7 @@ import { statSync } from 'node:fs'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
 import { effectProperties, pageFingerprint, observedEffect, effectText, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
-import { hiddenPasswordMarker, isLikelyPasswordTarget, isPasswordInput, scrubError, scrubSecret } from './password-redaction.ts'
+import { hiddenPasswordMarker, isLikelyPasswordField, isLikelyPasswordTarget, isPasswordField, isPasswordInput, scrubError, scrubSecret, sensitiveVerdict } from './password-redaction.ts'
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 
@@ -277,10 +277,11 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         if (isLikelyPasswordTarget(target)) throw scrubError(error, [String(args.text)])
         throw error
       }
+      const verdict = sensitiveVerdict(typedResult)
       const sensitive = isPasswordInput(typedResult, target)
       return {
         typed: true,
-        ...sensitive ? { sensitive: true } : {},
+        ...verdict !== undefined ? { sensitive: verdict } : sensitive ? { sensitive: true } : {},
         ...await observedEffect(browser, session, before),
       }
     },
@@ -442,7 +443,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         }, exec.signal)
       } catch (error) {
         const secrets = requested
-          .filter((f: { selector?: string; name?: string; label?: string; placeholder?: string; value?: string }) => isLikelyPasswordTarget(f) && typeof f.value === 'string')
+          .filter((f: { selector?: string; name?: string; label?: string; placeholder?: string; value?: string }) => isLikelyPasswordField(f) && typeof f.value === 'string')
           .map((f: { value?: string }) => f.value as string)
         if (secrets.length > 0) throw scrubError(error, secrets)
         throw error
@@ -450,7 +451,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return {
         fields: result.fields.map((f, index) => {
           const spec = requested[index] as { selector?: string; name?: string; label?: string; placeholder?: string; value?: string } | undefined
-          const sensitive = isPasswordInput(f, spec)
+          const verdict = sensitiveVerdict(f)
+          const sensitive = isPasswordField(f, spec)
           const safeError = f.error !== undefined && sensitive && typeof spec?.value === 'string'
             ? scrubSecret(f.error, spec.value)
             : f.error
@@ -459,7 +461,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
             target: f.target,
             ...f.method !== undefined ? { method: f.method } : {},
             ...safeError !== undefined ? { error: safeError } : {},
-            ...sensitive ? { sensitive: true } : {},
+            ...verdict !== undefined ? { sensitive: verdict } : sensitive ? { sensitive: true } : {},
           }
         }),
         submitted: result.submitted,
@@ -526,9 +528,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         if (isLikelyPasswordTarget(target)) throw scrubError(error, [String(args.value)])
         throw error
       }
+      const verdict = sensitiveVerdict(result)
       const sensitive = isPasswordInput(result, target)
       const value = sensitive ? hiddenPasswordMarker(String(args.value)) : result.value
-      return { method: result.method, value, ...sensitive ? { sensitive: true } : {} }
+      return { method: result.method, value, ...verdict !== undefined ? { sensitive: verdict } : sensitive ? { sensitive: true } : {} }
     },
   }))
 
