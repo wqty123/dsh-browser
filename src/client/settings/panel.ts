@@ -2169,6 +2169,15 @@ const react = require("react")
       },
       async initializePanel(sessionId, url, options) {
         const refuse = (code, reason) => ({ ok: false, code, reason, panel: false, guestId: null })
+        // A receipt is published by this conversation's panel controller, which only
+        // exists once the shell renders that conversation's sidebar body — a hidden
+        // surface renders only while a rendering hold is held. Hold it ourselves so a
+        // background session's first open mounts its panel instead of hanging on a
+        // receipt that could never arrive.
+        const selfHold = `init-${options.transactionId ?? viewKey(sessionId, options.viewId)}`
+        const selfHeld = onScreenSession() !== sessionId && !api.isBackgroundRendering(sessionId)
+          && api.holdRendering(sessionId, selfHold, Number.isFinite(options.deadline) ? options.deadline : Date.now() + 30_000)
+        try {
         if (onScreenSession() !== sessionId && !api.isBackgroundRendering(sessionId)) {
           // Opening the tab and binding the sidebar are two steps in the shell, and the binding lands a
           // frame or two later. Waiting for it is not the same as switching conversations — the contract
@@ -2222,6 +2231,9 @@ const react = require("react")
           clearTimeout(timer)
           controller.signal.removeEventListener("abort", closeNative)
           if (initializing.get(key) === transaction) initializing.delete(key)
+        }
+        } finally {
+          if (selfHeld) releaseRendering(selfHold)
         }
       },
       get initializationProtocol() { return initializationReader?.protocolVersion ?? 0 },

@@ -207,7 +207,8 @@ export function apply(ctx: Context): void {
     initializationListeners.add(listener)
     return () => { initializationListeners.delete(listener) }
   }, (sessionId, tabId) => controllers.get(sessionId as BrowserBodyProps['sessionId'])?.currentPage(tabId),
-  (sessionId, tabId, url) => controllers.get(sessionId as BrowserBodyProps['sessionId'])?.loadUrl(tabId, url).ok === true))
+  (sessionId, tabId, url) => controllers.get(sessionId as BrowserBodyProps['sessionId'])?.loadUrl(tabId, url).ok === true,
+  (sessionId) => controllers.has(sessionId as BrowserBodyProps['sessionId'])))
   ctx.inject(['shortcuts'], (scope) => {
     scope.effect(() => registerShortcutIfAbsent(() => scope.shortcuts.register({
       id: 'browser.address' as ShortcutCommandId, label: () => t('address.focus'), aliases: ['address bar', 'focus address'],
