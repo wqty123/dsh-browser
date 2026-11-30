@@ -630,8 +630,20 @@ export type CarrierLossReason = 'shell-exited' | 'panel-unusable'
  * A browser-capable backend. Registered with `ctx.browser.registerBrowserProvider`.
  * `id` is a stable string, unique across the seam.
  */
+/** Capability descriptor a provider reports about the carrier behind its execution port. */
+export interface BrowserCarrierCapabilities {
+  /** Mechanism-level abilities tools may require without naming the carrier. */
+  readonly carrier: CarrierCapabilities
+  /** Machine-readable feature ids this provider can execute through its port. */
+  readonly features: readonly string[]
+  /** Machine-readable limits a caller must not infer away from method existence. */
+  readonly limitations: readonly string[]
+}
+
 export interface BrowserProvider {
   readonly id: string
+  /** Self-reported carrier capabilities. Optional during the CarrierPort migration. */
+  readonly capabilities?: BrowserCarrierCapabilities
   /** Cheap local usability check; must not make network calls. */
   available(): boolean
   /**
