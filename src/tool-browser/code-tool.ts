@@ -597,7 +597,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
         } finally {
           if (!worker.exited) worker.idle()
         }
-        const scrubList = [...cellSecrets].filter(secret => secret.length >= 4)
+        const scrubList = [...cellSecrets].filter(secret => secret !== '')
         const safeLines = scrubList.length > 0 ? lines.map(line => scrubSecrets(line, scrubList)) : lines
         const safeTrace = trace.map(entry => ({
           ...entry,
