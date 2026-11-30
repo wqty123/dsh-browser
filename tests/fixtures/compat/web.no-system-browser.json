@@ -10,7 +10,7 @@
     "patch": {"allowed":false,"surface":"web-client","reasonCode":"host-web-patch-not-probed"},
     "evidence": [
       {"source":"desktop-shell","confidence":"absent","detail":"no desktop shell fixture","at":"2026-01-01T00:00:00.000Z"},
-      {"source":"web-client","confidence":"inferred","detail":"host is the web client","at":"2026-01-01T00:00:00.000Z"}
+      {"source":"web-client","confidence":"inferred","detail":"host is the web client; patchable=undefined","at":"2026-01-01T00:00:00.000Z"}
     ]
   },
   "inventory": {
@@ -23,7 +23,7 @@
       "patch": {"allowed":false,"surface":"web-client","reasonCode":"host-web-patch-not-probed"},
       "evidence": [
         {"source":"desktop-shell","confidence":"absent","detail":"no desktop shell fixture","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"web-client","confidence":"inferred","detail":"host is the web client","at":"2026-01-01T00:00:00.000Z"}
+        {"source":"web-client","confidence":"inferred","detail":"host is the web client; patchable=undefined","at":"2026-01-01T00:00:00.000Z"}
       ]
     },
     "carriers": {
@@ -665,7 +665,7 @@
       "messageKey": "compat.status.available",
       "evidence": [
         {"source":"desktop-shell","confidence":"absent","detail":"no desktop shell fixture","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"web-client","confidence":"inferred","detail":"host is the web client","at":"2026-01-01T00:00:00.000Z"}
+        {"source":"web-client","confidence":"inferred","detail":"host is the web client; patchable=undefined","at":"2026-01-01T00:00:00.000Z"}
       ],
       "policyRevision": "sha256:451e5a8e60bc71631eaa7de9f17b05b28b2a7e8cc6577fc6fecede7733201197"
     },
@@ -677,7 +677,7 @@
       "messageKey": "compat.status.available",
       "evidence": [
         {"source":"desktop-shell","confidence":"absent","detail":"no desktop shell fixture","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"web-client","confidence":"inferred","detail":"host is the web client","at":"2026-01-01T00:00:00.000Z"}
+        {"source":"web-client","confidence":"inferred","detail":"host is the web client; patchable=undefined","at":"2026-01-01T00:00:00.000Z"}
       ],
       "policyRevision": "sha256:451e5a8e60bc71631eaa7de9f17b05b28b2a7e8cc6577fc6fecede7733201197"
     },
@@ -689,7 +689,7 @@
       "messageKey": "compat.status.available",
       "evidence": [
         {"source":"desktop-shell","confidence":"absent","detail":"no desktop shell fixture","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"web-client","confidence":"inferred","detail":"host is the web client","at":"2026-01-01T00:00:00.000Z"}
+        {"source":"web-client","confidence":"inferred","detail":"host is the web client; patchable=undefined","at":"2026-01-01T00:00:00.000Z"}
       ],
       "policyRevision": "sha256:451e5a8e60bc71631eaa7de9f17b05b28b2a7e8cc6577fc6fecede7733201197"
     },
@@ -701,7 +701,7 @@
       "messageKey": "compat.status.available",
       "evidence": [
         {"source":"desktop-shell","confidence":"absent","detail":"no desktop shell fixture","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"web-client","confidence":"inferred","detail":"host is the web client","at":"2026-01-01T00:00:00.000Z"}
+        {"source":"web-client","confidence":"inferred","detail":"host is the web client; patchable=undefined","at":"2026-01-01T00:00:00.000Z"}
       ],
       "policyRevision": "sha256:451e5a8e60bc71631eaa7de9f17b05b28b2a7e8cc6577fc6fecede7733201197"
     },
@@ -713,7 +713,7 @@
       "messageKey": "compat.status.available",
       "evidence": [
         {"source":"desktop-shell","confidence":"absent","detail":"no desktop shell fixture","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"web-client","confidence":"inferred","detail":"host is the web client","at":"2026-01-01T00:00:00.000Z"}
+        {"source":"web-client","confidence":"inferred","detail":"host is the web client; patchable=undefined","at":"2026-01-01T00:00:00.000Z"}
       ],
       "policyRevision": "sha256:451e5a8e60bc71631eaa7de9f17b05b28b2a7e8cc6577fc6fecede7733201197"
     },
@@ -1002,7 +1002,7 @@
       "messageKey": "compat.error.hostPatchUnavailable",
       "evidence": [
         {"source":"desktop-shell","confidence":"absent","detail":"no desktop shell fixture","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"web-client","confidence":"inferred","detail":"host is the web client","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"web-client","confidence":"inferred","detail":"host is the web client; patchable=undefined","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: host-patch-refused"}
       ],
       "policyRevision": "sha256:451e5a8e60bc71631eaa7de9f17b05b28b2a7e8cc6577fc6fecede7733201197"
