@@ -1,0 +1,936 @@
+{
+  "schema": "dsh.browser.compat/v1",
+  "generatedAt": "2026-01-01T00:00:02.000Z",
+  "pluginVersion": "0.0.0-fixture",
+  "host": {
+    "schema": "dsh.browser.compat/v1",
+    "kind": "tauri",
+    "os": "linux",
+    "arch": "x64",
+    "version": "1.0.0",
+    "runtime": "<host-root>/electron-rs",
+    "patch": {"allowed":true,"surface":"tauri-host","reasonCode":"host-tauri-patchable"},
+    "evidence": [
+      {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
+      {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
+    ]
+  },
+  "inventory": {
+    "schema": "dsh.browser.compat/v1",
+    "host": {
+      "schema": "dsh.browser.compat/v1",
+      "kind": "tauri",
+      "os": "linux",
+      "arch": "x64",
+      "version": "1.0.0",
+      "runtime": "<host-root>/electron-rs",
+      "patch": {"allowed":true,"surface":"tauri-host","reasonCode":"host-tauri-patchable"},
+      "evidence": [
+        {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
+      ]
+    },
+    "carriers": {
+      "sidebar": {
+        "sidebar": {
+          "status": "unknown",
+          "limitations": ["bridge-not-probed"],
+          "evidence": [
+            {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
+          ]
+        },
+        "panel": {
+          "status": "unknown",
+          "limitations": ["bridge-not-probed"],
+          "evidence": [
+            {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
+          ]
+        },
+        "panel-navigation": {
+          "status": "unknown",
+          "limitations": ["bridge-not-probed"],
+          "evidence": [
+            {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
+          ]
+        },
+        "reference-service": {
+          "status": "unknown",
+          "limitations": ["bridge-not-probed"],
+          "evidence": [
+            {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
+          ]
+        },
+        "nativeViews": {
+          "status": "unknown",
+          "limitations": ["nativeViews-unavailable-or-unprobed"],
+          "evidence": [{"source":"sidebar-facts","confidence":"absent","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "childTabs": {
+          "status": "unknown",
+          "limitations": ["childTabs-unavailable-or-unprobed"],
+          "evidence": [{"source":"sidebar-facts","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "cdp": {
+          "status": "unknown",
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
+          "evidence": [
+            {
+              "source": "sidebar-facts",
+              "confidence": "absent",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "liveSnapshot": {
+          "status": "unknown",
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
+          "evidence": [
+            {
+              "source": "sidebar-facts",
+              "confidence": "absent",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "screenshot": {
+          "status": "unknown",
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
+          "evidence": [
+            {
+              "source": "sidebar-facts",
+              "confidence": "absent",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "interaction": {
+          "status": "unknown",
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
+          "evidence": [
+            {
+              "source": "sidebar-facts",
+              "confidence": "absent",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "download": {
+          "status": "unknown",
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
+          "evidence": [
+            {
+              "source": "sidebar-facts",
+              "confidence": "absent",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "cookies": {
+          "status": "unknown",
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
+          "evidence": [
+            {
+              "source": "sidebar-facts",
+              "confidence": "absent",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "tabs": {
+          "status": "unknown",
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
+          "evidence": [
+            {
+              "source": "sidebar-facts",
+              "confidence": "absent",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "referenceCapture": {
+          "status": "unknown",
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
+          "evidence": [
+            {
+              "source": "sidebar-facts",
+              "confidence": "absent",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "visible-controllable-carrier": {
+          "status": "unknown",
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
+          "evidence": [
+            {
+              "source": "sidebar-facts",
+              "confidence": "absent",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        }
+      },
+      "webPanel": {
+        "panel": {
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "panel-navigation": {
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "reference-service": {
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "cdp": {
+          "status": "unavailable",
+          "limitations": ["no-cdp","no-automation"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "liveSnapshot": {
+          "status": "unavailable",
+          "limitations": ["no-cdp","no-automation"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "screenshot": {
+          "status": "unavailable",
+          "limitations": ["no-cdp","no-automation"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "interaction": {
+          "status": "unavailable",
+          "limitations": ["no-cdp","no-automation"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "download": {
+          "status": "unavailable",
+          "limitations": ["no-cdp","no-automation"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "cookies": {
+          "status": "unavailable",
+          "limitations": ["no-cdp","no-automation"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "tabs": {
+          "status": "unavailable",
+          "limitations": ["no-cdp","no-automation"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "referenceCapture": {
+          "status": "unavailable",
+          "limitations": ["no-cdp","no-automation"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "visible-controllable-carrier": {
+          "status": "unavailable",
+          "limitations": ["manual-only"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "sidebar": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "nativeViews": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "childTabs": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        }
+      },
+      "chrome": {
+        "cdp": {
+          "status": "available",
+          "limitations": [],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "liveSnapshot": {
+          "status": "available",
+          "limitations": [],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "screenshot": {
+          "status": "available",
+          "limitations": [],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "interaction": {
+          "status": "available",
+          "limitations": [],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "download": {
+          "status": "available",
+          "limitations": [],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "cookies": {
+          "status": "available",
+          "limitations": [],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "tabs": {
+          "status": "available",
+          "limitations": [],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "referenceCapture": {
+          "status": "available",
+          "limitations": [],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "visible-controllable-carrier": {
+          "status": "unknown",
+          "limitations": ["windowing-not-probed"],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "panel": {
+          "status": "unavailable",
+          "limitations": ["not-a-web-panel"],
+          "evidence": [
+            {
+              "source": "chrome-facts",
+              "confidence": "verified",
+              "detail": "chrome is an automation carrier, not the in-client manual panel",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "panel-navigation": {
+          "status": "unavailable",
+          "limitations": ["not-a-web-panel"],
+          "evidence": [
+            {
+              "source": "chrome-facts",
+              "confidence": "verified",
+              "detail": "chrome is an automation carrier, not the in-client manual panel",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "reference-service": {
+          "status": "unavailable",
+          "limitations": ["not-a-web-panel"],
+          "evidence": [
+            {
+              "source": "chrome-facts",
+              "confidence": "verified",
+              "detail": "chrome is an automation carrier, not the in-client manual panel",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "sidebar": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "nativeViews": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "childTabs": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}]
+        }
+      },
+      "edge": {
+        "cdp": {
+          "status": "unavailable",
+          "limitations": ["executable-or-cdp-unavailable"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "liveSnapshot": {
+          "status": "unavailable",
+          "limitations": ["executable-or-cdp-unavailable"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "screenshot": {
+          "status": "unavailable",
+          "limitations": ["executable-or-cdp-unavailable"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "interaction": {
+          "status": "unavailable",
+          "limitations": ["executable-or-cdp-unavailable"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "download": {
+          "status": "unavailable",
+          "limitations": ["executable-or-cdp-unavailable"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "cookies": {
+          "status": "unavailable",
+          "limitations": ["executable-or-cdp-unavailable"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "tabs": {
+          "status": "unavailable",
+          "limitations": ["executable-or-cdp-unavailable"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "referenceCapture": {
+          "status": "unavailable",
+          "limitations": ["executable-or-cdp-unavailable"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "visible-controllable-carrier": {
+          "status": "unavailable",
+          "limitations": ["windowing-not-probed"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "panel": {
+          "status": "unavailable",
+          "limitations": ["not-a-web-panel"],
+          "evidence": [
+            {
+              "source": "edge-facts",
+              "confidence": "verified",
+              "detail": "edge is an automation carrier, not the in-client manual panel",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "panel-navigation": {
+          "status": "unavailable",
+          "limitations": ["not-a-web-panel"],
+          "evidence": [
+            {
+              "source": "edge-facts",
+              "confidence": "verified",
+              "detail": "edge is an automation carrier, not the in-client manual panel",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "reference-service": {
+          "status": "unavailable",
+          "limitations": ["not-a-web-panel"],
+          "evidence": [
+            {
+              "source": "edge-facts",
+              "confidence": "verified",
+              "detail": "edge is an automation carrier, not the in-client manual panel",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "sidebar": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "nativeViews": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "childTabs": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [{"source":"edge-facts","confidence":"probed","detail":"edge executable not detected","at":"2026-01-01T00:00:00.000Z"}]
+        }
+      },
+      "electron": {
+        "cdp": {
+          "status": "unknown",
+          "limitations": ["cdp-not-probed"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "liveSnapshot": {
+          "status": "unknown",
+          "limitations": ["cdp-not-probed"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "screenshot": {
+          "status": "unknown",
+          "limitations": ["cdp-not-probed"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "interaction": {
+          "status": "unknown",
+          "limitations": ["cdp-not-probed"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "download": {
+          "status": "unknown",
+          "limitations": ["cdp-not-probed"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "cookies": {
+          "status": "unknown",
+          "limitations": ["cdp-not-probed"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "tabs": {
+          "status": "unknown",
+          "limitations": ["cdp-not-probed"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "referenceCapture": {
+          "status": "unknown",
+          "limitations": ["cdp-not-probed"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "visible-controllable-carrier": {
+          "status": "unknown",
+          "limitations": ["windowing-not-probed"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "panel": {
+          "status": "unavailable",
+          "limitations": ["not-a-web-panel"],
+          "evidence": [
+            {
+              "source": "electron-facts",
+              "confidence": "verified",
+              "detail": "electron is an automation carrier, not the in-client manual panel",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "panel-navigation": {
+          "status": "unavailable",
+          "limitations": ["not-a-web-panel"],
+          "evidence": [
+            {
+              "source": "electron-facts",
+              "confidence": "verified",
+              "detail": "electron is an automation carrier, not the in-client manual panel",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "reference-service": {
+          "status": "unavailable",
+          "limitations": ["not-a-web-panel"],
+          "evidence": [
+            {
+              "source": "electron-facts",
+              "confidence": "verified",
+              "detail": "electron is an automation carrier, not the in-client manual panel",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "sidebar": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "nativeViews": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        },
+        "childTabs": {
+          "status": "unavailable",
+          "limitations": ["not-a-desktop-sidebar-host"],
+          "evidence": [{"source":"electron-facts","confidence":"probed","detail":"electron runtime present; CDP not probed","at":"2026-01-01T00:00:00.000Z"}]
+        }
+      }
+    },
+    "protocols": {},
+    "generatedAt": "2026-01-01T00:00:00.000Z",
+    "cacheKey": "sha256:e91af2571d0e8c437b3689098f769a1db5f9c90122bdd9561775686f865dd640"
+  },
+  "policy": {
+    "schema": "dsh.browser.policy/v1",
+    "revision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809",
+    "settingsHash": "sha256:67b7183a7c9f7ec186f44f375d44da187e453061940b922a4b93ea1ea80fa2d3",
+    "capabilityHash": "sha256:e91af2571d0e8c437b3689098f769a1db5f9c90122bdd9561775686f865dd640",
+    "gates": {"execute":true,"download":true,"credentialRead":true,"credentialWrite":true,"remoteView":false,"history":true},
+    "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+    "createdAt": "2026-01-01T00:00:01.000Z"
+  },
+  "decisions": [
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "plugin.load",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [
+        {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "settings.read",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [
+        {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "settings.write",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [
+        {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "diagnostics.report",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [
+        {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.guidance",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [
+        {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "panel.open",
+      "status": "unknown",
+      "reasonCode": "panel-unavailable",
+      "messageKey": "compat.error.panelUnavailable",
+      "userAction": "choose-chrome",
+      "evidence": [
+        {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: bridge-not-probed"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "panel.navigate",
+      "status": "unknown",
+      "reasonCode": "panel-unavailable",
+      "messageKey": "compat.error.panelUnavailable",
+      "userAction": "choose-chrome",
+      "evidence": [
+        {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: bridge-not-probed"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "reference.manual",
+      "status": "unknown",
+      "reasonCode": "carrier-capability-unknown",
+      "messageKey": "compat.status.unknown",
+      "userAction": "report-compatibility",
+      "evidence": [
+        {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: bridge-not-probed"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.navigate",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.observe",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.screenshot",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.interaction",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.execute",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.download",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.auth",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.tabs",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.session",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "browser.takeover",
+      "status": "unknown",
+      "reasonCode": "carrier-capability-unknown",
+      "messageKey": "compat.status.unknown",
+      "userAction": "report-compatibility",
+      "evidence": [
+        {
+          "source": "sidebar-facts",
+          "confidence": "absent",
+          "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
+          "at": "2026-01-01T00:00:00.000Z"
+        },
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-or-automation-endpoint-required"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "reference.capture",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "sidebar.acquire",
+      "status": "unknown",
+      "reasonCode": "carrier-capability-unknown",
+      "messageKey": "compat.status.unknown",
+      "userAction": "report-compatibility",
+      "evidence": [
+        {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: bridge-not-probed"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "sidebar.nativeViews",
+      "status": "unknown",
+      "reasonCode": "carrier-capability-unknown",
+      "messageKey": "compat.status.unknown",
+      "userAction": "report-compatibility",
+      "evidence": [
+        {"source":"sidebar-facts","confidence":"absent","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-unavailable-or-unprobed"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "sidebar.childTabs",
+      "status": "unknown",
+      "reasonCode": "native-child-unavailable",
+      "messageKey": "compat.error.nativeChildUnavailable",
+      "userAction": "choose-chrome",
+      "evidence": [
+        {"source":"sidebar-facts","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: childTabs-unavailable-or-unprobed"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
+      "feature": "maintenance.patch",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [
+        {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
+      ],
+      "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
+    }
+  ],
+  "summary": {"available":16,"degraded":0,"unavailable":0,"unknown":7}
+}
