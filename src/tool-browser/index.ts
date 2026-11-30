@@ -19,12 +19,13 @@ import { SettingsStore } from '../browser-electron/settings-store.ts'
 import { browserSessionHandle, resolveTabHandle } from '../browser/handles.ts'
 import { readSurface, createState, liveStates, READ_ONLY_TOOLS, taskKey, type ToolScope, maxWaitFor, MAX_FILL_FIELDS, REGISTRATION_ORDER } from './state.ts'
 import { navigationTools } from './tools-navigation.ts'
-import { TOOL_DEFAULT_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
+import { COMPAT_REPORT_ROUTE, TOOL_DEFAULT_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { observationTools } from './tools-observation.ts'
 import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
 import { referenceTools } from './tools-reference.ts'
 import { ptcRuntimeActive, registerTool } from '../compat/host-features.ts'
+import { collectToolProjection, type ToolProjectionEntry } from '../compat/tool-projection.ts'
 
 export { READ_ONLY_TOOLS, internals } from './state.ts'
 
@@ -144,11 +145,24 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   const catalog = new Map<string, CatalogTool>()
   const loaded = new Set<string>()
+  const projectedNames = [...new Set([...REGISTRATION_ORDER, CODE_TOOL, TAKEOVER_TOOL])]
+  let projection: ReadonlyMap<string, ToolProjectionEntry> = new Map()
+  try { projection = collectToolProjection(projectedNames) } catch { projection = new Map() }
+  const projectionFor = (name: string): ToolProjectionEntry | undefined => projection.get(name)
+  const initialSettings = settingsStore.get()
+  const authEverUseful = initialSettings.credentials.allowRead !== false || initialSettings.actions.allowCredentialWrite !== false
+  const initiallyVisible = (name: string): boolean => projectionFor(name)?.visible !== false && (name !== 'dsh_browser_auth' || authEverUseful)
   const registerSafely = (definition: ReturnType<typeof defineTool>): void => {
     try {
       const execute = definition.execute.bind(definition)
       const name = definition.name
-      definition = { ...definition, execute: async (args, exec) => {
+      const projected = projectionFor(name)
+      definition = { ...definition,
+        ...projected !== undefined && projected.status !== 'available' ? { description: `${definition.description} Compatibility: ${projected.status} (${projected.reasonCodes.join(', ') || projected.status}).` } : {},
+        execute: async (args, exec) => {
+        if (projected?.visible === false) {
+          throw new BrowserToolError(`browser: ${name} is not available in this host (${projected.reasonCodes.join(', ') || projected.status}); see ${COMPAT_REPORT_ROUTE}`, 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
+        }
         const owner = taskKey(exec)
         if (name !== TAKEOVER_TOOL && takeovers.blocks(owner)
           && (!READ_ONLY_TOOLS.has(name) || ['dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_reference_reveal'].includes(name))) {
@@ -169,7 +183,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
       } }
       catalog.set(definition.name, definition as unknown as CatalogTool)
-      if (surface === 'tools' || definition.name === TAKEOVER_TOOL || (surface === 'core' && CORE_TOOLS.has(definition.name))) {
+      if (initiallyVisible(definition.name) && (surface === 'tools' || definition.name === TAKEOVER_TOOL || (surface === 'core' && CORE_TOOLS.has(definition.name)))) {
         ctx.tools.register(definition)
         loaded.add(definition.name)
       }
@@ -215,7 +229,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       const code = createCodeTool(catalog, pulse)
       // On the code surface it is the only browser tool, so it stays even under PTC; on `core`,
       // DSH's PTC run_code already batches every tool, so the code tool steps aside.
-      registerTool(ctx.tools, code.tool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
+      if (projectionFor(CODE_TOOL)?.visible !== false) registerTool(ctx.tools, code.tool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
       ctx.effect(() => code.dispose)
     } catch (error) {
       ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${CODE_TOOL} (${String(error)}).`)
@@ -224,7 +238,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   if (surface === 'core') {
     const grouped = new Set(Object.values(TOOL_GROUPS).flat())
     const members = (group: string): string[] => group === 'more'
-      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name)).sort()
+      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name) && initiallyVisible(name)).sort()
       : (TOOL_GROUPS[group] ?? []).filter(name => catalog.has(name))
     try {
       const loader = defineTool({
@@ -249,7 +263,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           const fresh: string[] = []
           for (const name of names) {
             const definition = catalog.get(name)
-            if (definition === undefined || loaded.has(name)) continue
+            if (definition === undefined || loaded.has(name) || !initiallyVisible(name)) continue
             ctx.tools.register(definition as unknown as ReturnType<typeof defineTool>)
             loaded.add(name)
             fresh.push(name)

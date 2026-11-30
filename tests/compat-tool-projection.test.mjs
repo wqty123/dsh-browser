@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { projectTool, projectTools, projectionFeaturesForTool } from '../lib/compat/tool-projection.js'
+
+const decision = (feature, status, reasonCode = `${feature}-${status}`) => ({
+  schema: 'dsh-browser.compat/v1', feature, status, reasonCode,
+  messageKey: 'test', evidence: [], policyRevision: 'sha256:test',
+})
+
+test('tool projection chooses automation features over manual mentions of the same tool', () => {
+  const features = projectionFeaturesForTool('dsh_browser_open')
+  assert.deepEqual(features.map(feature => feature.id), ['browser.navigate'])
+  const projected = projectTool('dsh_browser_open', [decision('browser.navigate', 'unavailable'), decision('panel.navigate', 'available')])
+  assert.equal(projected.visible, false)
+  assert.equal(projected.status, 'unavailable')
+})
+
+test('manual reference list/reveal stay visible when CDP capture is unavailable', () => {
+  const projected = projectTool('dsh_browser_reference_list', [decision('reference.manual', 'available'), decision('reference.capture', 'unavailable')])
+  assert.equal(projected.visible, true)
+  const capture = projectTool('dsh_browser_reference_capture', [decision('reference.manual', 'available'), decision('reference.capture', 'unavailable')])
+  assert.equal(capture.visible, false)
+})
+
+test('unknown stays visible but marked unknown, degraded stays visible with diagnostics, and reasons are stable', () => {
+  const unknown = projectTool('dsh_browser_snapshot', [decision('browser.observe', 'unknown')])
+  assert.equal(unknown.visible, true)
+  assert.equal(unknown.status, 'unknown')
+  const degraded = projectTool('dsh_browser_snapshot', [decision('browser.observe', 'degraded')])
+  assert.equal(degraded.visible, true)
+  assert.equal(degraded.status, 'degraded')
+})
+
+test('unmapped guidance tools stay visible and projection covers requested names exactly', () => {
+  assert.equal(projectTool('unmapped-tool', []).visible, true)
+  const map = projectTools(['dsh_browser_execute', 'dsh_browser_help'], [decision('browser.execute', 'unavailable'), decision('browser.guidance', 'available')])
+  assert.deepEqual([...map.keys()], ['dsh_browser_execute', 'dsh_browser_help'])
+  assert.equal(map.get('dsh_browser_execute').visible, false)
+  assert.equal(map.get('dsh_browser_help').visible, true)
+})
+
+test('operation-shaped auth and batch tools are not hidden by one of their optional operations', () => {
+  assert.deepEqual(projectionFeaturesForTool('dsh_browser_auth'), [])
+  assert.deepEqual(projectionFeaturesForTool('dsh_browser_do'), [])
+  assert.equal(projectTool('dsh_browser_auth', [decision('browser.auth', 'unavailable')]).visible, true)
+  assert.equal(projectTool('dsh_browser_do', [decision('browser.execute', 'unavailable')]).visible, true)
+})
