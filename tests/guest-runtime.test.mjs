@@ -278,6 +278,33 @@ test('anchor clicks and GET forms navigate self; POST forms retain native body e
   assert.equal(context.fetch, fetch)
 })
 
+test('login form submission captures a credential candidate for parent confirmation', () => {
+  const { context, listeners, Form } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  listeners.get('message')({ source: context.parent,
+    data: { type: 'dsh.browser.guest.navigation.request', loadId: 7 } })
+  sent.length = 0
+  const input = (type, value, name) => ({ type, value, name, id: '', placeholder: '', autocomplete: '',
+    disabled: false, readOnly: false, getAttribute: () => null })
+  const user = input('email', 'person@example.com', 'email')
+  const secret = input('password', 'correct horse', 'password')
+  const form = new Form()
+  form.setAttribute('method', 'POST')
+  form.querySelectorAll = selector => selector === 'input[type="password"]' ? [secret] : selector === 'input' ? [user, secret] : []
+  listeners.get('submit')({ target: form, preventDefault() {} })
+  const candidate = sent.find(data => data.type === 'dsh.browser.guest.credentials.candidate')
+  assert.equal(candidate.loadId, 7)
+  assert.equal(candidate.url, 'https://ordinary.example/dir/page')
+  assert.equal(candidate.username, 'person@example.com')
+  assert.equal(candidate.password, 'correct horse')
+
+  sent.length = 0
+  secret.value = ''
+  listeners.get('submit')({ target: form, preventDefault() {} })
+  assert.equal(sent.some(data => data.type === 'dsh.browser.guest.credentials.candidate'), false)
+})
+
 test('explicit noopener window.open, blank links and GET forms dispatch URL-only sidebar tabs without moving the opener', () => {
   const { context, listeners, navigations, Element, Form } = page()
   const requests = []

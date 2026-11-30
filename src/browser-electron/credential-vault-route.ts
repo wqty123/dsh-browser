@@ -95,6 +95,10 @@ export async function handleCredentialsRequest(
     }
 
     const body = await readJsonBody<CredentialActionBody>(request, 16 * 1024)
+    if (['add', 'update', 'remove'].includes(String(body.action)) && !chromeReferer(request)) {
+      reply(response, 403, { ok: false, error: 'credential changes require the browser chrome' })
+      return
+    }
     if (body.action === 'add') {
       const entry = await vault.add({
         origin: String(body.origin ?? ''),

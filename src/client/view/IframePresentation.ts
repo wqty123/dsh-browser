@@ -11,6 +11,7 @@ import { registerTakeoverSummary } from '../browser/takeover-channel.ts'
 import type { TakeoverSummary } from '../../takeover-protocol.ts'
 import { sameReferenceDocument } from '../../reference-page.ts'
 import { dispatchChildTab } from '../browser/child-tabs.ts'
+import { publishCredentialCandidate } from '../browser/credential-candidates.ts'
 import { reportReferenceCaptureFailure } from '../reference-intents.ts'
 import type { BrowserChildTabRequest } from '../../types.ts'
 
@@ -99,6 +100,13 @@ export class IframePresentation implements BrowserPresentation {
       this.childRequestId = data.requestId
       const result = dispatchChildTab(data as BrowserChildTabRequest, location.origin, url => { this.events.childRequested?.(url) })
       if (result.status === 'unsupported') this.events.capabilityFailed?.(result.code)
+      return
+    }
+    if (data?.type === 'dsh.browser.guest.credentials.candidate') {
+      if (this.owner !== undefined && data.loadId === this.loadId && data.documentId === this.documentId
+        && typeof data.url === 'string' && typeof data.username === 'string' && typeof data.password === 'string') {
+        publishCredentialCandidate({ owner: this.owner, pageId: this.pageId, url: data.url, username: data.username.trim(), password: data.password })
+      }
       return
     }
     if (data?.type === 'dsh.browser.guest.reference.ack') {
