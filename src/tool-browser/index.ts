@@ -149,6 +149,9 @@ export function apply(ctx: Context, config: Config = {}): void {
   let projection: ReadonlyMap<string, ToolProjectionEntry> = new Map()
   try { projection = collectToolProjection(projectedNames) } catch { projection = new Map() }
   const projectionFor = (name: string): ToolProjectionEntry | undefined => projection.get(name)
+  const initialSettings = settingsStore.get()
+  const authEverUseful = initialSettings.credentials.allowRead !== false || initialSettings.actions.allowCredentialWrite !== false
+  const initiallyVisible = (name: string): boolean => projectionFor(name)?.visible !== false && (name !== 'dsh_browser_auth' || authEverUseful)
   const registerSafely = (definition: ReturnType<typeof defineTool>): void => {
     try {
       const execute = definition.execute.bind(definition)
@@ -180,7 +183,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
       } }
       catalog.set(definition.name, definition as unknown as CatalogTool)
-      if (projected?.visible !== false && (surface === 'tools' || definition.name === TAKEOVER_TOOL || (surface === 'core' && CORE_TOOLS.has(definition.name)))) {
+      if (initiallyVisible(definition.name) && (surface === 'tools' || definition.name === TAKEOVER_TOOL || (surface === 'core' && CORE_TOOLS.has(definition.name)))) {
         ctx.tools.register(definition)
         loaded.add(definition.name)
       }
@@ -235,7 +238,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   if (surface === 'core') {
     const grouped = new Set(Object.values(TOOL_GROUPS).flat())
     const members = (group: string): string[] => group === 'more'
-      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name) && projectionFor(name)?.visible !== false).sort()
+      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name) && initiallyVisible(name)).sort()
       : (TOOL_GROUPS[group] ?? []).filter(name => catalog.has(name))
     try {
       const loader = defineTool({
@@ -260,7 +263,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           const fresh: string[] = []
           for (const name of names) {
             const definition = catalog.get(name)
-            if (definition === undefined || loaded.has(name)) continue
+            if (definition === undefined || loaded.has(name) || !initiallyVisible(name)) continue
             ctx.tools.register(definition as unknown as ReturnType<typeof defineTool>)
             loaded.add(name)
             fresh.push(name)
