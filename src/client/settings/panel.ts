@@ -710,14 +710,16 @@ const react = require("react")
       return () => clearTimeout(timer)
     }, [bridgeActive, bridgeJob, bridgePollVersion, readBridgeJob])
 
-    // Poll only while a download is running: that is the one state that changes on its own, and a
-    // poll in any other state would be a background request per panel per two seconds forever.
+    // Poll only while a download is running or a kicked-off carrier refresh is still in flight:
+    // those are the states that change on their own, and a poll in any other state would be a
+    // background request per panel per two seconds forever.
     const preparing = runtime !== null && runtime.electron.state === "preparing"
+    const carrierRefreshPending = runtime?.carrierRefreshPending === true
     useEffect(() => {
-      if (!preparing) return undefined
+      if (!preparing && !carrierRefreshPending) return undefined
       const timer = setTimeout(() => { void read() }, 2000)
       return () => clearTimeout(timer)
-    }, [preparing, runtime, read])
+    }, [preparing, carrierRefreshPending, runtime, read])
 
     const prepare = async () => {
       setBusy(true)

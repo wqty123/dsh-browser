@@ -836,10 +836,11 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       inject?: (deps: readonly string[], callback: (host: WebServerHost) => void) => void
     }).inject
     if (typeof injectRuntime !== 'function') return
+    let carrierRefresh: Promise<void> | undefined
     const deps = {
       report: async () => {
         const mainExtension = await readHostExtensionStatus(dshHome())
-        return readRuntimeStatus({
+        return { ...await readRuntimeStatus({
           nativeHostRegistration: () => Object.fromEntries(registrationStatus),
           channel: () => settings.get().browser.channel,
           systemProfile: () => settings.get().browser.systemProfile,
@@ -866,7 +867,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           // Installed is not running: the install tree survives a reboot, the endpoint does not. Both
           // readings are cheap and side-effect free — a file read and a signal-0 pid check.
           endpoint: () => readBridgeEndpoint(),
-        })
+        }), carrierRefreshPending: carrierRefresh !== undefined }
       },
       // `force` is what makes the panel's retry button mean anything: without it the answer would be
       // the settled failure the user is trying to replace. An attempt still running is joined.
@@ -899,7 +900,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           path: RUNTIME_STATUS_ROUTE,
           auth: 'required',
           handler: authenticated(ctx, async (request, response) => {
-            if (request.method === 'GET' && isPreferredCarrier(adoptedCarrier)) kickStatusRefresh(adoptedCarrier)
+            if (request.method === 'GET' && isPreferredCarrier(adoptedCarrier)) {
+              carrierRefresh ??= kickStatusRefresh(adoptedCarrier)?.finally(() => { carrierRefresh = undefined })
+            }
             await handleRuntimeStatus(request, response, deps)
           }),
         }, 'dsh-builtin-browser: runtime status'))

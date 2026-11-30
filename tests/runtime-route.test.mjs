@@ -146,13 +146,14 @@ test('the paths are the ones the panel fetches', () => {
 test('a slow carrier refresh never holds the readiness read', async () => {
   // The extension carrier's refreshStatus() connects to the native relay — seconds when the
   // relay is stale. The read answers with the last-known status instead of sitting in
-  // "Checking…"; the refreshed reading lands on the next poll.
+  // "Checking…"; the report flags the refresh as pending so the panel polls until it lands.
   let gate
   const carrier = { refreshStatus: () => new Promise(resolve => { gate = resolve }) }
   const started = Date.now()
-  kickStatusRefresh(carrier)
+  const pending = kickStatusRefresh(carrier)
   assert.ok(Date.now() - started < 100, 'kickStatusRefresh returns immediately')
-  kickStatusRefresh(undefined)
+  assert.ok(pending instanceof Promise, 'the caller can flag the refresh in the report')
+  assert.equal(kickStatusRefresh(undefined), undefined)
   gate?.()
-  await new Promise(setImmediate)
+  await pending
 })

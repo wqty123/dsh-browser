@@ -70,12 +70,13 @@ export async function handleRuntimeStatus(
  * A status refresh connects to the extension's native relay — a stale relay after a suspended
  * worker or a dead host can hold a pipe connect for several seconds — and this route's contract is
  * "a cheap read". Waiting on it made the readiness panel sit at "Checking…" for ~10 s exactly when
- * the carrier was least healthy. Kicking it off detached lets the read answer with the last-known
- * state now and pick up the refreshed one on the next poll.
+ * the carrier was least healthy. The returned promise lets the caller flag the refresh in the
+ * report so the panel polls while it runs instead of reading a stale answer forever.
  * @param carrier - the adopted carrier when it is the preferred (extension) one.
+ * @returns the refresh's promise, so an in-flight read can report that newer state is coming.
  */
-export function kickStatusRefresh(carrier: { refreshStatus(): Promise<void> } | undefined): void {
-  void carrier?.refreshStatus().catch(() => {})
+export function kickStatusRefresh(carrier: { refreshStatus(): Promise<void> } | undefined): Promise<void> | undefined {
+  return carrier?.refreshStatus().catch(() => {})
 }
 
 /**
