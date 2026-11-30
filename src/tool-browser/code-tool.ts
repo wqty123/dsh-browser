@@ -414,12 +414,30 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
         const continued = continuations.get(key)
         if (continued !== undefined) {
           if (args.code.trim() !== '') throw new Error('the previous cell is still running; call dsh_browser_code with an empty code string to collect it, or wait for it to finish')
-          const outcome = await continued.completion
-          let ok = outcome.ok
-          if (!ok) continued.lines.push(`Error: ${outcome.error ?? 'cell failed'}`)
-          await drainCellCalls(continued.controller, continued.running)
-          continuations.delete(key)
-          return composeCellResult(continued.lines, ok, continued.trace, continued.images)
+          let collectionCancelled = false
+          const cancelContinuation = () => {
+            if (collectionCancelled) return
+            collectionCancelled = true
+            continued.controller.abort(new Error('cell collection cancelled'))
+            if (workers.get(key) === continued.worker) workers.delete(key)
+            continued.worker.kill()
+          }
+          exec.signal?.addEventListener('abort', cancelContinuation, { once: true })
+          try {
+            if (exec.signal?.aborted === true) cancelContinuation()
+            const outcome = await continued.completion
+            let ok = outcome.ok
+            if (!ok) continued.lines.push(`Error: ${outcome.error ?? 'cell failed'}`)
+            await drainCellCalls(continued.controller, continued.running)
+            if (collectionCancelled && outcome.ok) {
+              ok = false
+              continued.lines.push('Error: cell collection cancelled; the REPL was restarted, so its variables are gone (browser state is kept)')
+            }
+            continuations.delete(key)
+            return composeCellResult(continued.lines, ok, continued.trace, continued.images)
+          } finally {
+            exec.signal?.removeEventListener('abort', cancelContinuation)
+          }
         }
         if (args.code.trim() === '') throw new Error('code must be a non-empty JavaScript cell unless collecting a continuing cell')
         exec.signal?.throwIfAborted()
