@@ -14,7 +14,7 @@ export interface CompatReport {
 
 const BARE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/u
 // Embedded paths inside a sentence: drive-letter, UNC, and the usual per-user POSIX roots.
-// Path segments may contain spaces (`C:\\Users\\Alice Smith`), so an embedded path runs to the next
+// Path segments may contain spaces (a user directory named "Alice Smith"), so an embedded path runs to the next
 // list delimiter or the end of the detail; over-redacting trailing words is the safe side.
 const EMBEDDED_PATH = /(?:[A-Za-z]:[\\/]|\\\\|\/(?:Users|home|private|var\/folders)\/)[^;,'"\n]+/gu
 
