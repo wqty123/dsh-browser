@@ -80,6 +80,13 @@ export function kickStatusRefresh(carrier: { refreshStatus(): Promise<void> } | 
 }
 
 /**
+ * Smallest gap between carrier refresh kicks. A dead relay fails each refresh after several
+ * seconds; without a gap an open panel's poll would chain a pipe-connect attempt into the next
+ * poll forever, and the pending flag would keep the panel polling at 2 s intervals until closed.
+ */
+export const CARRIER_REFRESH_MIN_INTERVAL_MS = 30_000
+
+/**
  * Start (or join) a provision, then answer with the state it is in.
  *
  * Always 200 once admitted, whatever happened: the state carries `failed` with its reason, and a

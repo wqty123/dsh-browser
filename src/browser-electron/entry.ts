@@ -65,7 +65,7 @@ import { handleCredentialsRequest } from './credential-vault-route.ts'
  * Chrome was indistinguishable from the setting not being written at all.
  */
 const carrierHistory: { readonly reason: string; readonly at: number }[] = []
-import { handleRuntimeProvision, handleRuntimeStatus, kickStatusRefresh, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
+import { CARRIER_REFRESH_MIN_INTERVAL_MS, handleRuntimeProvision, handleRuntimeStatus, kickStatusRefresh, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
 import { createShortcutStore, type ShortcutSettings } from './startpage-shortcuts.ts'
 import { createReferenceService, setReferenceCaptureActionHandler } from '../browser-reference/service.ts'
@@ -837,6 +837,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     }).inject
     if (typeof injectRuntime !== 'function') return
     let carrierRefresh: Promise<void> | undefined
+    let carrierRefreshAt = 0
     const deps = {
       report: async () => {
         const mainExtension = await readHostExtensionStatus(dshHome())
@@ -901,7 +902,12 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           auth: 'required',
           handler: authenticated(ctx, async (request, response) => {
             if (request.method === 'GET' && isPreferredCarrier(adoptedCarrier)) {
-              carrierRefresh ??= kickStatusRefresh(adoptedCarrier)?.finally(() => { carrierRefresh = undefined })
+              // Rate-limit the kicks: without a gap a dead relay chains one slow refresh into the
+              // next poll forever — the pending flag would never let the panel stop polling.
+              if (!carrierRefresh && Date.now() - carrierRefreshAt >= CARRIER_REFRESH_MIN_INTERVAL_MS) {
+                carrierRefreshAt = Date.now()
+                carrierRefresh = kickStatusRefresh(adoptedCarrier)?.finally(() => { carrierRefresh = undefined })
+              }
             }
             await handleRuntimeStatus(request, response, deps)
           }),
