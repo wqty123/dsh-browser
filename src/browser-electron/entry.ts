@@ -79,6 +79,7 @@ const PLUGIN_VERSION: string | undefined = (() => {
 })()
 import { CARRIER_REFRESH_MIN_INTERVAL_MS, handleRuntimeProvision, handleRuntimeStatus, kickStatusRefresh, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
 import { COMPAT_REPORT_ROUTE, handleCompatReport } from './compat-route.ts'
+import { AUDIT_ROUTE, handleAudit } from './audit-route.ts'
 import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
 import { createShortcutStore, type ShortcutSettings } from './startpage-shortcuts.ts'
@@ -963,6 +964,12 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
             }),
           })),
         }, 'dsh-builtin-browser: compatibility report'))
+        host.effect(() => host.webServer.register({
+          kind: 'exact',
+          path: AUDIT_ROUTE,
+          auth: 'required',
+          handler: authenticated(ctx, (request, response) => handleAudit(request, response)),
+        }, 'dsh-builtin-browser: browser audit'))
       })
     } catch {
       // No web server: the panel is unreachable, and the readiness report has no reader.

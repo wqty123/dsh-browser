@@ -78,6 +78,7 @@ export const WEB_SOURCE_ROUTE = '/dsh-builtin-browser/reference/source'
 export const WEB_BROWSER_SANDBOX = 'allow-scripts allow-forms'
 export const RELAXED_BROWSER_SANDBOX = `${WEB_BROWSER_SANDBOX} allow-downloads allow-modals allow-pointer-lock allow-orientation-lock allow-presentation allow-storage-access-by-user-activation`
 export const COMPAT_REPORT_ROUTE = '/dsh-builtin-browser/compat-report'
+export const AUDIT_ROUTE = '/dsh-builtin-browser/audit'
 export const RUNTIME_STATUS_ROUTE = '/dsh-builtin-browser/runtime-status'
 export const RUNTIME_PROVISION_ROUTE = '/dsh-builtin-browser/runtime-provision'
 export const SHORTCUTS_ROUTE = '/dsh-builtin-browser/shortcuts'

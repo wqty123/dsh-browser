@@ -7,6 +7,7 @@
  * @module dsh-browser/browser/invocation
  */
 import { randomUUID } from 'node:crypto'
+import { browserAudit } from './audit.ts'
 
 /** CDP identity of one main document. A navigation must change frameId or loaderId. */
 export interface PageEpoch {
@@ -59,6 +60,7 @@ export class InvocationLedger {
     const finished: ActionReceipt = { ...receipt, ...patch, outcome, finishedAt: new Date().toISOString() }
     const index = this.receipts.indexOf(receipt)
     if (index !== -1) this.receipts[index] = finished
+    browserAudit.record(finished)
     return finished
   }
 
