@@ -1529,13 +1529,17 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     await previous
     try {
       const freshTarget = this.freshTargetViews.has(viewId)
-      const adopted = this.attachedExistingBrowser && !freshTarget
-        ? await this.adoptSingleContentTarget(client) ?? await this.adoptBlankTarget(client)
-        : await this.adoptBlankTarget(client)
+      const prepared = this.attachedExistingBrowser && !freshTarget
+        ? await this.adoptSingleContentTarget(client)
+        : undefined
+      const adopted = prepared ?? await this.adoptBlankTarget(client)
       const targetId = adopted ?? await this.createTarget(client, viewId)
       const attached = await client.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: string }
       const sessionId = attached?.sessionId
       if (typeof sessionId !== 'string') throw new Error('dsh-builtin-browser: the browser did not attach to the new page')
+      // A blank startup tab carries no user document, so legacy ownership semantics still apply:
+      // the session may explicitly close it. A prepared content page remains detach-only.
+      if (adopted !== undefined && prepared === undefined) this.rememberTarget(client, targetId, viewId)
       await this.clearDisplays(client, sessionId, targetId)
       await this.presentAsChrome(client, sessionId)
       this.sessions.set(sessionId, targetId)
