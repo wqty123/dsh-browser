@@ -31,6 +31,17 @@ test('request-only adoption waits for the owning visible iframe and queued navig
   state.dispose()
 })
 
+test('adoption compares navigation URLs in canonical form', async () => {
+  const state = new BrowserTakeovers(), controller = new AbortController()
+  state.exchange({
+    operation: 'register', owner: 'owner', tabId: 'tab', pageId: 'iframe:canonical', active: true,
+    url: 'https://example.test/', navigationUrl: 'https://example.test/',
+  })
+  const page = await state.adopt('owner', controller.signal, 'https://example.test')
+  assert.equal(page.pageId, 'iframe:canonical')
+  state.dispose()
+})
+
 test('adoption fails closed on empty, ambiguous, stopped or disposed sidebar connections', async () => {
   const state = new BrowserTakeovers(), controller = new AbortController()
   await assert.rejects(state.adopt('empty', controller.signal, undefined, 1), /active, connected/)

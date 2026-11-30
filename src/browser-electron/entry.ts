@@ -42,6 +42,7 @@ import { sameOrigin } from './settings-route.ts'
 import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from './authenticated-route.ts'
 import { overlayScript } from '../browser-reference/entry.ts'
 import { getLastOpen } from './open-slot.ts'
+import { markWebPanelManualNavigation } from '../tool-browser/state.ts'
 import { GUEST_ROUTE, handleGuest } from './guest-route.ts'
 import { resolveSessionHandle, sessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { handleBridgeStatus, handlePreviewFrame, handlePreviewSessions, BRIDGE_STATUS_ROUTE, PREVIEW_ROUTE, PREVIEW_SESSIONS_ROUTE } from './preview-route.ts'
@@ -624,6 +625,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     if (typeof injectPreview !== 'function') return
     try {
       injectPreview(['webServer', 'browser'], (host) => {
+        markWebPanelManualNavigation(process.versions.electron === undefined)
         const browser = (ctx as unknown as { browser?: PreviewBrowser }).browser
         if (browser === undefined) return
         host.effect(() => host.webServer.register({
@@ -676,8 +678,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         || selectedChannel === 'chrome'
         || selectedChannel === 'edge'
         || selectedChannel === 'electron'
-      const surface = usesExternalBrowser ? 'builtin' : readSurfaceForRoute()
-      replyJson(response, 200, { ok: true, surface, open: usesExternalBrowser ? null : fresh ?? null })
+      const explicitPanel = fresh?.surface === 'panel'
+      const surface = explicitPanel ? 'panel' : usesExternalBrowser ? 'builtin' : readSurfaceForRoute()
+      replyJson(response, 200, { ok: true, surface, open: usesExternalBrowser && !explicitPanel ? null : fresh ?? null })
     }),
   }, 'dsh-builtin-browser: open request slot'))
   // guest 代理由根行注册（见 src/web-guest.ts）：web 上 Electron 行可能被关闭。
