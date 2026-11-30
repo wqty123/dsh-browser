@@ -19,8 +19,19 @@
 
 现有代码仍有过渡性例外：`tool-browser/index.ts` 使用 `compat/host-features.ts` 的注册/probe helper，settings 也由 tool state 直接读取。这些例外在 L1/L2 完成前保留，但新增代码不得扩大该方向；新的兼容事实、决策和报告必须先进入 `src/compat` 的契约层。
 
+## L1 只读事实层
+
+L1 只产生事实，不做产品决策，也不改变现有运行路径：
+
+- `src/compat/host-profile.ts` 把现有 desktop/Tauri/web/none 分类投影成 `HostProfile`；版本号只保留为 evidence 字段。
+- `src/compat/protocol-probes.ts` 把 `host-features.ts` 的协议探测结果序列化为 methods/modes/evidence，不判断功能是否可用。
+- `src/compat/settings-facts.ts` 投影 settings gates、settingsHash 和 malformed evidence；文件缺失按 first-run defaults，文件存在但不可读或 JSON 损坏时 capability gates 继续 fail closed。
+- `src/compat/carrier-facts.ts` 为 sidebar/webPanel/chrome/edge/electron 记录 capability status、limitations 和 evidence；未探测的 binary/CDP 必须是 `unknown`，只发现 executable 但未验证 CDP 也必须是 `unknown`，不得当成 `available`。
+- `src/compat/collect-facts.ts` 是唯一聚合入口。它读取宿主、协议、settings 和二进制发现结果，但不启动浏览器、不写补丁、不创建或修复 settings、不触发 provisioning。
+
 ## 测试门禁
 
 - `tests/compat-contracts.test.mjs` 冻结契约 JSON round-trip 和 schema。
 - `tests/compat-catalog.test.mjs` 冻结 feature/tool/error 登记关系。
+- `tests/compat-facts.test.mjs` 冻结 L1 fixture 矩阵：宿主分类、协议 facts、settings fail-closed、carrier unknown/degraded 与稳定 cacheKey。
 - `tests/no-hardcoding-guard.test.mjs` 继续禁止版本号分支、个人路径和不稳定 DOM class。
