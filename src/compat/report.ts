@@ -26,6 +26,7 @@ function sanitizeHost(host: HostProfile): HostProfile {
   return {
     ...host,
     ...host.root === undefined ? {} : { root: undefined },
+    ...host.runtime === undefined ? {} : { runtime: sanitizeDetail(host.runtime, host.root) },
     evidence: sanitizeEvidence(host.evidence, host.root),
   }
 }

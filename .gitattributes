@@ -1,2 +1,5 @@
 # Normalize all text files to LF in the repository (checkout may convert to CRLF on Windows).
 * text=auto eol=lf
+
+# Generated CompatReport contract snapshots (tests/compat-matrix.test.mjs).
+tests/fixtures/compat/*.json linguist-generated=true
