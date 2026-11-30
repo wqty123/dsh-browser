@@ -197,6 +197,22 @@ function isBlankUrl(url: unknown): boolean {
     || url.startsWith('chrome://new-tab-page')
 }
 
+/**
+ * Whether a page is browser chrome rather than user content.
+ *
+ * Used only for ATTACHMENT choice, never for closing. It is deliberately broader than
+ * {@link isBlankUrl}: chrome://settings is not a page automation should silently take over,
+ * while a loose blank-only rule would count it as user content and block single-page attach.
+ */
+function isInternalTargetUrl(url: unknown): boolean {
+  if (typeof url !== 'string' || url === '') return true
+  return url.startsWith('about:')
+    || url.startsWith('chrome://')
+    || url.startsWith('edge://')
+    || url.startsWith('chrome-extension://')
+    || url.startsWith('devtools://')
+}
+
 function expandLocation(location: string, env: NodeJS.ProcessEnv): string {
   return location.replace(/%([^%]+)%/g, (whole, name: string) =>
     env[name] ?? env[name.toUpperCase()] ?? env[name.toLowerCase()] ?? whole)
@@ -479,6 +495,8 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
    * answering.
    */
   private clientSuspect = false
+  /** Whether the live CDP client belongs to a browser that already existed, rather than one this host launched. */
+  private attachedExistingBrowser = false
   private child: ChildProcess | undefined
   private launchParked = false
   private profileLease: ProfileLease | undefined
@@ -742,6 +760,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
       if (this.disposed || Date.now() >= deadline) { client.close(); return undefined }
       this.launchParked = false
       this.client = client
+      this.attachedExistingBrowser = true
       this.placeOpenedWindows(client)
       this.plainUserAgent = undefined
       return client
@@ -1056,6 +1075,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
               if (this.disposed) { client.close(); break }
               client.headless = launch.headless
               this.client = client
+              this.attachedExistingBrowser = false
               this.placeOpenedWindows(client)
               this.plainUserAgent = undefined
               return client
@@ -1502,7 +1522,9 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     this.targetBuilds.set(client, building)
     await previous
     try {
-      const adopted = await this.adoptBlankTarget(client)
+      const adopted = this.attachedExistingBrowser
+        ? await this.adoptSingleContentTarget(client) ?? await this.adoptBlankTarget(client)
+        : await this.adoptBlankTarget(client)
       const targetId = adopted ?? await this.createTarget(client, viewId)
       const attached = await client.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: string }
       const sessionId = attached?.sessionId
@@ -1542,6 +1564,27 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     this.sessions.set(sessionId, targetId)
     this.views.set(handle.id, { session: sessionId, client })
     return handle
+  }
+
+  /**
+   * Adopt the one user-content page an attached browser already has.
+   *
+   * This mirrors browser-use's CDP attach semantics: when the operator pointed us at a browser
+   * with exactly one real page, that page is the prepared context and a fresh blank tab would hide
+   * it. Two or more content pages are ambiguous, so this returns undefined and the normal blank /
+   * created target path leaves the choice to `list_tabs` instead of guessing.
+   */
+  private async adoptSingleContentTarget(client: CdpClient): Promise<string | undefined> {
+    const listed = await client.send('Target.getTargets', {}) as {
+      targetInfos?: Array<{ targetId?: string; type?: string; url?: string }>
+    }
+    if (!Array.isArray(listed?.targetInfos)) throw new Error('dsh-builtin-browser: the browser did not acknowledge its target inventory')
+    const claimed = new Set(this.sessions.values())
+    const content = listed.targetInfos.filter(entry => entry.type === 'page'
+      && typeof entry.targetId === 'string'
+      && !claimed.has(entry.targetId)
+      && !isInternalTargetUrl(entry.url))
+    return content.length === 1 ? content[0]?.targetId : undefined
   }
 
   private async adoptBlankTarget(client: CdpClient): Promise<string | undefined> {

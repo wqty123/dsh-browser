@@ -43,6 +43,49 @@ test('a launcher exiting zero still gets the same launch deadline and a single t
   }
 })
 
+
+test('attaching to a browser with one content page adopts that page instead of hiding it behind a blank tab', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-launch-single-attach-'))
+  const browser = createFakeBrowser({ browserName: 'Chrome/156', pages: [
+    { targetId: 'prepared-content', type: 'page', url: 'https://example.test/prepared' },
+    { targetId: 'browser-settings', type: 'page', url: 'chrome://settings/' },
+  ] })
+  await browser.listen()
+  writeFileSync(join(dir, 'DevToolsActivePort'), `${browser.port}\n`)
+  const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'unused' }, dir)
+  try {
+    await host.createView().sendCommand('Runtime.evaluate', { expression: '1' })
+    assert.deepEqual(browser.attached, ['prepared-content'])
+    assert.deepEqual(browser.created, [], 'the prepared page is the session; no blank target is created')
+  } finally {
+    host.dispose()
+    await browser.kill()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('attaching to a browser with multiple content pages does not guess among them', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-launch-ambiguous-attach-'))
+  const browser = createFakeBrowser({ browserName: 'Chrome/156', pages: [
+    { targetId: 'content-one', type: 'page', url: 'https://one.example.test/' },
+    { targetId: 'content-two', type: 'page', url: 'https://two.example.test/' },
+  ] })
+  await browser.listen()
+  writeFileSync(join(dir, 'DevToolsActivePort'), `${browser.port}\n`)
+  const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'unused' }, dir)
+  try {
+    await host.createView().sendCommand('Runtime.evaluate', { expression: '1' })
+    assert.equal(browser.created.length, 1, 'ambiguous pages fall back to an owned target')
+    assert.deepEqual(browser.attached, [browser.created[0]])
+    assert.equal(browser.attached.includes('content-one'), false)
+    assert.equal(browser.attached.includes('content-two'), false)
+  } finally {
+    host.dispose()
+    await browser.kill()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('competing hosts cannot launch or attach to the same leased profile', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-launch-transaction-'))
   const browser = createFakeBrowser({ browserName: 'Chrome/156' })
