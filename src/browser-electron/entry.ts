@@ -22,7 +22,7 @@ import { RemoteElectronViewHost, defaultHostMainPath } from './remote-host.ts'
 import type { ElectronBrowserViewHost } from './provider.ts'
 import type { CarrierLossReason } from '../browser/types.ts'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { dshHome } from './paths.ts'
@@ -331,18 +331,24 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     ctx.logger?.warn?.(`dsh-builtin-browser: ${detail} (${reason}); the next operation requires the DSH sidebar. No standalone fallback will be opened.`)
   }
   /**
-   * Discover the shell's bridge, waiting out its startup window when the patch is applied.
-   * The shell publishes its bridge endpoint only after startup finishes (~60-75 s measured
-   * on Windows), so an applied patch must keep waiting past the short probe or every early
-   * call fails. A missing patch keeps the fast failure: there is no endpoint coming for it.
+   * Discover the shell's bridge, waiting out its startup window when a patched shell is
+   * expected to publish. The endpoint comes up ~4 s after launch (measured on signed
+   * alpha3), so the wait is a backstop, not a startup cost. A plugin with no bridge
+   * markers keeps the fast failure: there is no endpoint coming for it.
    */
-  // A published endpoint is what tells a waiting call that a patched shell ran here before and
-  // will publish again once its startup finishes — that file is the gate. A bridge that never
-  // published (no patch, or a patch whose first launch has not reached the endpoint yet) gets the
-  // fast failure exactly as before.
+  // What tells a waiting call that a patched shell will publish a bridge: a previously published
+  // endpoint, OR the main extension still installed in the desktop profile. The endpoint alone
+  // misses the most common case — a clean quit deletes the file, so a plain restart has no
+  // endpoint for the first seconds while the bridge republishes. A plugin with neither marker
+  // (never patched, or fully uninstalled) gets the fast failure exactly as before.
   const bridgeExpected = (): boolean => {
     try {
-      return readBridgeEndpoint().present
+      if (readBridgeEndpoint().present) return true
+    } catch { /* fall through to the profile check */ }
+    try {
+      const marker = join(dshHome(), 'profiles', 'desktop', 'node_modules', 'dsh-builtin-browser', 'package.json')
+      const pkg = JSON.parse(readFileSync(marker, 'utf8')) as { dsh?: { desktop?: { main?: unknown } } }
+      return pkg.dsh?.desktop?.main === './desktop-bridge/main.mjs'
     } catch {
       return false
     }

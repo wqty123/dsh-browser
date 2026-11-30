@@ -266,6 +266,24 @@ test('a published endpoint keeps the sidebar probe alive through the shell start
   assert.ok(discoveries > 4, `discovery retried past the short probe (got ${discoveries} calls)`)
 })
 
+test('the probe also waits through a clean restart, when no endpoint file survives', async t => {
+  // A clean quit deletes the endpoint file, so the profile's installed main extension is the
+  // only signal that a patched shell will publish again. Without it this test would fail fast.
+  const waitOverride = 'DSH_BROWSER_BRIDGE_STARTUP_WAIT_MS'
+  const oldWait = process.env[waitOverride]
+  process.env[waitOverride] = '30000'
+  t.after(() => { if (oldWait === undefined) delete process.env[waitOverride]; else process.env[waitOverride] = oldWait })
+  let discoveries = 0
+  const h = harness(t, 'bundled', async () => { discoveries += 1; return discoveries > 4 ? new Sidebar() : undefined })
+  const markerDir = join(process.env.DSH_HOME, 'profiles', 'desktop', 'node_modules', 'dsh-builtin-browser')
+  fs.mkdirSync(markerDir, { recursive: true })
+  fs.writeFileSync(join(markerDir, 'package.json'),
+    JSON.stringify({ name: 'dsh-builtin-browser', version: '1.1.0', dsh: { desktop: { main: './desktop-bridge/main.mjs' } } }))
+  const reply = await h.current.createView(testTab('task')).sendCommand('Runtime.evaluate')
+  assert.equal(reply.owner, 'task')
+  assert.ok(discoveries > 4, `discovery retried past the short probe (got ${discoveries} calls)`)
+})
+
 test('with no endpoint published and no patch installed, the sidebar probe fails fast', async t => {
   let discoveries = 0
   const h = harness(t, 'bundled', async () => { discoveries += 1; return undefined })
