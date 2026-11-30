@@ -38,7 +38,9 @@ const WORD_CHAR_RE = /[A-Za-z0-9_]/
 function scrubShortToken(message: string, needle: string, marker: string): string {
   if (needle === '' || !message.includes(needle)) return message
   const escaped = needle.replace(REGEX_META_RE, '\\$&')
-  const left = WORD_CHAR_RE.test(needle[0]!) ? '(?<![A-Za-z0-9_])' : ''
+  // Allow JSON-escaped whitespace (\n, \t, \r, \f, \b) as a left boundary so
+  // worker-serialized strings like "\t739" still redact the short PIN.
+  const left = WORD_CHAR_RE.test(needle[0]!) ? '(?:(?<![A-Za-z0-9_])|(?<=\\\\[ntrfb]))' : ''
   const right = WORD_CHAR_RE.test(needle[needle.length - 1]!) ? '(?![A-Za-z0-9_])' : ''
   return message.replace(new RegExp(`${left}${escaped}${right}`, 'g'), marker)
 }
