@@ -658,9 +658,22 @@ const react = require("react")
         if (data.runtime?.bridge) {
           const extensions = typeof window === "undefined" ? undefined : window.dshDesktop?.mainExtensions
           if (typeof extensions?.status === "function") {
-            const status = await extensions.status("dsh-builtin-browser")
-            data.runtime.bridge = { ...data.runtime.bridge, mainExtension: status, code: status.code, command: undefined,
-              state: status.state === "loaded" ? "installed" : status.state === "not-installed" ? "missing" : "stale" }
+            const merge = status => ({ ...data.runtime.bridge, mainExtension: status, code: status.code, command: undefined,
+              state: status.state === "loaded" ? "installed" : status.state === "not-installed" ? "missing" : "stale" })
+            // The shell's status call probes the live extension carrier, which can take tens of
+            // seconds on a wedged relay — far longer than the route's cached report. Give it a
+            // short deadline: on time it merges into this paint, otherwise the report renders
+            // without it and the late answer refines the panel in the background.
+            const pending = extensions.status("dsh-builtin-browser")
+            const status = await Promise.race([
+              pending,
+              new Promise(resolve => setTimeout(() => resolve(undefined), 1500)),
+            ])
+            if (status !== undefined) data.runtime.bridge = merge(status)
+            else void pending.then(late => {
+              if (!alive.current) return
+              setRuntime(current => current === null ? current : { ...current, bridge: merge(late) })
+            }).catch(() => { })
           } else if (!data.runtime.bridge.mainExtension) {
             data.runtime.bridge = { ...data.runtime.bridge, code: "DESKTOP_MAIN_EXTENSION_UNSUPPORTED" }
           }
