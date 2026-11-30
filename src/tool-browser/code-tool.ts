@@ -374,6 +374,8 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
       exec.signal?.throwIfAborted()
       if (typeof args.code !== 'string' || args.code.trim() === '') throw new Error('code must be a non-empty JavaScript cell')
       const budget = Math.min(Math.max(Number(args.timeoutMs ?? DEFAULT_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS, 1000), MAX_TIMEOUT_MS)
+      // WP34 continuation: the REPL worker is keyed like a task session but its lifetime is not yet
+      // tied to the agent's scope; bind it through SessionAuthority's owner scope (session-authority.ts).
       const key = (exec as { agent?: { id?: string } }).agent?.id ?? 'default'
       return serialize(key, exec.signal, async () => {
         exec.signal?.throwIfAborted()
