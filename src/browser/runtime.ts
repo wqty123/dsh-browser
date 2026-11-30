@@ -48,6 +48,7 @@ import type {
   BrowserSnapshotResult,
   BrowserTab,
   BrowserTypeRequest,
+  BrowserTypeResult,
   BrowserWaitRequest,
   BrowserWaitResult,
   BrowserScrollRequest,
@@ -109,6 +110,7 @@ export type {
   BrowserSnapshotResult,
   BrowserTab,
   BrowserTypeRequest,
+  BrowserTypeResult,
   ExportedCookie,
 } from './types.ts'
 
@@ -399,7 +401,7 @@ export class BrowserRuntime extends Service {
     return this.resolveProvider(session).clickSequence(session, request, signal)
   }
   /** Type into the focused element (or a located one) through the selected provider. */
-  async type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void> {
+  async type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<BrowserTypeResult> {
     return this.resolveProvider(session).type(session, request, signal)
   }
 
@@ -559,9 +561,9 @@ export class BrowserRuntime extends Service {
 
   /** Close the session through the selected provider. Idempotent; a missing
    *  provider is treated as already-closed so teardown paths stay no-ops. */
-  async close(session: BrowserSessionId): Promise<void> {
+  async close(session: BrowserSessionId, options?: { readonly releasePages?: boolean }): Promise<void> {
     try {
-      await this.resolveProvider(session).close(session)
+      await this.resolveProvider(session).close(session, options)
     } catch (error) {
       const code = error instanceof BrowserError ? (error as { code?: string }).code : undefined
       if (code === 'BROWSER_PROVIDER_UNAVAILABLE'

@@ -11,26 +11,9 @@ import { SettingsStore, settingsPath } from '../browser-electron/settings-store.
 import { assertCapability, CDP_CARRIER_CAPABILITIES, WEB_PANEL_CAPABILITIES, type BrowserSessionId, type CarrierCapabilities } from '../browser/types.ts'
 import { MAX_FILL_FIELDS, TOOL_WAIT_MIN_MS, TOOL_WAIT_RESERVE_MS } from '../../assets/browser-policy.mjs'
 import type { Config } from './index.ts'
+import { SessionAuthority } from '../browser/session-authority.ts'
 
-/**
- * Register a cleanup that runs once when the process exits.
- *
- * A single hook per process, holding a list of callbacks, rather than one listener per
- * session: sessions come and go, listeners do not, and Node warns when a listener count
- * passes ten.
- */
-export const exitCleanups = new Set<() => void>()
-let exitHookInstalled = false
-export function registerExitCleanup(cleanup: () => void): void {
-  exitCleanups.add(cleanup)
-  if (exitHookInstalled) return
-  exitHookInstalled = true
-  process.on('exit', () => {
-    for (const run of exitCleanups) {
-      try { run() } catch { /* exiting; nothing useful to do */ }
-    }
-  })
-}
+export { exitCleanups, registerExitCleanup } from '../browser/session-authority.ts'
 
 /**
  * Which surface an open should use.
@@ -101,6 +84,8 @@ export function assertSurfaceCanHost(surface: 'panel' | 'builtin', url: string):
 
 /** Per-apply (per-context) tool state: sessions, in-flight opens, restriction. */
 export interface ToolBrowserState {
+  /** Owns task sessions: the maps below are its own, every bind and end goes through it. */
+  readonly authority: SessionAuthority
   /** Per-task browser sessions, keyed by the calling DSH session id. */
   readonly sessionsByTask: Map<string, BrowserSessionId>
   /** In-flight first-open per task key, so concurrent first calls share one session. */
@@ -118,14 +103,14 @@ export interface ToolBrowserState {
   configRestrictedTo: readonly string[] | undefined
   restrictedByTask: Map<string, readonly string[]>
   /** Active panel opens, including Web iframes that cannot be driven over CDP. */
-  panelUrlByTask: Map<string, string>
+  readonly panelUrlByTask: Map<string, string>
   pendingPanelOpens: Map<string, Promise<void>>
 }
 
-export function createState(): ToolBrowserState {
+export function createState(authority = new SessionAuthority()): ToolBrowserState {
   return {
-    sessionsByTask: new Map(), pendingOpens: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), panelUrlByTask: new Map(), pendingPanelOpens: new Map(),
+    authority, sessionsByTask: authority.sessions, pendingOpens: authority.pending, configRestrictedTo: undefined,
+    restrictedByTask: new Map(), panelUrlByTask: authority.panels, pendingPanelOpens: new Map(),
   }
 }
 
@@ -226,30 +211,12 @@ export function carrierCapabilities(browser: NonNullable<Context['browser']>, st
   return panelBound(state, key) && (session === undefined || !browser.exists(session)) ? WEB_PANEL_CAPABILITIES : CDP_CARRIER_CAPABILITIES
 }
 
+/**
+ * Bind the task's session (and panel placement) through the state's {@link SessionAuthority}. With an
+ * agent, the session closes when the agent's scoped context is disposed; a replaced session closes.
+ */
 export function rememberSession(browser: NonNullable<Context['browser']>, state: ToolBrowserState, key: string, agent: ExecAgent | undefined, session: BrowserSessionId | undefined, panelUrl?: string): void {
-  const previous = state.sessionsByTask.get(key)
-  const previousPanelUrl = state.panelUrlByTask.get(key)
-  if (session === undefined) state.sessionsByTask.delete(key)
-  else state.sessionsByTask.set(key, session)
-  if (panelUrl === undefined) state.panelUrlByTask.delete(key)
-  else state.panelUrlByTask.set(key, panelUrl)
-  if (previous === session && (previousPanelUrl !== undefined) === (panelUrl !== undefined)) return
-  const cleanup = (): void => {
-    if (state.sessionsByTask.get(key) !== session || state.panelUrlByTask.has(key) !== (panelUrl !== undefined)) return
-    state.sessionsByTask.delete(key)
-    state.panelUrlByTask.delete(key)
-    if (session !== undefined) void browser.close(session).catch(() => {})
-  }
-  try {
-    if (agent?.ctx !== undefined) agent.ctx.effect(() => cleanup)
-    else if (key === 'default' && session !== undefined) registerExitCleanup(() => browser.close(session).catch(() => {}))
-  } catch (error) {
-    cleanup()
-    if (previous !== undefined) state.sessionsByTask.set(key, previous)
-    if (previousPanelUrl !== undefined) state.panelUrlByTask.set(key, previousPanelUrl)
-    throw error
-  }
-  if (previous !== undefined && previous !== session) void browser.close(previous).catch(() => {})
+  state.authority.remember(browser, key, agent?.ctx, session, panelUrl)
 }
 
 /**
@@ -266,40 +233,21 @@ export function rememberSession(browser: NonNullable<Context['browser']>, state:
  */
 export async function ensureSession(browser: NonNullable<Context['browser']>, state: ToolBrowserState, key: string, agent?: ExecAgent, create = false): Promise<BrowserSessionId> {
   await state.pendingPanelOpens.get(key)
-  const existing = state.sessionsByTask.get(key)
-  if (existing !== undefined) {
-    // The human closing a browser window ends that session, so a cached id can
-    // be stale: never hand a dead session back to a tool call.
-    if (browser.exists(existing)) return existing
-    state.sessionsByTask.delete(key)
-  }
-  const pending = state.pendingOpens.get(key)
-  if (pending !== undefined) return pending
-  assertCapability(carrierCapabilities(browser, state, key), 'cdp',
-    'dsh-builtin-browser: the panel surface has no live CDP session for this operation. '
-    + 'Use the CDP-backed DSH desktop sidebar with a connected desktop bridge and call dsh_browser_open again. '
-    + 'The Web iframe panel cannot provide live snapshots, a11y, content, scrape, screenshots, interactions, '
-    + 'uploads, downloads, or reference capture. Reading tools never start a separate browser.')
-  // Starting a browser is `dsh_browser_open`'s job and nobody else's. A read tool asking "what is on
-  // screen" used to start one — which, with the human's own Edge already running, handed the command over
-  // and opened yet another window, reported as "one look, two Edge windows". A reader with nothing open
-  // reports that instead of launching anything.
-  if (!create) {
-    throw new Error('dsh-builtin-browser: nothing is open in this task yet — call dsh_browser_open first. '
-      + 'Reading tools never start a browser.')
-  }
-  // The task key rides along as the session label so the window title shows
-  // which task's page is currently visible to the human.
-  const opening = browser.open(key).then(
-    session => {
-      state.pendingOpens.delete(key)
-      rememberSession(browser, state, key, agent, session)
-      return session
-    },
-    error => { state.pendingOpens.delete(key); throw error },
-  )
-  state.pendingOpens.set(key, opening)
-  return opening
+  return state.authority.ensure(browser, key, agent?.ctx, () => {
+    assertCapability(carrierCapabilities(browser, state, key), 'cdp',
+      'dsh-builtin-browser: the panel surface has no live CDP session for this operation. '
+      + 'Use the CDP-backed DSH desktop sidebar with a connected desktop bridge and call dsh_browser_open again. '
+      + 'The Web iframe panel cannot provide live snapshots, a11y, content, scrape, screenshots, interactions, '
+      + 'uploads, downloads, or reference capture. Reading tools never start a separate browser.')
+    // Starting a browser is `dsh_browser_open`'s job and nobody else's. A read tool asking "what is on
+    // screen" used to start one — which, with the human's own Edge already running, handed the command over
+    // and opened yet another window, reported as "one look, two Edge windows". A reader with nothing open
+    // reports that instead of launching anything.
+    if (!create) {
+      throw new Error('dsh-builtin-browser: nothing is open in this task yet — call dsh_browser_open first. '
+        + 'Reading tools never start a browser.')
+    }
+  })
 }
 
 /** What every tool module closes over: the apply's context, settings and per-apply state. */
@@ -370,6 +318,6 @@ export const internals = {
   },
   /** Drop one task's mapping (across live applies) without closing the provider session. */
   clearSession(key = 'default'): void {
-    for (const state of liveStates) state.sessionsByTask.delete(key)
+    for (const state of liveStates) state.authority.forget(key)
   },
 }

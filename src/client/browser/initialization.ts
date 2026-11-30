@@ -112,12 +112,23 @@ export interface BrowserInitializationReader {
   wait(query: { readonly sessionId: string; readonly tabId: TabId; readonly url: string; readonly requestId?: string; readonly afterRequestId?: string }, signal: AbortSignal): Promise<BrowserInitReceipt>
 }
 
+/**
+ * How long `wait` tolerates a session with no mounted panel controller.
+ * A placed tab only publishes receipts while its conversation's panel exists —
+ * when the body never mounts (a hidden surface that was minted but never
+ * rendered) no receipt can ever arrive, so waiting to the full deadline hangs
+ * the open for tens of seconds. Eight seconds covers a hold just engaged on a
+ * cold start — a mount still absent past it is one that will never arrive.
+ */
+const CONTROLLER_MOUNT_GRACE_MS = 8_000
+
 /** Scope reads to a Session/tab and the requested document before exposing a receipt. */
 export function createBrowserInitializationReader(
   lookup: (sessionId: string, tabId: TabId) => BrowserInitReceipt | undefined,
   subscribe?: (listener: () => void) => () => void,
   observe?: (sessionId: string, tabId: TabId) => BrowserObservedPage | undefined,
   navigate?: (sessionId: string, tabId: TabId, url: string) => boolean,
+  mounted?: (sessionId: string) => boolean,
 ): BrowserInitializationReader {
   const canonical = (value: string): string => {
     try { return new URL(value).href } catch { return value }
@@ -139,11 +150,13 @@ export function createBrowserInitializationReader(
       return new Promise((resolve, reject) => {
         let done = false
         let requestId = query.requestId
+        let mountTimer: ReturnType<typeof setTimeout> | undefined
         let unsubscribe = (): void => {}
         const finish = (error?: Error, receipt?: BrowserInitReceipt): void => {
           if (done) return
           done = true
           unsubscribe()
+          if (mountTimer !== undefined) clearTimeout(mountTimer)
           signal.removeEventListener('abort', abort)
           if (error !== undefined) reject(error)
           else resolve(receipt!)
@@ -151,6 +164,19 @@ export function createBrowserInitializationReader(
         const abort = (): void => finish(signal.reason ?? new Error('source initialization aborted'))
         const check = (): void => {
           if (signal.aborted) { abort(); return }
+          if (mounted !== undefined && !mounted(query.sessionId)) {
+            if (mountTimer === undefined) {
+              mountTimer = setTimeout(() => {
+                finish(Object.assign(
+                  new Error(`the sidebar panel for ${query.sessionId} did not mount, so its initialization receipt can never arrive`),
+                  { code: 'panel-initialization-failed' },
+                ))
+              }, CONTROLLER_MOUNT_GRACE_MS)
+            }
+          } else if (mountTimer !== undefined) {
+            clearTimeout(mountTimer)
+            mountTimer = undefined
+          }
           const latest = lookup(query.sessionId, query.tabId)
           if (requestId !== undefined && latest !== undefined && latest.requestId !== requestId) {
             finish(Object.assign(new Error('source initialization superseded'), { code: 'panel-navigation-superseded' }))

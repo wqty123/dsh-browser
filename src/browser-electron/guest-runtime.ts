@@ -176,6 +176,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   const documentId = String(Date.now()) + ':' + String(Math.random());
   let referenceRequestId = 0;
   const reference = ${guestReferenceHandlerScript()};
+  const autoFilledPasswords = new WeakSet();
   const fillLogin = spec => {
     const passwords = [...document.querySelectorAll('input[type="password"]')].filter(input => !input.disabled && !input.readOnly);
     if (passwords.length === 0) return { filled: 0, reason: 'password-field-not-found' };
@@ -199,7 +200,18 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     };
     let filled = 0;
     if (set(user, spec.username)) filled += 1;
-    if (set(password, spec.password)) filled += 1;
+    if (set(password, spec.password)) {
+      autoFilledPasswords.add(password);
+      if (typeof password.addEventListener === 'function') {
+        const corrected = event => {
+          if (event.isTrusted !== true) return;
+          autoFilledPasswords.delete(password);
+          password.removeEventListener('input', corrected, true);
+        };
+        password.addEventListener('input', corrected, true);
+      }
+      filled += 1;
+    }
     return { filled, username: user !== undefined, password: true, submitted: false };
   };
   const navType = () => {
@@ -454,6 +466,28 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       location.assign(toProxy(href));
     });
   }, true));
+  const captureCredential = form => {
+    try {
+      // A nested guest's parent is another embedder, not the browser chrome. Forwarding a
+      // password upward there would disclose it to that embedder, so nested logins are not captured.
+      if (parent !== top) return;
+      const passwords = [...form.querySelectorAll('input[type="password"]')].filter(input => !input.disabled && !input.readOnly && input.value !== '');
+      if (passwords.length !== 1) return;
+      const password = passwords[0];
+      if (autoFilledPasswords.has(password)) return;
+      const textish = input => {
+        const type = String(input.type || 'text').toLowerCase();
+        return !input.disabled && !input.readOnly && !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(type);
+      };
+      const hint = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').toLowerCase();
+      const inputs = [...form.querySelectorAll('input')].filter(textish);
+      const user = inputs.find(input => /user|email|account|login/.test(hint(input))) || inputs[0];
+      const username = String(user && user.value || '').trim();
+      const secret = String(password.value || '');
+      if (username === '' || secret === '' || username.length > 512 || secret.length > 1024) return;
+      parent.postMessage({ type: 'dsh.browser.guest.credentials.candidate', loadId, documentId, url: real, username, password: secret }, '*');
+    } catch { /* Credential capture is best-effort and must never break login. */ }
+  };
   const prepareForm = (form, submitter) => {
     const action = submitter && submitter.getAttribute('formaction') || form.getAttribute('action') || real;
     const method = (submitter && submitter.getAttribute('formmethod') || form.getAttribute('method') || 'GET').toUpperCase();
@@ -482,11 +516,16 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     return false;
   };
   attempt(() => document.addEventListener('submit', event => {
-    attempt(() => { if (event.target && event.target.tagName === 'FORM' && prepareForm(event.target, event.submitter)) event.preventDefault(); });
+    attempt(() => {
+      if (!event.target || event.target.tagName !== 'FORM') return;
+      if (event.isTrusted !== false) captureCredential(event.target);
+      if (prepareForm(event.target, event.submitter)) event.preventDefault();
+    });
   }, true));
   attempt(() => {
     const submit = HTMLFormElement.prototype.submit;
     HTMLFormElement.prototype.submit = function() {
+      captureCredential(this);
       if (!attempt(() => prepareForm(this))) return submit.call(this);
     };
   });

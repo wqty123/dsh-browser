@@ -165,6 +165,16 @@ function validEntry(value: unknown): value is StoredCredentialEntry {
     && (entry.secret as SecretBox).alg === 'A256GCM'
 }
 
+function dedupeEntries(entries: readonly StoredCredentialEntry[]): StoredCredentialEntry[] {
+  const byAccount = new Map<string, StoredCredentialEntry>()
+  for (const entry of entries) {
+    const key = entry.origin + '\n' + entry.username
+    const existing = byAccount.get(key)
+    if (existing === undefined || entry.updatedAt >= existing.updatedAt) byAccount.set(key, entry)
+  }
+  return [...byAccount.values()]
+}
+
 function publicEntry(entry: StoredCredentialEntry): CredentialEntryMeta {
   return {
     id: entry.id,
@@ -209,7 +219,7 @@ export class CredentialVault {
       if (document.schema !== CREDENTIAL_VAULT_SCHEMA || typeof document.protector !== 'object' || document.protector === null) {
         throw new Error('credential vault schema is unsupported')
       }
-      const entries = Array.isArray(document.entries) ? document.entries.filter(validEntry) : []
+      const entries = Array.isArray(document.entries) ? dedupeEntries(document.entries.filter(validEntry)) : []
       const key = await unprotectMasterKey(document.protector, keyFile)
       return new CredentialVault(file, keyFile, key, document.protector, entries)
     }
@@ -238,7 +248,7 @@ export class CredentialVault {
     }
   }
 
-  private async reload(): Promise<void> {
+  private reload(): void {
     if (!existsSync(this.#file)) {
       this.#entries = []
       return
@@ -248,7 +258,7 @@ export class CredentialVault {
     const document = parsed as Partial<VaultDocument>
     if (document.schema !== CREDENTIAL_VAULT_SCHEMA) throw new Error('credential vault schema is unsupported')
     if (!Array.isArray(document.entries)) throw new Error('credential vault entries are invalid')
-    this.#entries = document.entries.filter(validEntry)
+    this.#entries = dedupeEntries(document.entries.filter(validEntry))
   }
 
   private commit(entries: StoredCredentialEntry[]): void {
@@ -271,19 +281,21 @@ export class CredentialVault {
   }
 
   async add(input: { origin: string; username: string; password: string; note?: string }): Promise<CredentialEntryMeta> {
-    await this.reload()
+    this.reload()
     const origin = canonicalOrigin(input.origin)
     const username = String(input.username ?? '').trim()
     if (username === '') throw new Error('username is required')
     if (typeof input.password !== 'string' || input.password === '') throw new Error('password is required')
     const now = new Date().toISOString()
+    const previous = this.#entries.find(existing => existing.origin === origin && existing.username === username)
+    const note = input.note === undefined ? previous?.note : input.note.trim().slice(0, 300)
     const entry: StoredCredentialEntry = {
       id: randomUUID(),
       origin,
       username,
       createdAt: now,
       updatedAt: now,
-      ...(input.note === undefined || input.note.trim() === '' ? {} : { note: input.note.trim().slice(0, 300) }),
+      ...(note === undefined || note === '' ? {} : { note }),
       secret: encryptSecret(this.#key, input.password),
     }
     this.commit([...this.#entries.filter(existing => !(existing.origin === origin && existing.username === username)), entry])
@@ -291,7 +303,7 @@ export class CredentialVault {
   }
 
   async update(id: string, input: { username?: string; password?: string; note?: string }): Promise<CredentialEntryMeta> {
-    await this.reload()
+    this.reload()
     const index = this.#entries.findIndex(entry => entry.id === id)
     if (index < 0) throw new Error('credential not found')
     const current = this.#entries[index]
@@ -303,13 +315,16 @@ export class CredentialVault {
       ...(input.password === undefined || input.password === '' ? {} : { secret: encryptSecret(this.#key, input.password) }),
     }
     if (next.username === '') throw new Error('username is required')
+    if (this.#entries.some((entry, position) => position !== index && entry.origin === next.origin && entry.username === next.username)) {
+      throw new Error('a credential already exists for this origin and username')
+    }
     if (input.note !== undefined && input.note.trim() === '') delete (next as { note?: string }).note
     this.commit(this.#entries.map((entry, position) => position === index ? next : entry))
     return publicEntry(next)
   }
 
   async remove(id: string): Promise<boolean> {
-    await this.reload()
+    this.reload()
     const before = this.#entries.length
     this.#entries = this.#entries.filter(entry => entry.id !== id)
     if (this.#entries.length !== before) this.commit(this.#entries)
@@ -317,7 +332,7 @@ export class CredentialVault {
   }
 
   async use(id: string, originInput: string): Promise<{ id: string; origin: string; username: string; password: string }> {
-    await this.reload()
+    this.reload()
     const origin = canonicalOrigin(originInput)
     const index = this.#entries.findIndex(entry => entry.id === id)
     if (index < 0) throw new Error('credential not found')

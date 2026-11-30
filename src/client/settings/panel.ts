@@ -641,9 +641,9 @@ const react = require("react")
     const bridgeJobId = useRef(null)
     const alive = useRef(true)
 
-    const read = useCallback(async () => {
+    const read = useCallback(async (refresh = false) => {
       try {
-        const response = await fetch(RUNTIME_STATUS_ROUTE, { headers: { accept: "application/json" } })
+        const response = await fetch(refresh ? `${RUNTIME_STATUS_ROUTE}?refresh=1` : RUNTIME_STATUS_ROUTE, { headers: { accept: "application/json" } })
         // A host that predates this route answers 404, and that is a version skew rather than a
         // fault: after an update the client bundle is read at request time while the host's code is
         // what started with the process. Rendering "could not read readiness: HTTP 404" at a user who
@@ -658,9 +658,22 @@ const react = require("react")
         if (data.runtime?.bridge) {
           const extensions = typeof window === "undefined" ? undefined : window.dshDesktop?.mainExtensions
           if (typeof extensions?.status === "function") {
-            const status = await extensions.status("dsh-builtin-browser")
-            data.runtime.bridge = { ...data.runtime.bridge, mainExtension: status, code: status.code, command: undefined,
-              state: status.state === "loaded" ? "installed" : status.state === "not-installed" ? "missing" : "stale" }
+            const merge = status => ({ ...data.runtime.bridge, mainExtension: status, code: status.code, command: undefined,
+              state: status.state === "loaded" ? "installed" : status.state === "not-installed" ? "missing" : "stale" })
+            // The shell's status call probes the live extension carrier, which can take tens of
+            // seconds on a wedged relay — far longer than the route's cached report. Give it a
+            // short deadline: on time it merges into this paint, otherwise the report renders
+            // without it and the late answer refines the panel in the background.
+            const pending = extensions.status("dsh-builtin-browser")
+            const status = await Promise.race([
+              pending,
+              new Promise(resolve => setTimeout(() => resolve(undefined), 1500)),
+            ])
+            if (status !== undefined) data.runtime.bridge = merge(status)
+            else void pending.then(late => {
+              if (!alive.current) return
+              setRuntime(current => current === null ? current : { ...current, bridge: merge(late) })
+            }).catch(() => { })
           } else if (!data.runtime.bridge.mainExtension) {
             data.runtime.bridge = { ...data.runtime.bridge, code: "DESKTOP_MAIN_EXTENSION_UNSUPPORTED" }
           }
@@ -705,19 +718,24 @@ const react = require("react")
     }, [read, readBridgeJob, channel])
 
     useEffect(() => {
-      if (!bridgeActive) return undefined
-      const timer = setTimeout(() => { void readBridgeJob() }, 1000)
+      // An active job polls fast, a retryable one slowly: a cancelled job shown here can be
+      // retried from another surface, and without a poll its "maintenance cancelled" line would
+      // stay after the retry completed.
+      if (!bridgeActive && bridgeRetryable !== true) return undefined
+      const timer = setTimeout(() => { void readBridgeJob() }, bridgeActive ? 1000 : 5000)
       return () => clearTimeout(timer)
-    }, [bridgeActive, bridgeJob, bridgePollVersion, readBridgeJob])
+    }, [bridgeActive, bridgeRetryable, bridgeJob, bridgePollVersion, readBridgeJob])
 
-    // Poll only while a download is running: that is the one state that changes on its own, and a
-    // poll in any other state would be a background request per panel per two seconds forever.
+    // Poll only while a download is running or a kicked-off carrier refresh is still in flight:
+    // those are the states that change on their own, and a poll in any other state would be a
+    // background request per panel per two seconds forever.
     const preparing = runtime !== null && runtime.electron.state === "preparing"
+    const carrierRefreshPending = runtime?.carrierRefreshPending === true
     useEffect(() => {
-      if (!preparing) return undefined
+      if (!preparing && !carrierRefreshPending) return undefined
       const timer = setTimeout(() => { void read() }, 2000)
       return () => clearTimeout(timer)
-    }, [preparing, runtime, read])
+    }, [preparing, carrierRefreshPending, runtime, read])
 
     const prepare = async () => {
       setBusy(true)
@@ -986,7 +1004,7 @@ const react = require("react")
           type: "button",
           style: styles.button,
           disabled: controlsBusy || preparing,
-          onClick: () => { void read() },
+          onClick: () => { void read(true) },
         }, t("readiness.recheck")),
       ]),
       runtime.canProvision || preparing
@@ -1052,6 +1070,15 @@ const react = require("react")
     ])
   }
 
+  function announceCredentialsChanged() {
+    try {
+      if (typeof BroadcastChannel === "undefined") return
+      const channel = new BroadcastChannel("dsh-browser:credentials-changed")
+      channel.postMessage("changed")
+      channel.close()
+    } catch { /* Settings still saves when the host lacks BroadcastChannel. */ }
+  }
+
   /** Metadata-only login-state diagnostics for the proxied web guest sidebar. */
   function CookieDiagnostics() {
     const t = translate
@@ -1110,6 +1137,7 @@ const react = require("react")
     const [error, setError] = useState("")
     const [busy, setBusy] = useState(false)
     const [editing, setEditing] = useState(null)
+    const [formOpen, setFormOpen] = useState(false)
     const alive = useRef(true)
 
     const load = useCallback(() => {
@@ -1155,6 +1183,8 @@ const react = require("react")
         if (!alive.current) return
         fields.namedItem("password").value = ""
         setEditing(null)
+        setFormOpen(false)
+        announceCredentialsChanged()
         load()
       }).catch(failure => { if (alive.current) setError(String(failure && failure.message ? failure.message : failure)) })
         .finally(() => { if (alive.current) setBusy(false) })
@@ -1171,6 +1201,7 @@ const react = require("react")
       }).then(async response => {
         const data = await response.json().catch(() => ({}))
         if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
+        announceCredentialsChanged()
         load()
       }).catch(failure => setError(String(failure && failure.message ? failure.message : failure)))
         .finally(() => setBusy(false))
@@ -1192,19 +1223,22 @@ const react = require("react")
           h("span", { key: "hint", style: styles.hint }, item.origin + (item.lastUsedAt ? " · " + item.lastUsedAt.slice(0, 10) : "")),
         ]),
         h("span", { key: "actions", style: { display: "flex", gap: "6px" } }, [
-          h("button", { key: "edit", type: "button", style: styles.button, disabled: busy, onClick: () => setEditing(item) }, t("passwords.edit")),
+          h("button", { key: "edit", type: "button", style: styles.button, disabled: busy, onClick: () => { setEditing(item); setFormOpen(true) } }, t("passwords.edit")),
           h("button", { key: "delete", type: "button", style: styles.button, disabled: busy, onClick: () => remove(item) }, t("passwords.delete")),
         ]),
       ])),
-      h("form", { key: editing?.id ?? "new", onSubmit: submit }, [
-        h("fieldset", { key: "fields", disabled: busy, style: { border: 0, margin: 0, padding: 0, display: "grid", gap: "10px" } }, [
-          editing === null ? field("origin", h("input", { key: "control", name: "origin", className: "dsh-bb-input", required: true, placeholder: "https://example.com" }), "passwords.originHint") : null,
-          field("username", h("input", { key: "control", name: "username", className: "dsh-bb-input", required: true, defaultValue: editing?.username ?? "", autoComplete: "off" })),
-          field("password", h("input", { key: "control", name: "password", type: "password", className: "dsh-bb-input", required: editing === null, autoComplete: "new-password" }), editing === null ? undefined : "passwords.keepPassword"),
-          field("note", h("input", { key: "control", name: "note", className: "dsh-bb-input", defaultValue: editing?.note ?? "", autoComplete: "off" })),
-          h("div", { key: "actions", style: { display: "flex", gap: "8px" } }, [
-            h("button", { key: "save", type: "submit", style: styles.button, disabled: busy }, editing === null ? t("passwords.add") : t("passwords.save")),
-            editing !== null ? h("button", { key: "cancel", type: "button", style: styles.button, disabled: busy, onClick: () => setEditing(null) }, t("passwords.cancel")) : null,
+      h("details", { key: "editor", open: formOpen, onToggle: event => setFormOpen(event.currentTarget.open), style: { marginTop: "8px" } }, [
+        h("summary", { key: "summary", style: { cursor: "pointer" } }, editing === null ? t("passwords.add") : t("passwords.edit")),
+        h("form", { key: editing?.id ?? "new", onSubmit: submit, style: { marginTop: "8px" } }, [
+          h("fieldset", { key: "fields", disabled: busy, style: { border: 0, margin: 0, padding: 0, display: "grid", gap: "10px" } }, [
+            editing === null ? field("origin", h("input", { key: "control", name: "origin", className: "dsh-bb-input", required: true, placeholder: "https://example.com" }), "passwords.originHint") : null,
+            field("username", h("input", { key: "control", name: "username", className: "dsh-bb-input", required: true, defaultValue: editing?.username ?? "", autoComplete: "off" })),
+            field("password", h("input", { key: "control", name: "password", type: "password", className: "dsh-bb-input", required: editing === null, autoComplete: "new-password" }), editing === null ? undefined : "passwords.keepPassword"),
+            field("note", h("input", { key: "control", name: "note", className: "dsh-bb-input", defaultValue: editing?.note ?? "", autoComplete: "off" })),
+            h("div", { key: "actions", style: { display: "flex", gap: "8px" } }, [
+              h("button", { key: "save", type: "submit", style: styles.button, disabled: busy }, editing === null ? t("passwords.add") : t("passwords.save")),
+              editing !== null ? h("button", { key: "cancel", type: "button", style: styles.button, disabled: busy, onClick: () => { setEditing(null); setFormOpen(false) } }, t("passwords.cancel")) : null,
+            ]),
           ]),
         ]),
       ]),
@@ -1571,12 +1605,12 @@ const react = require("react")
         toggle("credentials", "allowRead"),
         toggle("actions", "allowCredentialWrite", "actions.allowCredentialWrite", "actions.allowCredentialWrite.hint"),
       ]),
-      section("passwords.title", [h(CredentialsSettings, { key: "password-manager" }), h(CookieDiagnostics, { key: "cookie-diagnostics" })]),
       h("details", { key: "advanced", style: styles.group, onToggle: event => setAdvancedOpen(event.currentTarget.open) }, [
         h("summary", { key: "title", style: styles.groupTitle }, t("settings.advanced")),
         // The host patch is a maintenance surface, not a daily control: it lives here with the other
         // optional plumbing, and it renders nothing when there is nothing actionable.
         h(HostPatchControls, { key: "host-patch" }),
+        section("passwords.title", [h(CredentialsSettings, { key: "password-manager" }), h(CookieDiagnostics, { key: "cookie-diagnostics" })]),
         advancedOpen && systemBrowser ? selector("browser.systemProfile", settings.browser.systemProfile ?? "plugin",
           options("browser.mode.", ["plugin", "user"]), systemProfile => patch({ browser: { systemProfile } })) : null,
         toggle("history", "enabled"),
@@ -2219,6 +2253,15 @@ const react = require("react")
       },
       async initializePanel(sessionId, url, options) {
         const refuse = (code, reason) => ({ ok: false, code, reason, panel: false, guestId: null })
+        // A receipt is published by this conversation's panel controller, which only
+        // exists once the shell renders that conversation's sidebar body — a hidden
+        // surface renders only while a rendering hold is held. Hold it ourselves so a
+        // background session's first open mounts its panel instead of hanging on a
+        // receipt that could never arrive.
+        const selfHold = `init-${options.transactionId ?? viewKey(sessionId, options.viewId)}`
+        const selfHeld = onScreenSession() !== sessionId && !api.isBackgroundRendering(sessionId)
+          && api.holdRendering(sessionId, selfHold, Number.isFinite(options.deadline) ? options.deadline : Date.now() + 30_000)
+        try {
         if (onScreenSession() !== sessionId && !api.isBackgroundRendering(sessionId)) {
           // Opening the tab and binding the sidebar are two steps in the shell, and the binding lands a
           // frame or two later. Waiting for it is not the same as switching conversations — the contract
@@ -2272,6 +2315,9 @@ const react = require("react")
           clearTimeout(timer)
           controller.signal.removeEventListener("abort", closeNative)
           if (initializing.get(key) === transaction) initializing.delete(key)
+        }
+        } finally {
+          if (selfHeld) releaseRendering(selfHold)
         }
       },
       get initializationProtocol() { return initializationReader?.protocolVersion ?? 0 },
@@ -2433,7 +2479,18 @@ const react = require("react")
         if (typeof sessionId !== "string" || !/^session-/.test(sessionId)) return refuse("a conversation id is required")
         if (typeof guestId === "string" && nativeViews() !== undefined) {
           const tabs = sidebarRight.tabsIn(sessionId)
-          const tab = tabs.find(tab => tab.kind === "browser" && initializationReader?.current({ sessionId, tabId: tab.id })?.guestId === guestId)
+          // A native tab whose navigation stalls before document-ready still carries its lease on
+          // the pending initialization receipt: `current` reports no guestId until the page is
+          // ready, so fall back to the receipt the tab is initializing with.
+          const leaseOf = tab => {
+            const observed = initializationReader?.current({ sessionId, tabId: tab.id })?.guestId
+            if (observed !== undefined) return observed
+            const pending = Array.from(pendingTabs.values()).find(value => value.sessionId === sessionId && value.id === tab.id)
+            const url = typeof pending?.url === "string" && pending.url !== "" ? pending.url
+              : typeof tab.url === "string" && tab.url !== "" ? tab.url : tab.params?.url
+            return api.panelInitialization(sessionId, tab.id, url)?.guestId
+          }
+          const tab = tabs.find(tab => tab.kind === "browser" && leaseOf(tab) === guestId)
           if (tab === undefined || typeof sidebarRight.closeIn !== "function") return refuse("the native guest does not belong to this conversation")
           sidebarRight.closeIn(sessionId, tab.id)
           return { ok: true, closed: 1 }
@@ -2801,7 +2858,9 @@ const react = require("react")
       }
     })
 
+    let bridgePoll
     ctx.effect(() => () => {
+      if (bridgePoll !== undefined) { clearTimeout(bridgePoll); bridgePoll = undefined }
       stop()
       unmount()
       refreshWatchEntry = () => {}
@@ -2819,25 +2878,42 @@ const react = require("react")
      * would be a worse problem than the one this line solves.
      */
     const showBridgeStatus = async () => {
+      // Re-entry clears a notice from the last check: a bridge that came back since then must not
+      // leave its "maintenance was interrupted" line on screen (the notice outlived a successful
+      // retry before this). A failed read keeps the notice — and re-arms the poll — instead of
+      // hiding the retry instructions the moment a restart takes Desktop's routes offline.
+      const wasPolling = bridgePoll !== undefined
+      if (wasPolling) { clearTimeout(bridgePoll); bridgePoll = undefined }
       let status
       try {
         const response = await fetch(BRIDGE_STATUS_ROUTE, { headers: { accept: "application/json" } })
-        if (!response.ok) return
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
         const data = await response.json()
         status = data?.bridge
       } catch {
+        if (wasPolling) bridgePoll = setTimeout(() => { void showBridgeStatus() }, 6000)
         return
       }
-      if (status === undefined) return
+      if (status === undefined) {
+        if (wasPolling) bridgePoll = setTimeout(() => { void showBridgeStatus() }, 6000)
+        return
+      }
+      panel.querySelector(".dsh-bw-watch-bridge")?.remove()
       // Only the two states a user can act on: an installed bridge needs no notice, and a host
       // without a desktop install has nothing to repair here.
       if (status.state === "installed" || status.present !== true) return
       // A maintenance job the user never saw finish is the silent half-install: say it needs a
-      // retry, not only that the bridge is absent.
+      // retry, not only that the bridge is absent. A job still running re-checks instead — its
+      // completion is what removes this notice.
       let retryable = false
+      let active = false
       try {
         const response = await fetch(AUTOMATIC_MAINTENANCE_ROUTE, { headers: { accept: "application/json" } })
-        if (response.ok) retryable = (await response.json())?.retryable === true
+        if (response.ok) {
+          const job = await response.json()
+          retryable = job?.retryable === true
+          active = ["armed", "closing", "installing", "restarting", "verifying"].includes(job?.job?.phase)
+        }
       } catch { /* no maintenance answer keeps the plain banner */ }
       const notice = make("div", "dsh-bw-watch-bridge")
       const line = make("div", "dsh-bw-watch-bridge-line",
@@ -2849,6 +2925,9 @@ const react = require("react")
         notice.appendChild(code)
       }
       panel.insertBefore(notice, panel.firstChild)
+      // A running retry re-checks quickly; a cancelled one slowly — the retry can come from the
+      // settings dialog while this panel is open, and only a re-check removes the notice on success.
+      if (active || retryable) bridgePoll = setTimeout(() => { void showBridgeStatus() }, active ? 3000 : 6000)
     }
 
     /**

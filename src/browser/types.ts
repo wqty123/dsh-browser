@@ -123,8 +123,16 @@ export interface BrowserSetValueRequest {
 export interface BrowserSetValueResult {
   /** How the value was applied: input | textarea | select | contenteditable. */
   readonly method: string
-  /** The value as applied. */
+  /** The value as applied; password inputs return a hidden marker instead of plaintext. */
   readonly value: string
+  /** True when the target is a password input. */
+  readonly sensitive?: boolean
+}
+
+/** Result of inserting text. */
+export interface BrowserTypeResult {
+  /** True when the focused target is a password input. */
+  readonly sensitive?: boolean
 }
 
 /** Check/uncheck one checkbox or radio. */
@@ -702,7 +710,7 @@ export interface BrowserProvider {
    * Type into the focused element, or focus a located element first when the
    * request carries a `target`. Honor `signal` for cancellation.
    */
-  type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void>
+  type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<BrowserTypeResult>
   /** Set one element's value (native setter + input/change events). */
   setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult>
   /** Check or uncheck one checkbox/radio. */
@@ -774,8 +782,10 @@ export interface BrowserProvider {
   exists?(session: BrowserSessionId): boolean
   /** Replay one recorded operation by sequence number. */
   replay(session: BrowserSessionId, seq: number): Promise<void>
-  /** Close the session and destroy its backing surface. Idempotent. */
-  close(session: BrowserSessionId): Promise<void>
+  /** Close the session and destroy its backing surface. Idempotent. `releasePages` asks for
+   *  the conversation's pages to go too — the explicit reset's "close it entirely" — instead
+   *  of leaving that to the session-end setting. */
+  close(session: BrowserSessionId, options?: { readonly releasePages?: boolean }): Promise<void>
 }
 
 /**

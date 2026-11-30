@@ -1,4 +1,4 @@
-import { AUTH_TIMEOUT_MS, HOST_OPERATION_TIMEOUT_MS, MAX_IN_FLIGHT, MAX_ID_LENGTH, MAX_PEERS, NATIVE_FILES } from '../browser-extension/constants.mjs'
+import { AUTH_TIMEOUT_MS, HOST_OPERATION_TIMEOUT_MS, KEEPALIVE_INTERVAL_MS, MAX_IN_FLIGHT, MAX_ID_LENGTH, MAX_PEERS, NATIVE_FILES } from '../browser-extension/constants.mjs'
 import { createServer } from 'node:net'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, openSync, closeSync, unlinkSync, watch } from 'node:fs'
@@ -32,7 +32,7 @@ export function pair(path, token, installId) {
   } finally { closeSync(fd); unlinkSync(lock) }
 }
 
-export async function serve({ input, output, configPath, origin }) {
+export async function serve({ input, output, configPath, origin, keepaliveIntervalMs = KEEPALIVE_INTERVAL_MS }) {
   let config = JSON.parse(readFileSync(configPath, 'utf8'))
   if (config.disabled || !/^chrome-extension:\/\/[a-p]{32}\/$/.test(origin ?? '') || origin !== `chrome-extension://${config.extensionId}/`
     || !/^[a-f0-9]{64}$/.test(config.secret ?? '') || !['edge', 'chrome'].includes(config.browser)) throw Error('native origin is not allowed')
@@ -41,6 +41,12 @@ export async function serve({ input, output, configPath, origin }) {
   const post = value => send(output, value)
   const forward = value => { if (controller) for (const part of chunkMessage(value)) send(controller, part) }
   const status = (state, detail) => post({ type: 'status', state, detail })
+  // Incoming port messages reset the extension worker's ~30 s idle timer; an open
+  // native port alone does not keep an MV3 worker alive, so without pings the
+  // worker suspends, the port drops, and the bridge is unreachable until the
+  // extension's reconnect alarm fires. The worker ignores unknown types.
+  const keepalive = setInterval(() => { try { post({ type: 'ping' }) } catch {} }, keepaliveIntervalMs)
+  keepalive.unref()
   const release = () => {
     for (const id of pending.keys()) chunks.forget(id)
     for (const timer of pending.values()) clearTimeout(timer)
@@ -51,6 +57,7 @@ export async function serve({ input, output, configPath, origin }) {
     if (stopped) return
     stopped = true
     watcher?.close()
+    clearInterval(keepalive)
     release()
     for (const socket of peers) socket.destroy()
     server?.close()

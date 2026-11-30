@@ -25,6 +25,7 @@ import { EngineSettingsDialog, SearchEngineMenu, ShortcutDialog, StartPage } fro
 import { TakeoverBanner } from './TakeoverBanner.tsx'
 import { connectBrowserTakeover } from '../browser/takeover-channel.ts'
 import { autofillIframePage, iframePage, subscribeIframePages } from '../browser/iframe-reference.ts'
+import { consumeCredentialCandidate, credentialCandidate, subscribeCredentialCandidates } from '../browser/credential-candidates.ts'
 import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
 import type { TakeoverNotice } from '../../takeover-protocol.ts'
@@ -73,6 +74,74 @@ interface CredentialMeta {
   readonly username: string
 }
 
+function announceCredentialsChanged(): void {
+  try {
+    if (typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel('dsh-browser:credentials-changed')
+    channel.postMessage('changed')
+    channel.close()
+  } catch { /* The save itself already succeeded. */ }
+}
+
+function CredentialSavePrompt(props: {
+  readonly owner: string
+  readonly pageId: string | undefined
+  readonly t: BrowserBodyProps['t']
+}): ReactNode {
+  const { owner, pageId, t } = props
+  const [revision, setRevision] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => subscribeCredentialCandidates(() => { setRevision(value => value + 1) }), [])
+  void revision
+  const candidate = credentialCandidate(owner, pageId)
+  useEffect(() => {
+    if (candidate === undefined) return undefined
+    const remaining = candidate.createdAt + 2 * 60_000 - Date.now()
+    const timer = setTimeout(() => { setRevision(value => value + 1) }, Math.max(0, remaining))
+    return () => { clearTimeout(timer) }
+  }, [candidate?.id, candidate?.createdAt])
+  if (candidate === undefined) return null
+
+  const close = (): void => {
+    consumeCredentialCandidate(candidate)
+    setRevision(value => value + 1)
+  }
+  const save = async (): Promise<void> => {
+    if (busy) return
+    if (credentialCandidate(owner, pageId)?.id !== candidate.id) {
+      setRevision(value => value + 1)
+      return
+    }
+    setBusy(true)
+    setFailed(false)
+    try {
+      const response = await fetch(CREDENTIALS_ROUTE, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'add', origin: candidate.origin, username: candidate.username, password: candidate.password }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.ok !== true) throw new Error('credential save failed')
+      announceCredentialsChanged()
+      close()
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className={css.addressHint} role="status">
+      <span className={css.addressHintText}>{t('password.savePrompt', { origin: candidate.origin, username: candidate.username })}</span>
+      <button type="button" className={css.addressHintAction} disabled={busy} onClick={() => { void save() }}>{t('password.save')}</button>
+      <button type="button" className={css.addressHintAction} disabled={busy} onClick={close}>{t('password.notNow')}</button>
+      {failed && <span className={css.addressHintError}>{t('password.saveFailed')}</span>}
+    </div>
+  )
+}
+
 function PasswordFillControl(props: {
   readonly owner: string
   readonly pageId: string | undefined
@@ -85,6 +154,14 @@ function PasswordFillControl(props: {
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [vaultRevision, setVaultRevision] = useState(0)
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return undefined
+    const channel = new BroadcastChannel('dsh-browser:credentials-changed')
+    const changed = (): void => { setVaultRevision(value => value + 1) }
+    channel.addEventListener('message', changed)
+    return () => { channel.removeEventListener('message', changed); channel.close() }
+  }, [])
   useEffect(() => {
     if (url === undefined || (pageId === undefined && nativePageId === undefined)) { setMatches([]); return }
     let origin = ''
@@ -96,11 +173,11 @@ function PasswordFillControl(props: {
         const data = await response.json().catch(() => ({}))
         if (!response.ok || data.ok !== true || !Array.isArray(data.credentials)) throw new Error('credential lookup failed')
         setMatches(data.credentials)
-        setSelected(data.credentials[0]?.id ?? '')
+        setSelected(current => data.credentials.some((item: CredentialMeta) => item.id === current) ? current : data.credentials[0]?.id ?? '')
       })
       .catch(() => { if (!lifetime.signal.aborted) setMatches([]) })
     return () => { lifetime.abort() }
-  }, [owner, pageId, nativePageId, url])
+  }, [owner, pageId, nativePageId, url, vaultRevision])
   if ((pageId === undefined && nativePageId === undefined) || url === undefined || matches.length === 0) return null
 
   const fill = async (): Promise<void> => {
@@ -382,6 +459,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           onClick={() => { setSandbox(tab.id, !sandboxed) }}
         ><SandboxPolicyIcon sandboxed={sandboxed} /></button>}
       </form>
+      <CredentialSavePrompt owner={sessionId} pageId={takeoverWebPage?.pageId} t={t} />
       {focused && preview?.kind === 'resolved' && (
         <div className={css.addressHint} role="status">
           <span className={css.addressHintText}>
