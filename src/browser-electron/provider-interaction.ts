@@ -16,7 +16,7 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
     if (el && (el.tagName === 'IFRAME' || el.tagName === 'FRAME')) {
       let inner = null
       try { inner = el.contentDocument } catch {}
-      if (!inner) return { editable: true, active: el.tagName }
+      if (!inner) return { editable: true, active: el.tagName, sensitive: true }
       doc = inner
       el = inner.activeElement
       continue
@@ -27,7 +27,7 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
   if (doc.designMode === 'on' || (el && el.isContentEditable)) return { editable: true, active }
   if (el && el.tagName === 'TEXTAREA') return { editable: !el.readOnly && !el.disabled, active }
   if (el && el.tagName === 'INPUT') return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active, sensitive: String(el.type || '').toLowerCase() === 'password' }
-  if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active }
+  if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active, sensitive: true }
   return { editable: false, active }
 })()`
 
