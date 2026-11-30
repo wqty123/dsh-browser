@@ -52,7 +52,7 @@ export function hostProfile(input: HostProfileInput): HostProfile {
   const kind: HostProfile['kind'] = input.web === true ? 'web' : shell?.kind ?? 'none'
   const details: EvidenceRef[] = []
   if (shell !== undefined) {
-    details.push(evidence('desktop-shell', shell.kind === 'none' ? 'absent' : 'verified', shell.reason, input.at))
+    details.push(evidence('desktop-shell', shell.kind === 'none' ? 'absent' : 'verified', shell.reason ?? `${shell.kind} shell report`, input.at))
     if (shell.running !== undefined) details.push(evidence('tauri-runtime', 'probed', `running=${String(shell.running)}`, input.at))
   } else {
     details.push(evidence('desktop-shell', 'absent', 'no desktop shell report supplied', input.at))

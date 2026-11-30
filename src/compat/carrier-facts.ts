@@ -41,12 +41,15 @@ function fact(status: SupportStatus, limitations: readonly string[], evidenceRow
 function manualPanelFacts(input: CarrierFactsInput): CarrierFacts {
   const at = input.at
   const present = input.webPanel?.present ?? input.host.kind === 'web'
-  const detail = input.webPanel?.detail ?? (present ? 'web panel host present' : 'web panel presence not probed')
+  const detail = input.webPanel?.detail ?? (present ? 'web panel host present' : input.webPanel?.present === false ? 'web panel host absent' : 'web panel presence not probed')
   const panelEvidence = [evidence('web-panel-facts', input.webPanel?.present === undefined ? 'inferred' : 'probed', detail, at)]
   const facts: CarrierFacts = {}
+  const probedAbsent = input.webPanel?.present === false
   put(facts, MANUAL_CAPABILITIES, present
     ? fact('available', ['manual-only', 'no-cdp', 'no-automation'], panelEvidence)
-    : fact('unknown', ['not-probed'], panelEvidence))
+    : probedAbsent
+      ? fact('unavailable', ['panel-absent'], panelEvidence)
+      : fact('unknown', ['not-probed'], panelEvidence))
   const automationEvidence = [evidence('web-panel-facts', 'verified', 'web iframe panel has no CDP or trusted automation surface', at)]
   put(facts, AUTOMATION_CAPABILITIES, fact('unavailable', ['no-cdp', 'no-automation'], automationEvidence))
   facts[VISIBLE_CAPABILITY] = fact('unavailable', ['manual-only'], automationEvidence)

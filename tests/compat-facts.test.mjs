@@ -172,6 +172,7 @@ test('collectCompatibilityFacts aggregates fixture facts without real machine pr
   assert.equal(result.settings.gates.download, false)
   assert.equal(result.carriers.electron.cdp.status, 'available')
   assert.equal(result.carriers.sidebar.sidebar.status, 'unknown')
+  assert.equal(result.carriers.webPanel.panel.status, 'unavailable')
 
   const webResult = collectCompatibilityFacts({
     web: true,
