@@ -2,7 +2,7 @@
  * CompatibilityDecision compiler. This is pure shadow-mode logic: it reads inventory/policy facts
  * and explains what each feature can do; it does not register tools or select a runtime provider.
  */
-import { BROWSER_FEATURES, type BrowserFeature, type PolicyGateName } from './feature-catalog.ts'
+import { BROWSER_FEATURES, BROWSER_FEATURE_MAP, type BrowserFeature, type PolicyGateName } from './feature-catalog.ts'
 import { COMPAT_SCHEMA, type CapabilityInventory, type CarrierCapabilityFact, type CompatibilityDecision, type EvidenceRef, type PolicySnapshot, type SupportStatus } from './contracts.ts'
 import { evidence } from './fact-utils.ts'
 
@@ -117,13 +117,21 @@ function decisionForCapabilities(feature: BrowserFeature, inventory: CapabilityI
     reasonCode,
     messageKey,
     ...userAction === undefined ? {} : { userAction },
-    ...feature.fallback !== undefined && status !== 'available' ? { fallback: feature.fallback } : {},
+    ...fallbackDecision(feature, inventory, policy, status),
     evidence: dedupeEvidence([
       ...rows,
       ...limitations.length > 0 ? [evidence('decision-compiler', 'inferred', `limitations: ${limitations.join(', ')}`)] : [],
     ]),
     policyRevision: policy.revision,
   }
+}
+
+function fallbackDecision(feature: BrowserFeature, inventory: CapabilityInventory, policy: PolicySnapshot, status: SupportStatus): Pick<CompatibilityDecision, 'fallback'> {
+  if (feature.fallback === undefined || status === 'available') return {}
+  const target = BROWSER_FEATURE_MAP.get(feature.fallback.feature)
+  if (target === undefined || target.id === feature.id) return {}
+  const decision = decisionForCapabilities(target, inventory, policy)
+  return decision.status === 'available' || decision.status === 'degraded' ? { fallback: feature.fallback } : {}
 }
 
 /** Compile one decision per registered feature; unknown remains unknown rather than optimistic. */
