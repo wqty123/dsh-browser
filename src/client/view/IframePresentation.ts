@@ -11,7 +11,7 @@ import { registerTakeoverSummary } from '../browser/takeover-channel.ts'
 import type { TakeoverSummary } from '../../takeover-protocol.ts'
 import { sameReferenceDocument } from '../../reference-page.ts'
 import { dispatchChildTab } from '../browser/child-tabs.ts'
-import { publishCredentialCandidate } from '../browser/credential-candidates.ts'
+import { discardCredentialCandidates, publishCredentialCandidate } from '../browser/credential-candidates.ts'
 import { reportReferenceCaptureFailure } from '../reference-intents.ts'
 import type { BrowserChildTabRequest } from '../../types.ts'
 
@@ -305,6 +305,7 @@ export class IframePresentation implements BrowserPresentation {
 
   /** Remove the owned DOM and retained presentation data. */
   dispose(): void {
+    if (this.owner !== undefined) discardCredentialCandidates(this.owner, this.pageId)
     this.sourceLifetime.abort()
     window.removeEventListener('message', this.receive)
     this.invalidateGuest()

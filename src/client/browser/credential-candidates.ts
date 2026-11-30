@@ -46,6 +46,15 @@ export function publishCredentialCandidate(input: Omit<CredentialCandidate, 'id'
   if (old !== undefined) erase(old)
   const candidate = { ...input, origin, id: crypto.randomUUID(), createdAt: Date.now() }
   candidates.set(key(input.owner, input.pageId), candidate)
+  const timer = setTimeout(() => {
+    const mapKey = key(input.owner, input.pageId)
+    if (candidates.get(mapKey)?.id !== candidate.id) return
+    candidates.delete(mapKey)
+    erase(candidate)
+    notify()
+  }, CANDIDATE_TTL_MS)
+  // Node tests and host-side harnesses must not stay alive only because a prompt expired.
+  if (typeof timer === 'object' && timer !== null && 'unref' in timer && typeof timer.unref === 'function') timer.unref()
   notify()
   return candidate
 }
@@ -65,6 +74,15 @@ export function credentialCandidate(owner: string, pageId: string | undefined): 
 export function consumeCredentialCandidate(candidate: CredentialCandidate): void {
   const mapKey = key(candidate.owner, candidate.pageId)
   if (candidates.get(mapKey)?.id === candidate.id) candidates.delete(mapKey)
+  erase(candidate)
+  notify()
+}
+
+export function discardCredentialCandidates(owner: string, pageId: string): void {
+  const mapKey = key(owner, pageId)
+  const candidate = candidates.get(mapKey)
+  if (candidate === undefined) return
+  candidates.delete(mapKey)
   erase(candidate)
   notify()
 }
