@@ -7,6 +7,7 @@
 | 查参数、按需加载工具、写批处理程序 | [工具参考](tool-reference.md) |
 | 了解载体归属、原生视图和 Web 隔离 | [架构说明](architecture.md) |
 | 核对子标签和 opener 行为 | [子标签契约](child-tabs.md) |
+| 实现社区桌面宿主协议与兼容报告 | [社区协议规范](protocol/README.md) |
 | 了解为何做可接管的浏览器 | [设计取舍](why-browser.md) |
 | 构建、测试并复验宿主兼容性 | [开发](development.md) |
 
