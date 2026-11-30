@@ -96,6 +96,20 @@ test('pairing is one-time, expiring, profile-bound and exact-origin allowlisted'
   }
 })
 
+test('the native host pings the extension port so the MV3 worker never suspends', async t => {
+  const { path } = fixture(t)
+  const input = new PassThrough(), output = new PassThrough(), pings = []
+  output.on('data', (() => { const frames = decoder(message => { if (message.type === 'ping') pings.push(message) }, error => assert.fail(error.message)); return value => frames.push(value) })())
+  const host = await serve({ input, output, configPath: path, origin: `chrome-extension://${extensionId}/`, keepaliveIntervalMs: 25 })
+  t.after(() => host.stop())
+  await new Promise(resolve => setTimeout(resolve, 90))
+  assert.ok(pings.length >= 3)
+  host.stop()
+  const seen = pings.length
+  await new Promise(resolve => setTimeout(resolve, 60))
+  assert.equal(pings.length, seen)
+})
+
 test('authenticated native relay carries chunked debugger responses, refuses unauthenticated/replayed proof and revokes', async t => {
   const { directory, path } = fixture(t), installId = randomUUID()
   pair(path, 'one-time-test', installId)
