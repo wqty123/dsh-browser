@@ -225,7 +225,7 @@ test('worker reconnects on a short backoff after disconnect; the alarm is only t
     runtime: { onInstalled: event('installed'), onStartup: event('startup'), onMessage: event('message'), connectNative() {
       const port = { onMessage: event('native-message'), onDisconnect: event('disconnect'), postMessage() {}, disconnect() { callbacks.disconnect?.() } }
       ports.push(port); return port
-    } }, debugger: { onDetach: event('detach') }, alarms: { onAlarm: event('alarm'), create: async (...args) => { alarms.push(args) }, clear: async () => {} } }
+    } }, debugger: { onDetach: event('detach') }, alarms: { onAlarm: event('alarm'), create: async (...args) => { alarms.push(args) }, clear: async (...args) => { alarms.push(['clear', ...args]) } } }
   const source = readFileSync(new URL('../browser-extension/worker.mjs', import.meta.url), 'utf8').replace(/^import[^\n]+\n/gm, '')
   const waits = []
   runInNewContext(source, { ...extensionConstants, en, chrome: api, navigator: { userAgent: 'Edg/' }, crypto: { randomUUID }, ExtensionController: class { async release() {} }, TextEncoder,
@@ -236,9 +236,13 @@ test('worker reconnects on a short backoff after disconnect; the alarm is only t
   callbacks.disconnect()
   assert.ok(waits.length > baseline, 'disconnect schedules a timer reconnect, not the 1-minute alarm')
   assert.ok(waits.at(-1).ms <= 1000, `first retry must be ~1 s, got ${waits.at(-1).ms} ms`)
+  assert.equal(alarms.length, 1, 'the 1-minute alarm still arms as the backstop for a mid-backoff kill')
   await new Promise(resolve => setTimeout(resolve, 1300))
   assert.equal(ports.length, 2, 'reconnects within about a second')
+  callbacks['native-message']({ type: 'release' })
+  assert.equal(alarms.filter(a => a[0] === 'clear').length, 0, 'a dying host\'s release must not clear the alarm or reset the backoff')
   callbacks['native-message']({ type: 'status', state: 'connected', detail: 'ok' })
+  assert.equal(alarms.filter(a => a[0] === 'clear').length, 1, 'a healthy host clears the backstop alarm')
   callbacks.disconnect()
   await new Promise(resolve => setTimeout(resolve, 1300))
   assert.equal(ports.length, 3, 'a second disconnect reconnects on the same fast backoff')

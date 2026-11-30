@@ -10,10 +10,12 @@ function scheduleReconnect() {
   if (reconnectAttempts < RECONNECT_BACKOFF_MS.length) {
     // A suspended worker loses the port and the host exits; waiting for the 1-minute
     // alarm leaves every bridge call failing or stalled for up to a minute. Retry on
-    // a short backoff while the worker is alive; the alarm is only the fallback for
-    // a suspend or a kill mid-backoff.
+    // a short backoff while the worker is alive.
     setTimeout(() => { if (!port && reconnectAllowed) void connect().catch(() => {}) }, RECONNECT_BACKOFF_MS[reconnectAttempts++])
-  } else void chrome.alarms.create(RECONNECT_ALARM, { delayInMinutes: RECONNECT_DELAY_MINUTES })
+  }
+  // The alarm is the backstop, not the mechanism: it always arms, so a suspend or
+  // kill mid-backoff still wakes the worker, and a healthy reconnect clears it.
+  void chrome.alarms.create(RECONNECT_ALARM, { delayInMinutes: RECONNECT_DELAY_MINUTES })
 }
 let status = { state: 'extension-missing', detail: en.disconnected }
 const controller = new ExtensionController(chrome, event => { try { port?.postMessage(event) } catch {} })
@@ -29,8 +31,14 @@ async function connect() {
     port = native
     native.onMessage.addListener(message => {
       if (native !== port) return
-      reconnectAttempts = 0
-      if (message.type === 'status') status = { state: message.state, detail: message.detail }
+      // Only a status message proves the host actually started: a dying host can
+      // send 'release' and disconnect, which must NOT reset the backoff or a host
+      // that always fails would relaunch every second forever.
+      if (message.type === 'status') {
+        reconnectAttempts = 0
+        void chrome.alarms.clear(RECONNECT_ALARM)
+        status = { state: message.state, detail: message.detail }
+      }
       else if (message.type === 'release') void controller.release().catch(() => {})
       else if (message.type === 'request') {
         if (inFlight >= MAX_IN_FLIGHT) { native.postMessage({ type: 'result', id: message.id, error: 'extension concurrency limit' }); return }
