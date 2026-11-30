@@ -84,11 +84,12 @@ function sidebarFacts(input: CarrierFactsInput): CarrierFacts {
   const nativePresent = protocols.nativeViews !== undefined
   const nativeMissing = missingMethods(protocols.nativeViews?.methods, ['acquire', 'attach', 'command', 'onState', 'release'])
   const nativeComplete = nativePresent && nativeMissing.length === 0
+  const nativeMethodLimitations = nativePresent ? methodLimitations('nativeViews', nativeMissing) : []
   const nativeStatus: SupportStatus = nativeComplete ? 'available' : nativePresent || bridge ? 'unavailable' : sidebarStatus === 'unavailable' ? 'unavailable' : 'unknown'
   const nativeEvidence = [evidence('sidebar-facts', nativePresent ? 'probed' : bridge ? 'probed' : 'absent', nativePresent
     ? nativeComplete ? 'nativeViews protocol present' : `nativeViews protocol missing method(s): ${nativeMissing.join(', ')}`
     : 'nativeViews protocol not present', at)]
-  facts.nativeViews = fact(nativeStatus, nativeComplete ? [] : ['nativeViews-unavailable-or-unprobed', ...methodLimitations('nativeViews', nativeMissing)], nativeEvidence)
+  facts.nativeViews = fact(nativeStatus, nativeComplete ? [] : ['nativeViews-unavailable-or-unprobed', ...nativeMethodLimitations], nativeEvidence)
 
   const modes = protocols.childTabs?.modes ?? []
   const childRequired = modes.includes('native-opener')
@@ -116,7 +117,7 @@ function sidebarFacts(input: CarrierFactsInput): CarrierFacts {
   const automationLimitations = automationStatus === 'available'
     ? []
     : bridge
-      ? ['legacy-automation-endpoint-not-probed', 'nativeViews-unavailable', ...methodLimitations('nativeViews', nativeMissing)]
+      ? ['legacy-automation-endpoint-not-probed', 'nativeViews-unavailable', ...nativeMethodLimitations]
       : ['nativeViews-or-automation-endpoint-required']
   const automationDetail = nativeStatus === 'available'
     ? 'sidebar automation inferred from nativeViews command surface'

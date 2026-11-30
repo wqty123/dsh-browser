@@ -62,8 +62,8 @@ test('protocol probes serialize methods and modes as facts and tolerate an absen
     methods: ['acquire', 'onOpenRequested', 'release'],
     errorCodes: [],
   })
-  assert.deepEqual(result.protocols.nativeViews, { version: 1, persistentSession: true })
-  assert.deepEqual(result.protocols.childTabs, { version: 2, modes: ['native-opener'] })
+  assert.deepEqual(result.protocols.nativeViews, { version: 1, methods: ['acquire', 'attach', 'command', 'onState', 'release'], persistentSession: true })
+  assert.deepEqual(result.protocols.childTabs, { version: 2, modes: ['native-opener'], methods: ['adopt', 'onClosed', 'onCreated', 'registerOwner'] })
   assert.equal(result.evidence.some(row => row.confidence === 'probed'), true)
 
   const absent = probeHostProtocols({})
@@ -99,9 +99,9 @@ test('carrier facts expose limitations and never treat an unprobed binary as ava
   const input = {
     host,
     protocols: {
-      browserBridge: { version: 1, methods: ['acquire', 'release'], errorCodes: [] },
-      nativeViews: { version: 1, persistentSession: true },
-      childTabs: { version: 1, modes: ['url-only'] },
+      browserBridge: { version: 1, methods: ['acquire', 'release', 'onOpenRequested'], errorCodes: [] },
+      nativeViews: { version: 1, persistentSession: true, methods: ['acquire', 'attach', 'command', 'onState', 'release'] },
+      childTabs: { version: 1, modes: ['url-only'], methods: ['onRequested'] },
     },
     webPanel: { present: true },
     system: {
@@ -127,7 +127,7 @@ test('carrier facts expose limitations and never treat an unprobed binary as ava
 
   const legacy = collectCarrierFacts({
     ...input,
-    protocols: { browserBridge: { version: 1, methods: ['acquire', 'release'], errorCodes: [] } },
+    protocols: { browserBridge: { version: 1, methods: ['acquire', 'release', 'onOpenRequested'], errorCodes: [] } },
   })
   assert.equal(legacy.sidebar.nativeViews.status, 'unavailable')
   assert.equal(legacy.sidebar.cdp.status, 'unknown')

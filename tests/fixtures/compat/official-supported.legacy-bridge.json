@@ -88,7 +88,7 @@
         },
         "nativeViews": {
           "status": "unavailable",
-          "limitations": ["nativeViews-unavailable-or-unprobed"],
+          "limitations": ["nativeViews-unavailable-or-unprobed","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [{"source":"sidebar-facts","confidence":"probed","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"}]
         },
         "childTabs": {
@@ -98,7 +98,7 @@
         },
         "cdp": {
           "status": "unknown",
-          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [
             {
               "source": "sidebar-facts",
@@ -110,7 +110,7 @@
         },
         "liveSnapshot": {
           "status": "unknown",
-          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [
             {
               "source": "sidebar-facts",
@@ -122,7 +122,7 @@
         },
         "screenshot": {
           "status": "unknown",
-          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [
             {
               "source": "sidebar-facts",
@@ -134,7 +134,7 @@
         },
         "interaction": {
           "status": "unknown",
-          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [
             {
               "source": "sidebar-facts",
@@ -146,7 +146,7 @@
         },
         "download": {
           "status": "unknown",
-          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [
             {
               "source": "sidebar-facts",
@@ -158,7 +158,7 @@
         },
         "cookies": {
           "status": "unknown",
-          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [
             {
               "source": "sidebar-facts",
@@ -170,7 +170,7 @@
         },
         "tabs": {
           "status": "unknown",
-          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [
             {
               "source": "sidebar-facts",
@@ -182,7 +182,7 @@
         },
         "referenceCapture": {
           "status": "unknown",
-          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [
             {
               "source": "sidebar-facts",
@@ -194,7 +194,7 @@
         },
         "visible-controllable-carrier": {
           "status": "unknown",
-          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [
             {
               "source": "sidebar-facts",
@@ -857,7 +857,11 @@
           "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
           "at": "2026-01-01T00:00:00.000Z"
         },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-automation-endpoint-not-probed, nativeViews-unavailable"}
+        {
+          "source": "decision-compiler",
+          "confidence": "inferred",
+          "detail": "limitations: legacy-automation-endpoint-not-probed, nativeViews-unavailable, nativeViews-missing-methods:acquire+attach+command+onState+release"
+        }
       ],
       "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
@@ -893,7 +897,11 @@
       "userAction": "install-bridge",
       "evidence": [
         {"source":"sidebar-facts","confidence":"probed","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-unavailable-or-unprobed"}
+        {
+          "source": "decision-compiler",
+          "confidence": "inferred",
+          "detail": "limitations: nativeViews-unavailable-or-unprobed, nativeViews-missing-methods:acquire+attach+command+onState+release"
+        }
       ],
       "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },

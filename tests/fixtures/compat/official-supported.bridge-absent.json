@@ -68,7 +68,7 @@
         },
         "nativeViews": {
           "status": "unknown",
-          "limitations": ["nativeViews-unavailable-or-unprobed"],
+          "limitations": ["nativeViews-unavailable-or-unprobed","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [{"source":"sidebar-facts","confidence":"absent","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"}]
         },
         "childTabs": {
@@ -881,7 +881,11 @@
       "userAction": "report-compatibility",
       "evidence": [
         {"source":"sidebar-facts","confidence":"absent","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-unavailable-or-unprobed"}
+        {
+          "source": "decision-compiler",
+          "confidence": "inferred",
+          "detail": "limitations: nativeViews-unavailable-or-unprobed, nativeViews-missing-methods:acquire+attach+command+onState+release"
+        }
       ],
       "policyRevision": "sha256:5c047ee4a35861793e7c938e1d601f82633ae6ca6b9674c91c5ab80b063cd059"
     },

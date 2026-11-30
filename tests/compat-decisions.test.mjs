@@ -14,7 +14,7 @@ const bridgeScope = {
     protocolVersion: 1,
     browser: {
       acquire() {}, release() {}, onOpenRequested() {},
-      nativeViews: { protocolVersion: 1, persistentSession: true, acquire() {}, release() {} },
+      nativeViews: { protocolVersion: 1, persistentSession: true, acquire() {}, attach() {}, command() {}, onState() {}, release() {} },
       childTabs: { protocolVersion: 2, registerOwner() {}, onCreated() {}, onClosed() {}, adopt() {} },
     },
   },

@@ -64,7 +64,7 @@
         },
         "nativeViews": {
           "status": "unavailable",
-          "limitations": ["nativeViews-unavailable-or-unprobed"],
+          "limitations": ["nativeViews-unavailable-or-unprobed","nativeViews-missing-methods:acquire+attach+command+onState+release"],
           "evidence": [{"source":"sidebar-facts","confidence":"absent","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"}]
         },
         "childTabs": {
@@ -903,7 +903,11 @@
       "userAction": "install-bridge",
       "evidence": [
         {"source":"sidebar-facts","confidence":"absent","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-unavailable-or-unprobed"}
+        {
+          "source": "decision-compiler",
+          "confidence": "inferred",
+          "detail": "limitations: nativeViews-unavailable-or-unprobed, nativeViews-missing-methods:acquire+attach+command+onState+release"
+        }
       ],
       "policyRevision": "sha256:eef40f1d9646b18b387600996ab728ccf6c4978d41e055e57afbc37d9ab82d45"
     },
