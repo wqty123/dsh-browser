@@ -7,6 +7,8 @@ import { sameOrigin } from './settings-route.ts'
 import { isDirectLoopback } from './authenticated-route.ts'
 import { readJsonBody } from './http-body.ts'
 import { replyJson } from './json-reply.ts'
+import { hostPatchAdapters, planMaintenance, runMaintenancePlan, type MaintenanceDecision } from './maintenance-orchestrator.ts'
+import type { HostProfile } from '../compat/contracts.ts'
 
 import { HOST_PATCH_ROUTE } from '../../assets/browser-policy.mjs'
 export { HOST_PATCH_ROUTE }
@@ -47,12 +49,24 @@ export function servedSidebarPackage(modules: ServedClientModules | undefined): 
   return directory
 }
 
+/** The profile this handler's own surface implies when the caller supplies none. */
+function surfaceProfile(surface: 'web' | 'tauri'): HostProfile {
+  return {
+    schema: 'dsh.browser.compat/v1', kind: surface, os: 'other', evidence: [],
+    patch: surface === 'web'
+      ? { allowed: false, surface: 'web-client', reasonCode: 'host-web-patch-not-probed' }
+      : { allowed: true, surface: 'tauri-host', reasonCode: 'host-tauri-patchable' },
+  }
+}
+
 /** Same authenticated, same-origin, local-only maintenance admission as Desktop settings. */
 export function createHostPatchMaintenance(deps: {
   readonly modules: () => ServedClientModules | undefined
   readonly desktop: () => boolean
   /** The electron-rs runtime directory of the DSH Tauri hosting this process, if any. */
   readonly tauri?: () => string | undefined
+  /** The read-only host profile; a profile whose maintenance plan is refused never writes. */
+  readonly host?: () => HostProfile | undefined
 }): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   let running = false
   return async (request, response) => {
@@ -101,14 +115,21 @@ export function createHostPatchMaintenance(deps: {
       if (input?.action !== 'install' && input?.action !== 'restore') throw new Error('action must be install or restore')
       action = input.action
     } catch (error) { replyJson(response, 400, { ok: false, error: String(error) }); return }
-    const before = read()
-    if (action === 'install' ? !before.canInstall : !before.canRestore) {
-      replyJson(response, 409, { ok: false, hostPatch: before, error: before.reason ?? 'This action is not available for the served sidebar package.' }); return
+    const plan: MaintenanceDecision | undefined = deps.host === undefined ? undefined : planMaintenance(deps.host(), action === 'install' ? 'install' : 'remove')
+    if (plan !== undefined && (plan.status !== 'planned' || plan.surface !== (surface === 'web' ? 'web-client' : 'tauri-host'))) {
+      replyJson(response, 409, { ok: false, hostPatch: read(), maintenance: plan,
+        error: plan.status === 'planned' ? 'maintenance-surface-mismatch' : plan.reasonCode }); return
     }
     running = true
     try {
-      const result: HostPatchResult = action === 'install' ? patcher.applyHostPatch(directory) : patcher.restoreHostPatch(directory)
-      const ok = result.status === (action === 'install' ? 'applied' : 'absent')
+      const run = await runMaintenancePlan(plan ?? planMaintenance(surfaceProfile(surface), action === 'install' ? 'install' : 'remove'),
+        hostPatchAdapters({ action, directory, patcher, admission: read }))
+      if (run.failedStage === 'precheck') {
+        replyJson(response, 409, { ok: false, hostPatch: read(), error: run.stages[0]?.reason }); return
+      }
+      if (run.value === undefined) throw run.error ?? new Error('host patch maintenance produced no result')
+      const result: HostPatchResult = run.value
+      const ok = run.ok
       let restartRequired = ok && result.changed === true
       let reason = result.reason
       if (restartRequired && surface === 'web' && typeof modules?.rebuilt === 'function') {

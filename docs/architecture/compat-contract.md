@@ -44,3 +44,12 @@ L2 仍处在 shadow mode：它把 L1 事实和 settings gates 编译为不可变
 - `src/compat/policy-snapshot.ts` 将 settings gates 和浏览器选择编译为 `PolicySnapshot`。`revision` 同时覆盖 settings hash 与 capability hash；任一 gate 或能力输入变化都必须改变 revision。
 - `src/compat/decision-compiler.ts` 为 feature catalog 中每个 feature 生成 `CompatibilityDecision`。policy gate 优先于 capability；缺失能力按 fail-closed 处理；fallback 只能作为显式 decision 输出，`automatic` 永远保持 catalog 中的 `false`，不得静默切换 carrier。
 - `src/compat/report.ts` 输出 JSON-safe `CompatReport`，包含 host/inventory/policy/decisions/settingsHash/pluginVersion 和状态汇总。默认移除 host root，并脱敏裸绝对路径，便于社区用户提交诊断报告。
+
+## 维护编排层
+
+`src/browser-electron/maintenance-orchestrator.ts` 把 Desktop bridge、DSH Tauri host patch 和 Web client patch 统一成同一个 plan/result 流程，但不复制任何写入逻辑：
+
+- `planMaintenance(HostProfile, intent)` 是纯函数：不读文件、不探测宿主、不写状态。只有 `official-supported`（desktop-bridge）、`tauri`（tauri-host）和 `web`（web-client）得到 `planned` 决策；`third-party-shell`、`official-unsupported`、`none` 以及 profile 拒绝补丁的宿主一律 `refused`，没有 steps 也没有 entry points。
+- 每个 planned 决策按 `precheck → backup → apply → verify → restore(on-failure)` 排列，并在 `owners` 中指向现有实现（`host-patch-maintenance.ts`、`bridge-maintenance.ts`、`maintenance-broker.ts`、`bridge-install.ts`、`dsh-host-patch/apply.mjs`）。backup 与 host patch 的 restore 标记为 `delegated`：它们发生在 patcher/installer 自己的事务里。
+- `runMaintenancePlan(decision, adapters)` 只调用现有显式入口提供的 adapters：refused 决策不调用任何 adapter；precheck 失败不写也不 restore；backup/apply/verify 失败时只调用一次 owner 的 restore，host patch 的 restore 只报告 patcher 事务回滚的结果，不再写第二次。
+- 写入仍然只发生在原有显式入口（`HOST_PATCH_ROUTE`、`BRIDGE_ACTION_ROUTE`、`AUTOMATIC_MAINTENANCE_ROUTE`）。`tests/maintenance-orchestrator.test.mjs` 冻结第三方零写入、阶段顺序与失败回滚行为。

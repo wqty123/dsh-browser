@@ -53,6 +53,8 @@ import { prepareBridgeMaintenance } from './bridge-maintenance.ts'
 import { automaticMaintenanceSupported, commitAutomaticMaintenance, maintenanceRetryable, readAutomaticMaintenance, startAutomaticMaintenance } from './automatic-maintenance.ts'
 import { AUTOMATIC_MAINTENANCE_ROUTE, createAutomaticMaintenanceHandler } from './maintenance-route.ts'
 import { HOST_PATCH_ROUTE, createHostPatchMaintenance, servedClientModules } from './host-patch-maintenance.ts'
+import { planMaintenance } from './maintenance-orchestrator.ts'
+import { hostProfile } from '../compat/host-profile.ts'
 import { runWithManualBridgePreference } from './bridge-auto.ts'
 import { replyJson, writeJsonText } from './json-reply.ts'
 import { readJsonBody, readTextBody } from './http-body.ts'
@@ -725,7 +727,8 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // Nothing to patch: say so instead of running an installer against a guess. A third-party
       // shell is named as such so the refusal is not mistaken for a missing install.
       const shell = detectDesktopShell({ preferredBrowser: settings.get().browser.channel })
-      replyJson(response, 409, { ok: false, error: shell.kind === 'none' ? 'no DSH Desktop install was found on this machine' : `not patchable: ${shell.reason}`, shell })
+      replyJson(response, 409, { ok: false, error: shell.kind === 'none' ? 'no DSH Desktop install was found on this machine' : `not patchable: ${shell.reason}`, shell,
+        maintenance: planMaintenance(hostProfile({ shell }), action === 'install' ? 'install' : 'remove') })
       return
     }
     if (bridgeActionRunning) {
@@ -768,6 +771,10 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           modules: () => servedClientModules(ctx.get('clientModules')),
           desktop: () => process.versions.electron !== undefined,
           tauri: () => runningTauriRuntime()?.runtime,
+          host: () => hostProfile({
+            shell: detectDesktopShell({ preferredBrowser: settings.get().browser.channel }),
+            web: process.versions.electron === undefined && runningTauriRuntime() === undefined,
+          }),
         })
         host.effect(() => host.webServer.register({
           kind: 'exact', path: HOST_PATCH_ROUTE, auth: 'required',
