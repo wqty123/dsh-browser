@@ -35,3 +35,12 @@ L1 只产生事实，不做产品决策，也不改变现有运行路径：
 - `tests/compat-catalog.test.mjs` 冻结 feature/tool/error 登记关系。
 - `tests/compat-facts.test.mjs` 冻结 L1 fixture 矩阵：宿主分类、协议 facts、settings fail-closed、carrier unknown/degraded 与稳定 cacheKey。
 - `tests/no-hardcoding-guard.test.mjs` 继续禁止版本号分支、个人路径和不稳定 DOM class。
+
+## L2 决策编译层
+
+L2 仍处在 shadow mode：它把 L1 事实和 settings gates 编译为不可变输入的决策对象，但不注册工具、不选择 provider、不改变运行路径。
+
+- `src/compat/capability-inventory.ts` 将 `CompatibilityFacts` 冻结为 `CapabilityInventory`。刷新规则保持在采集侧：宿主、协议 scope、settings 或二进制输入可能变化时重新 collect；`cacheKey` 只对语义相同输入稳定，probe 失败必须保留 `unknown/unavailable`，不能乐观升级为 `available`。
+- `src/compat/policy-snapshot.ts` 将 settings gates 和浏览器选择编译为 `PolicySnapshot`。`revision` 同时覆盖 settings hash 与 capability hash；任一 gate 或能力输入变化都必须改变 revision。
+- `src/compat/decision-compiler.ts` 为 feature catalog 中每个 feature 生成 `CompatibilityDecision`。policy gate 优先于 capability；缺失能力按 fail-closed 处理；fallback 只能作为显式 decision 输出，`automatic` 永远保持 catalog 中的 `false`，不得静默切换 carrier。
+- `src/compat/report.ts` 输出 JSON-safe `CompatReport`，包含 host/inventory/policy/decisions/settingsHash/pluginVersion 和状态汇总。默认移除 host root，并脱敏裸绝对路径，便于社区用户提交诊断报告。
