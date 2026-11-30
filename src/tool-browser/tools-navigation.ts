@@ -205,7 +205,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
               // The Web iframe is a manual-navigation carrier: it can display the proxied page,
               // but it has no CDP session. Record that state instead of pretending the open failed
               // or silently starting another browser.
-              setLastOpen(args.url, Date.now())
+              setLastOpen(args.url, Date.now(), key, 'panel')
               rememberSession(browser, state, key, agentOf(exec), undefined, args.url)
               return { url: args.url, carrier: 'web-panel-manual', elements: [], truncated: false }
             }

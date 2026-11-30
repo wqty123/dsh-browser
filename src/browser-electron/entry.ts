@@ -244,7 +244,6 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // discarded value (a mistyped channel, most of all) is reported instead of being silently
   // replaced by the default — "my setting did nothing" and "I misspelled it" must not look alike.
   const settings = new SettingsStore(undefined, message => ctx.logger?.warn?.(message))
-  markWebPanelManualNavigation(process.versions.electron === undefined)
 
   /**
    * The provider currently serving `ctx.browser`, kept for diagnostics only.
@@ -626,6 +625,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     if (typeof injectPreview !== 'function') return
     try {
       injectPreview(['webServer', 'browser'], (host) => {
+        markWebPanelManualNavigation(process.versions.electron === undefined)
         const browser = (ctx as unknown as { browser?: PreviewBrowser }).browser
         if (browser === undefined) return
         host.effect(() => host.webServer.register({
@@ -678,8 +678,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         || selectedChannel === 'chrome'
         || selectedChannel === 'edge'
         || selectedChannel === 'electron'
-      const surface = usesExternalBrowser ? 'builtin' : readSurfaceForRoute()
-      replyJson(response, 200, { ok: true, surface, open: usesExternalBrowser ? null : fresh ?? null })
+      const explicitPanel = fresh?.surface === 'panel'
+      const surface = explicitPanel ? 'panel' : usesExternalBrowser ? 'builtin' : readSurfaceForRoute()
+      replyJson(response, 200, { ok: true, surface, open: usesExternalBrowser && !explicitPanel ? null : fresh ?? null })
     }),
   }, 'dsh-builtin-browser: open request slot'))
   // guest 代理由根行注册（见 src/web-guest.ts）：web 上 Electron 行可能被关闭。

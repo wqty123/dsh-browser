@@ -253,6 +253,8 @@ test('a Web iframe panel degrades to manual navigation without claiming automati
     assert.equal(opened.url, 'https://example.com/')
     assert.deepEqual(opened.elements, [])
     assert.equal(getLastOpen()?.url, 'https://example.com/')
+    assert.equal(getLastOpen()?.owner, 'panel-task')
+    assert.equal(getLastOpen()?.surface, 'panel')
     assert.deepEqual(calls, [], 'manual navigation is placed through the Web client poll, not a fake CDP session')
     await assert.rejects(run('screenshot'), /surface: "builtin"|CDP-backed/)
     assert.deepEqual(calls, [])
