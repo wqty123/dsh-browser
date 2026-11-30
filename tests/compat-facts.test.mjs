@@ -172,7 +172,7 @@ test('collectCompatibilityFacts aggregates fixture facts without real machine pr
   assert.equal(result.settings.gates.download, false)
   assert.equal(result.carriers.electron.cdp.status, 'available')
   assert.equal(result.carriers.sidebar.sidebar.status, 'unknown')
-  assert.equal(result.carriers.webPanel.panel.status, 'unavailable')
+  assert.equal(result.carriers.webPanel.panel.status, 'unknown')
 
   const webResult = collectCompatibilityFacts({
     web: true,
@@ -183,6 +183,15 @@ test('collectCompatibilityFacts aggregates fixture facts without real machine pr
   })
   assert.equal(webResult.host.kind, 'web')
   assert.equal(webResult.carriers.webPanel.panel.status, 'available')
+
+  const noPanelResult = collectCompatibilityFacts({
+    host,
+    scope: {},
+    settings,
+    system: { chrome: { detected: false }, edge: { detected: false }, electron: { detected: false } },
+    webPanelPresent: false,
+  })
+  assert.equal(noPanelResult.carriers.webPanel.panel.status, 'unavailable')
   assert.equal(result.generatedAt, '2026-01-01T00:00:00.000Z')
   assert.match(result.cacheKey, /^sha256:/)
 })

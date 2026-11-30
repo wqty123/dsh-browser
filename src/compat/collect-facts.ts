@@ -73,7 +73,9 @@ export function collectCompatibilityFacts(options: CollectCompatibilityFactsOpti
     host,
     protocols: protocolFacts.protocols,
     protocolEvidence: protocolFacts.evidence,
-    webPanel: { present: options.webPanelPresent ?? host.kind === 'web' },
+    webPanel: options.webPanelPresent === undefined
+      ? host.kind === 'web' ? {} : undefined
+      : { present: options.webPanelPresent },
     system,
     at,
   }
