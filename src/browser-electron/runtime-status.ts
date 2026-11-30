@@ -125,6 +125,11 @@ export interface RuntimeStatusReport {
   readonly peers?: readonly PeerResolution[]
   /** Why the carrier was adopted, newest last (issue #106). */
   readonly carrierHistory?: readonly string[]
+  /**
+   * A carrier status refresh is still running behind this read — the readings are last-known,
+   * and the panel polls while it is true instead of showing a stale answer forever.
+   */
+  readonly carrierRefreshPending?: boolean
 }
 
 /** One host peer's resolution result. */

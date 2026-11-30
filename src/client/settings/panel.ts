@@ -641,9 +641,9 @@ const react = require("react")
     const bridgeJobId = useRef(null)
     const alive = useRef(true)
 
-    const read = useCallback(async () => {
+    const read = useCallback(async (refresh = false) => {
       try {
-        const response = await fetch(RUNTIME_STATUS_ROUTE, { headers: { accept: "application/json" } })
+        const response = await fetch(refresh ? `${RUNTIME_STATUS_ROUTE}?refresh=1` : RUNTIME_STATUS_ROUTE, { headers: { accept: "application/json" } })
         // A host that predates this route answers 404, and that is a version skew rather than a
         // fault: after an update the client bundle is read at request time while the host's code is
         // what started with the process. Rendering "could not read readiness: HTTP 404" at a user who
@@ -658,9 +658,22 @@ const react = require("react")
         if (data.runtime?.bridge) {
           const extensions = typeof window === "undefined" ? undefined : window.dshDesktop?.mainExtensions
           if (typeof extensions?.status === "function") {
-            const status = await extensions.status("dsh-builtin-browser")
-            data.runtime.bridge = { ...data.runtime.bridge, mainExtension: status, code: status.code, command: undefined,
-              state: status.state === "loaded" ? "installed" : status.state === "not-installed" ? "missing" : "stale" }
+            const merge = status => ({ ...data.runtime.bridge, mainExtension: status, code: status.code, command: undefined,
+              state: status.state === "loaded" ? "installed" : status.state === "not-installed" ? "missing" : "stale" })
+            // The shell's status call probes the live extension carrier, which can take tens of
+            // seconds on a wedged relay — far longer than the route's cached report. Give it a
+            // short deadline: on time it merges into this paint, otherwise the report renders
+            // without it and the late answer refines the panel in the background.
+            const pending = extensions.status("dsh-builtin-browser")
+            const status = await Promise.race([
+              pending,
+              new Promise(resolve => setTimeout(() => resolve(undefined), 1500)),
+            ])
+            if (status !== undefined) data.runtime.bridge = merge(status)
+            else void pending.then(late => {
+              if (!alive.current) return
+              setRuntime(current => current === null ? current : { ...current, bridge: merge(late) })
+            }).catch(() => { })
           } else if (!data.runtime.bridge.mainExtension) {
             data.runtime.bridge = { ...data.runtime.bridge, code: "DESKTOP_MAIN_EXTENSION_UNSUPPORTED" }
           }
@@ -713,14 +726,16 @@ const react = require("react")
       return () => clearTimeout(timer)
     }, [bridgeActive, bridgeRetryable, bridgeJob, bridgePollVersion, readBridgeJob])
 
-    // Poll only while a download is running: that is the one state that changes on its own, and a
-    // poll in any other state would be a background request per panel per two seconds forever.
+    // Poll only while a download is running or a kicked-off carrier refresh is still in flight:
+    // those are the states that change on their own, and a poll in any other state would be a
+    // background request per panel per two seconds forever.
     const preparing = runtime !== null && runtime.electron.state === "preparing"
+    const carrierRefreshPending = runtime?.carrierRefreshPending === true
     useEffect(() => {
-      if (!preparing) return undefined
+      if (!preparing && !carrierRefreshPending) return undefined
       const timer = setTimeout(() => { void read() }, 2000)
       return () => clearTimeout(timer)
-    }, [preparing, runtime, read])
+    }, [preparing, carrierRefreshPending, runtime, read])
 
     const prepare = async () => {
       setBusy(true)
@@ -989,7 +1004,7 @@ const react = require("react")
           type: "button",
           style: styles.button,
           disabled: controlsBusy || preparing,
-          onClick: () => { void read() },
+          onClick: () => { void read(true) },
         }, t("readiness.recheck")),
       ]),
       runtime.canProvision || preparing

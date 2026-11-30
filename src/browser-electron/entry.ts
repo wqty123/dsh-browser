@@ -65,7 +65,7 @@ import { handleCredentialsRequest } from './credential-vault-route.ts'
  * Chrome was indistinguishable from the setting not being written at all.
  */
 const carrierHistory: { readonly reason: string; readonly at: number }[] = []
-import { handleRuntimeProvision, handleRuntimeStatus, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
+import { CARRIER_REFRESH_MIN_INTERVAL_MS, handleRuntimeProvision, handleRuntimeStatus, kickStatusRefresh, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
 import { createShortcutStore, type ShortcutSettings } from './startpage-shortcuts.ts'
 import { createReferenceService, setReferenceCaptureActionHandler } from '../browser-reference/service.ts'
@@ -836,10 +836,12 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       inject?: (deps: readonly string[], callback: (host: WebServerHost) => void) => void
     }).inject
     if (typeof injectRuntime !== 'function') return
+    let carrierRefresh: Promise<void> | undefined
+    let carrierRefreshAt = 0
     const deps = {
       report: async () => {
         const mainExtension = await readHostExtensionStatus(dshHome())
-        return readRuntimeStatus({
+        return { ...await readRuntimeStatus({
           nativeHostRegistration: () => Object.fromEntries(registrationStatus),
           channel: () => settings.get().browser.channel,
           systemProfile: () => settings.get().browser.systemProfile,
@@ -866,7 +868,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           // Installed is not running: the install tree survives a reboot, the endpoint does not. Both
           // readings are cheap and side-effect free — a file read and a signal-0 pid check.
           endpoint: () => readBridgeEndpoint(),
-        })
+        }), carrierRefreshPending: carrierRefresh !== undefined }
       },
       // `force` is what makes the panel's retry button mean anything: without it the answer would be
       // the settled failure the user is trying to replace. An attempt still running is joined.
@@ -899,7 +901,16 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           path: RUNTIME_STATUS_ROUTE,
           auth: 'required',
           handler: authenticated(ctx, async (request, response) => {
-            if (request.method === 'GET' && isPreferredCarrier(adoptedCarrier)) await adoptedCarrier.refreshStatus()
+            if (request.method === 'GET' && isPreferredCarrier(adoptedCarrier)) {
+              // Rate-limit the kicks: without a gap a dead relay chains one slow refresh into the
+              // next poll forever — the pending flag would never let the panel stop polling. The
+              // panel's explicit recheck (`?refresh=1`) asks for a live reading and skips the gap.
+              const forced = request.url?.includes('refresh=1') === true
+              if (!carrierRefresh && (forced || Date.now() - carrierRefreshAt >= CARRIER_REFRESH_MIN_INTERVAL_MS)) {
+                carrierRefreshAt = Date.now()
+                carrierRefresh = kickStatusRefresh(adoptedCarrier)?.finally(() => { carrierRefresh = undefined })
+              }
+            }
             await handleRuntimeStatus(request, response, deps)
           }),
         }, 'dsh-builtin-browser: runtime status'))

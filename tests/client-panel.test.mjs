@@ -2400,6 +2400,29 @@ test('production settings reads host status even when the bridge endpoint is mis
   }
 })
 
+test('a slow main-extension status probe does not block the readiness section', async () => {
+  // The shell's status call probes the live extension carrier, which can take tens of seconds on a
+  // wedged relay. The route's cached report renders within the status-call deadline instead of
+  // sitting behind a blocking "Checking…" spinner the whole time.
+  const fixture = maintenanceFixture({ state: 'installed' })
+  fixture.setRuntime(bridgeRuntime('installed'))
+  const timers = maintenanceTimers()
+  let resolveStatus
+  const mounted = await mount({ fetch: fixture.fetchMock, render: false, document: maintenanceDocument(), timers })
+  activeSandbox.window.dshDesktop = { mainExtensions: { status() { return new Promise(resolve => { resolveStatus = resolve }) } } }
+  let tree = await renderPanel(readinessComponent(mounted.exports), mounted.host, fixture.fetchMock)
+  assert.match(textOf(tree).join(' '), /readiness\.loading/, 'still waiting while the status call is in flight')
+  await timers.run(1500)
+  tree = await renderPanel(readinessComponent(mounted.exports), mounted.host, fixture.fetchMock)
+  const text = textOf(tree).join(' ')
+  assert.doesNotMatch(text, /readiness\.loading/, 'the report paints at the deadline without the probe')
+  assert.match(text, /readiness\.bridge\.installed/, 'and carries the route report')
+  resolveStatus({ state: 'loaded', version: '0.7.42' })
+  await tick()
+  tree = await renderPanel(readinessComponent(mounted.exports), mounted.host, fixture.fetchMock)
+  assert.match(textOf(tree).join(' '), /0\.7\.42/, 'the late answer still refines the panel')
+})
+
 test('production unsupported settings reports the capability code and offers the same reinstall', async () => {
   const fixture = maintenanceFixture({ state: 'installed' }), runtime = bridgeRuntime('installed')
   delete runtime.bridge.mainExtension
