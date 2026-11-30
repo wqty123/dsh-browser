@@ -13,7 +13,8 @@ import { BROWSER_PROFILE_DIR, SETTINGS_ROUTE, CREDENTIALS_ROUTE, EXTENSION_INSTA
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath } from 'node:url'
-import { statSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { accessSync, constants, statSync } from 'node:fs'
 import z from '@deepseek-ai/schemastery'
 import type { BrowserRuntime } from '../browser/runtime.ts'
 import { ElectronBrowserProvider } from './provider.ts'
@@ -52,7 +53,7 @@ import { runBridgeAction } from './bridge-install.ts'
 import { prepareBridgeMaintenance } from './bridge-maintenance.ts'
 import { automaticMaintenanceSupported, commitAutomaticMaintenance, maintenanceRetryable, readAutomaticMaintenance, startAutomaticMaintenance } from './automatic-maintenance.ts'
 import { AUTOMATIC_MAINTENANCE_ROUTE, createAutomaticMaintenanceHandler } from './maintenance-route.ts'
-import { HOST_PATCH_ROUTE, createHostPatchMaintenance, servedClientModules } from './host-patch-maintenance.ts'
+import { HOST_PATCH_ROUTE, createHostPatchMaintenance, servedClientModules, servedSidebarPackage } from './host-patch-maintenance.ts'
 import { runWithManualBridgePreference } from './bridge-auto.ts'
 import { replyJson, writeJsonText } from './json-reply.ts'
 import { readJsonBody, readTextBody } from './http-body.ts'
@@ -65,7 +66,16 @@ import { handleCredentialsRequest } from './credential-vault-route.ts'
  * Chrome was indistinguishable from the setting not being written at all.
  */
 const carrierHistory: { readonly reason: string; readonly at: number }[] = []
+
+const PLUGIN_VERSION: string | undefined = (() => {
+  try {
+    const manifest = createRequire(import.meta.url)('../../package.json') as { version?: unknown }
+    return typeof manifest.version === 'string' ? manifest.version : undefined
+  } catch { return undefined }
+})()
 import { CARRIER_REFRESH_MIN_INTERVAL_MS, handleRuntimeProvision, handleRuntimeStatus, kickStatusRefresh, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
+import { COMPAT_REPORT_ROUTE, handleCompatReport } from './compat-route.ts'
+import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
 import { createShortcutStore, type ShortcutSettings } from './startpage-shortcuts.ts'
 import { createReferenceService, setReferenceCaptureActionHandler } from '../browser-reference/service.ts'
@@ -920,6 +930,28 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           auth: 'required',
           handler: authenticated(ctx, (request, response) => handleRuntimeProvision(request, response, deps)),
         }, 'dsh-builtin-browser: runtime provision'))
+        host.effect(() => host.webServer.register({
+          kind: 'exact',
+          path: COMPAT_REPORT_ROUTE,
+          auth: 'required',
+          handler: authenticated(ctx, (request, response) => handleCompatReport(request, response, {
+            pluginVersion: PLUGIN_VERSION,
+            collect: options => collectCompatibilityFacts({
+              ...options,
+              ...process.versions.electron === undefined ? {
+                web: true,
+                webPanelPresent: true,
+                webPatchable: (() => {
+                  try {
+                    const directory = servedSidebarPackage(servedClientModules(ctx.get('clientModules')))
+                    accessSync(join(directory, 'lib/client.js'), constants.W_OK)
+                    return true
+                  } catch { return false }
+                })(),
+              } : {},
+            }),
+          })),
+        }, 'dsh-builtin-browser: compatibility report'))
       })
     } catch {
       // No web server: the panel is unreachable, and the readiness report has no reader.
