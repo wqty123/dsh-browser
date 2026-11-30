@@ -49,6 +49,8 @@ export interface ElectronBrowserViewHost {
    *   conversation's id applied to all of them.
    */
   createView(identity: BrowserTabWireId): ElectronViewHandle
+  /** Optional cheap check: whether this view already backs a real carrier page. Observational probes use it to avoid materializing a placeholder. */
+  viewMaterialized?(handle: ElectronViewHandle): boolean
   /**
    * Destroy a view created by this host. Called on session close; idempotent
    * for an already-destroyed view.

@@ -40,6 +40,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
   async pageEpoch(session: BrowserSessionId, signal?: AbortSignal): Promise<import('../browser/invocation.ts').PageEpoch | undefined> {
     try {
       const tab = this.activeTab(this.session(session))
+      if (this.host.viewMaterialized?.(tab.handle) === false) return undefined
       // Receipts are observational, so this probe must not use documentIdentity()'s timeout
       // interrupt/quarantine path. A frame-tree read failure simply means no epoch was available.
       const tree = await tab.handle.sendCommand('Page.getFrameTree', undefined, { present: false, initialize: false })

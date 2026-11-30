@@ -106,6 +106,11 @@ export class ExtensionBrowserViewHost implements ElectronBrowserViewHost {
 
   connectionStatus(): ExtensionConnectionStatus { return this.client.status() }
 
+  viewMaterialized(handle: ElectronViewHandle): boolean {
+    const view = this.views.get(handle.id)
+    return view !== undefined && view.lease !== undefined && !view.invalid
+  }
+
   connectedView(id: string): boolean {
     const view = this.views.get(id)
     return !this.disposed && !!view?.lease && !view.invalid && this.client.status().connected
