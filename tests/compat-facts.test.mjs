@@ -121,6 +121,14 @@ test('carrier facts expose limitations and never treat an unprobed binary as ava
   assert.notEqual(facts.electron.cdp.status, 'available')
   assert.deepEqual(facts.electron.cdp.limitations, ['cdp-not-probed'])
 
+  const legacy = collectCarrierFacts({
+    ...input,
+    protocols: { browserBridge: { version: 1, methods: ['acquire', 'release'], errorCodes: [] } },
+  })
+  assert.equal(legacy.sidebar.nativeViews.status, 'unavailable')
+  assert.equal(legacy.sidebar.cdp.status, 'available')
+  assert.deepEqual(legacy.sidebar.cdp.limitations, ['legacy-webview', 'nativeViews-unavailable'])
+
   const key = carrierFactsCacheKey(input)
   assert.equal(carrierFactsCacheKey({ ...input, at: '2026-02-02T00:00:00.000Z' }), key)
   assert.notEqual(carrierFactsCacheKey({ ...input, system: { ...input.system, electron: { detected: true, cdp: true } } }), key)
