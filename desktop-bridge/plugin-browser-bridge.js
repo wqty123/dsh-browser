@@ -439,7 +439,7 @@ async function downloadGuest(guest, url, savePath) {
  * @param url - address to load when a panel has to be opened.
  * @returns the renderer's verdict, normalized so a malformed answer is a named failure.
  */
-async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, deadline = Date.now() + 30_000, transactionId) {
+async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, deadline = Date.now() + 30_000, transactionId, hooks) {
   const target = JSON.stringify({
     viewId, deadline, transactionId,
     ...(Number.isSafeInteger(guestId) && guestId > 0) || typeof guestId === 'string' ? { guestId } : {},
@@ -466,27 +466,49 @@ async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, de
   // published. `executeJavaScript` reaches the page's main world directly, with no attachment to go
   // stale and no reply to be lost. The guest path keeps CDP, because driving a PAGE genuinely needs
   // it (`Runtime.evaluate`, `Page.*`, `Input.*`).
-  const shell = guestById(shellId)
-  if (shell === undefined || shell.isDestroyed()) {
-    return { ok: false, reason: 'the shell window is gone', panel: false, guestId: null, url: '' }
-  }
-  let value
-  try {
-    value = await shell.executeJavaScript(expression, true)
-  } catch (error) {
-    return {
-      ok: false,
-      reason: 'the shell refused the panel request: ' + String((error && error.message) || error),
-      panel: false,
-      guestId: null,
-      url: '',
+  // The renderer API is published by the plugin's client bundle, which the shell loads during
+  // startup — a tool call fired before it mounts (~8-10s after launch measured on signed alpha3)
+  // used to fail instantly. While the refusal means "the API is not there yet", wait it out until
+  // the request's deadline instead of failing; any other refusal still answers at once.
+  const apiAbsent = parsed => parsed !== null && typeof parsed === 'object'
+    && parsed.ok !== true && parsed.code === 'panel-initialization-failed'
+    && /reload the browser plugin client/.test(String(parsed.reason ?? ''))
+  for (;;) {
+    const shell = guestById(shellId)
+    if (shell === undefined || shell.isDestroyed()) {
+      return { ok: false, reason: 'the shell window is gone', panel: false, guestId: null, url: '' }
     }
-  }
-  if (typeof value !== 'string' || value === '') {
-    return { ok: false, reason: 'the shell did not answer the panel request', panel: false, guestId: null, url: '' }
-  }
-  try {
-    const parsed = JSON.parse(value)
+    let value
+    try {
+      value = await shell.executeJavaScript(expression, true)
+    } catch (error) {
+      return {
+        ok: false,
+        reason: 'the shell refused the panel request: ' + String((error && error.message) || error),
+        panel: false,
+        guestId: null,
+        url: '',
+      }
+    }
+    if (typeof value !== 'string' || value === '') {
+      return { ok: false, reason: 'the shell did not answer the panel request', panel: false, guestId: null, url: '' }
+    }
+    let parsed
+    try {
+      parsed = JSON.parse(value)
+    } catch (error) {
+      return { ok: false, reason: 'the shell answered a shape this bridge does not understand', panel: false, guestId: null, url: '' }
+    }
+    if (apiAbsent(parsed) && Date.now() < deadline) {
+      // A cancellation that lands during the wait must stop the retry: the transaction has not
+      // started, so the renderer's cancelPanelInitialization has nothing to cancel yet.
+      hooks?.checkCurrent?.()
+      // The hold acquired before the wait saw no API and holds nothing; re-acquire it now that
+      // the API may be up, or a background conversation's panel init is refused as unheld.
+      await hooks?.ensureHold?.()
+      await new Promise(resolve => setTimeout(resolve, 300))
+      continue
+    }
     return {
       ok: parsed?.ok === true,
       ...typeof parsed?.code === 'string' ? { code: parsed.code } : {},
@@ -504,10 +526,9 @@ async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, de
       found: parsed?.found === undefined ? undefined : parsed.found,
       ...parsed?.initialization !== null && typeof parsed?.initialization === 'object'
         ? { initialization: parsed.initialization } : {},
-      ...parsed?.nativeState !== null && typeof parsed?.nativeState === 'object' ? { nativeState: parsed.nativeState } : {},
+      ...parsed?.nativeState !== null && typeof parsed?.nativeState === 'object'
+        ? { nativeState: parsed.nativeState } : {},
     }
-  } catch (error) {
-    return { ok: false, reason: 'the shell answered a shape this bridge does not understand', panel: false, guestId: null, url: '' }
   }
 }
 
@@ -658,15 +679,19 @@ async function handle(request, signal) {
   const run = async () => {
     try {
       checkCurrent()
-      if (shell !== undefined) {
+      const tryHold = async () => {
         held = await shell.executeJavaScript(`(async () => {
           const api = globalThis.__dshBuiltinBrowser;
           if (typeof api?.holdRendering !== 'function') return false;
           return api.holdRendering(${JSON.stringify(owner)}, ${JSON.stringify(token)}, ${holdDeadline});
         })()`, true) === true
       }
+      if (shell !== undefined) await tryHold()
       checkCurrent()
-      return await handleRequest(request, checkCurrent, controller)
+      // The wait inside evaluatePanelService must re-acquire the hold once the API mounts
+      // (the first attempt saw nothing to hold with) and must stop on cancellation.
+      const hooks = { checkCurrent, ensureHold: async () => { if (held === false && shell !== undefined) await tryHold() } }
+      return await handleRequest(request, checkCurrent, controller, hooks)
     } finally {
       if (shell !== undefined) await release()
     }
@@ -682,7 +707,7 @@ async function handle(request, signal) {
   }
 }
 
-async function handleRequest(request, checkCancelled, controller) {
+async function handleRequest(request, checkCancelled, controller, hooks) {
   const op = String(request?.op ?? '')
   if (op !== 'ensureSidebar' && op !== 'cancelSidebar') return dispatch(request, checkCancelled)
   const scope = wireHandle(request.handle, 'tab')
@@ -715,7 +740,7 @@ async function handleRequest(request, checkCancelled, controller) {
     if (token.cancelled) throw codedError('BROWSER_NAVIGATION_CANCELLED', 'sidebar initialization was cancelled')
     if (pendingSidebarOpens.get(key) !== token) throw codedError('panel-navigation-superseded', 'a newer navigation was requested for this sidebar view')
   }
-  try { return await dispatch(request, checkCurrent) }
+  try { return await dispatch(request, checkCurrent, hooks) }
   finally { if (pendingSidebarOpens.get(key) === token) pendingSidebarOpens.delete(key) }
 }
 
@@ -807,7 +832,7 @@ async function discardUnclaimedGuest(shell, owner, guestId) {
   try { await closePanelGuestById(shell, owner, guestId) } catch { /* best effort */ }
 }
 
-async function dispatch(request, checkCurrent) {
+async function dispatch(request, checkCurrent, hooks) {
   checkCurrent?.()
   const op = String(request?.op ?? '')
   // Which build is answering. The acceptance script asks this first, because everything else it
@@ -883,7 +908,7 @@ async function dispatch(request, checkCurrent) {
     const deadline = Number.isFinite(request.deadline) ? request.deadline : Date.now() + 30_000
     if (Date.now() >= deadline) throw codedError('BROWSER_INITIALIZATION_TIMEOUT', 'sidebar initialization deadline expired')
     checkCurrent?.()
-    const first = await evaluatePanelService(shell.id, owner, url, request.handle, undefined, deadline, request.transactionId)
+    const first = await evaluatePanelService(shell.id, owner, url, request.handle, undefined, deadline, request.transactionId, hooks)
     checkCurrent?.()
     try {
       if (first.ok !== true) {
@@ -961,7 +986,7 @@ async function dispatch(request, checkCurrent) {
   }
   if (op === 'showTab') {
     if (!shell) throw new Error('no shell window to drive')
-    const shown = await evaluatePanelService(shell.id, owner, '', request.handle, guest.id)
+    const shown = await evaluatePanelService(shell.id, owner, '', request.handle, guest.id, undefined, undefined, hooks)
     if (shown.ok !== true || shown.guestId !== guest.id) throw new Error('could not select the requested sidebar tab: ' + String(shown.reason ?? 'the requested guest is not displayed yet'))
     return { ok: true, verdict: 'SELECTED' }
   }
