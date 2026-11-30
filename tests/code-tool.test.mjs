@@ -188,7 +188,7 @@ test('repeated sleeps in a cell print one hint toward the wait helpers, and the 
   assert.equal(again.output, 'one')
 })
 
-test('a cell past its deadline is killed, even a busy loop after await, and the REPL restarts', async () => {
+test('a busy-loop cell returns at its soft deadline and keeps running as a continuation', async () => {
   const { tools } = mount()
   const code = tools.get('dsh_browser_code')
   const exec = { agent: { id: 'deadline-owner' } }
@@ -196,10 +196,9 @@ test('a cell past its deadline is killed, even a busy loop after await, and the 
   const started = Date.now()
   const value = await code.execute({ code: 'await sleep(10)\nwhile (true) {}', timeoutMs: 1000 }, exec)
   assert.ok(Date.now() - started < 5000, 'the host event loop stayed free')
-  assert.equal(value.ok, false)
-  assert.match(value.output, /exceeded its 1000ms deadline; the REPL was restarted/)
-  const after = await code.execute({ code: 'typeof kept' }, exec)
-  assert.equal(after.output, 'undefined')
+  assert.equal(value.ok, true)
+  assert.match(value.output, /reached its 1000ms soft deadline but is still running/)
+  await assert.rejects(code.execute({ code: 'typeof kept' }, exec), /previous cell is still running/)
 })
 
 test('a cell cancelled mid-execution returns everything already printed', async () => {
@@ -257,15 +256,35 @@ seen`)
   assert.deepEqual(thrown.trace.map(entry => [entry.tool, entry.status]), [['dsh_browser_click', 'error']])
 })
 
+test('a cell past its soft deadline continues, preserves variables, and an empty cell collects it', async () => {
+  const { tools } = mount()
+  const code = tools.get('dsh_browser_code')
+  const exec = { agent: { id: 'continuation-owner' } }
+  const first = await code.execute({
+    code: `const heldValue = 42\nprint('before-wait')\nawait sleep(1300)\nprint('after-wait')\nheldValue`,
+    timeoutMs: 1000,
+  }, exec)
+  assert.equal(first.ok, true)
+  assert.match(first.output, /before-wait/)
+  assert.doesNotMatch(first.output, /after-wait/)
+  assert.match(first.output, /empty code string to collect the rest/)
+  const collected = await code.execute({ code: '' }, exec)
+  assert.equal(collected.ok, true)
+  assert.match(collected.output, /before-wait/)
+  assert.match(collected.output, /after-wait/)
+  assert.match(collected.output, /42/)
+  assert.equal((await code.execute({ code: 'heldValue' }, exec)).output, '42')
+})
+
 test('a cell past its deadline keeps its output and reports the calls it completed', async () => {
   const { tools } = mount()
   const value = await tools.get('dsh_browser_code').execute({
     code: `await call('open', { url: 'https://example.test/', surface: 'builtin' }); print('opened'); await click('Go'); await sleep(5000)`,
     timeoutMs: 1000,
   }, { agent: { id: 'deadline-trace-owner' } })
-  assert.equal(value.ok, false)
-  assert.match(value.output, /opened\nError: cell exceeded its 1000ms deadline/)
-  assert.match(value.output, /Calls this cell made: open ok, click ok\.$/)
+  assert.equal(value.ok, true)
+  assert.match(value.output, /opened/)
+  assert.match(value.output, /reached its 1000ms soft deadline/)
   assert.deepEqual(value.trace.map(entry => [entry.tool, entry.status]), [['dsh_browser_open', 'ok'], ['dsh_browser_click', 'ok']])
 })
 
@@ -365,11 +384,16 @@ test('a call cancelled while its REPL starts runs no browser action', async () =
   assert.equal(calls.some(([name]) => name === 'click'), false)
 })
 
-test('the REPL that replaces a killed one keeps its variables', async () => {
+test('the REPL that replaces a hard-cancelled one keeps its variables', async () => {
   const { tools } = mount()
   const code = tools.get('dsh_browser_code')
   const exec = { agent: { id: 'replace-owner' } }
-  await code.execute({ code: 'while (true) {}', timeoutMs: 1000 }, exec)
+  const controller = new AbortController()
+  const killed = code.execute({ code: 'while (true) {}' }, { ...exec, signal: controller.signal })
+  setTimeout(() => controller.abort(), 100).unref?.()
+  const stopped = await killed
+  assert.equal(stopped.ok, false)
+  assert.match(stopped.output, /cell cancelled; the REPL was restarted/)
   await code.execute({ code: 'const fresh = 7' }, exec)
   await new Promise(done => setTimeout(done, 200))
   assert.equal((await code.execute({ code: 'fresh' }, exec)).output, '7')
