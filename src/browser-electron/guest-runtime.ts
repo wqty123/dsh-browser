@@ -202,6 +202,14 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     if (set(user, spec.username)) filled += 1;
     if (set(password, spec.password)) {
       autoFilledPasswords.add(password);
+      if (typeof password.addEventListener === 'function') {
+        const corrected = event => {
+          if (event.isTrusted !== true) return;
+          autoFilledPasswords.delete(password);
+          password.removeEventListener('input', corrected, true);
+        };
+        password.addEventListener('input', corrected, true);
+      }
       filled += 1;
     }
     return { filled, username: user !== undefined, password: true, submitted: false };
