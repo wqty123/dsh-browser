@@ -44,7 +44,10 @@ function kindForTool(tool: string): AuditKind | undefined {
 export class AuditLedger {
   private readonly events: AuditEvent[] = []
   private enabled = true
-  constructor(private readonly capacity = 512) {}
+  private readonly capacity: number
+  constructor(capacity = 512) {
+    this.capacity = capacity
+  }
 
   record(receipt: ActionReceipt): void {
     if (!this.enabled || receipt.outcome === 'running') return
