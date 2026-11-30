@@ -103,9 +103,13 @@ export class IframePresentation implements BrowserPresentation {
       return
     }
     if (data?.type === 'dsh.browser.guest.credentials.candidate') {
-      if (this.owner !== undefined && data.loadId === this.loadId && data.documentId === this.documentId
-        && typeof data.url === 'string' && typeof data.username === 'string' && typeof data.password === 'string') {
-        publishCredentialCandidate({ owner: this.owner, pageId: this.pageId, url: data.url, username: data.username.trim(), password: data.password })
+      // Never label a save prompt with the guest-supplied URL: a hostile document could otherwise
+      // make its credentials look like another site's. The chrome-owned observation for the exact
+      // document identity is the only URL that may label or key the candidate.
+      const url = this.observedUrl
+      if (this.owner !== undefined && url !== undefined && data.loadId === this.loadId && data.documentId === this.documentId
+        && typeof data.username === 'string' && typeof data.password === 'string') {
+        publishCredentialCandidate({ owner: this.owner, pageId: this.pageId, url, username: data.username.trim(), password: data.password })
       }
       return
     }
