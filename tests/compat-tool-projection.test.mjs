@@ -38,3 +38,10 @@ test('unmapped guidance tools stay visible and projection covers requested names
   assert.equal(map.get('dsh_browser_execute').visible, false)
   assert.equal(map.get('dsh_browser_help').visible, true)
 })
+
+test('operation-shaped auth and batch tools are not hidden by one of their optional operations', () => {
+  assert.deepEqual(projectionFeaturesForTool('dsh_browser_auth'), [])
+  assert.deepEqual(projectionFeaturesForTool('dsh_browser_do'), [])
+  assert.equal(projectTool('dsh_browser_auth', [decision('browser.auth', 'unavailable')]).visible, true)
+  assert.equal(projectTool('dsh_browser_do', [decision('browser.execute', 'unavailable')]).visible, true)
+})

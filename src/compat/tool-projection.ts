@@ -22,6 +22,10 @@ const worst = (statuses: readonly SupportStatus[]): SupportStatus => statuses.re
  * mentions of the same tool: a visible panel does not make an agent automation tool available.
  */
 export function projectionFeaturesForTool(tool: string): readonly BrowserFeature[] {
+  // These two tools are operation-shaped rather than capability-shaped: auth splits read/write
+  // gates inside one schema, and `do` mixes script-free steps with eval/wait_js. A whole-tool
+  // projection would deny operations their existing per-operation gates intentionally allow.
+  if (tool === 'dsh_browser_auth' || tool === 'dsh_browser_do') return Object.freeze([])
   const features = featuresForTool(tool)
   const automation = features.filter(feature => feature.tier === 'T2')
   return Object.freeze(automation.length > 0 ? automation : features)
