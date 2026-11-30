@@ -14,7 +14,7 @@ import { noticeScript, validateFrozenCapture } from '../browser-reference/page-s
 import { randomUUID } from 'node:crypto'
 import type { VisitedPage } from './history-store.ts'
 import type { BrowserElementTarget, BrowserHistoryEntry, BrowserProvider, BrowserSessionId, BrowserScrollRequest } from '../browser/types.ts'
-import { BrowserError } from '../browser/types.ts'
+import { BrowserError, CDP_CARRIER_CAPABILITIES } from '../browser/types.ts'
 import { browserSessionHandle, resolveSessionHandle, resolveTabHandle, sessionWireId, tabWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { PROVIDER_TIMEOUTS, withTimeout, handleSendEvaluate, type BrowserUserAction, type ElectronViewHandle, type Tab, type Session, type ElectronBrowserProviderConfig } from './provider-core.ts'
 import { ProviderMedia } from './provider-media.ts'
@@ -62,7 +62,15 @@ function terminatePage(handle: ElectronViewHandle): void {
  * never loses state. Navigation is admitted only for HTTP(S) targets unless
  * {@link ElectronBrowserProviderConfig.httpOnly} is disabled.
  */
+export const ELECTRON_CARRIER_CAPABILITIES = Object.freeze({
+  carrier: CDP_CARRIER_CAPABILITIES,
+  features: Object.freeze(['browser.navigate', 'browser.observe', 'browser.screenshot', 'browser.interaction', 'browser.execute', 'browser.download', 'browser.auth', 'browser.tabs', 'browser.session', 'reference.capture']),
+  limitations: Object.freeze(['carrier-specific-windowing-not-implied', 'host-patch-not-implied', 'operator-policy-gates-not-implied']),
+})
+
 export class ElectronBrowserProvider extends ProviderMedia implements BrowserProvider {
+  /** CDP-backed execution capabilities shared by every Electron-view carrier. */
+  readonly capabilities = ELECTRON_CARRIER_CAPABILITIES
   /** Retire a provider after a carrier swap; its listeners must not act again. */
   dispose(): void {
     this.disposed = true
