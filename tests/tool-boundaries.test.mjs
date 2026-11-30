@@ -168,3 +168,35 @@ test('batch accepts the documented object forms and the existing shorthand', asy
   assert.deepEqual(calls[1], ['tap', '#go'])
   assert.deepEqual(calls.at(-1), ['tap', '#direct'])
 })
+test('batch masks password field and focused password type output while preserving ordinary diagnostics', async () => {
+  const secret = 'SuperSecretPassword!'
+  const browser = {
+    open: async () => 'browser:redaction', exists: () => true,
+    setValue: async () => ({ method: 'input', value: `<${secret.length} characters, hidden>`, sensitive: true }),
+    type: async () => ({ sensitive: true }),
+    pageOperation: async () => ({ ok: true, value: 3 }),
+  }
+  const { run } = await mount(browser)
+  const value = await run('do', { steps: [
+    { field: { target: { by: 'css', value: '#password' }, text: secret } },
+    { type: { text: secret } },
+  ] })
+  assert.equal(value.ok, true, value.reason)
+  const serialized = JSON.stringify(value)
+  assert.doesNotMatch(serialized, /SuperSecretPassword!/)
+  assert.match(serialized, /<20 characters, hidden>/)
+
+  const ordinaryBrowser = {
+    open: async () => 'browser:ordinary-redaction', exists: () => true,
+    setValue: async () => ({ method: 'input', value: 'visible', sensitive: false }),
+    type: async () => ({ sensitive: false }),
+    pageOperation: async () => ({ ok: true, value: 3 }),
+  }
+  const ordinary = await mount(ordinaryBrowser)
+  const visible = await ordinary.run('do', { steps: [
+    { field: { target: { by: 'css', value: '#name' }, text: 'visible' } },
+    { type: { text: 'typed' } },
+  ] })
+  assert.match(JSON.stringify(visible), /visible/)
+  assert.match(JSON.stringify(visible), /typed/)
+})
