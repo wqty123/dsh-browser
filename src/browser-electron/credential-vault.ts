@@ -287,13 +287,15 @@ export class CredentialVault {
     if (username === '') throw new Error('username is required')
     if (typeof input.password !== 'string' || input.password === '') throw new Error('password is required')
     const now = new Date().toISOString()
+    const previous = this.#entries.find(existing => existing.origin === origin && existing.username === username)
+    const note = input.note === undefined ? previous?.note : input.note.trim().slice(0, 300)
     const entry: StoredCredentialEntry = {
       id: randomUUID(),
       origin,
       username,
       createdAt: now,
       updatedAt: now,
-      ...(input.note === undefined || input.note.trim() === '' ? {} : { note: input.note.trim().slice(0, 300) }),
+      ...(note === undefined || note === '' ? {} : { note }),
       secret: encryptSecret(this.#key, input.password),
     }
     this.commit([...this.#entries.filter(existing => !(existing.origin === origin && existing.username === username)), entry])
