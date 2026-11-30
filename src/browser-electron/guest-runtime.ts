@@ -460,6 +460,9 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   }, true));
   const captureCredential = form => {
     try {
+      // A nested guest's parent is another embedder, not the browser chrome. Forwarding a
+      // password upward there would disclose it to that embedder, so nested logins are not captured.
+      if (parent !== top) return;
       const passwords = [...form.querySelectorAll('input[type="password"]')].filter(input => !input.disabled && !input.readOnly && input.value !== '');
       if (passwords.length !== 1) return;
       const password = passwords[0];

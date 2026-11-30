@@ -53,6 +53,7 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
   Object.defineProperty(context.HTMLMediaElement.prototype, 'crossOrigin', { configurable: true,
     get() { return this.corsValue }, set(value) { this.corsValue = String(value) } })
   context.parent = { postMessage() {} }
+  context.top = context.parent
   context.window = context
   if (!storageAvailable) delete context.Storage
   vm.createContext(context)
@@ -300,6 +301,12 @@ test('login form submission captures a credential candidate for parent confirmat
   assert.equal(candidate.password, 'correct horse')
 
   sent.length = 0
+  context.top = {}
+  secret.value = 'correct horse'
+  listeners.get('submit')({ target: form, preventDefault() {} })
+  assert.equal(sent.some(data => data.type === 'dsh.browser.guest.credentials.candidate'), false,
+    'nested guest credentials must not be exposed to their embedder')
+  context.top = context.parent
   secret.value = ''
   listeners.get('submit')({ target: form, preventDefault() {} })
   assert.equal(sent.some(data => data.type === 'dsh.browser.guest.credentials.candidate'), false)
