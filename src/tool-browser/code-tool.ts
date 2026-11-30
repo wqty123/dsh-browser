@@ -525,7 +525,16 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
               const continuation: Continuation = { worker, controller, lines, images, trace, running, completion }
               continuations.set(key, continuation)
               void completion.then(() => {
-                const expiry = setTimeout(() => { if (continuations.get(key) === continuation) continuations.delete(key) }, CONTINUATION_RESULT_RETENTION_MS)
+                const expiry = setTimeout(() => {
+                  if (continuations.get(key) !== continuation) return
+                  void (async () => {
+                    // Expiry discards the result, not the browser effects. Abort and drain the
+                    // completed cell's leftover calls before another cell may use this REPL key.
+                    controller.abort(new Error('continuation output expired before collection'))
+                    await drainCellCalls(controller, running)
+                    if (continuations.get(key) === continuation) continuations.delete(key)
+                  })()
+                }, CONTINUATION_RESULT_RETENTION_MS)
                 expiry.unref?.()
               })
               hardTimer = setTimeout(() => stop(`cell exceeded its continuation hard deadline ${CONTINUATION_HARD_GRACE_MS}ms after the soft deadline`), CONTINUATION_HARD_GRACE_MS)
