@@ -105,7 +105,7 @@ function bind (id, owner) {
   handles.set(wire(owner), { owner, session: 'browser:test', tab: 'v1', guest: world.contents.find(guest => guest.id === id) })
 }
 
-test('releaseSession closes every panel guest of the conversation, including a handle-less orphan', async () => {
+test('releaseSession with closePages closes every panel guest of the conversation, including a handle-less orphan', async () => {
   // The issue's residue: a bound page (3), a guest a failed ensureSidebar left behind with no
   // handle (4), and another conversation's page (2) that must not be touched.
   const bound = new FakeContents(3, 'webview', 'https://bound.example/')
@@ -118,7 +118,7 @@ test('releaseSession closes every panel guest of the conversation, including a h
   bind(3, 'session-bbb')
   bind(2, 'session-aaa')
 
-  const answer = await handle({ op: 'releaseSession', handle: sessionWire('session-bbb') })
+  const answer = await handle({ op: 'releaseSession', handle: sessionWire('session-bbb'), closePages: true })
   assert.equal(answer.ok, true)
 
   assert.deepEqual(closedGuests.map(guest => guest.guestId).sort(), [3, 4],
@@ -127,6 +127,24 @@ test('releaseSession closes every panel guest of the conversation, including a h
   assert.equal(theirs.destroyed, false, 'another conversation’s page was left alone')
   assert.equal(handles.get(wire('session-aaa'))?.owner, 'session-aaa')
   assert.equal(handles.get(wire('session-bbb')), undefined, 'and the session’s handles retired with its pages')
+})
+
+test('a plain releaseSession keeps the conversation’s panel guests while retiring its handles', async () => {
+  // The default session close honors the client’s keep-pages choice: handles and pending opens
+  // retire, the pages stay. Only an explicit release (closePages) removes them.
+  const bound = new FakeContents(6, 'webview', 'https://kept.example/')
+  world.contents = [shell, bound]
+  guestsByOwner = { 'session-eee': [6] }
+  handles.clear()
+  closedGuests.length = 0
+  bind(6, 'session-eee')
+
+  const answer = await handle({ op: 'releaseSession', handle: sessionWire('session-eee') })
+  assert.equal(answer.ok, true)
+
+  assert.deepEqual(closedGuests, [], 'no page was closed without the explicit release flag')
+  assert.equal(bound.destroyed, false, 'the guest stays alive for the next session to reuse')
+  assert.equal(handles.get(wire('session-eee')), undefined, 'while its handles still retire')
 })
 
 test('a failed ensureSidebar retires the unclaimed guest the panel produced', async () => {

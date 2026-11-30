@@ -202,10 +202,14 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
   }
 
   async retireSession(scope: BrowserSessionWireId): Promise<void> {
+    await this.retireScope(scope, false)
+  }
+
+  private async retireScope(scope: BrowserSessionWireId, closePages: boolean): Promise<void> {
     resolveSessionHandle(scope)
     if (this.retiredSessions.has(scope)) return
     this.retiredSessions.add(scope)
-    const answer = await this.connection.call({ op: 'releaseSession', handle: scope })
+    const answer = await this.connection.call({ op: 'releaseSession', handle: scope, ...closePages ? { closePages: true } : {} })
     if (answer.ok !== true) throw new Error(String(answer.error ?? 'sidebar release failed'))
     for (const [id, held] of this.orphaned) if (held === scope) this.orphaned.delete(id)
   }
@@ -235,7 +239,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
       const failure = results.find(result => result.status === 'rejected')
       if (failure?.status === 'rejected') throw failure.reason
     } finally {
-      await Promise.all([...scopes].map(handle => this.retireSession(handle)))
+      await Promise.all([...scopes].map(handle => this.retireScope(handle, true)))
     }
   }
 

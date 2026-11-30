@@ -848,12 +848,14 @@ async function dispatch(request, checkCurrent) {
     return { ok: true }
   }
   if (op === 'releaseSession') {
-    // A reset must remove the conversation's panel PAGES, not only the handles that name them:
-    // a guest whose ensureSidebar failed is bound to no handle, so retiring handles alone leaves
-    // the tab alive and every later open colliding with it. The panel's own guest list is the
-    // complete set — bound or not — and closePanelGuest scopes every close to this conversation.
+    // `closePages` marks the explicit release (releasePage) that asks for the conversation's panel
+    // PAGES to go, not only the handles that name them: a guest whose ensureSidebar failed is bound
+    // to no handle, so retiring handles alone leaves the tab alive and every later open colliding
+    // with it. The panel's own guest list is the complete set — bound or not — and closePanelGuest
+    // scopes every close to this conversation. A plain session close omits the flag so pages keep
+    // living where the client asks for them.
     const failures = []
-    if (shell !== undefined && /^session-/.test(owner)) {
+    if (request.closePages === true && shell !== undefined && /^session-/.test(owner)) {
       let ids = []
       try { ids = await panelGuestIds(shell, owner) }
       catch (error) { failures.push(String(error?.message ?? error)) }
