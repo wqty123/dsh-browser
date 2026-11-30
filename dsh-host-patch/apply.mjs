@@ -13,7 +13,7 @@ const previousSpecs = ['rc3', 'rc5'].flatMap(name => [9, 8, 7, 6, 5, 4, 3, 2, 1]
   .concat(JSON.parse(fs.readFileSync(new URL('./tauri-revision1.json', import.meta.url), 'utf8')))
   // rev5 never shipped (the re-quit watchdog was superseded by the rev6 direct exit before
   // release), so no install can carry it: previous specs jump straight from rev4 to rev6.
-  .concat([4, 3, 2, 1].map(revision => Object.assign(JSON.parse(gunzipSync(fs.readFileSync(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url))).toString('utf8')), { alpha3: revision })))
+  .concat([6, 4, 3, 2, 1].map(revision => Object.assign(JSON.parse(gunzipSync(fs.readFileSync(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url))).toString('utf8')), { alpha3: revision })))
 const suffix = '.before-dsh-host-patch'
 const digest = value => createHash('sha256').update(value).digest('hex')
 
@@ -156,7 +156,7 @@ function inspect(packages, restoring, io) {
       ...(entries.some(entry => entry.previous) ? { reason: entries.some(entry => entry.previous === 'tauri')
         ? 'host patch revision 1; explicit bootstrap upgrade to revision 2 required'
         : entries.some(entry => entry.previous === 'alpha3')
-        ? 'host patch revision 1 or 2 or 3 or 4; explicit bootstrap upgrade to revision 6 required'
+        ? 'host patch revision 1 or 2 or 3 or 4 or 6; explicit bootstrap upgrade to revision 7 required'
         : 'host patch revision 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8; explicit bootstrap upgrade to revision 9 required' } : {}), entries }
   } catch (error) {
     return { status: error.status ?? 'anchors mismatch', reason: String(error.message ?? error) }
