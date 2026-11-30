@@ -2,7 +2,7 @@ import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { pageOperationScript } from '../tool-browser/page-probe.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { paintCursor, type CursorAction } from './virtual-cursor.ts'
-import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
+import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, TARGET_SCRIPT_GRACE_MS, pagePollSlice, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
 import { ProviderObservation } from './provider-observation.ts'
@@ -16,7 +16,7 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
     if (el && (el.tagName === 'IFRAME' || el.tagName === 'FRAME')) {
       let inner = null
       try { inner = el.contentDocument } catch {}
-      if (!inner) return { editable: true, active: el.tagName }
+      if (!inner) return { editable: true, active: el.tagName, sensitive: true }
       doc = inner
       el = inner.activeElement
       continue
@@ -26,8 +26,8 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
   const active = el ? el.tagName : 'nothing'
   if (doc.designMode === 'on' || (el && el.isContentEditable)) return { editable: true, active }
   if (el && el.tagName === 'TEXTAREA') return { editable: !el.readOnly && !el.disabled, active }
-  if (el && el.tagName === 'INPUT') return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active }
-  if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active }
+  if (el && el.tagName === 'INPUT') return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active, ...(String(el.type || '').toLowerCase() === 'password' ? { sensitive: true } : {}) }
+  if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active, sensitive: true }
   return { editable: false, active }
 })()`
 
@@ -323,7 +323,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     session: BrowserSessionId,
     request: BrowserTypeRequest | { readonly target: BrowserElementTarget },
     signal?: AbortSignal,
-  ): Promise<void> {
+  ): Promise<BrowserTypeResult> {
     const s = this.session(session)
     // The view the locate runs against. It can stop being the session's active view while
     // the locate waits (the human is invited to drive the same window), so the input below
@@ -361,7 +361,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       `browser: type focus check timed out after ${PROVIDER_TIMEOUTS.lookup}ms`,
     )
     if (!focus.ok) throw new BrowserError(`browser: type failed: ${focus.exception}`, 'BROWSER_TYPE_FAILED')
-    const focused = focus.value as { editable?: unknown; active?: unknown } | null
+    const focused = focus.value as { editable?: unknown; active?: unknown; sensitive?: unknown } | null
     if (focused?.editable !== true) {
       const active = typeof focused?.active === 'string' ? `focus is on ${focused.active}` : 'nothing has focus'
       throw new BrowserError(`browser: type needs a focused text field, and ${active}; pass a target, or tap the field first`, 'BROWSER_TYPE_NO_FOCUS')
@@ -379,6 +379,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // Store the full text so replay re-issues the same input; the history
     // tool truncates long values when rendering.
     this.record(s, 'type', { text, ...hasTarget ? { target: request.target } : {} }, true)
+    return { ...focused?.sensitive === true ? { sensitive: true } : {} }
   }
 
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */
@@ -846,30 +847,35 @@ export abstract class ProviderInteraction extends ProviderObservation {
         setNative(el, HTMLSelectElement.prototype, opt.value)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
-        return { ok: true, method: 'select', value: opt.value }
+        return { ok: true, method: 'select', value: opt.value, sensitive: false }
       }
       if (el.isContentEditable) {
         el.textContent = value
         el.dispatchEvent(new Event('input', { bubbles: true }))
-        return { ok: true, method: 'contenteditable', value }
+        return { ok: true, method: 'contenteditable', value, sensitive: false }
       }
       if (tag === 'TEXTAREA') {
         setNative(el, HTMLTextAreaElement.prototype, value)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
-        return { ok: true, method: 'textarea', value }
+        return { ok: true, method: 'textarea', value, sensitive: false }
       }
       setNative(el, HTMLInputElement.prototype, value)
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
-      return { ok: true, method: 'input', value }
+      return { ok: true, method: 'input', value, sensitive: type === 'password' }
     `
     const script = this.buildTargetScript(request.target, timeoutMs, body)
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_SET_VALUE_FAILED', 'browser: setValue')
     const cursorPoint = scriptPoint(out)
     if (cursorPoint !== undefined) this.showCursor(tab.handle, cursorPoint.x, cursorPoint.y, 'click')
-    this.record(s, 'setValue', { target: request.target, value: String(request.value) }, true, { result: out.method as string })
-    return { method: out.method as string, value: out.value as string }
+    const sensitive = out.sensitive === true
+    this.record(s, 'setValue', { target: request.target, value: String(request.value) }, true, { result: out.method as string, ...sensitive ? { sensitive: true } : {} })
+    return {
+      method: out.method as string,
+      value: sensitive ? `<${String(request.value).length} characters, hidden>` : out.value as string,
+      ...sensitive ? { sensitive: true } : {},
+    }
   }
 
   /** Check or uncheck one checkbox/radio. */

@@ -16,7 +16,7 @@ import { BrowserToolError, toBrowserToolError } from './errors.ts'
 import { CODE_PROMPT, CODE_TOOL, createCodeTool, type CatalogTool, type PagePulse } from './code-tool.ts'
 import { pageOperationValue } from './probe-client.ts'
 import { SettingsStore } from '../browser-electron/settings-store.ts'
-import { browserSessionHandle, resolveTabHandle } from '../browser/handles.ts'
+import { resolveTabHandle } from '../browser/handles.ts'
 import { readSurface, createState, liveStates, READ_ONLY_TOOLS, taskKey, type ToolScope, maxWaitFor, MAX_FILL_FIELDS, REGISTRATION_ORDER } from './state.ts'
 import { navigationTools } from './tools-navigation.ts'
 import { TOOL_DEFAULT_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
@@ -156,7 +156,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           let tab = requested
           if (requested?.startsWith('dsh-tab:')) {
             const session = state.sessionsByTask.get(owner)
-            if (session) tab = resolveTabHandle(browserSessionHandle(owner, session), requested).tab
+            if (session) tab = resolveTabHandle(state.authority.handle(owner, session), requested).tab
           }
           if (tab === undefined || takeovers.blocks(owner, tab)) {
             throw new BrowserToolError('Browser tab is awaiting human takeover. Agent browser actions are refused until the human confirms completion or skips the request.', 'BROWSER_TAKEOVER_PENDING')

@@ -11,6 +11,7 @@ import { registerTakeoverSummary } from '../browser/takeover-channel.ts'
 import type { TakeoverSummary } from '../../takeover-protocol.ts'
 import { sameReferenceDocument } from '../../reference-page.ts'
 import { dispatchChildTab } from '../browser/child-tabs.ts'
+import { discardCredentialCandidates, publishCredentialCandidate } from '../browser/credential-candidates.ts'
 import { reportReferenceCaptureFailure } from '../reference-intents.ts'
 import type { BrowserChildTabRequest } from '../../types.ts'
 
@@ -99,6 +100,17 @@ export class IframePresentation implements BrowserPresentation {
       this.childRequestId = data.requestId
       const result = dispatchChildTab(data as BrowserChildTabRequest, location.origin, url => { this.events.childRequested?.(url) })
       if (result.status === 'unsupported') this.events.capabilityFailed?.(result.code)
+      return
+    }
+    if (data?.type === 'dsh.browser.guest.credentials.candidate') {
+      // Never label a save prompt with the guest-supplied URL: a hostile document could otherwise
+      // make its credentials look like another site's. The chrome-owned observation for the exact
+      // document identity is the only URL that may label or key the candidate.
+      const url = this.observedUrl
+      if (this.owner !== undefined && url !== undefined && data.loadId === this.loadId && data.documentId === this.documentId
+        && typeof data.username === 'string' && typeof data.password === 'string') {
+        publishCredentialCandidate({ owner: this.owner, pageId: this.pageId, url, username: data.username.trim(), password: data.password })
+      }
       return
     }
     if (data?.type === 'dsh.browser.guest.reference.ack') {
@@ -293,6 +305,7 @@ export class IframePresentation implements BrowserPresentation {
 
   /** Remove the owned DOM and retained presentation data. */
   dispose(): void {
+    if (this.owner !== undefined) discardCredentialCandidates(this.owner, this.pageId)
     this.sourceLifetime.abort()
     window.removeEventListener('message', this.receive)
     this.invalidateGuest()

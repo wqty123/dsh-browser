@@ -660,13 +660,13 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const spec = value as { target?: unknown; text?: unknown }
             const target = asTarget(spec?.target)
             if (target === undefined || typeof spec?.text !== 'string') throw new Error('field needs {target, text}')
-            await browser.setValue(session, { target, value: spec.text }, exec.signal)
-            detail = `${target.value} ← ${spec.text.slice(0, 40)}`
+            const result = await browser.setValue(session, { target, value: spec.text }, exec.signal)
+            detail = `${target.value} ← ${result?.sensitive === true ? `<${spec.text.length} characters, hidden>` : spec.text.slice(0, 40)}`
           } else if (kind === 'type') {
             const text = typeof value === 'string' ? value : (value as { text?: unknown })?.text
             if (typeof text !== 'string') throw new Error('type needs a text string or {text}')
-            await browser.type(session, { text }, exec.signal)
-            detail = text.slice(0, 40)
+            const typed = await browser.type(session, { text }, exec.signal)
+            detail = typed?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)
           } else if (kind === 'key') {
             const key = typeof value === 'string' ? value : (value as { key?: unknown })?.key
             if (typeof key !== 'string') throw new Error('key needs a key name or {key}')
