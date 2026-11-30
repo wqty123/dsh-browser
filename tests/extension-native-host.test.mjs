@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 import { once } from 'node:events'
 import { createConnection } from 'node:net'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -11,6 +12,7 @@ import { encode, decoder, MAX_FRAME, MAX_MESSAGE, chunkMessage, Reassembler, sen
 import { serve, pair, saveConfiguration } from '../native-host/host.mjs'
 import { NativeBrowserClient, proof } from '../native-host/client.mjs'
 import { registration, secureWindowsDirectory } from '../native-host/install.mjs'
+import { AUTH_TIMEOUT_MS, NATIVE_FILES } from '../browser-extension/constants.mjs'
 
 const extensionId = 'a'.repeat(32)
 
@@ -168,4 +170,36 @@ test('native registration is per-user and browser-specific on Windows, macOS and
   assert.equal(registration('chrome', 'manifest', { platform: 'linux', home: '/user', xdg: '/xdg' }).file, '/xdg/google-chrome/NativeMessagingHosts/com.dsh.browser.chrome.json')
   assert.equal(registration('edge', 'manifest', { platform: 'linux', home: '/user', xdg: '' }).file, '/user/.config/microsoft-edge/NativeMessagingHosts/com.dsh.browser.edge.json')
   assert.throws(() => registration('edge', 'manifest', { platform: 'unknown' }), /unsupported/)
+})
+
+test('a wedged relay pipe fails the connect phase on its own deadline instead of hanging the read', { skip: process.platform !== 'win32' }, async t => {
+  const { path, directory } = fixture(t)
+  pair(path, 'one-time-test', randomUUID())
+  // A single-instance named pipe whose only instance is held by a disconnected client:
+  // every later connect blocks in WaitNamedPipe indefinitely, exactly the stale-relay
+  // wedge seen in the field.
+  const name = 'dsh-browser-wedged-' + randomUUID().slice(0, 8)
+  const endpoint = '\\\\.\\pipe\\' + name
+  const holder = spawn('powershell.exe', ['-NoProfile', '-Command',
+    `$s = New-Object System.IO.Pipes.NamedPipeServerStream('${name}','InOut',1); ` +
+    `$c = New-Object System.IO.Pipes.NamedPipeClientStream('.','${name}','InOut'); ` +
+    '$s.WaitForConnectionAsync() | Out-Null; $c.Connect(); Start-Sleep -Seconds 60'], { windowsHide: true })
+  t.after(() => holder.kill())
+  saveConfiguration(join(directory, NATIVE_FILES.relay), { endpoint: '\\\\.\\pipe\\' + name, epoch: 'e'.repeat(36) })
+  // The held instance exists only once the PowerShell host has created the pipe and the
+  // client has connected to it — poll a raw connect until it stops failing ENOENT.
+  for (let i = 0; i < 60; i++) {
+    const state = await new Promise(resolve => {
+      const s = createConnection(endpoint)
+      s.once('connect', () => { s.destroy(); resolve('open') })
+      s.on('error', () => resolve('closed'))
+      setTimeout(() => { s.destroy(); resolve('blocked') }, 500)
+    })
+    if (state === 'blocked') break
+    await new Promise(resolve => setTimeout(resolve, 250))
+  }
+  const client = new NativeBrowserClient(directory, 'edge'); t.after(() => client.dispose())
+  const started = Date.now()
+  await assert.rejects(client.connect(), /connect timed out/)
+  assert.ok(Date.now() - started < AUTH_TIMEOUT_MS, 'connect must fail on the connect deadline, not the auth timeout')
 })

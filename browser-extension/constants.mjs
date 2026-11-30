@@ -7,6 +7,11 @@ export const MAX_ID_LENGTH = 128
 export const MAX_CHUNKS = 256
 export const MAX_PEERS = 8
 export const AUTH_TIMEOUT_MS = 5000
+/* The pipe connect phase shares the AUTH timeout with the handshake on purpose: a relay
+ * endpoint whose host is gone or wedged leaves connect() blocked in WaitNamedPipe for
+ * seconds before it even errors, so one deadline covers both phases — but it stays short
+ * enough that a stale relay cannot stall a status read or a carrier call. */
+export const CONNECT_TIMEOUT_MS = 1500
 export const HOST_OPERATION_TIMEOUT_MS = 15000
 export const CLIENT_OPERATION_TIMEOUT_MS = 20000
 export const LEGACY_PAIR_TTL_MS = 5 * 60 * 1000
