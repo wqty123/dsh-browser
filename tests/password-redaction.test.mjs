@@ -371,17 +371,17 @@ test('dsh_browser_code redacts password values across output, error traces, and 
   assert.ok(!escapedRun.output.includes(JSON.stringify(trickySecret).slice(1, -1)))
   assert.match(escapedRun.output, /\[hidden password, 10 chars\]/)
 
-  // 5. Confirmed short passwords (< 4 chars) are also redacted from output and trace
+  // 5. Confirmed short passwords (< 4 chars) are redacted at token boundaries without corrupting unrelated IDs
   const shortPin = '739'
   const shortRun = await codeTool.execute({
     code: `
       await type('#pwd', ${JSON.stringify(shortPin)})
-      print('pin=' + ${JSON.stringify(shortPin)})
+      print('pin=' + ${JSON.stringify(shortPin)} + ' order=ORDER-73945')
     `,
   }, exec)
   assert.equal(shortRun.ok, true)
-  assert.ok(!shortRun.output.includes(shortPin))
-  assert.match(shortRun.output, /\[hidden password, 3 chars\]/)
+  assert.match(shortRun.output, /pin=\[hidden password, 3 chars\]/)
+  assert.match(shortRun.output, /order=ORDER-73945/)
 
   // 6. Ordinary inputs with password-like ids (sensitive: false) or values ("password reset") are NOT over-redacted
   const ordinaryRun = await codeTool.execute({

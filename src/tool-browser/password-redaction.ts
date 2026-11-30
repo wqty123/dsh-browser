@@ -32,6 +32,40 @@ export function scrubSecrets(message: string, secrets: Iterable<string>): string
   return out
 }
 
+const REGEX_META_RE = /[.*+?^${}()|[\]\\]/g
+const WORD_CHAR_RE = /[A-Za-z0-9_]/
+
+function scrubShortToken(message: string, needle: string, marker: string): string {
+  if (needle === '' || !message.includes(needle)) return message
+  const escaped = needle.replace(REGEX_META_RE, '\\$&')
+  const left = WORD_CHAR_RE.test(needle[0]!) ? '(?<![A-Za-z0-9_])' : ''
+  const right = WORD_CHAR_RE.test(needle[needle.length - 1]!) ? '(?![A-Za-z0-9_])' : ''
+  return message.replace(new RegExp(`${left}${escaped}${right}`, 'g'), marker)
+}
+
+/**
+ * Scrub secrets from general cell output lines:
+ * - Secrets of 4+ chars are replaced verbatim and in JSON-escaped form anywhere they appear.
+ * - Shorter confirmed secrets (e.g. 1-3 char PINs) require alphanumeric token boundaries so
+ *   standalone/quoted leaks (`pin=739`, `"739"`) are redacted without corrupting unrelated
+ *   identifiers (`ORDER-73945`).
+ */
+export function scrubOutputSecrets(message: string, secrets: Iterable<string>): string {
+  const ordered = [...new Set(secrets)].filter(secret => secret !== '').sort((a, b) => b.length - a.length)
+  let out = message
+  for (const secret of ordered) {
+    if (secret.length >= 4) {
+      out = scrubSecret(out, secret)
+    } else {
+      const marker = hiddenPasswordMarker(secret)
+      out = scrubShortToken(out, secret, marker)
+      const jsonEscaped = JSON.stringify(secret).slice(1, -1)
+      if (jsonEscaped !== secret) out = scrubShortToken(out, jsonEscaped, marker)
+    }
+  }
+  return out
+}
+
 /**
  * Fallback heuristic when the provider did not report the target element's actual DOM type
  * (e.g. a minimal provider double, or an error thrown before the element was inspected).

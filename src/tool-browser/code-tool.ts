@@ -14,7 +14,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { CODE_TOOL_DEFAULT_TIMEOUT_MS as DEFAULT_TIMEOUT_MS, CODE_TOOL_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { isLikelyPasswordTarget, isPasswordField, isPasswordInput, scrubSecrets, type PasswordTargetLike } from './password-redaction.ts'
+import { isLikelyPasswordTarget, isPasswordField, isPasswordInput, scrubOutputSecrets, scrubSecrets, type PasswordTargetLike } from './password-redaction.ts'
 
 export const CODE_TOOL = 'dsh_browser_code'
 const PREFIX = 'dsh_browser_'
@@ -598,7 +598,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
           if (!worker.exited) worker.idle()
         }
         const scrubList = [...cellSecrets].filter(secret => secret !== '')
-        const safeLines = scrubList.length > 0 ? lines.map(line => scrubSecrets(line, scrubList)) : lines
+        const safeLines = scrubList.length > 0 ? lines.map(line => scrubOutputSecrets(line, scrubList)) : lines
         const safeTrace = trace.map(entry => ({
           ...entry,
           ...entry.error !== undefined && scrubList.length > 0 ? { error: scrubSecrets(entry.error, scrubList) } : {},
