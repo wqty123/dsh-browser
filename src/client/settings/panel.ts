@@ -1567,7 +1567,11 @@ const react = require("react")
           method: "POST",
           headers: { "content-type": "application/json", accept: "application/json" },
           body: JSON.stringify({ action: "reinstall" }),
-        }).then(() => read()).catch(() => {})
+        }).then(async response => {
+          const result = await response.json().catch(() => undefined)
+          if (!response.ok || result?.ok === false) throw new Error(result?.error ?? result?.detail ?? `HTTP ${response.status}`)
+          return read()
+        }).catch(error => window.alert?.(tt("compat.action.installBridge.failed", "侧栏桥接安装或修复失败：{error}").replace("{error}", error instanceof Error ? error.message : String(error))))
       }
     }
 
