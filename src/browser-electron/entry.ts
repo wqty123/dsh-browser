@@ -1,5 +1,5 @@
 import { referenceCaptureMessages, referenceCaptureErrors } from '../../assets/browser-messages.mjs'
-import { BROWSER_PROFILE_DIR, SETTINGS_ROUTE, CREDENTIALS_ROUTE, EXTENSION_INSTALL_ROUTE, OPEN_REQUEST_ROUTE, SURFACE_DECL_ROUTE, BRIDGE_ACTION_ROUTE } from '../../assets/browser-policy.mjs'
+import { BROWSER_PROFILE_DIR, SETTINGS_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE, EXTENSION_INSTALL_ROUTE, OPEN_REQUEST_ROUTE, SURFACE_DECL_ROUTE, BRIDGE_ACTION_ROUTE } from '../../assets/browser-policy.mjs'
 /**
  * Electron browser provider plugin entry: registers the Electron-backed
  * `BrowserProvider` with `ctx.browser`. The provider needs a view host (real
@@ -60,6 +60,7 @@ import { replyJson, writeJsonText } from './json-reply.ts'
 import { readJsonBody, readTextBody } from './http-body.ts'
 import { readRuntimeStatus } from './runtime-status.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
+import { handleCookieStatusRequest } from './cookie-status-route.ts'
 
 /**
  * The last few carrier decisions, newest last (issue #106). "Which browser did it pick, and why" is
@@ -1360,6 +1361,12 @@ function installSettingsRoute(
         auth: 'required',
         handler: authenticated(ctx, (request, response) => handleCredentialsRequest(request, response)),
       }, 'dsh-builtin-browser: credentials'))
+      host.effect(() => host.webServer.register({
+        kind: 'exact',
+        path: COOKIE_STATUS_ROUTE,
+        auth: 'required',
+        handler: authenticated(ctx, (request, response) => handleCookieStatusRequest(request, response)),
+      }, 'dsh-builtin-browser: cookie status'))
     })
   } catch {
     // No web server on this surface: the settings file remains the interface.

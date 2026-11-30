@@ -77,6 +77,20 @@ function pathMatches(pathname: string, path: string): boolean {
   return pathname === path || (pathname.startsWith(path) && (path.endsWith('/') || pathname[path.length] === '/'))
 }
 
+
+export interface GuestCookieStatus {
+  readonly state: 'cookie-present' | 'cookie-expired' | 'cookie-none'
+  readonly applicable: number
+  readonly matching: number
+  readonly expired: number
+  readonly session: number
+  readonly persistent: number
+  readonly secure: number
+  readonly nearestExpiry?: number
+}
+
+const MAX_EXPIRED_COOKIE_RECORDS = 200
+
 export class GuestCookieJar {
   private readonly store = new Map<string, ScopedCookie>()
   private readonly changed?: (cookies: readonly StoredCookie[]) => void
@@ -138,12 +152,40 @@ export class GuestCookieJar {
         && (entry.expiresAt === undefined || entry.expiresAt > now)
         && (domainMatches(cookie.domain, entry.domain) || domainMatches(entry.domain, cookie.domain))
         && pathMatches(path, entry.path))) continue
-      const key = matching[0]?.[0] ?? cookie.domain + '\0' + path + '\0' + name
+      const previous = matching[0]
+      const previousExpired = previous !== undefined && previous[1].expiresAt !== undefined && previous[1].expiresAt <= now
+      const key = previous !== undefined && !previousExpired ? previous[0] : cookie.domain + '\0' + path + '\0' + name
+      if (previous !== undefined && previousExpired) this.store.delete(previous[0])
       for (const [other] of matching) if (other !== key) this.store.delete(other)
       if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) this.store.delete(key)
       else this.store.set(key, cookie)
     }
     if (values.length > 0) this.save()
+  }
+
+
+  /** Count persisted login-state cookies without exposing names or values. */
+  inspect(target: URL): GuestCookieStatus {
+    const now = Date.now()
+    let applicable = 0, matching = 0, expired = 0, session = 0, persistent = 0, secure = 0, nearestExpiry: number | undefined
+    for (const value of this.store.values()) {
+      const cookie = normalizeStoredCookie(value)
+      if (cookie === undefined) continue
+      const inScope = cookie.hostOnly ? cookie.domain === target.hostname : domainMatches(target.hostname, cookie.domain)
+      if (!inScope) continue
+      if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) { expired++; continue }
+      applicable++
+      if (cookie.expiresAt === undefined) session++
+      else {
+        persistent++
+        if (nearestExpiry === undefined || cookie.expiresAt < nearestExpiry) nearestExpiry = cookie.expiresAt
+      }
+      if (cookie.secure) secure++
+      if ((cookie.secure && target.protocol !== 'https:') || !pathMatches(target.pathname, cookie.path)) continue
+      matching++
+    }
+    const state = applicable > 0 ? 'cookie-present' : expired > 0 ? 'cookie-expired' : 'cookie-none'
+    return { state, applicable, matching, expired, session, persistent, secure, ...(nearestExpiry === undefined ? {} : { nearestExpiry }) }
   }
 
   getDocumentCookie(target: URL): string { return this.getCookieHeader(target, true) ?? '' }
@@ -153,10 +195,17 @@ export class GuestCookieJar {
   getCookieHeader(target: URL, script = false, context?: { readonly site: URL; readonly topLevel: boolean; readonly method: string }): string | undefined {
     const now = Date.now()
     const matched: StoredCookie[] = []
+    let expiredRecords = 0
     for (const [key, value] of this.store) {
       const cookie = normalizeStoredCookie(value)
-      if (cookie === undefined || (cookie.expiresAt !== undefined && cookie.expiresAt <= now)) {
+      if (cookie === undefined) {
         this.store.delete(key)
+        continue
+      }
+      if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) {
+        expiredRecords++
+        if (expiredRecords > MAX_EXPIRED_COOKIE_RECORDS) this.store.delete(key)
+        else if (cookie.value !== '') this.store.set(key, { ...cookie, value: '' })
         continue
       }
       if ((cookie.hostOnly ? cookie.domain !== target.hostname : !domainMatches(target.hostname, cookie.domain))

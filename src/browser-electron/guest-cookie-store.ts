@@ -5,9 +5,7 @@ import { join } from 'node:path'
 import { GuestCookieJar, normalizeStoredCookie, type StoredCookie } from './guest-cookie-jar.ts'
 import { dshHome } from './paths.ts'
 
-export function loadGuestCookies(directory: string): GuestCookieJar {
-  const file = join(directory, 'cookies.json')
-  let saved: StoredCookie[] = []
+function readCookieFile(file: string): StoredCookie[] {
   try {
     let fd: number | undefined
     try {
@@ -18,12 +16,18 @@ export function loadGuestCookies(directory: string): GuestCookieJar {
       if (data === null || typeof data !== 'object') throw new Error()
       const record = data as Record<string, unknown>
       if (record.version !== 1 || !Array.isArray(record.cookies)) throw new Error()
-      saved = record.cookies.flatMap(value => {
+      return record.cookies.flatMap(value => {
         const cookie = normalizeStoredCookie(value)
         return cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now()) ? [cookie] : []
       })
     } finally { if (fd !== undefined) closeSync(fd) }
   } catch {}
+  return []
+}
+
+export function loadGuestCookies(directory: string): GuestCookieJar {
+  const file = join(directory, 'cookies.json')
+  const saved = readCookieFile(file)
   const persist = (cookies: readonly StoredCookie[]) => {
     const temporary = file + '.' + randomUUID() + '.tmp'
     let fd: number | undefined
@@ -56,4 +60,14 @@ export function localGuestCookies(): GuestCookieJar {
     stores.set(directory, store)
   }
   return store
+}
+
+/**
+ * Read the local jar for metadata diagnostics without creating, repairing or replacing its file.
+ * An already-loaded live jar is authoritative; before first use, a throwaway jar reads the file only.
+ */
+export function peekLocalGuestCookies(): GuestCookieJar {
+  const directory = join(dshHome(), BROWSER_PROFILE_DIR, 'web-cookies')
+  const live = stores.get(directory)
+  return live ?? new GuestCookieJar(undefined, readCookieFile(join(directory, 'cookies.json')))
 }
