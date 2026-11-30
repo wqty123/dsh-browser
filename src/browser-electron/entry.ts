@@ -14,7 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
-import { statSync } from 'node:fs'
+import { accessSync, constants, statSync } from 'node:fs'
 import z from '@deepseek-ai/schemastery'
 import type { BrowserRuntime } from '../browser/runtime.ts'
 import { ElectronBrowserProvider } from './provider.ts'
@@ -53,7 +53,7 @@ import { runBridgeAction } from './bridge-install.ts'
 import { prepareBridgeMaintenance } from './bridge-maintenance.ts'
 import { automaticMaintenanceSupported, commitAutomaticMaintenance, maintenanceRetryable, readAutomaticMaintenance, startAutomaticMaintenance } from './automatic-maintenance.ts'
 import { AUTOMATIC_MAINTENANCE_ROUTE, createAutomaticMaintenanceHandler } from './maintenance-route.ts'
-import { HOST_PATCH_ROUTE, createHostPatchMaintenance, servedClientModules } from './host-patch-maintenance.ts'
+import { HOST_PATCH_ROUTE, createHostPatchMaintenance, servedClientModules, servedSidebarPackage } from './host-patch-maintenance.ts'
 import { runWithManualBridgePreference } from './bridge-auto.ts'
 import { replyJson, writeJsonText } from './json-reply.ts'
 import { readJsonBody, readTextBody } from './http-body.ts'
@@ -938,7 +938,17 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
             pluginVersion: PLUGIN_VERSION,
             collect: options => collectCompatibilityFacts({
               ...options,
-              ...process.versions.electron === undefined ? { web: true, webPanelPresent: true } : {},
+              ...process.versions.electron === undefined ? {
+                web: true,
+                webPanelPresent: true,
+                webPatchable: (() => {
+                  try {
+                    const directory = servedSidebarPackage(servedClientModules(ctx.get('clientModules')))
+                    accessSync(join(directory, 'lib/client.js'), constants.W_OK)
+                    return true
+                  } catch { return false }
+                })(),
+              } : {},
             }),
           })),
         }, 'dsh-builtin-browser: compatibility report'))
