@@ -1069,6 +1069,7 @@ const react = require("react")
     const [error, setError] = useState("")
     const [busy, setBusy] = useState(false)
     const [editing, setEditing] = useState(null)
+    const [formOpen, setFormOpen] = useState(false)
     const alive = useRef(true)
 
     const load = useCallback(() => {
@@ -1114,6 +1115,7 @@ const react = require("react")
         if (!alive.current) return
         fields.namedItem("password").value = ""
         setEditing(null)
+        setFormOpen(false)
         announceCredentialsChanged()
         load()
       }).catch(failure => { if (alive.current) setError(String(failure && failure.message ? failure.message : failure)) })
@@ -1153,19 +1155,22 @@ const react = require("react")
           h("span", { key: "hint", style: styles.hint }, item.origin + (item.lastUsedAt ? " · " + item.lastUsedAt.slice(0, 10) : "")),
         ]),
         h("span", { key: "actions", style: { display: "flex", gap: "6px" } }, [
-          h("button", { key: "edit", type: "button", style: styles.button, disabled: busy, onClick: () => setEditing(item) }, t("passwords.edit")),
+          h("button", { key: "edit", type: "button", style: styles.button, disabled: busy, onClick: () => { setEditing(item); setFormOpen(true) } }, t("passwords.edit")),
           h("button", { key: "delete", type: "button", style: styles.button, disabled: busy, onClick: () => remove(item) }, t("passwords.delete")),
         ]),
       ])),
-      h("form", { key: editing?.id ?? "new", onSubmit: submit }, [
-        h("fieldset", { key: "fields", disabled: busy, style: { border: 0, margin: 0, padding: 0, display: "grid", gap: "10px" } }, [
-          editing === null ? field("origin", h("input", { key: "control", name: "origin", className: "dsh-bb-input", required: true, placeholder: "https://example.com" }), "passwords.originHint") : null,
-          field("username", h("input", { key: "control", name: "username", className: "dsh-bb-input", required: true, defaultValue: editing?.username ?? "", autoComplete: "off" })),
-          field("password", h("input", { key: "control", name: "password", type: "password", className: "dsh-bb-input", required: editing === null, autoComplete: "new-password" }), editing === null ? undefined : "passwords.keepPassword"),
-          field("note", h("input", { key: "control", name: "note", className: "dsh-bb-input", defaultValue: editing?.note ?? "", autoComplete: "off" })),
-          h("div", { key: "actions", style: { display: "flex", gap: "8px" } }, [
-            h("button", { key: "save", type: "submit", style: styles.button, disabled: busy }, editing === null ? t("passwords.add") : t("passwords.save")),
-            editing !== null ? h("button", { key: "cancel", type: "button", style: styles.button, disabled: busy, onClick: () => setEditing(null) }, t("passwords.cancel")) : null,
+      h("details", { key: "editor", open: formOpen, onToggle: event => setFormOpen(event.currentTarget.open), style: { marginTop: "8px" } }, [
+        h("summary", { key: "summary", style: { cursor: "pointer" } }, editing === null ? t("passwords.add") : t("passwords.edit")),
+        h("form", { key: editing?.id ?? "new", onSubmit: submit, style: { marginTop: "8px" } }, [
+          h("fieldset", { key: "fields", disabled: busy, style: { border: 0, margin: 0, padding: 0, display: "grid", gap: "10px" } }, [
+            editing === null ? field("origin", h("input", { key: "control", name: "origin", className: "dsh-bb-input", required: true, placeholder: "https://example.com" }), "passwords.originHint") : null,
+            field("username", h("input", { key: "control", name: "username", className: "dsh-bb-input", required: true, defaultValue: editing?.username ?? "", autoComplete: "off" })),
+            field("password", h("input", { key: "control", name: "password", type: "password", className: "dsh-bb-input", required: editing === null, autoComplete: "new-password" }), editing === null ? undefined : "passwords.keepPassword"),
+            field("note", h("input", { key: "control", name: "note", className: "dsh-bb-input", defaultValue: editing?.note ?? "", autoComplete: "off" })),
+            h("div", { key: "actions", style: { display: "flex", gap: "8px" } }, [
+              h("button", { key: "save", type: "submit", style: styles.button, disabled: busy }, editing === null ? t("passwords.add") : t("passwords.save")),
+              editing !== null ? h("button", { key: "cancel", type: "button", style: styles.button, disabled: busy, onClick: () => { setEditing(null); setFormOpen(false) } }, t("passwords.cancel")) : null,
+            ]),
           ]),
         ]),
       ]),
@@ -1532,12 +1537,12 @@ const react = require("react")
         toggle("credentials", "allowRead"),
         toggle("actions", "allowCredentialWrite", "actions.allowCredentialWrite", "actions.allowCredentialWrite.hint"),
       ]),
-      section("passwords.title", [h(CredentialsSettings, { key: "password-manager" })]),
       h("details", { key: "advanced", style: styles.group, onToggle: event => setAdvancedOpen(event.currentTarget.open) }, [
         h("summary", { key: "title", style: styles.groupTitle }, t("settings.advanced")),
         // The host patch is a maintenance surface, not a daily control: it lives here with the other
         // optional plumbing, and it renders nothing when there is nothing actionable.
         h(HostPatchControls, { key: "host-patch" }),
+        section("passwords.title", [h(CredentialsSettings, { key: "password-manager" })]),
         advancedOpen && systemBrowser ? selector("browser.systemProfile", settings.browser.systemProfile ?? "plugin",
           options("browser.mode.", ["plugin", "user"]), systemProfile => patch({ browser: { systemProfile } })) : null,
         toggle("history", "enabled"),
