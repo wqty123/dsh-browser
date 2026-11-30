@@ -1,5 +1,5 @@
 import { extensionMessages } from '../assets/browser-messages.mjs'
-import { AUTH_TIMEOUT_MS, CLIENT_OPERATION_TIMEOUT_MS, MAX_IN_FLIGHT, NATIVE_FILES } from '../browser-extension/constants.mjs'
+import { AUTH_TIMEOUT_MS, CLIENT_OPERATION_TIMEOUT_MS, CONNECT_TIMEOUT_MS, MAX_IN_FLIGHT, NATIVE_FILES } from '../browser-extension/constants.mjs'
 import { createConnection } from 'node:net'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -48,7 +48,12 @@ export class NativeBrowserClient {
       const socket = createConnection(endpoint.endpoint)
       this.#socket = socket
       const timer = setTimeout(() => { reject(Error('extension authentication timed out')); socket.destroy() }, AUTH_TIMEOUT_MS)
-      const fail = error => { clearTimeout(timer); reject(error); socket.destroy() }
+      // A stale or wedged relay leaves the pipe-connect blocked in WaitNamedPipe for seconds —
+      // long before ENOENT or a handshake can arrive — so the connect phase gets its own
+      // shorter deadline instead of spending the whole auth timeout there.
+      const connectTimer = setTimeout(() => { fail(Error('extension relay connect timed out')) }, CONNECT_TIMEOUT_MS)
+      socket.once('connect', () => clearTimeout(connectTimer))
+      const fail = error => { clearTimeout(timer); clearTimeout(connectTimer); reject(error); socket.destroy() }
       const chunks = new Reassembler()
       let authenticatedServer = false
       const frames = decoder(part => {
