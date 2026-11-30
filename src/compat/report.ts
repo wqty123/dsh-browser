@@ -12,10 +12,16 @@ export interface CompatReport {
   readonly summary: Readonly<Record<SupportStatus, number>>
 }
 
+const BARE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/u
+// Embedded paths inside a sentence: drive-letter, UNC, and the usual per-user POSIX roots.
+const EMBEDDED_PATH = /(?:[A-Za-z]:[\\/]|\\\\)[^\s;,'"]+|\/(?:Users|home|private|var\/folders)\/[^\s;,'"]+/gu
+
 function sanitizeDetail(detail: string, root: string | undefined): string {
   let out = root === undefined || root === '' ? detail : detail.split(root).join('<host-root>')
-  if (/^(?:[A-Za-z]:[\\/]|\/)[^\s]*$/u.test(out)) out = '<path>'
-  return out
+  // A detail that is itself a path (an executable location, which may contain spaces) says nothing
+  // beyond "found"; the status and confidence already carry that.
+  if (BARE_PATH.test(out)) return '<path>'
+  return out.replace(EMBEDDED_PATH, '<path>')
 }
 
 function sanitizeEvidence(rows: readonly EvidenceRef[], root: string | undefined): readonly EvidenceRef[] {
@@ -26,6 +32,7 @@ function sanitizeHost(host: HostProfile): HostProfile {
   return {
     ...host,
     ...host.root === undefined ? {} : { root: undefined },
+    ...host.runtime === undefined ? {} : { runtime: sanitizeDetail(host.runtime, host.root) },
     evidence: sanitizeEvidence(host.evidence, host.root),
   }
 }

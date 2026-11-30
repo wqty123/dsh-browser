@@ -44,3 +44,13 @@ L2 仍处在 shadow mode：它把 L1 事实和 settings gates 编译为不可变
 - `src/compat/policy-snapshot.ts` 将 settings gates 和浏览器选择编译为 `PolicySnapshot`。`revision` 同时覆盖 settings hash 与 capability hash；任一 gate 或能力输入变化都必须改变 revision。
 - `src/compat/decision-compiler.ts` 为 feature catalog 中每个 feature 生成 `CompatibilityDecision`。policy gate 优先于 capability；缺失能力按 fail-closed 处理；fallback 只能作为显式 decision 输出，`automatic` 永远保持 catalog 中的 `false`，不得静默切换 carrier。
 - `src/compat/report.ts` 输出 JSON-safe `CompatReport`，包含 host/inventory/policy/decisions/settingsHash/pluginVersion 和状态汇总。默认移除 host root，并脱敏裸绝对路径，便于社区用户提交诊断报告。
+
+## L3 只读报告入口（shadow mode）
+
+L3 只把 L2 决策暴露给用户和诊断，不改变工具注册、provider 选择或运行路径：
+
+- `src/browser-electron/compat-route.ts` 在 `COMPAT_REPORT_ROUTE`（`/dsh-builtin-browser/compat-report`）上只接受 GET：采集 L1 facts → 编译 inventory/policy/decisions → 输出脱敏 `CompatReport`。GET 不写 settings、不启动浏览器、不写宿主补丁、不触发 provisioning；其余方法返回 405 且不采集。准入与 credentials 路由一致：`sameOrigin` 读规则 + 直连 loopback、无转发头。采集失败只返回通用错误码，不回显 probe 消息。
+- `?view=summary` 只返回状态计数与结构化动作，供设置页紧凑入口使用；完整报告在同一路由上打开。
+- `src/compat/user-actions.ts` 是 `userAction` → UI 标签/动作的唯一映射（`settings` 补丁、`maintenance`/`settings-page` 指引、`retry`、`report`）。设置面板只渲染本地映射认识的 id，补丁取自客户端自己的表，不信任响应回显；`settings` 类动作仍需用户点击，与对应开关等价。
+- 报告脱敏覆盖 host root、host runtime 路径、整条为路径的 evidence（含空格的 Windows/macOS 安装路径）以及句中嵌入的盘符/UNC/用户目录路径。
+- `tests/compat-route.test.mjs` 冻结路由/编译边界、GET 只读、信任拒绝和 userAction 映射。

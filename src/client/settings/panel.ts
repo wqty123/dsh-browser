@@ -1,7 +1,8 @@
 import { zh, en } from '../../../assets/browser-panel-locales.mjs'
 import { REFERENCE_REVEAL_ROUTE, REFERENCE_INSERT_ROUTE, REFERENCE_IMPORT_ROUTE, REFERENCE_DELIVERY_REMOVE_ROUTE, REFERENCE_LIST_ROUTE, REFERENCE_EXPORT_ROUTE, OPEN_REQUEST_ROUTE, HOST_PATCH_ROUTE, AUTOMATIC_MAINTENANCE_ROUTE, PREVIEW_ROUTE, PREVIEW_SESSIONS_ROUTE, BRIDGE_STATUS_ROUTE, RUNTIME_STATUS_ROUTE, RUNTIME_PROVISION_ROUTE } from '../../../assets/browser-policy.mjs'
-import { SETTINGS_ROUTE, EXTENSION_INSTALL_ROUTE, CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
+import { SETTINGS_ROUTE, EXTENSION_INSTALL_ROUTE, CREDENTIALS_ROUTE, COMPAT_REPORT_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
+import { compatUserAction } from '../../compat/user-actions.ts'
 /**
  * 设置面板（客户端半）：从旧插件的 ModuleLoader bundle 机械移植而来，内部实现未改一行。
  *
@@ -1070,6 +1071,72 @@ const react = require("react")
     ])
   }
 
+  /**
+   * Compact compatibility summary: status counts and the structured remedies the read-only report
+   * suggests. The full report opens on its own route; raw decision JSON never renders here. A host
+   * without the route answers 404 and the row stays out of the panel.
+   */
+  function CompatSummary(props) {
+    useLocaleVersion()
+    const t = translate
+    const [state, setState] = useState(null)
+    const [error, setError] = useState("")
+    const alive = useRef(true)
+    const load = useCallback(() => {
+      setError("")
+      return fetch(COMPAT_REPORT_ROUTE + "?view=summary", { headers: { accept: "application/json" } })
+        .then(async response => {
+          if (response.status === 404) return
+          const data = await response.json().catch(() => ({}))
+          if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
+          if (alive.current) setState({ summary: data.summary || {}, actions: Array.isArray(data.actions) ? data.actions : [] })
+        })
+        .catch(failure => { if (alive.current) setError(String(failure && failure.message ? failure.message : failure)) })
+    }, [])
+    useEffect(() => {
+      alive.current = true
+      void load()
+      return () => { alive.current = false }
+    }, [load])
+    if (state === null && error === "") return null
+    const summary = state?.summary ?? {}
+    const counts = t("compat.summary")
+      .replace("{available}", String(Number(summary.available) || 0))
+      .replace("{degraded}", String(Number(summary.degraded) || 0))
+      .replace("{unavailable}", String(Number(summary.unavailable) || 0))
+      .replace("{unknown}", String(Number(summary.unknown) || 0))
+    // Only ids this bundle knows become controls; the label and any settings patch come from the
+    // client's own table, never from the response.
+    const actions = (state?.actions ?? []).flatMap(row => {
+      const known = compatUserAction(row && row.id)
+      return known === undefined ? [] : [{ ...known, count: Number(row.count) || 0 }]
+    })
+    const label = row => t(row.labelKey) + (row.count > 1 ? ` (${row.count})` : "")
+    const buttons = actions.filter(row => row.kind === "settings" || row.kind === "retry")
+    const guidance = actions.filter(row => row.kind === "maintenance" || row.kind === "settings-page")
+    return h("div", { key: "compat-summary", style: styles.group }, [
+      h("div", { key: "row", className: "dsh-bb-row", style: styles.row }, [
+        h("span", { key: "text", style: styles.label }, [
+          h("span", { key: "label" }, t("compat.title")),
+          state !== null ? h("span", { key: "counts", role: "status", style: styles.hint }, counts) : null,
+          ...guidance.map(row => h("span", { key: "guide-" + row.id, style: styles.hint }, label(row))),
+          error !== "" ? h("span", { key: "error", role: "alert", style: styles.error }, `${t("failed")} ${error}`) : null,
+        ]),
+        h("span", { key: "actions", style: { display: "flex", gap: "6px", flexWrap: "wrap" } }, [
+          ...buttons.map(row => h("button", {
+            key: row.id,
+            type: "button",
+            style: styles.button,
+            disabled: props.busy === true,
+            onClick: () => row.kind === "retry" ? load() : props.onPatch?.(row.patch),
+          }, label(row))),
+          error !== "" ? h("button", { key: "retry", type: "button", style: styles.button, onClick: () => load() }, t("retry")) : null,
+          h("a", { key: "report", href: COMPAT_REPORT_ROUTE, target: "_blank", rel: "noopener noreferrer", style: styles.button }, t("compat.openReport")),
+        ]),
+      ]),
+    ])
+  }
+
   /** Account/password vault management. Metadata only is listed; passwords are write-only. */
   function CredentialsSettings() {
     const t = translate
@@ -1545,6 +1612,7 @@ const react = require("react")
         // The host patch is a maintenance surface, not a daily control: it lives here with the other
         // optional plumbing, and it renders nothing when there is nothing actionable.
         h(HostPatchControls, { key: "host-patch" }),
+        advancedOpen ? h(CompatSummary, { key: "compat-summary", busy, onPatch: next => { if (next) patch(next) } }) : null,
         advancedOpen && systemBrowser ? selector("browser.systemProfile", settings.browser.systemProfile ?? "plugin",
           options("browser.mode.", ["plugin", "user"]), systemProfile => patch({ browser: { systemProfile } })) : null,
         toggle("history", "enabled"),
@@ -2936,6 +3004,7 @@ const react = require("react")
     // the popover's own state.
     exports.__references = References
     exports.__hostPatchSection = HostPatchControls
+    exports.__compatSummarySection = CompatSummary
     ctx.slots.inject("settings.section", () => ctx.slots.register({
       name: "settings.section",
       id: "dsh-builtin-browser",

@@ -58,6 +58,7 @@ import { replyJson, writeJsonText } from './json-reply.ts'
 import { readJsonBody, readTextBody } from './http-body.ts'
 import { readRuntimeStatus } from './runtime-status.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
+import { COMPAT_REPORT_ROUTE, createCompatReportHandler } from './compat-route.ts'
 
 /**
  * The last few carrier decisions, newest last (issue #106). "Which browser did it pick, and why" is
@@ -1353,6 +1354,12 @@ function installSettingsRoute(
         auth: 'required',
         handler: authenticated(ctx, (request, response) => handleCredentialsRequest(request, response)),
       }, 'dsh-builtin-browser: credentials'))
+      host.effect(() => host.webServer.register({
+        kind: 'exact',
+        path: COMPAT_REPORT_ROUTE,
+        auth: 'required',
+        handler: authenticated(ctx, createCompatReportHandler()),
+      }, 'dsh-builtin-browser: read-only compatibility report'))
     })
   } catch {
     // No web server on this surface: the settings file remains the interface.
