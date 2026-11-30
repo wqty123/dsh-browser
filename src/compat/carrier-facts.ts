@@ -81,15 +81,17 @@ function sidebarFacts(input: CarrierFactsInput): CarrierFacts {
   const childLimitations = modes.includes('native-opener') ? [] : modes.includes('url-only') ? ['url-only', 'no-native-opener'] : ['childTabs-unavailable-or-unprobed']
   facts['childTabs'] = fact(childStatus, childLimitations, [evidence('sidebar-facts', modes.length > 0 ? 'probed' : 'absent', modes.length > 0 ? `childTabs modes: ${modes.join(', ')}` : 'childTabs protocol not present', at)])
 
-  const automationStatus: SupportStatus = nativeStatus === 'available' || bridge ? 'available' : nativeStatus
+  const automationStatus: SupportStatus = nativeStatus === 'available' ? 'available' : bridge ? 'unknown' : nativeStatus
   const automationLimitations = automationStatus === 'available'
-    ? nativeStatus === 'available' ? [] : ['legacy-webview', 'nativeViews-unavailable']
-    : ['nativeViews-or-legacy-bridge-required']
+    ? []
+    : bridge
+      ? ['legacy-automation-endpoint-not-probed', 'nativeViews-unavailable']
+      : ['nativeViews-or-automation-endpoint-required']
   const automationDetail = nativeStatus === 'available'
     ? 'sidebar automation inferred from nativeViews command surface'
     : bridge
-      ? 'sidebar automation inferred from the legacy desktop bridge CDP surface'
-      : 'sidebar automation cannot be inferred without nativeViews or the desktop bridge'
+      ? 'renderer desktop bridge is present, but its automation endpoint has not been probed'
+      : 'sidebar automation cannot be inferred without nativeViews or an automation endpoint'
   const automationEvidence = [evidence('sidebar-facts', automationStatus === 'available' ? 'inferred' : 'absent', automationDetail, at)]
   put(facts, AUTOMATION_CAPABILITIES, fact(automationStatus, automationLimitations, automationEvidence))
   facts[VISIBLE_CAPABILITY] = fact(automationStatus, automationLimitations, automationEvidence)
