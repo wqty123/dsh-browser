@@ -8,6 +8,7 @@ import { TAKEOVER_TOOL, type TakeoverDecision, type TakeoverOutcome, type Takeov
 import { clearLastOpen, getLastOpen } from '../browser-electron/open-slot.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
 import { BrowserToolError } from './errors.ts'
+import { credentialSurrogates } from '../browser/credentials.ts'
 import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, type ProbeRow, runChecks } from './probe-client.ts'
 import { formatSnapshot } from './tools-observation.ts'
 
@@ -153,19 +154,24 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     name: 'dsh_browser_auth',
     description: 'Export or restore the session\'s cookies (login state): "flush" returns a JSON cookie list, "restore" takes that list back (e.g. after the host restarted). Works on all carriers. Refused when the credential switch is off. Exported cookies are LIVE CREDENTIALS: never echo them into the conversation or logs; keep the list in a private file.',
     parameters: {
-      action: { type: 'string', required: true, enum: ['flush', 'restore'], description: 'flush = export cookies; restore = import cookies.' },
-      cookies: { type: 'array', items: { type: 'object', additionalProperties: true }, description: 'Cookie list to restore (required when action=restore).' },
+      action: { type: 'string', required: true, enum: ['flush', 'restore', 'revoke'], description: 'flush = export an opaque handle; restore = import that handle; revoke = invalidate it.' },
+      credentialHandle: { type: 'string', description: 'Opaque handle returned by flush (required when action=restore or revoke).' },
     },
     output: {
       schema: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          cookies: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          schema: { type: 'string' },
+          credentialHandle: { type: 'string' },
+          cookieCount: { type: 'number' },
+          expiresAt: { type: 'string' },
+          revocable: { type: 'boolean' },
           restored: { type: 'number' },
+          revoked: { type: 'boolean' },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: value.cookies !== undefined ? `Exported ${(value.cookies as unknown[]).length} cookies — LIVE CREDENTIALS; store privately and never echo them.` : `Restored ${value.restored} cookies.` }],
+      render: (_args, value) => [{ type: 'text', text: value.credentialHandle !== undefined ? `Exported ${value.cookieCount} cookies as an opaque credential handle (expires ${value.expiresAt}); cookie values were not exposed.` : value.revoked !== undefined ? value.revoked ? 'Revoked the credential handle.' : 'Credential handle was already unknown, expired, or revoked.' : `Restored ${value.restored} cookies from an opaque credential handle.` }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -175,7 +181,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (args.action === 'flush' && settings.credentials.allowRead === false) {
         throw new BrowserToolError('browser: reading cookies is switched off in settings (Browser → credentials)', 'BROWSER_AUTH_DISABLED')
       }
-      if (args.action === 'restore' && settings.actions.allowCredentialWrite === false) {
+      if ((args.action === 'restore' || args.action === 'revoke') && settings.actions.allowCredentialWrite === false) {
         throw new BrowserToolError('browser: writing cookies is switched off in settings (Browser → actions)', 'BROWSER_AUTH_WRITE_DISABLED')
       }
       const browser = ctx.get('browser')
@@ -183,15 +189,18 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       if (args.action === 'flush') {
         const cookies = await browser.flushAuth(session)
-        return { cookies: cookies.map(c => ({ ...c })) as never }
+        return credentialSurrogates.export(cookies)
       }
-      // The description says cookies are required for restore; without this check an
-      // empty call returned {restored: 0} and rendered 'Restored 0 cookies.', which
-      // reads as success and would leave the caller believing the login was restored.
-      if (!Array.isArray(args.cookies) || args.cookies.length === 0) {
-        throw new Error('dsh_browser_auth: action "restore" needs a non-empty "cookies" array (get one from action "flush" on the same profile)')
+      if (typeof args.credentialHandle !== 'string' || args.credentialHandle === '') {
+        throw new Error(`dsh_browser_auth: action "${args.action}" needs the opaque credentialHandle returned by action "flush"`)
       }
-      const list = args.cookies as unknown[]
+      if (args.action === 'revoke') return { revoked: credentialSurrogates.revoke(args.credentialHandle) }
+      let list
+      try {
+        list = credentialSurrogates.resolve(args.credentialHandle)
+      } catch (error) {
+        throw new BrowserToolError(`browser: ${error instanceof Error ? error.message : String(error)}`, 'BROWSER_CREDENTIAL_HANDLE_INVALID')
+      }
       const restored = await browser.restoreAuth(session, list as never)
       return { restored }
     },
