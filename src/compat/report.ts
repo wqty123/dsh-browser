@@ -14,7 +14,7 @@ export interface CompatReport {
 
 function sanitizeDetail(detail: string, root: string | undefined): string {
   let out = root === undefined || root === '' ? detail : detail.split(root).join('<host-root>')
-  if (/^(?:[A-Za-z]:[\\/]|\/)[^\s]*$/u.test(out)) out = '<path>'
+  if (/^(?:[A-Za-z]:[\\/]|\/)/u.test(out)) out = '<path>'
   return out
 }
 
@@ -26,6 +26,7 @@ function sanitizeHost(host: HostProfile): HostProfile {
   return {
     ...host,
     ...host.root === undefined ? {} : { root: undefined },
+    ...host.runtime === undefined ? {} : { runtime: sanitizeDetail(host.runtime, host.root) },
     evidence: sanitizeEvidence(host.evidence, host.root),
   }
 }

@@ -79,8 +79,14 @@ test('startup discovers targets without closing surplus pages', () => {
 
 test('a view adopts a blank page instead of discarding the one the browser opened', () => {
   const build = body('buildSession')
-  assert.match(build, /await this\.adoptBlankTarget\(client\)/, 'adoption is attempted')
+  assert.match(build, /adoptSingleContentTarget\(client\)/, 'a single prepared content page is considered on attached browsers')
+  assert.match(build, /await this\.adoptBlankTarget\(client\)/, 'blank adoption remains the fallback')
   assert.match(build, /adopted \?\? await this\.createTarget\(client, viewId\)/, 'and creation records the owning view')
+
+  const single = body('adoptSingleContentTarget')
+  assert.match(single, /content\.length !== 1/, 'only exactly one content page may be adopted')
+  assert.match(single, /isInternalTargetUrl\(entry\.url\)/, 'browser-internal pages do not count as prepared content')
+  assert.match(single, /!claimed\.has\(targetId\)/, 'a claimed single page cannot be adopted twice')
 
   const adopt = body('adoptBlankTarget')
   // Two views sharing one page would be worse than an extra tab, so an already-claimed target is

@@ -14,6 +14,8 @@ export interface HostProfileInput {
   readonly arch?: string
   /** Mark a host that is known to be the web client rather than merely "no desktop found". */
   readonly web?: boolean
+  /** The running web client registry serves a writable supported sidebar bundle. */
+  readonly webPatchable?: boolean
   readonly runtime?: string
   readonly at?: string
 }
@@ -22,7 +24,7 @@ function osOf(platform: string | undefined): HostProfile['os'] {
   return platform === 'win32' || platform === 'darwin' || platform === 'linux' ? platform : 'other'
 }
 
-function patchOf(kind: HostProfile['kind'], shell: DesktopShellReport | undefined): HostProfile['patch'] {
+function patchOf(kind: HostProfile['kind'], shell: DesktopShellReport | undefined, webPatchable?: boolean): HostProfile['patch'] {
   if (kind === 'official-supported') {
     return {
       allowed: shell?.patchable === true,
@@ -37,7 +39,7 @@ function patchOf(kind: HostProfile['kind'], shell: DesktopShellReport | undefine
       reasonCode: shell?.patchable === true ? 'host-tauri-patchable' : 'host-tauri-patch-refused',
     }
   }
-  if (kind === 'web') return { allowed: false, surface: 'web-client', reasonCode: 'host-web-patch-not-probed' }
+  if (kind === 'web') return { allowed: webPatchable === true, surface: 'web-client', reasonCode: webPatchable === true ? 'host-web-patchable' : webPatchable === false ? 'host-web-unpatchable' : 'host-web-patch-not-probed' }
   if (kind === 'third-party-shell') return { allowed: false, surface: 'none', reasonCode: 'host-third-party-readonly' }
   if (kind === 'official-unsupported') return { allowed: false, surface: 'none', reasonCode: 'host-official-unsupported' }
   return { allowed: false, surface: 'none', reasonCode: 'host-absent' }
@@ -57,7 +59,7 @@ export function hostProfile(input: HostProfileInput): HostProfile {
   } else {
     details.push(evidence('desktop-shell', 'absent', 'no desktop shell report supplied', input.at))
   }
-  if (input.web === true) details.push(evidence('web-client', 'inferred', 'host is the web client', input.at))
+  if (input.web === true) details.push(evidence('web-client', 'inferred', `host is the web client; patchable=${String(input.webPatchable)}`, input.at))
   const runtime = input.runtime ?? shell?.runtime
   return {
     schema: COMPAT_SCHEMA,
@@ -67,7 +69,7 @@ export function hostProfile(input: HostProfileInput): HostProfile {
     ...shell?.root === undefined ? {} : { root: shell.root },
     ...shell?.version === undefined ? {} : { version: shell.version },
     ...runtime === undefined ? {} : { runtime },
-    patch: patchOf(kind, shell),
+    patch: patchOf(kind, shell, input.webPatchable),
     evidence: Object.freeze(details),
   }
 }

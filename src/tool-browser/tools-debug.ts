@@ -7,6 +7,7 @@ import { type ToolRunContext, defineTool } from '@deepseek-ai/dsh-tools'
 import { TAKEOVER_TOOL, type TakeoverDecision, type TakeoverOutcome, type TakeoverSummary } from '../takeover-protocol.ts'
 import { clearLastOpen, getLastOpen } from '../browser-electron/open-slot.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
+import { BrowserToolError } from './errors.ts'
 import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, type ProbeRow, runChecks } from './probe-client.ts'
 import { formatSnapshot } from './tools-observation.ts'
 
@@ -34,7 +35,7 @@ const DO_STEP_SCHEMAS = [
 ] as const
 
 export function debugTools(scope: ToolScope): ToolDefinition[] {
-  const { ctx, state, takeovers, timeoutMs, maxWaitMs } = scope
+  const { ctx, state, takeovers, timeoutMs, maxWaitMs, settingsStore } = scope
   const tools: ToolDefinition[] = []
 
   tools.push(defineTool({
@@ -170,6 +171,13 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => false,
     async execute(args, exec) {
       assertAllowed(state, 'dsh_browser_auth', taskKey(exec))
+      const settings = settingsStore.get()
+      if (args.action === 'flush' && settings.credentials.allowRead === false) {
+        throw new BrowserToolError('browser: reading cookies is switched off in settings (Browser → credentials)', 'BROWSER_AUTH_DISABLED')
+      }
+      if (args.action === 'restore' && settings.actions.allowCredentialWrite === false) {
+        throw new BrowserToolError('browser: writing cookies is switched off in settings (Browser → actions)', 'BROWSER_AUTH_WRITE_DISABLED')
+      }
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
@@ -593,6 +601,14 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const steps = Array.isArray(args.steps) ? args.steps as ProbeRow[] : []
       if (steps.length === 0) throw new Error('dsh_browser_do: "steps" must be a non-empty array')
       if (steps.length > 40) throw new Error('dsh_browser_do: at most 40 steps per call — split the work')
+      const needsScript = steps.some(step => {
+        if ('wait_js' in step || 'eval' in step) return true
+        const check = step.check
+        return check !== null && typeof check === 'object' && typeof (check as { js?: unknown }).js === 'string'
+      })
+      if (needsScript && settingsStore.get().actions.allowExecute === false) {
+        throw new BrowserToolError('browser: running page scripts is switched off in settings (Browser → actions); remove eval/wait_js/check.js steps', 'BROWSER_EXECUTE_DISABLED')
+      }
       await installProbe(browser, session, exec.signal)
       const autoDismiss = args.autoDismiss !== false
       const budget = Math.min(args.timeoutMs ?? timeoutMs, maxWaitMs)

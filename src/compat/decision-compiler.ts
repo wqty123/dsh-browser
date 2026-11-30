@@ -2,7 +2,7 @@
  * CompatibilityDecision compiler. This is pure shadow-mode logic: it reads inventory/policy facts
  * and explains what each feature can do; it does not register tools or select a runtime provider.
  */
-import { BROWSER_FEATURES, type BrowserFeature, type PolicyGateName } from './feature-catalog.ts'
+import { BROWSER_FEATURES, BROWSER_FEATURE_MAP, type BrowserFeature, type PolicyGateName } from './feature-catalog.ts'
 import { COMPAT_SCHEMA, type CapabilityInventory, type CarrierCapabilityFact, type CompatibilityDecision, type EvidenceRef, type PolicySnapshot, type SupportStatus } from './contracts.ts'
 import { evidence } from './fact-utils.ts'
 
@@ -90,12 +90,17 @@ function decisionForCapabilities(feature: BrowserFeature, inventory: CapabilityI
 
   let reasonCode = status === 'available' ? 'carrier-capability-available' : status === 'degraded' ? 'carrier-capability-degraded' : status === 'unknown' ? 'carrier-capability-unknown' : 'carrier-capability-unavailable'
   let messageKey = status === 'available' ? 'compat.status.available' : status === 'degraded' ? 'compat.status.degraded' : status === 'unknown' ? 'compat.status.unknown' : 'compat.error.carrierCapability'
+  const systemBrowserAction = (): 'choose-chrome' | 'choose-edge' => {
+    const chrome = inventory.carriers.chrome.cdp?.status ?? 'unavailable'
+    const edge = inventory.carriers.edge.cdp?.status ?? 'unavailable'
+    return RANK[edge] > RANK[chrome] ? 'choose-edge' : 'choose-chrome'
+  }
   let userAction: string | undefined
   if (status === 'unavailable' || status === 'unknown') userAction = 'report-compatibility'
   if (feature.id.startsWith('panel.') && status !== 'available') {
     reasonCode = 'panel-unavailable'
     messageKey = 'compat.error.panelUnavailable'
-    userAction = 'choose-chrome'
+    userAction = systemBrowserAction()
   } else if (feature.capabilities.includes('nativeViews') && status === 'unavailable') {
     reasonCode = 'native-surface-unavailable'
     messageKey = 'compat.error.nativeSurfaceUnavailable'
@@ -103,7 +108,7 @@ function decisionForCapabilities(feature: BrowserFeature, inventory: CapabilityI
   } else if (feature.capabilities.includes('childTabs') && status !== 'available') {
     reasonCode = 'native-child-unavailable'
     messageKey = 'compat.error.nativeChildUnavailable'
-    userAction = status === 'degraded' ? undefined : 'choose-chrome'
+    userAction = status === 'degraded' ? undefined : systemBrowserAction()
   } else if (capabilities.includes('host-patch') && status !== 'available') {
     reasonCode = inventory.host.patch.reasonCode
     messageKey = 'compat.error.hostPatchUnavailable'
@@ -117,13 +122,21 @@ function decisionForCapabilities(feature: BrowserFeature, inventory: CapabilityI
     reasonCode,
     messageKey,
     ...userAction === undefined ? {} : { userAction },
-    ...feature.fallback !== undefined && status !== 'available' ? { fallback: feature.fallback } : {},
+    ...fallbackDecision(feature, inventory, policy, status),
     evidence: dedupeEvidence([
       ...rows,
       ...limitations.length > 0 ? [evidence('decision-compiler', 'inferred', `limitations: ${limitations.join(', ')}`)] : [],
     ]),
     policyRevision: policy.revision,
   }
+}
+
+function fallbackDecision(feature: BrowserFeature, inventory: CapabilityInventory, policy: PolicySnapshot, status: SupportStatus): Pick<CompatibilityDecision, 'fallback'> {
+  if (feature.fallback === undefined || status === 'available') return {}
+  const target = BROWSER_FEATURE_MAP.get(feature.fallback.feature)
+  if (target === undefined || target.id === feature.id) return {}
+  const decision = decisionForCapabilities(target, inventory, policy)
+  return decision.status === 'available' || decision.status === 'degraded' ? { fallback: feature.fallback } : {}
 }
 
 /** Compile one decision per registered feature; unknown remains unknown rather than optimistic. */
