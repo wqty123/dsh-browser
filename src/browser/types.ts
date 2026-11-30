@@ -652,6 +652,8 @@ export interface BrowserCarrierCapabilities {
 
 export interface BrowserProvider {
   readonly id: string
+  /** Physical carrier label for diagnostics when it differs from the implementation id. */
+  readonly carrierName?: string
   /** Self-reported carrier capabilities. Optional during the CarrierPort migration. */
   readonly capabilities?: BrowserCarrierCapabilities
   /** Cheap local usability check; must not make network calls. */

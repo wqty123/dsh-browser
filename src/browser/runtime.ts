@@ -252,6 +252,14 @@ export class BrowserRuntime extends Service {
     try { return this.resolveProvider(session).id } catch { return undefined }
   }
 
+  /** Physical carrier backing a session when selection succeeds; falls back to the implementation id. */
+  carrierNameForSession(session?: BrowserSessionId): string | undefined {
+    try {
+      const provider = this.resolveProvider(session)
+      return provider.carrierName ?? provider.id
+    } catch { return undefined }
+  }
+
   /** Main-document epoch for correlation, when the selected carrier can read it. */
   async pageEpoch(session: BrowserSessionId, signal?: AbortSignal): Promise<PageEpoch | undefined> {
     const provider = this.resolveProvider(session)

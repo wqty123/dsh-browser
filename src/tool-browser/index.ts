@@ -189,7 +189,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
         const carrierFor = (session: typeof initialSession) => {
           if (browser === undefined) return undefined
-          try { return browser.providerIdForSession(session) } catch { return undefined }
+          try { return browser.carrierNameForSession?.(session) ?? browser.providerIdForSession(session) } catch { return undefined }
         }
         // Epoch observation must not delay or reorder the action it describes. Start it in parallel;
         // the completion path attaches whatever the carrier could observe.
@@ -286,7 +286,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         owner,
         feature: projectionFor(toolName)?.features,
         session,
-        carrier: (() => { try { return browser?.providerIdForSession(session) } catch { return undefined } })(),
+        carrier: (() => { try { return browser?.carrierNameForSession?.(session) ?? browser?.providerIdForSession(session) } catch { return undefined } })(),
         policyRevision: policyRevision(),
       })
       try {

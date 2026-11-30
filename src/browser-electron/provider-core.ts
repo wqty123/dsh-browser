@@ -51,6 +51,8 @@ export interface ElectronBrowserViewHost {
   createView(identity: BrowserTabWireId): ElectronViewHandle
   /** Optional cheap check: whether this view already backs a real carrier page. Observational probes use it to avoid materializing a placeholder. */
   viewMaterialized?(handle: ElectronViewHandle): boolean
+  /** Optional physical carrier label for diagnostics; implementation provider ids are not enough. */
+  readonly carrierName?: string
   /**
    * Destroy a view created by this host. Called on session close; idempotent
    * for an already-destroyed view.
@@ -862,6 +864,7 @@ export async function handleSendEvaluate(
 
 export abstract class ProviderCore {
   readonly id = ELECTRON_BROWSER_PROVIDER_ID
+  get carrierName(): string { return this.host.carrierName ?? this.id }
 
   protected readonly sessions = new Map<BrowserSessionId, Session>()
   protected carrierLaunchError: unknown

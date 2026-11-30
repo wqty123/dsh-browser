@@ -900,6 +900,7 @@ function formatDelay(ms: number): string {
  * ctx.electronViewHost.
  */
 export class RemoteElectronViewHost implements ElectronBrowserViewHost {
+  readonly carrierName = 'builtin-electron'
   private client: ElectronChildClient | undefined
   private server: Server | undefined
   private pendingSocket: Socket | undefined

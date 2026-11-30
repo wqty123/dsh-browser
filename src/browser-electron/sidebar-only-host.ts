@@ -35,6 +35,7 @@ interface SidebarView {
  */
 export class SidebarOnlyHost implements ElectronBrowserViewHost {
   readonly referenceOverlayOwner = 'client' as const
+  readonly carrierName = 'desktop-sidebar'
   private readonly views = new Map<string, SidebarView>()
   private readonly retiredSessions = new Set<BrowserSessionWireId>()
   private lease: HostLease | undefined
