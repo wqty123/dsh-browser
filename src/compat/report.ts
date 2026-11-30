@@ -14,7 +14,9 @@ export interface CompatReport {
 
 const BARE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/u
 // Embedded paths inside a sentence: drive-letter, UNC, and the usual per-user POSIX roots.
-const EMBEDDED_PATH = /(?:[A-Za-z]:[\\/]|\\\\)[^\s;,'"]+|\/(?:Users|home|private|var\/folders)\/[^\s;,'"]+/gu
+// Path segments may contain spaces (`C:\\Users\\Alice Smith`), so an embedded path runs to the next
+// list delimiter or the end of the detail; over-redacting trailing words is the safe side.
+const EMBEDDED_PATH = /(?:[A-Za-z]:[\\/]|\\\\|\/(?:Users|home|private|var\/folders)\/)[^;,'"\n]+/gu
 
 function sanitizeDetail(detail: string, root: string | undefined): string {
   let out = root === undefined || root === '' ? detail : detail.split(root).join('<host-root>')
