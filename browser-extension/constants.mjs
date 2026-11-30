@@ -13,6 +13,7 @@ export const LEGACY_PAIR_TTL_MS = 5 * 60 * 1000
 export const RECONNECT_ALARM = 'native-reconnect'
 export const RECONNECT_DELAY_MINUTES = 1
 export const KEEPALIVE_INTERVAL_MS = 20_000
+export const RECONNECT_BACKOFF_MS = [1000, 2000, 5000, 15000]
 export const MAX_ERROR_LENGTH = 1024
 export const DEBUGGER_IDLE_TIMEOUT_MS = 30_000
 export const DEBUGGER_IDLE_ALARM = 'debugger-idle'
