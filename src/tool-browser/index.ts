@@ -261,6 +261,33 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
   }
 
+  // Orchestration tools registered outside the catalog still need one invocation trace. They do
+  // not own a page directly, so their browser subcalls carry the before/after document epochs.
+  const traceOrchestration = <Args, Result>(toolName: string, execute: (args: Args, exec: never) => Promise<Result>) => {
+    return async (args: Args, exec: never): Promise<Result> => {
+      const owner = taskKey(exec)
+      const session = state.sessionsByTask.get(owner)
+      const browser = ctx.get('browser')
+      const receipt = browserInvocations.begin({
+        tool: toolName,
+        owner,
+        feature: projectionFor(toolName)?.features,
+        session,
+        carrier: (() => { try { return browser?.providerIdForSession(session) } catch { return undefined } })(),
+        policyRevision: policyRevision(),
+      })
+      try {
+        const value = await execute(args, exec)
+        browserInvocations.finish(receipt, 'ok', { session: state.sessionsByTask.get(owner) ?? session })
+        return value
+      } catch (error) {
+        const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+        browserInvocations.finish(receipt, 'error', { errorCode: invocationErrorCode(converted), session: state.sessionsByTask.get(owner) ?? session })
+        throw converted
+      }
+    }
+  }
+
   const scope: ToolScope = { ctx, config, state, takeovers, settingsStore, timeoutMs, maxWaitMs, maxFillFields, surface }
   const definitions = new Map([
     ...debugTools(scope), ...navigationTools(scope), ...observationTools(scope),
@@ -294,7 +321,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       const code = createCodeTool(catalog, pulse)
       // On the code surface it is the only browser tool, so it stays even under PTC; on `core`,
       // DSH's PTC run_code already batches every tool, so the code tool steps aside.
-      if (projectionFor(CODE_TOOL)?.visible !== false) registerTool(ctx.tools, code.tool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
+      const tracedCodeTool = { ...code.tool, execute: traceOrchestration(CODE_TOOL, code.tool.execute.bind(code.tool)) }
+      if (projectionFor(CODE_TOOL)?.visible !== false) registerTool(ctx.tools, tracedCodeTool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
       ctx.effect(() => code.dispose)
     } catch (error) {
       ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${CODE_TOOL} (${String(error)}).`)
@@ -336,7 +364,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           return { loaded: fresh, available: names }
         },
       })
-      ctx.tools.register(loader)
+      ctx.tools.register({ ...loader, execute: traceOrchestration(LOAD_TOOL, loader.execute.bind(loader)) })
     } catch (error) {
       ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${LOAD_TOOL} (${String(error)}).`)
     }
