@@ -207,19 +207,19 @@
       },
       "webPanel": {
         "panel": {
-          "status": "unavailable",
-          "limitations": ["panel-absent"],
-          "evidence": [{"source":"web-panel-facts","confidence":"probed","detail":"web panel host absent","at":"2026-01-01T00:00:00.000Z"}]
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
         },
         "panel-navigation": {
-          "status": "unavailable",
-          "limitations": ["panel-absent"],
-          "evidence": [{"source":"web-panel-facts","confidence":"probed","detail":"web panel host absent","at":"2026-01-01T00:00:00.000Z"}]
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
         },
         "reference-service": {
-          "status": "unavailable",
-          "limitations": ["panel-absent"],
-          "evidence": [{"source":"web-panel-facts","confidence":"probed","detail":"web panel host absent","at":"2026-01-01T00:00:00.000Z"}]
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
         },
         "cdp": {
           "status": "unavailable",
@@ -667,13 +667,13 @@
       "childTabs": {"version":2,"modes":["native-opener"]}
     },
     "generatedAt": "2026-01-01T00:00:00.000Z",
-    "cacheKey": "sha256:8f5d0e484a2bc891a56eec859b52338809ebf373ea4e2fb5641c3df973da7e43"
+    "cacheKey": "sha256:31083568577a10e9b9e7bcccd80f901ef38c49966ff784b41e15487a1cbfc7c4"
   },
   "policy": {
     "schema": "dsh.browser.policy/v1",
-    "revision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b",
+    "revision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2",
     "settingsHash": "sha256:4c3149e92bff36da9b1b28c8e5ee5abc1bcdea15e46affc812632747cd9cec0f",
-    "capabilityHash": "sha256:8f5d0e484a2bc891a56eec859b52338809ebf373ea4e2fb5641c3df973da7e43",
+    "capabilityHash": "sha256:31083568577a10e9b9e7bcccd80f901ef38c49966ff784b41e15487a1cbfc7c4",
     "gates": {"execute":false,"download":false,"credentialRead":false,"credentialWrite":false,"remoteView":false,"history":true},
     "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
     "createdAt": "2026-01-01T00:00:01.000Z"
@@ -686,7 +686,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -695,7 +695,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -704,7 +704,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -713,7 +713,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -722,7 +722,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -736,7 +736,7 @@
         {"source":"native-views-probe","confidence":"probed","detail":"protocol 1 with persistentSession","at":"2026-01-01T00:00:00.000Z"},
         {"source":"child-tabs-probe","confidence":"probed","detail":"modes: native-opener","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -750,7 +750,7 @@
         {"source":"native-views-probe","confidence":"probed","detail":"protocol 1 with persistentSession","at":"2026-01-01T00:00:00.000Z"},
         {"source":"child-tabs-probe","confidence":"probed","detail":"modes: native-opener","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -764,7 +764,7 @@
         {"source":"native-views-probe","confidence":"probed","detail":"protocol 1 with persistentSession","at":"2026-01-01T00:00:00.000Z"},
         {"source":"child-tabs-probe","confidence":"probed","detail":"modes: native-opener","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -780,7 +780,7 @@
           "at": "2026-01-01T00:00:00.000Z"
         }
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -796,7 +796,7 @@
           "at": "2026-01-01T00:00:00.000Z"
         }
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -812,7 +812,7 @@
           "at": "2026-01-01T00:00:00.000Z"
         }
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -828,7 +828,7 @@
           "at": "2026-01-01T00:00:00.000Z"
         }
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -838,7 +838,7 @@
       "messageKey": "compat.error.executeDisabled",
       "userAction": "enable-execute",
       "evidence": [{"source":"policy-snapshot","confidence":"verified","detail":"policy gate execute is off"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -848,7 +848,7 @@
       "messageKey": "compat.error.downloadDisabled",
       "userAction": "enable-download",
       "evidence": [{"source":"policy-snapshot","confidence":"verified","detail":"policy gate download is off"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -858,7 +858,7 @@
       "messageKey": "compat.error.authDisabled",
       "userAction": "open-settings",
       "evidence": [{"source":"policy-snapshot","confidence":"verified","detail":"policy gate credentialRead is off"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -874,7 +874,7 @@
           "at": "2026-01-01T00:00:00.000Z"
         }
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -890,7 +890,7 @@
           "at": "2026-01-01T00:00:00.000Z"
         }
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -906,7 +906,7 @@
           "at": "2026-01-01T00:00:00.000Z"
         }
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -922,7 +922,7 @@
           "at": "2026-01-01T00:00:00.000Z"
         }
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -936,7 +936,7 @@
         {"source":"native-views-probe","confidence":"probed","detail":"protocol 1 with persistentSession","at":"2026-01-01T00:00:00.000Z"},
         {"source":"child-tabs-probe","confidence":"probed","detail":"modes: native-opener","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -945,7 +945,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"sidebar-facts","confidence":"probed","detail":"nativeViews protocol present","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -954,7 +954,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"sidebar-facts","confidence":"probed","detail":"childTabs modes: native-opener","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -963,7 +963,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:21ef62347013eec59b508d29645a1635c7cae4c131da2e3749bcf12b5c91b42b"
+      "policyRevision": "sha256:e066d5587c3078fd8372f227acaa1a000b128812acb647dd6c3f69b79083def2"
     }
   ],
   "summary": {"available":20,"degraded":0,"unavailable":3,"unknown":0}

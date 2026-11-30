@@ -74,108 +74,108 @@
         },
         "cdp": {
           "status": "unavailable",
-          "limitations": ["nativeViews-or-legacy-bridge-required"],
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
           "evidence": [
             {
               "source": "sidebar-facts",
               "confidence": "absent",
-              "detail": "sidebar automation cannot be inferred without nativeViews or the desktop bridge",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "liveSnapshot": {
           "status": "unavailable",
-          "limitations": ["nativeViews-or-legacy-bridge-required"],
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
           "evidence": [
             {
               "source": "sidebar-facts",
               "confidence": "absent",
-              "detail": "sidebar automation cannot be inferred without nativeViews or the desktop bridge",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "screenshot": {
           "status": "unavailable",
-          "limitations": ["nativeViews-or-legacy-bridge-required"],
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
           "evidence": [
             {
               "source": "sidebar-facts",
               "confidence": "absent",
-              "detail": "sidebar automation cannot be inferred without nativeViews or the desktop bridge",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "interaction": {
           "status": "unavailable",
-          "limitations": ["nativeViews-or-legacy-bridge-required"],
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
           "evidence": [
             {
               "source": "sidebar-facts",
               "confidence": "absent",
-              "detail": "sidebar automation cannot be inferred without nativeViews or the desktop bridge",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "download": {
           "status": "unavailable",
-          "limitations": ["nativeViews-or-legacy-bridge-required"],
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
           "evidence": [
             {
               "source": "sidebar-facts",
               "confidence": "absent",
-              "detail": "sidebar automation cannot be inferred without nativeViews or the desktop bridge",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "cookies": {
           "status": "unavailable",
-          "limitations": ["nativeViews-or-legacy-bridge-required"],
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
           "evidence": [
             {
               "source": "sidebar-facts",
               "confidence": "absent",
-              "detail": "sidebar automation cannot be inferred without nativeViews or the desktop bridge",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "tabs": {
           "status": "unavailable",
-          "limitations": ["nativeViews-or-legacy-bridge-required"],
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
           "evidence": [
             {
               "source": "sidebar-facts",
               "confidence": "absent",
-              "detail": "sidebar automation cannot be inferred without nativeViews or the desktop bridge",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "referenceCapture": {
           "status": "unavailable",
-          "limitations": ["nativeViews-or-legacy-bridge-required"],
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
           "evidence": [
             {
               "source": "sidebar-facts",
               "confidence": "absent",
-              "detail": "sidebar automation cannot be inferred without nativeViews or the desktop bridge",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "visible-controllable-carrier": {
           "status": "unavailable",
-          "limitations": ["nativeViews-or-legacy-bridge-required"],
+          "limitations": ["nativeViews-or-automation-endpoint-required"],
           "evidence": [
             {
               "source": "sidebar-facts",
               "confidence": "absent",
-              "detail": "sidebar automation cannot be inferred without nativeViews or the desktop bridge",
+              "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]

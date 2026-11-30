@@ -97,109 +97,109 @@
           "evidence": [{"source":"sidebar-facts","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}]
         },
         "cdp": {
-          "status": "available",
-          "limitations": ["legacy-webview","nativeViews-unavailable"],
+          "status": "unknown",
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
           "evidence": [
             {
               "source": "sidebar-facts",
-              "confidence": "inferred",
-              "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
+              "confidence": "absent",
+              "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "liveSnapshot": {
-          "status": "available",
-          "limitations": ["legacy-webview","nativeViews-unavailable"],
+          "status": "unknown",
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
           "evidence": [
             {
               "source": "sidebar-facts",
-              "confidence": "inferred",
-              "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
+              "confidence": "absent",
+              "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "screenshot": {
-          "status": "available",
-          "limitations": ["legacy-webview","nativeViews-unavailable"],
+          "status": "unknown",
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
           "evidence": [
             {
               "source": "sidebar-facts",
-              "confidence": "inferred",
-              "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
+              "confidence": "absent",
+              "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "interaction": {
-          "status": "available",
-          "limitations": ["legacy-webview","nativeViews-unavailable"],
+          "status": "unknown",
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
           "evidence": [
             {
               "source": "sidebar-facts",
-              "confidence": "inferred",
-              "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
+              "confidence": "absent",
+              "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "download": {
-          "status": "available",
-          "limitations": ["legacy-webview","nativeViews-unavailable"],
+          "status": "unknown",
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
           "evidence": [
             {
               "source": "sidebar-facts",
-              "confidence": "inferred",
-              "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
+              "confidence": "absent",
+              "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "cookies": {
-          "status": "available",
-          "limitations": ["legacy-webview","nativeViews-unavailable"],
+          "status": "unknown",
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
           "evidence": [
             {
               "source": "sidebar-facts",
-              "confidence": "inferred",
-              "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
+              "confidence": "absent",
+              "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "tabs": {
-          "status": "available",
-          "limitations": ["legacy-webview","nativeViews-unavailable"],
+          "status": "unknown",
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
           "evidence": [
             {
               "source": "sidebar-facts",
-              "confidence": "inferred",
-              "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
+              "confidence": "absent",
+              "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "referenceCapture": {
-          "status": "available",
-          "limitations": ["legacy-webview","nativeViews-unavailable"],
+          "status": "unknown",
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
           "evidence": [
             {
               "source": "sidebar-facts",
-              "confidence": "inferred",
-              "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
+              "confidence": "absent",
+              "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "visible-controllable-carrier": {
-          "status": "available",
-          "limitations": ["legacy-webview","nativeViews-unavailable"],
+          "status": "unknown",
+          "limitations": ["legacy-automation-endpoint-not-probed","nativeViews-unavailable"],
           "evidence": [
             {
               "source": "sidebar-facts",
-              "confidence": "inferred",
-              "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
+              "confidence": "absent",
+              "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
@@ -207,19 +207,19 @@
       },
       "webPanel": {
         "panel": {
-          "status": "unavailable",
-          "limitations": ["panel-absent"],
-          "evidence": [{"source":"web-panel-facts","confidence":"probed","detail":"web panel host absent","at":"2026-01-01T00:00:00.000Z"}]
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
         },
         "panel-navigation": {
-          "status": "unavailable",
-          "limitations": ["panel-absent"],
-          "evidence": [{"source":"web-panel-facts","confidence":"probed","detail":"web panel host absent","at":"2026-01-01T00:00:00.000Z"}]
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
         },
         "reference-service": {
-          "status": "unavailable",
-          "limitations": ["panel-absent"],
-          "evidence": [{"source":"web-panel-facts","confidence":"probed","detail":"web panel host absent","at":"2026-01-01T00:00:00.000Z"}]
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
         },
         "cdp": {
           "status": "unavailable",
@@ -663,13 +663,13 @@
     },
     "protocols": {"browserBridge":{"version":1,"methods":["acquire","onOpenRequested","release"],"errorCodes":[]}},
     "generatedAt": "2026-01-01T00:00:00.000Z",
-    "cacheKey": "sha256:658490a35d9dc74ed83fb29e3c83e4f2ed195cbd382aef092b37f8dd33a2c50d"
+    "cacheKey": "sha256:a7151d8c30814e30c3bef6f44a3e9352fb6a3ae7a6cd58f01c00b436c8cfa0b9"
   },
   "policy": {
     "schema": "dsh.browser.policy/v1",
-    "revision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6",
+    "revision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782",
     "settingsHash": "sha256:67b7183a7c9f7ec186f44f375d44da187e453061940b922a4b93ea1ea80fa2d3",
-    "capabilityHash": "sha256:658490a35d9dc74ed83fb29e3c83e4f2ed195cbd382aef092b37f8dd33a2c50d",
+    "capabilityHash": "sha256:a7151d8c30814e30c3bef6f44a3e9352fb6a3ae7a6cd58f01c00b436c8cfa0b9",
     "gates": {"execute":true,"download":true,"credentialRead":true,"credentialWrite":true,"remoteView":false,"history":true},
     "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
     "createdAt": "2026-01-01T00:00:01.000Z"
@@ -682,7 +682,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -691,7 +691,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -700,7 +700,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -709,7 +709,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -718,7 +718,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -732,7 +732,7 @@
         {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -746,7 +746,7 @@
         {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -760,7 +760,7 @@
         {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -768,16 +768,8 @@
       "status": "available",
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
-      "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
-      ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -785,16 +777,8 @@
       "status": "available",
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
-      "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
-      ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -802,16 +786,8 @@
       "status": "available",
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
-      "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
-      ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -819,16 +795,8 @@
       "status": "available",
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
-      "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
-      ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -836,16 +804,8 @@
       "status": "available",
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
-      "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
-      ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -853,16 +813,8 @@
       "status": "available",
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
-      "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
-      ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -870,16 +822,8 @@
       "status": "available",
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
-      "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
-      ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -887,16 +831,8 @@
       "status": "available",
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
-      "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
-      ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -904,33 +840,26 @@
       "status": "available",
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
-      "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
-      ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
       "feature": "browser.takeover",
-      "status": "available",
-      "reasonCode": "carrier-capability-available",
-      "messageKey": "compat.status.available",
+      "status": "unknown",
+      "reasonCode": "carrier-capability-unknown",
+      "messageKey": "compat.status.unknown",
+      "userAction": "report-compatibility",
       "evidence": [
         {
           "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
+          "confidence": "absent",
+          "detail": "renderer desktop bridge is present, but its automation endpoint has not been probed",
           "at": "2026-01-01T00:00:00.000Z"
         },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-automation-endpoint-not-probed, nativeViews-unavailable"}
       ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -938,16 +867,8 @@
       "status": "available",
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
-      "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "inferred",
-          "detail": "sidebar automation inferred from the legacy desktop bridge CDP surface",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: legacy-webview, nativeViews-unavailable"}
-      ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -961,7 +882,7 @@
         {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -974,7 +895,7 @@
         {"source":"sidebar-facts","confidence":"probed","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-unavailable-or-unprobed"}
       ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -987,7 +908,7 @@
         {"source":"sidebar-facts","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: childTabs-unavailable-or-unprobed"}
       ],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -996,8 +917,8 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:34f978cf1dc7a316a4ffdf5650b23af883376ee126bec44616e9fc0a909fe3e6"
+      "policyRevision": "sha256:90c2ea37a36f9b70814030510d67474f7726f3bb3e66fc500ad0edfe965fe782"
     }
   ],
-  "summary": {"available":21,"degraded":0,"unavailable":2,"unknown":0}
+  "summary": {"available":20,"degraded":0,"unavailable":2,"unknown":1}
 }
