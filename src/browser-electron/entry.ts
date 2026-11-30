@@ -65,7 +65,7 @@ import { handleCredentialsRequest } from './credential-vault-route.ts'
  * Chrome was indistinguishable from the setting not being written at all.
  */
 const carrierHistory: { readonly reason: string; readonly at: number }[] = []
-import { handleRuntimeProvision, handleRuntimeStatus, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
+import { handleRuntimeProvision, handleRuntimeStatus, kickStatusRefresh, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
 import { createShortcutStore, type ShortcutSettings } from './startpage-shortcuts.ts'
 import { createReferenceService, setReferenceCaptureActionHandler } from '../browser-reference/service.ts'
@@ -899,7 +899,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           path: RUNTIME_STATUS_ROUTE,
           auth: 'required',
           handler: authenticated(ctx, async (request, response) => {
-            if (request.method === 'GET' && isPreferredCarrier(adoptedCarrier)) await adoptedCarrier.refreshStatus()
+            if (request.method === 'GET' && isPreferredCarrier(adoptedCarrier)) kickStatusRefresh(adoptedCarrier)
             await handleRuntimeStatus(request, response, deps)
           }),
         }, 'dsh-builtin-browser: runtime status'))

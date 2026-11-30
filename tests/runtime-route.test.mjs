@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import {
   handleRuntimeProvision,
   handleRuntimeStatus,
+  kickStatusRefresh,
   RUNTIME_PROVISION_ROUTE,
   RUNTIME_STATUS_ROUTE,
 } from '../lib/browser-electron/runtime-route.js'
@@ -140,4 +141,18 @@ test('each route rejects the other verb', async () => {
 test('the paths are the ones the panel fetches', () => {
   assert.equal(RUNTIME_STATUS_ROUTE, '/dsh-builtin-browser/runtime-status')
   assert.equal(RUNTIME_PROVISION_ROUTE, '/dsh-builtin-browser/runtime-provision')
+})
+
+test('a slow carrier refresh never holds the readiness read', async () => {
+  // The extension carrier's refreshStatus() connects to the native relay — seconds when the
+  // relay is stale. The read answers with the last-known status instead of sitting in
+  // "Checking…"; the refreshed reading lands on the next poll.
+  let gate
+  const carrier = { refreshStatus: () => new Promise(resolve => { gate = resolve }) }
+  const started = Date.now()
+  kickStatusRefresh(carrier)
+  assert.ok(Date.now() - started < 100, 'kickStatusRefresh returns immediately')
+  kickStatusRefresh(undefined)
+  gate?.()
+  await new Promise(setImmediate)
 })
