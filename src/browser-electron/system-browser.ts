@@ -1203,7 +1203,12 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
 
   createView(identity?: BrowserTabWireId): ElectronViewHandle {
     const viewId = identity ?? tabWireId({ owner: 'standalone', session: randomUUID(), tab: randomUUID() })
-    readTabHandle(viewId)
+    const handleIdentity = readTabHandle(viewId)
+    const sessionKey = `${handleIdentity.owner}\0${handleIdentity.session}`
+    // The first view a session materializes may inherit a prepared single-page browser. Every
+    // later view is an explicit additional/replacement tab and must get its own target instead.
+    if (this.viewSessions.has(sessionKey)) this.freshTargetViews.add(viewId)
+    else this.viewSessions.add(sessionKey)
     return {
       id: viewId,
       // This is the real browser, not Electron: CDP's JPEG encoder works here, so the
@@ -1315,6 +1320,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
   destroyView(handle: ElectronViewHandle, _options?: { readonly keepPage?: boolean }): void {
     const cachedView = this.views.get(handle.id)
     this.views.delete(handle.id)
+    this.freshTargetViews.delete(handle.id)
     if (cachedView === undefined) return
     const session = cachedView.session
     const targetId = this.sessions.get(session)
@@ -1522,14 +1528,14 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     this.targetBuilds.set(client, building)
     await previous
     try {
-      const adopted = this.attachedExistingBrowser
+      const freshTarget = this.freshTargetViews.has(viewId)
+      const adopted = this.attachedExistingBrowser && !freshTarget
         ? await this.adoptSingleContentTarget(client) ?? await this.adoptBlankTarget(client)
         : await this.adoptBlankTarget(client)
       const targetId = adopted ?? await this.createTarget(client, viewId)
       const attached = await client.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: string }
       const sessionId = attached?.sessionId
       if (typeof sessionId !== 'string') throw new Error('dsh-builtin-browser: the browser did not attach to the new page')
-      if (adopted !== undefined) this.rememberTarget(client, targetId, viewId)
       await this.clearDisplays(client, sessionId, targetId)
       await this.presentAsChrome(client, sessionId)
       this.sessions.set(sessionId, targetId)
@@ -1582,9 +1588,10 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     const claimed = new Set(this.sessions.values())
     const content = listed.targetInfos.filter(entry => entry.type === 'page'
       && typeof entry.targetId === 'string'
-      && !claimed.has(entry.targetId)
       && !isInternalTargetUrl(entry.url))
-    return content.length === 1 ? content[0]?.targetId : undefined
+    if (content.length !== 1) return undefined
+    const targetId = content[0]?.targetId
+    return targetId !== undefined && !claimed.has(targetId) ? targetId : undefined
   }
 
   private async adoptBlankTarget(client: CdpClient): Promise<string | undefined> {
@@ -1906,6 +1913,12 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
 
   /** Serialises page selection/creation and attachment for each browser connection. */
   private readonly targetBuilds = new WeakMap<CdpClient, Promise<void>>()
+
+  /** owner/session pairs that have already minted their first view. */
+  private readonly viewSessions = new Set<string>()
+
+  /** Additional tabs in a session, which must never inherit a prepared browser page. */
+  private readonly freshTargetViews = new Set<string>()
 
   /** sessionId -> targetId, so a destroyed view can close the right page. */
   private readonly sessions = new Map<string, string>()

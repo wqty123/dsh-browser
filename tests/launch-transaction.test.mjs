@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SystemBrowserViewHost } from '../lib/browser-electron/system-browser.js'
+import { readTabHandle, tabWireId } from '../lib/browser/handles.js'
 import { createFakeBrowser } from './fixtures/fake-cdp-browser.mjs'
 
 beforeEach(t => {
@@ -54,9 +55,13 @@ test('attaching to a browser with one content page adopts that page instead of h
   writeFileSync(join(dir, 'DevToolsActivePort'), `${browser.port}\n`)
   const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'unused' }, dir)
   try {
-    await host.createView().sendCommand('Runtime.evaluate', { expression: '1' })
+    const view = host.createView()
+    await view.sendCommand('Runtime.evaluate', { expression: '1' })
     assert.deepEqual(browser.attached, ['prepared-content'])
     assert.deepEqual(browser.created, [], 'the prepared page is the session; no blank target is created')
+    const owning = readTabHandle(view.id)
+    await assert.rejects(host.closePage(tabWireId({ owner: owning.owner, session: owning.session, tab: 'page:prepared-content' })), /detach-only/)
+    assert.deepEqual(browser.closed, [], 'adopting a personal tab must not make it closable')
   } finally {
     host.dispose()
     await browser.kill()
@@ -79,6 +84,50 @@ test('attaching to a browser with multiple content pages does not guess among th
     assert.deepEqual(browser.attached, [browser.created[0]])
     assert.equal(browser.attached.includes('content-one'), false)
     assert.equal(browser.attached.includes('content-two'), false)
+  } finally {
+    host.dispose()
+    await browser.kill()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+
+test('an explicit additional tab never inherits the prepared page', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-launch-newtab-attach-'))
+  const browser = createFakeBrowser({ browserName: 'Chrome/156', pages: [
+    { targetId: 'prepared-content', type: 'page', url: 'https://example.test/prepared' },
+  ] })
+  await browser.listen()
+  writeFileSync(join(dir, 'DevToolsActivePort'), `${browser.port}\n`)
+  const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'unused' }, dir)
+  try {
+    const scope = { owner: 'owner', session: 'session' }
+    host.createView(tabWireId({ ...scope, tab: 'initial' }))
+    const added = host.createView(tabWireId({ ...scope, tab: 'added' }))
+    await added.sendCommand('Runtime.evaluate', { expression: '1' })
+    assert.equal(browser.created.length, 1, 'the explicit tab gets its own target')
+    assert.deepEqual(browser.attached, [browser.created[0]])
+  } finally {
+    host.dispose()
+    await browser.kill()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a claimed page does not make a remaining ambiguous page look single', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-launch-claimed-attach-'))
+  const browser = createFakeBrowser({ browserName: 'Chrome/156', pages: [
+    { targetId: 'content-one', type: 'page', url: 'https://one.example.test/' },
+    { targetId: 'content-two', type: 'page', url: 'https://two.example.test/' },
+  ] })
+  await browser.listen()
+  writeFileSync(join(dir, 'DevToolsActivePort'), `${browser.port}\n`)
+  const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'unused' }, dir)
+  try {
+    await host.adoptPage(tabWireId({ owner: 'human', session: 'human-session', tab: 'page:content-one' }))
+    await host.createView().sendCommand('Runtime.evaluate', { expression: '1' })
+    assert.equal(browser.created.length, 1, 'two content pages remain ambiguous even when one is claimed')
+    assert.deepEqual(browser.attached, ['content-one', browser.created[0]])
   } finally {
     host.dispose()
     await browser.kill()
