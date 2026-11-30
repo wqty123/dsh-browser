@@ -46,8 +46,12 @@ export function publishCredentialCandidate(input: Omit<CredentialCandidate, 'id'
   if (old !== undefined) erase(old)
   const candidate = { ...input, origin, id: crypto.randomUUID(), createdAt: Date.now() }
   candidates.set(key(input.owner, input.pageId), candidate)
+  // Do not close over `input`: its password string must become collectable as soon as the
+  // candidate is dismissed, replaced, or its page closes, rather than when this timer fires.
+  const owner = input.owner
+  const pageId = input.pageId
   const timer = setTimeout(() => {
-    const mapKey = key(input.owner, input.pageId)
+    const mapKey = key(owner, pageId)
     if (candidates.get(mapKey)?.id !== candidate.id) return
     candidates.delete(mapKey)
     erase(candidate)
