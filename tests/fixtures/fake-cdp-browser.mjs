@@ -23,12 +23,17 @@ import { createServer } from 'node:http'
  *   adoption pass a Chrome-like name explicitly.
  * @param options.blanks - target ids that exist as blank pages BEFORE this client connects, which
  *   is the state a real Chrome is in (it opens more than one page on start).
+ * @param options.pages - targets with their own `url`/`type` that exist BEFORE this client
+ *   connects, for a browser the human already has pages open in.
  * @param options.failAttaches - number of initial attach commands refused, for creation recovery.
  */
 function createFakeBrowser(options = {}) {
   const browserName = options.browserName ?? 'Fake/1.0'
   /** Pages that exist before the client connects; never created by a command. */
-  const preexisting = [...(options.blanks ?? [])]
+  const preexisting = [
+    ...(options.blanks ?? []).map(targetId => ({ targetId, type: 'page', url: 'about:blank' })),
+    ...(options.pages ?? []).map(page => ({ type: 'page', ...page })),
+  ]
   /** Pages created through `Target.createTarget`. */
   const created = []
   /** Target ids closed through `Target.closeTarget`. */
@@ -112,10 +117,11 @@ function createFakeBrowser(options = {}) {
       // existed before the client connected can be missing from it. That is the failure the
       // first attempt at this fix hit silently, so the fake reproduces it.
       if (!discoveryEnabled) listedBeforeDiscovery += 1
-      const ids = discoveryEnabled ? [...preexisting, ...created] : [...created]
+      const fresh = created.map(targetId => ({ targetId, type: 'page', url: 'about:blank' }))
+      const infos = discoveryEnabled ? [...preexisting, ...fresh] : fresh
       return {
         id: message.id,
-        result: options.invalidInventory ? {} : { targetInfos: ids.map(targetId => ({ targetId, type: 'page', url: 'about:blank' })) },
+        result: options.invalidInventory ? {} : { targetInfos: infos.map(info => ({ ...info })) },
       }
     }
     if (message.method === 'Target.closeTarget') {

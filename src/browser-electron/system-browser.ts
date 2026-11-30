@@ -197,6 +197,18 @@ function isBlankUrl(url: unknown): boolean {
     || url.startsWith('chrome://new-tab-page')
 }
 
+/**
+ * Whether a target URL belongs to the browser itself rather than to something the user opened.
+ *
+ * Wider than {@link isBlankUrl} on purpose: nothing is closed on its strength, it only keeps
+ * DevTools, extension, settings and blank pages from counting as "the page the user is on".
+ * @param url - the target's reported URL.
+ */
+function isInternalUrl(url: unknown): boolean {
+  if (typeof url !== 'string' || url === '') return true
+  return /^(?:about|chrome|chrome-extension|chrome-untrusted|chrome-search|devtools|edge|extension|view-source):/iu.test(url)
+}
+
 function expandLocation(location: string, env: NodeJS.ProcessEnv): string {
   return location.replace(/%([^%]+)%/g, (whole, name: string) =>
     env[name] ?? env[name.toUpperCase()] ?? env[name.toLowerCase()] ?? whole)
@@ -497,6 +509,8 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
   private readonly stubborn: ChildProcess[] = []
   private readonly ownership: BrowserProcessOwnership
   private readonly ownedClients = new WeakMap<CdpClient, ChildProcess>()
+  /** Connections made through `DSH_BROWSER_ATTACH_PORT` to a browser the human started. */
+  private readonly externalClients = new WeakSet<CdpClient>()
   private readonly ownedChildren = new WeakSet<ChildProcess>()
   private readonly createdTargets = new WeakMap<CdpClient, Map<string, BrowserTabWireId>>()
   private readonly browser: DetectedBrowser
@@ -781,6 +795,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     const attached = Number.isSafeInteger(explicitPort) && explicitPort > 0
       ? await this.adoptRunningBrowser('explicit attach port', explicitPort, deadline) : undefined
     if (attached !== undefined) {
+      this.externalClients.add(attached)
       ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'attached'
       return attached
     }
@@ -1502,8 +1517,11 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     this.targetBuilds.set(client, building)
     await previous
     try {
-      const adopted = await this.adoptBlankTarget(client)
-      const targetId = adopted ?? await this.createTarget(client, viewId)
+      // Attached to the human's own browser with exactly one page of theirs open: drive that page,
+      // as browser-use does, instead of opening a tab beside it. It stays detach-only.
+      const userPage = await this.soleUserTarget(client)
+      const adopted = userPage === undefined ? await this.adoptBlankTarget(client) : undefined
+      const targetId = userPage ?? adopted ?? await this.createTarget(client, viewId)
       const attached = await client.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: string }
       const sessionId = attached?.sessionId
       if (typeof sessionId !== 'string') throw new Error('dsh-builtin-browser: the browser did not attach to the new page')
@@ -1557,6 +1575,30 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
       return entry.targetId
     }
     return undefined
+  }
+
+  /**
+   * The one unclaimed user page of an externally attached browser, if there is exactly one.
+   *
+   * Zero or several candidates return undefined, so the caller keeps its usual blank-or-create
+   * path and the human picks among several through `dsh_browser_list_tabs`. Internal pages and
+   * pages this host created are not the user's and are not counted.
+   */
+  private async soleUserTarget(client: CdpClient): Promise<string | undefined> {
+    if (!this.externalClients.has(client)) return undefined
+    const listed = await client.send('Target.getTargets', {}) as {
+      targetInfos?: Array<{ targetId?: string; type?: string; url?: string }>
+    }
+    if (!Array.isArray(listed?.targetInfos)) throw new Error('dsh-builtin-browser: the browser did not acknowledge its target inventory')
+    const claimed = new Set(this.sessions.values())
+    const created = this.createdTargets.get(client)
+    const candidates = listed.targetInfos.filter(entry => entry.type === 'page'
+      && typeof entry.targetId === 'string'
+      && !isInternalUrl(entry.url)
+      && created?.has(entry.targetId) !== true)
+    if (candidates.length !== 1) return undefined
+    const only = candidates[0]!.targetId as string
+    return claimed.has(only) ? undefined : only
   }
 
   /** Create one page, refusing to go on without an id. */
