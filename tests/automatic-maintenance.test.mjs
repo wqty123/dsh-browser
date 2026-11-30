@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { commitAutomaticMaintenance, identifyDesktopProcesses, maintenanceProgressLaunchOptions, readAutomaticMaintenance, startAutomaticMaintenance, startMaintenanceProgressNotification, waitForDesktopExit, waitForDesktopExitOrTerminate } from '../lib/browser-electron/automatic-maintenance.js'
+import { closeStaleMaintenanceProgressWindows, commitAutomaticMaintenance, identifyDesktopProcesses, maintenanceProgressLaunchOptions, readAutomaticMaintenance, startAutomaticMaintenance, startMaintenanceProgressNotification, waitForDesktopExit, waitForDesktopExitOrTerminate } from '../lib/browser-electron/automatic-maintenance.js'
 import { runMaintenanceLifecycle } from '../lib/browser-electron/maintenance-lifecycle.js'
 
 const processRoot = join(tmpdir(), 'desktop-process-fixture')
@@ -325,4 +325,35 @@ test('the real notification broker remains disabled in the test process', async 
   })
   assert.equal(result.started, false)
   assert.match(result.error, /disabled in tests/)
+})
+
+test('a new progress window supersedes the failure windows of earlier jobs', async t => {
+  const f = fixture(t)
+  const base = dirname(f.jobDirectory)
+  for (const [jobId, pid] of [['install-a1b2c3', 1111], ['uninstall-d4e5f6', 2222]]) {
+    const dir = join(base, jobId)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'progress-notification.json'), JSON.stringify({ started: true, at: '2026-11-30T00:00:00.000Z', pid, jobId }))
+  }
+  const killed = []
+  const closed = await closeStaleMaintenanceProgressWindows(f.jobDirectory, {
+    execute: async (command, args) => { killed.push(args.join(' ')); return { code: 0, output: '', stdout: '' } },
+  })
+  assert.equal(closed, process.platform === 'win32' ? 2 : 2)
+  if (process.platform === 'win32') {
+    assert.equal(killed.length, 2)
+    assert.ok(killed.some(a => a.includes('1111')))
+    assert.ok(killed.some(a => a.includes('2222')))
+    assert.ok(killed.every(a => !a.includes('2468')))
+  }
+  // The launch path also closes stale windows before its own notification opens.
+  let closeCalls = 0
+  const result = await startMaintenanceProgressNotification({ jobId: f.id, directory: f.jobDirectory }, {
+    powershellPath: () => 'C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',
+    helperExists: () => true,
+    closeStale: async directory => { closeCalls += 1; assert.equal(directory, f.jobDirectory); return 2 },
+    launch: async () => ({ pid: 2468 }),
+  })
+  assert.equal(result.started, true)
+  assert.equal(closeCalls, 1)
 })

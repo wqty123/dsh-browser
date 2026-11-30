@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import { connect, createServer, type Server } from 'node:net'
 import { existsSync, readFileSync } from 'node:fs'
-import { cp, mkdir, open, readFile, stat as statAsync, unlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, open, readFile, readdir, stat as statAsync, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { prepareBridgeMaintenance } from './bridge-maintenance.ts'
@@ -511,6 +511,42 @@ export interface MaintenanceProgressDeps {
   readonly launch?: (options: MaintenanceBrokerOptions) => Promise<MaintenanceBrokerResult>
   readonly helperExists?: (path: string) => boolean
   readonly powershellPath?: () => string
+  readonly closeStale?: (directory: string) => Promise<number>
+}
+
+/**
+ * Close progress windows left behind by earlier jobs: a failed or cancelled window stays
+ * open until its ten-minute timeout, so a later run supersedes it when its own window
+ * starts rather than letting a stale "did not finish" outlive the job that replaces it.
+ */
+export async function closeStaleMaintenanceProgressWindows(
+  directory: string,
+  deps: { readonly execute?: typeof execute } = {},
+): Promise<number> {
+  const base = dirname(directory)
+  const current = basename(directory)
+  let closed = 0
+  let entries: string[]
+  try {
+    entries = (await readdir(base, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name)
+  } catch {
+    return 0
+  }
+  for (const entry of entries) {
+    if (entry === current || !/^(?:install|uninstall|reinstall)-[A-Za-z0-9]+$/.test(entry)) continue
+    try {
+      const record = JSON.parse(await readFile(join(base, entry, 'progress-notification.json'), 'utf8')) as {
+        started?: unknown; pid?: unknown; jobId?: unknown
+      }
+      if (record?.started !== true || record?.jobId !== entry
+        || typeof record?.pid !== 'number' || !Number.isInteger(record.pid) || record.pid <= 0) continue
+      // Exit races are expected: the window may already be closing on its own timer.
+      if (process.platform === 'win32')
+        await (deps.execute ?? execute)('taskkill', ['/F', '/T', '/PID', String(record.pid)], 15_000).catch(() => {})
+      closed += 1
+    } catch { /* a missing or half-written record is not actionable */ }
+  }
+  return closed
 }
 
 /** Data-only argv for the independent, read-only progress window. This function starts nothing. */
@@ -554,6 +590,9 @@ export async function startMaintenanceProgressNotification(
       throw error
     }
     if (!(deps.helperExists ?? existsSync)(progressPath)) throw new Error('the packaged maintenance progress window is unavailable')
+    // A stale failure window from an earlier job must not outlive this run's window.
+    await (deps.closeStale ?? closeStaleMaintenanceProgressWindows)(directory)
+      .catch(error => reportMaintenanceFailure('cannot close a stale maintenance progress window', error))
     const launched = await (deps.launch ?? launchMaintenanceBroker)(request)
     result = { started: true, at: new Date().toISOString(), pid: launched.pid }
   } catch (error) {
