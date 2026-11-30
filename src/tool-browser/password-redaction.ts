@@ -9,12 +9,19 @@ export function hiddenPasswordMarker(text: string): string {
 }
 
 /**
- * Replace verbatim occurrences of a known password secret in diagnostic or error text
- * with its hidden/length marker. Call only when the input is known or targeted as a password.
+ * Replace verbatim and JSON-escaped occurrences of a known password secret in diagnostic,
+ * worker-formatted JSON, or error text with its hidden/length marker.
+ * Call only when the input is known or targeted as a password.
  */
 export function scrubSecret(message: string, secret: string): string {
-  if (secret === '' || !message.includes(secret)) return message
-  return message.split(secret).join(hiddenPasswordMarker(secret))
+  if (secret === '') return message
+  const marker = hiddenPasswordMarker(secret)
+  let out = message.includes(secret) ? message.split(secret).join(marker) : message
+  const jsonEscaped = JSON.stringify(secret).slice(1, -1)
+  if (jsonEscaped !== secret && out.includes(jsonEscaped)) {
+    out = out.split(jsonEscaped).join(marker)
+  }
+  return out
 }
 
 /** Scrub a list of known secrets (longest first so substrings do not fragment matches). */

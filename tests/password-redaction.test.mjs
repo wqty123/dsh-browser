@@ -357,4 +357,17 @@ test('dsh_browser_code redacts password values across output, error traces, and 
   const finalizedText = finalized.map(block => block.text ?? '').join('\n')
   assert.ok(!finalizedText.includes(SECRET), 'finalizeContent must not contain password plaintext')
   assert.match(finalizedText, /\[hidden password, 16 chars\]/)
+
+  // 4. JSON-escaped passwords (quotes/backslashes) are also redacted from worker-formatted JSON output
+  const trickySecret = 'p"a\\s\nword'
+  const escapedRun = await codeTool.execute({
+    code: `
+      await type('#pwd', ${JSON.stringify(trickySecret)})
+      print({ leaked: ${JSON.stringify(trickySecret)} })
+    `,
+  }, exec)
+  assert.equal(escapedRun.ok, true)
+  assert.ok(!escapedRun.output.includes(trickySecret))
+  assert.ok(!escapedRun.output.includes(JSON.stringify(trickySecret).slice(1, -1)))
+  assert.match(escapedRun.output, /\[hidden password, 10 chars\]/)
 })
