@@ -64,6 +64,14 @@ test('compat report route refuses writes and cross-site reads without collecting
   }
 })
 
+
+test('report redaction masks absolute executable paths containing spaces', async () => {
+  const spaced = facts()
+  spaced.carriers.chrome.cdp.evidence.forEach(row => { row.detail = '/opt/company browser/chrome' })
+  const report = createCompatReport({ collect: () => spaced })
+  assert.equal(JSON.stringify(report).includes('/opt/company browser/chrome'), false)
+})
+
 test('user action mapping is stable, structured, and unique', () => {
   assert.equal(compatUserAction('choose-chrome')?.kind, 'carrier')
   assert.equal(compatUserAction('missing') , undefined)

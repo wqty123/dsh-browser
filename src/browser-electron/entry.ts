@@ -75,6 +75,7 @@ const PLUGIN_VERSION: string | undefined = (() => {
 })()
 import { CARRIER_REFRESH_MIN_INTERVAL_MS, handleRuntimeProvision, handleRuntimeStatus, kickStatusRefresh, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
 import { COMPAT_REPORT_ROUTE, handleCompatReport } from './compat-route.ts'
+import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
 import { createShortcutStore, type ShortcutSettings } from './startpage-shortcuts.ts'
 import { createReferenceService, setReferenceCaptureActionHandler } from '../browser-reference/service.ts'
@@ -933,7 +934,13 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           kind: 'exact',
           path: COMPAT_REPORT_ROUTE,
           auth: 'required',
-          handler: authenticated(ctx, (request, response) => handleCompatReport(request, response, { pluginVersion: PLUGIN_VERSION })),
+          handler: authenticated(ctx, (request, response) => handleCompatReport(request, response, {
+            pluginVersion: PLUGIN_VERSION,
+            collect: options => collectCompatibilityFacts({
+              ...options,
+              ...process.versions.electron === undefined ? { web: true, webPanelPresent: true } : {},
+            }),
+          })),
         }, 'dsh-builtin-browser: compatibility report'))
       })
     } catch {
