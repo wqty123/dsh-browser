@@ -1443,6 +1443,28 @@ for (const mode of ['timeout', 'failed', 'missing-identity', 'foreign-identity',
   })
 }
 
+test('a placed tab whose panel never mounts refuses fast instead of hanging to the deadline', async () => {
+  const f = transactionFixture()
+  const reader = createBrowserInitializationReader(
+    (_owner, tab) => f.journal.get(tab),
+    listener => { f.listeners.add(listener); return () => f.listeners.delete(listener) },
+    (_owner, tab) => {
+      const page = f.pages.get(tab)
+      return page?.ready ? { url: page.url, guestId: String(page.guestId) } : undefined
+    },
+    undefined,
+    () => false, // the conversation's panel controller never mounts
+  )
+  const { panel } = await mount({ render: false, sidebarRight: f.service, document: f.fixture.document, initializationReader: reader })
+  const start = Date.now()
+  const result = await panel.initializePanel('session-a', 'https://page.example/', { viewId: 'v', deadline: Date.now() + 30_000 })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'panel-initialization-failed')
+  assert.match(result.reason, /panel.*did not mount|never arrive/i)
+  assert.ok(Date.now() - start < 15_000, `refusal took ${Date.now() - start}ms; the mount grace must not wait for the 30s deadline`)
+  assert.equal(f.listeners.size, 0)
+})
+
 test('a successor cancels the pending transaction and keeps the same native tab', async () => {
   const f = transactionFixture()
   f.service.navigateTabIn = (owner, tabId, options) => {
