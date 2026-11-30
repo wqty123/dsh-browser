@@ -43,6 +43,10 @@ test('HostProfile preserves shell classification without turning versions into c
   assert.equal(web.patch.surface, 'web-client')
   assert.equal(web.patch.allowed, false)
 
+  const webWithDesktop = hostProfile({ shell: shell('official-supported'), web: true, platform: 'linux' })
+  assert.equal(webWithDesktop.kind, 'web')
+  assert.equal(webWithDesktop.patch.surface, 'web-client')
+
   const none = hostProfile({ shell: shell('none'), platform: 'linux' })
   assert.equal(none.kind, 'none')
   assert.equal(none.patch.reasonCode, 'host-absent')
@@ -168,6 +172,16 @@ test('collectCompatibilityFacts aggregates fixture facts without real machine pr
   assert.equal(result.settings.gates.download, false)
   assert.equal(result.carriers.electron.cdp.status, 'available')
   assert.equal(result.carriers.sidebar.sidebar.status, 'unknown')
+
+  const webResult = collectCompatibilityFacts({
+    web: true,
+    shell: shell('official-supported'),
+    scope: {},
+    settings,
+    system: { chrome: { detected: false }, edge: { detected: false }, electron: { detected: false } },
+  })
+  assert.equal(webResult.host.kind, 'web')
+  assert.equal(webResult.carriers.webPanel.panel.status, 'available')
   assert.equal(result.generatedAt, '2026-01-01T00:00:00.000Z')
   assert.match(result.cacheKey, /^sha256:/)
 })

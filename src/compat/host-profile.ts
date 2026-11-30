@@ -44,14 +44,12 @@ function patchOf(kind: HostProfile['kind'], shell: DesktopShellReport | undefine
 }
 
 /**
- * Build one HostProfile. `web` wins over a negative desktop probe because "we are the web client"
- * and "no desktop install exists on this machine" are different facts.
+ * Build one HostProfile. An explicit web-client signal wins even when a desktop install is also
+ * present: installing Desktop on the machine does not make this host process a Desktop host.
  */
 export function hostProfile(input: HostProfileInput): HostProfile {
   const shell = input.shell
-  const kind: HostProfile['kind'] = input.web === true && (shell === undefined || shell.kind === 'none')
-    ? 'web'
-    : shell?.kind ?? 'none'
+  const kind: HostProfile['kind'] = input.web === true ? 'web' : shell?.kind ?? 'none'
   const details: EvidenceRef[] = []
   if (shell !== undefined) {
     details.push(evidence('desktop-shell', shell.kind === 'none' ? 'absent' : 'verified', shell.reason, input.at))
