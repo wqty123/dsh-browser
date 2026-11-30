@@ -705,10 +705,13 @@ const react = require("react")
     }, [read, readBridgeJob, channel])
 
     useEffect(() => {
-      if (!bridgeActive) return undefined
-      const timer = setTimeout(() => { void readBridgeJob() }, 1000)
+      // An active job polls fast, a retryable one slowly: a cancelled job shown here can be
+      // retried from another surface, and without a poll its "maintenance cancelled" line would
+      // stay after the retry completed.
+      if (!bridgeActive && bridgeRetryable !== true) return undefined
+      const timer = setTimeout(() => { void readBridgeJob() }, bridgeActive ? 1000 : 5000)
       return () => clearTimeout(timer)
-    }, [bridgeActive, bridgeJob, bridgePollVersion, readBridgeJob])
+    }, [bridgeActive, bridgeRetryable, bridgeJob, bridgePollVersion, readBridgeJob])
 
     // Poll only while a download is running: that is the one state that changes on its own, and a
     // poll in any other state would be a background request per panel per two seconds forever.
@@ -2751,7 +2754,9 @@ const react = require("react")
       }
     })
 
+    let bridgePoll
     ctx.effect(() => () => {
+      if (bridgePoll !== undefined) { clearTimeout(bridgePoll); bridgePoll = undefined }
       stop()
       unmount()
       refreshWatchEntry = () => {}
@@ -2769,6 +2774,11 @@ const react = require("react")
      * would be a worse problem than the one this line solves.
      */
     const showBridgeStatus = async () => {
+      // Re-entry clears a notice from the last check: a bridge that came back since then must not
+      // leave its "maintenance was interrupted" line on screen (the notice outlived a successful
+      // retry before this).
+      if (bridgePoll !== undefined) { clearTimeout(bridgePoll); bridgePoll = undefined }
+      panel.querySelector(".dsh-bw-watch-bridge")?.remove()
       let status
       try {
         const response = await fetch(BRIDGE_STATUS_ROUTE, { headers: { accept: "application/json" } })
@@ -2783,11 +2793,17 @@ const react = require("react")
       // without a desktop install has nothing to repair here.
       if (status.state === "installed" || status.present !== true) return
       // A maintenance job the user never saw finish is the silent half-install: say it needs a
-      // retry, not only that the bridge is absent.
+      // retry, not only that the bridge is absent. A job still running re-checks instead — its
+      // completion is what removes this notice.
       let retryable = false
+      let active = false
       try {
         const response = await fetch(AUTOMATIC_MAINTENANCE_ROUTE, { headers: { accept: "application/json" } })
-        if (response.ok) retryable = (await response.json())?.retryable === true
+        if (response.ok) {
+          const job = await response.json()
+          retryable = job?.retryable === true
+          active = ["armed", "closing", "installing", "restarting", "verifying"].includes(job?.job?.phase)
+        }
       } catch { /* no maintenance answer keeps the plain banner */ }
       const notice = make("div", "dsh-bw-watch-bridge")
       const line = make("div", "dsh-bw-watch-bridge-line",
@@ -2799,6 +2815,9 @@ const react = require("react")
         notice.appendChild(code)
       }
       panel.insertBefore(notice, panel.firstChild)
+      // A running retry re-checks quickly; a cancelled one slowly — the retry can come from the
+      // settings dialog while this panel is open, and only a re-check removes the notice on success.
+      if (active || retryable) bridgePoll = setTimeout(() => { void showBridgeStatus() }, active ? 3000 : 6000)
     }
 
     /**
