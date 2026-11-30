@@ -4,6 +4,7 @@ import { forgetCursor } from './virtual-cursor.ts'
 import { documentReady, mainDocument, type DocumentIdentity } from './document-readiness.ts'
 import type { BrowserOpenRequest, BrowserSessionId } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
+import { epochUrl } from '../browser/invocation.ts'
 import { PROVIDER_TIMEOUTS, CDP_PAGE_NAVIGATE, delay, withTimeout, handleSendEvaluate, type ElectronViewHandle, type Tab, type Session, type CdpNavigateParams } from './provider-core.ts'
 import { ProviderTabs } from './provider-tabs.ts'
 
@@ -33,6 +34,20 @@ export abstract class ProviderNavigation extends ProviderTabs {
     signal = transaction.signal
     if (request.newTab !== true && await this.adoptMatchingPage(s, request.url, tab, navigation, signal)) return
     await this.navigateTab(s, tab, request.url, navigation, signal)
+  }
+
+  /** Active main-document epoch, or undefined when the view has no live acknowledged document. */
+  async pageEpoch(session: BrowserSessionId, signal?: AbortSignal): Promise<import('../browser/invocation.ts').PageEpoch | undefined> {
+    try {
+      const tab = this.activeTab(this.session(session))
+      // Receipts are observational, so this probe must not use documentIdentity()'s timeout
+      // interrupt/quarantine path. A frame-tree read failure simply means no epoch was available.
+      const tree = await tab.handle.sendCommand('Page.getFrameTree', undefined, { present: false, initialize: false })
+      const document = mainDocument(tree, { allowErrorDocument: true })
+      return { frameId: document.id, loaderId: document.loaderId, url: epochUrl(document.url) }
+    } catch {
+      return undefined
+    }
   }
 
   /** Navigate the active tab's view to a URL, honoring HTTP(S)-only admission. */

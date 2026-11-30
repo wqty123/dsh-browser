@@ -9,6 +9,7 @@
 
 import { pageOperationScript } from '../tool-browser/page-probe.ts'
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
+import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -245,6 +246,18 @@ export class BrowserRuntime extends Service {
   async open(label?: string): Promise<BrowserSessionId> {
     return this.resolveProvider().open(label)
   }
+
+  /** Provider backing a session when selection succeeds; undefined instead of throwing for receipts. */
+  providerIdForSession(session?: BrowserSessionId): string | undefined {
+    try { return this.resolveProvider(session).id } catch { return undefined }
+  }
+
+  /** Main-document epoch for correlation, when the selected carrier can read it. */
+  async pageEpoch(session: BrowserSessionId, signal?: AbortSignal): Promise<PageEpoch | undefined> {
+    const provider = this.resolveProvider(session)
+    return provider.pageEpoch?.(session, signal)
+  }
+
 
   /** Register an explicit sidebar-only opener, independent of the default carrier. */
   registerPanelProvider(factory: (label?: string) => Promise<BrowserProvider | undefined>): () => void {

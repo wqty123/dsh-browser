@@ -25,7 +25,13 @@ import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
 import { referenceTools } from './tools-reference.ts'
 import { ptcRuntimeActive, registerTool } from '../compat/host-features.ts'
-import { collectToolProjection, type ToolProjectionEntry } from '../compat/tool-projection.ts'
+import { projectTools, type ToolProjectionEntry } from '../compat/tool-projection.ts'
+import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
+import { compileCapabilityInventory } from '../compat/capability-inventory.ts'
+import { compileCompatibilityDecisions } from '../compat/decision-compiler.ts'
+import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
+import { readSettingsFacts } from '../compat/settings-facts.ts'
+import { compilePolicySnapshot } from '../compat/policy-snapshot.ts'
 
 export { READ_ONLY_TOOLS, internals } from './state.ts'
 
@@ -147,8 +153,20 @@ export function apply(ctx: Context, config: Config = {}): void {
   const loaded = new Set<string>()
   const projectedNames = [...new Set([...REGISTRATION_ORDER, CODE_TOOL, TAKEOVER_TOOL])]
   let projection: ReadonlyMap<string, ToolProjectionEntry> = new Map()
-  try { projection = collectToolProjection(projectedNames) } catch { projection = new Map() }
+  let inventoryCacheKey: string | undefined
+  let initialPolicyRevision: string | undefined
+  try {
+    const facts = collectCompatibilityFacts()
+    const inventory = compileCapabilityInventory(facts)
+    inventoryCacheKey = inventory.cacheKey
+    const policy = compilePolicySnapshot(facts.settings, inventory.cacheKey, facts.generatedAt)
+    initialPolicyRevision = policy.revision
+    projection = projectTools(projectedNames, compileCompatibilityDecisions(inventory, policy))
+  } catch { projection = new Map() }
   const projectionFor = (name: string): ToolProjectionEntry | undefined => projection.get(name)
+  const policyRevision = (): string | undefined => {
+    try { return compilePolicySnapshot(readSettingsFacts(), inventoryCacheKey ?? 'registration-projection-unavailable').revision } catch { return initialPolicyRevision }
+  }
   const initialSettings = settingsStore.get()
   const authEverUseful = initialSettings.credentials.allowRead !== false || initialSettings.actions.allowCredentialWrite !== false
   const initiallyVisible = (name: string): boolean => projectionFor(name)?.visible !== false && (name !== 'dsh_browser_auth' || authEverUseful)
@@ -160,26 +178,73 @@ export function apply(ctx: Context, config: Config = {}): void {
       definition = { ...definition,
         ...projected !== undefined && projected.status !== 'available' ? { description: `${definition.description} Compatibility: ${projected.status} (${projected.reasonCodes.join(', ') || projected.status}).` } : {},
         execute: async (args, exec) => {
-        if (projected?.visible === false) {
-          throw new BrowserToolError(`browser: ${name} is not available in this host (${projected.reasonCodes.join(', ') || projected.status}); see ${COMPAT_REPORT_ROUTE}`, 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
-        }
         const owner = taskKey(exec)
-        if (name !== TAKEOVER_TOOL && takeovers.blocks(owner)
-          && (!READ_ONLY_TOOLS.has(name) || ['dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_reference_reveal'].includes(name))) {
-          const requested = (args as { tabId?: string }).tabId
-          let tab = requested
-          if (requested?.startsWith('dsh-tab:')) {
-            const session = state.sessionsByTask.get(owner)
-            if (session) tab = resolveTabHandle(state.authority.handle(owner, session), requested).tab
-          }
-          if (tab === undefined || takeovers.blocks(owner, tab)) {
-            throw new BrowserToolError('Browser tab is awaiting human takeover. Agent browser actions are refused until the human confirms completion or skips the request.', 'BROWSER_TAKEOVER_PENDING')
-          }
+        const browser = ctx.get('browser')
+        const initialSession = state.sessionsByTask.get(owner)
+        const argumentTab = typeof (args as { tabId?: unknown }).tabId === 'string' ? (args as { tabId: string }).tabId : undefined
+        const epochNeeded = !READ_ONLY_TOOLS.has(name)
+        const epochFor = async (session: typeof initialSession) => {
+          if (!epochNeeded || browser === undefined || session === undefined) return undefined
+          try { return await browser.pageEpoch(session, (exec as { signal?: AbortSignal } | undefined)?.signal) } catch { return undefined }
+        }
+        const carrierFor = (session: typeof initialSession) => {
+          if (browser === undefined) return undefined
+          try { return browser.providerIdForSession(session) } catch { return undefined }
+        }
+        // Epoch observation must not delay or reorder the action it describes. Start it in parallel;
+        // the completion path attaches whatever the carrier could observe.
+        const pageBeforeReading = epochFor(initialSession)
+        const receipt = browserInvocations.begin({
+          tool: name,
+          owner,
+          feature: projected?.features,
+          session: initialSession,
+          tab: argumentTab,
+          carrier: carrierFor(initialSession),
+          policyRevision: policyRevision(),
+        })
+        const finish = async (outcome: 'ok' | 'error', error?: unknown) => {
+          const finalSession = state.sessionsByTask.get(owner) ?? initialSession
+          browserInvocations.finish(receipt, outcome, {
+            session: finalSession,
+            carrier: carrierFor(finalSession),
+            pageBefore: await pageBeforeReading,
+            pageAfter: ['dsh_browser_close_tab', 'dsh_browser_reset', 'dsh_browser_reset_session'].includes(name) ? undefined : await epochFor(finalSession),
+            ...outcome === 'error' ? { errorCode: invocationErrorCode(error) } : {},
+          })
         }
         try {
-          return await execute(args, exec)
+          if (projected?.visible === false) {
+            throw new BrowserToolError(`browser: ${name} is not available in this host (${projected.reasonCodes.join(', ') || projected.status}); see ${COMPAT_REPORT_ROUTE}`, 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
+          }
+          if (name !== TAKEOVER_TOOL && takeovers.blocks(owner)
+            && (!READ_ONLY_TOOLS.has(name) || ['dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_reference_reveal'].includes(name))) {
+            const requested = (args as { tabId?: string }).tabId
+            let tab = requested
+            if (requested?.startsWith('dsh-tab:')) {
+              const session = state.sessionsByTask.get(owner)
+              if (session) tab = resolveTabHandle(state.authority.handle(owner, session), requested).tab
+            }
+            if (tab === undefined || takeovers.blocks(owner, tab)) {
+              throw new BrowserToolError('Browser tab is awaiting human takeover. Agent browser actions are refused until the human confirms completion or skips the request.', 'BROWSER_TAKEOVER_PENDING')
+            }
+          }
+          try {
+            const value = await execute(args, exec)
+            await finish('ok')
+            return value
+          } catch (error) {
+            const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+            await finish('error', converted)
+            throw converted
+          }
         } catch (error) {
-          throw toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+          if (browserInvocations.list().find(entry => entry.traceId === receipt.traceId)?.outcome === 'running') {
+            const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+            await finish('error', converted)
+            throw converted
+          }
+          throw error
         }
       } }
       catalog.set(definition.name, definition as unknown as CatalogTool)
@@ -193,6 +258,33 @@ export function apply(ctx: Context, config: Config = {}): void {
         + 'plugin has probably taken that name — browser tool names are a shared namespace. The '
         + 'rest of this plugin\'s tools are unaffected.',
       )
+    }
+  }
+
+  // Orchestration tools registered outside the catalog still need one invocation trace. They do
+  // not own a page directly, so their browser subcalls carry the before/after document epochs.
+  const traceOrchestration = <Args, Result>(toolName: string, execute: (args: Args, exec: never) => Promise<Result>) => {
+    return async (args: Args, exec: never): Promise<Result> => {
+      const owner = taskKey(exec)
+      const session = state.sessionsByTask.get(owner)
+      const browser = ctx.get('browser')
+      const receipt = browserInvocations.begin({
+        tool: toolName,
+        owner,
+        feature: projectionFor(toolName)?.features,
+        session,
+        carrier: (() => { try { return browser?.providerIdForSession(session) } catch { return undefined } })(),
+        policyRevision: policyRevision(),
+      })
+      try {
+        const value = await execute(args, exec)
+        browserInvocations.finish(receipt, 'ok', { session: state.sessionsByTask.get(owner) ?? session })
+        return value
+      } catch (error) {
+        const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+        browserInvocations.finish(receipt, 'error', { errorCode: invocationErrorCode(converted), session: state.sessionsByTask.get(owner) ?? session })
+        throw converted
+      }
     }
   }
 
@@ -229,7 +321,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       const code = createCodeTool(catalog, pulse)
       // On the code surface it is the only browser tool, so it stays even under PTC; on `core`,
       // DSH's PTC run_code already batches every tool, so the code tool steps aside.
-      if (projectionFor(CODE_TOOL)?.visible !== false) registerTool(ctx.tools, code.tool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
+      const tracedCodeTool = { ...code.tool, execute: traceOrchestration(CODE_TOOL, code.tool.execute.bind(code.tool)) }
+      if (projectionFor(CODE_TOOL)?.visible !== false) registerTool(ctx.tools, tracedCodeTool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
       ctx.effect(() => code.dispose)
     } catch (error) {
       ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${CODE_TOOL} (${String(error)}).`)
@@ -271,7 +364,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           return { loaded: fresh, available: names }
         },
       })
-      ctx.tools.register(loader)
+      ctx.tools.register({ ...loader, execute: traceOrchestration(LOAD_TOOL, loader.execute.bind(loader)) })
     } catch (error) {
       ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${LOAD_TOOL} (${String(error)}).`)
     }
