@@ -8,7 +8,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeReport } from './block-recovery.ts'
 import { createShortcutStore, type ShortcutSettings } from '../browser-electron/startpage-shortcuts.ts'
 import type { BrowserSessionId } from '../browser/types.ts'
-import { browserSessionHandle, resolveTabHandle, scopedTabs, sessionWireId, tabWireId } from '../browser/handles.ts'
+import { resolveTabHandle, scopedTabs, sessionWireId, tabWireId } from '../browser/handles.ts'
 import { ELEMENT_ITEM_SCHEMA, projectElement } from './element-fields.ts'
 import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, type ToolScope, type ToolDefinition } from './state.ts'
 import { formatSnapshot } from './tools-observation.ts'
@@ -224,7 +224,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           const opened = await opening
           if (opened !== undefined) return opened
         } catch (error) {
-          if (session !== undefined && session !== previous) await browser.close(session).catch(() => {})
+          if (session !== undefined && session !== previous) await state.authority.discard(browser, key, session, 'open-failed').catch(() => {})
           throw error
         } finally {
           if (state.pendingPanelOpens.get(key) === pending) state.pendingPanelOpens.delete(key)
@@ -232,12 +232,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       }
       await state.pendingPanelOpens.get(key)
       await state.pendingOpens.get(key)
-      if (panelBound(state, key)) {
-        const previous = state.sessionsByTask.get(key)
-        state.sessionsByTask.delete(key)
-        state.panelUrlByTask.delete(key)
-        if (previous !== undefined) await browser.close(previous)
-      }
+      if (panelBound(state, key)) await state.authority.release(browser, key, 'switch-surface')
       const existing = state.sessionsByTask.get(key)
       const fresh = args.newTab !== true && (existing === undefined || !browser.exists(existing))
       let session = await ensureSession(browser, state, key, agentOf(exec), true)
@@ -290,8 +285,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           // The refused page goes too: a closed session leaves its pages to the browser, and the
           // retry must not leave a second copy of the wall behind in the human's window.
           for (const tab of await browser.listTabs(session).catch(() => [])) await browser.closeTab(session, tab.id).catch(() => {})
-          await browser.close(session).catch(() => {})
-          state.sessionsByTask.delete(key)
+          await state.authority.release(browser, key, 'retry').catch(() => {})
         }
         await pause(blockRetryDelayMs(), exec.signal)
         if (fresh) session = await ensureSession(browser, state, key, agentOf(exec), true)
@@ -445,7 +439,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
         const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
         const tabs = await browser.listTabs(session)
-        return { tabs: scopedTabs(browserSessionHandle(taskKey(exec), session), tabs).map(t => ({ id: t.id, url: t.url, active: t.active })) }
+        return { tabs: scopedTabs(state.authority.handle(taskKey(exec), session), tabs).map(t => ({ id: t.id, url: t.url, active: t.active })) }
       },
     }))
 
@@ -466,7 +460,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         const browser = ctx.get('browser')
         if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
         const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-        const handle = resolveTabHandle(browserSessionHandle(taskKey(exec), session), args.tabId)
+        const handle = resolveTabHandle(state.authority.handle(taskKey(exec), session), args.tabId)
         await browser.switchTab(session, tabWireId(handle))
         return { switched: true }
       },
@@ -489,7 +483,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         const browser = ctx.get('browser')
         if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
         const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-        const handle = resolveTabHandle(browserSessionHandle(taskKey(exec), session), args.tabId)
+        const handle = resolveTabHandle(state.authority.handle(taskKey(exec), session), args.tabId)
         await browser.closeTab(session, tabWireId(handle))
         return { closed: true }
       },
@@ -751,7 +745,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const tabs = await browser.listTabs(session)
-      const scope = browserSessionHandle(taskKey(exec), session)
+      const scope = state.authority.handle(taskKey(exec), session)
       return { session: sessionWireId(scope), tabs: scopedTabs(scope, tabs).map(t => ({ id: t.id, url: t.url, active: t.active })) }
     },
   }))
@@ -772,19 +766,10 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
       await state.pendingPanelOpens.get(key)
-      state.panelUrlByTask.delete(key)
-      const session = state.sessionsByTask.get(key)
-      if (session !== undefined) {
-        try {
-          // An explicit reset closes the session entirely — pages included, whatever the
-          // session-end keep-pages setting says.
-          await browser.close(session, { releasePages: true })
-        } finally {
-          // Always forget the mapping so the next call opens a fresh session,
-          // even if the provider close threw (the session is half-closed).
-          state.sessionsByTask.delete(key)
-        }
-      }
+      // An explicit reset closes the session entirely — pages included, whatever the session-end
+      // keep-pages setting says. The mapping is detached before the close, so the next call opens a
+      // fresh session even if the provider close throws (the session is half-closed).
+      await state.authority.release(browser, key, 'reset', { releasePages: true })
       return { reset: true }
     },
   }))
