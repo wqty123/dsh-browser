@@ -565,9 +565,10 @@ export async function handleGuest(
   headers.set('accept-encoding', 'identity')
   headers.set('user-agent', DESKTOP_UA)
   if (!headers.has('accept-language')) headers.set('accept-language', 'zh-CN,zh;q=0.9,en;q=0.8')
-  // 页面内跳转的 Referer 会是我们自己的代理地址（iframe 里的上一页），对站点毫无意义；把它还原成
-  // 「上一页的真实地址」，站点才当成站内导航处理。百度对 `/s?wd=…` 直接服务端拉取一律回「安全验证」，
-  // 带上正确的 Referer 与首页 Cookie 后才会给结果页。
+  // An in-page navigation's Referer is our own proxy address (the previous page inside the iframe),
+  // which is meaningless to the site; restore it to the previous page's real address so the site treats
+  // the request as same-site navigation. Baidu returns “security verification” for a direct server-side
+  // fetch of `/s?wd=…`; only the correct Referer plus homepage cookies produces the results page.
   const referer = request.headers.referer
   if (typeof referer === 'string') {
     try {
@@ -602,12 +603,14 @@ export async function handleGuest(
     else headers.delete('cookie')
   }
   refreshCookies()
-  // 站内导航的伪装头。
+  // Headers that imitate same-site navigation.
   //
-  // 代理发出去的是「服务端 fetch」：没有 Origin，`sec-fetch-*` 也不存在，站点一眼就能判定这不是
-  // 用户在站内点出来的请求。百度对这类请求一律回「安全验证」，而验证页本身的内容要由它的接口
-  // 再取一次（跨域，取不到），于是侧栏里就是白屏——用户看到的是「点搜索没反应」。
-  // 这几个头全部指向目标站点自己，转发出去与「用户在该站内点了一下」没有区别。
+  // The proxy sends a “server-side fetch”: it has no Origin and no `sec-fetch-*`, so a site can tell
+  // immediately that a user did not click inside the site. Baidu returns “security verification” for
+  // such requests, and the verification page's content must be fetched again through its API
+  // (cross-origin, therefore unavailable), leaving the sidebar blank — the user sees “search click does
+  // nothing”. These headers all point at the target site itself, making the forwarded request
+  // indistinguishable from a user click within that site.
   headers.set('sec-fetch-site', 'same-origin')
   headers.set('sec-fetch-mode', subRequest ? 'cors' : 'navigate')
   headers.set('sec-fetch-dest', subRequest ? 'empty' : 'document')
@@ -627,11 +630,13 @@ export async function handleGuest(
       headers.set('referer', root.href)
     } finally { refreshCookies() }
   }
-  // 深链接预热：直接拉 `https://host/s?…` 这类页面时，站点看到的是「没有站点 Cookie 的首跳」，
-  // 百度会回「安全验证」。先取一次站点根，把服务端种的 Cookie 收进自己的罐子，并把 Referer 指向它，
-  // 这次跳转就变成一次正常的站内导航。只在罐子里还没有该站 Cookie 且目标不是根路径时做一次。
+  // Deep-link warm-up: when directly fetching a page such as `https://host/s?…`, the site sees a first
+  // hit without its cookies, and Baidu returns “security verification”. Fetch the site root first, keep
+  // server-set cookies in our jar, and point Referer at that root; the navigation then becomes normal
+  // same-site navigation. Do this once only when the jar has no cookie for the site and the target is
+  // not the root path.
   if (safeNavigation && !headers.has('cookie') && target.pathname !== '/' && !headers.has('referer')) {
-    try { await warmRoot() } catch { /* 预热失败就按原样请求 */ }
+    try { await warmRoot() } catch { /* If warm-up fails, send the original request unchanged. */ }
   }
   let upstream: Response
   try {
@@ -661,10 +666,14 @@ export async function handleGuest(
     }
     upstream = await fetchTarget(target, { method, headers, body: body as BodyInit | undefined, redirect: 'manual' })
     cookieJar.setCookies(target, upstream.headers.getSetCookie?.() ?? [])
-    // 反爬拦截识别 + 一次重试（分类器与页面内检测共用 `browser/anti-bot.ts`）：站点（百度 `/s?wd=…`）在没有
-    // 「先访问过站点」的痕迹时回「安全验证」。罐子里可能已经带着上次挑战页的 Cookie，所以看**内容**而不看有没有 Cookie。
-    // 只对「可重试」类（拒绝访问 / 429 / 空 403）与需人工验证类做一次放慢节奏的重试：先停一下，取站点根补 Cookie、
-    // 带上根的 Referer 再请求一次。仍失败就把原页交给上层（页内检测会给出接管或换路的建议）；网络（IP）封锁不重试。
+    // Anti-bot interception recognition plus one retry (the classifier is shared with in-page detection in
+    // `browser/anti-bot.ts`): sites (Baidu `/s?wd=…`) return “security verification” when there is no trace
+    // of a prior site visit. The jar may already carry cookies from a previous challenge page, so inspect
+    // the **content**, not merely whether cookies exist.
+    // Only retry once, at a slowed pace, for “retryable” classes (access denied / 429 / empty 403) and
+    // human-verification classes: pause, fetch the site root to replenish cookies, then retry with the root
+    // as Referer. If it still fails, hand the original page upward (in-page detection recommends takeover
+    // or another route); network/IP blocks are not retried.
     if (safeNavigation && target.pathname !== '/' && /^text\/html/iu.test(upstream.headers.get('content-type') ?? '')
       && Number(upstream.headers.get('content-length') ?? '0') <= MAX_REWRITE_BYTES) {
       const probe = await upstream.clone().text()
@@ -676,7 +685,7 @@ export async function handleGuest(
           const retried = await fetchTarget(target, { method, headers, redirect: 'manual' })
           await upstream.body?.cancel()
           upstream = retried
-        } catch { /* 重试失败就用首次响应 */ }
+        } catch { /* If retrying fails, use the first response. */ }
       }
     }
   } catch (error) {

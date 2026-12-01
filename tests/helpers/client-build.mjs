@@ -39,6 +39,15 @@ const PANEL_MODULES = [
   'assets/browser-messages.mjs',
   'assets/browser-panel-locales.mjs',
   'src/compat/host-features.ts',
+  'src/compat/user-actions.ts',
+  'src/client/settings/panel-css.ts',
+  'src/client/settings/panel-controls-ui.ts',
+  'src/client/settings/panel-sections-ui.ts',
+  'src/client/settings/panel-root-ui.ts',
+  'src/client/settings/panel-ui.ts',
+  'src/client/settings/panel-dom.ts',
+  'src/client/settings/panel-sidebar-service.ts',
+  'src/client/settings/panel-watch.ts',
   'src/client/settings/panel.ts',
 ]
 
