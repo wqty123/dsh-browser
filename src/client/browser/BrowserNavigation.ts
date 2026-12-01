@@ -128,11 +128,13 @@ export class BrowserNavigation {
   }
 
   /**
-   * 记录页面**自己**走到的地址（同源代理下可读），不发新请求。
+   * Record the address the page itself navigated to (readable under the same-origin proxy) without sending
+   * a new request.
    *
-   * 页内点链接后 iframe 已经显示新文档，只是应用不知道地址；这里把已知地址换成观测值，
-   * 地址栏才跟得上，也不会再提示「URL 已变化」。
-   * @param target - 从 frame 自身地址解出的目标。
+   * After an in-page link click, the iframe already displays the new document but the application does not
+   * know the address; replacing the known address with the observed one keeps the address bar current and
+   * avoids another “URL changed” prompt.
+   * @param target - target resolved from the frame's own address.
    */
   recordObserved(target: BrowserTarget): void {
     const current = BrowserNavigation.current(this.value)

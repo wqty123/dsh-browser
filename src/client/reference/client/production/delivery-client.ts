@@ -154,8 +154,9 @@ export function createDeliveryPoller(options: DeliveryPollerOptions): DeliveryPo
       if (isActive()) options.onSettled?.()
     } catch (error: unknown) {
       lastError = error
-      // 循环体抛错以前是静默的：卡片永远不出现、发送永远禁用，而页面上没有任何线索。
-      // 这里必须留一行可读的诊断（控制台一处，dock 的可用性横幅由 onSettled 负责）。
+      // Loop-body errors used to be silent: cards never appeared, sending stayed disabled, and the page showed
+      // no clue. Keep one readable diagnostic here (one console line; the dock availability banner is handled
+      // by onSettled).
       console.warn('[dsh-builtin-browser] delivery cycle failed:', error)
       if (isActive()) options.onSettled?.()
     }
