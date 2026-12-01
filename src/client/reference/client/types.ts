@@ -85,7 +85,7 @@ export interface RevealRequest {
  * The plugin distinguishes causes that need different advice ("the sidebar is
  * on another page" vs "the quoted text is gone"), so they are named here too:
  * collapsing all of them into `unavailable` produced one misleading sentence
- * ("侧栏浏览器当前不可用") for very different situations.
+ * ("the sidebar browser is currently unavailable") for very different situations.
  */
 export type RevealStatus =
   | 'revealed'

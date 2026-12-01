@@ -16,7 +16,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  /* 独立成行：之前胶囊压住了输入框的占位文字（截图里两行字重叠）。 */
+  /* Separate row: the capsules previously covered the input placeholder text. */
   width: 100%;
   margin: 0 0 4px;
 }
@@ -173,9 +173,9 @@
 }
 @media (pointer: coarse) { .icon { width: 30px; height: 30px; } .chip { height: 30px; } }
 
-/* 胶囊尾部的取消按钮：替换掉原来的装饰性灰点，一点即移除这条引用。 */
-/* 原来灰点的位置就是删除键：交叉线用伪元素画（空元素，不依赖任何字形）。 */
-/* 原来灰点的位置就是删除键；叉由内联 SVG 绘制。 */
+/* Cancel button at the end of a capsule: replaces the decorative gray dot and removes the reference in one click. */
+/* The former gray-dot position is the delete key; the cross is drawn with pseudo-elements without depending on glyphs. */
+/* The former gray-dot position is the delete key; the cross is drawn with inline SVG. */
 .chipRemove {
   flex: none;
   display: inline-flex;
@@ -189,5 +189,5 @@
   cursor: pointer;
 }
 .chipRemove:hover { background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #e5484d) 22%, transparent); }
-/* 胶囊外侧的删除键：独立按钮，不参与胶囊内部布局。 */
-/* 交叉线用伪元素画：不依赖 ✕ 字形（某些字体下会渲染成圆点或方框）。 */
+/* Delete button outside the capsule: independent button, outside the capsule layout. */
+/* The cross is drawn with pseudo-elements rather than depending on the ✕ glyph. */
