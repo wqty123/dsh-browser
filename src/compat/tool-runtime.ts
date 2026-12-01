@@ -13,6 +13,16 @@ export { ptcRuntimeActive, registerTool } from './host-features.ts'
 export type { ToolProjectionEntry } from './tool-projection.ts'
 
 
+
+const compatibilityFactListeners = new Set<() => void>()
+
+/** Notify registered tool runtimes that host/carrier facts may have changed after startup. */
+export function notifyCompatibilityFactsChanged(): void {
+  for (const listener of [...compatibilityFactListeners]) {
+    try { listener() } catch { /* One runtime must not prevent the others from refreshing. */ }
+  }
+}
+
 export function compatibilityInventory(): CapabilityInventory | undefined {
   try {
     return compileCapabilityInventory(collectCompatibilityFacts())
@@ -105,6 +115,11 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
         last = next
         listener()
       }
+      const factsChanged = () => {
+        inventoryCollected = false
+        check()
+      }
+      compatibilityFactListeners.add(factsChanged)
       const fileState = () => {
         try {
           const stat = statSync(settingsPath())
@@ -119,7 +134,10 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
         check()
       }, 1000)
       timer.unref?.()
-      return () => clearInterval(timer)
+      return () => {
+        clearInterval(timer)
+        compatibilityFactListeners.delete(factsChanged)
+      }
     },
   }
 }
