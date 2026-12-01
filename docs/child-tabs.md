@@ -1,13 +1,13 @@
-# 侧栏子标签契约
+# Sidebar child-tab contract
 
-子标签归发起的对话所有。不能为它另开系统窗口，也不能用替换 opener 的页面来冒充子标签。
+A child tab belongs to the conversation that initiated it. It must not open a separate system window, and replacing the opener's page must not be passed off as a child tab.
 
-| 载体 | 行为 |
+| Carrier | Behavior |
 | --- | --- |
-| 支持 `childTabs` 协议 2 的 Desktop | 通过宿主把 Chromium 创建的原生子页接入同一侧栏，保留受浏览器同源规则约束的 opener、命名目标复用、表单提交和关闭语义。 |
-| 旧版 Desktop 桥接 | 仅支持 URL 分发契约。不承诺真实子页、窗口句柄或跨窗口消息。 |
-| Web 隔离页 | 普通新标签链接与支持的 GET 表单进入所属侧栏的新标签；显式 `noopener` 的 `window.open` 返回 `null`。需要 opener 的请求报告能力限制，不导航原页。普通 `_self` 仍在当前页导航。 |
+| Desktop supporting `childTabs` protocol 2 | Uses the host to adopt the Chromium-created native child page into the same sidebar, preserving opener, named-target reuse, form submission, and close semantics as constrained by browser same-origin rules. |
+| Older Desktop bridge | Supports only the URL-dispatch contract. It does not promise real child pages, window handles, or cross-window messaging. |
+| Web isolated page | Ordinary new-tab links and supported GET forms enter a new tab in the owning sidebar; explicit `noopener` `window.open` returns `null`. Requests requiring opener report a capability limitation and do not navigate the original page. Ordinary `_self` still navigates the current page. |
 
-Desktop 的宿主先校验父标签租约与侧栏槽，再接入原生子页，不根据 URL 重新导航。关闭子页只移除它的标签；会话销毁或租约过期后不会继续接受它的请求。没有协议 2 时不得把依赖 opener 的请求降级为 URL 分发后报告成功。
+On Desktop, the host verifies the parent tab lease and sidebar slot before adopting the native child page; it does not navigate again from the URL. Closing a child page removes only its tab; after session destruction or lease expiry, further requests from it are not accepted. Without protocol 2, opener-dependent requests must not be degraded to URL dispatch and then reported as successful.
 
-Web 消息必须来自当前已登记的隔离 iframe 和本次加载身份。父侧尚未建立通道时，脚本打开页面报告 `sidebar-tab-owner-not-ready`；非 HTTP(S) 子标签目标不交给侧栏分发。
+Web messages must come from the currently registered isolated iframe and current load identity. If the parent side has not established a channel yet, scripted page opening reports `sidebar-tab-owner-not-ready`; non-HTTP(S) child-tab targets are not handed to sidebar dispatch.

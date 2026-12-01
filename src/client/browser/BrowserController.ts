@@ -206,9 +206,10 @@ export class BrowserController implements HostObservable<BrowserControllerState>
 
   /** Load the saved address only after an explicit restore action. */
   restore(): void {
-    // 卡片由视图从 `currentBrowserTarget(checkpoint)` 算出，而快照里的 `restoreTarget` 在
-    // 「本 occurrence 已经带 url」时是 undefined——两处各算一遍就会「卡片在、点了没反应」。
-    // 这里补上同一个来源，让按钮与卡片指向同一个目标。
+    // The card is computed by the view from `currentBrowserTarget(checkpoint)`, while the snapshot's
+    // `restoreTarget` is undefined when “this occurrence already carries a url” — computing both separately
+    // produced “card visible, click does nothing”. Supply the same source here so button and card target
+    // the same destination.
     const target = this.store.getSnapshot().restoreTarget ?? currentBrowserTarget(this.checkpoint)
     if (target !== undefined) this.loadUrl(target.url)
   }

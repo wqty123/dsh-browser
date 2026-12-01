@@ -301,9 +301,10 @@ export function overlayScript(): string {
     // selection: a selection spanning several lines has a box that starts at the left margin, so the
     // bar used to hang over unrelated text. Measured in the sidebar and reported as "太丑了".
     'function firstCharBox(range) {',
-    // 首选选区**第一行**的矩形：它就是「划线第一个字所在的那一行」，高只有一行。
-    // 旧的实现先折叠再按一个单元扩一格，遇到跨块选区时 endContainer 是元素节点，
-    // 扩一格会得到整块的高度，`place()` 据此认为「上方放不下」并把它压到面板最底部。
+    // Prefer the rectangle of the selection's **first line**: it is the line containing the first underlined
+    // character and only one line tall. The old implementation collapsed first and expanded by one unit; for
+    // cross-block selections, endContainer is an element node, so one unit became the whole block's height and
+    // `place()` concluded “not enough space above”, pinning the bar to the panel bottom.
     '  var lines = range.getClientRects ? range.getClientRects() : null',
     '  if (lines && lines.length) return lines[0]',
     '  try {',
@@ -332,8 +333,9 @@ export function overlayScript(): string {
     // A detached node or a zero-width anchor reports an empty box: placing the
     // bar from it parked the bar in the corner, looking like a stuck popup.
     '  if (!box.width && !box.height) { host.style.display = "none"; return }',
-    // 选区当前必须有一行在视口里。整段选区可能已经滚出屏幕（第一行在下方几百像素），
-    // 这时按它算出来的位置只会被夹到面板边缘，看起来就是「浮条卡在底部」——那种情况直接不显示。
+    // One line of the selection must currently be in the viewport. The full selection may already have scrolled
+    // off screen (first line hundreds of pixels below); a position computed from it would merely clamp to the
+    // panel edge, looking like “the floating bar is stuck at the bottom” — in that case do not show it.
     '  if (box.bottom < 0 || box.top > viewHeight) { host.style.display = "none"; return }',
     // Left-aligned with the first character, shifted back only when that would leave the viewport.
     '  var left = Math.max(8, Math.min(box.left, viewWidth - width - 8))',
