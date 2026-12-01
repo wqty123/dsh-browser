@@ -244,6 +244,21 @@ test('concurrent explicit panel opens serialize navigation and share one live se
     ['https://example.com/first', 'https://example.com/second'])
 })
 
+
+test('a Web iframe manual open refuses a target the guest proxy would reject', async () => {
+  markWebPanelManualNavigation(true)
+  clearLastOpen()
+  try {
+    const { run, calls } = mount({ openPanel: async () => undefined })
+    await assert.rejects(run('open', { url: 'http://192.168.1.1/', surface: 'panel' }), /guest proxy cannot safely load/)
+    assert.equal(getLastOpen(), undefined)
+    assert.deepEqual(calls, [], 'the refused target is neither placed nor reported as opened')
+  } finally {
+    markWebPanelManualNavigation(false)
+    clearLastOpen()
+  }
+})
+
 test('a Web iframe panel degrades to manual navigation without claiming automation', async () => {
   markWebPanelManualNavigation(true)
   try {

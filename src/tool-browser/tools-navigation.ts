@@ -4,6 +4,7 @@
  */
 
 import { setLastOpen } from '../browser-electron/open-slot.ts'
+import { guestTargetAllowed } from '../browser-electron/guest-route.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeReport } from './block-recovery.ts'
 import { createShortcutStore, type ShortcutSettings } from '../browser-electron/startpage-shortcuts.ts'
@@ -205,6 +206,12 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
               // The Web iframe is a manual-navigation carrier: it can display the proxied page,
               // but it has no CDP session. Record that state instead of pretending the open failed
               // or silently starting another browser.
+              if (!await guestTargetAllowed(target)) {
+                throw Object.assign(
+                  new Error('dsh-builtin-browser: the Web sidebar guest proxy cannot safely load this target; use surface: "builtin" for local, private, credentialed, or unresolvable URLs'),
+                  { code: 'BROWSER_GUEST_TARGET_UNAVAILABLE' },
+                )
+              }
               setLastOpen(args.url, Date.now(), key, 'panel')
               rememberSession(browser, state, key, agentOf(exec), undefined, args.url)
               return { url: args.url, carrier: 'web-panel-manual', elements: [], truncated: false }
