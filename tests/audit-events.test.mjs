@@ -12,7 +12,7 @@ beforeEach(() => {
   browserInvocations.clear()
 })
 
-async function call(method, body) {
+async function call(method, body, headers = {}) {
   const server = createServer((req, res) => handleAudit(req, res))
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -21,7 +21,7 @@ async function call(method, body) {
     const response = await new Promise((resolve, reject) => {
       const req = request({
         host: '127.0.0.1', port: address.port, path: '/dsh-builtin-browser/audit', method,
-        headers: { 'user-agent': 'Mozilla/5.0 test', 'accept-language': 'en', 'content-type': 'application/json' },
+        headers: { 'user-agent': 'Mozilla/5.0 test', 'accept-language': 'en', 'content-type': 'application/json', ...headers },
       }, resolve)
       req.end(body === undefined ? undefined : JSON.stringify(body))
       req.on('error', reject)
@@ -95,4 +95,15 @@ test('bounded ledgers report dropped diagnostic counts', () => {
   receipts.finish(second, 'ok')
   assert.equal(receipts.droppedCount, 1)
   assert.equal(browserAudit.export(receipts.list(), receipts.droppedCount).dropped.receipts, 1)
+})
+
+test('forwarded callers cannot disable or clear audit evidence', async () => {
+  finish('dsh_browser_download')
+  for (const method of ['POST', 'DELETE']) {
+    const body = method === 'POST' ? { enabled: false } : undefined
+    const response = await call(method, body, { 'x-forwarded-for': '203.0.113.8' })
+    assert.equal(response.status, 403)
+  }
+  assert.equal(browserAudit.isEnabled(), true)
+  assert.equal(browserAudit.list().length, 1)
 })
