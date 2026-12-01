@@ -661,6 +661,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
   private forgetBrowserState(): void {
     this.views.clear()
     this.sessions.clear()
+    this.preparedContentTargets.clear()
     this.quietParked.clear()
     this.parkedTargets.clear()
     this.quietFront = undefined
@@ -1331,6 +1332,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     // Nothing to close if the browser was never started. The view itself only
     // detaches; closing its page is releasePage's explicit, ownership-gated job.
     if (targetId !== undefined) {
+      this.preparedContentTargets.delete(targetId)
       void cachedView.client.send('Target.detachFromTarget', { sessionId: session }).catch(() => undefined)
     }
   }
@@ -1372,7 +1374,9 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     for (const [viewId, view] of [...this.views]) {
       try { resolveTabHandle(wanted, viewId) } catch { continue }
       this.views.delete(viewId)
+      const targetId = this.sessions.get(view.session)
       if (this.sessions.delete(view.session)) {
+        if (targetId !== undefined) this.preparedContentTargets.delete(targetId)
         await view.client.send('Target.detachFromTarget', { sessionId: view.session }).catch(() => undefined)
       }
     }
