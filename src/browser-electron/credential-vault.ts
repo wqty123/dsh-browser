@@ -10,7 +10,7 @@
 import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 import { spawn } from 'node:child_process'
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { SettingsStore } from './settings-store.ts'
@@ -166,6 +166,24 @@ function safeStorageUnprotect(envelope: KeyEnvelope): Buffer {
   return key
 }
 
+function linkExclusive(temporary: string, target: string): boolean {
+  try {
+    linkSync(temporary, target)
+    return true
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'EEXIST') return false
+    if (!['EPERM', 'EACCES', 'ENOTSUP', 'ENOSYS'].includes(String(code))) throw error
+  }
+  try {
+    copyFileSync(temporary, target, constants.COPYFILE_EXCL)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw error
+  }
+}
+
 function writeFileKey(key: Buffer, keyFile: string, overwrite = false): KeyEnvelope {
   mkdirSync(dirname(keyFile), { recursive: true, mode: 0o700 })
   const temporary = `${keyFile}.${process.pid}.${randomUUID()}.tmp`
@@ -180,9 +198,7 @@ function writeFileKey(key: Buffer, keyFile: string, overwrite = false): KeyEnvel
   try {
     if (overwrite) renameSync(temporary, keyFile)
     else {
-      try { linkSync(temporary, keyFile) } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      }
+      linkExclusive(temporary, keyFile)
     }
   } catch (error) {
     try { rmSync(temporary, { force: true }) } catch {}
@@ -496,13 +512,10 @@ export class CredentialVault {
       writeFileSync(temporary, JSON.stringify(document, null, 2), { mode: 0o600 })
       try { chmodSync(temporary, 0o600) } catch {}
       if (exclusive) {
-        try { linkSync(temporary, this.#file) } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-            const existsError = new Error('credential vault already exists') as NodeJS.ErrnoException
-            existsError.code = 'EEXIST'
-            throw existsError
-          }
-          throw error
+        if (!linkExclusive(temporary, this.#file)) {
+          const existsError = new Error('credential vault already exists') as NodeJS.ErrnoException
+          existsError.code = 'EEXIST'
+          throw existsError
         }
       } else renameSync(temporary, this.#file)
     } catch (error) {
