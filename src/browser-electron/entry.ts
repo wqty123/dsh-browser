@@ -250,7 +250,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // discarded value (a mistyped channel, most of all) is reported instead of being silently
   // replaced by the default — "my setting did nothing" and "I misspelled it" must not look alike.
   const settings = new SettingsStore(undefined, message => ctx.logger?.warn?.(message))
-  const execution = new SettingsExecutionAuthority({ settings: () => settings.get(), capabilityHash: () => compatibilityInventory()?.cacheKey ?? 'capability-probe-unavailable' })
+  const execution = new SettingsExecutionAuthority({ settings: () => settings.get(), capabilityHash: compatibilityInventory()?.cacheKey ?? 'capability-probe-unavailable' })
 
   /**
    * The provider currently serving `ctx.browser`, kept for diagnostics only.

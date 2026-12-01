@@ -13,14 +13,10 @@ export { ptcRuntimeActive, registerTool } from './host-features.ts'
 export type { ToolProjectionEntry } from './tool-projection.ts'
 
 
-let startupInventory: CapabilityInventory | undefined
-
 export function compatibilityInventory(): CapabilityInventory | undefined {
-  if (startupInventory !== undefined) return startupInventory
   try {
-    startupInventory = compileCapabilityInventory(collectCompatibilityFacts())
-  } catch { }
-  return startupInventory
+    return compileCapabilityInventory(collectCompatibilityFacts())
+  } catch { return undefined }
 }
 
 export interface ToolRuntime {
