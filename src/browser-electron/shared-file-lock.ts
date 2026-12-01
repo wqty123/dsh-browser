@@ -1,13 +1,14 @@
 /**
- * Best-effort cross-process mutex for local vault mutations.
+ * Best-effort cross-process mutex for local browser-state mutations.
  *
  * The lock is deliberately small and owner-only. A crashed writer leaves the lock behind, so a
  * later writer may break it only after proving that the recorded process is gone. A single
  * breaker token prevents two recovery attempts from deleting a lock that a normal writer has
  * just acquired in between.
- * @module dsh-browser/browser-electron/vault-file-lock
+ * @module dsh-browser/browser-electron/shared-file-lock
  */
-import { closeSync, fchmodSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 const LOCK_TIMEOUT_MS = 5_000
@@ -21,7 +22,7 @@ interface LockOwner {
   readonly at: string
 }
 
-export interface VaultFileLock {
+export interface SharedFileLock {
   readonly path: string
   release(): void
 }
@@ -88,7 +89,7 @@ function processAlive(pid: number): boolean {
 function removeOwnedFile(path: string, token: string): void {
   try {
     if (readSnapshot(path)?.owner?.token === token) unlinkSync(path)
-  } catch { /* Releasing must never replace the original vault error. */ }
+  } catch { /* Releasing must never replace the original mutation error. */ }
 }
 
 function sameSnapshot(left: FileSnapshot | undefined, right: FileSnapshot | undefined): boolean {
@@ -147,9 +148,10 @@ function breakStaleLock(lockPath: string): boolean {
   }
 }
 
-/** Acquire the vault mutation lock, or fail rather than risk a silent lost update. */
-export async function acquireVaultFileLock(file: string, timeoutMs = LOCK_TIMEOUT_MS): Promise<VaultFileLock> {
+/** Acquire a local-state mutation lock, or fail rather than risk a silent lost update. */
+export async function acquireSharedFileLock(file: string, timeoutMs = LOCK_TIMEOUT_MS): Promise<SharedFileLock> {
   const lockPath = `${file}.lock`
+  mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 })
   const owner = { pid: process.pid, token: randomUUID(), at: new Date().toISOString() }
   const deadline = Date.now() + timeoutMs
   for (;;) {
@@ -163,16 +165,56 @@ export async function acquireVaultFileLock(file: string, timeoutMs = LOCK_TIMEOU
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
     if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS)) breakStaleLock(lockPath)
-    if (Date.now() >= deadline) throw new Error('credential vault is busy in another process; retry the credential operation')
+    if (Date.now() >= deadline) throw new Error('shared browser state is busy in another process; retry the operation')
     await delay(LOCK_POLL_MS)
   }
 }
 
-/** Run one vault mutation under the cross-process write lock. */
-export async function withVaultFileLock<T>(file: string, operation: () => T | Promise<T>): Promise<T> {
-  const lock = await acquireVaultFileLock(file)
+/** Run one local-state mutation under the cross-process write lock. */
+export async function withSharedFileLock<T>(file: string, operation: () => T | Promise<T>): Promise<T> {
+  const lock = await acquireSharedFileLock(file)
   try {
     return await operation()
+  } finally {
+    lock.release()
+  }
+}
+
+function waitSync(ms: number): void {
+  const cell = new Int32Array(new SharedArrayBuffer(4))
+  Atomics.wait(cell, 0, 0, ms)
+}
+
+/**
+ * Synchronous variant for append-only local stores whose public mutation methods predate async locking.
+ * The uncontended path is a single exclusive file creation; only competing local instances ever wait.
+ */
+export function acquireSharedFileLockSync(file: string, timeoutMs = LOCK_TIMEOUT_MS): SharedFileLock {
+  const lockPath = `${file}.lock`
+  mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 })
+  const owner = { pid: process.pid, token: randomUUID(), at: new Date().toISOString() }
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try {
+      writeOwner(lockPath, owner)
+      return {
+        path: lockPath,
+        release() { removeOwnedFile(lockPath, owner.token) },
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS)) breakStaleLock(lockPath)
+    if (Date.now() >= deadline) throw new Error('shared browser state is busy in another process; retry the operation')
+    waitSync(LOCK_POLL_MS)
+  }
+}
+
+/** Run one synchronous local-store mutation under the cross-process write lock. */
+export function withSharedFileLockSync<T>(file: string, operation: () => T): T {
+  const lock = acquireSharedFileLockSync(file)
+  try {
+    return operation()
   } finally {
     lock.release()
   }

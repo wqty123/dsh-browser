@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path'
 import { dshHome } from './paths.ts'
 import type { VisitedPage } from '../browser/types.ts'
 import { writeFileAtomic } from './settings-store.ts'
+import { withSharedFileLockSync } from './shared-file-lock.ts'
 
 export type { VisitedPage }
 
@@ -108,8 +109,10 @@ export class HistoryStore {
    */
   append(page: VisitedPage): void {
     try {
-      mkdirSync(dirname(this.file), { recursive: true })
-      appendFileSync(this.file, `${JSON.stringify(page)}\n`)
+      withSharedFileLockSync(this.file, () => {
+        mkdirSync(dirname(this.file), { recursive: true })
+        appendFileSync(this.file, `${JSON.stringify(page)}\n`)
+      })
       this.appendedSincePrune++
       this.nextExpiryAt = Math.min(this.nextExpiryAt, page.at + this.maxAgeMs + 1)
     } catch {
@@ -164,6 +167,15 @@ export class HistoryStore {
   }
 
   prune(): void {
+    try {
+      withSharedFileLockSync(this.file, () => this.pruneUnlocked())
+    } catch {
+      // Best-effort: a busy peer may finish the prune; history must never fail navigation.
+      this.limitsChanged = true
+    }
+  }
+
+  private pruneUnlocked(): void {
     // Ordinary navigations compare counters and a timestamp only. Read once on startup,
     // when a batch fills, when limits change, or when an existing visit actually expires.
     const now = Date.now()

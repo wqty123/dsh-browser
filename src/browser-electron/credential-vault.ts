@@ -14,7 +14,7 @@ import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, rea
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { SettingsStore } from './settings-store.ts'
-import { withVaultFileLock } from './vault-file-lock.ts'
+import { withSharedFileLock } from './shared-file-lock.ts'
 import { dshHome } from './paths.ts'
 
 export const CREDENTIAL_VAULT_SCHEMA = 'dsh.browser.credential-vault/v1'
@@ -454,7 +454,7 @@ export class CredentialVault {
         const protectKey = options.protectKey ?? protectMasterKey
         const upgraded = await protectKey(key, keyFile, preference, false, diagnostics)
         if (upgraded.kind !== 'file-key') {
-          return await withVaultFileLock(file, () => {
+          return await withSharedFileLock(file, () => {
             const migrated = new CredentialVault(file, keyFile, key, upgraded, readLatestEntries())
             migrated.save(upgraded)
             try { rmSync(keyFile, { force: true }) } catch { /* The durable envelope is already committed. */ }
@@ -467,7 +467,7 @@ export class CredentialVault {
         const originalProtector = document.protector as KeyEnvelope
         if (!keyTrusted) return new CredentialVault(file, keyFile, key, originalProtector, entries, false)
         const protectKey = options.protectKey ?? ((candidate, path, choice) => protectMasterKey(candidate, path, choice, true))
-        return await withVaultFileLock(file, async () => {
+        return await withSharedFileLock(file, async () => {
           const downgraded = await protectKey(key, keyFile, preference)
           if (downgraded.kind !== 'file-key') return new CredentialVault(file, keyFile, key, originalProtector, entries, keyTrusted)
           const migrated = new CredentialVault(file, keyFile, key, downgraded, readLatestEntries())
@@ -562,7 +562,7 @@ export class CredentialVault {
   }
 
   async add(input: { origin: string; username: string; password: string; note?: string }): Promise<CredentialEntryMeta> {
-    return await withVaultFileLock(this.#file, () => {
+    return await withSharedFileLock(this.#file, () => {
       this.reload()
       this.assertKeyCanProtectNewEntries()
       const origin = canonicalOrigin(input.origin)
@@ -588,7 +588,7 @@ export class CredentialVault {
   }
 
   async update(id: string, input: { username?: string; password?: string; note?: string }): Promise<CredentialEntryMeta> {
-    return await withVaultFileLock(this.#file, () => {
+    return await withSharedFileLock(this.#file, () => {
       this.reload()
       this.assertKeyCanProtectNewEntries()
       const index = this.#entries.findIndex(entry => entry.id === id)
@@ -612,7 +612,7 @@ export class CredentialVault {
   }
 
   async remove(id: string): Promise<boolean> {
-    return await withVaultFileLock(this.#file, () => {
+    return await withSharedFileLock(this.#file, () => {
       this.reload()
       const before = this.#entries.length
       this.#entries = this.#entries.filter(entry => entry.id !== id)
@@ -622,7 +622,7 @@ export class CredentialVault {
   }
 
   async use(id: string, originInput: string): Promise<{ id: string; origin: string; username: string; password: string }> {
-    return await withVaultFileLock(this.#file, () => {
+    return await withSharedFileLock(this.#file, () => {
       this.reload()
       const origin = canonicalOrigin(originInput)
       const index = this.#entries.findIndex(entry => entry.id === id)
