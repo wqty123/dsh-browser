@@ -117,6 +117,30 @@ test('serialized vault opens cannot overwrite entries with a late empty setup', 
   assert.deepEqual(second.list().map(entry => entry.origin), ['https://overlap.example'])
 })
 
+test('overlapping first-time setup converges on one decryptable vault key', async () => {
+  const { file, keyFile } = await fixture()
+  let releaseFirst
+  let releaseSecond
+  const firstGate = new Promise(resolve => { releaseFirst = resolve })
+  const secondGate = new Promise(resolve => { releaseSecond = resolve })
+  const protect = gate => async key => {
+    await Promise.resolve()
+    if (!existsSync(keyFile)) writeFileSync(keyFile, key.toString('base64'), { mode: 0o600, flag: 'wx' })
+    await gate
+    return { kind: 'file-key' }
+  }
+  const firstOpen = CredentialVault.open(file, keyFile, { keyProtection: 'file-key', protectKey: protect(firstGate) })
+  const secondOpen = CredentialVault.open(file, keyFile, { keyProtection: 'file-key', protectKey: protect(secondGate) })
+  releaseFirst()
+  releaseSecond()
+  const [first, second] = await Promise.all([firstOpen, secondOpen])
+  const firstEntry = await first.add({ origin: 'https://setup-race-one.example', username: 'one', password: 'setup-one-secret' })
+  const secondEntry = await second.add({ origin: 'https://setup-race-two.example', username: 'two', password: 'setup-two-secret' })
+  const reopened = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  assert.equal((await reopened.use(firstEntry.id, 'https://setup-race-one.example')).password, 'setup-one-secret')
+  assert.equal((await reopened.use(secondEntry.id, 'https://setup-race-two.example')).password, 'setup-two-secret')
+})
+
 test('os-required never silently falls back and file-key preference does not migrate', async () => {
   const { file, keyFile } = await fixture()
   await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })

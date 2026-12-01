@@ -10,7 +10,7 @@
 import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 import { spawn } from 'node:child_process'
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { SettingsStore } from './settings-store.ts'
@@ -166,7 +166,7 @@ function safeStorageUnprotect(envelope: KeyEnvelope): Buffer {
   return key
 }
 
-function writeFileKey(key: Buffer, keyFile: string): KeyEnvelope {
+function writeFileKey(key: Buffer, keyFile: string, overwrite = false): KeyEnvelope {
   mkdirSync(dirname(keyFile), { recursive: true, mode: 0o700 })
   const temporary = `${keyFile}.${process.pid}.${randomUUID()}.tmp`
   const fd = openSync(temporary, 'wx', 0o600)
@@ -178,11 +178,17 @@ function writeFileKey(key: Buffer, keyFile: string): KeyEnvelope {
   }
   try { chmodSync(temporary, 0o600) } catch {}
   try {
-    renameSync(temporary, keyFile)
+    if (overwrite) renameSync(temporary, keyFile)
+    else {
+      try { linkSync(temporary, keyFile) } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      }
+    }
   } catch (error) {
     try { rmSync(temporary, { force: true }) } catch {}
     throw error
   }
+  try { rmSync(temporary, { force: true }) } catch {}
   return { kind: 'file-key' }
 }
 
@@ -199,13 +205,13 @@ async function protectWithOperatingSystem(key: Buffer): Promise<KeyEnvelope | un
   try { return safeStorageProtect(key) } catch { return undefined }
 }
 
-async function protectMasterKey(key: Buffer, keyFile: string, preference: KeyProtectionPreference = 'auto'): Promise<KeyEnvelope> {
+async function protectMasterKey(key: Buffer, keyFile: string, preference: KeyProtectionPreference = 'auto', overwriteFileKey = false): Promise<KeyEnvelope> {
   if (preference !== 'file-key') {
     const protectedKey = await protectWithOperatingSystem(key)
     if (protectedKey !== undefined) return protectedKey
     if (preference === 'os-required') throw new Error('no OS keychain backend is available for the credential vault')
   }
-  return writeFileKey(key, keyFile)
+  return writeFileKey(key, keyFile, overwriteFileKey)
 }
 
 async function unprotectMasterKey(envelope: KeyEnvelope, keyFile: string): Promise<Buffer> {
@@ -333,7 +339,7 @@ export class CredentialVault {
         }
       }
       if (document.protector.kind !== 'file-key' && preference === 'file-key') {
-        const protectKey = options.protectKey ?? protectMasterKey
+        const protectKey = options.protectKey ?? ((candidate, path, choice) => protectMasterKey(candidate, path, choice, true))
         const downgraded = await protectKey(key, keyFile, preference)
         if (downgraded.kind === 'file-key') {
           const migrated = new CredentialVault(file, keyFile, key, downgraded, readLatestEntries())
@@ -354,7 +360,12 @@ export class CredentialVault {
     const protectKey = options.protectKey ?? protectMasterKey
     const protector = await protectKey(key, keyFile, options.keyProtection ?? 'auto')
     const vault = new CredentialVault(file, keyFile, key, protector, [])
-    vault.save()
+    try {
+      vault.save(protector, true)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return await CredentialVault.open(file, keyFile, options)
+      throw error
+    }
     if (protector.kind !== 'file-key') try { rmSync(keyFile, { force: true }) } catch { /* The durable envelope is already committed. */ }
     return vault
   }
@@ -477,14 +488,23 @@ export class CredentialVault {
     } catch { return this.#protector }
   }
 
-  private save(protector = this.currentProtector()): void {
+  private save(protector = this.currentProtector(), exclusive = false): void {
     mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 })
     const document: VaultDocument = { schema: CREDENTIAL_VAULT_SCHEMA, protector, entries: this.#entries }
     const temporary = `${this.#file}.${process.pid}.${randomUUID()}.tmp`
     try {
       writeFileSync(temporary, JSON.stringify(document, null, 2), { mode: 0o600 })
       try { chmodSync(temporary, 0o600) } catch {}
-      renameSync(temporary, this.#file)
+      if (exclusive) {
+        try { linkSync(temporary, this.#file) } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+            const existsError = new Error('credential vault already exists') as NodeJS.ErrnoException
+            existsError.code = 'EEXIST'
+            throw existsError
+          }
+          throw error
+        }
+      } else renameSync(temporary, this.#file)
     } catch (error) {
       try { rmSync(temporary, { force: true }) } catch {}
       throw error
