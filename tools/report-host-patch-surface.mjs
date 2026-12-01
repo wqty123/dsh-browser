@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export function measureSpec(file, text) {
   const spec = JSON.parse(text)
@@ -33,7 +35,7 @@ export function measureSurface(root = new URL('../dsh-host-patch/', import.meta.
   return { schema: 1, specs, totals }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const report = measureSurface()
   for (const spec of report.specs) {
     console.log(`${spec.file}: targets=${spec.targets} edits=${spec.edits} anchors=${spec.anchorBytes} replacements=${spec.replacementBytes} net-added=${spec.netAddedBytes}`)
