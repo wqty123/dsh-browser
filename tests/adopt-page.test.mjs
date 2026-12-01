@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 
 // The provider is split across provider*.ts modules; these checks read all of them.
-const source = ['provider.ts', 'provider-core.ts', 'provider-tabs.ts', 'provider-navigation.ts', 'provider-observation.ts', 'provider-interaction.ts', 'provider-media.ts']
+const source = ['provider.ts', 'provider-core.ts', 'provider-types.ts', 'provider-tabs.ts', 'provider-navigation.ts', 'provider-observation.ts', 'provider-interaction.ts', 'provider-media.ts']
   .map(file => readFileSync(new URL(`../src/browser-electron/${file}`, import.meta.url), 'utf8')).join('\n')
 
 test('opening a URL that is already open binds that page instead of creating another', () => {
