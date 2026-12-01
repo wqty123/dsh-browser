@@ -28,3 +28,20 @@ test('cookie metadata inspection treats non-matching secure or path cookies as p
   assert.equal(status.matching, 0)
   assert.equal(classifyCarrierCookies(status).state, 'cookie-not-applicable')
 })
+
+test('cookie sign-in assessment is explicit about evidence and server-side uncertainty', async () => {
+  const { assessCookieSignIn } = await import('../src/browser-electron/cookie-inspection.ts')
+  const base = { state: 'cookie-none', applicable: 0, matching: 0, expired: 0, session: 0, persistent: 0, secure: 0, secureBlocked: 0, pathBlocked: 0 }
+  assert.deepEqual(assessCookieSignIn({ ...base, state: 'cookie-present', applicable: 1, matching: 1, session: 1 }), {
+    state: 'cookies-sendable', confidence: 'metadata-only', limitation: 'server-session-validity-not-provable',
+  })
+  assert.deepEqual(assessCookieSignIn({ ...base, state: 'cookie-present', applicable: 1, secure: 1, secureBlocked: 1 }), {
+    state: 'cookies-not-sendable', confidence: 'metadata-only', limitation: 'server-session-validity-not-provable', detail: 'secure-blocked',
+  })
+  assert.deepEqual(assessCookieSignIn(base, { coverage: 'page-url', state: 'cookie-none', status: base }), {
+    state: 'no-local-cookies', confidence: 'not-provable', limitation: 'carrier-scope-limited',
+  })
+  assert.deepEqual(assessCookieSignIn(base, { coverage: 'browser-context', state: 'cookie-present', status: { ...base, state: 'cookie-present', applicable: 1, matching: 1 } }), {
+    state: 'guest-missing-carrier-has-cookies', confidence: 'metadata-only', limitation: 'server-session-validity-not-provable',
+  })
+})

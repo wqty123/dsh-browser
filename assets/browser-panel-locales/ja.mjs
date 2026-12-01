@@ -269,5 +269,18 @@ export const ja = {
   "delivery.onFail.keep": "ローカル ファイルを保持し、両方の結果を報告する",
   "delivery.onFail.stop": "失敗として扱う",
   "delivery.sites": "サイトごとのオーバーライド (1 行に 1 つのホスト = ツール)",
-  "compat.action.installBridge.failed": "サイドバーブリッジをインストールまたは修復できませんでした: {error}"
+  "compat.action.installBridge.failed": "サイドバーブリッジをインストールまたは修復できませんでした: {error}",
+  "cookies.assessment.cookies-sendable": "このオリジンに対して Cookie が送信されます。サイトがまだサインアウトしている場合は、サーバー側のセッションが無効になっているか、サイトがサインインにこれ​​らの Cookie を使用していません。",
+  "cookies.assessment.cookies-not-sendable": "Cookie は存在しますが、この正確なアドレスには何も送信されません。",
+  "cookies.assessment.cookies-expired": "期限切れの Cookie のみが見つかりました。再度サインインして新しいセッションを作成します。",
+  "cookies.assessment.no-local-cookies": "サイドバーのゲスト Cookie ストアに Cookie が見つかりませんでした。このブラウザーでログインするか、保存済みパスワードを入力してください。",
+  "cookies.assessment.guest-missing-carrier-has-cookies": "現在のブラウザーには送信可能な Cookie がありますが、サイドバーのゲスト Cookie ストアにはありません。サイドバーで一度ログインするか、現在のブラウザーを使用してください。",
+  "cookies.assessment.carrier-mismatch": "サイドバーのゲスト Cookie ストアには Cookie がありますが、現在のブラウザーにはありません。両者は異なる Cookie ストアです。",
+  "cookies.assessment.diagnosis-unavailable": "現在のブラウザーを確認できないため、この診断は不完全です。",
+  "cookies.assessment.limitation.server-session-validity-not-provable": "Cookie メタデータは、サーバーがまだサインイン セッションを受け入れているかどうかを証明できません。",
+  "cookies.assessment.limitation.carrier-scope-limited": "現在のブラウザーでは、このページアドレスに送信される Cookie だけを確認でき、ブラウザープロファイル全体は確認できません。",
+  "cookies.assessment.limitation.carrier-unavailable": "ブラウザー側の証拠は利用できません。ローカル Cookie の結果のみ表示します。",
+  "cookies.assessment.detail.secure-blocked": "少なくとも 1 つの Cookie は安全であり、HTTP 経由で送信することはできません。",
+  "cookies.assessment.detail.path-blocked": "少なくとも 1 つの Cookie のスコープが異なるパスに設定されています。",
+  "cookies.assessment.detail.secure-and-path-blocked": "Cookie は、セキュアのみの配信とパス スコープの両方によってブロックされます。"
 }

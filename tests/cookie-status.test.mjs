@@ -39,7 +39,7 @@ test('cookie status reports counts and state without cookie names or values', as
   const result = await call(jar, 'https://example.com')
   assert.equal(result.status, 200)
   assert.deepEqual({ ...result.json.status, nearestExpiry: undefined }, {
-    state: 'cookie-present', applicable: 2, matching: 1, expired: 0, session: 1, persistent: 1, secure: 1, nearestExpiry: undefined,
+    state: 'cookie-present', applicable: 2, matching: 1, expired: 0, session: 1, persistent: 1, secure: 1, secureBlocked: 0, pathBlocked: 1, nearestExpiry: undefined,
   })
   assert.equal(typeof result.json.status.nearestExpiry, 'number')
   assert.equal(result.json.scope, 'sidebar-web-guest')
@@ -86,6 +86,8 @@ test('cookie status includes active-carrier metadata and cross-carrier mismatch 
   assert.equal(result.json.carrier.scope, 'active-browser-carrier')
   assert.equal(result.json.carrier.state, 'cookie-none')
   assert.equal(result.json.comparison, 'carrier-mismatch')
+  assert.equal(result.json.assessment.state, 'carrier-mismatch')
+  assert.equal(result.json.assessment.limitation, 'server-session-validity-not-provable')
   assert.equal(result.body.includes('sensitive-name'), false)
   assert.equal(result.body.includes('secret-value'), false)
 })
@@ -100,6 +102,8 @@ test('cookie status does not infer carrier mismatch from page-url-limited inspec
   assert.equal(result.status, 200)
   assert.equal(result.json.carrier.coverage, 'page-url')
   assert.equal(result.json.comparison, undefined)
+  assert.equal(result.json.assessment.state, 'cookies-sendable')
+  assert.equal(result.json.assessment.limitation, 'server-session-validity-not-provable')
 })
 
 

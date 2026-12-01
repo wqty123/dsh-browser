@@ -269,5 +269,18 @@ export const de = {
   "delivery.onFail.keep": "Behalten Sie die lokale Datei und melden Sie beide Ergebnisse",
   "delivery.onFail.stop": "Betrachten Sie es als Misserfolg",
   "delivery.sites": "Überschreibung pro Site (ein Host=Tool pro Zeile)",
-  "compat.action.installBridge.failed": "Die Sidebar-Bridge konnte nicht installiert oder repariert werden: {error}"
+  "compat.action.installBridge.failed": "Die Sidebar-Bridge konnte nicht installiert oder repariert werden: {error}",
+  "cookies.assessment.cookies-sendable": "Für diesen Ursprung würden Cookies gesendet. Wenn die Site Sie immer noch abmeldet, ist die serverseitige Sitzung nicht mehr gültig oder die Site verwendet diese Cookies nicht für die Anmeldung.",
+  "cookies.assessment.cookies-not-sendable": "Es existieren Cookies, es werden jedoch keine für genau diese Adresse gesendet.",
+  "cookies.assessment.cookies-expired": "Es wurden nur abgelaufene Cookies gefunden. Melden Sie sich erneut an, um eine neue Sitzung zu erstellen.",
+  "cookies.assessment.no-local-cookies": "Im Gäste-Cookie-Speicher der Seitenleiste wurden keine Cookies gefunden. Melden Sie sich in diesem Browser an oder füllen Sie ein gespeichertes Passwort aus.",
+  "cookies.assessment.guest-missing-carrier-has-cookies": "Der aktive Browser hat sendbare Cookies, der Gäste-Cookie-Speicher der Seitenleiste jedoch nicht. Melden Sie sich einmal in der Seitenleiste an oder verwenden Sie den aktiven Browser.",
+  "cookies.assessment.carrier-mismatch": "Der Gäste-Cookie-Speicher der Seitenleiste enthält Cookies, der aktive Browser jedoch nicht. Es handelt sich um unterschiedliche Cookie-Speicher.",
+  "cookies.assessment.diagnosis-unavailable": "Der aktive Browser kann derzeit nicht geprüft werden; diese Diagnose ist daher unvollständig.",
+  "cookies.assessment.limitation.server-session-validity-not-provable": "Cookie-Metadaten können nicht nachweisen, ob der Server die Anmeldesitzung noch akzeptiert.",
+  "cookies.assessment.limitation.carrier-scope-limited": "Der aktive Browser konnte nur Cookies für diese Seitenadresse prüfen, nicht das gesamte Browserprofil.",
+  "cookies.assessment.limitation.carrier-unavailable": "Browser-Nachweise sind nicht verfügbar; das lokale Cookie-Ergebnis wird weiterhin angezeigt.",
+  "cookies.assessment.detail.secure-blocked": "Mindestens ein Cookie ist sicher und kann nicht über HTTP gesendet werden.",
+  "cookies.assessment.detail.path-blocked": "Mindestens ein Cookie hat einen anderen Pfad.",
+  "cookies.assessment.detail.secure-and-path-blocked": "Cookies werden sowohl durch die sichere Zustellung als auch durch den Pfadbereich blockiert."
 }

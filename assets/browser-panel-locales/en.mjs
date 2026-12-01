@@ -269,5 +269,18 @@ export const en = {
   "delivery.onFail.keep": "Keep the local file and report both outcomes",
   "delivery.onFail.stop": "Treat it as a failure",
   "delivery.sites": "Per-site override (one host=tool per line)",
-  "compat.action.installBridge.failed": "Could not install or repair the sidebar bridge: {error}"
+  "compat.action.installBridge.failed": "Could not install or repair the sidebar bridge: {error}",
+  "cookies.assessment.cookies-sendable": "Cookies would be sent for this origin. If the site still signs you out, the server-side session is no longer valid or the site does not use these cookies for sign-in.",
+  "cookies.assessment.cookies-not-sendable": "Cookies exist, but none would be sent for this exact address.",
+  "cookies.assessment.cookies-expired": "Only expired cookies were found. Sign in again to create a fresh session.",
+  "cookies.assessment.no-local-cookies": "No cookies were found in the sidebar guest store. Sign in in this browser carrier, or fill a saved password.",
+  "cookies.assessment.guest-missing-carrier-has-cookies": "The active carrier has sendable cookies, but the sidebar guest store does not. Sign in once in the sidebar or use the active carrier.",
+  "cookies.assessment.carrier-mismatch": "The sidebar guest store has cookies, but the active browser carrier does not. These are different cookie stores.",
+  "cookies.assessment.diagnosis-unavailable": "The active carrier cannot be inspected right now, so this diagnosis is incomplete.",
+  "cookies.assessment.limitation.server-session-validity-not-provable": "Cookie metadata cannot prove whether the server still accepts the sign-in session.",
+  "cookies.assessment.limitation.carrier-scope-limited": "The active carrier could inspect only cookies for this page address, not the whole browser profile.",
+  "cookies.assessment.limitation.carrier-unavailable": "Carrier evidence is unavailable; the local cookie result is still shown.",
+  "cookies.assessment.detail.secure-blocked": "At least one cookie is Secure and cannot be sent over HTTP.",
+  "cookies.assessment.detail.path-blocked": "At least one cookie is scoped to a different path.",
+  "cookies.assessment.detail.secure-and-path-blocked": "Cookies are blocked by both Secure-only delivery and path scope."
 }

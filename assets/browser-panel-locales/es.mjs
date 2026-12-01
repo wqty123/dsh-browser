@@ -269,5 +269,18 @@ export const es = {
   "delivery.onFail.keep": "Mantenga el archivo local e informe ambos resultados.",
   "delivery.onFail.stop": "Trátalo como un fracaso",
   "delivery.sites": "Anulación por sitio (un host=herramienta por línea)",
-  "compat.action.installBridge.failed": "No se pudo instalar o reparar el puente de la barra lateral: {error}"
+  "compat.action.installBridge.failed": "No se pudo instalar o reparar el puente de la barra lateral: {error}",
+  "cookies.assessment.cookies-sendable": "Se enviarían cookies para este origen. Si el sitio aún cierra su sesión, la sesión del lado del servidor ya no es válida o el sitio no utiliza estas cookies para iniciar sesión.",
+  "cookies.assessment.cookies-not-sendable": "Existen cookies, pero no se enviará ninguna a esta dirección exacta.",
+  "cookies.assessment.cookies-expired": "Sólo se encontraron cookies caducadas. Inicie sesión nuevamente para crear una nueva sesión.",
+  "cookies.assessment.no-local-cookies": "No se encontraron cookies en el almacén invitado de la barra lateral. Inicie sesión en este navegador o rellene una contraseña guardada.",
+  "cookies.assessment.guest-missing-carrier-has-cookies": "El navegador activo tiene cookies que se pueden enviar, pero el almacén invitado de la barra lateral no. Inicie sesión una vez en la barra lateral o use el navegador activo.",
+  "cookies.assessment.carrier-mismatch": "El almacén invitado de la barra lateral tiene cookies, pero el navegador activo no. Son almacenes de cookies distintos.",
+  "cookies.assessment.diagnosis-unavailable": "No se puede inspeccionar el navegador activo ahora mismo, por lo que este diagnóstico está incompleto.",
+  "cookies.assessment.limitation.server-session-validity-not-provable": "Los metadatos de las cookies no pueden probar si el servidor aún acepta la sesión de inicio de sesión.",
+  "cookies.assessment.limitation.carrier-scope-limited": "El navegador activo solo pudo inspeccionar las cookies de esta dirección de página, no todo el perfil del navegador.",
+  "cookies.assessment.limitation.carrier-unavailable": "La evidencia del navegador no está disponible; el resultado local de cookies sigue mostrándose.",
+  "cookies.assessment.detail.secure-blocked": "Al menos una cookie es segura y no se puede enviar a través de HTTP.",
+  "cookies.assessment.detail.path-blocked": "Al menos una cookie tiene como ámbito una ruta diferente.",
+  "cookies.assessment.detail.secure-and-path-blocked": "Las cookies están bloqueadas tanto por la entrega segura como por el alcance de la ruta."
 }

@@ -269,5 +269,18 @@ export const zh = {
   "delivery.onFail.keep": "保留本地文件并报告两边结果",
   "delivery.onFail.stop": "按失败处理",
   "delivery.sites": "按站点覆盖(每行 host=工具名)",
-  "compat.action.installBridge.failed": "侧栏桥接安装或修复失败：{error}"
+  "compat.action.installBridge.failed": "侧栏桥接安装或修复失败：{error}",
+  "cookies.assessment.cookies-sendable": "此来源的 Cookie 会被发送。如果网站仍未登录，说明服务端会话已失效，或该网站并不依靠这些 Cookie 维持登录。",
+  "cookies.assessment.cookies-not-sendable": "存在 Cookie，但没有任何 Cookie 会发送到这个精确地址。",
+  "cookies.assessment.cookies-expired": "只找到了已过期 Cookie。请重新登录以创建新会话。",
+  "cookies.assessment.no-local-cookies": "侧栏访客 Cookie 存储中没有找到 Cookie。请在当前浏览器载体中登录，或填充已保存密码。",
+  "cookies.assessment.guest-missing-carrier-has-cookies": "当前载体有可发送的 Cookie，但侧栏访客存储没有。请在侧栏中登录一次，或改用当前载体。",
+  "cookies.assessment.carrier-mismatch": "侧栏访客存储有 Cookie，但当前浏览器载体没有。两者使用不同的 Cookie 存储。",
+  "cookies.assessment.diagnosis-unavailable": "当前载体暂时无法检查，因此诊断不完整。",
+  "cookies.assessment.limitation.server-session-validity-not-provable": "Cookie 元数据无法证明服务端是否仍接受该登录会话。",
+  "cookies.assessment.limitation.carrier-scope-limited": "当前载体只能检查此页面地址会发送的 Cookie，不能覆盖整个浏览器配置。",
+  "cookies.assessment.limitation.carrier-unavailable": "载体证据不可用；仍显示本地 Cookie 结果。",
+  "cookies.assessment.detail.secure-blocked": "至少一个 Cookie 标记为 Secure，不能通过 HTTP 发送。",
+  "cookies.assessment.detail.path-blocked": "至少一个 Cookie 的作用路径与当前地址不同。",
+  "cookies.assessment.detail.secure-and-path-blocked": "Cookie 同时受到 Secure 发送限制和路径作用域限制。"
 }
