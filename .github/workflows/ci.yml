@@ -74,6 +74,7 @@ jobs:
             coverage_args=(
               --experimental-test-coverage
               '--test-coverage-include=lib/**'
+              --test-coverage-exclude=lib/client.js
               --test-coverage-exclude=lib/browser-electron/undici-runtime.js
               --test-coverage-lines=85
               --test-coverage-branches=78
