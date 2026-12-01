@@ -22,7 +22,7 @@ export async function extensionReady(connect: () => Promise<void>, milliseconds 
 export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
   private readonly routes = new Map<BrowserSessionId, Promise<ElectronBrowserViewHost>>()
   private readonly decisions = new Map<BrowserSessionId, ElectronBrowserViewHost>()
-  private readonly mapped = new Map<string, { handle: ElectronViewHandle; real?: Promise<{ host: ElectronBrowserViewHost; handle: ElectronViewHandle }>; dead: boolean }>()
+  private readonly mapped = new Map<string, { handle: ElectronViewHandle; real?: Promise<{ host: ElectronBrowserViewHost; handle: ElectronViewHandle }>; ready?: { host: ElectronBrowserViewHost; handle: ElectronViewHandle }; dead: boolean }>()
   private released = false
   private selected?: 'extension' | 'cdp'
   fallbackReason?: string
@@ -52,6 +52,13 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
       ? this.fallback.connectionStatus?.().connected === true : this.extension.connectedView(id))
   }
 
+
+  viewMaterialized(handle: ElectronViewHandle): boolean {
+    const view = this.mapped.get(handle.id)
+    if (view === undefined || view.dead || view.ready === undefined) return false
+    return view.ready.host.viewMaterialized?.(view.ready.handle) ?? true
+  }
+
   async revealQuietWindow(handle: ElectronViewHandle, options?: QuietRevealOptions): Promise<boolean> {
     const real = await this.mapped.get(handle.id)?.real?.catch(() => undefined)
     return await real?.host.revealQuietWindow?.(real.handle, options) === true
@@ -78,15 +85,17 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
 
   createView(id: BrowserTabWireId): ElectronViewHandle {
     if (this.mapped.has(id)) throw new Error('browser view already exists')
-    const view: { handle: ElectronViewHandle; real?: Promise<{ host: ElectronBrowserViewHost; handle: ElectronViewHandle }>; dead: boolean } = {
-      dead: false, handle: { id, supportsCdpJpeg: true, sendCommand: async (method, params) => {
+    const view: { handle: ElectronViewHandle; real?: Promise<{ host: ElectronBrowserViewHost; handle: ElectronViewHandle }>; ready?: { host: ElectronBrowserViewHost; handle: ElectronViewHandle }; dead: boolean } = {
+      dead: false, handle: { id, supportsCdpJpeg: true, sendCommand: async (method, params, options) => {
         if (view.dead || this.released) throw new Error('browser view was released')
         view.real ??= this.route(sessionWireId(readTabHandle(id))).then(host => {
           if (view.dead || this.released) throw new Error('browser view was released')
-          return { host, handle: host.createView(id) }
+          const real = { host, handle: host.createView(id) }
+          view.ready = real
+          return real
         })
         const real = await view.real
-        return real.handle.sendCommand(method, params)
+        return real.handle.sendCommand(method, params, options)
       } },
     }
     this.mapped.set(id, view)
@@ -107,7 +116,7 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
     const host = await this.route(scope)
     if (!host.adoptPage) throw new Error('carrier does not support page adoption')
     const handle = await host.adoptPage(id, scope)
-    this.mapped.set(id, { handle, real: Promise.resolve({ host, handle }), dead: false })
+    this.mapped.set(id, { handle, real: Promise.resolve({ host, handle }), ready: { host, handle }, dead: false })
     return handle
   }
   async closePage(id: BrowserTabWireId, scope = sessionWireId(readTabHandle(id))) {

@@ -38,7 +38,11 @@ function makeHost(overrides = {}) {
       let loader = 0
       const handle = {
         id,
-        sendCommand: async (method, params) => {
+        sendCommand: async (method, params, options) => {
+          if (typeof overrides.command === 'function') {
+            const answer = await overrides.command(method, params, options)
+            if (answer !== undefined) return answer
+          }
           if (method === 'Page.navigate') { url = params.url; loader++; return { frameId: id, loaderId: String(loader) } }
           if (method === 'Page.reload') { events.reload++; loader++; return {} }
           if (method === 'Page.getFrameTree') return { frameTree: { frame: { id, loaderId: String(loader), url } } }
@@ -1059,4 +1063,78 @@ test('a stale CDP session is rebuilt once instead of failing forever', () => {
   assert.match(block, /const rebuilt = await this\.ensureSession\(viewId\)/, 'falls back to ensureSession only when no target was recorded')
   // Live targets reattach directly without spawning a blank page; missing targets fall back to ensureSession.
   assert.equal((block.match(/await client\.send\(method, params, rebuilt\)/g) ?? []).length, 2, 'each recovery branch retries once')
+})
+
+test('carrier cookie inspection uses full browser-context metadata without exposing values', async () => {
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const calls = []
+  const host = makeHost({
+    command(method, params) {
+      calls.push(method)
+      if (method === 'Storage.getCookies') return {
+        cookies: [
+          { domain: 'example.com', path: '/', secure: true, expires: nowSeconds + 3600, name: 'secret-name', value: 'secret-value' },
+          { domain: '.example.com', path: '/', secure: false, name: 'session-cookie', value: 'session-value' },
+        ],
+      }
+      if (method === 'Network.getCookies') throw new Error('fallback must not be needed')
+    },
+  })
+  const provider = new ElectronBrowserProvider(host)
+  assert.deepEqual(await provider.inspectCookiesForOrigin('https://example.com'), { state: 'carrier-session-required', detail: 'open or adopt a browser page before inspecting the active carrier' })
+  await provider.open('session-owner')
+  const result = await provider.inspectCookiesForOrigin('https://example.com')
+  assert.equal(result.coverage, 'browser-context')
+  assert.equal(result.state, 'cookie-present')
+  assert.equal(result.status.applicable, 2)
+  assert.equal(result.status.matching, 2)
+  assert.equal(result.status.secure, 1)
+  assert.equal(JSON.stringify(result).includes('secret'), false)
+  assert.deepEqual(calls, ['Storage.getCookies'])
+  provider.dispose()
+})
+
+test('carrier cookie inspection falls back to page-url scope when browser-context inspection is unsupported', async () => {
+  const calls = []
+  const host = makeHost({
+    command(method, params) {
+      calls.push(method)
+      if (method === 'Storage.getCookies') throw new Error('method unavailable')
+      if (method === 'Network.getCookies') {
+        assert.deepEqual(params, { urls: ['https://example.com/'] })
+        return { cookies: [{ domain: 'example.com', path: '/', secure: false, name: 'secret-name', value: 'secret-value' }] }
+      }
+    },
+  })
+  const provider = new ElectronBrowserProvider(host)
+  await provider.open('session-owner')
+  const result = await provider.inspectCookiesForOrigin('https://example.com')
+  assert.equal(result.coverage, 'page-url')
+  assert.equal(result.state, 'cookie-present')
+  assert.deepEqual(calls.slice(0, 2), ['Storage.getCookies', 'Network.getCookies'])
+  assert.equal(JSON.stringify(result).includes('secret'), false)
+  provider.dispose()
+})
+
+test('carrier cookie inspection skips closed materialization candidates and never initializes a page', async () => {
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const seen = []
+  const host = makeHost({
+    command(method, params, options) {
+      seen.push([method, options])
+      if (method === 'Storage.getCookies') return { cookies: [{ domain: 'example.com', path: '/', secure: false, expires: nowSeconds + 3600 }] }
+    },
+  })
+  const provider = new ElectronBrowserProvider(host)
+  const session = await provider.open('session-owner')
+  await provider.openUrl(session, { url: 'https://example.com/', newTab: true })
+  const handles = [...host.views.keys()]
+  host.viewMaterialized = handle => handle.id === handles[1]
+  const result = await provider.inspectCookiesForOrigin('https://example.com')
+  assert.equal(result.state, 'cookie-present')
+  assert.equal(seen.some(([method]) => method === 'Storage.getCookies'), true)
+  for (const [, options] of seen.filter(([method]) => method === 'Storage.getCookies')) {
+    assert.deepEqual(options, { present: false, initialize: false })
+  }
+  provider.dispose()
 })

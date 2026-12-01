@@ -250,8 +250,9 @@ export class ExtensionController {
     if (kind !== 'cdp') throw Error('unsupported extension operation')
     if (lease.blockingNotices?.length) throw Error(lease.blockingNotices.shift())
     let { method, params = {}, sessionId } = operation
+    const metadataOnlyCookies = method === 'Network.getCookies' && params.metadataOnly === true
     if (typeof method !== 'string' || !DOMAINS.has(method.split('.')[0]) || DENIED.has(method)
-      || /Cookies|Cookie/.test(method) || method.startsWith('Input.') && !method.startsWith('Input.dispatch') && method !== 'Input.insertText'
+      || /Cookies|Cookie/.test(method) && !metadataOnlyCookies || method.startsWith('Input.') && !method.startsWith('Input.dispatch') && method !== 'Input.insertText'
       || sessionId !== undefined && (typeof sessionId !== 'string' || sessionId.length > 128)
       || !params || typeof params !== 'object' || Array.isArray(params)) throw Error('CDP capability is unavailable in personal-browser quiet mode')
     if (method === 'Page.navigate' && !allowedUrl(params.url)) throw Error('navigation requires an http(s) URL')
@@ -275,6 +276,11 @@ export class ExtensionController {
         || params.clip.width <= 0 || params.clip.height <= 0 || !Number.isFinite(params.clip.x) || !Number.isFinite(params.clip.y)
         || params.clip.width * params.clip.scale > EXTENSION_LIMITS.screenshotWidth || params.clip.height * params.clip.scale > EXTENSION_LIMITS.screenshotHeight || params.clip.scale <= 0)) throw Error('screenshot exceeds quiet-mode dimensions')
       params = { ...params, fromSurface: true, captureBeyondViewport: false }
+    }
+    if (metadataOnlyCookies) {
+      const { metadataOnly: _metadataOnly, ...cdpParams } = params
+      const result = await this.api.debugger.sendCommand({ tabId: lease.tabId, ...(sessionId ? { sessionId } : {}) }, method, cdpParams)
+      return { cookies: (Array.isArray(result?.cookies) ? result.cookies : []).map(({ name, value, ...metadata }) => metadata) }
     }
     return this.api.debugger.sendCommand({ tabId: lease.tabId, ...(sessionId ? { sessionId } : {}) }, method, params)
   }

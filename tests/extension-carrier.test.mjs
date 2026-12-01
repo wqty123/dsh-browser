@@ -253,3 +253,14 @@ test('real page through extension controller/carrier: navigation, a11y, vision a
   await ctx.browser.close(session)
   assert.equal(h.calls.some(([name]) => name === 'remove'), false, 'session cleanup detaches only')
 })
+
+test('preferred carrier cookie inspection never creates an unopened extension tab', async () => {
+  const h = fixture()
+  const host = new PreferredBrowserViewHost('edge', { createView() { throw Error('unexpected fallback') }, destroyView() {} }, h.client)
+  const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+  await provider.open('owner')
+  const result = await provider.inspectCookiesForOrigin('https://example.test/')
+  assert.equal(result.state, 'carrier-session-required')
+  assert.equal(h.calls.some(([name]) => name === 'create'), false)
+  provider.dispose(); host.dispose()
+})

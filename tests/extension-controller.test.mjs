@@ -311,3 +311,17 @@ test('session teardown is idempotent after Cancel or explicit close, without det
   assert.equal(h.attached.size, 0)
   assert.equal(h.calls.filter(([name]) => name === 'detach').length, 1)
 })
+
+test('metadata-only cookie inspection is narrow and strips names and values', async () => {
+  const { controller, api, calls } = fake(), { lease } = await create(controller)
+  api.debugger.sendCommand = async (target, method, params) => {
+    calls.push([method, target, params])
+    return { cookies: [{ name: 'secret-name', value: 'secret-value', domain: 'example.test', path: '/', secure: true, expires: 2_000_000_000 }] }
+  }
+  await assert.rejects(cdp(controller, lease, 'Network.getCookies', { urls: ['https://example.test/'] }), /capability is unavailable/)
+  const result = await cdp(controller, lease, 'Network.getCookies', { urls: ['https://example.test/'], metadataOnly: true })
+  assert.deepEqual(result, { cookies: [{ domain: 'example.test', path: '/', secure: true, expires: 2_000_000_000 }] })
+  const sent = calls.find(([method]) => method === 'Network.getCookies')[2]
+  assert.deepEqual(sent, { urls: ['https://example.test/'] })
+  assert.equal(JSON.stringify(result).includes('secret'), false)
+})

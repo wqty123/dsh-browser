@@ -1106,6 +1106,8 @@ const react = require("react")
     }
 
     const status = result?.status
+    const carrier = result?.carrier
+    const carrierStatus = carrier?.status
     return h("details", { key: "cookie-diagnostics", style: { marginTop: "12px" } }, [
       h("summary", { key: "title" }, t("cookies.title")),
       h("p", { key: "hint", style: styles.hint }, t("cookies.hint")),
@@ -1126,6 +1128,19 @@ const react = require("react")
           .replace("{persistent}", String(status.persistent))
           .replace("{expired}", String(status.expired))),
         status.nearestExpiry ? h("p", { key: "expiry" }, t("cookies.nearestExpiry").replace("{time}", new Date(status.nearestExpiry).toLocaleString())) : null,
+      ]) : null,
+      result !== null && carrier !== undefined ? h("div", { key: "carrier", role: "status", style: styles.hint }, [
+        h("p", { key: "title" }, t("cookies.carrier.title")),
+        carrier.coverage !== undefined ? h("p", { key: "coverage" }, t("cookies.carrier.coverage." + carrier.coverage)) : null,
+        h("p", { key: "state" }, t("cookies.carrier.state." + carrier.state)),
+        result.comparison !== undefined ? h("p", { key: "comparison" }, t("cookies.comparison." + result.comparison)) : null,
+        carrierStatus !== undefined ? h("p", { key: "counts" }, t("cookies.counts")
+          .replace("{applicable}", String(carrierStatus.applicable))
+          .replace("{matching}", String(carrierStatus.matching))
+          .replace("{session}", String(carrierStatus.session))
+          .replace("{persistent}", String(carrierStatus.persistent))
+          .replace("{expired}", String(carrierStatus.expired))) : null,
+        carrierStatus?.nearestExpiry ? h("p", { key: "expiry" }, t("cookies.nearestExpiry").replace("{time}", new Date(carrierStatus.nearestExpiry).toLocaleString())) : null,
       ]) : null,
     ])
   }
