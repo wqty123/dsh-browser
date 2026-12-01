@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { CredentialVault } from '../lib/browser-electron/credential-vault.js'
-import { acquireVaultFileLock } from '../lib/browser-electron/vault-file-lock.js'
+import { acquireSharedFileLock } from '../lib/browser-electron/shared-file-lock.js'
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -61,13 +61,13 @@ test('a lock left by a dead process is recovered without corrupting the vault fi
   writeFileSync(lockPath, JSON.stringify({ pid: deadPid, token: 'stale-test-lock', at: new Date(Date.now() - 30_000).toISOString() }), { mode: 0o600 })
   const staleDate = new Date(Date.now() - 30_000)
   utimesSync(lockPath, staleDate, staleDate)
-  const lock = await acquireVaultFileLock(file, 2_000)
+  const lock = await acquireSharedFileLock(file, 2_000)
   lock.release()
   assert.equal(existsSync(lockPath), false)
 
   writeFileSync(lockPath, '{"pid":', { mode: 0o600 })
   utimesSync(lockPath, staleDate, staleDate)
-  const recovered = await acquireVaultFileLock(file, 2_000)
+  const recovered = await acquireSharedFileLock(file, 2_000)
   recovered.release()
   assert.equal(existsSync(lockPath), false, 'an interrupted lock write is recovered after the stale window')
 })

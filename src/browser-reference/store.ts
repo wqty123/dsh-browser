@@ -15,6 +15,7 @@ import { referenceOwnerKey } from '../reference-owner.ts'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeFileAtomic } from '../browser-electron/settings-store.ts'
+import { withSharedFileLockSync } from '../browser-electron/shared-file-lock.ts'
 import { dshHome } from '../browser-electron/paths.ts'
 import type { BrowserReference } from './types.ts'
 
@@ -123,6 +124,10 @@ export class ReferenceStore {
    * @throws Error when the same `referenceId` exists with different content.
    */
   append(reference: BrowserReference): AppendResult {
+    return withSharedFileLockSync(this.path, () => this.appendUnlocked(reference))
+  }
+
+  private appendUnlocked(reference: BrowserReference): AppendResult {
     const expected = manifestHashOf(reference)
     if (reference.manifestHash !== expected) throw new Error('the reference manifest hash does not match its content')
     const existing = this.get(reference.referenceId)
@@ -135,7 +140,7 @@ export class ReferenceStore {
     // splice the new record into the garbage and lose both, so restore the boundary first.
     if (!endsWithNewline(this.path)) appendFileSync(this.path, '\n')
     appendFileSync(this.path, JSON.stringify(reference) + '\n')
-    if (this.count() > this.maxEntries + PRUNE_SLACK) this.prune()
+    if (this.count() > this.maxEntries + PRUNE_SLACK) this.pruneUnlocked()
     return 'added'
   }
 
@@ -164,6 +169,10 @@ export class ReferenceStore {
 
   /** Rewrite the file keeping only the newest `maxEntries` records. */
   prune(): void {
+    withSharedFileLockSync(this.path, () => this.pruneUnlocked())
+  }
+
+  private pruneUnlocked(): void {
     const records = readRecords(this.path)
     const keep = records.slice(-this.maxEntries)
     mkdirSync(dirname(this.path), { recursive: true })
