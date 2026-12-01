@@ -399,16 +399,16 @@ export class CredentialVault {
         protectionFallbackReason = diagnostics.osFailure
       }
       if (document.protector.kind !== 'file-key' && preference === 'file-key') {
-        if (!keyTrusted) return new CredentialVault(file, keyFile, key, document.protector, entries, false)
+        const originalProtector = document.protector as KeyEnvelope
+        if (!keyTrusted) return new CredentialVault(file, keyFile, key, originalProtector, entries, false)
         const protectKey = options.protectKey ?? ((candidate, path, choice) => protectMasterKey(candidate, path, choice, true))
-        const downgraded = await protectKey(key, keyFile, preference)
-        if (downgraded.kind === 'file-key') {
-          return await withVaultFileLock(file, () => {
-            const migrated = new CredentialVault(file, keyFile, key, downgraded, readLatestEntries())
-            migrated.save(downgraded)
-            return migrated
-          })
-        }
+        return await withVaultFileLock(file, async () => {
+          const downgraded = await protectKey(key, keyFile, preference)
+          if (downgraded.kind !== 'file-key') return new CredentialVault(file, keyFile, key, originalProtector, entries, keyTrusted)
+          const migrated = new CredentialVault(file, keyFile, key, downgraded, readLatestEntries())
+          migrated.save(downgraded)
+          return migrated
+        })
       }
       return new CredentialVault(file, keyFile, key, document.protector, entries, keyTrusted, protectionFallbackReason)
     }

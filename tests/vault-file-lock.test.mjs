@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -69,4 +70,30 @@ test('a lock left by a dead process is recovered without corrupting the vault fi
   const recovered = await acquireVaultFileLock(file, 2_000)
   recovered.release()
   assert.equal(existsSync(lockPath), false, 'an interrupted lock write is recovered after the stale window')
+})
+
+test('file-key migration protects the replacement key while holding the vault lock', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-vault-migration-lock-'))
+  t.after(() => { rmSync(directory, { recursive: true, force: true }) })
+  const file = join(directory, 'vault.json')
+  const keyFile = join(directory, 'vault.key')
+  const key = Buffer.alloc(32, 7)
+  writeFileSync(file, JSON.stringify({
+    schema: 'dsh.browser.credential-vault/v1',
+    protector: { kind: 'electron-safe-storage', data: 'probe-envelope' },
+    keyFingerprint: createHash('sha256').update(key).digest('base64'),
+    entries: [],
+  }), { mode: 0o600 })
+  let protectSawLock = false
+  await CredentialVault.open(file, keyFile, {
+    keyProtection: 'file-key',
+    unprotectKey: async () => key,
+    protectKey: async () => {
+      protectSawLock = existsSync(`${file}.lock`)
+      writeFileSync(keyFile, key.toString('base64'), { mode: 0o600 })
+      return { kind: 'file-key' }
+    },
+  })
+  assert.equal(protectSawLock, true, 'the file key is published only while competing migrations are locked out')
+  assert.equal(existsSync(keyFile), true)
 })
