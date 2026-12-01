@@ -17,15 +17,17 @@ test('compat-conformance reports a full community shell as machine-readable JSON
     browserBridge: { methods: ['acquire', 'release', 'onOpenRequested'], persistentSession: true },
     nativeViews: { present: true, methods: ['acquire', 'attach', 'command', 'onState', 'release'], persistentSession: true },
     childTabs: { version: 2, methods: ['registerOwner', 'onCreated', 'onClosed', 'adopt'] },
+    sidebarRight: { methods: ['nativeSlot', 'openReservedTab'] },
+    errorCodes: ['BROWSER_BRIDGE_VERSION_MISMATCH', 'BROWSER_BRIDGE_PROTOCOL_MISMATCH', 'BROWSER_BRIDGE_OUTDATED', 'BROWSER_NATIVE_SURFACE_UNAVAILABLE', 'BROWSER_NATIVE_CHILD_UNAVAILABLE'],
   })
   assert.equal(result.status, 0, result.stderr)
   const out = JSON.parse(result.stdout)
   assert.equal(out.schema, 'dsh.browser.conformance/v1')
   assert.equal(out.level, 'full-sidebar-automation')
   assert.equal(out.ok, true)
-  assert.deepEqual(out.missing.methods, { browserBridge: [], nativeViews: [], childTabs: [] })
+  assert.deepEqual(out.missing.methods, { browserBridge: [], nativeViews: [], childTabs: [], sidebarRight: [] })
   assert.deepEqual(out.missing.protocols, [])
-  assert.ok(out.missing.errorCodes.includes('BROWSER_NATIVE_CHILD_UNAVAILABLE'))
+  assert.deepEqual(out.missing.errorCodes, [])
   assert.equal(out.decisions['sidebar.childTabs'].status, 'available')
   assert.equal(typeof out.decisions['sidebar.childTabs'].reasonCode, 'string')
   assert.equal(out.decisions['maintenance.patch'].status, 'unavailable')
@@ -45,6 +47,7 @@ test('compat-conformance does not certify incomplete native or child method surf
     browserBridge: { methods: ['acquire', 'release', 'onOpenRequested'] },
     nativeViews: { present: true, methods: ['acquire', 'release'] },
     childTabs: { version: 2, methods: ['registerOwner', 'onCreated', 'onClosed', 'adopt'] },
+    sidebarRight: { methods: ['nativeSlot', 'openReservedTab'] },
   })
   assert.equal(result.status, 1)
   const out = JSON.parse(result.stdout)
@@ -59,4 +62,31 @@ test('compat decisions do not call sidebar acquisition available without acquire
   const out = JSON.parse(result.stdout)
   assert.equal(out.decisions['sidebar.acquire'].status, 'unavailable')
   assert.equal(typeof out.decisions['sidebar.acquire'].reasonCode, 'string')
+})
+
+test('compat-conformance requires companion sidebarRight methods for full automation', () => {
+  const result = run({
+    browserBridge: { methods: ['acquire', 'release', 'onOpenRequested'] },
+    nativeViews: { present: true, methods: ['acquire', 'attach', 'command', 'onState', 'release'] },
+    childTabs: { version: 2, methods: ['registerOwner', 'onCreated', 'onClosed', 'adopt'] },
+    sidebarRight: { methods: ['nativeSlot'] },
+  })
+  assert.equal(result.status, 1)
+  const out = JSON.parse(result.stdout)
+  assert.equal(out.level, 'nonconformant')
+  assert.deepEqual(out.missing.methods.sidebarRight, ['openReservedTab'])
+})
+
+test('compat-conformance reports only undeclared required error codes', () => {
+  const result = run({
+    browserBridge: { methods: ['release'] },
+    errorCodes: ['BROWSER_BRIDGE_OUTDATED'],
+  })
+  const out = JSON.parse(result.stdout)
+  assert.deepEqual(out.missing.errorCodes, [
+    'BROWSER_BRIDGE_VERSION_MISMATCH',
+    'BROWSER_BRIDGE_PROTOCOL_MISMATCH',
+    'BROWSER_NATIVE_SURFACE_UNAVAILABLE',
+    'BROWSER_NATIVE_CHILD_UNAVAILABLE',
+  ])
 })

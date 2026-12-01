@@ -196,9 +196,11 @@ The input is a JSON description of the renderer-facing protocol surface:
   "browserBridge": { "methods": ["acquire", "release", "onOpenRequested"], "persistentSession": true },
   "nativeViews": { "present": true, "methods": ["acquire", "attach", "command", "onState", "release"], "persistentSession": true },
   "childTabs": { "version": 2, "methods": ["registerOwner", "onCreated", "onClosed", "adopt"] },
+  "sidebarRight": { "methods": ["nativeSlot", "openReservedTab"] },
+  "errorCodes": ["BROWSER_BRIDGE_VERSION_MISMATCH", "BROWSER_BRIDGE_PROTOCOL_MISMATCH", "BROWSER_BRIDGE_OUTDATED", "BROWSER_NATIVE_SURFACE_UNAVAILABLE", "BROWSER_NATIVE_CHILD_UNAVAILABLE"],
   "settings": {},
   "webPanelPresent": false
 }
 ```
 
-The command prints `dsh.browser.conformance/v1` JSON containing `ok`, a support `level`, missing required bridge methods, missing protocol objects, the stable error codes implementers must preserve, the relevant compatibility decisions, and the complete redacted `CompatReport`. Exit code `1` means the minimum bridge surface is absent or incomplete; a degraded but conforming automation surface exits successfully with `level: "degraded-sidebar-automation"`.
+The command prints `dsh.browser.conformance/v1` JSON containing `ok`, a support `level`, missing required bridge/native/child/companion methods, missing protocol objects, the required error codes missing from the declaration, the relevant compatibility decisions, and the complete redacted `CompatReport`. Exit code `1` means the minimum bridge surface is absent or incomplete; a degraded but conforming automation surface exits successfully with `level: "degraded-sidebar-automation"`.
