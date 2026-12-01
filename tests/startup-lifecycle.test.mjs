@@ -11,14 +11,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const source = () => readFileSync(new URL('../src/browser-electron/system-browser.ts', import.meta.url), 'utf8')
+const source = () => ['system-browser-detection.ts','system-browser-lifecycle.ts','system-browser.ts'].map(name => readFileSync(new URL(`../src/browser-electron/${name}`, import.meta.url), 'utf8')).join('\n')
 
 /** The body of one method, so an assertion cannot be satisfied by a neighbouring one. */
 function body(name) {
   const text = source()
   // Three forms appear in this class: `private async x(`, `private x(`, and a bare `x(` for the
   // public members (`dispose`).
-  const candidates = [`private async ${name}(`, `private ${name}(`, `\n  ${name}(`]
+  const candidates = [`private async ${name}(`, `private ${name}(`, `protected async ${name}(`, `protected ${name}(`, `\n  ${name}(`]
   const start = candidates.map(candidate => text.indexOf(candidate)).find(found => found !== -1)
   assert.notEqual(start, undefined, `${name} exists`)
   // Braces are balanced in this file, so the first column-2 close is the end of the member.

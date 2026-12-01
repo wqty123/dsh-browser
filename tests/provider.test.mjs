@@ -957,7 +957,7 @@ test('the canvas detector fires on area alone, not on an empty element list', ()
 // not found" and nothing in the plugin ever recovered — open, refresh and execute all failed until
 // the browser was restarted. The session id is worthless after that, but the VIEW is fine.
 test('a stale CDP session is rebuilt once instead of failing forever', () => {
-  const source = readFileSync(new URL('../src/browser-electron/system-browser.ts', import.meta.url), 'utf8')
+  const source = ['system-browser-detection.ts','system-browser-lifecycle.ts','system-browser.ts'].map(name => readFileSync(new URL(`../src/browser-electron/${name}`, import.meta.url), 'utf8')).join('\n')
   const at = source.indexOf('const sendWithAttach')
   assert.ok(at !== -1, 'the recovery wrapper exists')
   const end = source.indexOf('return await sendWithAttach(session)', at)
