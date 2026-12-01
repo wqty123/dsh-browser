@@ -269,5 +269,19 @@ export const ru = {
   "delivery.onFail.keep": "Сохраните локальный файл и сообщите об обоих результатах.",
   "delivery.onFail.stop": "Воспринимайте это как неудачу",
   "delivery.sites": "Переопределение для каждого сайта (один хост = инструмент на строку)",
-  "compat.action.installBridge.failed": "Не удалось установить или восстановить мост боковой панели: {error}"
+  "compat.action.installBridge.failed": "Не удалось установить или восстановить мост боковой панели: {error}",
+  "cookies.assessment.cookies-sendable": "Файлы cookie будут отправлены для этого источника. Если сайт по-прежнему выходит из системы, сеанс на стороне сервера больше не действителен или сайт не использует эти файлы cookie для входа.",
+  "cookies.assessment.cookies-not-sendable": "Файлы cookie существуют, но на этот точный адрес они не будут отправлены.",
+  "cookies.assessment.cookies-expired": "Были обнаружены только файлы cookie с истекшим сроком действия. Войдите еще раз, чтобы создать новый сеанс.",
+  "cookies.assessment.no-local-cookies": "В гостевом хранилище файлов cookie боковой панели файлы cookie не найдены. Войдите в этот браузер или подставьте сохранённый пароль.",
+  "cookies.assessment.guest-missing-carrier-has-cookies": "В активном браузере есть отправляемые файлы cookie, а в гостевом хранилище боковой панели их нет. Войдите один раз в боковой панели или используйте активный браузер.",
+  "cookies.assessment.carrier-mismatch": "В гостевом хранилище боковой панели есть файлы cookie, а в активном браузере их нет. Это разные хранилища файлов cookie.",
+  "cookies.assessment.diagnosis-unavailable": "Активный браузер сейчас невозможно проверить, поэтому диагноз неполный.",
+  "cookies.assessment.limitation.server-session-validity-not-provable": "Метаданные файлов cookie не могут доказать, принимает ли сервер сеанс входа.",
+  "cookies.assessment.limitation.carrier-scope-limited": "Активный браузер смог проверить только файлы cookie для этого адреса страницы, а не всего профиля браузера.",
+  "cookies.assessment.limitation.carrier-unavailable": "Данные браузера недоступны; локальный результат по файлам cookie всё равно показан.",
+  "cookies.assessment.detail.secure-blocked": "По крайней мере один файл cookie является безопасным и не может быть отправлен по HTTP.",
+  "cookies.assessment.detail.path-blocked": "По крайней мере один файл cookie привязан к другому пути.",
+  "cookies.assessment.detail.secure-and-path-blocked": "Файлы cookie блокируются как по безопасной доставке, так и по области пути.",
+  "cookies.assessment.detail.samesite-dependent": "По крайней мере один отправляемый файл cookie использует SameSite=Lax или SameSite=Strict; он может не отправляться после межсайтового перехода, даже если сеанс ещё действителен."
 }

@@ -39,7 +39,7 @@ test('cookie status reports counts and state without cookie names or values', as
   const result = await call(jar, 'https://example.com')
   assert.equal(result.status, 200)
   assert.deepEqual({ ...result.json.status, nearestExpiry: undefined }, {
-    state: 'cookie-present', applicable: 2, matching: 1, expired: 0, session: 1, persistent: 1, secure: 1, nearestExpiry: undefined,
+    state: 'cookie-present', applicable: 2, matching: 1, expired: 0, session: 1, persistent: 1, secure: 1, secureBlocked: 0, pathBlocked: 1, sameSiteStrict: 0, sameSiteLax: 0, nearestExpiry: undefined,
   })
   assert.equal(typeof result.json.status.nearestExpiry, 'number')
   assert.equal(result.json.scope, 'sidebar-web-guest')
@@ -63,6 +63,18 @@ test('expired cookies remain diagnosable in memory but are never sent', async t 
   assert.equal(jar.getCookieHeader(url), undefined)
 })
 
+
+test('cookie status preserves the entered page path for scoped-cookie diagnosis', async () => {
+  const jar = new GuestCookieJar()
+  jar.setCookies(new URL('https://example.com/account/login'), ['account=one; Path=/account; Max-Age=3600'])
+  const result = await call(jar, 'https://example.com/account/login')
+  assert.equal(result.status, 200)
+  assert.equal(result.json.url, 'https://example.com/account/login')
+  assert.equal(result.json.status.matching, 1)
+  assert.equal(result.json.status.pathBlocked, 0)
+  assert.equal(result.json.assessment.state, 'cookies-sendable')
+})
+
 test('cookie status rejects invalid origins and forwarded callers', async () => {
   const jar = new GuestCookieJar()
   assert.equal((await call(jar, 'not-a-url')).status, 400)
@@ -75,17 +87,19 @@ test('cookie status includes active-carrier metadata and cross-carrier mismatch 
   const jar = new GuestCookieJar()
   jar.setCookies(new URL('https://example.com/'), ['sensitive-name=secret-value; Path=/'])
   const result = await call(jar, 'https://example.com', {}, async origin => {
-    assert.equal(origin, 'https://example.com')
+    assert.equal(origin, 'https://example.com/')
     return {
       coverage: 'browser-context',
       state: 'cookie-none',
-      status: { state: 'cookie-none', applicable: 0, matching: 0, expired: 0, session: 0, persistent: 0, secure: 0 },
+      status: { state: 'cookie-none', applicable: 0, matching: 0, expired: 0, session: 0, persistent: 0, secure: 0, secureBlocked: 0, pathBlocked: 0, sameSiteStrict: 0, sameSiteLax: 0 },
     }
   })
   assert.equal(result.status, 200)
   assert.equal(result.json.carrier.scope, 'active-browser-carrier')
   assert.equal(result.json.carrier.state, 'cookie-none')
   assert.equal(result.json.comparison, 'carrier-mismatch')
+  assert.equal(result.json.assessment.state, 'carrier-mismatch')
+  assert.equal(result.json.assessment.limitation, 'server-session-validity-not-provable')
   assert.equal(result.body.includes('sensitive-name'), false)
   assert.equal(result.body.includes('secret-value'), false)
 })
@@ -95,11 +109,13 @@ test('cookie status does not infer carrier mismatch from page-url-limited inspec
   const result = await call(jar, 'https://example.com', {}, async () => ({
     coverage: 'page-url',
     state: 'cookie-none',
-    status: { state: 'cookie-none', applicable: 0, matching: 0, expired: 0, session: 0, persistent: 0, secure: 0 },
+    status: { state: 'cookie-none', applicable: 0, matching: 0, expired: 0, session: 0, persistent: 0, secure: 0, secureBlocked: 0, pathBlocked: 0, sameSiteStrict: 0, sameSiteLax: 0 },
   }))
   assert.equal(result.status, 200)
   assert.equal(result.json.carrier.coverage, 'page-url')
   assert.equal(result.json.comparison, undefined)
+  assert.equal(result.json.assessment.state, 'cookies-sendable')
+  assert.equal(result.json.assessment.limitation, 'server-session-validity-not-provable')
 })
 
 

@@ -122,6 +122,7 @@ function CookieDiagnostics() {
   const status = result?.status
   const carrier = result?.carrier
   const carrierStatus = carrier?.status
+  const assessment = result?.assessment
   return h("details", { key: "cookie-diagnostics", style: { marginTop: "12px" } }, [
     h("summary", { key: "title" }, t("cookies.title")),
     h("p", { key: "hint", style: styles.hint }, t("cookies.hint")),
@@ -142,6 +143,11 @@ function CookieDiagnostics() {
         .replace("{persistent}", String(status.persistent))
         .replace("{expired}", String(status.expired))),
       status.nearestExpiry ? h("p", { key: "expiry" }, t("cookies.nearestExpiry").replace("{time}", new Date(status.nearestExpiry).toLocaleString())) : null,
+    ]) : null,
+    result !== null && assessment !== undefined ? h("div", { key: "assessment", role: "status", style: styles.hint }, [
+      h("p", { key: "state" }, t("cookies.assessment." + assessment.state)),
+      assessment.detail !== undefined ? h("p", { key: "detail" }, t("cookies.assessment.detail." + assessment.detail)) : null,
+      h("p", { key: "limitation" }, t("cookies.assessment.limitation." + assessment.limitation)),
     ]) : null,
     result !== null && carrier !== undefined ? h("div", { key: "carrier", role: "status", style: styles.hint }, [
       h("p", { key: "title" }, t("cookies.carrier.title")),

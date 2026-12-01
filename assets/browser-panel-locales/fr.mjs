@@ -269,5 +269,19 @@ export const fr = {
   "delivery.onFail.keep": "Conservez le dossier local et signalez les deux résultats",
   "delivery.onFail.stop": "Traitez-le comme un échec",
   "delivery.sites": "Remplacement par site (un hôte = outil par ligne)",
-  "compat.action.installBridge.failed": "Impossible d’installer ou de réparer le pont de la barre latérale : {error}"
+  "compat.action.installBridge.failed": "Impossible d’installer ou de réparer le pont de la barre latérale : {error}",
+  "cookies.assessment.cookies-sendable": "Des cookies seraient envoyés pour cette origine. Si le site vous déconnecte toujours, la session côté serveur n'est plus valide ou le site n'utilise pas ces cookies pour la connexion.",
+  "cookies.assessment.cookies-not-sendable": "Des cookies existent, mais aucun ne sera envoyé pour cette adresse précise.",
+  "cookies.assessment.cookies-expired": "Seuls les cookies expirés ont été trouvés. Connectez-vous à nouveau pour créer une nouvelle session.",
+  "cookies.assessment.no-local-cookies": "Aucun cookie n'a été trouvé dans le stockage invité de la barre latérale. Connectez-vous dans ce navigateur ou remplissez un mot de passe enregistré.",
+  "cookies.assessment.guest-missing-carrier-has-cookies": "Le navigateur actif possède des cookies envoyables, mais pas le stockage invité de la barre latérale. Connectez-vous une fois dans la barre latérale ou utilisez le navigateur actif.",
+  "cookies.assessment.carrier-mismatch": "Le stockage invité de la barre latérale contient des cookies, mais pas le navigateur actif. Il s'agit de stockages de cookies différents.",
+  "cookies.assessment.diagnosis-unavailable": "Le navigateur actif ne peut pas être inspecté pour le moment, donc ce diagnostic est incomplet.",
+  "cookies.assessment.limitation.server-session-validity-not-provable": "Les métadonnées des cookies ne peuvent pas prouver si le serveur accepte toujours la session de connexion.",
+  "cookies.assessment.limitation.carrier-scope-limited": "Le navigateur actif n'a pu inspecter que les cookies de cette adresse de page, pas l'ensemble du profil de navigateur.",
+  "cookies.assessment.limitation.carrier-unavailable": "Les preuves du navigateur ne sont pas disponibles ; le résultat local des cookies reste affiché.",
+  "cookies.assessment.detail.secure-blocked": "Au moins un cookie est sécurisé et ne peut pas être envoyé via HTTP.",
+  "cookies.assessment.detail.path-blocked": "Au moins un cookie est limité à un chemin différent.",
+  "cookies.assessment.detail.secure-and-path-blocked": "Les cookies sont bloqués à la fois par la livraison sécurisée uniquement et par la portée du chemin.",
+  "cookies.assessment.detail.samesite-dependent": "Au moins un cookie envoyable utilise SameSite=Lax ou SameSite=Strict ; il peut ne pas être envoyé après une navigation intersites même lorsque la session est encore valide."
 }

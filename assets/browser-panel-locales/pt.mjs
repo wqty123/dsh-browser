@@ -269,5 +269,19 @@ export const pt = {
   "delivery.onFail.keep": "Mantenha o arquivo local e relate ambos os resultados",
   "delivery.onFail.stop": "Trate isso como um fracasso",
   "delivery.sites": "Substituição por site (um host=ferramenta por linha)",
-  "compat.action.installBridge.failed": "Não foi possível instalar ou reparar a ponte da barra lateral: {error}"
+  "compat.action.installBridge.failed": "Não foi possível instalar ou reparar a ponte da barra lateral: {error}",
+  "cookies.assessment.cookies-sendable": "Os cookies seriam enviados para esta origem. Se o site ainda desconectar você, a sessão do servidor não será mais válida ou o site não usará esses cookies para login.",
+  "cookies.assessment.cookies-not-sendable": "Existem cookies, mas nenhum seria enviado para este endereço exato.",
+  "cookies.assessment.cookies-expired": "Apenas cookies expirados foram encontrados. Faça login novamente para criar uma nova sessão.",
+  "cookies.assessment.no-local-cookies": "Nenhum cookie foi encontrado no armazenamento convidado da barra lateral. Inicie sessão neste navegador ou preencha uma senha guardada.",
+  "cookies.assessment.guest-missing-carrier-has-cookies": "O navegador ativo tem cookies que podem ser enviados, mas o armazenamento convidado da barra lateral não. Inicie sessão uma vez na barra lateral ou use o navegador ativo.",
+  "cookies.assessment.carrier-mismatch": "O armazenamento convidado da barra lateral tem cookies, mas o navegador ativo não. São armazenamentos de cookies diferentes.",
+  "cookies.assessment.diagnosis-unavailable": "O navegador ativo não pode ser inspecionado agora, por isso este diagnóstico está incompleto.",
+  "cookies.assessment.limitation.server-session-validity-not-provable": "Os metadados do cookie não podem provar se o servidor ainda aceita a sessão de login.",
+  "cookies.assessment.limitation.carrier-scope-limited": "O navegador ativo só pôde inspecionar cookies deste endereço de página, não todo o perfil do navegador.",
+  "cookies.assessment.limitation.carrier-unavailable": "As evidências do navegador não estão disponíveis; o resultado local dos cookies continua visível.",
+  "cookies.assessment.detail.secure-blocked": "Pelo menos um cookie é seguro e não pode ser enviado por HTTP.",
+  "cookies.assessment.detail.path-blocked": "Pelo menos um cookie tem como escopo um caminho diferente.",
+  "cookies.assessment.detail.secure-and-path-blocked": "Os cookies são bloqueados pela entrega somente segura e pelo escopo do caminho.",
+  "cookies.assessment.detail.samesite-dependent": "Pelo menos um cookie enviável usa SameSite=Lax ou SameSite=Strict; ele pode não ser enviado após uma navegação entre sites, mesmo quando a sessão ainda é válida."
 }

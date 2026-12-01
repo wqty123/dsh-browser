@@ -86,6 +86,10 @@ export interface GuestCookieStatus {
   readonly session: number
   readonly persistent: number
   readonly secure: number
+  readonly secureBlocked: number
+  readonly pathBlocked: number
+  readonly sameSiteStrict: number
+  readonly sameSiteLax: number
   readonly nearestExpiry?: number
 }
 
@@ -167,7 +171,7 @@ export class GuestCookieJar {
   /** Count persisted login-state cookies without exposing names or values. */
   inspect(target: URL): GuestCookieStatus {
     const now = Date.now()
-    let applicable = 0, matching = 0, expired = 0, session = 0, persistent = 0, secure = 0, nearestExpiry: number | undefined
+    let applicable = 0, matching = 0, expired = 0, session = 0, persistent = 0, secure = 0, secureBlocked = 0, pathBlocked = 0, sameSiteStrict = 0, sameSiteLax = 0, nearestExpiry: number | undefined
     for (const value of this.store.values()) {
       const cookie = normalizeStoredCookie(value)
       if (cookie === undefined) continue
@@ -181,11 +185,17 @@ export class GuestCookieJar {
         if (nearestExpiry === undefined || cookie.expiresAt < nearestExpiry) nearestExpiry = cookie.expiresAt
       }
       if (cookie.secure) secure++
-      if ((cookie.secure && target.protocol !== 'https:') || !pathMatches(target.pathname, cookie.path)) continue
+      const secureMiss = cookie.secure && target.protocol !== 'https:'
+      const pathMiss = !pathMatches(target.pathname, cookie.path)
+      if (secureMiss) secureBlocked++
+      if (pathMiss) pathBlocked++
+      if (secureMiss || pathMiss) continue
+      if (cookie.sameSite === 'strict') sameSiteStrict++
+      else if (cookie.sameSite === 'lax') sameSiteLax++
       matching++
     }
     const state = applicable > 0 ? 'cookie-present' : expired > 0 ? 'cookie-expired' : 'cookie-none'
-    return { state, applicable, matching, expired, session, persistent, secure, ...(nearestExpiry === undefined ? {} : { nearestExpiry }) }
+    return { state, applicable, matching, expired, session, persistent, secure, secureBlocked, pathBlocked, sameSiteStrict, sameSiteLax, ...(nearestExpiry === undefined ? {} : { nearestExpiry }) }
   }
 
   getDocumentCookie(target: URL): string { return this.getCookieHeader(target, true) ?? '' }
