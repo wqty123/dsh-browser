@@ -123,7 +123,8 @@
     "tests/takeover-approval.test.mjs": 6,
     "tests/takeover-real-host.test.mjs": 82,
     "tests/takeover-web.test.mjs": 80,
-    "tests/takeover.test.mjs": 27
+    "tests/takeover.test.mjs": 27,
+    "docs/user-guide.md": 9
   },
   "internalDocs": []
 }

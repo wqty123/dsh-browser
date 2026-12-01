@@ -9,6 +9,8 @@ dsh plugin --profile desktop add dsh-builtin-browser
 dsh plugin --profile web add dsh-builtin-browser
 ```
 
+<a id="先移除再安装"></a>
+
 ### Remove before installing
 
 DSH refuses duplicate installation (`already-installed`) and does not update automatically. When a version already exists, save work in progress, run `remove` in the profile that needs the update, then add the target version. The example below uses Desktop; replace `VERSION` with the published target version, and replace `desktop` with `web` when updating Web.
@@ -20,6 +22,7 @@ dsh plugin --profile desktop add dsh-builtin-browser@VERSION
 
 Restart the corresponding DSH instance. Do not delete all of `DSH_HOME` merely to update; it contains that instance's configuration and site session data. The Desktop host patch and the plugin in the profile are separate concerns; after updating Desktop, also check bridge and patch status under **Settings → Browser**.
 
+<a id="升级到-0416"></a>
 <a id="upgrade-to-0416"></a>
 
 Looking for upgrade notes for old 0.4.16? See [the changelog from that time](../CHANGELOG.md).
