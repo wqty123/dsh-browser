@@ -344,6 +344,7 @@ export class CredentialVault {
       }
       const key = await (options.unprotectKey ?? unprotectMasterKey)(document.protector, keyFile)
       const preference = options.keyProtection ?? 'auto'
+      if (entries.length > 0 && preference !== 'file-key') decryptSecret(key, entries[0].secret)
       if (document.protector.kind === 'file-key' && preference !== 'file-key') {
         const protectKey = options.protectKey ?? protectMasterKey
         const upgraded = await protectKey(key, keyFile, preference)
@@ -354,6 +355,7 @@ export class CredentialVault {
           return migrated
         }
       }
+      if (entries.length > 0 && preference === 'file-key') decryptSecret(key, entries[0].secret)
       if (document.protector.kind !== 'file-key' && preference === 'file-key') {
         const protectKey = options.protectKey ?? ((candidate, path, choice) => protectMasterKey(candidate, path, choice, true))
         const downgraded = await protectKey(key, keyFile, preference)
@@ -509,7 +511,13 @@ export class CredentialVault {
     const document: VaultDocument = { schema: CREDENTIAL_VAULT_SCHEMA, protector, entries: this.#entries }
     const temporary = `${this.#file}.${process.pid}.${randomUUID()}.tmp`
     try {
-      writeFileSync(temporary, JSON.stringify(document, null, 2), { mode: 0o600 })
+      const fd = openSync(temporary, 'wx', 0o600)
+      try {
+        writeFileSync(fd, JSON.stringify(document, null, 2))
+        fsyncSync(fd)
+      } finally {
+        closeSync(fd)
+      }
       try { chmodSync(temporary, 0o600) } catch {}
       if (exclusive) {
         if (!linkExclusive(temporary, this.#file)) {

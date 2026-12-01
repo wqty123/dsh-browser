@@ -187,6 +187,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         callId: ToolRunContext['callId']; signal: AbortSignal;
       }): Promise<TakeoverDecision> } | undefined
       if (approval === undefined) throw new BrowserToolError('browser: this host cannot ask the user to confirm saved-password fill', 'BROWSER_CREDENTIAL_FILL_CONFIRMATION_REQUIRED')
+      const approvalStartedAt = Date.now()
       const decision = await approval.request({
         agent: exec.agent,
         toolName: 'dsh_browser_fill_saved_login',
@@ -199,6 +200,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         signal: exec.signal,
       })
       if (decision !== 'allowed-once') throw new BrowserToolError('browser: saved-password fill was not approved', 'BROWSER_CREDENTIAL_FILL_CONFIRMATION_REQUIRED')
+      if (Date.now() - approvalStartedAt > 30_000) throw new BrowserToolError('browser: saved-password fill approval expired before use', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
       const epochAfter = await browser.pageEpoch?.(session, exec.signal)
       if (epochBefore === undefined || epochAfter === undefined || JSON.stringify(epochBefore) !== JSON.stringify(epochAfter)) {
         throw new BrowserToolError('browser: the approved document changed or cannot be verified', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
