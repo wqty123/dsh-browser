@@ -10,6 +10,10 @@ export interface CompatReport {
   readonly policy: PolicySnapshot
   readonly decisions: readonly CompatibilityDecision[]
   readonly summary: Readonly<Record<SupportStatus, number>>
+  readonly toolRegistration: {
+    readonly mode: 'startup-static'
+    readonly refresh: 'restart-host-or-reload-plugin'
+  }
 }
 
 function sanitizeDetail(detail: string, root: string | undefined): string {
@@ -77,5 +81,6 @@ export function compileCompatReport(input: {
     policy: input.policy,
     decisions: Object.freeze(decisions),
     summary: summarize(decisions),
+    toolRegistration: Object.freeze({ mode: 'startup-static', refresh: 'restart-host-or-reload-plugin' }),
   }
 }

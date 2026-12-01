@@ -971,5 +971,6 @@
       "policyRevision": "sha256:b266a6b18d20d334bc91af7ce1759307eb65e1629451d213fae26840af18a446"
     }
   ],
-  "summary": {"available":22,"degraded":0,"unavailable":1,"unknown":0}
+  "summary": {"available":22,"degraded":0,"unavailable":1,"unknown":0},
+  "toolRegistration": {"mode":"startup-static","refresh":"restart-host-or-reload-plugin"}
 }
