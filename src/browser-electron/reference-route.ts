@@ -50,7 +50,7 @@ export function bareSession(value: string): string {
   return referenceOwnerKey(value)
 }
 
-/** 客户端产物的版本（mtime+size），用于让浏览器自动换到新 bundle。 */
+/** Version of the client artifact (mtime+size), used to move browsers automatically to the new bundle. */
 export { CLIENT_VERSION_ROUTE }
 
 export { REFERENCE_CAPTURE_ROUTE }

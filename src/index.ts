@@ -29,8 +29,9 @@ export const name = 'dsh-builtin-browser'
 import { registerWebGuest } from './web-guest.ts'
 
 /**
- * 根行只做与载体无关的装配：侧栏 guest 代理必须始终存在，不能依赖 Electron 行。
- * @param ctx - 插件容器。
+ * The root line performs only carrier-independent assembly: the sidebar guest proxy must always exist and
+ * must not depend on the Electron line.
+ * @param ctx - plugin container.
  */
 export function apply(ctx: Context): void {
   registerWebGuest(ctx)

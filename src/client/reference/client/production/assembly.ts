@@ -177,12 +177,13 @@ export function createLiveCardDockComponent(
     face?.noteDockProps?.(props)
     const sessionId = referenceOwnerKey(typeof face?.session?.sessionId === 'string' ? face.session.sessionId : '')
     const view = face?.useDockCards === undefined ? runtime.snapshot(sessionId) : face.useDockCards(value => value)
-    // 这里曾经在 render 里写 `document.documentElement.dataset.dshChips`，为的是让上游发送闸门能读到
-    // 胶囊数量（那需要改上游，已弃）。这条写入现在没有任何读方，却在**每次渲染**时改 `<html>` 的属性：
-    // 每次写入都让整篇文档的样式失效 → 布局重算 → 所有 ResizeObserver（上游输入区自适应、主视觉 canvas）
-    // 收到通知。它们的回调若再改一次尺寸，浏览器就报
-    // `ResizeObserver loop completed with undelivered notifications.`，dev 下直接红屏。
-    // 读数走 dock 自己的 snapshot，不再经文档属性传递。
+    // This used to write `document.documentElement.dataset.dshChips` during render so the upstream send gate
+    // could read the capsule count (that required upstream changes and was abandoned). The write now has no reader,
+    // yet still mutates an `<html>` attribute on **every render**: every write invalidates the whole document's
+    // styles → layout recomputation → every ResizeObserver (upstream input autosizing, main visual canvas) is
+    // notified. If their callbacks resize once more, the browser reports
+    // `ResizeObserver loop completed with undelivered notifications.` and dev shows a red screen.
+    // Counts now travel through the dock's own snapshot rather than document attributes.
     return element(ReferenceDock, {
       key: view.sessionId,
       sessionId: view.sessionId,
@@ -450,9 +451,10 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
     })
   })
 
-  // 投递泵必须在**任何可选集成之前**启动。旧顺序把它放在最后，于是后面任何一步（可选的
-  // `uiConversation.userText` 注册等）抛错时，dock 已经渲染、会话也绑好了，唯独轮询没起来：
-  // 现象就是「引用卡片永远不出现、发送一直禁用」，而外层 try/catch 把它吞成静默失败。
+  // The delivery pump must start **before every optional integration**. The old order put it last, so if any later
+  // step (optional `uiConversation.userText` registration, etc.) threw, the dock was already rendered and the
+  // session bound, but polling never started: the symptom was “reference cards never appear and sending stays
+  // disabled”, while the outer try/catch swallowed it into a silent failure.
   runtime.start()
   ctx.effect(() => () => { runtime.dispose() }, 'ui-browser-reference: production runtime')
 
@@ -464,7 +466,7 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
     try {
       ctx.effect(() => textOwner.userText?.register(sourceRule), 'ui-browser-reference: source text rule')
     } catch {
-      // 文本来源高亮是可选的展示增强：注册失败不能拖垮引用投递。
+      // Text-source highlighting is an optional display enhancement: registration failure must not break reference delivery.
     }
   }
   return runtime

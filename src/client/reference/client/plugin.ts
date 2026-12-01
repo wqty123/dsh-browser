@@ -121,18 +121,20 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
         // Only used to prove the typed question was not disturbed; the
         // authoritative guard remains the editor's `draftRev` compare-and-set.
         readText: readDraft,
-        // 插入引文需要编辑器里有光标。确认按钮是在**侧栏 iframe 里**点的，那一刻焦点不在输入框，
-        // `insertQuote` 会静默失败（引文与标记都没进草稿）。插之前先把光标放回编辑器。
+        // Quote insertion needs a cursor in the editor. The confirm button is clicked inside the **sidebar iframe**,
+        // so focus is not in the input at that moment and `insertQuote` silently fails (neither quote nor marker enters
+        // the draft). Put the cursor back into the editor before inserting.
         focusEditor: () => {
           try {
             const editor = document.querySelector('[contenteditable="true"]')
             if (editor instanceof HTMLElement) editor.focus()
           } catch {
-            // 文档里没有编辑器时无需处理：调用方按失败重试。
+            // If the document has no editor there is nothing to do: the caller retries as a failure.
           }
         },
-        // rc.3 的门径：编辑器原生「原子引用」插入。插进去以后 `InputState.draft` 会展开成引文、
-        // `occurrences` 增加，上游发送闸门不再判空——「只有引用也能发」由此成立，且不改上游。
+        // The rc.3 doorway: the editor's native atomic-reference insertion. After insertion `InputState.draft`
+        // expands into quote text and `occurrences` increases, so the upstream send gate no longer treats the draft
+        // as empty — “a message containing only references can be sent” holds without changing upstream.
         ...(typeof actions.insertQuote === 'function'
           ? { insertQuote: (text: string, summary?: string) => actions.insertQuote?.(text, summary) === true }
           : {}),
@@ -148,9 +150,10 @@ export function apply(ctx: HostContext, config: AssemblyConfig = {}): Production
       }
       const binding: InputBinding = { sessionId, face }
       bindings.set(sessionId, binding)
-      // 每次 dock 渲染把当前草稿交给运行时：草稿由非空变空即「消息已被接受」，需要退役本会话的引用，
-      // 否则发完消息输入框里还留着上一次的胶囊。
-      try { runtime.noteDraft(sessionId, readDraft()) } catch { /* 清理是尽力而为 */ }
+      // Every dock render hands the current draft to the runtime: a transition from non-empty to empty means
+      // “message accepted”, so this session's references must be retired; otherwise the previous capsules remain
+      // in the input after sending.
+      try { runtime.noteDraft(sessionId, readDraft()) } catch { /* Cleanup is best effort. */ }
     },
   })
 

@@ -103,15 +103,15 @@ export const DELIVERY_ISSUES: Readonly<Record<string, string>> = {
   'ack-pending': '引用已加入，正在确认…',
 }
 
-/** 插入引文的最大尝试次数；超过即放弃，避免每轮轮询重复写入。 */
+/** Maximum quote-insertion attempts; beyond this give up so every polling round does not write again. */
 export const MAX_INSERT_ATTEMPTS = 3
 
 export interface ProductionRuntime {
   currentSessionId(): string
-  /** 订阅会话切换（会话 id 从空变成已知时也要通知）；返回取消订阅。 */
+  /** Subscribe to session switches (including when the session id changes from empty to known); returns unsubscribe. */
   onSessionChange(listener: (sessionId: string) => void): () => void
   setSession(sessionId: string): void
-  /** 每次 dock 渲染时把当前草稿交给运行时：草稿由非空变空即视为已发送，退役本会话的引用。 */
+  /** Hand the current draft to the runtime on every dock render: non-empty → empty means sent, so retire this session's references. */
   noteDraft(sessionId: string, draft: string): void
   /** One poll cycle; also the body of the interval. Returns a content-level report. */
   pollOnce(): Promise<PollReport | undefined>
@@ -144,7 +144,7 @@ export interface ProductionRuntime {
   ownerFor(referenceId: string): RevealOwner | undefined
   /** Remove a card for good: tombstoned locally and dropped on the plugin side. */
   removeCard(referenceId: string, sessionId?: string): Promise<void>
-  /** Jump the sidebar browser back to a reference's原文 and highlight it. */
+  /** Jump the sidebar browser back to a reference's source text and highlight it. */
   revealReference(referenceId: string, partId?: string): Promise<RevealStatus>
   /**
    * "Open this URL in the sidebar browser", supplied by the client shell.

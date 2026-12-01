@@ -591,10 +591,11 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     path: OPEN_REQUEST_ROUTE,
     auth: 'required',
     handler: authenticated(ctx, (request, response) => {
-      // 这条记录**不能被第一个轮询到的客户端消费掉**：同一进程里可能有多个 DSH 窗口/标签页
-      // （人手一个、自动化又一个），先问的那个把记录清空后，另一个窗口就再也看不到这次 open，
-      // 表现成「工具说打开了、我这边没打开」。所以这里不清空，只按时间过期：
-      // 每个客户端各自用 sessionStorage 记住「这条处理过了」，既不重放，也不互相抢。
+      // This record **must not be consumed by the first client that polls it**: one process can contain multiple
+      // DSH windows/tabs (one for a person and another for automation). If the first asker cleared it, another
+      // window would never see the open, appearing as “the tool says it opened but nothing opened here”. So do
+      // not clear it here; expire only by time. Each client remembers “already handled” in its own sessionStorage,
+      // avoiding both replay and stealing.
       if ((request.method ?? 'GET').toUpperCase() === 'POST') {
         request.resume()
         request.on('end', () => { replyJson(response, 200, { ok: true, cleared: false }) })
@@ -617,7 +618,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       replyJson(response, 200, { ok: true, surface, open: usesExternalBrowser && !explicitPanel ? null : fresh ?? null })
     }),
   }, 'dsh-builtin-browser: open request slot'))
-  // guest 代理由根行注册（见 src/web-guest.ts）：web 上 Electron 行可能被关闭。
+  // The guest proxy is registered by the root line (see src/web-guest.ts): on web the Electron line can be disabled.
   // The list the panel needs before it can build a frame URL at all: session ids only.
         host.effect(() => host.webServer.register({
           kind: 'exact',
