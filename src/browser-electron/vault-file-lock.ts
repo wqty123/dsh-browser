@@ -1,0 +1,172 @@
+/**
+ * Best-effort cross-process mutex for local vault mutations.
+ *
+ * The lock is deliberately small and owner-only. A crashed writer leaves the lock behind, so a
+ * later writer may break it only after proving that the recorded process is gone. A single
+ * breaker token prevents two recovery attempts from deleting a lock that a normal writer has
+ * just acquired in between.
+ * @module dsh-browser/browser-electron/vault-file-lock
+ */
+import { closeSync, fchmodSync, fsyncSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+
+const LOCK_TIMEOUT_MS = 5_000
+const LOCK_STALE_MS = 10_000
+const BREAKER_STALE_MS = 60_000
+const LOCK_POLL_MS = 20
+
+interface LockOwner {
+  readonly pid: number
+  readonly token: string
+  readonly at: string
+}
+
+export interface VaultFileLock {
+  readonly path: string
+  release(): void
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+function writeOwner(path: string, owner: LockOwner): void {
+  const fd = openSync(path, 'wx', 0o600)
+  try {
+    writeFileSync(fd, JSON.stringify(owner))
+    fsyncSync(fd)
+    try { fchmodSync(fd, 0o600) } catch { /* Windows has no owner-only mode; creation mode is best effort. */ }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function parseOwner(text: string): LockOwner | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (typeof parsed !== 'object' || parsed === null) return undefined
+    const owner = parsed as Partial<LockOwner>
+    if (!Number.isSafeInteger(owner.pid) || owner.pid === undefined || owner.pid <= 0
+      || typeof owner.token !== 'string' || owner.token === '' || typeof owner.at !== 'string') return undefined
+    return { pid: owner.pid, token: owner.token, at: owner.at }
+  } catch { return undefined }
+}
+
+interface FileSnapshot {
+  readonly text: string
+  readonly mtimeMs: number
+  readonly ino: number
+  readonly owner?: LockOwner
+}
+
+function readSnapshot(path: string): FileSnapshot | undefined {
+  try {
+    const text = readFileSync(path, 'utf8')
+    const stat = statSync(path)
+    const owner = parseOwner(text)
+    return { text, mtimeMs: stat.mtimeMs, ino: stat.ino, ...owner === undefined ? {} : { owner } }
+  } catch { return undefined }
+}
+
+function processAlive(pid: number): boolean {
+  if (pid === process.pid) return true
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ESRCH') return false
+    return true
+  }
+}
+
+function removeOwnedFile(path: string, token: string): void {
+  try {
+    if (readSnapshot(path)?.owner?.token === token) unlinkSync(path)
+  } catch { /* Releasing must never replace the original vault error. */ }
+}
+
+function sameSnapshot(left: FileSnapshot | undefined, right: FileSnapshot | undefined): boolean {
+  return left !== undefined && right !== undefined && left.text === right.text && left.mtimeMs === right.mtimeMs && left.ino === right.ino
+}
+
+function staleSnapshot(snapshot: FileSnapshot | undefined, staleMs: number): boolean {
+  if (snapshot === undefined || Date.now() - snapshot.mtimeMs < staleMs) return false
+  if (snapshot.owner === undefined) return true
+  const written = Date.parse(snapshot.owner.at)
+  if (!Number.isFinite(written) || Date.now() - written < staleMs) return false
+  return !processAlive(snapshot.owner.pid)
+}
+
+function removeDeadBreakFile(path: string): boolean {
+  const before = readSnapshot(path)
+  if (!staleSnapshot(before, BREAKER_STALE_MS)) return false
+  const after = readSnapshot(path)
+  if (!sameSnapshot(before, after) || !staleSnapshot(after, BREAKER_STALE_MS)) return false
+  try {
+    unlinkSync(path)
+    return true
+  } catch { return false }
+}
+
+/**
+ * Remove a lock whose recorded owner is dead. The breaker file is itself exclusive, so only one
+ * process can perform the delete-verify-delete sequence. While the stale lock still exists no
+ * normal writer can acquire it; this closes the race between breaking a stale lock and another
+ * writer publishing a fresh one.
+ */
+function breakStaleLock(lockPath: string): boolean {
+  const breakerPath = `${lockPath}.break`
+  const breaker = { pid: process.pid, token: randomUUID(), at: new Date().toISOString() }
+  try {
+    writeOwner(breakerPath, breaker)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    removeDeadBreakFile(breakerPath)
+    return false
+  }
+  try {
+    const before = readSnapshot(lockPath)
+    if (!staleSnapshot(before, LOCK_STALE_MS)) return false
+    const after = readSnapshot(lockPath)
+    if (!sameSnapshot(before, after) || !staleSnapshot(after, LOCK_STALE_MS)) return false
+    unlinkSync(lockPath)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true
+    return false
+  } finally {
+    removeOwnedFile(breakerPath, breaker.token)
+  }
+}
+
+/** Acquire the vault mutation lock, or fail rather than risk a silent lost update. */
+export async function acquireVaultFileLock(file: string, timeoutMs = LOCK_TIMEOUT_MS): Promise<VaultFileLock> {
+  const lockPath = `${file}.lock`
+  const owner = { pid: process.pid, token: randomUUID(), at: new Date().toISOString() }
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try {
+      writeOwner(lockPath, owner)
+      return {
+        path: lockPath,
+        release() { removeOwnedFile(lockPath, owner.token) },
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS)) breakStaleLock(lockPath)
+    if (Date.now() >= deadline) throw new Error('credential vault is busy in another process; retry the credential operation')
+    await delay(LOCK_POLL_MS)
+  }
+}
+
+/** Run one vault mutation under the cross-process write lock. */
+export async function withVaultFileLock<T>(file: string, operation: () => T | Promise<T>): Promise<T> {
+  const lock = await acquireVaultFileLock(file)
+  try {
+    return await operation()
+  } finally {
+    lock.release()
+  }
+}

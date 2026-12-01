@@ -14,6 +14,7 @@ import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, rea
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { SettingsStore } from './settings-store.ts'
+import { withVaultFileLock } from './vault-file-lock.ts'
 import { dshHome } from './paths.ts'
 
 export const CREDENTIAL_VAULT_SCHEMA = 'dsh.browser.credential-vault/v1'
@@ -388,10 +389,12 @@ export class CredentialVault {
         const protectKey = options.protectKey ?? protectMasterKey
         const upgraded = await protectKey(key, keyFile, preference, false, diagnostics)
         if (upgraded.kind !== 'file-key') {
-          const migrated = new CredentialVault(file, keyFile, key, upgraded, readLatestEntries())
-          migrated.save(upgraded)
-          try { rmSync(keyFile, { force: true }) } catch { /* The durable envelope is already committed. */ }
-          return migrated
+          return await withVaultFileLock(file, () => {
+            const migrated = new CredentialVault(file, keyFile, key, upgraded, readLatestEntries())
+            migrated.save(upgraded)
+            try { rmSync(keyFile, { force: true }) } catch { /* The durable envelope is already committed. */ }
+            return migrated
+          })
         }
         protectionFallbackReason = diagnostics.osFailure
       }
@@ -400,9 +403,11 @@ export class CredentialVault {
         const protectKey = options.protectKey ?? ((candidate, path, choice) => protectMasterKey(candidate, path, choice, true))
         const downgraded = await protectKey(key, keyFile, preference)
         if (downgraded.kind === 'file-key') {
-          const migrated = new CredentialVault(file, keyFile, key, downgraded, readLatestEntries())
-          migrated.save(downgraded)
-          return migrated
+          return await withVaultFileLock(file, () => {
+            const migrated = new CredentialVault(file, keyFile, key, downgraded, readLatestEntries())
+            migrated.save(downgraded)
+            return migrated
+          })
         }
       }
       return new CredentialVault(file, keyFile, key, document.protector, entries, keyTrusted, protectionFallbackReason)
@@ -479,6 +484,7 @@ export class CredentialVault {
   }
 
   list(originInput?: string): CredentialEntryMeta[] {
+    this.reload()
     const origin = originInput === undefined || originInput === '' ? undefined : canonicalOrigin(originInput)
     return this.#entries
       .filter(entry => origin === undefined || entry.origin === origin)
@@ -491,71 +497,79 @@ export class CredentialVault {
   }
 
   async add(input: { origin: string; username: string; password: string; note?: string }): Promise<CredentialEntryMeta> {
-    this.reload()
-    this.assertKeyCanProtectNewEntries()
-    const origin = canonicalOrigin(input.origin)
-    const username = String(input.username ?? '').trim()
-    if (username === '') throw new Error('username is required')
-    if (typeof input.password !== 'string' || input.password === '') throw new Error('password is required')
-    const now = new Date().toISOString()
-    const previous = this.#entries.find(existing => existing.origin === origin && existing.username === username)
-    const note = input.note === undefined ? previous?.note : input.note.trim().slice(0, 300)
-    const entry: StoredCredentialEntry = {
-      id: randomUUID(),
-      origin,
-      username,
-      createdAt: now,
-      updatedAt: now,
-      ...(note === undefined || note === '' ? {} : { note }),
-      secret: encryptSecret(this.#key, input.password),
-    }
-    this.commit([...this.#entries.filter(existing => !(existing.origin === origin && existing.username === username)), entry])
-    this.#keyTrusted = true
-    return publicEntry(entry)
+    return await withVaultFileLock(this.#file, () => {
+      this.reload()
+      this.assertKeyCanProtectNewEntries()
+      const origin = canonicalOrigin(input.origin)
+      const username = String(input.username ?? '').trim()
+      if (username === '') throw new Error('username is required')
+      if (typeof input.password !== 'string' || input.password === '') throw new Error('password is required')
+      const now = new Date().toISOString()
+      const previous = this.#entries.find(existing => existing.origin === origin && existing.username === username)
+      const note = input.note === undefined ? previous?.note : input.note.trim().slice(0, 300)
+      const entry: StoredCredentialEntry = {
+        id: randomUUID(),
+        origin,
+        username,
+        createdAt: now,
+        updatedAt: now,
+        ...(note === undefined || note === '' ? {} : { note }),
+        secret: encryptSecret(this.#key, input.password),
+      }
+      this.commit([...this.#entries.filter(existing => !(existing.origin === origin && existing.username === username)), entry])
+      this.#keyTrusted = true
+      return publicEntry(entry)
+    })
   }
 
   async update(id: string, input: { username?: string; password?: string; note?: string }): Promise<CredentialEntryMeta> {
-    this.reload()
-    this.assertKeyCanProtectNewEntries()
-    const index = this.#entries.findIndex(entry => entry.id === id)
-    if (index < 0) throw new Error('credential not found')
-    const current = this.#entries[index]
-    const next: StoredCredentialEntry = {
-      ...current,
-      username: input.username === undefined ? current.username : String(input.username).trim(),
-      updatedAt: new Date().toISOString(),
-      ...(input.note === undefined ? {} : input.note.trim() === '' ? {} : { note: input.note.trim().slice(0, 300) }),
-      ...(input.password === undefined || input.password === '' ? {} : { secret: encryptSecret(this.#key, input.password) }),
-    }
-    if (next.username === '') throw new Error('username is required')
-    if (this.#entries.some((entry, position) => position !== index && entry.origin === next.origin && entry.username === next.username)) {
-      throw new Error('a credential already exists for this origin and username')
-    }
-    if (input.note !== undefined && input.note.trim() === '') delete (next as { note?: string }).note
-    this.commit(this.#entries.map((entry, position) => position === index ? next : entry))
-    return publicEntry(next)
+    return await withVaultFileLock(this.#file, () => {
+      this.reload()
+      this.assertKeyCanProtectNewEntries()
+      const index = this.#entries.findIndex(entry => entry.id === id)
+      if (index < 0) throw new Error('credential not found')
+      const current = this.#entries[index]
+      const next: StoredCredentialEntry = {
+        ...current,
+        username: input.username === undefined ? current.username : String(input.username).trim(),
+        updatedAt: new Date().toISOString(),
+        ...(input.note === undefined ? {} : input.note.trim() === '' ? {} : { note: input.note.trim().slice(0, 300) }),
+        ...(input.password === undefined || input.password === '' ? {} : { secret: encryptSecret(this.#key, input.password) }),
+      }
+      if (next.username === '') throw new Error('username is required')
+      if (this.#entries.some((entry, position) => position !== index && entry.origin === next.origin && entry.username === next.username)) {
+        throw new Error('a credential already exists for this origin and username')
+      }
+      if (input.note !== undefined && input.note.trim() === '') delete (next as { note?: string }).note
+      this.commit(this.#entries.map((entry, position) => position === index ? next : entry))
+      return publicEntry(next)
+    })
   }
 
   async remove(id: string): Promise<boolean> {
-    this.reload()
-    const before = this.#entries.length
-    this.#entries = this.#entries.filter(entry => entry.id !== id)
-    if (this.#entries.length !== before) this.commit(this.#entries)
-    return this.#entries.length !== before
+    return await withVaultFileLock(this.#file, () => {
+      this.reload()
+      const before = this.#entries.length
+      this.#entries = this.#entries.filter(entry => entry.id !== id)
+      if (this.#entries.length !== before) this.commit(this.#entries)
+      return this.#entries.length !== before
+    })
   }
 
   async use(id: string, originInput: string): Promise<{ id: string; origin: string; username: string; password: string }> {
-    this.reload()
-    const origin = canonicalOrigin(originInput)
-    const index = this.#entries.findIndex(entry => entry.id === id)
-    if (index < 0) throw new Error('credential not found')
-    const entry = this.#entries[index]
-    if (entry.origin !== origin) throw new Error('credential origin does not match the current page')
-    const password = decryptSecret(this.#key, entry.secret)
-    const used: StoredCredentialEntry = { ...entry, lastUsedAt: new Date().toISOString() }
-    this.#entries = this.#entries.map((candidate, position) => position === index ? used : candidate)
-    try { this.save() } catch { /* A filled credential is already in use; the timestamp is non-critical. */ }
-    return { id: entry.id, origin, username: entry.username, password }
+    return await withVaultFileLock(this.#file, () => {
+      this.reload()
+      const origin = canonicalOrigin(originInput)
+      const index = this.#entries.findIndex(entry => entry.id === id)
+      if (index < 0) throw new Error('credential not found')
+      const entry = this.#entries[index]
+      if (entry.origin !== origin) throw new Error('credential origin does not match the current page')
+      const password = decryptSecret(this.#key, entry.secret)
+      const used: StoredCredentialEntry = { ...entry, lastUsedAt: new Date().toISOString() }
+      this.#entries = this.#entries.map((candidate, position) => position === index ? used : candidate)
+      try { this.save() } catch { /* A filled credential is already in use; the timestamp is non-critical. */ }
+      return { id: entry.id, origin, username: entry.username, password }
+    })
   }
 
   private currentProtector(): KeyEnvelope {
