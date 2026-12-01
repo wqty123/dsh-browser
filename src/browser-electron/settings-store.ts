@@ -32,9 +32,10 @@ export const HEADLESS_MODES = ['auto', 'headless', 'windowed'] as const
 /**
  * Which profile the browser runs on.
  *
- * `plugin` 是插件自己的目录（默认）：不碰用户的窗口、书签与登录态，也不会因为用户开着浏览器而启动失败。
- * `user` 复用用户自己的 profile，登录态天然可用，但要求用户的浏览器先关掉——否则 Chromium 以
- * exit 21（`PROFILE_IN_USE`）退出。
+ * `plugin` is the plugin-owned directory (default): it does not touch the user's windows, bookmarks,
+ * or login state, and startup does not fail merely because the user's browser is open.
+ * `user` reuses the user's own profile, so login state is naturally available, but the user's browser
+ * must be closed first — otherwise Chromium exits with exit 21 (`PROFILE_IN_USE`).
  */
 export type SystemProfile = 'user' | 'plugin'
 
@@ -386,9 +387,11 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
     browser: {
       channel: resolveChannel(browser?.channel, warn),
       headless: resolveHeadless(browser?.headless, warn),
-      // 不认识的值退回 `plugin`：这一侧不会与用户正在运行的浏览器抢 profile，是"装好即用"的前提。
-      // 之前这一层不产出该字段，`entry.ts` 的 `systemProfile !== 'plugin'` 恒成立，浏览器总是跑在用户
-      // profile 上——用户开着 Edge 时 Chromium 以 exit 21 退出，插件报"引擎起不来"。
+      // Unknown values fall back to `plugin`: this side does not compete for the profile of a browser
+      // the user is already running, which is the prerequisite for working immediately after install.
+      // Previously this layer did not produce the field, so `systemProfile !== 'plugin'` in `entry.ts`
+      // was always true and the browser always ran on the user profile — with Edge open, Chromium exited
+      // with exit 21 and the plugin reported that the engine could not start.
       systemProfile: (browser as { systemProfile?: unknown } | undefined)?.systemProfile === 'user' ? 'user' : 'plugin',
     },
     credentials: {
