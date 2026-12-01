@@ -86,7 +86,7 @@
     "src/client/reference/client/production/reply-link-bridge.ts": 24,
     "src/client/reference/client/production/reveal.ts": 12,
     "src/client/reference/client/production/runtime-contracts.ts": 334,
-    "src/client/reference/client/production/runtime.ts": 973,
+    "src/client/reference/client/production/runtime.ts": 37,
     "src/client/reference/client/production/source-marker.ts": 4,
     "src/client/reference/client/types.ts": 14,
     "src/client/settings/__tests__/extension-install.spec.ts": 3,
