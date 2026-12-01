@@ -11,8 +11,8 @@ export interface CompatReport {
   readonly decisions: readonly CompatibilityDecision[]
   readonly summary: Readonly<Record<SupportStatus, number>>
   readonly toolRegistration: {
-    readonly mode: 'startup-static'
-    readonly refresh: 'restart-host-or-reload-plugin'
+    readonly mode: 'dynamic-settings-watch'
+    readonly refresh: 'settings-file-change'
   }
 }
 
@@ -81,6 +81,6 @@ export function compileCompatReport(input: {
     policy: input.policy,
     decisions: Object.freeze(decisions),
     summary: summarize(decisions),
-    toolRegistration: Object.freeze({ mode: 'startup-static', refresh: 'restart-host-or-reload-plugin' }),
+    toolRegistration: Object.freeze({ mode: 'dynamic-settings-watch', refresh: 'settings-file-change' }),
   }
 }

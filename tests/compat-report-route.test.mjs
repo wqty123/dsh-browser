@@ -48,7 +48,7 @@ test('compat report route returns a redacted machine-readable report without wri
   assert.equal(body.report.schema, COMPAT_SCHEMA)
   assert.equal(body.report.pluginVersion, 'test')
   assert.equal(body.report.decisions.some(decision => decision.feature === 'browser.navigate'), true)
-  assert.deepEqual(body.report.toolRegistration, { mode: 'startup-static', refresh: 'restart-host-or-reload-plugin' })
+  assert.deepEqual(body.report.toolRegistration, { mode: 'dynamic-settings-watch', refresh: 'settings-file-change' })
   assert.equal(JSON.stringify(body.report).includes('/tmp/private-host-root'), false)
 })
 

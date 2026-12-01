@@ -49,7 +49,7 @@ export const pt = {
   "compat.allAvailable": "Todos os recursos estão disponíveis neste host.",
   "compat.more": "{count} mais; a rota do relatório de compatibilidade possui o relatório completo legível por máquina.",
   "compat.recheck": "Verifique novamente",
-  "compat.registrationNotice": "O registro da ferramenta é corrigido quando o plugin é iniciado. Após alterar as permissões do agente ou a operadora do navegador, reinicie o DSH ou recarregue o plugin quando o host fornecer essa ação. A nova verificação atualiza apenas este relatório.",
+  "compat.registrationNotice": "O registro de ferramentas é atualizado automaticamente após alterações nas permissões do agente ou nas configurações do navegador portador. Uma nova verificação atualiza fatos do host que as configurações não controlam.",
   "compat.status.available": "disponível",
   "compat.status.degraded": "degradado",
   "compat.status.unknown": "desconhecido",

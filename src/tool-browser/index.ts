@@ -71,9 +71,9 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The rest of the catalog, loaded by group with dsh_browser_load_tools. A loaded tool is never
- * unregistered, so the tool list only grows and the request prefix stays cacheable. Any tool not
- * named here or in CORE_TOOLS belongs to `more`.
+ * The rest of the catalog, loaded by group with dsh_browser_load_tools. Loaded groups stay in the
+ * surface until compatibility policy hides them; correctness and fail-closed behavior outrank
+ * prompt-prefix cacheability. Any tool not named here or in CORE_TOOLS belongs to `more`.
  */
 export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
   forms: ['dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_upload', 'dsh_browser_drag', 'dsh_browser_hover', 'dsh_browser_dialog', 'dsh_browser_click_sequence'],
@@ -142,21 +142,69 @@ export function apply(ctx: Context, config: Config = {}): void {
    */
   // One store for this apply: it caches by mtime, so reading it per download is a stat, not a parse.
   const catalog = new Map<string, CatalogTool>()
-  const loaded = new Set<string>()
+  const manuallyLoaded = new Set<string>()
+  const registrations = new Map<string, () => void>()
+  const registrationSignatures = new Map<string, string>()
   const projectedNames = [...new Set([...REGISTRATION_ORDER, CODE_TOOL, TAKEOVER_TOOL])]
   const runtime = createToolRuntime(projectedNames)
-  const projection = runtime.projection
-  const projectionFor = (name: string): ToolProjectionEntry | undefined => projection.get(name)
-  const authEverUseful = runtime.authEverUseful
-  const initiallyVisible = (name: string): boolean => projectionFor(name)?.visible !== false && (name !== 'dsh_browser_auth' || authEverUseful)
+  const projectionFor = (name: string): ToolProjectionEntry | undefined => runtime.projectionFor(name)
+  const compatibleVisible = (name: string): boolean => projectionFor(name)?.visible !== false
+    && (name !== 'dsh_browser_auth' || runtime.authEverUseful)
+  const surfaceVisible = (name: string): boolean => surface === 'tools'
+    || name === TAKEOVER_TOOL
+    || (surface === 'core' && (CORE_TOOLS.has(name) || manuallyLoaded.has(name)))
+  const projectionKey = (name: string): string => JSON.stringify({
+    auth: name === 'dsh_browser_auth' ? runtime.authEverUseful : undefined,
+    projection: projectionFor(name),
+  })
+  const registrationWarning = (name: string, error: unknown): void => {
+    ctx.logger?.warn?.(
+      `dsh-builtin-browser: could not register ${name} (${String(error)}). Another `
+      + 'plugin has probably taken that name — browser tool names are a shared namespace. The '
+      + 'rest of this plugin\'s tools are unaffected.',
+    )
+  }
+  const registerCatalogTool = (name: string): void => {
+    const definition = catalog.get(name)
+    if (definition === undefined || registrations.has(name)) return
+    try {
+      const dispose = ctx.tools.register(definition as unknown as ReturnType<typeof defineTool>)
+      registrations.set(name, typeof dispose === 'function' ? dispose as () => void : () => {})
+      registrationSignatures.set(name, projectionKey(name))
+    } catch (error) {
+      registrationWarning(name, error)
+    }
+  }
+  const unregisterCatalogTool = (name: string): void => {
+    const dispose = registrations.get(name)
+    if (dispose === undefined) return
+    registrations.delete(name)
+    registrationSignatures.delete(name)
+    try { dispose() } catch { /* Unregistration must not block the rest of a projection refresh. */ }
+  }
+  const syncCatalogTool = (name: string): void => {
+    const shouldRegister = compatibleVisible(name) && surfaceVisible(name)
+    const registered = registrations.has(name)
+    if (shouldRegister && !registered) registerCatalogTool(name)
+    else if (shouldRegister && registrationSignatures.get(name) !== projectionKey(name)) {
+      unregisterCatalogTool(name)
+      registerCatalogTool(name)
+    } else if (!shouldRegister && registered) unregisterCatalogTool(name)
+  }
   const registerSafely = (definition: ReturnType<typeof defineTool>): void => {
     try {
       const execute = definition.execute.bind(definition)
       const name = definition.name
-      const projected = projectionFor(name)
+      const originalDescription = definition.description
       definition = { ...definition,
-        ...projected !== undefined && projected.status !== 'available' ? { description: `${definition.description} Compatibility: ${projected.status} (${projected.reasonCodes.join(', ') || projected.status}).` } : {},
+        get description() {
+          const projected = projectionFor(name)
+          return projected !== undefined && projected.status !== 'available'
+            ? `${originalDescription} Compatibility: ${projected.status} (${projected.reasonCodes.join(', ') || projected.status}).`
+            : originalDescription
+        },
         execute: async (args, exec) => {
+        const projected = projectionFor(name)
         const invocationSnapshot = runtime.execution.current()
         return runWithExecutionSnapshot(invocationSnapshot, async () => {
         const owner = taskKey(exec)
@@ -247,16 +295,9 @@ export function apply(ctx: Context, config: Config = {}): void {
         })
       } }
       catalog.set(definition.name, definition as unknown as CatalogTool)
-      if (initiallyVisible(definition.name) && (surface === 'tools' || definition.name === TAKEOVER_TOOL || (surface === 'core' && CORE_TOOLS.has(definition.name)))) {
-        ctx.tools.register(definition)
-        loaded.add(definition.name)
-      }
+      syncCatalogTool(definition.name)
     } catch (error) {
-      ctx.logger?.warn?.(
-        `dsh-builtin-browser: could not register ${definition.name} (${String(error)}). Another `
-        + 'plugin has probably taken that name — browser tool names are a shared namespace. The '
-        + 'rest of this plugin\'s tools are unaffected.',
-      )
+      registrationWarning(definition.name, error)
     }
   }
 
@@ -299,6 +340,9 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (definition !== undefined) registerSafely(definition)
   }
 
+  let unregisterCodeTool = (): void => {}
+  let codeToolRegistered = false
+  let syncCodeTool = (): void => {}
   if (surface !== 'tools') {
     try {
       // Reads the page the action left behind without starting a session or installing the probe.
@@ -323,7 +367,23 @@ export function apply(ctx: Context, config: Config = {}): void {
       // On the code surface it is the only browser tool, so it stays even under PTC; on `core`,
       // DSH's PTC run_code already batches every tool, so the code tool steps aside.
       const tracedCodeTool = { ...code.tool, execute: traceOrchestration(CODE_TOOL, code.tool.execute.bind(code.tool)) }
-      if (projectionFor(CODE_TOOL)?.visible !== false) registerTool(ctx.tools, tracedCodeTool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
+      syncCodeTool = () => {
+        const shouldRegister = projectionFor(CODE_TOOL)?.visible !== false
+        if (shouldRegister && !codeToolRegistered) {
+          try {
+            const dispose = registerTool(ctx.tools, tracedCodeTool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
+            unregisterCodeTool = typeof dispose === 'function' ? dispose as () => void : () => {}
+            codeToolRegistered = true
+          } catch (error) {
+            ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${CODE_TOOL} (${String(error)}).`)
+          }
+        } else if (!shouldRegister && codeToolRegistered) {
+          try { unregisterCodeTool() } catch { /* Projection cleanup continues after a registry failure. */ }
+          unregisterCodeTool = () => {}
+          codeToolRegistered = false
+        }
+      }
+      syncCodeTool()
       ctx.effect(() => code.dispose)
     } catch (error) {
       ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${CODE_TOOL} (${String(error)}).`)
@@ -332,7 +392,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   if (surface === 'core') {
     const grouped = new Set(Object.values(TOOL_GROUPS).flat())
     const members = (group: string): string[] => group === 'more'
-      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name) && initiallyVisible(name)).sort()
+      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name) && compatibleVisible(name)).sort()
       : (TOOL_GROUPS[group] ?? []).filter(name => catalog.has(name))
     try {
       const loader = defineTool({
@@ -357,10 +417,11 @@ export function apply(ctx: Context, config: Config = {}): void {
           const fresh: string[] = []
           for (const name of names) {
             const definition = catalog.get(name)
-            if (definition === undefined || loaded.has(name) || !initiallyVisible(name)) continue
-            ctx.tools.register(definition as unknown as ReturnType<typeof defineTool>)
-            loaded.add(name)
-            fresh.push(name)
+            if (definition === undefined || manuallyLoaded.has(name)) continue
+            manuallyLoaded.add(name)
+            if (!compatibleVisible(name)) continue
+            syncCatalogTool(name)
+            if (registrations.has(name)) fresh.push(name)
           }
           return { loaded: fresh, available: names }
         },
@@ -370,4 +431,15 @@ export function apply(ctx: Context, config: Config = {}): void {
       ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${LOAD_TOOL} (${String(error)}).`)
     }
   }
+
+  const syncDynamicTools = (): void => {
+    for (const name of catalog.keys()) syncCatalogTool(name)
+    syncCodeTool()
+  }
+  const stopWatchingProjection = runtime.watchProjectionChanges(syncDynamicTools)
+  ctx.effect(() => () => {
+    stopWatchingProjection()
+    unregisterCodeTool()
+    for (const name of [...registrations.keys()]) unregisterCatalogTool(name)
+  })
 }

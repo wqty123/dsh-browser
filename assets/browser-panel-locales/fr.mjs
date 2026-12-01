@@ -49,7 +49,7 @@ export const fr = {
   "compat.allAvailable": "Chaque fonctionnalité est disponible sur cet hôte.",
   "compat.more": "{count} plus ; l'itinéraire du rapport de compatibilité contient le rapport complet lisible par machine.",
   "compat.recheck": "Revérifier",
-  "compat.registrationNotice": "L'enregistrement de l'outil est corrigé au démarrage du plugin. Après avoir modifié les autorisations de l'agent ou l'opérateur du navigateur, redémarrez DSH ou rechargez le plug-in lorsque l'hôte propose cette action. Une nouvelle vérification met à jour ce rapport uniquement.",
+  "compat.registrationNotice": "L’enregistrement des outils se met à jour automatiquement après modification des permissions de l’agent ou du navigateur porteur. Une nouvelle vérification actualise les informations hôte non contrôlées par les réglages.",
   "compat.status.available": "disponible",
   "compat.status.degraded": "dégradé",
   "compat.status.unknown": "inconnu",

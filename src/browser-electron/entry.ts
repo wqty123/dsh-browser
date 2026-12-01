@@ -83,7 +83,7 @@ import { COMPAT_REPORT_ROUTE, handleCompatReport } from './compat-route.ts'
 import { AUDIT_ROUTE, handleAudit } from './audit-route.ts'
 import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
 import { SettingsExecutionAuthority } from '../compat/execution-authority.ts'
-import { compatibilityInventory } from '../compat/tool-runtime.ts'
+import { compatibilityInventory, notifyCompatibilityFactsChanged } from '../compat/tool-runtime.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
 import { createShortcutStore, type ShortcutSettings } from './startpage-shortcuts.ts'
 import { createReferenceService, setReferenceCaptureActionHandler } from '../browser-reference/service.ts'
@@ -473,8 +473,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     void provisionElectronInBackground(
       message => ctx.logger?.info?.(`dsh-builtin-browser: ${message}`),
     ).then(result => {
-      if ((result.status === 'ready' || result.status === 'present') && adoptedCarrier instanceof RemoteElectronViewHost) {
-        adoptedCarrier.refreshAvailability()
+      if (result.status === 'ready' || result.status === 'present') {
+        notifyCompatibilityFactsChanged()
+        if (adoptedCarrier instanceof RemoteElectronViewHost) adoptedCarrier.refreshAvailability()
       }
     })
     ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'standalone-electron'
@@ -834,8 +835,11 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           message => ctx.logger?.info?.(`dsh-builtin-browser: ${message}`),
           undefined,
           { force: true },
-        ).then(() => {
-          if (adoptedCarrier instanceof RemoteElectronViewHost) adoptedCarrier.refreshAvailability()
+        ).then(result => {
+          if (result.status === 'ready' || result.status === 'present') {
+            notifyCompatibilityFactsChanged()
+            if (adoptedCarrier instanceof RemoteElectronViewHost) adoptedCarrier.refreshAvailability()
+          }
         })
         return provisionSnapshot()
       },

@@ -896,5 +896,5 @@
     }
   ],
   "summary": {"available":15,"degraded":0,"unavailable":4,"unknown":4},
-  "toolRegistration": {"mode":"startup-static","refresh":"restart-host-or-reload-plugin"}
+  "toolRegistration": {"mode":"dynamic-settings-watch","refresh":"settings-file-change"}
 }

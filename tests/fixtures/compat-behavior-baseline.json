@@ -3,7 +3,7 @@
     "Tool descriptions, annotations, or localization text may change when the user-facing meaning stays equivalent.",
     "A projection row may change only when this fixture is updated in the same commit with the reason recorded in the PR.",
     "New tools, features, or error codes extend the baseline; they must not rewrite existing rows incidentally.",
-    "startup-static registration semantics may change only through an explicit host reload contract, not as an accidental cache effect.",
+    "settings-watched dynamic registration must preserve fail-closed execution gates and must not resurrect tools hidden by an unchanged projection.",
     "Security and credential baseline entries may change only with an explicit product-security decision recorded in the same PR."
   ],
   "projection": {

@@ -49,7 +49,7 @@ export const en = {
   "compat.allAvailable": "Every feature is available on this host.",
   "compat.more": "{count} more; the compatibility report route has the complete machine-readable report.",
   "compat.recheck": "Recheck",
-  "compat.registrationNotice": "Tool registration is fixed when the plugin starts. After changing Agent permissions or the browser carrier, restart DSH or reload the plugin when the host provides that action. Rechecking updates this report only.",
+  "compat.registrationNotice": "Tool registration updates automatically after Agent permission or browser carrier settings change. Rechecking still refreshes host/carrier facts that settings do not control.",
   "compat.status.available": "available",
   "compat.status.degraded": "degraded",
   "compat.status.unknown": "unknown",
