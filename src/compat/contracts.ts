@@ -87,6 +87,7 @@ export interface PolicySnapshot {
     readonly download: boolean
     readonly credentialRead: boolean
     readonly credentialWrite: boolean
+    readonly agentPasswordFill: boolean
     readonly remoteView: boolean
     readonly history: boolean
   }

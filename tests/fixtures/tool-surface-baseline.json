@@ -1,6 +1,7 @@
 {
   "core": [
     "dsh_browser_a11y",
+    "dsh_browser_auth",
     "dsh_browser_back",
     "dsh_browser_challenge",
     "dsh_browser_click",
@@ -9,6 +10,7 @@
     "dsh_browser_do",
     "dsh_browser_execute",
     "dsh_browser_fill",
+    "dsh_browser_fill_saved_login",
     "dsh_browser_find",
     "dsh_browser_help",
     "dsh_browser_key",

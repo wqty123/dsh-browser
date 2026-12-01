@@ -1,4 +1,6 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
+import { openCredentialVault } from './credential-vault.ts'
+import { fillLoginScript } from './fill-login-script.ts'
 import type { RawCaptureResult } from '../browser-reference/page-script.ts'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -516,6 +518,17 @@ export abstract class ProviderCore {
   async execute(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
     this.assertActionAllowed('execute')
     return this.evaluatePage(session, request, signal)
+  }
+
+  /** Fill one vault credential without returning its password through the provider seam. */
+  async fillSavedLogin(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string }, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    const vault = await openCredentialVault()
+    const credential = await vault.use(request.credentialId, request.origin)
+    try {
+      return await this.evaluatePage(session, { script: fillLoginScript(credential.username, credential.password, request.origin), args: [] }, signal)
+    } finally {
+      credential.password = ''
+    }
   }
 
   protected async evaluatePage(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {

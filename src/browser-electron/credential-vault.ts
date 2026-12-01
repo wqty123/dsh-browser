@@ -12,6 +12,8 @@ import { spawn } from 'node:child_process'
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { createRequire } from 'node:module'
+import { SettingsStore } from './settings-store.ts'
 import { dshHome } from './paths.ts'
 
 export const CREDENTIAL_VAULT_SCHEMA = 'dsh.browser.credential-vault/v1'
@@ -37,8 +39,11 @@ interface StoredCredentialEntry extends CredentialEntryMeta {
   readonly secret: SecretBox
 }
 
-type KeyEnvelope =
+export type KeyEnvelope =
   | { readonly kind: 'windows-dpapi'; readonly data: string }
+  | { readonly kind: 'macos-keychain'; readonly data: string }
+  | { readonly kind: 'linux-secret-service'; readonly data: string }
+  | { readonly kind: 'electron-safe-storage'; readonly data: string }
   | { readonly kind: 'file-key' }
 
 interface VaultDocument {
@@ -48,7 +53,7 @@ interface VaultDocument {
 }
 
 export interface VaultProtectionInfo {
-  readonly backend: 'windows-dpapi' | 'file-key'
+  readonly backend: KeyEnvelope['kind']
   readonly file: string
   readonly keyFile?: string
   readonly warning?: string
@@ -96,19 +101,70 @@ async function windowsDpapi(data: Buffer, protect: boolean): Promise<Buffer> {
   return Buffer.from(output.toString('utf8').trim(), 'base64')
 }
 
-async function protectMasterKey(key: Buffer, keyFile: string): Promise<KeyEnvelope> {
-  if (process.platform === 'win32') {
-    try {
-      const protectedKey = await windowsDpapi(key, true)
-      // A DPAPI-wrapped vault must not leave the same raw master key behind from an
-      // earlier file-key vault; possession of both files would bypass DPAPI entirely.
-      try { rmSync(keyFile, { force: true }) } catch { /* The vault still uses DPAPI; cleanup is best effort. */ }
-      return { kind: 'windows-dpapi', data: protectedKey.toString('base64') }
-    } catch {
-      // The fallback is explicit in protection diagnostics. A failed DPAPI probe must not
-      // make an otherwise usable vault impossible on Windows machines without PowerShell.
-    }
-  }
+type KeyProtectionPreference = 'auto' | 'os-required' | 'file-key'
+type ProtectKey = (key: Buffer, keyFile: string) => Promise<KeyEnvelope>
+
+function runSecretTool(args: readonly string[], input?: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('secret-tool', [...args], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const stdout: Buffer[] = []
+    const stderr: Buffer[] = []
+    child.stdout.on('data', chunk => stdout.push(Buffer.from(chunk)))
+    child.stderr.on('data', chunk => stderr.push(Buffer.from(chunk)))
+    child.on('error', reject)
+    child.on('close', code => {
+      if (code === 0) resolve(Buffer.concat(stdout))
+      else reject(new Error(`secret-tool exited with ${code}: ${Buffer.concat(stderr).toString('utf8').slice(0, 160)}`))
+    })
+    child.stdin.end(input === undefined ? '' : input + '\n')
+  })
+}
+
+const SECRET_SERVICE_ARGS = ['service', 'dsh-browser', 'account', 'credential-vault-master-key'] as const
+
+async function linuxSecretServiceProtect(key: Buffer): Promise<KeyEnvelope> {
+  await runSecretTool(['store', '--label', 'DSH Browser credential vault', ...SECRET_SERVICE_ARGS], key.toString('base64'))
+  return { kind: 'linux-secret-service', data: 'v1' }
+}
+
+async function linuxSecretServiceUnprotect(): Promise<Buffer> {
+  const output = await runSecretTool(['lookup', ...SECRET_SERVICE_ARGS])
+  const key = Buffer.from(output.toString('utf8').trim(), 'base64')
+  if (key.length !== 32) throw new Error('credential vault key is invalid')
+  return key
+}
+
+interface SafeStorageLike {
+  readonly isEncryptionAvailable: () => boolean
+  readonly encryptString: (value: string) => Buffer
+  readonly decryptString: (value: Buffer) => string
+}
+
+function electronSafeStorage(): SafeStorageLike | undefined {
+  if (process.versions.electron === undefined) return undefined
+  try {
+    const electron = createRequire(import.meta.url)('electron') as { safeStorage?: SafeStorageLike }
+    const storage = electron.safeStorage
+    return storage?.isEncryptionAvailable() === true ? storage : undefined
+  } catch { return undefined }
+}
+
+function safeStorageProtect(key: Buffer): KeyEnvelope | undefined {
+  const storage = electronSafeStorage()
+  if (storage === undefined) return undefined
+  const data = storage.encryptString(key.toString('base64')).toString('base64')
+  return { kind: process.platform === 'darwin' ? 'macos-keychain' : 'electron-safe-storage', data }
+}
+
+function safeStorageUnprotect(envelope: KeyEnvelope): Buffer {
+  const storage = electronSafeStorage()
+  if (storage === undefined || !('data' in envelope)) throw new Error('OS keychain backend is unavailable')
+  const key = Buffer.from(storage.decryptString(Buffer.from(envelope.data, 'base64')), 'base64')
+  if (key.length !== 32) throw new Error('credential vault key is invalid')
+  return key
+}
+
+function writeFileKey(key: Buffer, keyFile: string): KeyEnvelope {
   mkdirSync(dirname(keyFile), { recursive: true, mode: 0o700 })
   if (!existsSync(keyFile)) {
     const fd = openSync(keyFile, 'wx', 0o600)
@@ -123,10 +179,37 @@ async function protectMasterKey(key: Buffer, keyFile: string): Promise<KeyEnvelo
   return { kind: 'file-key' }
 }
 
+async function protectWithOperatingSystem(key: Buffer): Promise<KeyEnvelope | undefined> {
+  if (process.platform === 'win32') {
+    try {
+      const protectedKey = await windowsDpapi(key, true)
+      return { kind: 'windows-dpapi', data: protectedKey.toString('base64') }
+    } catch { return undefined }
+  }
+  if (process.platform === 'linux') {
+    try { return await linuxSecretServiceProtect(key) } catch { /* Try the host's safeStorage below. */ }
+  }
+  try { return safeStorageProtect(key) } catch { return undefined }
+}
+
+async function protectMasterKey(key: Buffer, keyFile: string, preference: KeyProtectionPreference = 'auto'): Promise<KeyEnvelope> {
+  if (preference !== 'file-key') {
+    const protectedKey = await protectWithOperatingSystem(key)
+    if (protectedKey !== undefined) {
+      try { rmSync(keyFile, { force: true }) } catch { /* The OS envelope is already durable; cleanup is best effort. */ }
+      return protectedKey
+    }
+    if (preference === 'os-required') throw new Error('no OS keychain backend is available for the credential vault')
+  }
+  return writeFileKey(key, keyFile)
+}
+
 async function unprotectMasterKey(envelope: KeyEnvelope, keyFile: string): Promise<Buffer> {
   if (envelope.kind === 'windows-dpapi') {
     return await windowsDpapi(Buffer.from(envelope.data, 'base64'), false)
   }
+  if (envelope.kind === 'linux-secret-service') return await linuxSecretServiceUnprotect()
+  if (envelope.kind === 'macos-keychain' || envelope.kind === 'electron-safe-storage') return safeStorageUnprotect(envelope)
   try {
     const fd = openSync(keyFile, constants.O_RDONLY | ((constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0))
     try {
@@ -195,6 +278,12 @@ export function credentialVaultKeyPath(home = dshHome()): string {
   return join(home, BROWSER_PROFILE_DIR, 'credential-vault.key')
 }
 
+export interface CredentialVaultOpenOptions {
+  readonly keyProtection?: KeyProtectionPreference
+  readonly protectKey?: (key: Buffer, keyFile: string, preference: KeyProtectionPreference) => Promise<KeyEnvelope>
+  readonly unprotectKey?: (envelope: KeyEnvelope, keyFile: string) => Promise<Buffer>
+}
+
 export class CredentialVault {
   readonly #file: string
   readonly #keyFile: string
@@ -210,7 +299,7 @@ export class CredentialVault {
     this.#entries = entries
   }
 
-  static async open(file = credentialVaultPath(), keyFile = credentialVaultKeyPath()): Promise<CredentialVault> {
+  static async open(file = credentialVaultPath(), keyFile = credentialVaultKeyPath(), options: CredentialVaultOpenOptions = {}): Promise<CredentialVault> {
     if (existsSync(file)) {
       const raw = readFileSync(file, 'utf8')
       const parsed: unknown = JSON.parse(raw)
@@ -220,7 +309,17 @@ export class CredentialVault {
         throw new Error('credential vault schema is unsupported')
       }
       const entries = Array.isArray(document.entries) ? dedupeEntries(document.entries.filter(validEntry)) : []
-      const key = await unprotectMasterKey(document.protector, keyFile)
+      const key = await (options.unprotectKey ?? unprotectMasterKey)(document.protector, keyFile)
+      const preference = options.keyProtection ?? 'auto'
+      if (document.protector.kind === 'file-key' && preference !== 'file-key') {
+        const protectKey = options.protectKey ?? protectMasterKey
+        const upgraded = await protectKey(key, keyFile, preference)
+        if (upgraded.kind !== 'file-key') {
+          const migrated = new CredentialVault(file, keyFile, key, upgraded, entries)
+          migrated.save()
+          return migrated
+        }
+      }
       return new CredentialVault(file, keyFile, key, document.protector, entries)
     }
 
@@ -231,7 +330,8 @@ export class CredentialVault {
         if (existing.length === 32) key = existing
       } catch { /* A damaged fallback key is replaced below with a fresh owner-only key. */ }
     }
-    const protector = await protectMasterKey(key, keyFile)
+    const protectKey = options.protectKey ?? protectMasterKey
+    const protector = await protectKey(key, keyFile, options.keyProtection ?? 'auto')
     const vault = new CredentialVault(file, keyFile, key, protector, [])
     vault.save()
     return vault
@@ -362,11 +462,16 @@ export class CredentialVault {
 
 const vaults = new Map<string, Promise<CredentialVault>>()
 
-export function openCredentialVault(file = credentialVaultPath(), keyFile = credentialVaultKeyPath()): Promise<CredentialVault> {
+function configuredKeyProtection(): KeyProtectionPreference {
+  try { return new SettingsStore().get().credentials.keyProtection } catch { return 'auto' }
+}
+
+export function openCredentialVault(file = credentialVaultPath(), keyFile = credentialVaultKeyPath(), options: CredentialVaultOpenOptions = {}): Promise<CredentialVault> {
+  const merged = { keyProtection: configuredKeyProtection(), ...options }
   const key = `${file}\n${keyFile}`
   let vault = vaults.get(key)
   if (vault === undefined) {
-    vault = CredentialVault.open(file, keyFile)
+    vault = CredentialVault.open(file, keyFile, merged)
     vaults.set(key, vault)
   }
   return vault
