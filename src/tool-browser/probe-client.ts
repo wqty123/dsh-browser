@@ -31,6 +31,7 @@ export async function pageFingerprint(browser: NonNullable<Context['browser']>, 
           b ? b.innerHTML.length - (own ? own.outerHTML.length : 0) : 0,
         ])
       })()`,
+      trustedInternal: true,
     })
     return result.ok && typeof result.value === 'string' ? result.value : undefined
   } catch {
@@ -62,7 +63,7 @@ export async function pageValue(browser: NonNullable<Context['browser']>, sessio
 export async function pageOperationValue(browser: NonNullable<Context['browser']>, session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<string> {
   const result = typeof browser.pageOperation === 'function'
     ? await browser.pageOperation(session, request, signal)
-    : await browser.execute(session, { script: pageOperationScript(request) }, signal)
+    : await browser.execute(session, { script: pageOperationScript(request), trustedInternal: true }, signal)
   if (!result.ok) throw new Error('page operation failed: ' + result.exception)
   return typeof result.value === 'string' ? result.value : JSON.stringify(result.value ?? null)
 }

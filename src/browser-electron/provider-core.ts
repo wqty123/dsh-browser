@@ -516,7 +516,7 @@ export abstract class ProviderCore {
 
   /** Execute JS in the active tab's page context. */
   async execute(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
-    this.assertActionAllowed('execute')
+    if (request.trustedInternal !== true) this.assertActionAllowed('execute')
     return this.evaluatePage(session, request, signal)
   }
 

@@ -391,7 +391,7 @@ export class BrowserRuntime extends Service {
     // Legacy providers retain their execute permission checks.
     return provider.pageOperation
       ? provider.pageOperation(session, request, signal)
-      : provider.execute(session, { script: pageOperationScript(request) }, signal)
+      : provider.execute(session, { script: pageOperationScript(request), trustedInternal: true }, signal)
   }
 
   /** Wait until the session's page is ready (and optional URL/selector match). */

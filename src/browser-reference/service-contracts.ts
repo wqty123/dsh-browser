@@ -355,7 +355,7 @@ export function summarizeReference(reference: BrowserReference): ReferenceSummar
 export interface BrowserRuntimeLike {
   execute(
     session: string,
-    request: { readonly script: string; readonly args?: readonly unknown[]; readonly timeoutMs?: number },
+    request: { readonly script: string; readonly args?: readonly unknown[]; readonly timeoutMs?: number; readonly trustedInternal?: boolean },
     signal?: AbortSignal,
   ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly exception: string }>
   exists(session: string): boolean

@@ -19,6 +19,7 @@ export function createReferenceService(
     evaluate: async (sessionId, request, signal) => {
       const result = await browser.execute(sessionId, {
         script: request.script,
+        trustedInternal: true,
         ...request.args !== undefined ? { args: request.args } : {},
         ...request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {},
       }, signal)

@@ -378,6 +378,12 @@ export interface BrowserExecuteRequest {
   readonly args?: readonly unknown[]
   /** Evaluation budget in ms; a wedged page rejects with a timeout. Default 30000. */
   readonly timeoutMs?: number
+  /**
+   * Plugin-owned fixed infrastructure script. Tool handlers must never forward caller-controlled
+   * script text with this marker; it exists so probes, annotations, and reference capture do not
+   * depend on the operator's arbitrary-script permission.
+   */
+  readonly trustedInternal?: boolean
 }
 
 /**
