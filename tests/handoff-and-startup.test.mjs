@@ -79,7 +79,7 @@ test('a hand-off shares the launch deadline instead of a second adoption budget'
   // The reporter's measurement: the stub is gone before the port file lands, so one attempt reads
   // too early. The loop must exist, must be bounded, and must stop when the host is disposed.
   assert.doesNotMatch(source, /HANDOFF_ADOPT_MS/)
-  const body = source.slice(source.indexOf('private async start('), source.indexOf('  available():'))
+  const body = source.slice(source.search(/(?:private|protected) async start\(/), source.indexOf('  available():'))
   assert.equal((body.match(/const deadline =/g) ?? []).length, 1)
   assert.match(body, /child\.exitCode !== null && child\.exitCode !== 0/)
   assert.match(body, /Date\.now\(\) > deadline/)
