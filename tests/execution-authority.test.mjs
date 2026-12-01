@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { SettingsStore } from '../lib/browser-electron/settings-store.js'
-import { SettingsExecutionAuthority } from '../lib/compat/execution-authority.js'
+import { runWithExecutionSnapshot, SettingsExecutionAuthority } from '../lib/compat/execution-authority.js'
 
 function fixture(t, body = '{}') {
   const root = fs.mkdtempSync(join(tmpdir(), 'dsh-execution-authority-'))
@@ -72,4 +72,17 @@ test('malformed settings reach the authority through the store as closed gates',
   assert.equal(execution.policy.gates.download, false)
   assert.equal(execution.policy.gates.credentialRead, false)
   assert.equal(execution.policy.gates.credentialWrite, false)
+})
+
+test('an invocation snapshot is stable while live execution still observes operator changes', t => {
+  const store = new SettingsStore(fixture(t))
+  const authority = authorityFor(store)
+  const started = authority.current()
+  runWithExecutionSnapshot(started, () => {
+    store.update({ ui: { quiet: true } })
+    assert.equal(authority.current(), started, 'the running invocation keeps its captured preferences')
+    assert.notEqual(authority.live(), started, 'live execution still observes the changed settings')
+    assert.equal(authority.live().preferences.ui.quiet, true)
+  })
+  assert.equal(authority.current().preferences.ui.quiet, true, 'the next invocation uses the updated snapshot')
 })

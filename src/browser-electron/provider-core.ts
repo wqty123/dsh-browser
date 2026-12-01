@@ -1111,7 +1111,7 @@ export abstract class ProviderCore {
    * @throws BrowserError when that switch is off.
    */
   protected assertActionAllowed(action: 'execute' | 'download' | 'credentialWrite'): void {
-    const gates = this.executionSource?.current().policy.gates
+    const gates = (this.executionSource?.live() ?? this.executionSource?.current())?.policy.gates
     if (gates === undefined) return
     if (action === 'execute' && !gates.execute) {
       throw new BrowserError('browser: running page scripts is switched off in settings (Browser → actions)', 'BROWSER_EXECUTE_DISABLED')

@@ -46,6 +46,7 @@ test('a successful open records one trace with owner, session, carrier, policy, 
   assert.equal(receipt.session, 'browser:receipt-open')
   assert.equal(receipt.carrier, 'fixture-provider')
   assert.equal(typeof receipt.policyRevision, 'string')
+  assert.equal(typeof receipt.executionRevision, 'string')
   assert.ok(receipt.feature.includes('browser.navigate'))
   assert.equal(receipt.pageBefore, undefined, 'open has no session before the carrier creates one')
   assert.deepEqual(receipt.pageAfter, { frameId: 'frame-a', loaderId: 'loader-1', url: 'https://fixture.test/page' })

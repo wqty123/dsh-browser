@@ -27,6 +27,7 @@ export interface ActionReceipt {
   readonly tab?: string
   readonly carrier?: string
   readonly policyRevision?: string
+  readonly executionRevision?: string
   readonly pageBefore?: PageEpoch
   readonly pageAfter?: PageEpoch
   readonly startedAt: string

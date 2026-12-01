@@ -36,7 +36,7 @@ async function call(method, body) {
 }
 
 function finish(tool, outcome = 'ok') {
-  const receipt = browserInvocations.begin({ tool, owner: 'owner', session: 'session', carrier: 'carrier', policyRevision: 'policy' })
+  const receipt = browserInvocations.begin({ tool, owner: 'owner', session: 'session', carrier: 'carrier', policyRevision: 'policy', executionRevision: 'execution' })
   return browserInvocations.finish(receipt, outcome)
 }
 
@@ -50,6 +50,7 @@ test('download auth takeover and reference completions become metadata-only audi
   assert.deepEqual(kinds, ['download', 'auth', 'takeover', 'reference'])
   assert.equal(browserAudit.list().every(event => event.traceId && event.owner === 'owner' && event.session === 'session'), true)
   assert.equal(browserAudit.list()[1].outcome, 'error')
+  assert.equal(browserAudit.list()[0].executionRevision, 'execution')
   assert.doesNotMatch(JSON.stringify(browserAudit.list()), /cookie|password|secret-value|page-body/i)
 })
 

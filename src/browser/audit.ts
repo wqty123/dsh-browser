@@ -20,6 +20,7 @@ export interface AuditEvent {
   readonly session?: string
   readonly carrier?: string
   readonly policyRevision?: string
+  readonly executionRevision?: string
   readonly outcome: 'ok' | 'error'
   readonly errorCode?: string
   readonly at: string
@@ -64,6 +65,7 @@ export class AuditLedger {
       session: receipt.session,
       carrier: receipt.carrier,
       policyRevision: receipt.policyRevision,
+      executionRevision: receipt.executionRevision,
       outcome: receipt.outcome,
       errorCode: receipt.errorCode,
       at: receipt.finishedAt ?? new Date().toISOString(),

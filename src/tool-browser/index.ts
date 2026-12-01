@@ -24,6 +24,7 @@ import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
 import { referenceTools } from './tools-reference.ts'
 import { createToolRuntime, ptcRuntimeActive, registerTool, type ToolProjectionEntry } from '../compat/tool-runtime.ts'
+import { runWithExecutionSnapshot } from '../compat/execution-authority.ts'
 import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
 
 export { READ_ONLY_TOOLS, internals } from './state.ts'
@@ -146,7 +147,6 @@ export function apply(ctx: Context, config: Config = {}): void {
   const runtime = createToolRuntime(projectedNames)
   const projection = runtime.projection
   const projectionFor = (name: string): ToolProjectionEntry | undefined => projection.get(name)
-  const policyRevision = runtime.policyRevision
   const authEverUseful = runtime.authEverUseful
   const initiallyVisible = (name: string): boolean => projectionFor(name)?.visible !== false && (name !== 'dsh_browser_auth' || authEverUseful)
   const registerSafely = (definition: ReturnType<typeof defineTool>): void => {
@@ -157,6 +157,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       definition = { ...definition,
         ...projected !== undefined && projected.status !== 'available' ? { description: `${definition.description} Compatibility: ${projected.status} (${projected.reasonCodes.join(', ') || projected.status}).` } : {},
         execute: async (args, exec) => {
+        const invocationSnapshot = runtime.execution.current()
+        return runWithExecutionSnapshot(invocationSnapshot, async () => {
         const owner = taskKey(exec)
         const browser = ctx.get('browser')
         const initialSession = state.sessionsByTask.get(owner)
@@ -180,7 +182,8 @@ export function apply(ctx: Context, config: Config = {}): void {
           session: initialSession,
           tab: argumentTab,
           carrier: carrierFor(initialSession),
-          policyRevision: policyRevision(),
+          policyRevision: invocationSnapshot.policy.revision,
+          executionRevision: invocationSnapshot.revision,
         })
         const resultFailure = (value: unknown): { code: string } | undefined => {
           if (name === 'dsh_browser_reference_capture' && (value as { ok?: unknown } | undefined)?.ok !== true) return { code: 'REFERENCE_CAPTURE_EMPTY' }
@@ -241,6 +244,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           throw error
         }
+        })
       } }
       catalog.set(definition.name, definition as unknown as CatalogTool)
       if (initiallyVisible(definition.name) && (surface === 'tools' || definition.name === TAKEOVER_TOOL || (surface === 'core' && CORE_TOOLS.has(definition.name)))) {
@@ -263,13 +267,15 @@ export function apply(ctx: Context, config: Config = {}): void {
       const owner = taskKey(exec)
       const session = state.sessionsByTask.get(owner)
       const browser = ctx.get('browser')
+      const invocationSnapshot = runtime.execution.current()
       const receipt = browserInvocations.begin({
         tool: toolName,
         owner,
         feature: projectionFor(toolName)?.features,
         session,
         carrier: (() => { try { return browser?.carrierNameForSession?.(session) ?? browser?.providerIdForSession(session) } catch { return undefined } })(),
-        policyRevision: policyRevision(),
+        policyRevision: invocationSnapshot.policy.revision,
+        executionRevision: invocationSnapshot.revision,
       })
       try {
         const value = await execute(args, exec)
