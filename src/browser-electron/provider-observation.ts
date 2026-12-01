@@ -164,8 +164,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
         const imageAlt = el.tagName === 'A' || el.tagName === 'BUTTON'
           ? (el.querySelector('img[alt]')?.getAttribute('alt') ?? '')
           : ''
+        const safeValue = el.tagName === 'INPUT' && String(el.type || '').toLowerCase() === 'password' ? '' : el.value
         const label = (el.getAttribute('aria-label') || el.placeholder || el.textContent || imageAlt
-          || el.value || el.name || el.id || '').toString().replace(/\\s+/g, ' ').trim().slice(0, ${String(SNAPSHOT_LABEL_MAX)})
+          || safeValue || el.name || el.id || '').toString().replace(/\\s+/g, ' ').trim().slice(0, ${String(SNAPSHOT_LABEL_MAX)})
         if (!label && kind !== 'link') continue
         const a = absRect(el, el.ownerDocument)
         out.push({
@@ -351,7 +352,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         return ''
       }
       const valueOf = (el) => {
-        if (el instanceof HTMLInputElement) return el.type === 'checkbox' || el.type === 'radio' ? null : el.value
+        if (el instanceof HTMLInputElement) return el.type === 'checkbox' || el.type === 'radio' || el.type === 'password' ? null : el.value
         if (el instanceof HTMLTextAreaElement) return el.value
         if (el instanceof HTMLSelectElement) {
           const o = el.options[el.selectedIndex]

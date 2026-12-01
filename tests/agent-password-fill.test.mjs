@@ -47,7 +47,7 @@ function fakeBrowser(fillResult = { filled: 2 }) {
 
 async function writeSettings(enabled) {
   await mkdir(join(root, 'dsh-builtin-browser-host'), { recursive: true })
-  await writeFile(settingsFile, JSON.stringify({ credentials: { allowRead: true, agentPasswordFill: enabled ? 'confirm' : 'off' } }))
+  await writeFile(settingsFile, JSON.stringify({ actions: { allowExecute: false }, credentials: { allowRead: true, agentPasswordFill: enabled ? 'confirm' : 'off' } }))
 }
 
 async function execOpenThenFill(tools, exec) {

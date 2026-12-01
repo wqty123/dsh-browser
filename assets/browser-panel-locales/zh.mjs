@@ -100,7 +100,7 @@ export const zh = {
   "vision.nonVisual": "禁止",
   "credentials.allowRead": "允许 Agent 读取 cookies / 导出登录状态",
   "credentials.agentPasswordFill": "允许 Agent 请求填充已保存密码",
-  "credentials.agentPasswordFill.hint": "每次填充都必须经过用户当场确认。密码不会展示给 Agent，表单也不会自动提交。",
+  "credentials.agentPasswordFill.hint": "每次填充都必须经过用户当场确认。密码不会展示给 Agent，表单也不会自动提交。 需要关闭任意 JavaScript 执行；密码值会在 Agent 可读的取值和无障碍输出中脱敏。",
   "credentials.keyProtection": "主密钥保护",
   "credentials.keyProtection.hint": "选择密码库主密钥的保护位置。要求系统钥匙串时不会静默回退到密钥文件。",
   "credentials.keyProtection.auto": "自动",

@@ -100,7 +100,7 @@ export const en = {
   "vision.nonVisual": "Blocked",
   "credentials.allowRead": "Allow the agent to read cookies / export login state",
   "credentials.agentPasswordFill": "Allow agent to request saved-password fill",
-  "credentials.agentPasswordFill.hint": "The agent must receive fresh human approval for every fill. Passwords are never shown to the agent and forms are not submitted.",
+  "credentials.agentPasswordFill.hint": "The agent must receive fresh human approval for every fill. Passwords are never shown to the agent and forms are not submitted. Requires arbitrary JavaScript execution to be off; password values are redacted from agent-readable value and accessibility outputs.",
   "credentials.keyProtection": "Master-key protection",
   "credentials.keyProtection.hint": "Choose where the credential vault master key is protected. OS required never silently falls back to a file key.",
   "credentials.keyProtection.auto": "Automatic",

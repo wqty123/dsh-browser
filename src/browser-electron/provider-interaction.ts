@@ -802,6 +802,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const timeoutMs = request.timeoutMs ?? PROVIDER_TIMEOUTS.interaction
     const body = `
       const type = (el.type || '').toLowerCase()
+      if (type === 'password') return { ok: true, value: null }
       if (type === 'checkbox' || type === 'radio') return { ok: true, value: null, checked: el.checked }
       if (el.tagName === 'SELECT') {
         const o = el.options[el.selectedIndex]
