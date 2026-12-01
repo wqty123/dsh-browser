@@ -64,6 +64,12 @@ Each new session chooses its carrier only at the start: when the extension is un
 2. Before sending, check reference capsules and comments. A reference preserves the content at send time rather than fetching the page body again later.
 3. After sending, hover for a preview or click **Return to original page**. If the original tab no longer exists, the plugin tries to open the source in the current session; when the page changed or the selection cannot be relocated, the saved content remains visible.
 
+## Saved sign-ins
+
+The settings page can save sign-ins into an encrypted vault. Manual entries stay inside the collapsed advanced form; the sidebar can also ask whether to save a login after a successful sign-in. Entries never store plaintext passwords. On supported hosts the vault master key is protected by the operating-system keychain; unsupported hosts can use the explicit file-key fallback. Choose **Require OS key protection** when that fallback must be refused.
+
+One-click filling matches the complete current origin exactly and does not submit the form. Agent filling is off by default. When **Confirm each time** is enabled and arbitrary JavaScript execution is off, the Agent may request a fill; the user must approve the visible confirmation, and the password is never returned to the model, logs, receipts, or tool output. Filling still places the password in the page input, so a malicious page script or browser extension remains outside the plugin's trust boundary.
+
 ## Common settings
 
 | Setting | Purpose |
