@@ -8,7 +8,7 @@ const home = mkdtempSync(join(tmpdir(), 'dsh-panel-session-'))
 process.env.DSH_HOME = home
 after(() => rmSync(home, { recursive: true, force: true }))
 const { apply } = await import('../lib/tool-browser/index.js')
-const { getLastOpen, clearLastOpen, rememberPanelHost } = await import('../lib/browser-electron/open-slot.js')
+const { getLastOpen, clearLastOpen, rememberPanelHost, clearPanelHosts } = await import('../lib/browser-electron/open-slot.js')
 const { markWebPanelManualNavigation } = await import('../lib/tool-browser/state.js')
 
 function mount(overrides = {}, owner = 'panel-task') {
@@ -247,14 +247,15 @@ test('concurrent explicit panel opens serialize navigation and share one live se
 
 test('a Web iframe manual open refuses the connected DSH host name', async () => {
   markWebPanelManualNavigation(true)
-  rememberPanelHost('dsh.example:3080')
+  rememberPanelHost('example.com:3080')
   try {
     const { run, calls } = mount({ openPanel: async () => undefined })
-    await assert.rejects(run('open', { url: 'https://dsh.example/', surface: 'panel' }), /guest proxy cannot safely load/)
+    await assert.rejects(run('open', { url: 'https://example.com/', surface: 'panel' }), /guest proxy cannot safely load/)
     assert.deepEqual(calls, [], 'the connected DSH host is neither placed nor reported as opened')
   } finally {
     markWebPanelManualNavigation(false)
     clearLastOpen()
+    clearPanelHosts()
   }
 })
 

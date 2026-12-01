@@ -64,3 +64,8 @@ export function rememberPanelHost(authority: string | undefined): void {
 export function panelHosts(): readonly string[] {
   return Object.freeze([...((globalThis as unknown as Record<string, string[] | undefined>)[HOSTS_SLOT] ?? [])])
 }
+
+/** Forget observed sidebar hosts; tests and plugin disposal use this to avoid cross-instance leakage. */
+export function clearPanelHosts(): void {
+  delete (globalThis as unknown as Record<string, unknown>)[HOSTS_SLOT]
+}
