@@ -194,7 +194,7 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   // content, so watching is an explicit decision rather than something a remote client can arrange.
   remoteView: { enabled: false },
   bridge: { autoInstall: false },
-  actions: { allowExecute: true, allowDownload: true, allowCredentialWrite: true },
+  actions: { allowExecute: false, allowDownload: true, allowCredentialWrite: true },
   // Local by default: the file lands in downloadDir and nothing leaves the machine until the user
   // names a tool here. {file_path} is the argument name both Feishu's and Netdisk's upload tools use.
   delivery: { tool: '', args: { file_path: '{path}' }, onFail: 'keep-local', sites: {} },

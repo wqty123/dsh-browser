@@ -152,6 +152,9 @@ test('batch accepts the documented object forms and the existing shorthand', asy
     execute: async () => ({ ok: true, value: 'script result' }),
     pageOperation: async (_s, request) => ({ ok: true, value: request.operation === 'text' ? 'true' : request.operation === 'url' ? '"https://fixture.test/page"' : request.operation === 'probe' ? '{"pending":0,"quietMs":500}' : 3 }),
   }
+  const dir = join(root, 'dsh-builtin-browser-host')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
   const { run } = await mount(browser)
   calls.length = 0
   const value = await run('do', { autoDismiss: false, steps: [

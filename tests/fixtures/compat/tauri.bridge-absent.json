@@ -650,10 +650,10 @@
   },
   "policy": {
     "schema": "dsh.browser.policy/v1",
-    "revision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440",
-    "settingsHash": "sha256:6c937f060cc8ed24dfa77a8a05825d69c2a5b6aa11bdd67703d33732954b9fd8",
+    "revision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca",
+    "settingsHash": "sha256:fb519b7f567a8766cd31d16159f93fd316a5f8631f2063a17ca332c496d85133",
     "capabilityHash": "sha256:e91af2571d0e8c437b3689098f769a1db5f9c90122bdd9561775686f865dd640",
-    "gates": {"execute":true,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
+    "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
     "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
     "createdAt": "2026-01-01T00:00:01.000Z"
   },
@@ -668,7 +668,7 @@
         {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
         {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -680,7 +680,7 @@
         {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
         {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -692,7 +692,7 @@
         {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
         {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -704,7 +704,7 @@
         {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
         {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -716,7 +716,7 @@
         {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
         {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -733,7 +733,7 @@
         {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: bridge-not-probed"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -750,7 +750,7 @@
         {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: bridge-not-probed"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -767,7 +767,7 @@
         {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: bridge-not-probed"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -776,7 +776,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -785,7 +785,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -794,7 +794,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -803,16 +803,17 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
       "feature": "browser.execute",
-      "status": "available",
-      "reasonCode": "carrier-capability-available",
-      "messageKey": "compat.status.available",
-      "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "status": "unavailable",
+      "reasonCode": "execute-gate-off",
+      "messageKey": "compat.error.executeDisabled",
+      "userAction": "enable-execute",
+      "evidence": [{"source":"policy-snapshot","confidence":"verified","detail":"policy gate execute is off"}],
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -821,7 +822,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -830,7 +831,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -840,7 +841,7 @@
       "messageKey": "compat.error.policyGate",
       "userAction": "open-settings",
       "evidence": [{"source":"policy-snapshot","confidence":"verified","detail":"policy gate agentPasswordFill is off"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -849,7 +850,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -858,7 +859,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -876,7 +877,7 @@
         },
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-or-automation-endpoint-required"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -885,7 +886,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -902,7 +903,7 @@
         {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: bridge-not-probed"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -915,7 +916,7 @@
         {"source":"sidebar-facts","confidence":"absent","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-unavailable-or-unprobed, sidebar-companion-unprobed"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -928,7 +929,7 @@
         {"source":"sidebar-facts","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: childTabs-unavailable-or-unprobed"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     },
     {
       "schema": "dsh.browser.compat/v1",
@@ -940,9 +941,9 @@
         {"source":"desktop-shell","confidence":"verified","detail":"tauri fixture shell","at":"2026-01-01T00:00:00.000Z"},
         {"source":"tauri-runtime","confidence":"probed","detail":"running=true","at":"2026-01-01T00:00:00.000Z"}
       ],
-      "policyRevision": "sha256:a99823e5209de0a5597c0401005caf31c7da61275c97ff51545cb0f0bf2e5440"
+      "policyRevision": "sha256:3ead397f718d9301984c452a12bd51bbdeba8f611f12e4b0f25cbb7d0392fcca"
     }
   ],
-  "summary": {"available":16,"degraded":0,"unavailable":1,"unknown":7},
+  "summary": {"available":15,"degraded":0,"unavailable":2,"unknown":7},
   "toolRegistration": {"mode":"dynamic-settings-watch","refresh":"settings-file-change"}
 }

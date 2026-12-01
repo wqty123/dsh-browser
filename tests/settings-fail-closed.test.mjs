@@ -31,7 +31,7 @@ for (const code of ['EACCES', 'EIO']) {
   test(`a ${code} stat failure refuses gates on first read and after a cached read`, t => {
     const file = fixture(t)
     const cached = new SettingsStore(file)
-    assert.equal(cached.get().actions.allowExecute, true)
+    assert.equal(cached.get().actions.allowExecute, false)
     const realStat = fs.statSync
     const stat = mock.method(fs, 'statSync', (target, ...rest) => {
       if (target === file) throw Object.assign(new Error('injected stat failure'), { code })

@@ -47,11 +47,11 @@ function makeHost() {
 /** A settings document with the action switches overridden; everything else stays default. */
 const settingsWith = (actions) => resolveSettings({ actions })
 
-test('the action switches default to on, and a mistyped gate is refused rather than defaulted', () => {
-  assert.deepEqual(DEFAULT_SETTINGS.actions, { allowExecute: true, allowDownload: true, allowCredentialWrite: true })
+test('page scripts default off while other action switches default on; a mistyped gate is refused rather than defaulted', () => {
+  assert.deepEqual(DEFAULT_SETTINGS.actions, { allowExecute: false, allowDownload: true, allowCredentialWrite: true })
 
-  // Absent means "written before the switch existed" and takes the documented default.
-  assert.equal(resolveSettings({}).actions.allowExecute, true, 'an absent field takes its default')
+  // Absent means "written before the switch existed" and takes the documented fail-closed default.
+  assert.equal(resolveSettings({}).actions.allowExecute, false, 'an absent field takes its default')
 
   // Present but not a boolean does NOT. These four gate capabilities, and "the document means
   // something this code cannot read" must not resolve to "everything is permitted": that used to
@@ -68,11 +68,11 @@ test('the action switches default to on, and a mistyped gate is refused rather t
   assert.equal('somethingElse' in resolved.actions, false, 'unknown keys are dropped')
 })
 
-test('with every switch on (the default), all three paths work', async () => {
+test('with every switch explicitly on, all three paths work', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-gates-'))
   const provider = new ElectronBrowserProvider(makeHost(), {
     downloadDir: dir,
-    execution: executionAuthorityForSettings(() => settingsWith({})),
+    execution: executionAuthorityForSettings(() => settingsWith({ allowExecute: true })),
   })
   const session = await provider.open()
   try {
@@ -146,14 +146,14 @@ test('a switch flipped while the plugin runs applies to the very next command', 
   // The gate reads the settings document on every call rather than capturing it at
   // construction, which is what makes the panel's "applies immediately, no restart" true.
   const host = makeHost()
-  let actions = {}
+  let actions = { allowExecute: true }
   const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => resolveSettings({ actions })) })
   const session = await provider.open()
   try {
     await provider.execute(session, { script: '1' })
     actions = { allowExecute: false }
     await assert.rejects(() => provider.execute(session, { script: '1' }), /running page scripts is switched off/)
-    actions = {}
+    actions = { allowExecute: true }
     await provider.execute(session, { script: '1' })
   } finally {
     await provider.close(session)

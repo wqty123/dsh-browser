@@ -127,7 +127,8 @@ test('settings gate matrix closes exactly the gated features', () => {
   }
   for (const [name, closed] of Object.entries(gates)) {
     const { report } = byName.get(name)
-    assert.notEqual(report.policy.revision, base.policy.revision, name)
+    if (name === 'gates.execute-off') assert.equal(report.policy.revision, base.policy.revision, `${name} now matches the fail-closed default`)
+    else assert.notEqual(report.policy.revision, base.policy.revision, name)
     for (const [index, row] of report.decisions.entries()) {
       const reasonCode = closed[row.feature]
       if (reasonCode === undefined) {
@@ -138,5 +139,6 @@ test('settings gate matrix closes exactly the gated features', () => {
       }
     }
   }
-  for (const gate of ['execute', 'download', 'credentialRead', 'credentialWrite']) assert.equal(base.policy.gates[gate], true, gate)
+  assert.equal(base.policy.gates.execute, false, 'execute')
+  for (const gate of ['download', 'credentialRead', 'credentialWrite']) assert.equal(base.policy.gates[gate], true, gate)
 })
