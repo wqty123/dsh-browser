@@ -1,5 +1,4 @@
-// Build entry: the host side compiles to `lib/` with tsc (type errors do not block because migrated
-// sources still have legacy issues under stricter configuration, but those files do run), and the
+// Build entry: the host side compiles to `lib/` with tsc and type errors block the build, and the
 // client half is written directly by `scripts/build-client.mjs` as `lib/client.js` in DSH 0.2.3
 // envelope form (`window.__ModuleLoader__.load({ id, factory, meta })` + `meta().stylesheets`).
 // Export finalization and shape guards run last.
@@ -43,7 +42,7 @@ function entryOf(relative, packageName) {
 }
 
 // 1) Host side: tsc → lib/ (`rewriteRelativeImportExtensions` rewrites `./x.ts` as `./x.js`)
-runNode([entryOf('typescript/bin/tsc', 'typescript'), '-p', 'tsconfig.build.json'], true)
+runNode([entryOf('typescript/bin/tsc', 'typescript'), '-p', 'tsconfig.build.json'])
 runNode(['scripts/bundle-host.mjs'])
 
 // 2) Client half: rolldown + lightningcss → lib/client.js (0.2.3 `{ id, factory, meta }` envelope)
