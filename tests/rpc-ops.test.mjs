@@ -42,7 +42,7 @@ test('every operation the child handles is in the manifest', () => {
 })
 
 test('the notifications the child sends are the ones the parent listens for', () => {
-  const parent = readFileSync('src/browser-electron/remote-host.ts', 'utf8')
+  const parent = ['src/browser-electron/remote-host.ts', 'src/browser-electron/remote-child-client.ts'].map(path => readFileSync(path, 'utf8')).join('\n')
   const missing = RPC_NOTIFICATIONS.filter(name => !parent.includes(`'${name}'`))
   assert.deepEqual(missing, [], `the child sends these but the parent never names them: ${missing.join(', ')}`)
 })
