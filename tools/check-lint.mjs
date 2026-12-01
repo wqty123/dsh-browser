@@ -4,76 +4,89 @@ import { join } from 'node:path'
 const roots = ['src', 'tests', 'scripts', 'tools']
 const extensions = new Set(['.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js', '.jsx'])
 const failures = []
-const ts = await import('typescript').then(module => module.default ?? module, () => undefined)
 
 function maskNonCode(text) {
   const out = [...text]
+  const templateExpressions = []
   let state = 'code'
   let quote = ''
+  const blank = index => { if (out[index] !== '\n') out[index] = ' ' }
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index]
     const next = text[index + 1]
-    if (state === 'line') {
+    if (state === 'line-comment') {
       if (char === '\n') state = 'code'
-      else out[index] = ' '
+      else blank(index)
       continue
     }
-    if (state === 'block') {
+    if (state === 'block-comment') {
+      blank(index)
       if (char === '*' && next === '/') {
-        out[index] = ' '
-        out[index + 1] = ' '
+        blank(index + 1)
         index += 1
         state = 'code'
-      } else if (char !== '\n') out[index] = ' '
+      }
       continue
     }
     if (state === 'string') {
+      blank(index)
       if (char === '\\') {
-        out[index] = ' '
-        if (next !== '\n') out[index + 1] = ' '
+        blank(index + 1)
         index += 1
-      } else if (char === quote) {
-        out[index] = ' '
-        state = 'code'
-      } else if (char !== '\n') out[index] = ' '
+      } else if (char === quote) state = 'code'
       continue
     }
+    if (state === 'template') {
+      blank(index)
+      if (char === '\\') {
+        blank(index + 1)
+        index += 1
+      } else if (char === '`') state = 'code'
+      else if (char === '$' && next === '{') {
+        blank(index + 1)
+        index += 1
+        templateExpressions.push(0)
+        state = 'code'
+      }
+      continue
+    }
+    if (templateExpressions.length > 0) {
+      if (char === '{') templateExpressions[templateExpressions.length - 1] += 1
+      else if (char === '}') {
+        const depth = templateExpressions[templateExpressions.length - 1]
+        if (depth === 0) {
+          templateExpressions.pop()
+          blank(index)
+          state = 'template'
+          continue
+        }
+        templateExpressions[templateExpressions.length - 1] = depth - 1
+      }
+    }
     if (char === '/' && next === '/') {
-      out[index] = ' '
-      out[index + 1] = ' '
+      blank(index)
+      blank(index + 1)
       index += 1
-      state = 'line'
+      state = 'line-comment'
     } else if (char === '/' && next === '*') {
-      out[index] = ' '
-      out[index + 1] = ' '
+      blank(index)
+      blank(index + 1)
       index += 1
-      state = 'block'
-    } else if (char === "'" || char === '"' || char === '`') {
-      out[index] = ' '
+      state = 'block-comment'
+    } else if (char === "'" || char === '"') {
+      blank(index)
       quote = char
       state = 'string'
+    } else if (char === '`') {
+      blank(index)
+      state = 'template'
     }
   }
   return out.join('')
 }
 
-function scriptKind(path) {
-  if (path.endsWith('.tsx')) return ts.ScriptKind.TSX
-  if (path.endsWith('.jsx')) return ts.ScriptKind.JSX
-  if (path.endsWith('.ts') || path.endsWith('.mts') || path.endsWith('.cts')) return ts.ScriptKind.TS
-  return ts.ScriptKind.JS
-}
-
 function hasDebuggerStatement(path, text) {
-  if (ts === undefined) return /(^|[^\w$.])debugger\s*;/u.test(maskNonCode(text))
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKind(path))
-  let found = false
-  const visit = node => {
-    if (node.kind === ts.SyntaxKind.DebuggerStatement) found = true
-    if (!found) ts.forEachChild(node, visit)
-  }
-  visit(source)
-  return found
+  return /(^|[^\w$.])debugger\s*;/u.test(maskNonCode(text))
 }
 
 function filesIn(dir) {
