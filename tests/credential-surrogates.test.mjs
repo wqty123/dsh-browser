@@ -27,3 +27,13 @@ test('credential handles restore browser-internal cookies, expire, and can be re
   assert.equal(store.revoke(second.credentialHandle, 2000), true)
   assert.throws(() => store.resolve(second.credentialHandle, 2001), /unknown, revoked, or expired/)
 })
+
+test('credential surrogate storage is bounded and evicts oldest live handles', () => {
+  const store = new CredentialSurrogateStore(2)
+  const first = store.export(cookies, { now: 1000, ttlMs: 5000 })
+  const second = store.export(cookies, { now: 1001, ttlMs: 5000 })
+  const third = store.export(cookies, { now: 1002, ttlMs: 5000 })
+  assert.throws(() => store.resolve(first.credentialHandle, 1003), /unknown, revoked, or expired/)
+  assert.deepEqual(store.resolve(second.credentialHandle, 1003), cookies)
+  assert.deepEqual(store.resolve(third.credentialHandle, 1003), cookies)
+})

@@ -27,6 +27,10 @@ export interface CredentialSurrogateExport {
 
 export class CredentialSurrogateStore {
   private readonly entries = new Map<string, Entry>()
+  private readonly capacity: number
+  constructor(capacity = 256) {
+    this.capacity = capacity
+  }
 
   export(cookies: readonly ExportedCookie[], options: { readonly ttlMs?: number; readonly now?: number } = {}): CredentialSurrogateExport {
     const now = options.now ?? Date.now()
@@ -62,6 +66,11 @@ export class CredentialSurrogateStore {
 
   private prune(now: number): void {
     for (const [handle, entry] of this.entries) if (entry.expiresAt <= now || entry.revoked) this.entries.delete(handle)
+    while (this.entries.size > this.capacity) {
+      const oldest = this.entries.keys().next()
+      if (oldest.done) break
+      this.entries.delete(oldest.value)
+    }
   }
 }
 
