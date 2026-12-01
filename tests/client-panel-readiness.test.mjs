@@ -368,7 +368,7 @@ for (const { name, runtime, expected } of [
     runtime: { ...failedRuntime, channel: 'sidebar', carrier: 'sidebar', resolvedCarrier: 'sidebar', bridge: { present: true, state: 'stale', running: true } },
   },
   {
-    name: 'installed bridge with the Desktop closed', expected: '侧栏桥未连接',
+    name: 'installed bridge with the Desktop closed', expected: '等待 DSH Desktop 启动',
     runtime: { ...failedRuntime, channel: 'sidebar', carrier: 'sidebar', resolvedCarrier: 'sidebar', bridge: { present: true, state: 'installed', running: false } },
   },
 ]) {
