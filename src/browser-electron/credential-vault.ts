@@ -102,7 +102,6 @@ async function windowsDpapi(data: Buffer, protect: boolean): Promise<Buffer> {
 }
 
 type KeyProtectionPreference = 'auto' | 'os-required' | 'file-key'
-type ProtectKey = (key: Buffer, keyFile: string) => Promise<KeyEnvelope>
 
 function runSecretTool(args: readonly string[], input?: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -197,8 +196,11 @@ function writeFileKey(key: Buffer, keyFile: string, overwrite = false): KeyEnvel
   try { chmodSync(temporary, 0o600) } catch {}
   try {
     if (overwrite) renameSync(temporary, keyFile)
-    else {
-      linkExclusive(temporary, keyFile)
+    else if (!linkExclusive(temporary, keyFile)) {
+      const published = Buffer.from(readFileSync(keyFile, 'utf8').trim(), 'base64')
+      if (published.length !== 32) throw new Error('credential vault key is invalid')
+      key.fill(0)
+      published.copy(key)
     }
   } catch (error) {
     try { rmSync(temporary, { force: true }) } catch {}
@@ -350,6 +352,7 @@ export class CredentialVault {
           return true
         } catch { return false }
       })
+      if (!hasDecryptableEntry()) throw new Error('credential vault entries cannot be decrypted with their master key')
       if (document.protector.kind === 'file-key' && preference !== 'file-key') {
         if (!hasDecryptableEntry()) throw new Error('credential vault entries cannot be decrypted with their master key')
         const protectKey = options.protectKey ?? protectMasterKey

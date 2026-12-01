@@ -117,6 +117,15 @@ test('serialized vault opens cannot overwrite entries with a late empty setup', 
   assert.deepEqual(second.list().map(entry => entry.origin), ['https://overlap.example'])
 })
 
+test('a mismatched file key cannot add logins encrypted under the wrong key', async () => {
+  const { file, keyFile } = await fixture()
+  const original = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  await original.add({ origin: 'https://matching.example', username: 'alice', password: 'matching-secret' })
+  const { writeFile } = await import('node:fs/promises')
+  await writeFile(keyFile, Buffer.alloc(32, 7).toString('base64'), { mode: 0o600 })
+  await assert.rejects(CredentialVault.open(file, keyFile, { keyProtection: 'file-key' }), /cannot be decrypted/)
+})
+
 test('one damaged entry does not block healthy logins or keychain migration', async () => {
   const { file, keyFile } = await fixture()
   const original = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
