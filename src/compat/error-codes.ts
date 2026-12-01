@@ -25,6 +25,7 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_DOWNLOAD_UNSUPPORTED', 'download-unsupported', 'compat.error.downloadUnsupported', 'choose-chrome'),
   entry('BROWSER_AUTH_DISABLED', 'credential-read-gate-off', 'compat.error.authDisabled', 'open-settings'),
   entry('BROWSER_AUTH_WRITE_DISABLED', 'credential-write-gate-off', 'compat.error.authWriteDisabled', 'open-settings'),
+  entry('BROWSER_CREDENTIAL_HANDLE_INVALID', 'credential-handle-invalid', 'compat.error.credentialHandleInvalid', 'retry'),
   entry('BROWSER_HANDLE_INVALID', 'handle-invalid', 'compat.error.handleInvalid', 'retry'),
   entry('BROWSER_HANDLE_STALE', 'handle-stale', 'compat.error.handleStale', 'retry'),
   entry('BROWSER_SESSION_UNKNOWN', 'session-unknown', 'compat.error.sessionUnknown', 'retry'),
