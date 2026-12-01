@@ -137,6 +137,16 @@ else {
     const relevant = Object.fromEntries(decisions
       .filter(decision => ['sidebar.acquire', 'sidebar.nativeViews', 'sidebar.childTabs', 'browser.navigate', 'browser.observe', 'browser.interaction', 'maintenance.patch'].includes(decision.feature))
       .map(decision => [decision.feature, { status: decision.status, reasonCode: decision.reasonCode, userAction: decision.userAction }]))
+    const companionUnavailable = (feature, method) => {
+      if (!missingMethods.sidebarRight.includes(method) || relevant[feature] === undefined) return
+      relevant[feature] = {
+        status: 'unavailable',
+        reasonCode: `sidebar-right-${method}-missing`,
+        userAction: 'implement-shell-sidebar-right',
+      }
+    }
+    companionUnavailable('sidebar.nativeViews', 'nativeSlot')
+    companionUnavailable('sidebar.childTabs', 'openReservedTab')
     process.stdout.write(JSON.stringify({
       schema: 'dsh.browser.conformance/v1',
       ok: level === 'full-sidebar-automation' || level === 'degraded-sidebar-automation',

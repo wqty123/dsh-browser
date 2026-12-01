@@ -54,6 +54,7 @@ test('compat-conformance does not certify incomplete native or child method surf
   assert.equal(out.level, 'nonconformant')
   assert.deepEqual(out.missing.methods.nativeViews, ['attach', 'command', 'onState'])
   assert.equal(out.decisions['sidebar.nativeViews'].status, 'unavailable')
+  assert.equal(out.decisions['sidebar.nativeViews'].status, 'unavailable')
 })
 
 test('compat decisions do not call sidebar acquisition available without acquire', () => {
@@ -75,6 +76,8 @@ test('compat-conformance requires companion sidebarRight methods for full automa
   const out = JSON.parse(result.stdout)
   assert.equal(out.level, 'nonconformant')
   assert.deepEqual(out.missing.methods.sidebarRight, ['openReservedTab'])
+  assert.equal(out.decisions['sidebar.childTabs'].status, 'unavailable')
+  assert.equal(out.decisions['sidebar.childTabs'].reasonCode, 'sidebar-right-openReservedTab-missing')
 })
 
 test('compat-conformance reports only undeclared required error codes', () => {
