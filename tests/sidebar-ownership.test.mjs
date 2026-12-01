@@ -22,7 +22,8 @@ import assert from 'node:assert/strict'
 
 const HOST_SRC = readFileSync('src/browser-electron/desktop-bridge-host.ts', 'utf8')
 const BRIDGE = readFileSync('desktop-bridge/plugin-browser-bridge.js', 'utf8')
-const CLIENT = readFileSync('src/client/settings/panel.ts', 'utf8')
+const CLIENT = ['panel-dom.ts', 'panel-sidebar-service.ts', 'panel-watch.ts', 'panel.ts']
+  .map(name => readFileSync(`src/client/settings/${name}`, 'utf8')).join('\n')
 
 test('the host makes no decision from what the shell is displaying', () => {
   // Every way this used to be asked is gone. If any of these names comes back, so does the

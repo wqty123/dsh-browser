@@ -1,0 +1,320 @@
+import { compatUserAction } from '../../compat/user-actions.ts'
+import {
+  AUTOMATIC_MAINTENANCE_ROUTE,
+  COMPAT_REPORT_ROUTE,
+  COOKIE_STATUS_ROUTE,
+  CREDENTIALS_ROUTE,
+  HOST_PATCH_ROUTE,
+  REFERENCE_DELIVERY_REMOVE_ROUTE,
+  REFERENCE_EXPORT_ROUTE,
+  REFERENCE_IMPORT_ROUTE,
+  REFERENCE_INSERT_ROUTE,
+  REFERENCE_LIST_ROUTE,
+  REFERENCE_REVEAL_ROUTE,
+  RUNTIME_PROVISION_ROUTE,
+  RUNTIME_STATUS_ROUTE,
+  SETTINGS_ROUTE,
+} from '../../../assets/browser-policy.mjs'
+
+export function createPanelRoot({
+  h,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useLocaleVersion,
+  getTranslate,
+  getCurrentLocale,
+  callSettings,
+  controls,
+  sections,
+  styles,
+}) {
+  const { Dropdown, Toggle, HostPatchControls, Readiness } = controls
+  const { DeliverySettings, CookieDiagnostics, CredentialsSettings, References } = sections
+  const translateNow = key => getTranslate()(key)
+  const ROUTE = SETTINGS_ROUTE
+function CompatibilityReport({ onChooseCarrier, onPatch } = {}) {
+  useLocaleVersion()
+  const t = translateNow
+  const tt = (key, fallback) => {
+    const value = t(key)
+    return value === key ? fallback : value
+  }
+  const [report, setReport] = useState(null)
+  const [error, setError] = useState("")
+  const [unsupported, setUnsupported] = useState(false)
+  const alive = useRef(true)
+
+  const read = useCallback(async () => {
+    try {
+      const response = await fetch(COMPAT_REPORT_ROUTE, { headers: { accept: "application/json" } })
+      if (response.status === 404) {
+        if (alive.current) { setUnsupported(true); setReport(null); setError("") }
+        return
+      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const data = await response.json()
+      if (!alive.current) return
+      setUnsupported(false)
+      setReport(data && data.report ? data.report : null)
+      setError("")
+    } catch (failure) {
+      if (!alive.current) return
+      setError(String(failure && failure.message ? failure.message : failure))
+    }
+  }, [])
+
+  useEffect(() => {
+    alive.current = true
+    void read()
+    return () => { alive.current = false }
+  }, [read])
+
+  if (unsupported) return null
+  if (report === null) {
+    return h("section", { style: styles.group }, [
+      h("h3", { key: "title", style: styles.groupTitle }, tt("compat.title", "兼容性")),
+      error === ""
+        ? h("p", { key: "loading", role: "status", style: styles.hint }, tt("compat.loading", "正在检查兼容性…"))
+        : h("p", { key: "error", role: "alert", style: styles.error }, `${tt("compat.failed", "读取兼容性报告失败:")} ${error}`),
+      error !== "" ? h("button", { key: "retry", type: "button", style: styles.button, onClick: () => void read() }, t("retry")) : null,
+    ])
+  }
+
+  const counts = { available: 0, degraded: 0, unknown: 0, unavailable: 0 }
+  for (const decision of report.decisions ?? []) counts[decision.status] = (counts[decision.status] ?? 0) + 1
+  const rows = (report.decisions ?? []).filter(decision => decision.status !== "available")
+  const actions = []
+  const seenActions = new Set()
+  for (const decision of rows) {
+    const action = compatUserAction(decision.userAction)
+    if (action !== undefined && !seenActions.has(action.id)) {
+      seenActions.add(action.id)
+      actions.push(action)
+    }
+  }
+  const runAction = action => {
+    if (action.id === "retry") { void read(); return }
+    if (action.id === "choose-chrome" || action.id === "choose-edge") {
+      onChooseCarrier?.(action.target)
+      return
+    }
+    if (action.id === "enable-execute") onPatch?.({ actions: { allowExecute: true } })
+    if (action.id === "enable-download") onPatch?.({ actions: { allowDownload: true } })
+    if (action.id === "report-compatibility") window.open?.(COMPAT_REPORT_ROUTE, "_blank", "noopener")
+    if (action.id === "open-settings") document.querySelector?.(".dsh-bb-settings")?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+    if (action.id === "install-bridge" && window.confirm?.(tt("compat.action.installBridge.confirm", "安装或修复侧栏桥接可能需要重启宿主。继续？"))) {
+      void fetch(AUTOMATIC_MAINTENANCE_ROUTE, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ action: "reinstall" }),
+      }).then(async response => {
+        const result = await response.json().catch(() => undefined)
+        if (!response.ok || result?.ok === false) throw new Error(result?.error ?? result?.detail ?? `HTTP ${response.status}`)
+        return read()
+      }).catch(error => window.alert?.(tt("compat.action.installBridge.failed", "侧栏桥接安装或修复失败：{error}").replace("{error}", error instanceof Error ? error.message : String(error))))
+    }
+  }
+
+  return h("section", { style: styles.group }, [
+    h("h3", { key: "title", style: styles.groupTitle }, tt("compat.title", "兼容性")),
+    h("p", { key: "summary", style: styles.hint }, tt("compat.summary", "可用 {available} · 降级 {degraded} · 未知 {unknown} · 不可用 {unavailable}")
+      .replace("{available}", counts.available).replace("{degraded}", counts.degraded).replace("{unknown}", counts.unknown).replace("{unavailable}", counts.unavailable)),
+    rows.length === 0 ? h("p", { key: "ok", style: styles.hint }, tt("compat.allAvailable", "所有功能在当前宿主上都可用。")) : null,
+    ...rows.slice(0, 8).map(decision => h("div", { key: decision.feature, className: "dsh-bb-row", style: styles.row }, [
+      h("span", { key: "text", style: styles.label }, [
+        h("span", { key: "feature" }, decision.feature),
+        h("span", { key: "reason", style: styles.hint }, `${tt("compat.status." + decision.status, decision.status)} · ${decision.reasonCode}${decision.limitations?.length ? " · " + decision.limitations.join(", ") : ""}`),
+      ]),
+    ])),
+    rows.length > 8 ? h("p", { key: "more", style: styles.hint }, tt("compat.more", "另有 {count} 项；完整机器可读报告见兼容报告路由。").replace("{count}", rows.length - 8)) : null,
+    actions.length > 0 ? h("div", { key: "actions", style: { display: "flex", gap: "8px", flexWrap: "wrap", padding: "8px 0" } }, actions.map(action => h("button", {
+      key: action.id,
+      type: "button",
+      style: styles.button,
+      title: tt(action.detailKey, action.detailKey),
+      onClick: () => runAction(action),
+    }, tt(action.labelKey, action.id)))) : null,
+    h("p", { key: "registration", style: styles.hint }, tt("compat.registrationNotice", "工具注册在插件启动时确定；更改 Agent 权限或浏览器载体后，请重启 DSH 或按宿主能力重新加载插件。重新检测只更新报告。")),
+    h("button", { key: "refresh", type: "button", style: styles.button, onClick: () => void read() }, tt("compat.recheck", "重新检测")),
+  ])
+}
+
+function SettingsRoot() {
+  useLocaleVersion()
+  const t = translateNow
+  const [rawSettings, setSettings] = useState(null)
+  const [meta, setMeta] = useState({ path: "" })
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  // The main panel is the carrier switch plus CDP readiness — CDP is the baseline that needs no
+  // installation. The extension (drive the user's own browser) is an optional control that lives
+  // in 高级设置 and only renders while that section is open.
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const saving = useRef(false)
+  const savedTimer = useRef(null)
+  const alive = useRef(true)
+
+  const load = useCallback(() => {
+    setError("")
+    callSettings().then(data => {
+      if (!alive.current) return
+      setSettings(data.settings)
+      setMeta({ path: data.path || "" })
+    }).catch(failure => { if (alive.current) setError(String(failure && failure.message ? failure.message : failure)) })
+  }, [])
+
+  useEffect(() => {
+    alive.current = true
+    load()
+    return () => { alive.current = false }
+  }, [load])
+  useEffect(() => () => clearTimeout(savedTimer.current), [])
+
+  const patch = useCallback(next => {
+    if (saving.current) return
+    saving.current = true
+    clearTimeout(savedTimer.current)
+    setSaved(false)
+    setBusy(true)
+    setError("")
+    callSettings(next).then(data => {
+      if (!alive.current) return
+      setSettings(data.settings)
+      setSaved(true)
+      savedTimer.current = setTimeout(() => setSaved(false), 1800)
+    }).catch(failure => { if (alive.current) setError(String(failure && failure.message ? failure.message : failure)) })
+      .finally(() => {
+        saving.current = false
+        if (alive.current) setBusy(false)
+      })
+  }, [])
+
+  if (rawSettings === null) {
+    return h("div", { style: styles.wrap }, [
+      error === "" ? h("p", { key: "l", role: "status", style: styles.lead }, t("loading")) : null,
+      error !== "" ? h("p", { key: "e", style: styles.error }, `${t("failed")} ${error}`) : null,
+      error !== "" ? h("button", { key: "retry", type: "button", style: styles.button, onClick: load }, t("retry")) : null,
+    ])
+  }
+
+  // A document served by an OLDER host has no `actions` section — which is exactly the state
+  // an update leaves behind when the host has not been restarted yet (the client bundle is
+  // read at request time, the host's code at startup). Rendering `settings.actions.allowExecute`
+  // off that threw, and the throw took the whole panel with it: the section did not merely show
+  // stale values, it refused to open. Fill the gap with the defaults an older host behaves by,
+  // which is also the honest reading — it has no such switch, so "on" is what it does.
+  const settings = rawSettings.actions === undefined
+    ? { ...rawSettings, actions: { allowExecute: true, allowDownload: true, allowCredentialWrite: true } }
+    : rawSettings
+
+  const toggle = (group, key, labelKey = group + "." + key, hintKey) => h(Toggle, {
+    key,
+    labelKey,
+    hintKey,
+    checked: settings[group]?.[key] ?? (group === "cookies" && key === "persist"),
+    busy,
+    onChange: value => patch({ [group]: { [key]: value } }),
+  })
+  const selector = (labelKey, value, options, onChange, hintKey) => h("div", {
+    key: labelKey,
+    className: "dsh-bb-row",
+    style: styles.row,
+  }, [
+    h("span", { key: "text", style: styles.label }, [
+      h("span", { key: "label" }, t(labelKey)),
+      hintKey ? h("span", { key: "hint", style: styles.hint }, t(hintKey)) : null,
+    ]),
+    h(Dropdown, { key: "select", label: t(labelKey), value, options, disabled: busy, onChange }),
+  ])
+  const options = (prefix, values) => values.map(value => ({ value, label: t(prefix + value) }))
+  const section = (titleKey, children) => h("section", { key: titleKey, style: styles.group }, [
+    h("h3", { key: "title", style: styles.groupTitle }, t(titleKey)),
+    ...children,
+  ])
+  const systemBrowser = ["chrome", "edge"].includes(settings.browser.channel)
+  const pluginOwnedProfile = settings.browser.channel === "electron"
+    || (systemBrowser && settings.browser.systemProfile !== "user")
+
+  return h("div", { style: styles.wrap, className: "dsh-bb-settings" }, [
+    selector("browser.channel", settings.browser.channel === "bundled" || settings.browser.channel === "auto" ? "sidebar" : settings.browser.channel,
+      options("browser.", ["sidebar", "electron", "chrome", "edge"]),
+      channel => patch({ browser: { channel } })),
+    h(Readiness, { key: "readiness-" + settings.browser.channel + "-" + settings.browser.systemProfile, channel: settings.browser.channel, experimental: advancedOpen }),
+    h(CompatibilityReport, { key: "compatibility", onChooseCarrier: channel => patch({ browser: { channel } }), onPatch: patch }),
+    section("ui.title", [
+      toggle("ui", "quiet", "ui.quiet", "ui.quiet.hint"),
+      toggle("ui", "autoExpandOnce"),
+      toggle("ui", "closeWithSession"),
+      toggle("ui", "virtualCursor"),
+      toggle("remoteView", "enabled", "remoteView.enabled", "remoteView.enabled.hint"),
+    ]),
+    section("actions.title", [
+      toggle("actions", "allowExecute"),
+      toggle("actions", "allowDownload"),
+      toggle("credentials", "allowRead"),
+      toggle("actions", "allowCredentialWrite", "actions.allowCredentialWrite", "actions.allowCredentialWrite.hint"),
+    ]),
+    h("details", { key: "advanced", style: styles.group, onToggle: event => setAdvancedOpen(event.currentTarget.open) }, [
+      h("summary", { key: "title", style: styles.groupTitle }, t("settings.advanced")),
+      // The host patch is a maintenance surface, not a daily control: it lives here with the other
+      // optional plumbing, and it renders nothing when there is nothing actionable.
+      h(HostPatchControls, { key: "host-patch" }),
+      section("passwords.title", [h(CredentialsSettings, { key: "password-manager" }), h(CookieDiagnostics, { key: "cookie-diagnostics" })]),
+      advancedOpen && systemBrowser ? selector("browser.systemProfile", settings.browser.systemProfile ?? "plugin",
+        options("browser.mode.", ["plugin", "user"]), systemProfile => patch({ browser: { systemProfile } })) : null,
+      toggle("history", "enabled"),
+      selector("vision.strategy", settings.vision.strategy, [
+        { value: "auto", label: t("vision.auto") },
+        { value: "nonVisual", label: t("vision.nonVisual") },
+      ], strategy => patch({ vision: { strategy } })),
+      pluginOwnedProfile ? toggle("cookies", "persist", "browser.profile", "browser.profile.hint") : null,
+      systemBrowser && settings.browser.systemProfile !== "user" ? selector("browser.headless", settings.browser.headless ?? "auto",
+        options("browser.headless.", ["auto", "windowed", "headless"]),
+        headless => patch({ browser: { headless } }), "browser.headless.hint") : null,
+      settings.delivery ? section("delivery.title", [
+        h(DeliverySettings, {
+          key: JSON.stringify(settings.delivery),
+          delivery: settings.delivery,
+          busy,
+          onSave: delivery => patch({ delivery }),
+        }),
+      ]) : null,
+      meta.path !== "" ? h("p", { key: "path", style: styles.pathLine }, t("settings.details") + " · " + meta.path) : null,
+    ]),
+    h("div", { key: "status", style: styles.status, role: "status" }, [
+      busy || saved ? h("span", { key: "s" }, t(busy ? "settings.saving" : "saved")) : null,
+      error !== "" ? h("span", { key: "e", style: styles.error }, ` ${t("failed")} ${error} `) : null,
+      error !== "" ? h("button", { key: "r", type: "button", style: styles.button, onClick: load }, t("retry")) : null,
+    ]),
+  ])
+}
+
+// ===========================================================================
+// Conversation panel service: the one place a sidebar panel is opened.
+//
+// The shell mounts one right sidebar per conversation, and DSH's own sidebar
+// browser keeps that conversation's tabs and its webview guest inside it.
+// `ctx.sidebarRight.openTab` acts on the conversation the shell is SHOWING
+// (`mounted`), so every path that simulated a shortcut or clicked a card put
+// the page into whichever conversation the human happened to be reading —
+// that is the cross-conversation bleed, and it is a property of the path, not
+// an accident of it.
+//
+// `openTabIn(sessionId, …)` is the same navigation aimed at a NAMED
+// conversation, and it works for one that is not on screen. This service is
+// the only caller; the plugin's host half reaches it by evaluating
+// `globalThis.__dshBuiltinBrowser.openPanel(...)` inside the shell window, so
+// no input event, no key dispatch and no element click is involved.
+//
+// Guest identity is read from the panel's own `<webview>` and only inside the
+// subtree found for THAT conversation — never from the first match in the
+// document, which belongs to somebody else's panel.
+// ===========================================================================
+
+/** The conversation a sidebar element belongs to, read off its React fiber. */
+
+  return { CompatibilityReport, SettingsRoot }
+}

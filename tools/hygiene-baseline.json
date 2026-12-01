@@ -1,6 +1,5 @@
 {
   "largeFiles": {
-    "src/client/settings/panel.ts": 3155
   },
   "cjkFiles": {
     "dev-docs/HANDOVER-2026-11-15.md": 1846,
@@ -84,7 +83,8 @@
     "src/client/reference/client/types.ts": 14,
     "src/client/settings/__tests__/extension-install.spec.ts": 3,
     "src/client/settings/index.ts": 214,
-    "src/client/settings/panel.ts": 556,
+    "src/client/settings/panel-root-ui.ts": 147,
+    "src/client/settings/panel-sidebar-service.ts": 2,
     "src/index.ts": 31,
     "src/startpage-settings.ts": 2,
     "src/startpage.ts": 70,
