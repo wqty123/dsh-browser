@@ -574,17 +574,20 @@ export abstract class ProviderCore {
         // debugger queue) is not stuck behind a busy loop forever.
         timedOut => { this.interrupt(handle, timedOut) },
       )
+      const recordable = request.trustedInternal !== true
       if (result.exceptionDetails !== undefined) {
         const detail = result.exceptionDetails as { text?: string; exception?: { description?: string } }
         const exception = detail.exception?.description ?? detail.text ?? 'unknown exception'
-        this.record(s, 'execute', { script: redactRequest ? '[redacted credential fill]' : request.script }, false, { error: exception })
+        if (recordable) this.record(s, 'execute', { script: redactRequest ? '[redacted credential fill]' : request.script }, false, { error: exception })
         return { ok: false, exception }
       }
       const value = (result.result as { value?: unknown } | undefined)?.value ?? null
-      this.record(s, 'execute', {
-        script: redactRequest ? '[redacted credential fill]' : request.script,
-        ...request.args !== undefined && request.args.length > 0 ? { args: request.args } : {},
-      }, true, { result: typeof value === 'string' ? value.slice(0, 500) : JSON.stringify(value).slice(0, 500) })
+      if (recordable) {
+        this.record(s, 'execute', {
+          script: redactRequest ? '[redacted credential fill]' : request.script,
+          ...request.args !== undefined && request.args.length > 0 ? { args: request.args } : {},
+        }, true, { result: typeof value === 'string' ? value.slice(0, 500) : JSON.stringify(value).slice(0, 500) })
+      }
       return { ok: true, value }
     } catch (error) {
       // A caller that aborted is not a failure of the page: report its own reason, or the
