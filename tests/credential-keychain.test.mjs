@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { CredentialVault, openCredentialVault } from '../lib/browser-electron/credential-vault.js'
 
 async function fixture() {
@@ -225,4 +225,21 @@ test('os-required never silently falls back and file-key preference does not mig
   })
   assert.equal(unchanged.protection().backend, 'file-key')
   assert.equal(migrationAttempts, 0)
+})
+
+test('file-key fallback exposes the OS keychain failure without exposing key material', async () => {
+  const { file, keyFile } = await fixture()
+  const vault = await CredentialVault.open(file, keyFile, {
+    protectKey: async (key, path, _preference, _overwrite, diagnostics) => {
+      diagnostics.osFailure = 'simulated OS keychain unavailable'
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+      await writeFile(path, key.toString('base64'), { mode: 0o600 })
+      return { kind: 'file-key' }
+    },
+  })
+  const protection = vault.protection()
+  assert.equal(protection.backend, 'file-key')
+  assert.equal(protection.securityLevel, 'file-only')
+  assert.equal(protection.migrationRecommended, true)
+  assert.equal(protection.reason, 'simulated OS keychain unavailable')
 })
