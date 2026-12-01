@@ -417,8 +417,9 @@ export function apply(ctx: Context, config: Config = {}): void {
           const fresh: string[] = []
           for (const name of names) {
             const definition = catalog.get(name)
-            if (definition === undefined || manuallyLoaded.has(name) || !compatibleVisible(name)) continue
+            if (definition === undefined || manuallyLoaded.has(name)) continue
             manuallyLoaded.add(name)
+            if (!compatibleVisible(name)) continue
             syncCatalogTool(name)
             if (registrations.has(name)) fresh.push(name)
           }

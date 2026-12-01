@@ -9,7 +9,7 @@ const root = await mkdtemp(join(tmpdir(), 'dsh-dynamic-tools-'))
 process.env.DSH_HOME = root
 const settingsFile = join(root, 'dsh-builtin-browser-host', 'settings.json')
 
-function mount() {
+function mount(surface = 'tools') {
   const tools = new Map()
   const disposers = []
   const ctx = {
@@ -24,7 +24,7 @@ function mount() {
     effect: fn => { disposers.push(fn()) },
     logger: { warn() {} },
   }
-  apply(ctx, { surface: 'tools' })
+  apply(ctx, { surface })
   return { tools, dispose: () => { for (const dispose of disposers.splice(0)) dispose?.() } }
 }
 
@@ -55,6 +55,23 @@ test('credential gate changes unregister and restore the auth tool without resta
       auth.execute({ action: 'flush' }, { agent: { id: 'dynamic-registration-task' } }),
       error => error.code === 'BROWSER_AUTH_DISABLED',
     )
+  } finally {
+    mounted.dispose()
+  }
+})
+
+test('a group loaded while a tool is compatibility-hidden restores that tool when policy re-enables it', async () => {
+  await mkdir(join(root, 'dsh-builtin-browser-host'), { recursive: true })
+  await writeFile(settingsFile, JSON.stringify({ actions: { allowDownload: false, allowCredentialWrite: true } }))
+  const mounted = mount('core')
+  try {
+    const exec = { agent: { id: 'dynamic-loader-task' } }
+    const result = await mounted.tools.get('dsh_browser_load_tools').execute({ groups: ['navigation'] }, exec)
+    assert.equal(mounted.tools.has('dsh_browser_download'), false)
+    assert.equal(result.loaded.includes('dsh_browser_download'), false)
+
+    await writeFile(settingsFile, JSON.stringify({ actions: { allowDownload: true, allowCredentialWrite: true } }))
+    await waitFor(() => mounted.tools.has('dsh_browser_download'), 'dsh_browser_download restoration after its group was loaded')
   } finally {
     mounted.dispose()
   }
