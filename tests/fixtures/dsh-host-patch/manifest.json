@@ -8,8 +8,8 @@
     "sha256": "f8ede771d662224b79db104a9bc88dfa1b5de1f584f27b61e7ad85bf5f17eeec"
   },
   "main.after.js": {
-    "bytes": 895065,
-    "sha256": "66ea5b7392f4a2ca0c9d13c3cdb381237e87a40e9ffcf012a97dcb0cf57d2285"
+    "bytes": 901201,
+    "sha256": "f50ead9b965f37748e7fccbc8b268bac8d77c97f2d6a6470044074ae5fc460a7"
   },
   "main.before.js": {
     "bytes": 848505,
@@ -32,8 +32,8 @@
     "sha256": "f8ede771d662224b79db104a9bc88dfa1b5de1f584f27b61e7ad85bf5f17eeec"
   },
   "rc5/main.after.js": {
-    "bytes": 895065,
-    "sha256": "fee2ff5c673d9747c7acd4a8c7756a827f60277d7d7f3e2a4036ded46c590c03"
+    "bytes": 901201,
+    "sha256": "230891ad7ceade67a5b5af17ac8945eae5ad1b37d21b348352a2720d077e4b03"
   },
   "rc5/main.before.js": {
     "bytes": 848505,

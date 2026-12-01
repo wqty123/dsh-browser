@@ -131,7 +131,7 @@ test('the alpha3 will-quit patch exits instead of re-quitting', () => {
   const wholeSpec = JSON.stringify(spec)
   assert.equal(wholeSpec.includes('setTimeout(resolve, 15000)'), false, 'no watchdog deadlines remain: every named cleanup settles')
   const pristine = quit.before
-  assert.match(patchText(pristine, { file: 'lib/main.js', marker: main.marker, edits: [quit] }), /app\.exit\(0\)/,
+  assert.match(patchText(pristine, { file: 'lib/main.js', marker: 'browserGuests.shutdown()', edits: [quit] }), /app\.exit\(0\)/,
     'the patched block parses through patchText')
 })
 
@@ -173,7 +173,7 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     assert.equal(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'), original, 'restore is byte-identical')
 
     const target = join(copy, 'lib', 'client.js')
-    for (const revision of [1, 2, 3, 4, 6]) {
+    for (const revision of [1, 2, 3, 4, 6, 7]) {
       const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', `v023-alpha3-revision${revision}.json.gz`))).toString('utf8'))
       const previousTarget = previous.targets.find(item => item.id === 'client')
       writeFileSync(target, patchText(original, previousTarget))

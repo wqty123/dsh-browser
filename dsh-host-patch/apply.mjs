@@ -20,7 +20,7 @@ const previousSpecs = ['rc3', 'rc5'].flatMap(name => revisions.flatMap(revision 
   .concat(readSpecs([new URL('./tauri-revision1.json', import.meta.url)]))
   // rev5 never shipped (the re-quit watchdog was superseded by the rev6 direct exit before
   // release), so no install can carry it: previous specs jump straight from rev4 to rev6.
-  .concat([6, 4, 3, 2, 1].flatMap(revision => {
+  .concat([7, 6, 4, 3, 2, 1].flatMap(revision => {
     const spec = readSpec(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url), { gzip: true })
     return spec === undefined ? [] : [Object.assign(spec, { alpha3: revision })]
   }))
@@ -166,8 +166,8 @@ function inspect(packages, restoring, io) {
       ...(entries.some(entry => entry.previous) ? { reason: entries.some(entry => entry.previous === 'tauri')
         ? 'host patch revision 1; explicit bootstrap upgrade to revision 2 required'
         : entries.some(entry => entry.previous === 'alpha3')
-        ? 'host patch revision 1 or 2 or 3 or 4 or 6; explicit bootstrap upgrade to revision 7 required'
-        : 'host patch revision 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8; explicit bootstrap upgrade to revision 9 required' } : {}), entries }
+        ? 'host patch revision 1 or 2 or 3 or 4 or 6 or 7; explicit bootstrap upgrade to revision 8 required'
+        : 'host patch revision 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9; explicit bootstrap upgrade to revision 10 required' } : {}), entries }
   } catch (error) {
     return { status: error.status ?? 'anchors mismatch', reason: String(error.message ?? error) }
   }
