@@ -603,6 +603,7 @@ test('an in-flight handoff ignores duplicate clicks and disables concurrent cont
 for (const { name, snapshot, documentLanguage, switchLanguage, expected } of [
   { name: 'current English snapshot', snapshot: 'en', documentLanguage: 'zh-CN', expected: 'en' },
   { name: 'current Chinese snapshot', snapshot: 'zh', documentLanguage: 'en-GB', expected: 'zh' },
+  { name: 'current Japanese snapshot', snapshot: 'ja', documentLanguage: 'zh-CN', expected: 'en' },
   { name: 'a language switch before the click', snapshot: 'zh', switchLanguage: 'en', documentLanguage: 'zh-CN', expected: 'en' },
   { name: 'legacy English document language', documentLanguage: 'en-GB', expected: 'en' },
   { name: 'legacy Chinese document language', documentLanguage: 'zh-CN', expected: 'zh' },

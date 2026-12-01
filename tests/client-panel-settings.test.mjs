@@ -96,6 +96,35 @@ test('delivery validates drafts before saving all fields in one patch', async ()
   })
 })
 
+
+test('cookie diagnostics format expiry in the active locale', async () => {
+  const locale = lazyLocale()
+  locale.setLocale('ja')
+  const expiry = Date.UTC(2026, 11, 1, 12, 29, 8)
+  const fetchMock = async (url, init = {}) => {
+    if (String(url).includes('/cookie-status')) return { ok: true, status: 200, json: async () => ({ ok: true, status: {
+      state: 'cookie-present', applicable: 1, matching: 1, expired: 0, session: 0, persistent: 1,
+      secure: 0, secureBlocked: 0, pathBlocked: 0, sameSiteStrict: 0, sameSiteLax: 0, nearestExpiry: expiry,
+    }, assessment: { state: 'cookies-sendable', confidence: 'metadata-only', limitation: 'server-session-validity-not-provable' } }) }
+    if (String(url) === ROUTE) return { ok: true, status: 200, json: async () => ({ ok: true, settings: DEFAULT_SETTINGS, path: '/tmp/settings.json' }) }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) }
+  }
+  const mounted = await mount({ fetch: fetchMock, render: false, locale: locale.api })
+  const root = await renderPanel(mounted.registration.Component, mounted.host, fetchMock)
+  const section = elements(root).find(node => node.type?.name === 'CookieDiagnostics')
+  assert.ok(section, 'the cookie diagnostics section renders')
+  mounted.host.resetComponent()
+  const renderCookie = () => section.type(section.props)
+  let tree = await renderPanel(renderCookie, mounted.host, fetchMock)
+  const form = elements(tree).find(node => node.type === 'form')
+  assert.ok(form, 'the cookie diagnostics form renders')
+  form.props.onSubmit({ preventDefault() {}, currentTarget: { elements: { namedItem: () => ({ value: 'https://example.com' }) } } })
+  tree = await renderPanel(renderCookie, mounted.host, fetchMock)
+  const expiryNode = elements(tree).find(node => node.props?.key === 'expiry')
+  assert.ok(expiryNode, 'the nearest expiry row renders')
+  assert.ok(textOf(expiryNode).join('').includes(new Date(expiry).toLocaleString('ja')), textOf(expiryNode).join(''))
+})
+
 test('the panel asks for the settings document and renders its sections', async () => {
   const { tree, host } = await mount()
   const reads = host.calls.filter(call => (call.init?.method ?? 'GET') === 'GET')

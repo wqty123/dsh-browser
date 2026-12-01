@@ -383,7 +383,7 @@ function Readiness({ channel, experimental = false } = {}) {
       const response = await fetch(AUTOMATIC_MAINTENANCE_ROUTE, {
         method: "POST",
         headers: { accept: "application/json", "content-type": "application/json" },
-        body: JSON.stringify({ action, locale: getCurrentLocale() }),
+        body: JSON.stringify({ action, locale: getCurrentLocale().toLowerCase().startsWith("zh") ? "zh" : "en" }),
       })
       const data = await response.json().catch(() => ({}))
       if (response.status === 404) {

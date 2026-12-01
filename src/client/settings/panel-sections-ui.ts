@@ -142,7 +142,7 @@ function CookieDiagnostics() {
         .replace("{session}", String(status.session))
         .replace("{persistent}", String(status.persistent))
         .replace("{expired}", String(status.expired))),
-      status.nearestExpiry ? h("p", { key: "expiry" }, t("cookies.nearestExpiry").replace("{time}", new Date(status.nearestExpiry).toLocaleString())) : null,
+      status.nearestExpiry ? h("p", { key: "expiry" }, t("cookies.nearestExpiry").replace("{time}", new Date(status.nearestExpiry).toLocaleString(getCurrentLocale()))) : null,
     ]) : null,
     result !== null && assessment !== undefined ? h("div", { key: "assessment", role: "status", style: styles.hint }, [
       h("p", { key: "state" }, t("cookies.assessment." + assessment.state)),
@@ -160,7 +160,7 @@ function CookieDiagnostics() {
         .replace("{session}", String(carrierStatus.session))
         .replace("{persistent}", String(carrierStatus.persistent))
         .replace("{expired}", String(carrierStatus.expired))) : null,
-      carrierStatus?.nearestExpiry ? h("p", { key: "expiry" }, t("cookies.nearestExpiry").replace("{time}", new Date(carrierStatus.nearestExpiry).toLocaleString())) : null,
+      carrierStatus?.nearestExpiry ? h("p", { key: "expiry" }, t("cookies.nearestExpiry").replace("{time}", new Date(carrierStatus.nearestExpiry).toLocaleString(getCurrentLocale()))) : null,
     ]) : null,
   ])
 }
@@ -464,7 +464,7 @@ function References(props) {
         preview(item) ? h("p", { key: "preview", className: "dsh-bb-ref-preview" }, preview(item)) : null,
         h("div", { key: "meta", className: "dsh-bb-ref-meta" }, [
           h("span", { key: "source", className: "dsh-bb-ref-source", title: item.pageUrl }, sourceLabel(item.pageUrl)),
-          h("time", { key: "date", dateTime: item.capturedAt }, new Date(item.capturedAt).toLocaleDateString(getCurrentLocale() === "en" ? "en" : "zh-CN")),
+          h("time", { key: "date", dateTime: item.capturedAt }, new Date(item.capturedAt).toLocaleDateString(getCurrentLocale())),
           h("span", { key: "parts" }, `${item.partCount} ${t("refs.parts")}`),
         ]),
         outcome !== null && outcome.referenceId === item.referenceId
