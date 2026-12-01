@@ -7,7 +7,7 @@
  * just acquired in between.
  * @module dsh-browser/browser-electron/vault-file-lock
  */
-import { closeSync, fchmodSync, fsyncSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, fchmodSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 
 const LOCK_TIMEOUT_MS = 5_000
@@ -108,8 +108,10 @@ function removeDeadBreakFile(path: string): boolean {
   if (!staleSnapshot(before, BREAKER_STALE_MS)) return false
   const after = readSnapshot(path)
   if (!sameSnapshot(before, after) || !staleSnapshot(after, BREAKER_STALE_MS)) return false
+  const reclaimed = `${path}.${process.pid}.${randomUUID()}.reclaimed`
   try {
-    unlinkSync(path)
+    renameSync(path, reclaimed)
+    rmSync(reclaimed, { force: true })
     return true
   } catch { return false }
 }
