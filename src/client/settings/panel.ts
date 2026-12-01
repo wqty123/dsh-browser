@@ -8,13 +8,15 @@ import { createSettingsUi } from './panel-ui.ts'
 import { SETTINGS_PANEL_CSS } from './panel-css.ts'
 import { compatUserAction } from '../../compat/user-actions.ts'
 /**
- * 设置面板（客户端半）：从旧插件的 ModuleLoader bundle 机械移植而来，内部实现未改一行。
+ * Settings panel (client half): mechanically migrated from the old plugin's ModuleLoader bundle.
  *
- * 它注册进设置页的 `settings.section` 插槽，渲染宿主 `/dsh-builtin-browser/settings` 返回的
- * 设置文档并回写补丁；宿主那一份文件仍是唯一事实来源（面板不可用时也能手改）。
+ * It registers into the settings page's `settings.section` slot, renders the settings document
+ * returned by the host's `/dsh-builtin-browser/settings`, and writes patches back; the host-side
+ * file remains the single source of truth (and stays hand-editable when the panel is unavailable).
  *
- * 外壳由 `window.__ModuleLoader__.load({factory})` 换成普通导出函数：本仓库的客户端半由
- * tsdown 打成 CJS 工厂，`require` 由模块加载器在运行期注入，语义与旧加载器一致。
+ * The shell changed from `window.__ModuleLoader__.load({factory})` to a normal exported function:
+ * this repository's client half is bundled as a CJS factory, with `require` injected by the module
+ * loader at runtime, preserving the old loader's semantics.
  */
 
 export interface LegacyClientModule {
@@ -31,9 +33,9 @@ export async function requestExtensionSetup(fetcher = fetch) {
 }
 
 /**
- * 装配旧面板：调用一次返回它的 `{ name, inject, apply }`。
- * @param require - 模块加载器注入的 require（与旧加载器同签名）。
- * @returns 旧 bundle 导出的模块对象。
+ * Assemble the legacy panel: one call returns its `{ name, inject, apply }`.
+ * @param require - require injected by the module loader (same signature as the old loader).
+ * @returns the module object exported by the legacy bundle.
  */
 export function loadSettingsPanel(require: (id: string) => unknown): LegacyClientModule {
   var module = { exports: {} }
