@@ -370,9 +370,13 @@ export function apply(ctx: Context, config: Config = {}): void {
       syncCodeTool = () => {
         const shouldRegister = projectionFor(CODE_TOOL)?.visible !== false
         if (shouldRegister && !codeToolRegistered) {
-          const dispose = registerTool(ctx.tools, tracedCodeTool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
-          unregisterCodeTool = typeof dispose === 'function' ? dispose as () => void : () => {}
-          codeToolRegistered = true
+          try {
+            const dispose = registerTool(ctx.tools, tracedCodeTool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
+            unregisterCodeTool = typeof dispose === 'function' ? dispose as () => void : () => {}
+            codeToolRegistered = true
+          } catch (error) {
+            ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${CODE_TOOL} (${String(error)}).`)
+          }
         } else if (!shouldRegister && codeToolRegistered) {
           try { unregisterCodeTool() } catch { /* Projection cleanup continues after a registry failure. */ }
           unregisterCodeTool = () => {}
