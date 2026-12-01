@@ -72,6 +72,31 @@ test('explicit file-key migration keeps the newly written key usable after resta
   masterKey.fill(0)
 })
 
+test('migration preserves a concurrent edit and old instances cannot restore its envelope', async () => {
+  const { file, keyFile } = await fixture()
+  const original = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  let masterKey
+  const migration = CredentialVault.open(file, keyFile, {
+    keyProtection: 'os-required',
+    unprotectKey: async () => Buffer.from(readFileSync(keyFile, 'utf8').trim(), 'base64'),
+    protectKey: async key => {
+      masterKey = Buffer.from(key)
+      await gate
+      return { kind: 'linux-secret-service', data: 'race-test-account' }
+    },
+  })
+  await original.add({ origin: 'https://race-one.example', username: 'one', password: 'race-one-secret' })
+  release()
+  await migration
+  await original.add({ origin: 'https://race-two.example', username: 'two', password: 'race-two-secret' })
+  const document = JSON.parse(await readFile(file, 'utf8'))
+  assert.equal(document.protector.kind, 'linux-secret-service')
+  assert.deepEqual(document.entries.map(entry => entry.origin).sort(), ['https://race-one.example', 'https://race-two.example'])
+  masterKey.fill(0)
+})
+
 test('serialized vault opens cannot overwrite entries with a late empty setup', async () => {
   const { file, keyFile } = await fixture()
   let release

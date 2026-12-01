@@ -308,14 +308,21 @@ export class CredentialVault {
         throw new Error('credential vault schema is unsupported')
       }
       const entries = Array.isArray(document.entries) ? dedupeEntries(document.entries.filter(validEntry)) : []
+      const readLatestEntries = (): StoredCredentialEntry[] => {
+        try {
+          const latest: unknown = JSON.parse(readFileSync(file, 'utf8'))
+          const latestDocument = typeof latest === 'object' && latest !== null ? latest as Partial<VaultDocument> : {}
+          return Array.isArray(latestDocument.entries) ? dedupeEntries(latestDocument.entries.filter(validEntry)) : []
+        } catch { return entries }
+      }
       const key = await (options.unprotectKey ?? unprotectMasterKey)(document.protector, keyFile)
       const preference = options.keyProtection ?? 'auto'
       if (document.protector.kind === 'file-key' && preference !== 'file-key') {
         const protectKey = options.protectKey ?? protectMasterKey
         const upgraded = await protectKey(key, keyFile, preference)
         if (upgraded.kind !== 'file-key') {
-          const migrated = new CredentialVault(file, keyFile, key, upgraded, entries)
-          migrated.save()
+          const migrated = new CredentialVault(file, keyFile, key, upgraded, readLatestEntries())
+          migrated.save(upgraded)
           try { rmSync(keyFile, { force: true }) } catch { /* The durable envelope is already committed. */ }
           return migrated
         }
@@ -324,8 +331,8 @@ export class CredentialVault {
         const protectKey = options.protectKey ?? protectMasterKey
         const downgraded = await protectKey(key, keyFile, preference)
         if (downgraded.kind === 'file-key') {
-          const migrated = new CredentialVault(file, keyFile, key, downgraded, entries)
-          migrated.save()
+          const migrated = new CredentialVault(file, keyFile, key, downgraded, readLatestEntries())
+          migrated.save(downgraded)
           return migrated
         }
       }
@@ -348,10 +355,11 @@ export class CredentialVault {
   }
 
   protection(): VaultProtectionInfo {
+    const protector = this.currentProtector()
     return {
-      backend: this.#protector.kind,
+      backend: protector.kind,
       file: this.#file,
-      ...(this.#protector.kind === 'file-key' ? {
+      ...(protector.kind === 'file-key' ? {
         keyFile: this.#keyFile,
         warning: 'Passwords are encrypted, but the master key is an owner-only file rather than an OS keychain item.',
       } : {}),
@@ -455,9 +463,18 @@ export class CredentialVault {
     return { id: entry.id, origin, username: entry.username, password }
   }
 
-  private save(): void {
+  private currentProtector(): KeyEnvelope {
+    try {
+      if (!existsSync(this.#file)) return this.#protector
+      const parsed: unknown = JSON.parse(readFileSync(this.#file, 'utf8'))
+      const document = typeof parsed === 'object' && parsed !== null ? parsed as Partial<VaultDocument> : undefined
+      return typeof document?.protector === 'object' && document.protector !== null ? document.protector : this.#protector
+    } catch { return this.#protector }
+  }
+
+  private save(protector = this.currentProtector()): void {
     mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 })
-    const document: VaultDocument = { schema: CREDENTIAL_VAULT_SCHEMA, protector: this.#protector, entries: this.#entries }
+    const document: VaultDocument = { schema: CREDENTIAL_VAULT_SCHEMA, protector, entries: this.#entries }
     const temporary = `${this.#file}.${process.pid}.${randomUUID()}.tmp`
     try {
       writeFileSync(temporary, JSON.stringify(document, null, 2), { mode: 0o600 })
