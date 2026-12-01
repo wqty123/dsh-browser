@@ -218,6 +218,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
                   { code: 'BROWSER_GUEST_TARGET_UNAVAILABLE' },
                 )
               }
+              exec.signal?.throwIfAborted()
               setLastOpen(args.url, Date.now(), key, 'panel')
               rememberSession(browser, state, key, agentOf(exec), undefined, args.url)
               return { url: args.url, carrier: 'web-panel-manual', elements: [], truncated: false }
