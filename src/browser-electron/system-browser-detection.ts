@@ -35,7 +35,7 @@ import { watchForeground, type ForegroundEvent, type ForegroundWatch, type Foreg
 import { BrowserProcessOwnership, type ProcessOwnershipOptions } from './process-ownership.ts'
 // Type-only: settings-store imports BrowserChannel from here, so a value import would be a cycle.
 // `hasDisplay` lives here instead of there for the same reason — it is a runtime function.
-import type { HeadlessMode } from './settings-store.ts'
+import type { HeadlessMode } from './system-browser-types.ts'
 
 /**
  * How long a killed browser is given to actually exit before the launch proceeds.
