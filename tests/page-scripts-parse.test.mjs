@@ -150,7 +150,7 @@ test('the scan actually finds the scripts it claims to cover', () => {
   // A guard against the guard: if a refactor renames the files or changes how scripts are
   // written, this test failing is the signal that the scan above became a no-op rather than a
   // pass.
-  const provider = ['provider.ts', 'provider-core.ts', 'provider-tabs.ts', 'provider-navigation.ts', 'provider-observation.ts', 'provider-interaction.ts', 'provider-media.ts'].map(file => readFileSync(`src/browser-electron/${file}`, 'utf8')).join('\n')
+  const provider = ['provider.ts', 'provider-core.ts', 'provider-types.ts', 'provider-tabs.ts', 'provider-navigation.ts', 'provider-observation.ts', 'provider-interaction.ts', 'provider-media.ts'].map(file => readFileSync(`src/browser-electron/${file}`, 'utf8')).join('\n')
   const found = extractScripts(provider).filter(entry => looksLikeScript(entry.body))
   assert.ok(
     found.length >= 5,
