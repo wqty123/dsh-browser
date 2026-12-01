@@ -37,8 +37,8 @@ export const RULES = {
  * (which cannot import it, and whose bytes are its version) carries the same lookup.
  */
 const ALLOWED = {
-  'src/client/settings/panel.ts': [
-    ['CSS Modules class name', 'const LEGACY_TAB_STRIP_SELECTOR = "[class*=_tabStrip]"'],
+  'src/client/settings/panel-dom.ts': [
+    ['CSS Modules class name', 'export const LEGACY_TAB_STRIP_SELECTOR = "[class*=_tabStrip]"'],
   ],
   'desktop-bridge/plugin-browser-bridge.js': [
     ['CSS Modules class name', "const mine = Array.from(document.querySelectorAll('[class*=_tabStrip]')).find(el => sessionOf(el) === wanted);"],
