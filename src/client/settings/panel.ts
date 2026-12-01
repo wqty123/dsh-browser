@@ -56,7 +56,7 @@ const react = require("react")
     let active
     try { active = locale.getSnapshot?.().active ?? locale.getLocale?.().active } catch { /* Older hosts may only expose bind. */ }
     const language = typeof active === "string" ? active : typeof document === "undefined" ? "" : document.documentElement?.lang
-    currentLocale = typeof language === "string" && /^en(?:-|$)/i.test(language) ? "en" : "zh"
+    currentLocale = typeof language === "string" && language !== "" ? language : "zh"
   }
   /**
    * Re-evaluate the floating watch entry.
