@@ -217,30 +217,56 @@ export abstract class ProviderMedia extends ProviderInteraction {
     }
     try {
       const target = new URL(origin)
-      const { handle } = this.activeTab(s)
-      let result: Record<string, unknown>
-      let coverage: 'browser-context' | 'page-url' = 'browser-context'
-      try {
-        result = await withTimeout(
-          handle.sendCommand('Storage.getCookies', {}),
-          DEFAULT_OPERATION_TIMEOUT_MS,
-          undefined,
-          'browser: cookie inspection timed out',
-        )
-      } catch {
-        coverage = 'page-url'
-        result = await withTimeout(
-          handle.sendCommand('Network.getCookies', { urls: [new URL('/', target).href] }),
-          DEFAULT_OPERATION_TIMEOUT_MS,
-          undefined,
-          'browser: cookie inspection timed out',
-        )
+      const active = s.tabs[s.activeIndex]
+      const candidates = [active, ...s.tabs.filter(tab => tab !== active)]
+        .filter((tab): tab is NonNullable<typeof tab> => tab !== undefined && tab.failure === undefined)
+      let attempted = false
+      for (const tab of candidates) {
+        if (this.host.viewMaterialized?.(tab.handle) === false) continue
+        attempted = true
+        const options = { present: false, initialize: false } as const
+        try {
+          let result: Record<string, unknown>
+          let coverage: 'browser-context' | 'page-url' = 'browser-context'
+          try {
+            result = await withTimeout(
+              tab.handle.sendCommand('Storage.getCookies', {}, options),
+              DEFAULT_OPERATION_TIMEOUT_MS,
+              undefined,
+              'browser: cookie inspection timed out',
+            )
+          } catch {
+            coverage = 'page-url'
+            const params = { urls: [new URL('/', target).href] }
+            try {
+              result = await withTimeout(
+                tab.handle.sendCommand('Network.getCookies', params, options),
+                DEFAULT_OPERATION_TIMEOUT_MS,
+                undefined,
+                'browser: cookie inspection timed out',
+              )
+            } catch {
+              result = await withTimeout(
+                tab.handle.sendCommand('Network.getCookies', { ...params, metadataOnly: true }, options),
+                DEFAULT_OPERATION_TIMEOUT_MS,
+                undefined,
+                'browser: cookie inspection timed out',
+              )
+            }
+          }
+          const cookies = Array.isArray(result.cookies) ? result.cookies : []
+          return { coverage, ...classifyCarrierCookies(inspectCookieMetadata(cookies, target)) }
+        } catch {
+          // Try the session's other live pages before declaring the carrier unavailable.
+        }
       }
-      const cookies = Array.isArray(result.cookies) ? result.cookies : []
-      return { coverage, ...classifyCarrierCookies(inspectCookieMetadata(cookies, target)) }
+      if (!attempted) {
+        return { state: 'carrier-session-required', detail: 'the active browser carrier has no live page to inspect' }
+      }
     } catch {
-      return { state: 'carrier-unavailable', detail: 'the active browser carrier could not be inspected' }
+      // Fall through to the truthful generic carrier failure below.
     }
+    return { state: 'carrier-unavailable', detail: 'the active browser carrier could not be inspected' }
   }
 
   /**

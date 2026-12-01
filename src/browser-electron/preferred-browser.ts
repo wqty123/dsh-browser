@@ -79,14 +79,14 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
   createView(id: BrowserTabWireId): ElectronViewHandle {
     if (this.mapped.has(id)) throw new Error('browser view already exists')
     const view: { handle: ElectronViewHandle; real?: Promise<{ host: ElectronBrowserViewHost; handle: ElectronViewHandle }>; dead: boolean } = {
-      dead: false, handle: { id, supportsCdpJpeg: true, sendCommand: async (method, params) => {
+      dead: false, handle: { id, supportsCdpJpeg: true, sendCommand: async (method, params, options) => {
         if (view.dead || this.released) throw new Error('browser view was released')
         view.real ??= this.route(sessionWireId(readTabHandle(id))).then(host => {
           if (view.dead || this.released) throw new Error('browser view was released')
           return { host, handle: host.createView(id) }
         })
         const real = await view.real
-        return real.handle.sendCommand(method, params)
+        return real.handle.sendCommand(method, params, options)
       } },
     }
     this.mapped.set(id, view)

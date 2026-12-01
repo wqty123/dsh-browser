@@ -38,9 +38,9 @@ function makeHost(overrides = {}) {
       let loader = 0
       const handle = {
         id,
-        sendCommand: async (method, params) => {
+        sendCommand: async (method, params, options) => {
           if (typeof overrides.command === 'function') {
-            const answer = await overrides.command(method, params)
+            const answer = await overrides.command(method, params, options)
             if (answer !== undefined) return answer
           }
           if (method === 'Page.navigate') { url = params.url; loader++; return { frameId: id, loaderId: String(loader) } }
@@ -1113,5 +1113,28 @@ test('carrier cookie inspection falls back to page-url scope when browser-contex
   assert.equal(result.state, 'cookie-present')
   assert.deepEqual(calls.slice(0, 2), ['Storage.getCookies', 'Network.getCookies'])
   assert.equal(JSON.stringify(result).includes('secret'), false)
+  provider.dispose()
+})
+
+test('carrier cookie inspection skips closed materialization candidates and never initializes a page', async () => {
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const seen = []
+  const host = makeHost({
+    command(method, params, options) {
+      seen.push([method, options])
+      if (method === 'Storage.getCookies') return { cookies: [{ domain: 'example.com', path: '/', secure: false, expires: nowSeconds + 3600 }] }
+    },
+  })
+  const provider = new ElectronBrowserProvider(host)
+  const session = await provider.open('session-owner')
+  await provider.openUrl(session, { url: 'https://example.com/', newTab: true })
+  const handles = [...host.views.keys()]
+  host.viewMaterialized = handle => handle.id === handles[1]
+  const result = await provider.inspectCookiesForOrigin('https://example.com')
+  assert.equal(result.state, 'cookie-present')
+  assert.equal(seen.some(([method]) => method === 'Storage.getCookies'), true)
+  for (const [, options] of seen.filter(([method]) => method === 'Storage.getCookies')) {
+    assert.deepEqual(options, { present: false, initialize: false })
+  }
   provider.dispose()
 })
