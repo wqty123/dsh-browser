@@ -159,6 +159,7 @@ export const pt = {
   "browser.auto": "Barra lateral DSH (configuração automática herdada)",
   "actions.title": "Permissões do agente",
   "actions.allowExecute": "Execute scripts na página",
+  "actions.allowExecute.hint": "Alto risco: permite ao agente executar JavaScript arbitrário e ler ou modificar dados da página. Mantenha desativado, salvo quando uma tarefa exigir.",
   "actions.allowDownload": "Baixe arquivos para o disco",
   "actions.allowCredentialWrite": "Gravar o estado de login",
   "actions.allowCredentialWrite.hint": "Grave cookies em qualquer domínio.",

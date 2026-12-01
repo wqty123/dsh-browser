@@ -252,7 +252,7 @@ function SettingsRoot() {
       toggle("remoteView", "enabled", "remoteView.enabled", "remoteView.enabled.hint"),
     ]),
     section("actions.title", [
-      toggle("actions", "allowExecute"),
+      toggle("actions", "allowExecute", "actions.allowExecute", "actions.allowExecute.hint"),
       toggle("actions", "allowDownload"),
       toggle("credentials", "allowRead"),
       h(Toggle, {

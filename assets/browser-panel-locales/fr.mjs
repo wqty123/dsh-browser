@@ -159,6 +159,7 @@ export const fr = {
   "browser.auto": "Barre latérale DSH (ancien paramètre automatique)",
   "actions.title": "Autorisations des agents",
   "actions.allowExecute": "Exécuter des scripts dans la page",
+  "actions.allowExecute.hint": "Risque élevé : permet à l’agent d’exécuter du JavaScript arbitraire et de lire ou modifier les données de la page. Ne l’activez que si une tâche l’exige.",
   "actions.allowDownload": "Télécharger des fichiers sur le disque",
   "actions.allowCredentialWrite": "Écrire l'état de connexion",
   "actions.allowCredentialWrite.hint": "Écrivez des cookies sur n'importe quel domaine.",

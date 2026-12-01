@@ -159,6 +159,7 @@ export const en = {
   "browser.auto": "DSH sidebar (legacy automatic setting)",
   "actions.title": "Agent permissions",
   "actions.allowExecute": "Run scripts in the page",
+  "actions.allowExecute.hint": "High risk: allows the Agent to run arbitrary JavaScript and read or modify page data. Keep off unless a task requires it.",
   "actions.allowDownload": "Download files to disk",
   "actions.allowCredentialWrite": "Write login state",
   "actions.allowCredentialWrite.hint": "Write cookies to any domain.",

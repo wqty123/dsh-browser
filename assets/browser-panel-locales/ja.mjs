@@ -159,6 +159,7 @@ export const ja = {
   "browser.auto": "DSH サイドバー (従来の自動設定)",
   "actions.title": "エージェントの権限",
   "actions.allowExecute": "ページ内でスクリプトを実行する",
+  "actions.allowExecute.hint": "高リスク：Agent がページ内で任意の JavaScript を実行し、ページ データを読み取りまたは変更できるようになります。必要な場合のみ有効にしてください。",
   "actions.allowDownload": "ファイルをディスクにダウンロードする",
   "actions.allowCredentialWrite": "ログイン状態の書き込み",
   "actions.allowCredentialWrite.hint": "Cookie を任意のドメインに書き込みます。",

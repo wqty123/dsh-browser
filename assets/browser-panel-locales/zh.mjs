@@ -159,6 +159,7 @@ export const zh = {
   "browser.auto": "DSH 侧栏（旧版自动选项）",
   "actions.title": "Agent 权限",
   "actions.allowExecute": "允许在页面里执行脚本",
+  "actions.allowExecute.hint": "高风险：允许 Agent 在页面中执行任意 JavaScript，并读取或修改页面数据。除非任务确有必要，请保持关闭。",
   "actions.allowDownload": "允许下载文件到磁盘",
   "actions.allowCredentialWrite": "允许写入登录状态",
   "actions.allowCredentialWrite.hint": "可向任意域写入 cookies。",

@@ -159,6 +159,7 @@ export const de = {
   "browser.auto": "DSH-Seitenleiste (ältere automatische Einstellung)",
   "actions.title": "Agentenberechtigungen",
   "actions.allowExecute": "Führen Sie Skripts auf der Seite aus",
+  "actions.allowExecute.hint": "Hohes Risiko: Ermöglicht dem Agenten, beliebiges JavaScript auszuführen und Seitendaten zu lesen oder zu ändern. Nur aktivieren, wenn eine Aufgabe dies erfordert.",
   "actions.allowDownload": "Laden Sie Dateien auf die Festplatte herunter",
   "actions.allowCredentialWrite": "Anmeldestatus schreiben",
   "actions.allowCredentialWrite.hint": "Schreiben Sie Cookies in jede beliebige Domain.",

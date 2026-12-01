@@ -159,6 +159,7 @@ export const es = {
   "browser.auto": "Barra lateral de DSH (configuración automática heredada)",
   "actions.title": "Permisos de agente",
   "actions.allowExecute": "Ejecutar scripts en la página.",
+  "actions.allowExecute.hint": "Alto riesgo: permite al agente ejecutar JavaScript arbitrario y leer o modificar datos de la página. Manténlo desactivado salvo que una tarea lo requiera.",
   "actions.allowDownload": "Descargar archivos al disco",
   "actions.allowCredentialWrite": "Escribir el estado de inicio de sesión",
   "actions.allowCredentialWrite.hint": "Escribe cookies en cualquier dominio.",

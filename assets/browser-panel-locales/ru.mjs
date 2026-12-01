@@ -159,6 +159,7 @@ export const ru = {
   "browser.auto": "Боковая панель DSH (устаревшая автоматическая настройка)",
   "actions.title": "Разрешения агента",
   "actions.allowExecute": "Запуск скриптов на странице",
+  "actions.allowExecute.hint": "Высокий риск: позволяет агенту выполнять произвольный JavaScript, а также читать или изменять данные страницы. Включайте только при необходимости.",
   "actions.allowDownload": "Загрузить файлы на диск",
   "actions.allowCredentialWrite": "Записывать состояние входа",
   "actions.allowCredentialWrite.hint": "Запишите файлы cookie в любой домен.",
