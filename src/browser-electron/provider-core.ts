@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { HistoryStore } from './history-store.ts'
-import type { BrowserSettings } from './settings-store.ts'
+import type { ExecutionAuthority } from '../compat/execution-authority.ts'
 import type { DocumentIdentity } from './document-readiness.ts'
 import type { BrowserExecuteRequest, BrowserExecuteResult, BrowserHistoryEntry, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
@@ -392,7 +392,7 @@ export interface ElectronBrowserProviderConfig {
    * over the static `history` config, so a switch flipped in the UI takes effect
    * without restarting DSH.
    */
-  readonly settings?: () => BrowserSettings
+  readonly execution?: ExecutionAuthority
   /** Maximum snapshot elements before truncation. Default 60. */
   readonly snapshotMaxElements?: number
   /**
@@ -915,8 +915,8 @@ export abstract class ProviderCore {
    */
   protected readonly historyStore: HistoryStore | undefined
 
-  /** Live settings source; absent when nothing owns a settings document. */
-  protected readonly settingsSource: (() => BrowserSettings) | undefined
+  /** Live execution-policy source; absent when nothing owns a settings document. */
+  protected readonly executionSource: ExecutionAuthority | undefined
   protected readonly host: ElectronBrowserViewHost
   protected readonly config: ElectronBrowserProviderConfig
   constructor(
@@ -934,7 +934,7 @@ export abstract class ProviderCore {
     // sandbox does not have to arbitrate. The localized name is probed so a
     // Chinese desktop (`~/下载`) works without configuring `downloadDir`.
     this.downloadDir = config.downloadDir ?? defaultDownloadDir()
-    this.settingsSource = config.settings
+    this.executionSource = config.execution
     // Browsing history follows the browser profile's persistence rules (close
     // the interface, lose nothing), and can be switched off from settings.
     this.historyStore = config.history?.enabled === false
@@ -1104,22 +1104,22 @@ export abstract class ProviderCore {
    * That is the point of them: a deployment can take page-script execution, downloads, or
    * login-state writes off the table without relying on the model's cooperation.
    *
-   * Read through `settingsSource` on every call rather than captured at construction, so
+   * Read through `executionSource` on every call rather than captured at construction, so
    * flipping a switch applies to the next command instead of the next restart — the same
    * rule the credentials gate follows.
    * @param action - which switch to consult.
    * @throws BrowserError when that switch is off.
    */
   protected assertActionAllowed(action: 'execute' | 'download' | 'credentialWrite'): void {
-    const settings = this.settingsSource?.()
-    if (settings === undefined) return
-    if (action === 'execute' && !settings.actions.allowExecute) {
+    const gates = this.executionSource?.current().policy.gates
+    if (gates === undefined) return
+    if (action === 'execute' && !gates.execute) {
       throw new BrowserError('browser: running page scripts is switched off in settings (Browser → actions)', 'BROWSER_EXECUTE_DISABLED')
     }
-    if (action === 'download' && !settings.actions.allowDownload) {
+    if (action === 'download' && !gates.download) {
       throw new BrowserError('browser: downloads are switched off in settings (Browser → actions)', 'BROWSER_DOWNLOAD_DISABLED')
     }
-    if (action === 'credentialWrite' && !settings.actions.allowCredentialWrite) {
+    if (action === 'credentialWrite' && !gates.credentialWrite) {
       throw new BrowserError('browser: writing cookies is switched off in settings (Browser → actions)', 'BROWSER_AUTH_WRITE_DISABLED')
     }
   }

@@ -15,7 +15,7 @@ import { agentOf, taskKey, ensureSession, panelBound, type ToolScope, type ToolD
  * @returns the tool definitions, for the entry to register.
  */
 export function referenceTools(scope: ToolScope): ToolDefinition[] {
-  const { ctx, state, settingsStore, timeoutMs } = scope
+  const { ctx, state, execution, timeoutMs } = scope
   const tools: ToolDefinition[] = []
 
   // Built on first use, not at apply time: the provider is registered by another plugin's apply,
@@ -37,7 +37,7 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
     return referenceService
   }
   const referenceCarrier = (): BrowserReferenceCarrier => {
-    const channel = settingsStore.get().browser.channel
+    const channel = execution.current().policy.browser.channel
     return channel === 'sidebar' || channel === 'chrome' || channel === 'edge' ? channel : 'bundled'
   }
 

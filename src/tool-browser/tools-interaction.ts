@@ -47,7 +47,7 @@ export function parseFillValue(v: string | undefined): string | number | boolean
  * @returns the tool definitions, for the entry to register.
  */
 export function interactionTools(scope: ToolScope): ToolDefinition[] {
-  const { ctx, state, settingsStore, timeoutMs, maxFillFields } = scope
+  const { ctx, state, execution, timeoutMs, maxFillFields } = scope
   const tools: ToolDefinition[] = []
 
   tools.push(defineTool({
@@ -726,9 +726,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
    * @returns the plan, or undefined when nothing is configured (the old behaviour).
    */
   function deliveryPlan(url: string, path: string): { tool: string; args: Record<string, string>; onFail: 'keep-local' | 'stop' } | undefined {
-    let settings
-    try { settings = settingsStore.get() } catch { return undefined }
-    const delivery = settings.delivery
+    let delivery
+    try { delivery = execution.current().preferences.delivery } catch { return undefined }
     if (delivery === undefined) return undefined
     let host = ''
     try { host = new URL(url).hostname.toLowerCase() } catch { host = '' }

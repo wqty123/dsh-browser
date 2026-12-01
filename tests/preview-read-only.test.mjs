@@ -19,6 +19,7 @@ import { BrowserPanelNotDisplayedError, DesktopBridgeViewHost } from '../lib/bro
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
 import { testTab, testScope } from './canonical-fixtures.mjs'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 /** A host whose single view records the options each command was sent with. */
 function makeHost() {
@@ -53,7 +54,7 @@ function makeHost() {
 
 test('a preview capture is marked as non-presenting', async () => {
   const host = makeHost()
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
 
@@ -69,7 +70,7 @@ test('an ordinary tool command still presents', async () => {
   // The flag is opt-in per command, never a change to the default: a tool call that opens a page must
   // still bring it to the human's attention.
   const host = makeHost()
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   await provider.capturePassive(session)

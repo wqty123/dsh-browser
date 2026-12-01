@@ -60,7 +60,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (coordinates.some(value => !Number.isFinite(value) || value < 0)) {
       throw new BrowserError('browser: pointer coordinates must be finite nonnegative viewport pixels', 'BROWSER_POINTER_INVALID')
     }
-    if (to !== undefined && this.settingsSource?.().vision.strategy === 'nonVisual') {
+    if (to !== undefined && this.executionSource?.current().preferences.vision.strategy === 'nonVisual') {
       throw new BrowserError('browser: coordinate dragging requires the visual strategy', 'BROWSER_NON_VISUAL_COORDINATES')
     }
     const s = this.session(session)
@@ -170,7 +170,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       // earlier vision pass or invented, and honouring them turns a silent
       // mis-click into a mystery. Refusing here, with a message that says what to
       // do instead, converts that into a usable instruction.
-      if (this.settingsSource !== undefined && this.settingsSource().vision.strategy === 'nonVisual') {
+      if (this.executionSource !== undefined && this.executionSource.current().preferences.vision.strategy === 'nonVisual') {
         throw new BrowserError(
           'browser: the configured non-visual strategy refuses coordinate clicks — pass a semantic target instead, e.g. target { by: "text", value: "Sign in" }, which locates the element from the DOM and clicks its centre',
           'BROWSER_NON_VISUAL_COORDINATES',
@@ -268,7 +268,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const s = this.session(session)
     const points = Array.isArray(request.points) ? request.points : []
     if (points.length === 0) return { clicked: 0 }
-    if (this.settingsSource !== undefined && this.settingsSource().vision.strategy === 'nonVisual') {
+    if (this.executionSource !== undefined && this.executionSource.current().preferences.vision.strategy === 'nonVisual') {
       throw new BrowserError(
         'browser: the configured non-visual strategy refuses coordinate clicks — pass a semantic target instead.',
         'BROWSER_NON_VISUAL_COORDINATES',
@@ -1016,13 +1016,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
    *   always play; a bare move need not repeat).
    */
   private showCursor(handle: ElectronViewHandle, x: number, y: number, action: CursorAction, label?: string, force = false): Promise<void> {
-    if (this.settingsSource !== undefined && !this.settingsSource().ui.virtualCursor) return Promise.resolve()
+    if (this.executionSource !== undefined && !this.executionSource.current().preferences.ui.virtualCursor) return Promise.resolve()
     return paintCursor(handle, x, y, action, (target, expression) => handleSendEvaluate(target, expression), label, force)
   }
 
   /** Best-effort bounded wait for the click cursor paint before pointer dispatch. */
   private async showCursorSettled(handle: ElectronViewHandle, x: number, y: number, action: CursorAction, label?: string, force = false): Promise<void> {
-    if (this.settingsSource !== undefined && !this.settingsSource().ui.virtualCursor) return
+    if (this.executionSource !== undefined && !this.executionSource.current().preferences.ui.virtualCursor) return
     const pending = this.showCursor(handle, x, y, action, label, force)
     let timer: ReturnType<typeof setTimeout> | undefined
     try {

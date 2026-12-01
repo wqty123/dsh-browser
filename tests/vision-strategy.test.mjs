@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 
 import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 /** Host stub: enough of a view for clicks to reach the coordinate branch. */
 function makeHost() {
@@ -41,7 +42,7 @@ function makeHost() {
 /** A provider reading the given settings. */
 function providerWith(strategy, host = makeHost()) {
   const settings = { ...DEFAULT_SETTINGS, vision: { strategy } }
-  return { p: new ElectronBrowserProvider(host, { settings: () => settings }), host }
+  return { p: new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => settings) }), host }
 }
 
 test('the non-visual strategy refuses a coordinate click', async () => {

@@ -211,7 +211,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // The settings panel offers "allow the agent to read cookies / export login state".
     // Until now nothing read that switch, so turning it off changed nothing at all —
     // the tool exported every cookie regardless.
-    if (this.settingsSource?.().credentials.allowRead === false) {
+    if (this.executionSource?.current().policy.gates.credentialRead === false) {
       throw new BrowserError('browser: reading cookies is switched off in settings (Browser → credentials)', 'BROWSER_AUTH_DISABLED')
     }
     const s = this.session(session)

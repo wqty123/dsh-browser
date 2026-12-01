@@ -365,8 +365,8 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     // only supplies the startup default. The RETENTION limits are read here too: they were
     // parsed and stored but never handed to the store, so editing maxEntries or maxAgeDays in
     // the file changed nothing — the switch worked and the numbers beside it did not.
-    if (this.settingsSource !== undefined) {
-      const live = this.settingsSource().history
+    if (this.executionSource !== undefined) {
+      const live = this.executionSource.current().preferences.history
       if (!live.enabled) return
       store.updateLimits({ maxEntries: live.maxEntries, maxAgeDays: live.maxAgeDays })
     }
@@ -475,7 +475,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     if (existing !== undefined) {
       this.sessions.delete(session)
       const releasePages = options?.releasePages === true
-        || (this.settingsSource !== undefined && this.settingsSource().ui.closeWithSession === true)
+        || this.executionSource?.current().preferences.ui.closeWithSession === true
       for (const tab of existing.tabs) this.destroyTab(tab, { keepPage: !releasePages })
       // Releasing the browser at session end is a setting, not fixed behaviour
       // (requirements §3); an explicit release asks for it directly. A self-hosted carrier
@@ -652,7 +652,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
    * @returns true when the carrier must present views without taking the screen over.
    */
   protected isQuiet(): boolean {
-    return this.settingsSource?.().ui.quiet === true
+    return this.executionSource?.current().preferences.ui.quiet === true
   }
 
   /**
@@ -671,7 +671,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     const active = s.tabs[s.activeIndex]
     if (active !== undefined) this.host.showView?.(active.handle, s.label, { quiet, ...select ? { select: true } : {}, ...user ? { user: true } : {} })
     if (quiet || select) return
-    const autoExpand = this.settingsSource === undefined || this.settingsSource().ui.autoExpandOnce
+    const autoExpand = this.executionSource === undefined || this.executionSource.current().preferences.ui.autoExpandOnce
     if (autoExpand) return
     // Best effort: a carrier that owns no presentation (self-hosted) simply has none.
     void this.host.collapse?.().catch(() => undefined)

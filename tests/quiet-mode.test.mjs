@@ -18,6 +18,7 @@ import { SystemBrowserViewHost } from '../lib/browser-electron/system-browser.js
 import { parseForegroundLine } from '../lib/browser-electron/foreground-watch.js'
 import { tabWireId } from '../lib/browser/handles.js'
 import { createFakeBrowser } from './fixtures/fake-cdp-browser.mjs'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 /** Host stub: records how the provider asked for presentation and capture. */
 function makeHost() {
@@ -70,7 +71,7 @@ function makeHost() {
  */
 function providerWith(quiet, host = makeHost()) {
   const settings = { ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, quiet } }
-  const p = new ElectronBrowserProvider(host, { settings: () => settings })
+  const p = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => settings) })
   return {
     p,
     host,

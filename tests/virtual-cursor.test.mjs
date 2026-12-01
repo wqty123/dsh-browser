@@ -7,6 +7,7 @@ import vm from 'node:vm'
 import { cursorScript, forgetCursor, paintCursor } from '../lib/browser-electron/virtual-cursor.js'
 import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 /** Host stub that records every expression the provider evaluates. */
 function makeHost() {
@@ -148,7 +149,7 @@ test('a DOM-level action also shows where it landed', async () => {
 test('the cursor can be switched off, and nothing is painted then', async () => {
   const host = makeHost()
   const settings = { ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, virtualCursor: false } }
-  const p = new ElectronBrowserProvider(host, { settings: () => settings })
+  const p = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => settings) })
   const sid = await p.open()
   await p.click(sid, { target: { by: 'css', value: '#submit' } })
 

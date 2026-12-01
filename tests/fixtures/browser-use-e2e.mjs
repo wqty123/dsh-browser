@@ -16,6 +16,7 @@ import { ElectronBrowserProvider } from '../../lib/browser-electron/provider.js'
 import { DEFAULT_SETTINGS } from '../../lib/browser-electron/settings-store.js'
 import { SystemBrowserViewHost } from '../../lib/browser-electron/system-browser.js'
 import { apply } from '../../lib/tool-browser/index.js'
+import { executionAuthorityForSettings } from '../../lib/compat/execution-authority.js'
 
 const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`
 const escape = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
@@ -293,7 +294,7 @@ export async function codeBrowser(t, { approval } = {}) {
   // Loopback fixture pages are refused on the Web panel surface; the standalone browser is the product path here.
   globalThis.__dshBrowserSurface = 'builtin'
   const host = new SystemBrowserViewHost({ kind: 'chrome', path: chromeBinary() }, profile, [], profile, undefined, 'headless', undefined, undefined, { managed: true })
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false }, settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { history: { enabled: false }, execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const ctx = new Context()
   const runtime = new BrowserRuntime(ctx)
   runtime.registerBrowserProvider(provider)

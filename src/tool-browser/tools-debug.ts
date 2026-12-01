@@ -36,7 +36,7 @@ const DO_STEP_SCHEMAS = [
 ] as const
 
 export function debugTools(scope: ToolScope): ToolDefinition[] {
-  const { ctx, state, takeovers, timeoutMs, maxWaitMs, settingsStore } = scope
+  const { ctx, state, takeovers, timeoutMs, maxWaitMs, execution } = scope
   const tools: ToolDefinition[] = []
 
   tools.push(defineTool({
@@ -177,11 +177,11 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => false,
     async execute(args, exec) {
       assertAllowed(state, 'dsh_browser_auth', taskKey(exec))
-      const settings = settingsStore.get()
-      if (args.action === 'flush' && settings.credentials.allowRead === false) {
+      const gates = execution.current().policy.gates
+      if (args.action === 'flush' && !gates.credentialRead) {
         throw new BrowserToolError('browser: reading cookies is switched off in settings (Browser → credentials)', 'BROWSER_AUTH_DISABLED')
       }
-      if ((args.action === 'restore' || args.action === 'revoke') && settings.actions.allowCredentialWrite === false) {
+      if ((args.action === 'restore' || args.action === 'revoke') && !gates.credentialWrite) {
         throw new BrowserToolError('browser: writing cookies is switched off in settings (Browser → actions)', 'BROWSER_AUTH_WRITE_DISABLED')
       }
       const browser = ctx.get('browser')
@@ -615,7 +615,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         const check = step.check
         return check !== null && typeof check === 'object' && typeof (check as { js?: unknown }).js === 'string'
       })
-      if (needsScript && settingsStore.get().actions.allowExecute === false) {
+      if (needsScript && !execution.current().policy.gates.execute) {
         throw new BrowserToolError('browser: running page scripts is switched off in settings (Browser → actions); remove eval/wait_js/check.js steps', 'BROWSER_EXECUTE_DISABLED')
       }
       await installProbe(browser, session, exec.signal)

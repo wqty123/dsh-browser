@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 const { ElectronBrowserProvider } = await import('../lib/browser-electron/provider.js')
 const { DEFAULT_SETTINGS, resolveSettings } = await import('../lib/browser-electron/settings-store.js')
@@ -71,7 +72,7 @@ test('with every switch on (the default), all three paths work', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-gates-'))
   const provider = new ElectronBrowserProvider(makeHost(), {
     downloadDir: dir,
-    settings: () => settingsWith({}),
+    execution: executionAuthorityForSettings(() => settingsWith({})),
   })
   const session = await provider.open()
   try {
@@ -87,7 +88,7 @@ test('with every switch on (the default), all three paths work', async () => {
 })
 
 test('a switched-off page-script action refuses execute, and says which switch', async () => {
-  const provider = new ElectronBrowserProvider(makeHost(), { settings: () => settingsWith({ allowExecute: false }) })
+  const provider = new ElectronBrowserProvider(makeHost(), { execution: executionAuthorityForSettings(() => settingsWith({ allowExecute: false })) })
   const session = await provider.open()
   try {
     await assert.rejects(
@@ -100,7 +101,7 @@ test('a switched-off page-script action refuses execute, and says which switch',
 })
 
 test('a switched-off download action refuses before the path is even considered', async () => {
-  const provider = new ElectronBrowserProvider(makeHost(), { settings: () => settingsWith({ allowDownload: false }) })
+  const provider = new ElectronBrowserProvider(makeHost(), { execution: executionAuthorityForSettings(() => settingsWith({ allowDownload: false })) })
   const session = await provider.open()
   try {
     // A save path that admission would ALSO reject: the reported reason must be the switch,
@@ -119,7 +120,7 @@ test('reading and writing login state are separate switches', async () => {
   // "reading cookies is switched off" — the wrong gate named by the wrong sentence, which
   // left an operator who allowed reading no way to refuse writes.
   const writes = resolveSettings({ credentials: { allowRead: false }, actions: { allowCredentialWrite: true } })
-  const provider = new ElectronBrowserProvider(makeHost(), { settings: () => writes })
+  const provider = new ElectronBrowserProvider(makeHost(), { execution: executionAuthorityForSettings(() => writes) })
   const session = await provider.open()
   try {
     await assert.rejects(() => provider.flushAuth(session), /reading cookies is switched off in settings/)
@@ -129,7 +130,7 @@ test('reading and writing login state are separate switches', async () => {
   }
 
   const noWrites = resolveSettings({ credentials: { allowRead: true }, actions: { allowCredentialWrite: false } })
-  const second = new ElectronBrowserProvider(makeHost(), { settings: () => noWrites })
+  const second = new ElectronBrowserProvider(makeHost(), { execution: executionAuthorityForSettings(() => noWrites) })
   const otherSession = await second.open()
   try {
     await assert.rejects(
@@ -146,7 +147,7 @@ test('a switch flipped while the plugin runs applies to the very next command', 
   // construction, which is what makes the panel's "applies immediately, no restart" true.
   const host = makeHost()
   let actions = {}
-  const provider = new ElectronBrowserProvider(host, { settings: () => resolveSettings({ actions }) })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => resolveSettings({ actions })) })
   const session = await provider.open()
   try {
     await provider.execute(session, { script: '1' })
