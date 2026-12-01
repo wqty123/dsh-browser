@@ -6,6 +6,7 @@ import type { BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from 
 import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout } from './provider-core.ts'
 import { ProviderInteraction } from './provider-interaction.ts'
+import { classifyCarrierCookies, inspectCookieMetadata, type CarrierCookieInspection } from './cookie-inspection.ts'
 
 /**
  * Whether a directory entry exists at `path`, judging the ENTRY rather than what it
@@ -201,6 +202,45 @@ export abstract class ProviderMedia extends ProviderInteraction {
     )
     this.record(s, 'download', { url: request.url, savePath }, true, { result: savePath })
     return { path: savePath }
+  }
+
+  /**
+   * Inspect cookie metadata for one origin through an already live carrier session.
+   * This never opens a browser just to answer a settings diagnostic.
+   */
+  async inspectCookiesForOrigin(origin: string): Promise<CarrierCookieInspection> {
+    const sessions = [...this.sessions.values()]
+    const referenced = this.referenceSession === undefined ? undefined : this.sessions.get(this.referenceSession)
+    const s = referenced ?? sessions[0]
+    if (s === undefined) {
+      return { state: 'carrier-session-required', detail: 'open or adopt a browser page before inspecting the active carrier' }
+    }
+    try {
+      const target = new URL(origin)
+      const { handle } = this.activeTab(s)
+      let result: Record<string, unknown>
+      let coverage: 'browser-context' | 'page-url' = 'browser-context'
+      try {
+        result = await withTimeout(
+          handle.sendCommand('Storage.getCookies', {}),
+          DEFAULT_OPERATION_TIMEOUT_MS,
+          undefined,
+          'browser: cookie inspection timed out',
+        )
+      } catch {
+        coverage = 'page-url'
+        result = await withTimeout(
+          handle.sendCommand('Network.getCookies', { urls: [new URL('/', target).href] }),
+          DEFAULT_OPERATION_TIMEOUT_MS,
+          undefined,
+          'browser: cookie inspection timed out',
+        )
+      }
+      const cookies = Array.isArray(result.cookies) ? result.cookies : []
+      return { coverage, ...classifyCarrierCookies(inspectCookieMetadata(cookies, target)) }
+    } catch {
+      return { state: 'carrier-unavailable', detail: 'the active browser carrier could not be inspected' }
+    }
   }
 
   /**

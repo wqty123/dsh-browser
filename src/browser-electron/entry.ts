@@ -839,7 +839,11 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     }
   }
 
-  installSettingsRoute(ctx, settings, () => { chooseCarrier() })
+  installSettingsRoute(ctx, settings, () => { chooseCarrier() }, origin => {
+    const provider = referenceProvider
+    if (provider === undefined) return Promise.resolve({ state: 'carrier-unavailable', detail: 'no browser carrier is registered' })
+    return provider.inspectCookiesForOrigin(origin)
+  })
 
   // Bridge maintenance is explicit and requires DSH Desktop to be closed. Loading a provider
   // never starts an installer, including with an older settings file's bridge.autoInstall=true.
@@ -1389,6 +1393,7 @@ function installSettingsRoute(
   ctx: Context,
   settings: SettingsStore,
   onChannelChange?: () => void,
+  inspectCarrierCookies?: (origin: string) => Promise<import('./cookie-inspection.ts').CarrierCookieInspection>,
 ): void {
   const inject = (ctx as unknown as {
     inject?: (deps: readonly string[], callback: (host: WebServerHost) => void) => void
@@ -1412,7 +1417,7 @@ function installSettingsRoute(
         kind: 'exact',
         path: COOKIE_STATUS_ROUTE,
         auth: 'required',
-        handler: authenticated(ctx, (request, response) => handleCookieStatusRequest(request, response)),
+        handler: authenticated(ctx, (request, response) => handleCookieStatusRequest(request, response, undefined, inspectCarrierCookies)),
       }, 'dsh-builtin-browser: cookie status'))
     })
   } catch {
