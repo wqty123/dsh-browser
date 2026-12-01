@@ -67,10 +67,14 @@ try {
   }
 }
 
+function inRealElectronMain() {
+  return process.versions.electron !== undefined && process.type === 'browser'
+}
+
 export async function verifyKeychainHost() {
   const { verifyOperatingSystemKeychains } = await import(moduleUrl)
   const direct = await verifyOperatingSystemKeychains()
-  if (direct.available || process.versions.electron !== undefined) return direct
+  if (direct.available || inRealElectronMain()) return direct
   const probed = await verifyThroughElectron(root, moduleUrl)
   if (probed?.report !== undefined) return mergeBackendReports(direct, probed.report)
   if (probed?.error !== undefined) {
