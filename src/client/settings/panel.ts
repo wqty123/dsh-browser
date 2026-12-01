@@ -1,4 +1,4 @@
-import { zh, en } from '../../../assets/browser-panel-locales.mjs'
+import { zh, en, ja, es, fr, de, ru, pt } from '../../../assets/browser-panel-locales.mjs'
 import { REFERENCE_REVEAL_ROUTE, REFERENCE_INSERT_ROUTE, REFERENCE_IMPORT_ROUTE, REFERENCE_DELIVERY_REMOVE_ROUTE, REFERENCE_LIST_ROUTE, REFERENCE_EXPORT_ROUTE, OPEN_REQUEST_ROUTE, HOST_PATCH_ROUTE, AUTOMATIC_MAINTENANCE_ROUTE, PREVIEW_ROUTE, PREVIEW_SESSIONS_ROUTE, BRIDGE_STATUS_ROUTE, RUNTIME_STATUS_ROUTE, RUNTIME_PROVISION_ROUTE, COMPAT_REPORT_ROUTE } from '../../../assets/browser-policy.mjs'
 import { SETTINGS_ROUTE, EXTENSION_INSTALL_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
@@ -153,7 +153,7 @@ const react = require("react")
     // used to be installed first, so its static labels were written while `translate` still returned
     // the key and were never rewritten — the panel shipped with `watch.title` as its title
     // (issue #40).
-    ctx.effect(() => ctx.locale.register(NS, { zh, en }), "dsh-builtin-browser: dictionaries")
+    ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), "dsh-builtin-browser: dictionaries")
     const t = ctx.locale.bind(NS)
     translate = t
     updateCurrentLocale(ctx.locale)

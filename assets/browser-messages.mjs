@@ -5,6 +5,42 @@ export const extensionMessages = {
     loadHint: 'Click “Load unpacked” and select the opened folder',
     storeHint: 'Install the extension from the store',
   },
+  ja: {
+    notConnected: '拡張機能が接続されていません。DSH は新しいセッションで自動的に内蔵ブラウザー（CDP）を使用します。必要に応じて「拡張機能をインストール」を選択してください。',
+    connected: '接続済み',
+    loadHint: '「パッケージ化されていない拡張機能を読み込む」をクリックし、開いたフォルダーを選択します',
+    storeHint: 'ストアから拡張機能をインストールしてください',
+  },
+  es: {
+    notConnected: 'La extensión no está conectada. DSH utiliza automáticamente su propio navegador (CDP) para las nuevas sesiones. Si quieres, elige «Instalar extensión».',
+    connected: 'Conectado',
+    loadHint: 'Haz clic en «Cargar extensión sin empaquetar» y selecciona la carpeta abierta',
+    storeHint: 'Instala la extensión desde la tienda',
+  },
+  fr: {
+    notConnected: 'L’extension n’est pas connectée. DSH utilise automatiquement son propre navigateur (CDP) pour les nouvelles sessions. Vous pouvez choisir « Installer l’extension ».',
+    connected: 'Connecté',
+    loadHint: 'Cliquez sur « Charger l’extension non empaquetée » et sélectionnez le dossier ouvert',
+    storeHint: 'Installez l’extension depuis le magasin',
+  },
+  de: {
+    notConnected: 'Die Erweiterung ist nicht verbunden. DSH verwendet für neue Sitzungen automatisch den eigenen Browser (CDP). Wählen Sie optional „Erweiterung installieren“.',
+    connected: 'Verbunden',
+    loadHint: 'Klicken Sie auf „Entpackte Erweiterung laden“ und wählen Sie den geöffneten Ordner aus',
+    storeHint: 'Installieren Sie die Erweiterung aus dem Store',
+  },
+  ru: {
+    notConnected: 'Расширение не подключено. DSH автоматически использует собственный браузер (CDP) для новых сеансов. При желании выберите «Установить расширение».',
+    connected: 'Подключено',
+    loadHint: 'Нажмите «Загрузить распакованное расширение» и выберите открывшуюся папку',
+    storeHint: 'Установите расширение из магазина',
+  },
+  pt: {
+    notConnected: 'A extensão não está conectada. O DSH usa automaticamente o próprio navegador (CDP) em novas sessões. Se desejar, escolha “Instalar extensão”.',
+    connected: 'Conectado',
+    loadHint: 'Clique em “Carregar extensão descompactada” e selecione a pasta aberta',
+    storeHint: 'Instale a extensão da loja',
+  },
   zh: {
     notConnected: '扩展未连接。DSH 会自动为新会话使用自己的浏览器（CDP）；如需使用个人浏览器，可选点「一键安装扩展」。',
     connected: '已连接',

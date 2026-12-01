@@ -74,10 +74,10 @@ function CompatibilityReport({ onChooseCarrier, onPatch } = {}) {
   if (unsupported) return null
   if (report === null) {
     return h("section", { style: styles.group }, [
-      h("h3", { key: "title", style: styles.groupTitle }, tt("compat.title", "兼容性")),
+      h("h3", { key: "title", style: styles.groupTitle }, tt("compat.title", "Compatibility")),
       error === ""
-        ? h("p", { key: "loading", role: "status", style: styles.hint }, tt("compat.loading", "正在检查兼容性…"))
-        : h("p", { key: "error", role: "alert", style: styles.error }, `${tt("compat.failed", "读取兼容性报告失败:")} ${error}`),
+        ? h("p", { key: "loading", role: "status", style: styles.hint }, tt("compat.loading", "Checking compatibility…"))
+        : h("p", { key: "error", role: "alert", style: styles.error }, `${tt("compat.failed", "Could not read the compatibility report:")} ${error}`),
       error !== "" ? h("button", { key: "retry", type: "button", style: styles.button, onClick: () => void read() }, t("retry")) : null,
     ])
   }
@@ -104,7 +104,7 @@ function CompatibilityReport({ onChooseCarrier, onPatch } = {}) {
     if (action.id === "enable-download") onPatch?.({ actions: { allowDownload: true } })
     if (action.id === "report-compatibility") window.open?.(COMPAT_REPORT_ROUTE, "_blank", "noopener")
     if (action.id === "open-settings") document.querySelector?.(".dsh-bb-settings")?.scrollIntoView?.({ behavior: "smooth", block: "start" })
-    if (action.id === "install-bridge" && window.confirm?.(tt("compat.action.installBridge.confirm", "安装或修复侧栏桥接可能需要重启宿主。继续？"))) {
+    if (action.id === "install-bridge" && window.confirm?.(tt("compat.action.installBridge.confirm", "Installing or repairing the sidebar bridge may restart the host. Continue?"))) {
       void fetch(AUTOMATIC_MAINTENANCE_ROUTE, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
@@ -113,22 +113,22 @@ function CompatibilityReport({ onChooseCarrier, onPatch } = {}) {
         const result = await response.json().catch(() => undefined)
         if (!response.ok || result?.ok === false) throw new Error(result?.error ?? result?.detail ?? `HTTP ${response.status}`)
         return read()
-      }).catch(error => window.alert?.(tt("compat.action.installBridge.failed", "侧栏桥接安装或修复失败：{error}").replace("{error}", error instanceof Error ? error.message : String(error))))
+      }).catch(error => window.alert?.(tt("compat.action.installBridge.failed", "Could not install or repair the sidebar bridge: {error}").replace("{error}", error instanceof Error ? error.message : String(error))))
     }
   }
 
   return h("section", { style: styles.group }, [
-    h("h3", { key: "title", style: styles.groupTitle }, tt("compat.title", "兼容性")),
-    h("p", { key: "summary", style: styles.hint }, tt("compat.summary", "可用 {available} · 降级 {degraded} · 未知 {unknown} · 不可用 {unavailable}")
+    h("h3", { key: "title", style: styles.groupTitle }, tt("compat.title", "Compatibility")),
+    h("p", { key: "summary", style: styles.hint }, tt("compat.summary", "{available} available · {degraded} degraded · {unknown} unknown · {unavailable} unavailable")
       .replace("{available}", counts.available).replace("{degraded}", counts.degraded).replace("{unknown}", counts.unknown).replace("{unavailable}", counts.unavailable)),
-    rows.length === 0 ? h("p", { key: "ok", style: styles.hint }, tt("compat.allAvailable", "所有功能在当前宿主上都可用。")) : null,
+    rows.length === 0 ? h("p", { key: "ok", style: styles.hint }, tt("compat.allAvailable", "Every feature is available on this host.")) : null,
     ...rows.slice(0, 8).map(decision => h("div", { key: decision.feature, className: "dsh-bb-row", style: styles.row }, [
       h("span", { key: "text", style: styles.label }, [
         h("span", { key: "feature" }, decision.feature),
         h("span", { key: "reason", style: styles.hint }, `${tt("compat.status." + decision.status, decision.status)} · ${decision.reasonCode}${decision.limitations?.length ? " · " + decision.limitations.join(", ") : ""}`),
       ]),
     ])),
-    rows.length > 8 ? h("p", { key: "more", style: styles.hint }, tt("compat.more", "另有 {count} 项；完整机器可读报告见兼容报告路由。").replace("{count}", rows.length - 8)) : null,
+    rows.length > 8 ? h("p", { key: "more", style: styles.hint }, tt("compat.more", "{count} more; the compatibility report route has the complete machine-readable report.").replace("{count}", rows.length - 8)) : null,
     actions.length > 0 ? h("div", { key: "actions", style: { display: "flex", gap: "8px", flexWrap: "wrap", padding: "8px 0" } }, actions.map(action => h("button", {
       key: action.id,
       type: "button",
@@ -136,8 +136,8 @@ function CompatibilityReport({ onChooseCarrier, onPatch } = {}) {
       title: tt(action.detailKey, action.detailKey),
       onClick: () => runAction(action),
     }, tt(action.labelKey, action.id)))) : null,
-    h("p", { key: "registration", style: styles.hint }, tt("compat.registrationNotice", "工具注册在插件启动时确定；更改 Agent 权限或浏览器载体后，请重启 DSH 或按宿主能力重新加载插件。重新检测只更新报告。")),
-    h("button", { key: "refresh", type: "button", style: styles.button, onClick: () => void read() }, tt("compat.recheck", "重新检测")),
+    h("p", { key: "registration", style: styles.hint }, tt("compat.registrationNotice", "Tool registration is fixed when the plugin starts. After changing Agent permissions or the browser carrier, restart DSH or reload the plugin when the host provides that action. Rechecking updates this report only.")),
+    h("button", { key: "refresh", type: "button", style: styles.button, onClick: () => void read() }, tt("compat.recheck", "Recheck")),
   ])
 }
 
