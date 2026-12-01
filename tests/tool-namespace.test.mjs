@@ -50,7 +50,7 @@ test('one lost name cannot take the other thirty-two with it', () => {
   assert.equal(direct, 0, 'no call site registers directly')
   assert.match(text, /const registerSafely = \(definition: ReturnType<typeof defineTool>\): void => \{/,
     'the wrapper exists')
-  assert.match(text, /ctx\.tools\.register\(definition\)/, 'and still does the registration itself')
+  assert.match(text, /ctx\.tools\.register\(definition as unknown/, 'and still does the registration itself')
 })
 
 test('a collision warns with the name and the reason, and does not throw', () => {
@@ -58,7 +58,7 @@ test('a collision warns with the name and the reason, and does not throw', () =>
   // The wrapper must catch, not rethrow: rethrowing inside a loop is how the sibling plugin lost
   // everything, and every tool here is registered in sequence.
   assert.match(text, /} catch \(error\) \{[\s\S]{0,400}ctx\.logger\?\.warn\?\.\(/, 'caught and reported')
-  assert.match(text, /could not register \$\{definition\.name\}/, 'the message names the tool')
+  assert.match(text, /could not register \$\{name\}/, 'the message names the tool')
   assert.match(text, /browser tool names are a shared namespace/, 'and explains why it can happen')
   assert.match(text, /rest of this plugin\\'s tools are unaffected/, 'and says the damage is bounded')
 })

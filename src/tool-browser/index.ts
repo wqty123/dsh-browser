@@ -71,9 +71,9 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The rest of the catalog, loaded by group with dsh_browser_load_tools. A loaded tool is never
- * unregistered, so the tool list only grows and the request prefix stays cacheable. Any tool not
- * named here or in CORE_TOOLS belongs to `more`.
+ * The rest of the catalog, loaded by group with dsh_browser_load_tools. Loaded groups stay in the
+ * surface until compatibility policy hides them; correctness and fail-closed behavior outrank
+ * prompt-prefix cacheability. Any tool not named here or in CORE_TOOLS belongs to `more`.
  */
 export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
   forms: ['dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_upload', 'dsh_browser_drag', 'dsh_browser_hover', 'dsh_browser_dialog', 'dsh_browser_click_sequence'],
