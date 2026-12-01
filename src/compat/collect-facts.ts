@@ -64,7 +64,7 @@ export function collectCompatibilityFacts(options: CollectCompatibilityFactsOpti
   })
   const probedProtocols = probeHostProtocols(options.scope ?? globalThis, at)
   const companion = options.sidebarCompanion ?? (options.scope === undefined ? readBridgeSidebarCompanion() : undefined)
-  const protocols: CapabilityInventory['protocols'] = { ...probedProtocols.protocols }
+  let protocols: CapabilityInventory['protocols'] = { ...probedProtocols.protocols }
   const protocolEvidence = [...probedProtocols.evidence]
   if (companion !== undefined) {
     protocolEvidence.push({
@@ -74,7 +74,7 @@ export function collectCompatibilityFacts(options: CollectCompatibilityFactsOpti
       at,
     })
     if (protocols.sidebarCompanion === undefined && companion.status === 'declared') {
-      protocols.sidebarCompanion = { version: 1, methods: Object.freeze([...companion.methods]) }
+      protocols = { ...protocols, sidebarCompanion: { version: 1, methods: Object.freeze([...companion.methods]) } }
     }
   }
   const protocolFacts = { protocols, evidence: Object.freeze(protocolEvidence) }

@@ -34,6 +34,7 @@ export function probeHostProtocols(scope: object = globalThis, at?: string): Pro
     browserBridge?: CapabilityInventory['protocols']['browserBridge']
     nativeViews?: CapabilityInventory['protocols']['nativeViews']
     childTabs?: CapabilityInventory['protocols']['childTabs']
+    sidebarCompanion?: CapabilityInventory['protocols']['sidebarCompanion']
   } = {}
 
   if (bridge === undefined) {
