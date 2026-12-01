@@ -110,8 +110,8 @@ function loadBuiltClientPlugin() {
   let factory
   sandbox.__ModuleLoader__ = { load: entry => { factory = entry.factory } }
 
-  vm.runInNewContext(source, sandbox, { filename: 'dist/client.cjs' })
-  assert.equal(typeof factory, 'function', 'dist/client.cjs registers a ModuleLoader factory')
+  vm.runInNewContext(source, sandbox, { filename: 'lib/client.js' })
+  assert.equal(typeof factory, 'function', 'lib/client.js registers a ModuleLoader factory')
 
   const noopComponent = () => null
   const createSnapshotStore = initial => {
@@ -168,7 +168,7 @@ function loadBuiltClientPlugin() {
   }
   const plugin = factory(id => {
     if (id in externals) return externals[id]
-    throw new Error(`Unexpected external in dist/client.cjs: ${id}`)
+    throw new Error(`Unexpected external in lib/client.js: ${id}`)
   })
   assert.equal(typeof plugin.apply, 'function')
   return {

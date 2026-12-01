@@ -152,7 +152,7 @@ function bundleFactory(timers) {
     },
   }
   activeSandbox = sandbox
-  vm.runInNewContext(SOURCE, sandbox, { filename: 'dist/client.cjs' })
+  vm.runInNewContext(SOURCE, sandbox, { filename: 'lib/client.js' })
   assert.ok(typeof factory === 'function', 'the bundle registered a factory')
   return factory
 }
