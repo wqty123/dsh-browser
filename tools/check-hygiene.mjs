@@ -3,13 +3,18 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 const roots = ['src', 'tests', 'scripts', 'tools']
-const sourceExtensions = new Set(['.ts', '.tsx', '.mjs', '.js'])
+const sourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js', '.jsx'])
+const endUserDocs = new Set(JSON.parse(readFileSync(new URL('../docs/end-user-docs.json', import.meta.url), 'utf8')))
 const baseline = JSON.parse(readFileSync(new URL('./hygiene-baseline.json', import.meta.url), 'utf8'))
 const failures = []
 
 function extension(path) {
   const index = path.lastIndexOf('.')
   return index === -1 ? '' : path.slice(index)
+}
+
+function normalize(path) {
+  return path.replaceAll('\\', '/')
 }
 
 function walk(directory, files = []) {
@@ -19,7 +24,7 @@ function walk(directory, files = []) {
     const path = join(directory, entry)
     const stat = statSync(path)
     if (stat.isDirectory()) walk(path, files)
-    else if (stat.isFile()) files.push(path)
+    else if (stat.isFile()) files.push(normalize(path))
   }
   return files
 }
@@ -52,9 +57,9 @@ for (const path of walk('docs').filter(path => path.endsWith('.md'))) {
   const allowedCjk = baseline.cjkFiles[path]
   if (cjk > 0 && allowedCjk === undefined) failures.push(`${path}: new documentation contains non-English CJK text (${cjk} characters)`)
   if (allowedCjk !== undefined && cjk > allowedCjk) failures.push(`${path}: CJK documentation text grew from ${allowedCjk} to ${cjk} characters`)
-  const name = path.toLowerCase()
-  const internal = ['handover', 'issue-replies', 'task', 'status', 'acceptance'].some(marker => name.includes(marker))
-  if (internal && !baseline.internalDocs.includes(path)) failures.push(`${path}: new internal/status document does not belong in end-user docs`)
+  if (!endUserDocs.has(path) && !baseline.internalDocs.includes(path)) {
+    failures.push(`${path}: new documentation is neither registered as end-user documentation nor part of the legacy internal-docs baseline`)
+  }
 }
 
 if (failures.length > 0) {
