@@ -535,7 +535,12 @@ export class CredentialVault {
 
   private save(protector = this.currentProtector(), exclusive = false): void {
     mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 })
-    const document: VaultDocument = { schema: CREDENTIAL_VAULT_SCHEMA, protector, keyFingerprint: keyFingerprint(this.#key), entries: this.#entries }
+    const document: VaultDocument = {
+      schema: CREDENTIAL_VAULT_SCHEMA,
+      protector,
+      ...(this.#keyTrusted || this.#entries.length === 0 ? { keyFingerprint: keyFingerprint(this.#key) } : {}),
+      entries: this.#entries,
+    }
     const temporary = `${this.#file}.${process.pid}.${randomUUID()}.tmp`
     try {
       const fd = openSync(temporary, 'wx', 0o600)

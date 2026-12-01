@@ -162,6 +162,26 @@ test('legacy all-damaged entries can be removed but cannot hide a wrong-key writ
   assert.equal((await recovered.use(recovered.list().find(entry => entry.origin === 'https://new.example').id, 'https://new.example')).password, 'new-secret')
 })
 
+test('removing part of a legacy vault with an unverified key does not fingerprint that key', async () => {
+  const { file, keyFile } = await fixture()
+  const original = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  await original.add({ origin: 'https://legacy-one.example', username: 'one', password: 'one-secret' })
+  await original.add({ origin: 'https://legacy-two.example', username: 'two', password: 'two-secret' })
+  const originalKey = await readFile(keyFile, 'utf8')
+  const document = JSON.parse(await readFile(file, 'utf8'))
+  delete document.keyFingerprint
+  document.entries[0].secret.data = 'A' + document.entries[0].secret.data.slice(1)
+  const { writeFile } = await import('node:fs/promises')
+  await writeFile(file, JSON.stringify(document, null, 2), { mode: 0o600 })
+  await writeFile(keyFile, Buffer.alloc(32, 9).toString('base64'), { mode: 0o600 })
+  const unverified = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  assert.equal(await unverified.remove(unverified.list()[0].id), true)
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).keyFingerprint, undefined)
+  await writeFile(keyFile, originalKey, { mode: 0o600 })
+  const restored = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  assert.equal(restored.list().length, 1)
+})
+
 test('overlapping first-time setup converges on one decryptable vault key', async () => {
   const { file, keyFile } = await fixture()
   let releaseFirst
