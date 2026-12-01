@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const roots = ['src', 'tests', 'scripts', 'tools']
+const largeFileRoots = ['src', 'tests', 'scripts', 'tools']
+const languageRoots = ['src', 'tests', 'scripts', 'tools', 'assets', 'desktop-bridge', 'browser-extension', 'dev-docs', 'skills']
+const rootLanguageDocuments = ['README.md', 'README.en.md', 'README.zh.md', 'CHANGELOG.md']
 const sourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js', '.jsx'])
+const languageExtensions = new Set([...sourceExtensions, '.css', '.md'])
 const endUserDocs = new Set(JSON.parse(readFileSync(new URL('../docs/end-user-docs.json', import.meta.url), 'utf8')))
 const baseline = JSON.parse(readFileSync(new URL('./hygiene-baseline.json', import.meta.url), 'utf8'))
 const failures = []
@@ -38,13 +41,19 @@ function cjkCount(text) {
   return count
 }
 
-const files = roots.flatMap(root => walk(root)).filter(path => sourceExtensions.has(extension(path)))
-for (const path of files) {
+const largeFiles = largeFileRoots.flatMap(root => walk(root)).filter(path => sourceExtensions.has(extension(path)))
+for (const path of largeFiles) {
   const text = readFileSync(path, 'utf8')
   const lines = text === '' ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
   const allowedLines = baseline.largeFiles[path]
   if (lines > 1000 && allowedLines === undefined) failures.push(`${path}: new source/test file exceeds 1000 lines (${lines})`)
   if (allowedLines !== undefined && lines > allowedLines) failures.push(`${path}: legacy large file grew from ${allowedLines} to ${lines} lines`)
+}
+
+const languageFiles = new Set(languageRoots.flatMap(root => walk(root)).filter(path => languageExtensions.has(extension(path))))
+for (const path of rootLanguageDocuments.filter(path => existsSync(path))) languageFiles.add(path)
+for (const path of [...languageFiles].sort()) {
+  const text = readFileSync(path, 'utf8')
   const cjk = cjkCount(text)
   const allowedCjk = baseline.cjkFiles[path]
   if (cjk > 0 && allowedCjk === undefined) failures.push(`${path}: new source/test file contains non-English CJK text (${cjk} characters)`)
