@@ -1,6 +1,5 @@
 {
-  "largeFiles": {
-  },
+  "largeFiles": {},
   "cjkFiles": {
     "dev-docs/architecture.md": 1089,
     "dev-docs/development.md": 1381,
@@ -13,7 +12,6 @@
     "docs/known-issues.md": 769,
     "docs/limitations.md": 1653,
     "docs/tool-reference.md": 3414,
-    "docs/user-guide.md": 1754,
     "docs/why-browser.md": 291,
     "src/bridge-compatibility.ts": 56,
     "src/browser-electron/entry-reference-capture.ts": 23,
