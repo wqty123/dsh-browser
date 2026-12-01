@@ -86,7 +86,7 @@ test('the documented update path matches what DSH now refuses', () => {
   const read = p => readFileSync(new URL(p, import.meta.url), 'utf8')
   const guide = read('../docs/user-guide.md')
   const readme = read('../README.md')
-  const readmeEn = read('../README.en.md')
+  const readmeZh = read('../README.zh.md')
 
   assert.match(guide, /already-installed/, 'the user guide names the failure')
   assert.match(guide, /dsh plugin --profile \S+ remove dsh-builtin-browser/, 'and gives the remove step')
@@ -98,5 +98,5 @@ test('the documented update path matches what DSH now refuses', () => {
     'the guide orders removal before installation')
 
   assert.match(readme, /remove dsh-builtin-browser/, 'the README entry point carries the two-step note too')
-  assert.match(readmeEn, /remove dsh-builtin-browser/, 'and so does the English one')
+  assert.match(readmeZh, /remove dsh-builtin-browser/, 'and so does the Chinese translation')
 })
