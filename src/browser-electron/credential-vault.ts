@@ -168,16 +168,21 @@ function safeStorageUnprotect(envelope: KeyEnvelope): Buffer {
 
 function writeFileKey(key: Buffer, keyFile: string): KeyEnvelope {
   mkdirSync(dirname(keyFile), { recursive: true, mode: 0o700 })
-  if (!existsSync(keyFile)) {
-    const fd = openSync(keyFile, 'wx', 0o600)
-    try {
-      writeFileSync(fd, key.toString('base64'))
-      fsyncSync(fd)
-    } finally {
-      closeSync(fd)
-    }
+  const temporary = `${keyFile}.${process.pid}.${randomUUID()}.tmp`
+  const fd = openSync(temporary, 'wx', 0o600)
+  try {
+    writeFileSync(fd, key.toString('base64'))
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
   }
-  try { chmodSync(keyFile, 0o600) } catch {}
+  try { chmodSync(temporary, 0o600) } catch {}
+  try {
+    renameSync(temporary, keyFile)
+  } catch (error) {
+    try { rmSync(temporary, { force: true }) } catch {}
+    throw error
+  }
   return { kind: 'file-key' }
 }
 
