@@ -155,7 +155,8 @@ Corresponding HTTP API (writes likewise require same-origin and direct loopback)
 
 | Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_auth` | `action` (flush/restore, required), `cookies?` | `{ cookies[]? / restored? }` | ✅ | Exports cookies for the current page's site or restores cookies on supported carriers. Export is refused when the current site cannot be determined. Reading and restoring require their respective permissions. |
+| `dsh_browser_auth` | `action` (flush/restore/revoke, required), `credentialHandle?` | `{ credentialHandle?, cookieCount?, expiresAt?, restored?, revoked? }` | ✅ | Exports or restores session cookies through a short-lived opaque handle. Cookie names and values are not exposed in tool input or output. Reading and restoring require their respective permissions. |
+| `dsh_browser_fill_saved_login` | – | `{ filled, fields[], submitted:false }` | ✅ | Fills the single saved login matching the active page exact origin after fresh human approval. Never lists accounts, returns passwords, or submits the form. Hidden unless `credentials.agentPasswordFill` is `confirm` and arbitrary JavaScript execution is off. |
 | `dsh_browser_restrict` | `allowed?` | `{ restrictedTo[] }` | – | Sets action allowlist; empty list clears it; **only validates that names start with `dsh_browser_`** (wrong prefixes error; a misspelled but validly prefixed name such as `dsh_browser_typo` is accepted and effectively blocks that name, without an additional error); guards match by name, so exactly the listed names are allowed. **Soft guardrail** — the model can remove it itself and it is not a security boundary |
 
 ## Screenshots
