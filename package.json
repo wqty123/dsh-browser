@@ -60,7 +60,8 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "prepack": "node scripts/build.mjs"
+    "prepack": "node scripts/build.mjs",
+    "check:hygiene": "node tools/check-hygiene.mjs"
   },
   "bin": {
     "dsh-browser-install-electron": "scripts/install-electron.mjs"
