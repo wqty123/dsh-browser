@@ -1263,7 +1263,8 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
        */
       const sendWithAttach = async (target: string): Promise<Record<string, unknown>> => {
         try {
-          const result = await client.send(method, params, target)
+          const commandTarget = await this.navigationTargetForCommand(client, viewId, target, method, params)
+          const result = await client.send(method, params, commandTarget)
           return (result ?? {}) as Record<string, unknown>
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
@@ -1534,7 +1535,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
       const prepared = this.attachedExistingBrowser && !freshTarget
         ? await this.adoptSingleContentTarget(client)
         : undefined
-      const adopted = prepared ?? await this.adoptBlankTarget(client)
+      const adopted = prepared?.targetId ?? await this.adoptBlankTarget(client)
       const targetId = adopted ?? await this.createTarget(client, viewId)
       const attached = await client.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: string }
       const sessionId = attached?.sessionId
@@ -1542,6 +1543,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
       // A blank startup tab carries no user document, so legacy ownership semantics still apply:
       // the session may explicitly close it. A prepared content page remains detach-only.
       if (adopted !== undefined && prepared === undefined) this.rememberTarget(client, targetId, viewId)
+      if (prepared !== undefined) this.preparedContentTargets.set(targetId, { viewId, url: prepared.url })
       await this.clearDisplays(client, sessionId, targetId)
       await this.presentAsChrome(client, sessionId)
       this.sessions.set(sessionId, targetId)
@@ -1551,6 +1553,32 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
       release()
       if (this.targetBuilds.get(client) === building) this.targetBuilds.delete(client)
     }
+  }
+
+  /**
+   * A prepared personal page is attach-only context, not a navigation target. If the first
+   * automation navigation names another URL, move this view onto its own blank target and leave
+   * the prepared page (and any unsaved input in it) untouched.
+   */
+  private async navigationTargetForCommand(client: CdpClient, viewId: string, sessionId: string, method: string, params?: Record<string, unknown>): Promise<string> {
+    if (method !== 'Page.navigate' || typeof params?.url !== 'string') return sessionId
+    const url = params.url
+    const targetId = this.sessions.get(sessionId)
+    if (targetId === undefined) return sessionId
+    const prepared = this.preparedContentTargets.get(targetId)
+    if (prepared === undefined || prepared.viewId !== viewId || prepared.url === url) return sessionId
+    const replacementTarget = await this.createTarget(client, viewId)
+    const attached = await client.send('Target.attachToTarget', { targetId: replacementTarget, flatten: true }) as { sessionId?: string }
+    const replacementSession = attached?.sessionId
+    if (typeof replacementSession !== 'string') throw new Error('dsh-builtin-browser: the browser did not attach to the replacement page')
+    await client.send('Target.detachFromTarget', { sessionId }).catch(() => undefined)
+    this.sessions.delete(sessionId)
+    this.sessions.set(replacementSession, replacementTarget)
+    this.views.set(viewId, { session: replacementSession, client })
+    this.preparedContentTargets.delete(targetId)
+    await this.clearDisplays(client, replacementSession, replacementTarget)
+    await this.presentAsChrome(client, replacementSession)
+    return replacementSession
   }
 
   private async presentAsChrome(client: CdpClient, sessionId: string): Promise<void> {
@@ -1586,7 +1614,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
    * it. Two or more content pages are ambiguous, so this returns undefined and the normal blank /
    * created target path leaves the choice to `list_tabs` instead of guessing.
    */
-  private async adoptSingleContentTarget(client: CdpClient): Promise<string | undefined> {
+  private async adoptSingleContentTarget(client: CdpClient): Promise<{ readonly targetId: string; readonly url: string } | undefined> {
     const listed = await client.send('Target.getTargets', {}) as {
       targetInfos?: Array<{ targetId?: string; type?: string; url?: string }>
     }
@@ -1597,7 +1625,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
       && !isInternalTargetUrl(entry.url))
     if (content.length !== 1) return undefined
     const targetId = content[0]?.targetId
-    return targetId !== undefined && !claimed.has(targetId) ? targetId : undefined
+    return targetId !== undefined && !claimed.has(targetId) ? { targetId, url: content[0]?.url ?? '' } : undefined
   }
 
   private async adoptBlankTarget(client: CdpClient): Promise<string | undefined> {
@@ -1928,6 +1956,9 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
 
   /** sessionId -> targetId, so a destroyed view can close the right page. */
   private readonly sessions = new Map<string, string>()
+
+  /** Prepared personal content targets inherited at attach time, keyed by CDP target id. */
+  private readonly preparedContentTargets = new Map<string, { readonly viewId: string; readonly url: string }>()
 }
 
 /**
