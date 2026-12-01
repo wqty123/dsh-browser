@@ -43,7 +43,6 @@
     "src/client/browser/__tests__/reference-overlay.spec.ts": 10,
     "src/client/browser/__tests__/takeover.spec.tsx": 62,
     "src/client/definition.tsx": 87,
-    "src/client/index.ts": 427,
     "src/client/locales.ts": 1100,
     "src/client/reference/client/BrowserRefLink.tsx": 5,
     "src/client/reference/client/__tests__/browser-ref-link.spec.tsx": 7,
