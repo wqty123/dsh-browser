@@ -1264,8 +1264,8 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
        */
       const sendWithAttach = async (target: string): Promise<Record<string, unknown>> => {
         try {
-          const commandTarget = await this.navigationTargetForCommand(client, viewId, target, method, params)
-          const result = await client.send(method, params, commandTarget)
+          const command = await this.navigationTargetForCommand(client, viewId, target, method, params)
+          const result = command.response ?? await client.send(method, params, command.sessionId)
           return (result ?? {}) as Record<string, unknown>
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
@@ -1564,13 +1564,21 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
    * automation navigation names another URL, move this view onto its own blank target and leave
    * the prepared page (and any unsaved input in it) untouched.
    */
-  private async navigationTargetForCommand(client: CdpClient, viewId: string, sessionId: string, method: string, params?: Record<string, unknown>): Promise<string> {
-    if (method !== 'Page.navigate' || typeof params?.url !== 'string') return sessionId
+  private async navigationTargetForCommand(client: CdpClient, viewId: string, sessionId: string, method: string, params?: Record<string, unknown>): Promise<{ readonly sessionId: string; readonly response?: Record<string, unknown> }> {
+    if (method !== 'Page.navigate' || typeof params?.url !== 'string') return { sessionId }
     const url = params.url
     const targetId = this.sessions.get(sessionId)
-    if (targetId === undefined) return sessionId
+    if (targetId === undefined) return { sessionId }
     const prepared = this.preparedContentTargets.get(targetId)
-    if (prepared === undefined || prepared.viewId !== viewId || prepared.url === url) return sessionId
+    if (prepared === undefined || prepared.viewId !== viewId) return { sessionId }
+    const listed = await client.send('Target.getTargets', {}).catch(() => undefined) as { targetInfos?: Array<{ targetId?: string; url?: string }> } | undefined
+    const tree = await client.send('Page.getFrameTree', undefined, sessionId).catch(() => undefined) as { frameTree?: { frame?: { id?: string; loaderId?: string; url?: string } } } | undefined
+    const frame = tree?.frameTree?.frame
+    const currentUrl = listed?.targetInfos?.find(entry => entry.targetId === targetId)?.url ?? frame?.url ?? prepared.url
+    if (currentUrl === url && typeof frame?.id === 'string' && typeof frame.loaderId === 'string') {
+      this.preparedContentTargets.delete(targetId)
+      return { sessionId, response: { frameId: frame.id, loaderId: frame.loaderId } }
+    }
     const replacementTarget = await this.createTarget(client, viewId)
     const attached = await client.send('Target.attachToTarget', { targetId: replacementTarget, flatten: true }) as { sessionId?: string }
     const replacementSession = attached?.sessionId
@@ -1582,7 +1590,7 @@ export class SystemBrowserViewHost implements ElectronBrowserViewHost {
     this.preparedContentTargets.delete(targetId)
     await this.clearDisplays(client, replacementSession, replacementTarget)
     await this.presentAsChrome(client, replacementSession)
-    return replacementSession
+    return { sessionId: replacementSession }
   }
 
   private async presentAsChrome(client: CdpClient, sessionId: string): Promise<void> {

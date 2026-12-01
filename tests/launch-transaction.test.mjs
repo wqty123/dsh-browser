@@ -69,6 +69,31 @@ test('attaching to a browser with one content page adopts that page instead of h
   }
 })
 
+test('opening the current prepared page URL does not reload that page', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-launch-prepared-current-'))
+  const browser = createFakeBrowser({
+    browserName: 'Chrome/156',
+    pages: [{ targetId: 'prepared-content', type: 'page', url: 'https://example.test/prepared' }],
+    respond: message => message.method === 'Page.getFrameTree'
+      ? { result: { frameTree: { frame: { id: 'frame-prepared', loaderId: 'loader-prepared', url: 'https://example.test/prepared' } } } }
+      : undefined,
+  })
+  await browser.listen()
+  writeFileSync(join(dir, 'DevToolsActivePort'), `${browser.port}
+`)
+  const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'unused' }, dir)
+  try {
+    const result = await host.createView().sendCommand('Page.navigate', { url: 'https://example.test/prepared' })
+    assert.deepEqual(result, { frameId: 'frame-prepared', loaderId: 'loader-prepared' })
+    assert.equal(browser.created.length, 0, 'the current page is reused without an owned replacement')
+    assert.equal(browser.commands.some(command => command.method === 'Page.navigate'), false, 'no reload is sent to the prepared page')
+  } finally {
+    host.dispose()
+    await browser.kill()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('navigating an adopted prepared page elsewhere uses an owned target instead of overwriting it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-launch-prepared-navigation-'))
   const browser = createFakeBrowser({ browserName: 'Chrome/156', pages: [
