@@ -104,6 +104,8 @@ closeIn(session: SessionId, tab: TabId): void
 
 If `openReservedTab` is absent on `sidebarRight`, the plugin does not activate protocol 2 child adoption even if `bridge.childTabs.protocolVersion === 2` is exposed.
 
+The same rule applies to backend compatibility facts: `childTabs` protocol 2 is not `available` unless the host-published `sidebarCompanion.methods` declaration includes `openReservedTab`. No declaration means `unknown`; an explicit declaration without the method means `unavailable`.
+
 ## 4. End-to-End Child-Tab Lifecycle (Protocol v2)
 
 ```text

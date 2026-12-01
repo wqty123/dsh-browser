@@ -10,7 +10,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { readBridgeEndpoint } from '../lib/browser-electron/bridge-endpoint.js'
+import { readBridgeEndpoint, readBridgeSidebarCompanion } from '../lib/browser-electron/bridge-endpoint.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'dsh-bridge-endpoint-'))
 let seq = 0
@@ -95,4 +95,18 @@ test('an older bridge that writes no stamp is judged by its pid alone', () => {
   const state = readBridgeEndpoint(endpoint(deadNoStamp))
   assert.equal(state.alive, false)
   assert.match(state.detail, /not running/)
+})
+
+test('a live endpoint can declare renderer sidebar companion methods without exposing callables', () => {
+  const declared = endpoint({ ...aliveFor(), sidebarCompanion: { protocolVersion: 1, methods: ['openReservedTab', 'nativeSlot', 'nativeSlot'] } })
+  const state = readBridgeSidebarCompanion(declared)
+  assert.equal(state.status, 'declared')
+  assert.deepEqual(state.methods, ['nativeSlot', 'openReservedTab'])
+})
+
+test('missing or malformed sidebar companion declarations stay non-availability facts', () => {
+  assert.equal(readBridgeSidebarCompanion(endpoint(aliveFor())).status, 'unprobed')
+  assert.equal(readBridgeSidebarCompanion(endpoint({ ...aliveFor(), sidebarCompanion: { protocolVersion: 1, methods: ['nativeSlot', 1] } })).status, 'invalid')
+  const dead = endpoint({ ...aliveFor(), pid: 0x7fffffe0, sidebarCompanion: { protocolVersion: 1, methods: ['nativeSlot'] } })
+  assert.equal(readBridgeSidebarCompanion(dead).status, 'unavailable', 'a dead endpoint is not a current capability fact')
 })

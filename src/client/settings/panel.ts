@@ -2431,6 +2431,12 @@ const react = require("react")
         }
       },
       get initializationProtocol() { return initializationReader?.protocolVersion ?? 0 },
+      get companionMethods() {
+        if (sidebarRight === null) return []
+        return ["nativeSlot", "openReservedTab", "navigateTabIn", "closeIn", "holdRendering"]
+          .filter(name => typeof sidebarRight[name] === "function")
+          .sort()
+      },
       panelInitialization(sessionId, tabId, url, requestId) {
         if (initializationReader === null || typeof sessionId !== "string" || !sessionId.startsWith("session-")
           || typeof tabId !== "string" || typeof url !== "string") return undefined

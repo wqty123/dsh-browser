@@ -76,6 +76,8 @@ export interface DesktopBrowserBridge {
   readonly nativeViews?: DesktopNativeViews
   /** Version 1 supports URL-only requests; version 2 adopts native WindowProxy children. */
   readonly childTabs?: DesktopBrowserChildTabs | DesktopNativeChildTabs
+  /** Host-declared renderer sidebar companion methods; names only, never callable objects. */
+  readonly sidebarCompanion?: { readonly protocolVersion: 1; readonly methods: readonly string[] }
   /** @param workspace - resolved storage account. @returns one approved guest reservation. */
   acquire(workspace: string, persistent?: boolean): Promise<DesktopBrowserReservation>
   /** @param lease - the caller's reservation. @returns after its guest has been destroyed. */

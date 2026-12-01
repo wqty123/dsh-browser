@@ -16,6 +16,7 @@ const bridgeScope = {
       acquire() {}, release() {}, onOpenRequested() {},
       nativeViews: { protocolVersion: 1, persistentSession: true, acquire() {}, attach() {}, command() {}, onState() {}, release() {} },
       childTabs: { protocolVersion: 2, registerOwner() {}, onCreated() {}, onClosed() {}, adopt() {} },
+      sidebarCompanion: { protocolVersion: 1, methods: ['nativeSlot', 'openReservedTab'] },
     },
   },
 }

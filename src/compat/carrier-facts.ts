@@ -87,32 +87,57 @@ function sidebarFacts(input: CarrierFactsInput): CarrierFacts {
 
   const nativePresent = protocols.nativeViews !== undefined
   const nativeMissing = missingMethods(protocols.nativeViews?.methods, ['acquire', 'attach', 'command', 'onState', 'release'])
-  const nativeComplete = nativePresent && nativeMissing.length === 0
+  const nativeProtocolComplete = nativePresent && nativeMissing.length === 0
+  const companion = protocols.sidebarCompanion
+  const companionMethods = companion?.methods
+  const nativeSlotDeclared = companionMethods?.includes('nativeSlot') === true
+  const nativeComplete = nativeProtocolComplete && nativeSlotDeclared
   const nativeMethodLimitations = nativePresent ? methodLimitations('nativeViews', nativeMissing) : []
-  const nativeStatus: SupportStatus = nativeComplete ? 'available' : nativePresent || bridge ? 'unavailable' : sidebarStatus === 'unavailable' ? 'unavailable' : 'unknown'
+  const companionLimitation = companion === undefined ? ['sidebar-companion-unprobed'] : nativeSlotDeclared ? [] : ['sidebar-companion-missing:nativeSlot']
+  const nativeStatus: SupportStatus = nativeComplete
+    ? 'available'
+    : nativeProtocolComplete && companion === undefined
+      ? 'unknown'
+      : nativePresent || bridge
+        ? 'unavailable'
+        : sidebarStatus === 'unavailable'
+          ? 'unavailable'
+          : 'unknown'
   const nativeEvidence = [evidence('sidebar-facts', nativePresent ? 'probed' : bridge ? 'probed' : 'absent', nativePresent
-    ? nativeComplete ? 'nativeViews protocol present' : `nativeViews protocol missing method(s): ${nativeMissing.join(', ')}`
+    ? nativeProtocolComplete
+      ? nativeSlotDeclared
+        ? 'nativeViews protocol and sidebar nativeSlot companion present'
+        : companion === undefined
+          ? 'nativeViews protocol present; sidebar nativeSlot companion not probed'
+          : 'nativeViews protocol present; sidebar nativeSlot companion absent'
+      : `nativeViews protocol missing method(s): ${nativeMissing.join(', ')}`
     : 'nativeViews protocol not present', at)]
-  facts.nativeViews = fact(nativeStatus, nativeComplete ? [] : ['nativeViews-unavailable-or-unprobed', ...nativeMethodLimitations], nativeEvidence)
+  facts.nativeViews = fact(nativeStatus, nativeComplete ? [] : ['nativeViews-unavailable-or-unprobed', ...nativeMethodLimitations, ...companionLimitation], nativeEvidence)
 
   const modes = protocols.childTabs?.modes ?? []
   const childRequired = modes.includes('native-opener')
     ? ['registerOwner', 'onCreated', 'onClosed', 'adopt']
     : modes.includes('url-only') ? ['onRequested'] : []
   const childMissing = missingMethods(protocols.childTabs?.methods, childRequired)
-  const childComplete = modes.length > 0 && childMissing.length === 0
+  const childProtocolComplete = modes.length > 0 && childMissing.length === 0
+  const needsReservedTab = modes.includes('native-opener')
+  const reservedTabDeclared = companionMethods?.includes('openReservedTab') === true
+  const childComplete = childProtocolComplete && (!needsReservedTab || reservedTabDeclared)
   const childStatus: SupportStatus = modes.includes('native-opener') && childComplete
     ? 'available'
     : modes.includes('url-only') && childComplete
       ? 'degraded'
-      : modes.length > 0 || nativeStatus === 'available'
-        ? 'unavailable'
-        : nativeStatus
+      : childProtocolComplete && needsReservedTab && companion === undefined
+        ? 'unknown'
+        : modes.length > 0 || nativeStatus === 'available'
+          ? 'unavailable'
+          : nativeStatus
+  const childCompanionLimitation = !needsReservedTab ? [] : companion === undefined ? ['sidebar-companion-unprobed'] : reservedTabDeclared ? [] : ['sidebar-companion-missing:openReservedTab']
   const childLimitations = modes.includes('native-opener') && childComplete
     ? []
     : modes.includes('url-only') && childComplete
       ? ['url-only', 'no-native-opener']
-      : ['childTabs-unavailable-or-unprobed', ...methodLimitations('childTabs', childMissing)]
+      : ['childTabs-unavailable-or-unprobed', ...methodLimitations('childTabs', childMissing), ...childCompanionLimitation]
   facts['childTabs'] = fact(childStatus, childLimitations, [evidence('sidebar-facts', modes.length > 0 ? 'probed' : 'absent', modes.length > 0
     ? childComplete ? `childTabs modes: ${modes.join(', ')}` : `childTabs missing method(s): ${childMissing.join(', ')}`
     : 'childTabs protocol not present', at)])

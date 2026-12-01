@@ -44,6 +44,17 @@ export function probeHostProtocols(scope: object = globalThis, at?: string): Pro
     details.push(evidence('desktop-bridge-probe', 'probed', `protocol 1 methods: ${methods.join(', ') || 'none enumerable'}`, at))
   }
 
+  const companion = bridge?.sidebarCompanion
+  if (companion?.protocolVersion === 1 && Array.isArray(companion.methods) && companion.methods.every(name => typeof name === 'string')) {
+    const methods = [...new Set(companion.methods)].sort()
+    protocols.sidebarCompanion = { version: 1, methods: Object.freeze(methods) }
+    details.push(evidence('sidebar-companion-probe', 'probed', `methods: ${methods.join(', ') || 'none declared'}`, at))
+  } else if (companion !== undefined) {
+    details.push(evidence('sidebar-companion-probe', 'absent', 'sidebarCompanion declaration malformed', at))
+  } else {
+    details.push(evidence('sidebar-companion-probe', 'absent', 'sidebarCompanion declaration not present', at))
+  }
+
   if (views !== undefined) {
     protocols.nativeViews = { version: 1, methods: functionNames(views, NATIVE_VIEW_METHODS), ...views.persistentSession === true ? { persistentSession: true } : {} }
     details.push(evidence('native-views-probe', 'probed', `protocol 1${views.persistentSession === true ? ' with persistentSession' : ''}`, at))

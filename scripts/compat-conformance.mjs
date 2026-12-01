@@ -76,6 +76,7 @@ else {
     const childMethods = methodNames(input.childTabs?.methods)
     if (childVersion === 1 || childVersion === 2) bridge.childTabs = { protocolVersion: childVersion, ...functionsFor(childMethods) }
     const sidebarRightMethods = methodNames(input.sidebarRight?.methods)
+    bridge.sidebarCompanion = { protocolVersion: 1, methods: sidebarRightMethods }
     const declaredErrorCodes = methodNames(input.errorCodes)
 
     const scope = bridgeMethods.length === 0 && nativeInput.present !== true && input.childTabs === undefined

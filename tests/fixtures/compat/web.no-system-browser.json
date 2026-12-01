@@ -34,6 +34,7 @@
           "evidence": [
             {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"sidebar-companion-probe","confidence":"absent","detail":"sidebarCompanion declaration not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
           ]
@@ -44,6 +45,7 @@
           "evidence": [
             {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"sidebar-companion-probe","confidence":"absent","detail":"sidebarCompanion declaration not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
           ]
@@ -54,6 +56,7 @@
           "evidence": [
             {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"sidebar-companion-probe","confidence":"absent","detail":"sidebarCompanion declaration not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
           ]
@@ -64,13 +67,14 @@
           "evidence": [
             {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+            {"source":"sidebar-companion-probe","confidence":"absent","detail":"sidebarCompanion declaration not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
             {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"}
           ]
         },
         "nativeViews": {
           "status": "unavailable",
-          "limitations": ["nativeViews-unavailable-or-unprobed"],
+          "limitations": ["nativeViews-unavailable-or-unprobed","sidebar-companion-unprobed"],
           "evidence": [{"source":"sidebar-facts","confidence":"absent","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"}]
         },
         "childTabs": {
@@ -949,6 +953,7 @@
       "evidence": [
         {"source":"sidebar-facts","confidence":"absent","detail":"desktop browser bridge protocol not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"desktop-bridge-probe","confidence":"absent","detail":"protocol 1 browser bridge not present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"sidebar-companion-probe","confidence":"absent","detail":"sidebarCompanion declaration not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"native-views-probe","confidence":"absent","detail":"nativeViews protocol 1 not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"child-tabs-probe","confidence":"absent","detail":"childTabs protocol not present","at":"2026-01-01T00:00:00.000Z"},
         {"source":"decision-compiler","confidence":"inferred","detail":"limitations: bridge-not-probed"}
@@ -964,7 +969,7 @@
       "userAction": "install-bridge",
       "evidence": [
         {"source":"sidebar-facts","confidence":"absent","detail":"nativeViews protocol not present","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-unavailable-or-unprobed"}
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-unavailable-or-unprobed, sidebar-companion-unprobed"}
       ],
       "policyRevision": "sha256:451e5a8e60bc71631eaa7de9f17b05b28b2a7e8cc6577fc6fecede7733201197"
     },
