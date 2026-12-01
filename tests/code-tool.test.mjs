@@ -2,9 +2,17 @@
 // every helper goes through the same registered tool (gates, sessions, rendering) as before.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { apply } from '../lib/tool-browser/index.js'
 import { targetArgs, prepare } from '../lib/tool-browser/code-worker.js'
+
+const executeHome = mkdtempSync(join(tmpdir(), 'dsh-execute-enabled-'))
+process.env.DSH_HOME = executeHome
+mkdirSync(join(executeHome, 'dsh-builtin-browser-host'), { recursive: true })
+writeFileSync(join(executeHome, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
 
 function mount(overrides = {}, config = {}, services = {}) {
   const tools = new Map()

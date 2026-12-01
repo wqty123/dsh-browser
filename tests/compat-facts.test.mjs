@@ -75,7 +75,7 @@ test('protocol probes serialize methods and modes as facts and tolerate an absen
 test('settings facts keep unreadable capability gates closed and hash the resolved document', () => {
   const defaults = settingsFactsFromRaw({})
   assert.equal(defaults.readable, true)
-  assert.equal(defaults.gates.execute, true)
+  assert.equal(defaults.gates.execute, false)
   assert.equal(defaults.gates.download, true)
   assert.equal(defaults.gates.credentialRead, true)
   assert.equal(defaults.gates.credentialWrite, true)
@@ -154,7 +154,7 @@ test('readSettingsFacts reads without repairing and fails closed for malformed J
 
   const missing = readSettingsFacts({ path: join(dir, 'missing.json') })
   assert.equal(missing.readable, true)
-  assert.equal(missing.gates.execute, true)
+  assert.equal(missing.gates.execute, false)
   assert.match(missing.evidence[0].detail, /first-run defaults/)
 })
 

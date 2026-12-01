@@ -151,7 +151,7 @@ test('the three action switches render, bound to the settings that back them', a
       .map(element => [element.props.labelKey, element.props]),
   )
   for (const [labelKey, value] of [
-    ['actions.allowExecute', true],
+    ['actions.allowExecute', false],
     ['actions.allowDownload', true],
     ['actions.allowCredentialWrite', true],
   ]) {

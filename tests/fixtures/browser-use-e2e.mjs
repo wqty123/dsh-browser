@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -290,11 +290,14 @@ export async function codeBrowser(t, { approval } = {}) {
   const workspace = join(root, 'workspace')
   const profile = join(root, 'profile')
   mkdirSync(workspace); mkdirSync(profile)
-  process.env.DSH_HOME = join(root, 'home')
+  const home = join(root, 'home')
+  process.env.DSH_HOME = home
+  mkdirSync(join(home, 'dsh-builtin-browser-host'), { recursive: true })
+  writeFileSync(join(home, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
   // Loopback fixture pages are refused on the Web panel surface; the standalone browser is the product path here.
   globalThis.__dshBrowserSurface = 'builtin'
   const host = new SystemBrowserViewHost({ kind: 'chrome', path: chromeBinary() }, profile, [], profile, undefined, 'headless', undefined, undefined, { managed: true })
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false }, execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
+  const provider = new ElectronBrowserProvider(host, { history: { enabled: false }, execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, actions: { ...DEFAULT_SETTINGS.actions, allowExecute: true } })) })
   const ctx = new Context()
   const runtime = new BrowserRuntime(ctx)
   runtime.registerBrowserProvider(provider)
