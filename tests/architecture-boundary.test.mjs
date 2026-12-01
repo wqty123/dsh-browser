@@ -42,12 +42,10 @@ test('compatibility contracts stay serialization-first and dependency-free', () 
 })
 
 test('new provider code does not import the settings store directly', () => {
-  const allowed = new Set(['src/browser-electron/system-browser.ts'])
   const offenders = []
   for (const path of sources) {
     const relative = path.slice(root.length + 1)
     if (!relative.startsWith('src/browser-electron/provider') && !relative.startsWith('src/browser-electron/system-browser')) continue
-    if (allowed.has(relative)) continue
     for (const specifier of importsOf(path)) {
       if (/(?:^|\/)settings-store\.ts$/u.test(specifier)) offenders.push(`${relative}: ${specifier}`)
     }
