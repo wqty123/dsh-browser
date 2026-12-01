@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 
-const host = readFileSync(new URL('../src/browser-electron/host-main.ts', import.meta.url), 'utf8')
+const host = ['host-main.ts', 'host-windows.ts'].map(file => readFileSync(new URL(`../src/browser-electron/${file}`, import.meta.url), 'utf8')).join('\n')
 const bridge = readFileSync(new URL('../desktop-bridge/plugin-browser-bridge.js', import.meta.url), 'utf8')
 
 function popupHandler(windowId) {

@@ -19,21 +19,21 @@ import { RPC_NOTIFICATIONS, RPC_OPS } from '../lib/browser-electron/rpc-ops.js'
  * @returns the case labels, in source order.
  */
 function caseLabels(path) {
-  const source = readFileSync(path, 'utf8')
+  const source = Array.isArray(path) ? path.map(one => readFileSync(one, 'utf8')).join('\n') : readFileSync(path, 'utf8')
   const found = []
   for (const match of source.matchAll(/case '([A-Za-z][\w-]*)':/g)) found.push(match[1])
   return found
 }
 
 test('every operation the manifest lists is handled by the child', () => {
-  const handled = new Set(caseLabels('src/browser-electron/host-main.ts'))
+  const handled = new Set(caseLabels(['src/browser-electron/host-main.ts', 'src/browser-electron/host-windows.ts']))
   const missing = RPC_OPS.filter(op => !handled.has(op))
   assert.deepEqual(missing, [], `listed as an operation but the child does not handle it: ${missing.join(', ')}`)
 })
 
 test('every operation the child handles is in the manifest', () => {
   // The other direction: an op handled but unlisted is one the migration would forget.
-  const handled = caseLabels('src/browser-electron/host-main.ts')
+  const handled = caseLabels(['src/browser-electron/host-main.ts', 'src/browser-electron/host-windows.ts'])
   const listed = new Set(RPC_OPS)
   // The toolbar routes its own actions through the same switch shape; those are not RPC ops.
   const toolbar = new Set(['navigate', 'new-tab', 'activate', 'close', 'back', 'forward', 'reload'])

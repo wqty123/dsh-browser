@@ -33,7 +33,7 @@ import vm from 'node:vm'
  * is exactly the rule the runtime applies.
  */
 
-const HOST_MAIN = fileURLToPath(new URL('../lib/browser-electron/host-main.js', import.meta.url))
+const HOST_MAIN = fileURLToPath(new URL('../lib/browser-electron/host-windows.js', import.meta.url))
 
 const source = readFileSync(HOST_MAIN, 'utf8')
 
