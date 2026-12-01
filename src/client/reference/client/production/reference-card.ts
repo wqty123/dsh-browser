@@ -235,6 +235,6 @@ export function buildCardViewModel(
 export interface CardActions {
   readonly onEditComment?: (referenceId: string, comment: string) => void
   readonly onRemove?: (referenceId: string) => void
-  /** Scroll the sidebar browser back to this reference's原文 and highlight it. */
+  /** Scroll the sidebar browser back to this reference's original text and highlight it. */
   readonly onReveal?: (referenceId: string) => void
 }

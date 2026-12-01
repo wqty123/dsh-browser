@@ -188,7 +188,7 @@ export function createProductionRevealer(options: ProductionRevealerOptions): Pr
       })()
       // Clickable whenever the URI is canonical. Before this, a reference whose owner was not yet loaded
       // in this process (a page reload, a message restored from history) rendered a DISABLED pill that
-      // looked like a chip but did nothing — reported as "胶囊是虚假的". Resolution happens on activation,
+      // looked like a chip but did nothing — reported as a fake capsule. Resolution happens on activation,
       // where a genuinely missing reference can report itself.
       const available = parseBrowserRefUri(uri) !== undefined
       const spec: BrowserRefLinkSpec = {

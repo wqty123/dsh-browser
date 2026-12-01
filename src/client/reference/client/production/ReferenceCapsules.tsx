@@ -1,7 +1,7 @@
 /**
  * Browser references inside the composer.
  *
- * COLLAPSED BY DEFAULT: every reference is one compact pill (`[1] 标题`) in a
+ * COLLAPSED BY DEFAULT: every reference is one compact pill (`[1] Title`) in a
  * single wrapping row. A second selection is added BESIDE the first, so the row
  * grows sideways instead of the composer growing taller, and the box keeps the
  * height the user typed into.

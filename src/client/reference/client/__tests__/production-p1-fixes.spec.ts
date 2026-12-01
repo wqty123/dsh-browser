@@ -173,8 +173,8 @@ describe('P1 / problem 2 — an acknowledged delivery re-fetches temporarily mis
       expect(recovered?.outcomes[0]?.outcome.kind).toBe('rendered')
       expect(runtime.draftState('sess-A').since).toBe(5)
       expect(runtime.cards()).toHaveLength(1)
-      // 新契约：确认过的投递首次落地时插入一行来源标记（用户原文保持在前），
-      // 且同一引用只会插一次（store.hasInserted 记账），不会随轮询重复叠加。
+      // New contract: when a confirmed delivery first lands, insert one source-marker line
+      // (keeping user text first). store.hasInserted accounting prevents repeats on later polls.
       expect(host.text.startsWith('保留用户的问题')).toBe(true)
       expect(host.text.match(/<dsh-browser-reference /g) ?? []).toHaveLength(1)
       expect(http.ackCalls).toHaveLength(0)
@@ -207,7 +207,7 @@ describe('P1 / problem 2 — an acknowledged delivery re-fetches temporarily mis
     const second = await runtime.pollOnce()
 
     expect(['rendered', 'recovered']).toContain(second?.outcomes[0]?.outcome.kind)
-    expect(http.assetCalls.length).toBeGreaterThan(3) // 补拉 actually happened
+    expect(http.assetCalls.length).toBeGreaterThan(3) // refetch actually happened
     expect(runtime.draftState('sess-A').since).toBe(5)
     expect(http.ackCalls).toHaveLength(0) // still no ACK, no server state change
     expect(runtime.cards()).toHaveLength(1)

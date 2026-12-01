@@ -116,7 +116,7 @@ describe('assembly inject / apply(ctx)', () => {
     const link = createReplyLinkComponent(runtime, createElement)
     expect(typeof link).toBe('function')
     // A plain https link must fall back to the host's raw-text renderer, not a
-    // disabled "来源不可用" dead button (B5).
+    // disabled "source unavailable" dead button (B5).
     expect(link({ uri: 'https://example.com', children: 'x' })).toBeNull()
     const button = link({ uri: 'dsh-browser-ref:ref-1', children: 'x' }) as { tag: string }
     expect(button.tag).toBe('button')
