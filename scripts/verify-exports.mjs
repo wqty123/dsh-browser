@@ -1,5 +1,5 @@
-// 出口守卫：在构建结束时断言两套出口与 DSH 0.2.3 客户端产物信封形态，避免「dev 指向打包产物」
-// 或样式投递通道丢失等问题再次复发。
+// Export guard: at the end of the build, assert both export sets and the DSH 0.2.3 client artifact
+// envelope so regressions such as dev pointing at bundled output or losing a style delivery channel do not recur.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
 import { join, relative } from 'node:path'
@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url'
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8').replace(/^\uFEFF/, ''))
 const problems = []
 
-// 发布包安装后不携带自己的 node_modules：宿主侧 lib 只能裸导入宿主 peer（以及 Electron 宿主自身）。
-// 其他运行期依赖必须像 tldts/undici 一样在构建时内联，否则 tarball 解包后入口会在 import 阶段失败。
+// An installed release package does not carry its own node_modules: host-side lib may bare-import only
+// host peers (plus Electron itself). Every other runtime dependency must be inlined at build time like
+// tldts/undici, or the unpacked tarball entry fails during import.
 const root = fileURLToPath(new URL('..', import.meta.url))
 const libRoot = join(root, 'lib')
 const hostProvided = new Set([...Object.keys(manifest.peerDependencies ?? {}), 'electron'])
@@ -51,7 +52,7 @@ for (const file of javascriptFiles(libRoot)) {
   if (local === 'client.js') continue
   for (const specifier of externalSpecifiers(readFileSync(file, 'utf8'))) {
     if (!hostProvided.has(packageRoot(specifier))) {
-      problems.push(`${local}: 裸导入 ${specifier} 会在无 node_modules 的发布包里失败；请内联该运行期依赖`)
+      problems.push(`${local}: bare import ${specifier} fails in a release package without node_modules; inline this runtime dependency`)
     }
   }
 }
@@ -64,51 +65,51 @@ const devClient = manifest.exports?.['./client']
 const publishClient = manifest.publishConfig?.exports?.['./client']
 
 if (typeof devClient !== 'string' || !devClient.endsWith('src/client/index.ts')) {
-  problems.push(`exports['./client'] 必须指向源码（当前 ${JSON.stringify(devClient)}）：dev 由宿主打包链处理客户端半，`
-    + '指向打包产物会让浏览器在 `window.__ModuleLoader__` 就绪前加载 CJS 工厂并抛 `Cannot read properties of undefined (reading \'load\')`')
+  problems.push(`exports['./client'] must point to source (currently ${JSON.stringify(devClient)}): dev lets the host build chain process the client half,`
+    + 'while pointing at bundled output makes the browser load the CJS factory before `window.__ModuleLoader__` is ready and throw `Cannot read properties of undefined (reading \'load\')`')
 }
 if (publishClient !== './lib/client.js') {
-  problems.push(`publishConfig.exports['./client'] 必须是 ./lib/client.js（当前 ${JSON.stringify(publishClient)}）`)
+  problems.push(`publishConfig.exports['./client'] must be ./lib/client.js (currently ${JSON.stringify(publishClient)})`)
 }
 if (typeof manifest.exports?.['.'] !== 'string' || !manifest.exports['.'].endsWith('src/index.ts')) {
-  problems.push('exports[\'.\'] 必须指向源码 src/index.ts（dev 形态）')
+  problems.push('exports[\'.\'] must point to source src/index.ts (dev form)')
 }
 if (manifest.publishConfig?.exports?.['.'] !== './lib/index.js') {
-  problems.push("publishConfig.exports['.'] 必须是 ./lib/index.js（tsc 产物；打包产物会残留 .ts 说明符）")
+  problems.push("publishConfig.exports['.'] must be ./lib/index.js (tsc output; bundled output retains .ts specifiers)")
 }
 
 const clientBundleUrl = new URL('../lib/client.js', import.meta.url)
 if (!existsSync(clientBundleUrl)) {
-  problems.push('lib/client.js 缺失：构建未产出 DSH 0.2.3 客户端工厂')
+  problems.push('lib/client.js is missing: the build did not produce the DSH 0.2.3 client factory')
 } else {
   const clientCode = readFileSync(clientBundleUrl, 'utf8')
   const expectedBanner = `window.__ModuleLoader__.load({ id: ${JSON.stringify(manifest.name)}, factory: (require) => {`
   const preamble = `var __dshMetaConsumed = false;\nvar __dshStyleTags = [];\n`
   if (!clientCode.startsWith(preamble + expectedBanner)) {
-    problems.push(`lib/client.js 必须以共享门闩变量 + ${expectedBanner} 开头`)
+    problems.push(`lib/client.js must start with the shared latch variables + ${expectedBanner}`)
   }
   if (!clientCode.includes('meta: () => { __dshMetaConsumed = true;')) {
-    problems.push('lib/client.js 的 meta() 必须在宿主调用时翻转折消费标志，并向宿主移交 stylesheets')
+    problems.push('lib/client.js meta() must flip the consumption latch when the host calls it and hand stylesheets to the host')
   }
   if (!clientCode.includes('return { stylesheets:')) {
-    problems.push('lib/client.js 必须通过 meta().stylesheets 向宿主移交样式表')
+    problems.push('lib/client.js must hand stylesheets to the host through meta().stylesheets')
   }
   if (!clientCode.includes('data-plugin-css')) {
-    problems.push('lib/client.js 必须同时携带 <style data-plugin-css> 自注入回退：0.2.2-rc.5 宿主不消费 meta().stylesheets，'
-      + '缺失时插件整棵样式树失效、原生视口塌成 575×0 空白页')
+    problems.push('lib/client.js must also carry the <style data-plugin-css> self-injection fallback: 0.2.2-rc.5 hosts do not consume meta().stylesheets,'
+      + 'and without it the whole plugin style tree is lost and native views collapse into a 575×0 blank page')
   }
 }
 
 const distDir = new URL('../dist/', import.meta.url)
 for (const forbidden of ['client.cjs', 'client.mjs', 'client.mjs.map']) {
   if (existsSync(new URL(forbidden, distDir))) {
-    problems.push(`dist/${forbidden} 必须不存在：客户端产物已统一切至 lib/client.js`)
+    problems.push(`dist/${forbidden} must not exist: client artifacts have been consolidated into lib/client.js`)
   }
 }
 
 if (problems.length > 0) {
-  console.error('[exports-guard] 出口或客户端产物形态不合格：')
+  console.error('[exports-guard] invalid export or client artifact shape:')
   for (const problem of problems) console.error(`  - ${problem}`)
   process.exit(1)
 }
-console.log('[exports-guard] 通过：dev→src / publish→lib + lib/client.js（0.2.3 信封 meta().stylesheets + rc.5 自注入回退）')
+console.log('[exports-guard] passed: dev→src / publish→lib + lib/client.js (0.2.3 envelope meta().stylesheets + rc.5 self-injection fallback)')

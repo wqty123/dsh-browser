@@ -327,7 +327,7 @@ async function buildClient() {
     const finalCode = `${preamble}${banner}${injection}${chunk.code}\n${unloadWrap}return module.exports; }${metaSnippet} });\n`
     await mkdir(dirname(OUT_FILE), { recursive: true })
     await writeFile(OUT_FILE, finalCode, 'utf8')
-    console.log(`[build-client] 已生成 lib/client.js（${resources.size} 份样式表：meta().stylesheets + data-plugin-css 自注入回退）`)
+    console.log(`[build-client] generated lib/client.js (${resources.size} stylesheets: meta().stylesheets + data-plugin-css self-injection fallback)`)
   } finally {
     await build.close()
   }
