@@ -32,12 +32,17 @@ function delay(ms: number): Promise<void> {
 
 function writeOwner(path: string, owner: LockOwner): void {
   const fd = openSync(path, 'wx', 0o600)
+  let open = true
   try {
     writeFileSync(fd, JSON.stringify(owner))
     fsyncSync(fd)
     try { fchmodSync(fd, 0o600) } catch { /* Windows has no owner-only mode; creation mode is best effort. */ }
-  } finally {
     closeSync(fd)
+    open = false
+  } catch (error) {
+    if (open) try { closeSync(fd) } catch { /* Preserve the original write failure. */ }
+    try { unlinkSync(path) } catch { /* The lock remains stale and recoverable even if cleanup fails. */ }
+    throw error
   }
 }
 
