@@ -54,6 +54,9 @@ jobs:
       - name: Hygiene ratchet
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
         run: node tools/check-hygiene.mjs
+      - name: Lint
+        working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
+        run: node tools/check-lint.mjs
       - name: Typecheck
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
         run: node node_modules/typescript/bin/tsc -p tsconfig.build.json --noEmit

@@ -1,6 +1,5 @@
 {
   "largeFiles": {
-    "src/browser-electron/host-main.ts": 1385,
     "src/browser-electron/system-browser.ts": 1999,
     "src/client/settings/panel.ts": 3155
   },

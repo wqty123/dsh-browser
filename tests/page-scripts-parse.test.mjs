@@ -114,7 +114,8 @@ const SOURCES = [
   ['src/browser-electron/provider-observation.ts', 'the provider’s page scripts'],
   ['src/browser-electron/provider-interaction.ts', 'the provider’s page scripts'],
   ['src/browser-electron/provider-media.ts', 'the provider’s page scripts'],
-  ['src/browser-electron/host-main.ts', 'the toolbar and download scripts'],
+  ['src/browser-electron/host-main.ts', 'the command scripts'],
+  ['src/browser-electron/host-windows.ts', 'the toolbar scripts'],
   ['src/browser-electron/virtual-cursor.ts', 'the cursor script'],
   ['desktop-bridge/plugin-browser-bridge.js', 'the sidebar bridge’s scripts'],
 ]

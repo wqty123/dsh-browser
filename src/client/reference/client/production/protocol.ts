@@ -225,7 +225,7 @@ export class ReferenceHttpError extends Error {
     status: number,
     body?: unknown,
   ) {
-    
+
     super(message)
     this.status = status
     this.body = body
