@@ -3,7 +3,8 @@
     "Tool descriptions, annotations, or localization text may change when the user-facing meaning stays equivalent.",
     "A projection row may change only when this fixture is updated in the same commit with the reason recorded in the PR.",
     "New tools, features, or error codes extend the baseline; they must not rewrite existing rows incidentally.",
-    "startup-static registration semantics may change only through an explicit host reload contract, not as an accidental cache effect."
+    "startup-static registration semantics may change only through an explicit host reload contract, not as an accidental cache effect.",
+    "Security and credential baseline entries may change only with an explicit product-security decision recorded in the same PR."
   ],
   "projection": {
     "official-supported.full": {
@@ -191,5 +192,111 @@
       "reasonCode": "tool-failed",
       "userAction": "retry"
     }
+  },
+  "securityRedaction": {
+    "diagnosticTail": [
+      {
+        "input": "first\nauthorization: Bearer abc.def.ghi\ncookie: session=secret\npassword=hunter2\ntoken: tok\nsecret: val\nopen https://user:pw@example.com/private?q=1\nlast",
+        "expected": "first\nauthorization: [redacted]\ncookie: [redacted]\npassword=[redacted]\ntoken: [redacted]\nsecret: [redacted]\nopen [URL redacted]\nlast"
+      }
+    ],
+    "epochUrl": [
+      {
+        "input": "https://user:pw@example.com:8443/private/path?q=secret#frag",
+        "expected": "https://example.com:8443"
+      },
+      {
+        "input": "http://example.com/login",
+        "expected": "http://example.com"
+      },
+      {
+        "input": "about:blank",
+        "expected": "about:blank"
+      },
+      {
+        "input": "not a url",
+        "expected": "unknown"
+      }
+    ],
+    "samePageEpoch": [
+      {
+        "name": "same frame and loader",
+        "a": {
+          "frameId": "f",
+          "loaderId": "l",
+          "url": "https://a.test/1"
+        },
+        "b": {
+          "frameId": "f",
+          "loaderId": "l",
+          "url": "https://a.test/2"
+        },
+        "expected": true
+      },
+      {
+        "name": "loader changes",
+        "a": {
+          "frameId": "f",
+          "loaderId": "l1",
+          "url": "https://a.test/"
+        },
+        "b": {
+          "frameId": "f",
+          "loaderId": "l2",
+          "url": "https://a.test/"
+        },
+        "expected": false
+      },
+      {
+        "name": "frame changes",
+        "a": {
+          "frameId": "f1",
+          "loaderId": "l",
+          "url": "https://a.test/"
+        },
+        "b": {
+          "frameId": "f2",
+          "loaderId": "l",
+          "url": "https://a.test/"
+        },
+        "expected": false
+      },
+      {
+        "name": "missing epoch",
+        "a": null,
+        "b": null,
+        "expected": false
+      }
+    ]
+  },
+  "credentialVault": {
+    "originCases": [
+      {
+        "input": "https://user:pw@EXAMPLE.com:443/login?q=x",
+        "canonical": "https://example.com",
+        "matches": [
+          "https://example.com"
+        ]
+      },
+      {
+        "input": "http://EXAMPLE.com:80/login",
+        "canonical": "http://example.com",
+        "matches": []
+      },
+      {
+        "input": "https://example.com:4443/login",
+        "canonical": "https://example.com:4443",
+        "matches": []
+      }
+    ],
+    "plaintextCanaries": [
+      "correct horse battery staple",
+      "hunter2"
+    ],
+    "invariants": [
+      "vault JSON never contains plaintext passwords",
+      "metadata list never contains password fields",
+      "exact origin mismatch refuses use"
+    ]
   }
 }
