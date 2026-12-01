@@ -12,6 +12,7 @@ import { RUNTIME_STATUS_ROUTE, RUNTIME_PROVISION_ROUTE } from '../../assets/brow
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ProvisionSnapshot } from './electron-provision.ts'
+import { isDirectLoopback } from './authenticated-route.ts'
 import { replyJson } from './json-reply.ts'
 import { sameOrigin } from './settings-route.ts'
 import type { RuntimeStatusReport } from './runtime-status.ts'
@@ -108,6 +109,10 @@ export async function handleRuntimeProvision(
   // `true`: starting a download is a write, and is admitted the way a settings write is.
   if (!sameOrigin(request, true)) {
     replyJson(response, 403, { error: 'not-same-origin' })
+    return
+  }
+  if (!isDirectLoopback(request)) {
+    replyJson(response, 403, { error: 'local-request-required' })
     return
   }
   let snapshot: ProvisionSnapshot

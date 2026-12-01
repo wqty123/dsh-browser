@@ -36,7 +36,7 @@ function request(method, kind = 'panel') {
   const headers = kind === 'panel'
     ? { host: 'localhost:3000', 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'accept-language': 'zh-CN' }
     : { host: 'localhost:3000' }
-  return { method, headers }
+  return { method, headers, socket: { remoteAddress: '127.0.0.1' } }
 }
 
 /** A response that records what was written. */
@@ -93,6 +93,17 @@ test('starting the download from a script is refused, and starts nothing', async
   await handleRuntimeProvision(request('POST', 'script'), res, built.deps)
   assert.equal(res.recorded.status, 403)
   assert.equal(built.calls.provision, 0, 'the refusal must happen before anything is started')
+})
+
+test('a forwarded caller cannot start a machine-wide runtime download', async () => {
+  const res = response()
+  const built = deps()
+  const forwarded = request('POST', 'panel')
+  forwarded.headers['x-forwarded-for'] = '203.0.113.8'
+  await handleRuntimeProvision(forwarded, res, built.deps)
+  assert.equal(res.recorded.status, 403)
+  assert.equal(json(res).error, 'local-request-required')
+  assert.equal(built.calls.provision, 0)
 })
 
 test('the panel may start it, and gets the state it is now in', async () => {

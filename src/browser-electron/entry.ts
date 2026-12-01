@@ -849,6 +849,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         host.effect(() => host.webServer.register({ kind: 'exact', path: EXTENSION_INSTALL_ROUTE, auth: 'required', handler: authenticated(ctx, async (request, response) => {
           if (request.method !== 'POST') { response.writeHead(405); response.end(); return }
           if (!sameOrigin(request, true)) { response.writeHead(403); response.end(); return }
+          if (!isDirectLoopback(request)) { response.writeHead(403); response.end(); return }
           try {
             const browser = settings.get().browser.channel === 'chrome' ? 'chrome' : 'edge'
             if (isPreferredCarrier(adoptedCarrier)) await adoptedCarrier.refreshStatus()

@@ -55,6 +55,11 @@ interface VaultDocument {
 
 export interface VaultProtectionInfo {
   readonly backend: KeyEnvelope['kind']
+  readonly displayName: string
+  readonly securityLevel: 'os-user' | 'os-login' | 'file-only'
+  readonly available: true
+  readonly migrationRecommended: boolean
+  readonly reason?: string
   readonly file: string
   readonly keyFile?: string
   readonly warning?: string
@@ -211,24 +216,34 @@ function writeFileKey(key: Buffer, keyFile: string, overwrite = false): KeyEnvel
   return { kind: 'file-key' }
 }
 
-async function protectWithOperatingSystem(key: Buffer): Promise<KeyEnvelope | undefined> {
+interface KeyProtectionDiagnostics {
+  osFailure?: string
+}
+
+function protectionError(error: unknown): string {
+  return error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200)
+}
+
+async function protectWithOperatingSystem(key: Buffer, failures: string[] = []): Promise<KeyEnvelope | undefined> {
   if (process.platform === 'win32') {
     try {
       const protectedKey = await windowsDpapi(key, true)
       return { kind: 'windows-dpapi', data: protectedKey.toString('base64') }
-    } catch { return undefined }
+    } catch (error) { failures.push(`Windows DPAPI: ${protectionError(error)}`); return undefined }
   }
   if (process.platform === 'linux') {
-    try { return await linuxSecretServiceProtect(key) } catch { /* Try the host's safeStorage below. */ }
+    try { return await linuxSecretServiceProtect(key) } catch (error) { failures.push(`Linux Secret Service: ${protectionError(error)}`) }
   }
-  try { return safeStorageProtect(key) } catch { return undefined }
+  try { return await safeStorageProtect(key) } catch (error) { failures.push(`Electron safeStorage: ${protectionError(error)}`); return undefined }
 }
 
-async function protectMasterKey(key: Buffer, keyFile: string, preference: KeyProtectionPreference = 'auto', overwriteFileKey = false): Promise<KeyEnvelope> {
+async function protectMasterKey(key: Buffer, keyFile: string, preference: KeyProtectionPreference = 'auto', overwriteFileKey = false, diagnostics: KeyProtectionDiagnostics = {}): Promise<KeyEnvelope> {
   if (preference !== 'file-key') {
-    const protectedKey = await protectWithOperatingSystem(key)
+    const failures: string[] = []
+    const protectedKey = await protectWithOperatingSystem(key, failures)
     if (protectedKey !== undefined) return protectedKey
     if (preference === 'os-required') throw new Error('no OS keychain backend is available for the credential vault')
+    diagnostics.osFailure = failures.length === 0 ? 'no OS keychain backend is available for the credential vault' : failures.join('; ')
   }
   return writeFileKey(key, keyFile, overwriteFileKey)
 }
@@ -313,7 +328,7 @@ export function credentialVaultKeyPath(home = dshHome()): string {
 
 export interface CredentialVaultOpenOptions {
   readonly keyProtection?: KeyProtectionPreference
-  readonly protectKey?: (key: Buffer, keyFile: string, preference: KeyProtectionPreference) => Promise<KeyEnvelope>
+  readonly protectKey?: (key: Buffer, keyFile: string, preference: KeyProtectionPreference, overwriteFileKey?: boolean, diagnostics?: KeyProtectionDiagnostics) => Promise<KeyEnvelope>
   readonly unprotectKey?: (envelope: KeyEnvelope, keyFile: string) => Promise<Buffer>
 }
 
@@ -322,14 +337,16 @@ export class CredentialVault {
   readonly #keyFile: string
   readonly #key: Buffer
   readonly #protector: KeyEnvelope
+  readonly #protectionFallbackReason?: string
   #entries: StoredCredentialEntry[]
   #keyTrusted: boolean
 
-  private constructor(file: string, keyFile: string, key: Buffer, protector: KeyEnvelope, entries: StoredCredentialEntry[], keyTrusted = true) {
+  private constructor(file: string, keyFile: string, key: Buffer, protector: KeyEnvelope, entries: StoredCredentialEntry[], keyTrusted = true, protectionFallbackReason?: string) {
     this.#file = file
     this.#keyFile = keyFile
     this.#key = key
     this.#protector = protector
+    this.#protectionFallbackReason = protectionFallbackReason
     this.#entries = entries
     this.#keyTrusted = keyTrusted
   }
@@ -364,16 +381,19 @@ export class CredentialVault {
         } catch { return false }
       })
       const keyTrusted = document.keyFingerprint === fingerprint || hasDecryptableEntry()
+      let protectionFallbackReason: string | undefined
       if (document.protector.kind === 'file-key' && preference !== 'file-key') {
         if (!keyTrusted) return new CredentialVault(file, keyFile, key, document.protector, entries, false)
+        const diagnostics: KeyProtectionDiagnostics = {}
         const protectKey = options.protectKey ?? protectMasterKey
-        const upgraded = await protectKey(key, keyFile, preference)
+        const upgraded = await protectKey(key, keyFile, preference, false, diagnostics)
         if (upgraded.kind !== 'file-key') {
           const migrated = new CredentialVault(file, keyFile, key, upgraded, readLatestEntries())
           migrated.save(upgraded)
           try { rmSync(keyFile, { force: true }) } catch { /* The durable envelope is already committed. */ }
           return migrated
         }
+        protectionFallbackReason = diagnostics.osFailure
       }
       if (document.protector.kind !== 'file-key' && preference === 'file-key') {
         if (!keyTrusted) return new CredentialVault(file, keyFile, key, document.protector, entries, false)
@@ -385,7 +405,7 @@ export class CredentialVault {
           return migrated
         }
       }
-      return new CredentialVault(file, keyFile, key, document.protector, entries, keyTrusted)
+      return new CredentialVault(file, keyFile, key, document.protector, entries, keyTrusted, protectionFallbackReason)
     }
 
     let key = randomBytes(32)
@@ -395,9 +415,10 @@ export class CredentialVault {
         if (existing.length === 32) key = existing
       } catch { /* A damaged fallback key is replaced below with a fresh owner-only key. */ }
     }
+    const diagnostics: KeyProtectionDiagnostics = {}
     const protectKey = options.protectKey ?? protectMasterKey
-    const protector = await protectKey(key, keyFile, options.keyProtection ?? 'auto')
-    const vault = new CredentialVault(file, keyFile, key, protector, [])
+    const protector = await protectKey(key, keyFile, options.keyProtection ?? 'auto', false, diagnostics)
+    const vault = new CredentialVault(file, keyFile, key, protector, [], true, protector.kind === 'file-key' ? diagnostics.osFailure : undefined)
     try {
       vault.save(protector, true)
     } catch (error) {
@@ -410,8 +431,21 @@ export class CredentialVault {
 
   protection(): VaultProtectionInfo {
     const protector = this.currentProtector()
+    const descriptions = {
+      'windows-dpapi': ['Windows DPAPI', 'os-user'],
+      'macos-keychain': ['macOS Keychain', 'os-login'],
+      'linux-secret-service': ['Linux Secret Service', 'os-login'],
+      'electron-safe-storage': ['Electron safeStorage', 'os-login'],
+      'file-key': ['Owner-only key file', 'file-only'],
+    } as const
+    const [displayName, securityLevel] = descriptions[protector.kind]
     return {
       backend: protector.kind,
+      displayName,
+      securityLevel,
+      available: true,
+      migrationRecommended: protector.kind === 'file-key',
+      ...(protector.kind === 'file-key' && this.#protectionFallbackReason !== undefined ? { reason: this.#protectionFallbackReason } : {}),
       file: this.#file,
       ...(protector.kind === 'file-key' ? {
         keyFile: this.#keyFile,
