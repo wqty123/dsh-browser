@@ -33,7 +33,6 @@
     "src/browser-electron/provider-core.ts": 10,
     "src/browser-electron/provider-observation.ts": 2,
     "src/browser-electron/reference-route.ts": 19,
-    "src/browser-electron/settings-store.ts": 144,
     "src/browser-reference/entry.ts": 280,
     "src/client/browser/BrowserController.ts": 58,
     "src/client/browser/BrowserNavigation.ts": 83,
