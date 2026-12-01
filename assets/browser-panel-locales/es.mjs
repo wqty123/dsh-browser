@@ -100,7 +100,7 @@ export const es = {
   "vision.nonVisual": "Obstruido",
   "credentials.allowRead": "Permitir que el agente lea cookies/exporte el estado de inicio de sesión",
   "credentials.agentPasswordFill": "Permitir que el agente solicite rellenar contraseñas guardadas",
-  "credentials.agentPasswordFill.hint": "Cada rellenado requiere aprobación humana nueva. Las contraseñas nunca se muestran al agente y los formularios no se envían.",
+  "credentials.agentPasswordFill.hint": "Cada rellenado requiere aprobación humana nueva. Las contraseñas nunca se muestran al agente y los formularios no se envían. Requiere que la ejecución arbitraria de JavaScript esté desactivada; los valores de contraseña se ocultan en las salidas de valores y accesibilidad legibles por el agente.",
   "credentials.keyProtection": "Protección de la clave maestra",
   "credentials.keyProtection.hint": "Elige dónde se protege la clave maestra de la bóveda. “Requerir SO” nunca recurre silenciosamente a un archivo de clave.",
   "credentials.keyProtection.auto": "Automático",

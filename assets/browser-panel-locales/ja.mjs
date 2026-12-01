@@ -100,7 +100,7 @@ export const ja = {
   "vision.nonVisual": "ブロックされました",
   "credentials.allowRead": "エージェントに Cookie の読み取り/ログイン状態のエクスポートを許可する",
   "credentials.agentPasswordFill": "保存済みパスワードの入力要求を Agent に許可",
-  "credentials.agentPasswordFill.hint": "入力ごとに利用者の明示的な承認が必要です。パスワードは Agent に表示されず、フォームも自動送信されません。",
+  "credentials.agentPasswordFill.hint": "入力ごとに利用者の明示的な承認が必要です。パスワードは Agent に表示されず、フォームも自動送信されません。 任意 JavaScript 実行がオフの場合に限られます。パスワード値は Agent が読み取れる値およびアクセシビリティ出力で秘匿されます。",
   "credentials.keyProtection": "マスターキー保護",
   "credentials.keyProtection.hint": "認証情報 vault のマスターキーの保護場所を選択します。OS 必須ではファイルキーへ静かにフォールバックしません。",
   "credentials.keyProtection.auto": "自動",

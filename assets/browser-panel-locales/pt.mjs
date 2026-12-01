@@ -100,7 +100,7 @@ export const pt = {
   "vision.nonVisual": "Bloqueado",
   "credentials.allowRead": "Permitir que o agente leia cookies/exporte o estado de login",
   "credentials.agentPasswordFill": "Permitir que o agente solicite o preenchimento de senhas salvas",
-  "credentials.agentPasswordFill.hint": "Cada preenchimento exige nova aprovação humana. As senhas nunca são mostradas ao agente e os formulários não são enviados.",
+  "credentials.agentPasswordFill.hint": "Cada preenchimento exige nova aprovação humana. As senhas nunca são mostradas ao agente e os formulários não são enviados. Exige que a execução arbitrária de JavaScript esteja desativada; os valores de senha são ocultados nas saídas de valores e acessibilidade legíveis pelo agente.",
   "credentials.keyProtection": "Proteção da chave mestra",
   "credentials.keyProtection.hint": "Escolha onde a chave mestra do cofre é protegida. “Exigir SO” nunca recorre silenciosamente a um arquivo de chave.",
   "credentials.keyProtection.auto": "Automático",

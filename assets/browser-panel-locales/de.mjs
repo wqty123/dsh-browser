@@ -100,7 +100,7 @@ export const de = {
   "vision.nonVisual": "Blockiert",
   "credentials.allowRead": "Erlauben Sie dem Agenten, Cookies zu lesen/Anmeldestatus zu exportieren",
   "credentials.agentPasswordFill": "Agenten erlauben, das Ausfüllen gespeicherter Passwörter anzufordern",
-  "credentials.agentPasswordFill.hint": "Jedes Ausfüllen erfordert eine neue menschliche Genehmigung. Passwörter werden dem Agenten nie angezeigt und Formulare werden nicht abgesendet.",
+  "credentials.agentPasswordFill.hint": "Jedes Ausfüllen erfordert eine neue menschliche Genehmigung. Passwörter werden dem Agenten nie angezeigt und Formulare werden nicht abgesendet. Erfordert deaktivierte beliebige JavaScript-Ausführung; Passwortwerte werden in für den Agenten lesbaren Wert- und Barrierefreiheitsausgaben maskiert.",
   "credentials.keyProtection": "Master-Key-Schutz",
   "credentials.keyProtection.hint": "Wählen Sie, wo der Master-Key des Tresors geschützt wird. „OS erforderlich“ fällt nie stillschweigend auf eine Schlüsseldatei zurück.",
   "credentials.keyProtection.auto": "Automatisch",
