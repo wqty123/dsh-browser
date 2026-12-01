@@ -7,8 +7,7 @@
     "src/browser-electron/system-browser.ts": 1999,
     "src/browser-reference/service.ts": 1346,
     "src/client/reference/client/production/runtime.ts": 1078,
-    "src/client/settings/panel.ts": 3155,
-    "tests/client-panel.test.mjs": 2761
+    "src/client/settings/panel.ts": 3155
   },
   "cjkFiles": {
     "docs/HANDOVER-2026-11-15.md": 1846,
@@ -118,7 +117,7 @@
     "tests/browser-reference-production.test.mjs": 153,
     "tests/browser-reference-route.test.mjs": 7,
     "tests/browser-reference-text.test.mjs": 54,
-    "tests/client-panel.test.mjs": 187,
+    "tests/client-panel-readiness.test.mjs": 187,
     "tests/desktop-bridge-host.test.mjs": 103,
     "tests/electron-reference-overlay.test.mjs": 13,
     "tests/extension-automatic.test.mjs": 11,
