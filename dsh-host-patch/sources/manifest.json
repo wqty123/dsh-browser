@@ -216,15 +216,15 @@
     "sha256": "b2f528e28f8016d2763e1cbc705f2c38fdc0956184861173874e7f36d1a67f5c"
   },
   "main/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
-    "bytes": 11351,
-    "sha256": "b49d0b6eb5ddfc33151f1bd53cfa97eff3726bdb31d654ed26e511a78cb9a07c"
+    "bytes": 11453,
+    "sha256": "bf573e56b9ddedec16365ea0e1c7aa2a315d506b55e76a2b2cd8fba1eb89c64d"
   },
   "rc3/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
-    "bytes": 11351,
-    "sha256": "7658f70cab2c5ff11335d0d51145a9009cf763dae86aac6ba4597fcc385517f2"
+    "bytes": 11453,
+    "sha256": "a94a6317eab5954e48e7c5eb471c2d1934f285cef3a6e84cb70dead76e477928"
   },
   "rc5/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
-    "bytes": 11351,
-    "sha256": "b0f13da785a022cfabab81e3d207af30831dc4b86a5e61585bde3cd5dfeb6531"
+    "bytes": 11453,
+    "sha256": "c16cc4a4e34a852f1f767657b8ac34ed787b9bc64206a06693acc88137b445a2"
   }
 }

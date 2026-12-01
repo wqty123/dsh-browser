@@ -65,7 +65,7 @@ test('native credential capture commands are lease-scoped, expiring and source-b
   for (const required of ['Runtime.addBinding', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.bindingCalled', '__dshBrowserCredentialCapture']) assert.ok(inserted.includes(required), required)
   assert.match(inserted, /capture\.candidate = void 0/, 'polling consumes the transient candidate')
   assert.match(inserted, /Math\.min\(600000|Math\.min\(600_000/, 'capture lifetime is bounded')
-  assert.ok(inserted.includes('form.elements'), 'externally associated and shadow-root form inputs are included')
+  assert.ok(inserted.includes("HTMLFormElement.prototype, 'elements'"), 'externally associated and shadow-root form inputs are included even when named controls shadow form.elements')
   assert.ok(inserted.includes('composedPath'), 'shadow-root submit events resolve to the submitted form')
   assert.ok(inserted.includes('scheduleCredentialCaptureExpiry'), 'rearming extends the same capture without discarding an unpicked candidate')
   assert.doesNotMatch(inserted, /credentialCapture.*writeFile|localStorage|sessionStorage|indexedDB/, 'no plaintext persistence side channel')
