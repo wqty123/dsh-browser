@@ -7,3 +7,6 @@ p-live.json
 # agent scratch files
 # agent run logs
 .tmp-*
+# generated build and dependency artifacts
+lib/
+node_modules/
