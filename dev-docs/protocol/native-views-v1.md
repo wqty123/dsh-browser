@@ -8,7 +8,7 @@ Primary references:
 - `src/compat/protocol-probes.ts` (`probeHostProtocols`)
 - `src/client/electron/NativeViewPage.ts`, `src/client/index.ts`
 - `desktop-bridge/native-guests.mjs`
-- `docs/pr64-native-views.md`
+- `dev-docs/pr64-native-views.md`
 
 ## 1. Discovery and Companion Host Requirements
 
@@ -89,7 +89,7 @@ export interface DesktopNativeViews {
 dsh-tab:v1:<encodeURIComponent(JSON.stringify([owner, "sidebar", tab]))>
 ```
 
-Security boundary (`docs/pr64-native-views.md`):
+Security boundary (`dev-docs/pr64-native-views.md`):
 - Canonical addresses identify views but **never** grant access by themselves.
 - The host must independently enforce primary-frame IPC authentication, Session admission, a matching admitted Sidebar slot, and a live lease.
 - Sandboxed native views must run with context isolation, no Node integration, web security enabled, and `webviewTag: false`.
@@ -105,7 +105,7 @@ Security boundary (`docs/pr64-native-views.md`):
 | `'closed'` | `generation`, optional `code` | Tears down attachment/lease and fails the frame with `event.code ?? 'BROWSER_GUEST_CLOSED'`. |
 | `'failed'` | `generation`, optional `code` | Tears down attachment/lease and fails the frame with `event.code ?? 'BROWSER_GUEST_CLOSED'`. |
 
-Same-document navigations (fragment / History API) may emit a `'document'` event preserving the committed `generation`/`frameId`/`loaderId`; `NativeViewPage` refreshes address/history and restarts reference overlay polling (`docs/pr64-native-views.md`).
+Same-document navigations (fragment / History API) may emit a `'document'` event preserving the committed `generation`/`frameId`/`loaderId`; `NativeViewPage` refreshes address/history and restarts reference overlay polling (`dev-docs/pr64-native-views.md`).
 
 For adopted native child tabs (`childTabs` protocol 2), an observed URL of `'about:blank'` is accepted as a ready document (`target.kind = 'blank'`, `documentReady: true`) without requiring an HTTP(S) URL (`src/client/electron/NativeViewPage.ts`).
 
@@ -121,7 +121,7 @@ For adopted native child tabs (`childTabs` protocol 2), an observed URL of `'abo
 | `Page.navigateToHistoryEntry` | `{ entryId: number }` | Implement `goBack()` and `goForward()`. |
 | `Runtime.evaluate` | `{ expression: string, returnByValue: true, awaitPromise?: true }` | Observe `{ url, title }` on `'document'` events and drive the reference overlay. |
 
-On the main-process side, the host's CDP allowlist additionally supports `Storage.setCookies` translated to `Network.setCookies` on the native guest's debugger session for scoped auth restoration (denying cross-workspace browser-context selectors and malformed envelopes; `docs/pr64-native-views.md`).
+On the main-process side, the host's CDP allowlist additionally supports `Storage.setCookies` translated to `Network.setCookies` on the native guest's debugger session for scoped auth restoration (denying cross-workspace browser-context selectors and malformed envelopes; `dev-docs/pr64-native-views.md`).
 
 ## 6. Main-Extension Scoped Guest Capability (`browserGuests`)
 
@@ -136,7 +136,7 @@ When a desktop host integrates with `desktop-bridge/plugin-browser-bridge.js`, m
 
 ### Host Revocation Triggers
 
-Per `docs/pr64-native-views.md`, slots revoke on root disposal, and native leases revoke on:
+Per `dev-docs/pr64-native-views.md`, slots revoke on root disposal, and native leases revoke on:
 - renderer reload or crash
 - guest crash or close
 - Session close
