@@ -158,8 +158,8 @@ function isGuestRequest(request: IncomingMessage): boolean {
 }
 
 /**
- * 浮条安装脚本；链接和表单由 guest runtime 统一处理。
- * @returns 注入到每个代理 HTML 末尾的 `<script>`。
+ * Floating-bar installation script; links and forms are handled uniformly by the guest runtime.
+ * @returns the `<script>` injected at the end of every proxied HTML document.
  */
 function overlayTag(): string {
   const source = overlayScript().replace(/<\/script/giu, '<\\/script')
@@ -246,8 +246,8 @@ async function handleGuestAccessRevocation(request: IncomingMessage, response: S
 }
 
 /**
- * 在宿主侧注册 guest 代理路由（需要 `webServer`；没有该服务的环境安静跳过）。
- * @param ctx - 插件容器。
+ * Registers guest proxy routes on the host (requires `webServer`; environments without it skip quietly).
+ * @param ctx - plugin context.
  */
 export function registerWebGuest(ctx: Context): void {
   const inject = (ctx as unknown as {

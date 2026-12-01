@@ -73,7 +73,7 @@ export interface RevealRequest {
   /**
    * Ask the plugin to move its page to the stored URL before locating.
    *
-   * "回到原文" means going there; without this the only answer for a sidebar
+   * "Return to original text" means going there; without this the only answer for a sidebar
    * parked on another page is "cannot locate".
    */
   readonly navigate?: boolean
@@ -85,7 +85,7 @@ export interface RevealRequest {
  * The plugin distinguishes causes that need different advice ("the sidebar is
  * on another page" vs "the quoted text is gone"), so they are named here too:
  * collapsing all of them into `unavailable` produced one misleading sentence
- * ("侧栏浏览器当前不可用") for very different situations.
+ * ("the sidebar browser is currently unavailable") for very different situations.
  */
 export type RevealStatus =
   | 'revealed'

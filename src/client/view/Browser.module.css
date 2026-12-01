@@ -176,9 +176,10 @@
 
 .frame {
   display: flex;
-  /* 填满 .viewport。iframe 是替换元素：绝对定位时 height:auto 会退回它的固有高度（150px），
-     所以宽高必须显式给 100%；同时四边由父盒决定、与内容无关，页面加载的尺寸变化不会回流，
-     那条往复正是 ResizeObserver loop completed with undelivered notifications. 的来源。 */
+  /* Fill .viewport. An iframe is a replaced element: with absolute positioning, height:auto falls back
+     to its intrinsic height (150px), so width and height must be explicit 100%. The four inset edges are
+     determined by the parent box independently of content, and page-load size changes do not reflow;
+     that feedback cycle is what caused ResizeObserver loop completed with undelivered notifications. */
   position: absolute;
   inset: 0;
   width: 100%;
