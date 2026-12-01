@@ -64,6 +64,12 @@ function fillLoginScript(username: string, password: string, expectedOrigin: str
     if (set(userInput, spec.username)) filled += 1;
     if (set(passwordInput, spec.password)) {
       passwordInput.__dshBrowserAutofilled = true;
+      const corrected = event => {
+        if (event.isTrusted !== true) return;
+        delete passwordInput.__dshBrowserAutofilled;
+        passwordInput.removeEventListener('input', corrected, true);
+      };
+      passwordInput.addEventListener('input', corrected, true);
       filled += 1;
     }
     spec.password = '';
@@ -154,18 +160,21 @@ function useNativeCredentialCapture(owner: string, pageId: string | undefined): 
     let armed = false
     let polling = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    let armedAt = 0
+    const arm = async (): Promise<void> => {
+      await views.command(pageId, 'DshBrowser.armCredentialCapture', { maxWaitMs: 600_000 })
+      if (stopped) {
+        void views.command(pageId, 'DshBrowser.disarmCredentialCapture', {}).catch(() => {})
+        return
+      }
+      armed = true
+      armedAt = Date.now()
+    }
     const tick = async (): Promise<void> => {
       if (stopped || polling) return
       polling = true
       try {
-        if (!armed) {
-          await views.command(pageId, 'DshBrowser.armCredentialCapture', { maxWaitMs: 600_000 })
-          if (stopped) {
-            void views.command(pageId, 'DshBrowser.disarmCredentialCapture', {}).catch(() => {})
-            return
-          }
-          armed = true
-        }
+        if (!armed || Date.now() - armedAt > 300_000) await arm()
         const answer = await views.command(pageId, 'DshBrowser.pollCredentialCapture', {}) as { candidate?: unknown }
         const candidate = answer.candidate
         if (!stopped && typeof candidate === 'object' && candidate !== null && !Array.isArray(candidate)) {
