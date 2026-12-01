@@ -16,7 +16,7 @@ const readSrc = name => readFileSync(new URL(`../src/${name}`, import.meta.url),
 // The entry registers what the tool modules define, so the toolset is the entry plus every module.
 const TOOL_SOURCES = ['index', 'tools-navigation', 'tools-observation', 'tools-interaction', 'tools-debug', 'tools-reference']
   .map(file => `tool-browser/${file}.ts`)
-const PROVIDER_MODULES = ['browser-electron/provider.ts', 'browser-electron/provider-core.ts', 'browser-electron/provider-tabs.ts', 'browser-electron/provider-navigation.ts', 'browser-electron/provider-observation.ts', 'browser-electron/provider-interaction.ts', 'browser-electron/provider-media.ts']
+const PROVIDER_MODULES = ['browser-electron/provider.ts', 'browser-electron/provider-core.ts', 'browser-electron/provider-types.ts', 'browser-electron/provider-tabs.ts', 'browser-electron/provider-navigation.ts', 'browser-electron/provider-observation.ts', 'browser-electron/provider-interaction.ts', 'browser-electron/provider-media.ts']
 const source = () => TOOL_SOURCES.map(readSrc).join('\n')
 const entry = () => readSrc('tool-browser/index.ts')
 
