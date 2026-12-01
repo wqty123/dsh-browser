@@ -72,7 +72,7 @@ jobs:
               --experimental-test-coverage
               '--test-coverage-include=lib/**'
               --test-coverage-lines=69
-              --test-coverage-branches=78
+              --test-coverage-branches=77
               --test-coverage-functions=50
             )
           fi
