@@ -3,7 +3,7 @@
   "releases": {
     "main": {
       "baseCommit": "2e39e70496aa02986ca6a820c5d497e816b69d7e",
-      "sourceCommit": "858187b15600c1c3fa430575e752c9da85c0f8dc",
+      "sourceCommit": "38d535ecbe0c6af120c1c5074e6fb8b43ec11586",
       "patches": [
         {
           "file": "main/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -79,7 +79,7 @@
         },
         {
           "file": "main/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz",
-          "commit": "858187b15600c1c3fa430575e752c9da85c0f8dc"
+          "commit": "38d535ecbe0c6af120c1c5074e6fb8b43ec11586"
         }
       ],
       "fixture": {
@@ -88,11 +88,11 @@
         "sha256": "214c7503cd3ed3a6ec760c0dab93308e1035f52c48004f8d19a08489b19f5ca9"
       },
       "baseTree": "4fbe028266d089667f10986bffed8780826f19c6",
-      "sourceTree": "f4d537f9dd2dccdb377910c17a4c7e50619d1df5"
+      "sourceTree": "a6ca98bf3b03cdbcb042b47e8a6e92132ddde32f"
     },
     "rc3": {
       "baseCommit": "38a6a5c965aa99ab525161efb7cc5cf1fe62fced",
-      "sourceCommit": "eb7d35e8c8f88fb1482033aaaec7318ee2b4e1bf",
+      "sourceCommit": "8c6765723e0d8116b892d33eb07e4b451cd5fc43",
       "patches": [
         {
           "file": "rc3/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -168,7 +168,7 @@
         },
         {
           "file": "rc3/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz",
-          "commit": "eb7d35e8c8f88fb1482033aaaec7318ee2b4e1bf"
+          "commit": "8c6765723e0d8116b892d33eb07e4b451cd5fc43"
         }
       ],
       "fixture": {
@@ -177,11 +177,11 @@
         "sha256": "bc597312bb8097636604398e866af0869c9feeff2cc808a14b853ffdd4d4a5f1"
       },
       "baseTree": "77ab54bbce37988207baa603b1d39aa9db9aeaaa",
-      "sourceTree": "67463752237ef6291e194097c51cb1c82acb46df"
+      "sourceTree": "95f389bdb48edc5f866ca108293d59cf70cca97d"
     },
     "rc5": {
       "baseCommit": "9c2670d3bce5275e0d1610272958121af87787bb",
-      "sourceCommit": "190c8e00b062dcf9150865ae21744afeea624f0c",
+      "sourceCommit": "d7d8b8f22194d2e271f5d732d94a22b084636af8",
       "patches": [
         {
           "file": "rc5/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -257,7 +257,7 @@
         },
         {
           "file": "rc5/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz",
-          "commit": "190c8e00b062dcf9150865ae21744afeea624f0c"
+          "commit": "d7d8b8f22194d2e271f5d732d94a22b084636af8"
         }
       ],
       "fixture": {
@@ -266,7 +266,7 @@
         "sha256": "4d56b235a252f3e877b50ad63d4b3a4f3b6ecb122d6493d531f7747bac7f2da1"
       },
       "baseTree": "6ec0fcdcaf38bdf8ffa6675e30b036dc104a1ece",
-      "sourceTree": "99bc47e843389e9cf79140a141c682880c409c1a"
+      "sourceTree": "0f9aa08d45634dd66ccfd64d628fa8df8a0f213d"
     }
   }
 }
