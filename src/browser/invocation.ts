@@ -78,7 +78,8 @@ export const browserInvocations = new InvocationLedger()
 
 /** Whether two epochs name the same document. */
 export function samePageEpoch(a: PageEpoch | undefined, b: PageEpoch | undefined): boolean {
-  return a?.frameId === b?.frameId && a?.loaderId === b?.loaderId
+  if (a === undefined || b === undefined) return false
+  return a.frameId === b.frameId && a.loaderId === b.loaderId
 }
 
 /** Stable error code extraction without recording the error message. */
