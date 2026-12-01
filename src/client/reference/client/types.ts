@@ -73,7 +73,7 @@ export interface RevealRequest {
   /**
    * Ask the plugin to move its page to the stored URL before locating.
    *
-   * "回到原文" means going there; without this the only answer for a sidebar
+   * "Return to original text" means going there; without this the only answer for a sidebar
    * parked on another page is "cannot locate".
    */
   readonly navigate?: boolean
