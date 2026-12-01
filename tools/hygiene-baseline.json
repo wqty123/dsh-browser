@@ -1,8 +1,10 @@
 {
-  "largeFiles": {
-  },
+  "largeFiles": {},
   "cjkFiles": {
-    "dev-docs/architecture.md": 1089,
+    "assets/browser-messages.mjs": 495,
+    "assets/browser-panel-locales.mjs": 2409,
+    "desktop-bridge/guest-proxy.mjs": 6,
+    "desktop-bridge/plugin-browser-bridge.js": 12,
     "dev-docs/development.md": 1381,
     "dev-docs/password-vault-design.md": 2164,
     "dev-docs/pr64-extension-status.md": 5,
@@ -17,7 +19,7 @@
     "docs/why-browser.md": 291,
     "src/bridge-compatibility.ts": 56,
     "src/browser-electron/entry-reference-capture.ts": 23,
-    "src/browser-electron/entry.ts": 254,
+    "src/browser-electron/entry.ts": 137,
     "src/browser-electron/open-slot.ts": 115,
     "src/browser-electron/profile-extension.ts": 3,
     "src/browser-electron/provider-core.ts": 10,
