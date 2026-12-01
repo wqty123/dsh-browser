@@ -1,5 +1,7 @@
 # Compatibility and boundaries
 
+<a id="宿主与安装"></a>
+
 ## Host and installation
 
 - **DSH version requirement:** `1.0.x` requires DSH **`>=0.2.2-rc.3 <0.3.0`** (CI continuously validates `0.2.2-rc.3`, `0.2.2-rc.5`, and `0.2.3-alpha.3`). Desktop shells still embedding `0.2.2-rc.1` (such as `dataelement/dsh-desktop` 0.14.0) should wait for the shell to upgrade its base, or remain on `0.5.8` for now.
