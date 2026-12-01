@@ -1,6 +1,5 @@
 {
-  "largeFiles": {
-  },
+  "largeFiles": {},
   "cjkFiles": {
     "dev-docs/HANDOVER-2026-11-15.md": 1846,
     "dev-docs/acceptance-2026-11-27.md": 892,
@@ -10,7 +9,6 @@
     "dev-docs/dsh-0.2.3-host-patch-task.md": 327,
     "dev-docs/issue-replies-2026-11-28-v1.1.0.md": 714,
     "dev-docs/issue-replies-2026-11-28.md": 1675,
-    "dev-docs/password-vault-design.md": 2164,
     "dev-docs/pr64-extension-status.md": 5,
     "dev-docs/pr64-maintenance.md": 11,
     "dev-docs/v1.1.0-bu-data-batching-task.md": 1013,
