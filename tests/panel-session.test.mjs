@@ -276,6 +276,25 @@ test('a Web iframe manual open refuses a DNS alias of the connected DSH host', a
   }
 })
 
+test('a Web iframe manual open checks every active window host for one conversation', async () => {
+  markWebPanelManualNavigation(true)
+  rememberPanelHost('dsh-one.example:3080', 'panel-task')
+  rememberPanelHost('dsh-two.example:3080', 'panel-task')
+  const originalLookup = dns.lookup
+  dns.lookup = async hostname => hostname === 'dsh-two.example'
+    ? [{ address: '198.51.100.8', family: 4 }]
+    : [{ address: '93.184.216.34', family: 4 }]
+  try {
+    const { run } = mount({ openPanel: async () => undefined })
+    await assert.rejects(run('open', { url: 'https://alias.example/', surface: 'panel' }), /guest proxy cannot safely load/)
+  } finally {
+    dns.lookup = originalLookup
+    markWebPanelManualNavigation(false)
+    clearLastOpen()
+    clearPanelHosts()
+  }
+})
+
 test('a Web iframe manual open refuses a target the guest proxy would reject', async () => {
   markWebPanelManualNavigation(true)
   clearLastOpen()

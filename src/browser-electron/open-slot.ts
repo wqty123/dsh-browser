@@ -15,6 +15,7 @@
  */
 const SLOT = '__dshBuiltinBrowserLastOpen'
 const HOSTS_SLOT = '__dshBuiltinBrowserPanelHosts'
+const PANEL_HOST_ACTIVE_MS = 5_000
 
 /**
  * Record an open request.
@@ -68,15 +69,21 @@ export function rememberPanelHost(authority: string | undefined, owner?: string)
   if (hostname === '') return
   const key = panelOwner(owner)
   const box = globalThis as unknown as Record<string, PanelHostEntry[]>
-  const entries = [{ owner: key, host: hostname, at: Date.now() }, ...(box[HOSTS_SLOT] ?? []).filter(entry => entry.owner !== key)]
+  const now = Date.now()
+  const entries = [{ owner: key, host: hostname, at: now }, ...(box[HOSTS_SLOT] ?? [])
+    .filter(entry => entry.owner !== key || entry.host !== hostname)
+    .filter(entry => now - entry.at <= PANEL_HOST_ACTIVE_MS)]
   box[HOSTS_SLOT] = entries.slice(0, 64)
 }
 
-/** The Host used by this conversation's connected sidebar, or the unkeyed host of an older client. */
-export function panelHostForOwner(owner: string | undefined): string | undefined {
+/** Active Hosts used by this conversation's connected sidebars, plus the unkeyed host of an older client. */
+export function panelHostsForOwner(owner: string | undefined, now = Date.now()): readonly string[] {
   const key = panelOwner(owner)
   const entries = (globalThis as unknown as Record<string, PanelHostEntry[] | undefined>)[HOSTS_SLOT] ?? []
-  return (entries.find(entry => entry.owner === key) ?? entries.find(entry => entry.owner === ''))?.host
+  return Object.freeze([...new Set(entries
+    .filter(entry => now - entry.at <= PANEL_HOST_ACTIVE_MS)
+    .filter(entry => entry.owner === key || entry.owner === '')
+    .map(entry => entry.host))])
 }
 
 /** Forget observed sidebar hosts; tests and plugin disposal use this to avoid cross-instance leakage. */
