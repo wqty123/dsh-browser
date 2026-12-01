@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 const VIEWPORT = {
   cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1254, clientHeight: 707 },
@@ -69,7 +70,7 @@ function makeCdpHost(metrics) {
 
 test('a native capture that disagrees with the page viewport is replaced by a CDP viewport clip', async () => {
   const host = makeHost({ width: 231, height: 960 })
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   await provider.screenshot(session)
@@ -80,7 +81,7 @@ test('a native capture that disagrees with the page viewport is replaced by a CD
 
 test('a native capture that matches the page viewport is kept', async () => {
   const host = makeHost({ width: 1254, height: 707 })
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   const shot = await provider.screenshot(session)
@@ -90,7 +91,7 @@ test('a native capture that matches the page viewport is kept', async () => {
 
 test('a capture with a different device scale factor but the same shape is kept', async () => {
   const host = makeHost({ width: 2508, height: 1414 })
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   await provider.screenshot(session)
@@ -102,7 +103,7 @@ test('a viewport screenshot is scaled by the viewport, never by the document siz
     cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1029, clientHeight: 769 },
     cssContentSize: { width: 4096, height: 5145 },
   })
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   const shot = await provider.screenshot(session, { maxWidth: 1280, maxHeight: 960 })
@@ -118,7 +119,7 @@ test('a high-DPI viewport is downscaled to the bitmap caps', async () => {
     cssContentSize: { width: 1029, height: 5145 },
     contentSize: { width: 2058, height: 10290 },
   })
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   const shot = await provider.screenshot(session, { maxWidth: 1280, maxHeight: 960 })
@@ -135,7 +136,7 @@ test('browser zoom converts the viewport clip to DIPs before applying bitmap cap
     cssContentSize: { width: 1000, height: 5000 },
     contentSize: { width: 1000, height: 5000 },
   })
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   const shot = await provider.screenshot(session, { maxWidth: 500, maxHeight: 960 })
@@ -151,7 +152,7 @@ test('a region clip is converted from document CSS pixels to capture DIPs', asyn
     cssVisualViewport: { clientWidth: 1000, clientHeight: 500, zoom: 0.5 },
     cssContentSize: { width: 1000, height: 5000 },
   })
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   await provider.screenshot(session, { clip: { x: 10, y: 20, width: 100, height: 200 } })
@@ -170,7 +171,7 @@ test('cancelling a region screenshot during its metrics lookup prevents the capt
     if (method === 'Page.captureScreenshot') return { data: Buffer.from('cdp').toString('base64') }
     return {}
   }
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   const controller = new AbortController()
@@ -188,7 +189,7 @@ test('a viewport width cap still downscales a wide viewport', async () => {
     cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1500, clientHeight: 1000 },
     cssContentSize: { width: 1500, height: 5145 },
   })
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   const shot = await provider.screenshot(session, { maxWidth: 1024, maxHeight: 960 })
@@ -204,7 +205,7 @@ test('a full-page screenshot still scales by the whole document', async () => {
     cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1029, clientHeight: 769 },
     cssContentSize: { width: 4096, height: 5145 },
   })
-  const provider = new ElectronBrowserProvider(host, { settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   const session = await provider.open()
   host.sent.length = 0
   await provider.screenshot(session, { fullPage: true, maxWidth: 1280, maxHeight: 960 })

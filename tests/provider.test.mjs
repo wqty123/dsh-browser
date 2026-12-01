@@ -9,6 +9,7 @@ import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { tabIn, testTab } from './canonical-fixtures.mjs'
 import { readTabHandle, resolveSessionHandle } from '../lib/browser/handles.js'
 import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 /**
  * A fake ElectronBrowserViewHost. `sendCommand` simulates the CDP surface the
@@ -628,7 +629,7 @@ for (const explicitError of [false, true]) test(`history and reload recover from
     return handle
   }
   const p = new ElectronBrowserProvider(host, {
-    history: { enabled: false }, settings: () => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, quiet: true } }),
+    history: { enabled: false }, execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, quiet: true } })),
   })
   try {
     const sid = await p.open()

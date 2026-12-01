@@ -53,3 +53,7 @@ export class SettingsExecutionAuthority implements ExecutionAuthority {
     return execution
   }
 }
+
+export function executionAuthorityForSettings(settings: () => BrowserSettings, capabilityHash = 'static-settings'): ExecutionAuthority {
+  return new SettingsExecutionAuthority({ settings, capabilityHash })
+}

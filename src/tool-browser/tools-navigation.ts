@@ -276,7 +276,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       }
       // Hand the page to the Web sidebar as well, except when the user explicitly selected an
       // installed Chrome/Edge channel (issue #106: do not double-open the page in the sidebar).
-      const selectedChannel = scope.settingsStore.get().browser.channel
+      const selectedChannel = scope.execution.current().policy.browser.channel
       if (selectedChannel !== 'chrome' && selectedChannel !== 'edge') {
         try { setLastOpen(args.url, Date.now()) } catch { /* best effort */ }
       }

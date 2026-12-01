@@ -15,7 +15,6 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { BrowserToolError, toBrowserToolError } from './errors.ts'
 import { CODE_PROMPT, CODE_TOOL, createCodeTool, type CatalogTool, type PagePulse } from './code-tool.ts'
 import { pageOperationValue } from './probe-client.ts'
-import { SettingsStore } from '../browser-electron/settings-store.ts'
 import { resolveTabHandle } from '../browser/handles.ts'
 import { readSurface, createState, liveStates, READ_ONLY_TOOLS, taskKey, type ToolScope, maxWaitFor, MAX_FILL_FIELDS, REGISTRATION_ORDER } from './state.ts'
 import { navigationTools } from './tools-navigation.ts'
@@ -24,14 +23,8 @@ import { observationTools } from './tools-observation.ts'
 import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
 import { referenceTools } from './tools-reference.ts'
-import { ptcRuntimeActive, registerTool } from '../compat/host-features.ts'
-import { projectTools, type ToolProjectionEntry } from '../compat/tool-projection.ts'
-import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
-import { compileCapabilityInventory } from '../compat/capability-inventory.ts'
-import { compileCompatibilityDecisions } from '../compat/decision-compiler.ts'
+import { createToolRuntime, ptcRuntimeActive, registerTool, type ToolProjectionEntry } from '../compat/tool-runtime.ts'
 import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
-import { readSettingsFacts } from '../compat/settings-facts.ts'
-import { compilePolicySnapshot } from '../compat/policy-snapshot.ts'
 
 export { READ_ONLY_TOOLS, internals } from './state.ts'
 
@@ -147,28 +140,14 @@ export function apply(ctx: Context, config: Config = {}): void {
    * @param definition - the tool to register.
    */
   // One store for this apply: it caches by mtime, so reading it per download is a stat, not a parse.
-  const settingsStore = new SettingsStore()
-
   const catalog = new Map<string, CatalogTool>()
   const loaded = new Set<string>()
   const projectedNames = [...new Set([...REGISTRATION_ORDER, CODE_TOOL, TAKEOVER_TOOL])]
-  let projection: ReadonlyMap<string, ToolProjectionEntry> = new Map()
-  let inventoryCacheKey: string | undefined
-  let initialPolicyRevision: string | undefined
-  try {
-    const facts = collectCompatibilityFacts()
-    const inventory = compileCapabilityInventory(facts)
-    inventoryCacheKey = inventory.cacheKey
-    const policy = compilePolicySnapshot(facts.settings, inventory.cacheKey, facts.generatedAt)
-    initialPolicyRevision = policy.revision
-    projection = projectTools(projectedNames, compileCompatibilityDecisions(inventory, policy))
-  } catch { projection = new Map() }
+  const runtime = createToolRuntime(projectedNames)
+  const projection = runtime.projection
   const projectionFor = (name: string): ToolProjectionEntry | undefined => projection.get(name)
-  const policyRevision = (): string | undefined => {
-    try { return compilePolicySnapshot(readSettingsFacts(), inventoryCacheKey ?? 'registration-projection-unavailable').revision } catch { return initialPolicyRevision }
-  }
-  const initialSettings = settingsStore.get()
-  const authEverUseful = initialSettings.credentials.allowRead !== false || initialSettings.actions.allowCredentialWrite !== false
+  const policyRevision = runtime.policyRevision
+  const authEverUseful = runtime.authEverUseful
   const initiallyVisible = (name: string): boolean => projectionFor(name)?.visible !== false && (name !== 'dsh_browser_auth' || authEverUseful)
   const registerSafely = (definition: ReturnType<typeof defineTool>): void => {
     try {
@@ -304,7 +283,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
   }
 
-  const scope: ToolScope = { ctx, config, state, takeovers, settingsStore, timeoutMs, maxWaitMs, maxFillFields, surface }
+  const scope: ToolScope = { ctx, config, state, takeovers, execution: runtime.execution, timeoutMs, maxWaitMs, maxFillFields, surface }
   const definitions = new Map([
     ...debugTools(scope), ...navigationTools(scope), ...observationTools(scope),
     ...interactionTools(scope), ...referenceTools(scope),

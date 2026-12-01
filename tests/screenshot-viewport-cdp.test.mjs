@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { SystemBrowserViewHost } from '../lib/browser-electron/system-browser.js'
 import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 function pngSize(dataUrl) {
   const data = Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ''), 'base64')
@@ -32,7 +33,7 @@ async function captureTallPage(t, extraArgs) {
     undefined,
     { managed: true },
   )
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false }, settings: () => DEFAULT_SETTINGS })
+  const provider = new ElectronBrowserProvider(host, { history: { enabled: false }, execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   t.after(() => {
     provider.dispose()
     host.dispose()

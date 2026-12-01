@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 
 import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 /** Host stub that records the lifecycle hooks it is asked for. */
 function makeHost() {
@@ -45,7 +46,7 @@ function makeHost() {
 }
 
 const withUi = (ui, host = makeHost()) => ({
-  p: new ElectronBrowserProvider(host, { settings: () => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, ...ui } }) }),
+  p: new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, ...ui } })) }),
   host,
 })
 
@@ -74,7 +75,7 @@ test('a carrier without the hook is unaffected', async () => {
   delete host.releasePage
   delete host.collapse
   const p = new ElectronBrowserProvider(host, {
-    settings: () => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, closeWithSession: true, autoExpandOnce: false } }),
+    execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, closeWithSession: true, autoExpandOnce: false } })),
   })
   const sid = await p.open()
   await p.close(sid)

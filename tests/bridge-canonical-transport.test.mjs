@@ -14,6 +14,7 @@ import { BridgeConnection } from '../lib/browser-electron/bridge-connection.js'
 import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
 import { apply } from '../lib/tool-browser/index.js'
 import { readTabHandle, resolveSessionHandle, tabWireId } from '../lib/browser/handles.js'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 test('registered tools retain canonical identity through runtime, provider, host and actual bridge TCP dispatch', { timeout: 15000 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), 'canonical-transport-'))
@@ -87,7 +88,7 @@ test('registered tools retain canonical identity through runtime, provider, host
   const host = await DesktopBridgeViewHost.discover('session-a')
   assert.ok(host)
   const provider = new ElectronBrowserProvider(host, { history: { enabled: false },
-    settings: () => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, closeWithSession: true } }),
+    execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, closeWithSession: true } })),
   })
   const ctx = new Context()
   const runtime = new BrowserRuntime(ctx)

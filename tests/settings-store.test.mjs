@@ -8,6 +8,7 @@ import { join } from 'node:path'
 
 import { DEFAULT_SETTINGS, SettingsStore, resolveSettings } from '../lib/browser-electron/settings-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
+import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 /** A unique settings file per test. */
 function settingsFile() {
@@ -145,7 +146,7 @@ test('the provider honours a settings switch flipped at runtime', async () => {
   const history = join(mkdtempSync(join(tmpdir(), 'dsh-settings-hist-')), 'history.jsonl')
   const p = new ElectronBrowserProvider(makeHost(), {
     history: { file: history },
-    settings: () => settings,
+    execution: executionAuthorityForSettings(() => settings),
   })
   const sid = await p.open()
 

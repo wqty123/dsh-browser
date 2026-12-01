@@ -5,9 +5,9 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { BrowserTakeovers } from './takeover.ts'
-import { readFileSync } from 'node:fs'
 import type { defineTool } from '@deepseek-ai/dsh-tools'
-import { SettingsStore, settingsPath } from '../browser-electron/settings-store.ts'
+import type { ExecutionAuthority } from '../compat/execution-authority.ts'
+import { readToolSurface } from '../compat/tool-runtime.ts'
 import { assertCapability, CDP_CARRIER_CAPABILITIES, WEB_PANEL_CAPABILITIES, type BrowserSessionId, type CarrierCapabilities } from '../browser/types.ts'
 import { MAX_FILL_FIELDS, TOOL_WAIT_MIN_MS, TOOL_WAIT_RESERVE_MS } from '../../assets/browser-policy.mjs'
 import type { Config } from './index.ts'
@@ -23,23 +23,7 @@ export { exitCleanups, registerExitCleanup } from '../browser/session-authority.
  * @returns the configured surface, defaulting to "panel".
  */
 export function readSurface(): 'panel' | 'builtin' {
-  // A host that already resolved the surface declares it; otherwise the plugin's own settings file under
-  // the live DSH_HOME decides. No machine-specific path is consulted.
-  const declared = (globalThis as unknown as Record<string, unknown>).__dshBrowserSurface
-  if (declared === 'builtin') return 'builtin'
-  try {
-    const raw = readFileSync(settingsPath(), 'utf8').replace(/^\uFEFF/u, '')
-    const parsed = JSON.parse(raw) as { browser?: { surface?: unknown; channel?: unknown } }
-    const surface = parsed.browser?.surface
-    if (surface === 'builtin' || surface === 'panel') return surface
-    // Issue #106 & Scheme C: an explicit installed browser channel (chrome / edge) or standalone
-    // Electron channel (electron) must drive that browser carrier rather than falling into the
-    // Web iframe / Desktop sidebar panel by default.
-    const channel = parsed.browser?.channel
-    if (channel === 'chrome' || channel === 'edge' || channel === 'electron') return 'builtin'
-  } catch { /* no settings yet */ }
-  if (declared === 'panel') return 'panel'
-  return 'panel'
+  return readToolSurface()
 }
 
 /**
@@ -270,7 +254,7 @@ export interface ToolScope {
   readonly config: Config
   readonly state: ToolBrowserState
   readonly takeovers: BrowserTakeovers
-  readonly settingsStore: SettingsStore
+  readonly execution: ExecutionAuthority
   readonly timeoutMs: number
   readonly maxWaitMs: number
   readonly maxFillFields: number

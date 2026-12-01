@@ -15,9 +15,13 @@
 - fallback 必须显式记录 `CompatibilityDecision`；不得静默切换 carrier。
 - `unknown` 不得当成 `available`。
 
-## 当前过渡状态
+## 执行期策略边界
 
-现有代码仍有过渡性例外：`tool-browser/index.ts` 使用 `compat/host-features.ts` 的注册/probe helper，settings 也由 tool state 直接读取。这些例外在 L1/L2 完成前保留，但新增代码不得扩大该方向；新的兼容事实、决策和报告必须先进入 `src/compat` 的契约层。
+原始 settings 文件只能由 composition root、`SettingsStore` 和 `src/compat` 的事实/运行时适配层读取。tool layer 不直接读取 settings、不直接 probe 宿主，也不直接编译 facts；它只消费 `src/compat/tool-runtime.ts` 提供的 projection、`ExecutionAuthority` 和注册适配结果。
+
+provider 也不直接读取 raw settings。执行期权限与行为偏好通过 `ExecutionAuthority.current()` 以 `ExecutionSnapshot` 注入：provider 继续使用 `policy.gates` 做最后防线，但只能看到编译后的 policy/preferences，看不到 settings 文件、storage 实现或原始 JSON。`ExecutionSnapshot.revision` 同时覆盖 policy revision 与 runtime-preferences revision。
+
+工具注册生命周期仍是显式的 `startup-static`：projection 不把启动后重新打开的 gate 动态加回模型工具面；live execution policy 仍会约束每一次实际调用。恢复已隐藏工具需要重启 DSH 或宿主提供的插件重载。
 
 ## L1 只读事实层
 

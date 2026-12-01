@@ -19,19 +19,18 @@ function importsOf(path) {
   return [...source.matchAll(/(?:import|export)\s+(?:type\s+)?(?:[^'";]+\s+from\s+)?['"]([^'"]+)['"]/gu)].map(match => match[1])
 }
 
-const transitionalToolImports = new Set([
-  'src/tool-browser/index.ts',
-  'src/tool-browser/state.ts',
-])
-const forbiddenToolImport = /(?:^|\/)(?:compat\/(?:host-features|collect-facts)|browser-electron\/settings-store)\.ts$/u
+const forbiddenToolImport = /(?:^|\/)browser-electron\/settings-store\.ts$/u
+const compatImport = /(?:^|\/)compat\/([^/']+)\.ts$/u
+const allowedToolCompatImports = new Set(['tool-runtime', 'execution-authority', 'contracts', 'error-codes'])
 
-test('tool-layer host probes and settings imports cannot spread beyond the documented transition files', () => {
+test('tool-layer host probes and settings imports stay behind the compatibility runtime', () => {
   const offenders = []
   for (const path of sources) {
     const relative = path.slice(root.length + 1)
-    if (!relative.startsWith('src/tool-browser/') || transitionalToolImports.has(relative)) continue
+    if (!relative.startsWith('src/tool-browser/')) continue
     for (const specifier of importsOf(path)) {
-      if (forbiddenToolImport.test(specifier)) offenders.push(`${relative}: ${specifier}`)
+      const compat = compatImport.exec(specifier)
+      if (forbiddenToolImport.test(specifier) || (compat !== null && !allowedToolCompatImports.has(compat[1]))) offenders.push(`${relative}: ${specifier}`)
     }
   }
   assert.deepEqual(offenders, [])
@@ -43,7 +42,7 @@ test('compatibility contracts stay serialization-first and dependency-free', () 
 })
 
 test('new provider code does not import the settings store directly', () => {
-  const allowed = new Set(['src/browser-electron/provider-core.ts', 'src/browser-electron/system-browser.ts'])
+  const allowed = new Set(['src/browser-electron/system-browser.ts'])
   const offenders = []
   for (const path of sources) {
     const relative = path.slice(root.length + 1)

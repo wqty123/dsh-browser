@@ -81,6 +81,8 @@ import { CARRIER_REFRESH_MIN_INTERVAL_MS, handleRuntimeProvision, handleRuntimeS
 import { COMPAT_REPORT_ROUTE, handleCompatReport } from './compat-route.ts'
 import { AUDIT_ROUTE, handleAudit } from './audit-route.ts'
 import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
+import { SettingsExecutionAuthority } from '../compat/execution-authority.ts'
+import { compatibilityInventory } from '../compat/tool-runtime.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
 import { createShortcutStore, type ShortcutSettings } from './startpage-shortcuts.ts'
 import { createReferenceService, setReferenceCaptureActionHandler } from '../browser-reference/service.ts'
@@ -248,6 +250,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // discarded value (a mistyped channel, most of all) is reported instead of being silently
   // replaced by the default — "my setting did nothing" and "I misspelled it" must not look alike.
   const settings = new SettingsStore(undefined, message => ctx.logger?.warn?.(message))
+  const execution = new SettingsExecutionAuthority({ settings: () => settings.get(), capabilityHash: () => compatibilityInventory()?.cacheKey ?? 'capability-probe-unavailable' })
 
   /**
    * The provider currently serving `ctx.browser`, kept for diagnostics only.
@@ -273,7 +276,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     downloadDir: config.downloadDir,
     snapshotMaxElements: config.snapshotMaxElements,
     contentMaxChars: config.contentMaxChars,
-    settings: () => settings.get(),
+    execution,
   }
 
   let panelOpening: Promise<{ host: DesktopBridgeViewHost; provider: ElectronBrowserProvider } | undefined> | undefined
@@ -294,7 +297,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     }
     if (panelOpening === undefined) {
       const opening = (async () => {
-        const host = await DesktopBridgeViewHost.discover(sessionId, () => settings.get().ui.quiet)
+        const host = await DesktopBridgeViewHost.discover(sessionId, () => execution.current().preferences.ui.quiet)
         if (host === undefined) return undefined
         if (panelsDisposed) { host.dispose(); return undefined }
         const provider = new ElectronBrowserProvider(host, providerConfig)
@@ -336,7 +339,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       for (const pause of [0, 1_000, 3_000, 8_000]) {
         signal.throwIfAborted()
         if (pause > 0) await wait(pause, undefined, { signal })
-        const sidebar = await DesktopBridgeViewHost.discover(sessionId, () => settings.get().ui.quiet)
+        const sidebar = await DesktopBridgeViewHost.discover(sessionId, () => execution.current().preferences.ui.quiet)
         if (sidebar !== undefined) return sidebar
         if (DesktopBridgeViewHost.refusedIframePanel()) break
       }
@@ -599,7 +602,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // still gets a working browser instead of "exited immediately after launch" — issue #32.
       ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'launched-plugin-profile'
       const managed = new SystemBrowserViewHost(detected, profileDir, [], !persist ? profileDir : undefined,
-        undefined, settings.get().browser.headless, () => settings.get().ui.quiet,
+        undefined, settings.get().browser.headless, () => execution.current().preferences.ui.quiet,
         undefined, { managed: true })
       adopt(settings.get().browser.systemProfile === 'user' ? new PreferredBrowserViewHost(channel, managed) : managed,
         `will drive the installed ${detected.kind} (${detected.path}${persist ? '' : ', ephemeral profile'})`)
