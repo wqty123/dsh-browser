@@ -37,7 +37,6 @@ export function bundledModule(path, source = clientBundle()) {
 const PANEL_MODULES = [
   'assets/browser-policy.mjs',
   'assets/browser-messages.mjs',
-  'assets/browser-panel-locales.mjs',
   'src/compat/host-features.ts',
   'src/compat/user-actions.ts',
   'src/client/settings/panel-css.ts',
@@ -55,7 +54,13 @@ const PANEL_MODULES = [
  * The built settings panel wrapped as a ModuleLoader bundle of its own: `factory(require)` returns
  * the panel's `{ name, inject, apply }`, with `require` being the only thing a test supplies.
  */
+function localeModulePaths(modules = bundledModules()) {
+  return [...modules.keys()].filter(path => path.startsWith('assets/browser-panel-locales/'))
+}
+
 export function settingsPanelBundle() {
-  const code = PANEL_MODULES.map(path => bundledModule(path)).join('\n')
+  const modules = bundledModules()
+  const paths = [...PANEL_MODULES.slice(0, 2), ...localeModulePaths(modules), ...PANEL_MODULES.slice(2)]
+  const code = paths.map(path => modules.get(path) ?? bundledModule(path)).join('\n')
   return `window.__ModuleLoader__.load({ factory(require) {\n${code}\nreturn loadSettingsPanel(require);\n} })`
 }
