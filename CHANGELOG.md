@@ -2,6 +2,13 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
+## 1.2.1（2026-12-01）— 修复 npm 1.2.0 的宿主补丁规格 0 字节
+
+- **1.2.0 的发布包里 5 个 alpha3 宿主补丁规格是 0 字节**（`v023-alpha3-revision1/2/3/4/6.json.gz`）。`apply.mjs` 在模块加载期 `gunzipSync` 它们，抛 `Z_BUF_ERROR`，`browser-electron` 的 fiber 因此从未激活，载体整体失效，任何浏览器工具都报 `no browser provider is registered`（issue #188）。
+- **规格加载改为容错**：新增 `dsh-host-patch/spec-load.mjs`，逐个读取规格；缺失、空文件、损坏的 gzip 都被跳过，只丢那一条修订，载体照常启动。
+- **出包前拒绝空文件**：`scripts/pack.mjs` 现在会扫描暂存树，任何 0 字节文件都会让打包失败并列出路径——同类的截断不会再进到 npm。
+- **`.gitattributes` 给 `*.gz` 标注 `binary`**，避免文本归一化把二进制规格当成文本处理。
+- 回归测试：`tests/host-patch-spec-load.test.mjs`（含"某个修订 0 字节时 `apply.mjs` 仍能 import"）、`tests/pack-consumer-paths.test.mjs`（空文件被报出）。
 ## 1.2.0（2026-11-30）— DSH 0.2.3-alpha.3 适配与修复批次
 
 合入 alpha3 适配与修复批次（PR #149–#184）：

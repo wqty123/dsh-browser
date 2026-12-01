@@ -2,18 +2,28 @@ import * as fs from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join, resolve, relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gunzipSync } from 'node:zlib'
 import { stripLegacyBridge } from './legacy-bridge.mjs'
+import { readSpec, readSpecs } from './spec-load.mjs'
 
-const specs = ['rc3', 'rc5', 'tauri', 'v023-alpha2', 'v023-alpha3'].map(name => JSON.parse(fs.readFileSync(new URL(`./${name}.json`, import.meta.url), 'utf8')))
-const previousSpecs = ['rc3', 'rc5'].flatMap(name => [9, 8, 7, 6, 5, 4, 3, 2, 1].map(revision =>
-  JSON.parse(revision >= 3
-    ? gunzipSync(fs.readFileSync(new URL(`./${name}-revision${revision}.json.gz`, import.meta.url))).toString('utf8')
-    : fs.readFileSync(new URL(`./${name}-revision${revision}.json`, import.meta.url), 'utf8'))))
-  .concat(JSON.parse(fs.readFileSync(new URL('./tauri-revision1.json', import.meta.url), 'utf8')))
+// Every spec is read tolerantly: a shipped tarball once carried five 0-byte alpha3 revisions, and a
+// module-level gunzip throw took the whole `browser-electron` fiber down with it (issue #188). A
+// revision that cannot be read is skipped; the carrier still starts and the readable specs still work.
+const specNames = ['rc3', 'rc5', 'tauri', 'v023-alpha2', 'v023-alpha3']
+const specs = readSpecs(specNames.map(name => new URL(`./${name}.json`, import.meta.url)))
+const revisions = [9, 8, 7, 6, 5, 4, 3, 2, 1]
+const previousSpecs = ['rc3', 'rc5'].flatMap(name => revisions.flatMap(revision => {
+  // Revision 3 and later shipped gzipped; earlier ones are plain JSON.
+  const url = new URL(`./${name}-revision${revision}.json${revision >= 3 ? '.gz' : ''}`, import.meta.url)
+  const spec = readSpec(url, { gzip: revision >= 3 })
+  return spec === undefined ? [] : [spec]
+}))
+  .concat(readSpecs([new URL('./tauri-revision1.json', import.meta.url)]))
   // rev5 never shipped (the re-quit watchdog was superseded by the rev6 direct exit before
   // release), so no install can carry it: previous specs jump straight from rev4 to rev6.
-  .concat([6, 4, 3, 2, 1].map(revision => Object.assign(JSON.parse(gunzipSync(fs.readFileSync(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url))).toString('utf8')), { alpha3: revision })))
+  .concat([6, 4, 3, 2, 1].flatMap(revision => {
+    const spec = readSpec(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url), { gzip: true })
+    return spec === undefined ? [] : [Object.assign(spec, { alpha3: revision })]
+  }))
 const suffix = '.before-dsh-host-patch'
 const digest = value => createHash('sha256').update(value).digest('hex')
 

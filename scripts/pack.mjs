@@ -9,10 +9,10 @@
  * package.json already lists everything a consumer needs; this script copies the checkout, lets
  * `files` govern the tarball, and refuses to pack when a consumer-critical path is missing.
  */
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stagePublishManifest } from './publish-manifest.mjs'
 
@@ -64,6 +64,30 @@ export function missingConsumerPaths(target) {
 }
 
 /**
+ * List files that exist but carry no bytes — a tarball that ships one of these is broken in a way
+ * the file list cannot show. The published 1.2.0 carried five 0-byte `v023-alpha3-revision*.json.gz`
+ * files, which made `apply.mjs` throw while `browser-electron` was imported, so no browser provider
+ * was ever registered (issue #188).
+ * @param target - the staging directory.
+ * @param options - `include` to limit the scan to matching extensions.
+ * @returns the empty paths, relative to `target`.
+ */
+export function zeroByteFiles(target, options = {}) {
+  const found = []
+  const walk = directory => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const full = join(directory, entry.name)
+      if (entry.isDirectory()) { walk(full); continue }
+      if (!entry.isFile()) continue
+      if (options.include !== undefined && !options.include.some(extension => entry.name.endsWith(extension))) continue
+      if (statSync(full).size === 0) found.push(relative(target, full).split('\\').join('/'))
+    }
+  }
+  walk(target)
+  return found.sort()
+}
+
+/**
  * Build and pack.
  * @param options - build first (default true) and where to put the tarball.
  * @returns the tarball path.
@@ -81,6 +105,8 @@ export function pack(options = {}) {
     writeFileSync(join(staging, 'package.json'), `${JSON.stringify(staged, null, 2)}\n`, 'utf8')
     const missing = missingConsumerPaths(staging)
     if (missing.length > 0) throw new Error(`staged package is missing ${missing.join(', ')}`)
+    const empty = zeroByteFiles(staging)
+    if (empty.length > 0) throw new Error(`staged package contains empty files: ${empty.join(', ')}`)
     const packed = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['pack', '--json'], { cwd: staging, encoding: 'utf8', shell: process.platform === 'win32' })
     if ((packed.status ?? 1) !== 0) throw new Error(`npm pack failed: ${packed.stderr ?? packed.stdout ?? ''}`)
     const report = JSON.parse(packed.stdout)

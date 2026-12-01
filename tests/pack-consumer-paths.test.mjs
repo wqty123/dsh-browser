@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stagePublishManifest } from '../scripts/publish-manifest.mjs'
-import { missingConsumerPaths, CONSUMER_PATHS } from '../scripts/pack.mjs'
+import { missingConsumerPaths, zeroByteFiles, CONSUMER_PATHS } from '../scripts/pack.mjs'
 
 test('the staged manifest keeps the files list that governs the tarball', () => {
   const manifest = {
@@ -35,5 +35,14 @@ test('a staged tree missing a runtime path is refused', () => {
     assert.deepEqual(missingConsumerPaths(root), [], 'a complete tree passes')
     rmSync(join(root, 'browser-extension', 'constants.mjs'))
     assert.deepEqual(missingConsumerPaths(root), ['browser-extension/constants.mjs'], 'the exact path is named')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+test('an empty file in the staged tree is reported, so it cannot be published', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pack-empty-'))
+  try {
+    mkdirSync(join(root, 'dsh-host-patch'), { recursive: true })
+    writeFileSync(join(root, 'dsh-host-patch', 'v023-alpha3-revision4.json.gz'), Buffer.alloc(0))
+    writeFileSync(join(root, 'dsh-host-patch', 'ok.json'), '{}')
+    assert.deepEqual(zeroByteFiles(root), ['dsh-host-patch/v023-alpha3-revision4.json.gz'])
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
