@@ -11,12 +11,14 @@ import { BrowserToolError } from './errors.ts'
 import { credentialSurrogates } from '../browser/credentials.ts'
 import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, type ProbeRow, runChecks } from './probe-client.ts'
 import { formatSnapshot } from './tools-observation.ts'
+import { openCredentialVault } from '../browser-electron/credential-vault.ts'
 
 /**
  * Define this module's tools for one apply.
  * @param scope - the apply's context, settings and per-apply state.
  * @returns the tool definitions, for the entry to register.
  */
+
 const DO_STEP_KINDS = ['open', 'tap', 'field', 'type', 'key', 'scroll', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check']
 const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { open: { type: 'json', required: true } } },
@@ -147,6 +149,69 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       else state.restrictedByTask.set(taskKey(exec), [...allowed])
       const current = state.restrictedByTask.get(taskKey(exec))
       return { restrictedTo: current === undefined ? [] : [...current] }
+    },
+  }))
+
+
+  tools.push(defineTool({
+    name: 'dsh_browser_fill_saved_login',
+    description: 'Fill the single saved login matching the active page exact origin after fresh human approval. Never returns or exposes the password, never lists accounts, never submits the form, and refuses ambiguous accounts, cross-origin frames, navigation changes, and hosts without user approval. Available only when settings credentials.agentPasswordFill is "confirm" and arbitrary JavaScript execution is off.',
+    parameters: {},
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: {
+        filled: { type: 'boolean', required: true },
+        fields: { type: 'array', items: { type: 'string' }, required: true },
+        submitted: { type: 'boolean', required: true },
+      } },
+      render: (_args, value) => [{ type: 'text', text: value.filled ? 'Filled the saved sign-in; the form was not submitted.' : 'Saved sign-in was not filled.' }],
+    },
+    timeoutMs,
+    isConcurrencySafe: () => false,
+    async execute(_args, exec) {
+      assertAllowed(state, 'dsh_browser_fill_saved_login', taskKey(exec))
+      const gates = execution.current().policy.gates
+      if (!gates.agentPasswordFill) throw new BrowserToolError('browser: agent saved-password fill is switched off in settings (Browser → credentials)', 'BROWSER_CREDENTIAL_FILL_DISABLED')
+      const browser = ctx.get('browser')
+      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
+      const owner = taskKey(exec)
+      const session = await ensureSession(browser, state, owner, agentOf(exec))
+      const epochBefore = await browser.pageEpoch?.(session, exec.signal)
+      const snapshot = await browser.snapshot(session, exec.signal)
+      const origin = new URL(snapshot.url).origin
+      const vault = await openCredentialVault()
+      const matches = vault.list(origin)
+      if (matches.length !== 1) throw new BrowserToolError(matches.length === 0 ? 'browser: no saved login matches this exact origin' : 'browser: multiple saved logins match this origin; choose one in the browser chrome first', 'BROWSER_CREDENTIAL_FILL_AMBIGUOUS')
+      const meta = matches[0]
+      const approval = ctx.get('approval' as never) as unknown as { request(request: {
+        agent: ToolRunContext['agent']; toolName: string; reason: string; displayReason: { en: string; zh: string };
+        callId: ToolRunContext['callId']; signal: AbortSignal;
+      }): Promise<TakeoverDecision> } | undefined
+      if (approval === undefined) throw new BrowserToolError('browser: this host cannot ask the user to confirm saved-password fill', 'BROWSER_CREDENTIAL_FILL_CONFIRMATION_REQUIRED')
+      const decision = await approval.request({
+        agent: exec.agent,
+        toolName: 'dsh_browser_fill_saved_login',
+        callId: exec.callId,
+        reason: `Allow filling the saved login for ${meta.username} on ${origin}? The password is not shown to the agent and the form is not submitted.`,
+        displayReason: {
+          en: `Allow filling the saved login for ${meta.username} on ${origin}? The password is not shown to the agent and the form is not submitted.`,
+          zh: `允许在 ${origin} 填充 ${meta.username} 的已保存登录信息吗？密码不会展示给 Agent，也不会自动提交表单。`,
+        },
+        signal: exec.signal,
+      })
+      if (decision !== 'allowed-once') throw new BrowserToolError('browser: saved-password fill was not approved', 'BROWSER_CREDENTIAL_FILL_CONFIRMATION_REQUIRED')
+      const approvedAt = Date.now()
+      const epochAfter = await browser.pageEpoch?.(session, exec.signal)
+      if (epochBefore === undefined || epochAfter === undefined || JSON.stringify(epochBefore) !== JSON.stringify(epochAfter)) {
+        throw new BrowserToolError('browser: the approved document changed or cannot be verified', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
+      }
+      if (!execution.live().policy.gates.agentPasswordFill) throw new BrowserToolError('browser: agent saved-password fill was switched off while approval was pending', 'BROWSER_CREDENTIAL_FILL_DISABLED')
+      if (typeof browser.fillSavedLogin !== 'function') throw new BrowserToolError('browser: this carrier cannot broker saved-password fill', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
+      if (Date.now() - approvedAt > 30_000) throw new BrowserToolError('browser: saved-password fill approval expired before use', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
+      const result = await browser.fillSavedLogin(session, { credentialId: meta.id, origin, expectedEpoch: epochBefore }, exec.signal)
+      if (!result.ok) throw new BrowserToolError(`browser: saved-password fill failed: ${String(result.exception).slice(0, 200)}`, 'BROWSER_CREDENTIAL_FILL_PAGE_UNSAFE')
+      const value = typeof result.value === 'string' ? JSON.parse(result.value) as { filled?: number; username?: boolean; password?: boolean } : result.value as { filled?: number; username?: boolean; password?: boolean }
+      if (value?.password !== true || Number(value.filled ?? 0) < 1) throw new BrowserToolError('browser: no usable login form was found on the exact-origin page', 'BROWSER_CREDENTIAL_FILL_PAGE_UNSAFE')
+      return { filled: true, fields: [value.username === true ? 'username' : undefined, 'password'].filter((field): field is string => field !== undefined), submitted: false }
     },
   }))
 

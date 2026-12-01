@@ -2,7 +2,7 @@
 import type { CarrierName } from './contracts.ts'
 
 export type FeatureTier = 'T0' | 'T1' | 'T2' | 'T3' | 'T4'
-export type PolicyGateName = 'execute' | 'download' | 'credentialRead' | 'credentialWrite' | 'remoteView' | 'history'
+export type PolicyGateName = 'execute' | 'download' | 'credentialRead' | 'credentialWrite' | 'agentPasswordFill' | 'remoteView' | 'history'
 
 export interface BrowserFeature {
   readonly id: string
@@ -31,6 +31,7 @@ export const BROWSER_FEATURES = Object.freeze([
   feature({ id: 'browser.execute', tier: 'T2', capabilities: ['cdp'], gates: ['execute'], tools: ['dsh_browser_execute', 'dsh_browser_do'] }),
   feature({ id: 'browser.download', tier: 'T2', capabilities: ['cdp', 'download'], gates: ['download'], tools: ['dsh_browser_download'] }),
   feature({ id: 'browser.auth', tier: 'T2', capabilities: ['cdp', 'cookies'], gates: ['credentialRead', 'credentialWrite'], tools: ['dsh_browser_auth'] }),
+  feature({ id: 'browser.passwordFill', tier: 'T2', capabilities: ['cdp', 'interaction'], gates: ['agentPasswordFill'], tools: ['dsh_browser_fill_saved_login'] }),
   feature({ id: 'browser.tabs', tier: 'T2', capabilities: ['cdp', 'tabs'], gates: [], tools: ['dsh_browser_list_tabs', 'dsh_browser_switch_tab', 'dsh_browser_close_tab'] }),
   feature({ id: 'browser.session', tier: 'T2', capabilities: ['cdp'], gates: [], tools: ['dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_shortcuts'] }),
   feature({ id: 'browser.takeover', tier: 'T2', capabilities: ['visible-controllable-carrier'], gates: [], tools: ['dsh_browser_request_takeover'] }),

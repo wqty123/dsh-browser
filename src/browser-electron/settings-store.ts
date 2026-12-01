@@ -117,6 +117,10 @@ export interface BrowserSettings {
   /** Whether the agent may read cookies / export login state. */
   readonly credentials: {
     readonly allowRead: boolean
+    /** Whether the agent may request a user-confirmed saved-password fill. */
+    readonly agentPasswordFill: 'off' | 'confirm'
+    /** Master-key protector preference for the credential vault. */
+    readonly keyProtection: 'auto' | 'os-required' | 'file-key'
   }
   /**
    * Live view of the browser for a remote operator (issue #34).
@@ -185,7 +189,7 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   vision: { strategy: 'auto' },
   // External browsers require an explicit choice; automatic modes never open native windows.
   browser: { channel: 'sidebar', headless: 'auto', systemProfile: 'plugin' },
-  credentials: { allowRead: true },
+  credentials: { allowRead: true, agentPasswordFill: 'off', keyProtection: 'auto' },
   // Off unless the host turns it on. A frame can show a CAPTCHA, an account name, or logged-in
   // content, so watching is an explicit decision rather than something a remote client can arrange.
   remoteView: { enabled: false },
@@ -239,7 +243,7 @@ function gate(value: unknown, fallback: boolean): boolean {
  */
 const SETTINGS_WHEN_UNREADABLE: BrowserSettings = {
   ...DEFAULT_SETTINGS,
-  credentials: { allowRead: false },
+  credentials: { allowRead: false, agentPasswordFill: 'off', keyProtection: 'auto' },
   actions: { allowExecute: false, allowDownload: false, allowCredentialWrite: false },
 }
 
@@ -401,6 +405,10 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
       allowRead: credentials === undefined
         ? false
         : gate(credentialsUsable.allowRead, DEFAULT_SETTINGS.credentials.allowRead),
+      agentPasswordFill: credentials !== undefined && (credentialsUsable as { agentPasswordFill?: unknown }).agentPasswordFill === 'confirm' ? 'confirm' : 'off',
+      keyProtection: ['auto', 'os-required', 'file-key'].includes(String((credentialsUsable as { keyProtection?: unknown }).keyProtection))
+        ? String((credentialsUsable as { keyProtection?: unknown }).keyProtection) as 'auto' | 'os-required' | 'file-key'
+        : DEFAULT_SETTINGS.credentials.keyProtection,
     },
     actions: {
       allowExecute: actions === undefined

@@ -148,7 +148,8 @@
       "credentialRead": true,
       "credentialWrite": true,
       "remoteView": false,
-      "history": true
+      "history": true,
+      "agentPasswordFill": false
     },
     "actionsUnreadable": {
       "execute": false,
@@ -156,7 +157,8 @@
       "credentialRead": true,
       "credentialWrite": false,
       "remoteView": false,
-      "history": true
+      "history": true,
+      "agentPasswordFill": false
     },
     "allOff": {
       "execute": false,
@@ -164,7 +166,8 @@
       "credentialRead": false,
       "credentialWrite": false,
       "remoteView": false,
-      "history": true
+      "history": true,
+      "agentPasswordFill": false
     }
   },
   "errorTaxonomy": {
@@ -190,6 +193,30 @@
     },
     "BROWSER_TOOL_FAILED": {
       "reasonCode": "tool-failed",
+      "userAction": "retry"
+    },
+    "BROWSER_CREDENTIAL_FILL_DISABLED": {
+      "reasonCode": "credential-fill-gate-off",
+      "userAction": "open-settings"
+    },
+    "BROWSER_CREDENTIAL_FILL_AMBIGUOUS": {
+      "reasonCode": "credential-fill-ambiguous",
+      "userAction": "open-settings"
+    },
+    "BROWSER_CREDENTIAL_FILL_ORIGIN_MISMATCH": {
+      "reasonCode": "credential-fill-origin-mismatch",
+      "userAction": "retry"
+    },
+    "BROWSER_CREDENTIAL_FILL_CONFIRMATION_REQUIRED": {
+      "reasonCode": "credential-fill-confirmation-required",
+      "userAction": "open-settings"
+    },
+    "BROWSER_CREDENTIAL_FILL_EXPIRED": {
+      "reasonCode": "credential-fill-expired",
+      "userAction": "retry"
+    },
+    "BROWSER_CREDENTIAL_FILL_PAGE_UNSAFE": {
+      "reasonCode": "credential-fill-page-unsafe",
       "userAction": "retry"
     }
   },

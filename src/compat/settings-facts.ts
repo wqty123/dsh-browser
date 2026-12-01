@@ -28,6 +28,7 @@ export function gatesFromSettings(settings: BrowserSettings): PolicySnapshot['ga
     download: settings.actions.allowDownload,
     credentialRead: settings.credentials.allowRead,
     credentialWrite: settings.actions.allowCredentialWrite,
+    agentPasswordFill: settings.credentials.agentPasswordFill === 'confirm' && settings.actions.allowExecute !== true,
     remoteView: settings.remoteView.enabled,
     history: settings.history.enabled,
   })

@@ -691,6 +691,8 @@ export interface BrowserProvider {
   navigate(session: BrowserSessionId, request: BrowserNavigateRequest, signal?: AbortSignal): Promise<void>
   /** Execute JS in the active tab's page context. */
   execute(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
+  /** Fill one vault credential by id without exposing its password through the browser seam. */
+  fillSavedLogin?(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult>
 
   /** Read the active main-document epoch without starting or recreating a page, when the carrier exposes one. */
   pageEpoch?(session: BrowserSessionId, signal?: AbortSignal): Promise<PageEpoch | undefined>

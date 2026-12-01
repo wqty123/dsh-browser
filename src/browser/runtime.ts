@@ -378,6 +378,13 @@ export class BrowserRuntime extends Service {
     return this.resolveProvider(session).execute(session, request, signal)
   }
 
+  /** Broker a fixed saved-login fill through the provider; the secret never crosses this seam. */
+  async fillSavedLogin(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    const provider = this.resolveProvider(session)
+    if (provider.fillSavedLogin === undefined) throw new BrowserError('browser: carrier cannot broker saved-password fill', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
+    return provider.fillSavedLogin(session, request, signal)
+  }
+
   /** Execute one provider-owned page operation with validated operation names. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
     const provider = this.resolveProvider(session)

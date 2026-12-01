@@ -1,4 +1,6 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
+import { openCredentialVault } from './credential-vault.ts'
+import { fillLoginScript } from './fill-login-script.ts'
 import type { RawCaptureResult } from '../browser-reference/page-script.ts'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -518,7 +520,23 @@ export abstract class ProviderCore {
     return this.evaluatePage(session, request, signal)
   }
 
-  protected async evaluatePage(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+  /** Fill one vault credential without returning its password through the provider seam. */
+  async fillSavedLogin(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    if (request.expectedEpoch !== undefined) {
+      const epochReader = (this as unknown as { pageEpoch?: (session: BrowserSessionId, signal?: AbortSignal) => Promise<unknown> }).pageEpoch
+      const currentEpoch = await epochReader?.call(this, session, signal)
+      if (currentEpoch === undefined || JSON.stringify(currentEpoch) !== JSON.stringify(request.expectedEpoch)) return { ok: false, exception: 'approved document changed or is unavailable' }
+    }
+    const vault = await openCredentialVault()
+    const credential = await vault.use(request.credentialId, request.origin)
+    try {
+      return await this.evaluatePage(session, { script: fillLoginScript(credential.username, credential.password, request.origin), args: [] }, signal, true)
+    } finally {
+      credential.password = ''
+    }
+  }
+
+  protected async evaluatePage(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal, redactRequest = false): Promise<BrowserExecuteResult> {
     const s = this.session(session)
     const { handle } = this.activeTab(s)
     signal?.throwIfAborted()
@@ -559,12 +577,12 @@ export abstract class ProviderCore {
       if (result.exceptionDetails !== undefined) {
         const detail = result.exceptionDetails as { text?: string; exception?: { description?: string } }
         const exception = detail.exception?.description ?? detail.text ?? 'unknown exception'
-        this.record(s, 'execute', { script: request.script }, false, { error: exception })
+        this.record(s, 'execute', { script: redactRequest ? '[redacted credential fill]' : request.script }, false, { error: exception })
         return { ok: false, exception }
       }
       const value = (result.result as { value?: unknown } | undefined)?.value ?? null
       this.record(s, 'execute', {
-        script: request.script,
+        script: redactRequest ? '[redacted credential fill]' : request.script,
         ...request.args !== undefined && request.args.length > 0 ? { args: request.args } : {},
       }, true, { result: typeof value === 'string' ? value.slice(0, 500) : JSON.stringify(value).slice(0, 500) })
       return { ok: true, value }
