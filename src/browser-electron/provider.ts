@@ -366,7 +366,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     // parsed and stored but never handed to the store, so editing maxEntries or maxAgeDays in
     // the file changed nothing — the switch worked and the numbers beside it did not.
     if (this.executionSource !== undefined) {
-      const live = this.executionSource.current().preferences.history
+      const live = this.executionSource.live().preferences.history
       if (!live.enabled) return
       store.updateLimits({ maxEntries: live.maxEntries, maxAgeDays: live.maxAgeDays })
     }
