@@ -1,12 +1,12 @@
-# 为什么做共享真实浏览器
+# Why a shared real browser
 
-网页任务经常需要人在关键时刻核对结果、接管登录或同意某个操作。只抓取页面无法完成这些交互；在后台另起浏览器虽然可交互，却让用户看不到真实操作。
+Web tasks often require a person to verify results, take over sign-in, or approve an operation at a critical moment. Scraping alone cannot complete those interactions; starting another browser in the background is interactive but hides the real operation from the user.
 
-插件优先使用 DSH 侧栏。在支持原生驱动的 Desktop 上，Agent 和用户操作同一个可见页面。切换对话不会把任务的浏览器借给另一个任务。引用保留来源和选区内容，用户可以看见 Agent 引用了哪段原文，而不只是一串链接。
+The plugin prefers the DSH sidebar. On Desktop hosts that support native driving, the Agent and the user operate the same visible page. Switching conversations does not lend one task's browser to another task. References preserve source and selected content, so the user can see which original passage the Agent cited rather than receiving only a link.
 
-这个设计有两条取舍：
+This design makes two tradeoffs:
 
-- **同一侧栏比自动回退更重要。** 不支持的能力明确报错；Web 选择隔离浏览与引用，不能冒充原生 Desktop。需要外部浏览器时由用户显式选择。
-- **任务归属与登录态分开。** 标签和操作记录按任务隔离，同一载体的站点会话可按 `DSH_HOME` 共享；需要独立登录时使用独立的 DSH 实例或独立浏览器配置。
+- **The same sidebar matters more than automatic fallback.** Unsupported capabilities fail explicitly; Web chooses isolated browsing and references and cannot impersonate native Desktop. When an external browser is required, the user selects it explicitly.
+- **Task ownership and login state are separate.** Tabs and operation records are isolated by task, while site sessions on the same carrier can be shared by `DSH_HOME`; use a separate DSH instance or browser profile when independent sign-in is required.
 
-人机验证交给人。另见[兼容性与边界](limitations.md)。
+Human verification belongs to the human. See also [Compatibility and boundaries](limitations.md).
