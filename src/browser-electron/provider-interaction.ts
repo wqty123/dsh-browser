@@ -1016,13 +1016,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
    *   always play; a bare move need not repeat).
    */
   private showCursor(handle: ElectronViewHandle, x: number, y: number, action: CursorAction, label?: string, force = false): Promise<void> {
-    if (this.executionSource !== undefined && !this.executionSource.current().preferences.ui.virtualCursor) return Promise.resolve()
+    if (this.executionSource !== undefined && !this.executionSource.live().preferences.ui.virtualCursor) return Promise.resolve()
     return paintCursor(handle, x, y, action, (target, expression) => handleSendEvaluate(target, expression), label, force)
   }
 
   /** Best-effort bounded wait for the click cursor paint before pointer dispatch. */
   private async showCursorSettled(handle: ElectronViewHandle, x: number, y: number, action: CursorAction, label?: string, force = false): Promise<void> {
-    if (this.executionSource !== undefined && !this.executionSource.current().preferences.ui.virtualCursor) return
+    if (this.executionSource !== undefined && !this.executionSource.live().preferences.ui.virtualCursor) return
     const pending = this.showCursor(handle, x, y, action, label, force)
     let timer: ReturnType<typeof setTimeout> | undefined
     try {

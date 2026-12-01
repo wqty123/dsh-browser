@@ -19,7 +19,7 @@
 
 原始 settings 文件只能由 composition root、`SettingsStore` 和 `src/compat` 的事实/运行时适配层读取。tool layer 不直接读取 settings、不直接 probe 宿主，也不直接编译 facts；它只消费 `src/compat/tool-runtime.ts` 提供的 projection、`ExecutionAuthority` 和注册适配结果。
 
-provider 也不直接读取 raw settings。执行期权限与行为偏好通过 `ExecutionAuthority` 以 `ExecutionSnapshot` 注入：工具调用在开始处捕获一个 `current()` 快照，保证同一次调用中的普通交互 preferences 不混合两个 revision；provider 的最后防线和持久数据保留策略使用 `live()` 重新读取编译后的 policy/preferences，因此 operator 关闭权限会影响下一次敏感提交。provider 仍然看不到 settings 文件、storage 实现或原始 JSON。`ExecutionSnapshot.revision` 同时覆盖 policy revision 与 runtime-preferences revision，并进入 receipt/audit 元数据。
+provider 也不直接读取 raw settings。执行期权限与行为偏好通过 `ExecutionAuthority` 以 `ExecutionSnapshot` 注入：工具调用在开始处捕获一个 `current()` 快照，保证同一次调用中的普通交互 preferences 不混合两个 revision；provider 的最后防线、operator UI 开关和持久数据保留策略使用 `live()` 重新读取编译后的 policy/preferences，因此 operator 关闭权限会影响下一次敏感提交。provider 仍然看不到 settings 文件、storage 实现或原始 JSON。`ExecutionSnapshot.revision` 同时覆盖 policy revision 与 runtime-preferences revision，并进入 receipt/audit 元数据。
 
 工具注册生命周期仍是显式的 `startup-static`：projection 不把启动后重新打开的 gate 动态加回模型工具面；live execution policy 仍会约束每一次实际调用。恢复已隐藏工具需要重启 DSH 或宿主提供的插件重载。
 

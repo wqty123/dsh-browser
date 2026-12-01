@@ -297,7 +297,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     }
     if (panelOpening === undefined) {
       const opening = (async () => {
-        const host = await DesktopBridgeViewHost.discover(sessionId, () => execution.current().preferences.ui.quiet)
+        const host = await DesktopBridgeViewHost.discover(sessionId, () => execution.live().preferences.ui.quiet)
         if (host === undefined) return undefined
         if (panelsDisposed) { host.dispose(); return undefined }
         const provider = new ElectronBrowserProvider(host, providerConfig)
@@ -339,7 +339,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       for (const pause of [0, 1_000, 3_000, 8_000]) {
         signal.throwIfAborted()
         if (pause > 0) await wait(pause, undefined, { signal })
-        const sidebar = await DesktopBridgeViewHost.discover(sessionId, () => execution.current().preferences.ui.quiet)
+        const sidebar = await DesktopBridgeViewHost.discover(sessionId, () => execution.live().preferences.ui.quiet)
         if (sidebar !== undefined) return sidebar
         if (DesktopBridgeViewHost.refusedIframePanel()) break
       }
@@ -602,7 +602,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // still gets a working browser instead of "exited immediately after launch" — issue #32.
       ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'launched-plugin-profile'
       const managed = new SystemBrowserViewHost(detected, profileDir, [], !persist ? profileDir : undefined,
-        undefined, settings.get().browser.headless, () => execution.current().preferences.ui.quiet,
+        undefined, settings.get().browser.headless, () => execution.live().preferences.ui.quiet,
         undefined, { managed: true })
       adopt(settings.get().browser.systemProfile === 'user' ? new PreferredBrowserViewHost(channel, managed) : managed,
         `will drive the installed ${detected.kind} (${detected.path}${persist ? '' : ', ephemeral profile'})`)
