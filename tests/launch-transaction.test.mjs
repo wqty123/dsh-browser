@@ -69,6 +69,29 @@ test('attaching to a browser with one content page adopts that page instead of h
   }
 })
 
+test('navigating an adopted prepared page elsewhere uses an owned target instead of overwriting it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-launch-prepared-navigation-'))
+  const browser = createFakeBrowser({ browserName: 'Chrome/156', pages: [
+    { targetId: 'prepared-content', type: 'page', url: 'https://example.test/prepared' },
+  ] })
+  await browser.listen()
+  writeFileSync(join(dir, 'DevToolsActivePort'), `${browser.port}
+`)
+  const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'unused' }, dir)
+  try {
+    await host.createView().sendCommand('Page.navigate', { url: 'https://other.test/' })
+    assert.equal(browser.created.length, 1, 'a different destination gets its own owned target')
+    assert.deepEqual(browser.attached.slice(0, 2), ['prepared-content', browser.created[0]])
+    const attachEvents = browser.commands.map((command, index) => command.method === 'Target.attachToTarget' ? index : -1).filter(index => index !== -1)
+    const navigateIndex = browser.commands.findIndex(command => command.method === 'Page.navigate')
+    assert.ok(navigateIndex > attachEvents[1], 'navigation is sent after the replacement attach, not to the prepared page session')
+  } finally {
+    host.dispose()
+    await browser.kill()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('attaching to a browser with multiple content pages does not guess among them', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-launch-ambiguous-attach-'))
   const browser = createFakeBrowser({ browserName: 'Chrome/156', pages: [

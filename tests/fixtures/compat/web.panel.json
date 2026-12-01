@@ -300,16 +300,9 @@
           ]
         },
         "visible-controllable-carrier": {
-          "status": "unavailable",
-          "limitations": ["manual-only"],
-          "evidence": [
-            {
-              "source": "web-panel-facts",
-              "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
-              "at": "2026-01-01T00:00:00.000Z"
-            }
-          ]
+          "status": "available",
+          "limitations": ["manual-only","human-controlled","no-agent-control"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel host present","at":"2026-01-01T00:00:00.000Z"}]
         },
         "sidebar": {
           "status": "unavailable",
@@ -837,13 +830,12 @@
     {
       "schema": "dsh.browser.compat/v1",
       "feature": "browser.takeover",
-      "status": "unknown",
-      "reasonCode": "carrier-capability-unknown",
-      "messageKey": "compat.status.unknown",
-      "userAction": "report-compatibility",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
       "evidence": [
-        {"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: windowing-not-probed"}
+        {"source":"web-panel-facts","confidence":"inferred","detail":"web panel host present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: manual-only, human-controlled, no-agent-control"}
       ],
       "policyRevision": "sha256:b03fac259de05b5bf62a91b5584ac3a4bbe751f82a5f67b341307569fb67150d"
     },
@@ -912,5 +904,6 @@
       "policyRevision": "sha256:b03fac259de05b5bf62a91b5584ac3a4bbe751f82a5f67b341307569fb67150d"
     }
   ],
-  "summary": {"available":18,"degraded":0,"unavailable":4,"unknown":1}
+  "summary": {"available":19,"degraded":0,"unavailable":4,"unknown":0},
+  "toolRegistration": {"mode":"startup-static","refresh":"restart-host-or-reload-plugin"}
 }

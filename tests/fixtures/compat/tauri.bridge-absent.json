@@ -304,16 +304,9 @@
           ]
         },
         "visible-controllable-carrier": {
-          "status": "unavailable",
-          "limitations": ["manual-only"],
-          "evidence": [
-            {
-              "source": "web-panel-facts",
-              "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
-              "at": "2026-01-01T00:00:00.000Z"
-            }
-          ]
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
         },
         "sidebar": {
           "status": "unavailable",
@@ -932,5 +925,6 @@
       "policyRevision": "sha256:4640bb0bbbbbc8d68bf174dcf304e2c59c7a0c59ce07a7cad1eb94dfe1c76809"
     }
   ],
-  "summary": {"available":16,"degraded":0,"unavailable":0,"unknown":7}
+  "summary": {"available":16,"degraded":0,"unavailable":0,"unknown":7},
+  "toolRegistration": {"mode":"startup-static","refresh":"restart-host-or-reload-plugin"}
 }

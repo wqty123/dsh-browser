@@ -44,6 +44,7 @@ L2 仍处在 shadow mode：它把 L1 事实和 settings gates 编译为不可变
 - `src/compat/policy-snapshot.ts` 将 settings gates 和浏览器选择编译为 `PolicySnapshot`。`revision` 同时覆盖 settings hash 与 capability hash；任一 gate 或能力输入变化都必须改变 revision。
 - `src/compat/decision-compiler.ts` 为 feature catalog 中每个 feature 生成 `CompatibilityDecision`。policy gate 优先于 capability；缺失能力按 fail-closed 处理；fallback 只能作为显式 decision 输出，`automatic` 永远保持 catalog 中的 `false`，不得静默切换 carrier。
 - `src/compat/report.ts` 输出 JSON-safe `CompatReport`，包含 host/inventory/policy/decisions/settingsHash/pluginVersion 和状态汇总。默认移除 host root，并脱敏裸绝对路径，便于社区用户提交诊断报告。
+- 工具注册生命周期是显式的 `startup-static`：settings gates、载体选择或探测结果变化后，重新检测只刷新报告，不把已隐藏工具动态加回模型工具面。恢复工具面需要重启 DSH 或宿主提供的插件重载；报告中的 `toolRegistration` 字段机器可读地声明这一点。
 
 ## 维护编排层
 

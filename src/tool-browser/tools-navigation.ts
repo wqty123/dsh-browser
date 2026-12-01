@@ -3,7 +3,8 @@
  * @module dsh-browser/tool-browser/tools-navigation
  */
 
-import { setLastOpen } from '../browser-electron/open-slot.ts'
+import { panelHostsForOwner, setLastOpen } from '../browser-electron/open-slot.ts'
+import { guestTargetAllowed } from '../browser-electron/guest-route.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeReport } from './block-recovery.ts'
 import { createShortcutStore, type ShortcutSettings } from '../browser-electron/startpage-shortcuts.ts'
@@ -13,6 +14,7 @@ import { ELEMENT_ITEM_SCHEMA, projectElement } from './element-fields.ts'
 import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, webPanelManualNavigationAvailable, type ToolScope, type ToolDefinition } from './state.ts'
 import { formatSnapshot } from './tools-observation.ts'
 import { blockRetryDelayMs } from '../browser/anti-bot.ts'
+import { referenceOwnerKey } from '../reference-owner.ts'
 
 /** Sleep, cut short by the call's cancellation. */
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
@@ -205,6 +207,19 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
               // The Web iframe is a manual-navigation carrier: it can display the proxied page,
               // but it has no CDP session. Record that state instead of pretending the open failed
               // or silently starting another browser.
+              const hosts = panelHostsForOwner(referenceOwnerKey(key))
+              let admitted = await guestTargetAllowed(target)
+              for (const host of hosts) {
+                if (!admitted) break
+                admitted = await guestTargetAllowed(target, host)
+              }
+              if (!admitted) {
+                throw Object.assign(
+                  new Error('dsh-builtin-browser: the Web sidebar guest proxy cannot safely load this target; use surface: "builtin" for local, private, credentialed, or unresolvable URLs'),
+                  { code: 'BROWSER_GUEST_TARGET_UNAVAILABLE' },
+                )
+              }
+              exec.signal?.throwIfAborted()
               setLastOpen(args.url, Date.now(), key, 'panel')
               rememberSession(browser, state, key, agentOf(exec), undefined, args.url)
               return { url: args.url, carrier: 'web-panel-manual', elements: [], truncated: false }

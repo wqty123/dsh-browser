@@ -14,6 +14,8 @@
  * \`null\` even after an open.
  */
 const SLOT = '__dshBuiltinBrowserLastOpen'
+const HOSTS_SLOT = '__dshBuiltinBrowserPanelHosts'
+const PANEL_HOST_ACTIVE_MS = 5_000
 
 /**
  * Record an open request.
@@ -46,4 +48,45 @@ export function clearLastOpen(at?: number): boolean {
   if (at !== undefined && current.at !== at) return false
   delete (globalThis as unknown as Record<string, unknown>)[SLOT]
   return true
+}
+
+interface PanelHostEntry {
+  readonly owner: string
+  readonly host: string
+  readonly at: number
+}
+
+function panelOwner(owner: string | undefined): string {
+  const value = (owner ?? '').trim()
+  return value.startsWith('session-') ? value.slice('session-'.length) : value
+}
+
+/** Remember the Host a connected Web sidebar is actually using, keyed by its conversation. */
+export function rememberPanelHost(authority: string | undefined, owner?: string): void {
+  if (authority === undefined) return
+  let hostname = ''
+  try { hostname = new URL('http://' + authority).hostname.toLowerCase().replace(/\.$/u, '') } catch { return }
+  if (hostname === '') return
+  const key = panelOwner(owner)
+  const box = globalThis as unknown as Record<string, PanelHostEntry[]>
+  const now = Date.now()
+  const entries = [{ owner: key, host: hostname, at: now }, ...(box[HOSTS_SLOT] ?? [])
+    .filter(entry => entry.owner !== key || entry.host !== hostname)
+    .filter(entry => now - entry.at <= PANEL_HOST_ACTIVE_MS)]
+  box[HOSTS_SLOT] = entries.slice(0, 64)
+}
+
+/** Active Hosts used by this conversation's connected sidebars, plus the unkeyed host of an older client. */
+export function panelHostsForOwner(owner: string | undefined, now = Date.now()): readonly string[] {
+  const key = panelOwner(owner)
+  const entries = (globalThis as unknown as Record<string, PanelHostEntry[] | undefined>)[HOSTS_SLOT] ?? []
+  return Object.freeze([...new Set(entries
+    .filter(entry => now - entry.at <= PANEL_HOST_ACTIVE_MS)
+    .filter(entry => entry.owner === key || entry.owner === '')
+    .map(entry => entry.host))])
+}
+
+/** Forget observed sidebar hosts; tests and plugin disposal use this to avoid cross-instance leakage. */
+export function clearPanelHosts(): void {
+  delete (globalThis as unknown as Record<string, unknown>)[HOSTS_SLOT]
 }

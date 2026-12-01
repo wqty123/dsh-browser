@@ -1594,6 +1594,7 @@ const react = require("react")
         title: tt(action.detailKey, action.detailKey),
         onClick: () => runAction(action),
       }, tt(action.labelKey, action.id)))) : null,
+      h("p", { key: "registration", style: styles.hint }, tt("compat.registrationNotice", "工具注册在插件启动时确定；更改 Agent 权限或浏览器载体后，请重启 DSH 或按宿主能力重新加载插件。重新检测只更新报告。")),
       h("button", { key: "refresh", type: "button", style: styles.button, onClick: () => void read() }, tt("compat.recheck", "重新检测")),
     ])
   }
@@ -2032,7 +2033,7 @@ const react = require("react")
     function drainOpenRequest() {
       const sessionId = guestSession()
       if (typeof sessionId !== "string" || sessionId === "") return
-      fetch(OPEN_REQUEST_ROUTE, { headers: { accept: "application/json" } })
+      fetch(OPEN_REQUEST_ROUTE + "?session=" + encodeURIComponent(sessionId), { headers: { accept: "application/json" } })
         .then(response => (response.ok ? response.json() : undefined))
         .then(body => {
           const open = body && body.open

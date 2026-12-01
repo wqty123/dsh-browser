@@ -77,6 +77,20 @@ async function blockedResolvedTarget(url: URL, host: string, ownAddresses: reado
 }
 
 /**
+ * Whether the guest proxy would both admit and be able to resolve this target.
+ * Passing no host/address list uses every local interface, which is the strict preflight a caller
+ * can perform before it knows which socket will serve the iframe.
+ */
+export async function guestTargetAllowed(target: URL, host = '', ownAddresses?: readonly string[]): Promise<boolean> {
+  try {
+    const own = ownAddresses ?? Object.values(networkInterfaces()).flatMap(list => (list ?? []).map(entry => entry.address))
+    return await vettedAddress(target, host, own) !== undefined
+  } catch {
+    return false
+  }
+}
+
+/**
  * Connect to the address that was vetted, so a second DNS answer (rebinding) never picks the peer.
  *
  * Uses `undici`'s own `fetch` alongside its `Agent` so the dispatcher protocol stays paired across

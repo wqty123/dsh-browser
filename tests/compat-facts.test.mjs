@@ -119,6 +119,8 @@ test('carrier facts expose limitations and never treat an unprobed binary as ava
   assert.equal(facts.sidebar.cdp.status, 'available')
   assert.equal(facts.webPanel.panel.status, 'available')
   assert.equal(facts.webPanel.cdp.status, 'unavailable')
+  assert.equal(facts.webPanel['visible-controllable-carrier'].status, 'available')
+  assert.ok(facts.webPanel['visible-controllable-carrier'].limitations.includes('human-controlled'))
   assert.equal(facts.chrome.cdp.status, 'available')
   assert.equal(facts.edge.cdp.status, 'unavailable')
   assert.equal(facts.electron.cdp.status, 'unknown')
