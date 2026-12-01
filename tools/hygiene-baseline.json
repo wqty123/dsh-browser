@@ -3,7 +3,6 @@
   },
   "cjkFiles": {
     "dev-docs/architecture.md": 1089,
-    "dev-docs/architecture/compat-contract.md": 992,
     "dev-docs/development.md": 1381,
     "dev-docs/password-vault-design.md": 2164,
     "dev-docs/pr64-extension-status.md": 5,
