@@ -1,0 +1,195 @@
+{
+  "allowedChanges": [
+    "Tool descriptions, annotations, or localization text may change when the user-facing meaning stays equivalent.",
+    "A projection row may change only when this fixture is updated in the same commit with the reason recorded in the PR.",
+    "New tools, features, or error codes extend the baseline; they must not rewrite existing rows incidentally.",
+    "startup-static registration semantics may change only through an explicit host reload contract, not as an accidental cache effect."
+  ],
+  "projection": {
+    "official-supported.full": {
+      "dsh_browser_open": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      },
+      "dsh_browser_execute": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      },
+      "dsh_browser_auth": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      }
+    },
+    "official-supported.legacy-bridge": {
+      "dsh_browser_open": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      },
+      "dsh_browser_execute": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      },
+      "dsh_browser_auth": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      }
+    },
+    "web.panel": {
+      "dsh_browser_open": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      },
+      "dsh_browser_execute": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      },
+      "dsh_browser_auth": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      }
+    },
+    "web.no-system-browser": {
+      "dsh_browser_open": {
+        "visible": true,
+        "status": "degraded",
+        "reasonCodes": [
+          "carrier-capability-unavailable",
+          "manual-panel-fallback"
+        ]
+      },
+      "dsh_browser_execute": {
+        "visible": false,
+        "status": "unavailable",
+        "reasonCodes": [
+          "carrier-capability-unavailable"
+        ]
+      },
+      "dsh_browser_auth": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      }
+    },
+    "no-host.unprobed": {
+      "dsh_browser_open": {
+        "visible": true,
+        "status": "unknown",
+        "reasonCodes": [
+          "carrier-capability-unknown",
+          "panel-unavailable"
+        ]
+      },
+      "dsh_browser_execute": {
+        "visible": true,
+        "status": "unknown",
+        "reasonCodes": [
+          "carrier-capability-unknown"
+        ]
+      },
+      "dsh_browser_auth": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      }
+    },
+    "gates.execute-off": {
+      "dsh_browser_open": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      },
+      "dsh_browser_execute": {
+        "visible": false,
+        "status": "unavailable",
+        "reasonCodes": [
+          "execute-gate-off"
+        ]
+      },
+      "dsh_browser_auth": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      }
+    },
+    "gates.all-off": {
+      "dsh_browser_open": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      },
+      "dsh_browser_execute": {
+        "visible": false,
+        "status": "unavailable",
+        "reasonCodes": [
+          "execute-gate-off"
+        ]
+      },
+      "dsh_browser_auth": {
+        "visible": true,
+        "status": "available",
+        "reasonCodes": []
+      }
+    }
+  },
+  "settingsGates": {
+    "defaults": {
+      "execute": true,
+      "download": true,
+      "credentialRead": true,
+      "credentialWrite": true,
+      "remoteView": false,
+      "history": true
+    },
+    "actionsUnreadable": {
+      "execute": false,
+      "download": false,
+      "credentialRead": true,
+      "credentialWrite": false,
+      "remoteView": false,
+      "history": true
+    },
+    "allOff": {
+      "execute": false,
+      "download": false,
+      "credentialRead": false,
+      "credentialWrite": false,
+      "remoteView": false,
+      "history": true
+    }
+  },
+  "errorTaxonomy": {
+    "BROWSER_EXECUTE_DISABLED": {
+      "reasonCode": "execute-gate-off",
+      "userAction": "enable-execute"
+    },
+    "BROWSER_DOWNLOAD_DISABLED": {
+      "reasonCode": "download-gate-off",
+      "userAction": "enable-download"
+    },
+    "BROWSER_AUTH_DISABLED": {
+      "reasonCode": "credential-read-gate-off",
+      "userAction": "open-settings"
+    },
+    "BROWSER_AUTH_WRITE_DISABLED": {
+      "reasonCode": "credential-write-gate-off",
+      "userAction": "open-settings"
+    },
+    "BROWSER_CREDENTIAL_HANDLE_INVALID": {
+      "reasonCode": "credential-handle-invalid",
+      "userAction": "retry"
+    },
+    "BROWSER_TOOL_FAILED": {
+      "reasonCode": "tool-failed",
+      "userAction": "retry"
+    }
+  }
+}
