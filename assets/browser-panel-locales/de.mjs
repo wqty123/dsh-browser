@@ -282,5 +282,6 @@ export const de = {
   "cookies.assessment.limitation.carrier-unavailable": "Browser-Nachweise sind nicht verfügbar; das lokale Cookie-Ergebnis wird weiterhin angezeigt.",
   "cookies.assessment.detail.secure-blocked": "Mindestens ein Cookie ist sicher und kann nicht über HTTP gesendet werden.",
   "cookies.assessment.detail.path-blocked": "Mindestens ein Cookie hat einen anderen Pfad.",
-  "cookies.assessment.detail.secure-and-path-blocked": "Cookies werden sowohl durch die sichere Zustellung als auch durch den Pfadbereich blockiert."
+  "cookies.assessment.detail.secure-and-path-blocked": "Cookies werden sowohl durch die sichere Zustellung als auch durch den Pfadbereich blockiert.",
+  "cookies.assessment.detail.samesite-dependent": "Mindestens ein sendbares Cookie verwendet SameSite=Lax oder SameSite=Strict; es kann nach einer seitenübergreifenden Navigation auch dann nicht gesendet werden, wenn die Sitzung noch gültig ist."
 }

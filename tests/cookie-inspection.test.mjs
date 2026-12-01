@@ -29,9 +29,27 @@ test('cookie metadata inspection treats non-matching secure or path cookies as p
   assert.equal(classifyCarrierCookies(status).state, 'cookie-not-applicable')
 })
 
+
+test('cookie metadata counts overlapping path and secure blockers plus SameSite sendability evidence', async () => {
+  const { assessCookieSignIn } = await import('../src/browser-electron/cookie-inspection.ts')
+  const blocked = inspectCookieMetadata([
+    { domain: 'example.com', path: '/account', secure: true },
+  ], new URL('http://example.com/other'))
+  assert.equal(blocked.secureBlocked, 1)
+  assert.equal(blocked.pathBlocked, 1)
+  assert.deepEqual(assessCookieSignIn(blocked).detail, 'secure-and-path-blocked')
+  const sendable = inspectCookieMetadata([
+    { domain: 'example.com', path: '/', secure: true, sameSite: 'Strict' },
+  ], new URL('https://example.com/'))
+  assert.equal(sendable.sameSiteStrict, 1)
+  assert.deepEqual(assessCookieSignIn(sendable), {
+    state: 'cookies-sendable', confidence: 'metadata-only', limitation: 'server-session-validity-not-provable', detail: 'samesite-dependent',
+  })
+})
+
 test('cookie sign-in assessment is explicit about evidence and server-side uncertainty', async () => {
   const { assessCookieSignIn } = await import('../src/browser-electron/cookie-inspection.ts')
-  const base = { state: 'cookie-none', applicable: 0, matching: 0, expired: 0, session: 0, persistent: 0, secure: 0, secureBlocked: 0, pathBlocked: 0 }
+  const base = { state: 'cookie-none', applicable: 0, matching: 0, expired: 0, session: 0, persistent: 0, secure: 0, secureBlocked: 0, pathBlocked: 0, sameSiteStrict: 0, sameSiteLax: 0 }
   assert.deepEqual(assessCookieSignIn({ ...base, state: 'cookie-present', applicable: 1, matching: 1, session: 1 }), {
     state: 'cookies-sendable', confidence: 'metadata-only', limitation: 'server-session-validity-not-provable',
   })

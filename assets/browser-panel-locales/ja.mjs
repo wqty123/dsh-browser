@@ -282,5 +282,6 @@ export const ja = {
   "cookies.assessment.limitation.carrier-unavailable": "ブラウザー側の証拠は利用できません。ローカル Cookie の結果のみ表示します。",
   "cookies.assessment.detail.secure-blocked": "少なくとも 1 つの Cookie は安全であり、HTTP 経由で送信することはできません。",
   "cookies.assessment.detail.path-blocked": "少なくとも 1 つの Cookie のスコープが異なるパスに設定されています。",
-  "cookies.assessment.detail.secure-and-path-blocked": "Cookie は、セキュアのみの配信とパス スコープの両方によってブロックされます。"
+  "cookies.assessment.detail.secure-and-path-blocked": "Cookie は、セキュアのみの配信とパス スコープの両方によってブロックされます。",
+  "cookies.assessment.detail.samesite-dependent": "少なくとも 1 つの送信可能な Cookie が SameSite=Lax または SameSite=Strict を使用しています。セッションがまだ有効な場合でも、クロスサイト遷移では送信されないことがあります。"
 }

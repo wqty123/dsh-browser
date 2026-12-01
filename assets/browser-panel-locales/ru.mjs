@@ -282,5 +282,6 @@ export const ru = {
   "cookies.assessment.limitation.carrier-unavailable": "Данные браузера недоступны; локальный результат по файлам cookie всё равно показан.",
   "cookies.assessment.detail.secure-blocked": "По крайней мере один файл cookie является безопасным и не может быть отправлен по HTTP.",
   "cookies.assessment.detail.path-blocked": "По крайней мере один файл cookie привязан к другому пути.",
-  "cookies.assessment.detail.secure-and-path-blocked": "Файлы cookie блокируются как по безопасной доставке, так и по области пути."
+  "cookies.assessment.detail.secure-and-path-blocked": "Файлы cookie блокируются как по безопасной доставке, так и по области пути.",
+  "cookies.assessment.detail.samesite-dependent": "По крайней мере один отправляемый файл cookie использует SameSite=Lax или SameSite=Strict; он может не отправляться после межсайтового перехода, даже если сеанс ещё действителен."
 }

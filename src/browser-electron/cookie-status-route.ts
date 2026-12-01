@@ -41,7 +41,7 @@ export async function handleCookieStatusRequest(
   try {
     target = new URL(input)
     if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) throw new TypeError('unsupported origin')
-    target = new URL('/', target.origin)
+    target.hash = ''
   } catch {
     reply(response, 400, { ok: false, error: 'an http(s) origin is required' })
     return
@@ -54,13 +54,14 @@ export async function handleCookieStatusRequest(
   const status = jar.inspect(target)
   let carrier: CarrierCookieInspection | undefined
   if (inspectCarrier !== undefined) {
-    try { carrier = await inspectCarrier(target.origin) }
+    try { carrier = await inspectCarrier(target.href) }
     catch { carrier = { state: 'carrier-unavailable', detail: 'the active browser carrier could not be inspected' } }
   }
   reply(response, 200, {
     ok: true,
     scope: 'sidebar-web-guest',
     origin: target.origin,
+    url: target.href,
     status,
     ...(carrier === undefined ? {} : { carrier: { scope: 'active-browser-carrier', ...carrier } }),
     ...(assessCookieSignIn(status, carrier).state === 'carrier-mismatch' ? { comparison: 'carrier-mismatch' } : {}),

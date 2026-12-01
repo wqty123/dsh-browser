@@ -282,5 +282,6 @@ export const zh = {
   "cookies.assessment.limitation.carrier-unavailable": "载体证据不可用；仍显示本地 Cookie 结果。",
   "cookies.assessment.detail.secure-blocked": "至少一个 Cookie 标记为 Secure，不能通过 HTTP 发送。",
   "cookies.assessment.detail.path-blocked": "至少一个 Cookie 的作用路径与当前地址不同。",
-  "cookies.assessment.detail.secure-and-path-blocked": "Cookie 同时受到 Secure 发送限制和路径作用域限制。"
+  "cookies.assessment.detail.secure-and-path-blocked": "Cookie 同时受到 Secure 发送限制和路径作用域限制。",
+  "cookies.assessment.detail.samesite-dependent": "至少一个可发送 Cookie 使用 SameSite=Lax 或 SameSite=Strict；跨站进入时即使会话仍有效，也可能不会携带。"
 }

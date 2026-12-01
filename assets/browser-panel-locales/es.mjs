@@ -282,5 +282,6 @@ export const es = {
   "cookies.assessment.limitation.carrier-unavailable": "La evidencia del navegador no está disponible; el resultado local de cookies sigue mostrándose.",
   "cookies.assessment.detail.secure-blocked": "Al menos una cookie es segura y no se puede enviar a través de HTTP.",
   "cookies.assessment.detail.path-blocked": "Al menos una cookie tiene como ámbito una ruta diferente.",
-  "cookies.assessment.detail.secure-and-path-blocked": "Las cookies están bloqueadas tanto por la entrega segura como por el alcance de la ruta."
+  "cookies.assessment.detail.secure-and-path-blocked": "Las cookies están bloqueadas tanto por la entrega segura como por el alcance de la ruta.",
+  "cookies.assessment.detail.samesite-dependent": "Al menos una cookie que se puede enviar utiliza SameSite=Lax o SameSite=Strict; puede no enviarse después de una navegación entre sitios incluso cuando la sesión aún es válida."
 }

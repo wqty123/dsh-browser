@@ -282,5 +282,6 @@ export const en = {
   "cookies.assessment.limitation.carrier-unavailable": "Carrier evidence is unavailable; the local cookie result is still shown.",
   "cookies.assessment.detail.secure-blocked": "At least one cookie is Secure and cannot be sent over HTTP.",
   "cookies.assessment.detail.path-blocked": "At least one cookie is scoped to a different path.",
-  "cookies.assessment.detail.secure-and-path-blocked": "Cookies are blocked by both Secure-only delivery and path scope."
+  "cookies.assessment.detail.secure-and-path-blocked": "Cookies are blocked by both Secure-only delivery and path scope.",
+  "cookies.assessment.detail.samesite-dependent": "At least one sendable cookie uses SameSite=Lax or SameSite=Strict; it can be withheld after a cross-site navigation even when the session is still valid."
 }

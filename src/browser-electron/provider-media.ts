@@ -237,7 +237,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
             )
           } catch {
             coverage = 'page-url'
-            const params = { urls: [new URL('/', target).href] }
+            const params = { urls: [target.href] }
             try {
               result = await withTimeout(
                 tab.handle.sendCommand('Network.getCookies', params, options),
