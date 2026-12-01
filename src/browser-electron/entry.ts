@@ -40,7 +40,6 @@ import { MissingSystemBrowserHost } from './missing-system-browser.ts'
 import { SettingsStore, settingsPath } from './settings-store.ts'
 import { sameOrigin } from './settings-route.ts'
 import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from './authenticated-route.ts'
-import { overlayScript } from '../browser-reference/entry.ts'
 import { getLastOpen, rememberPanelHost } from './open-slot.ts'
 import { markWebPanelManualNavigation } from '../tool-browser/state.ts'
 import { GUEST_ROUTE, handleGuest } from './guest-route.ts'
@@ -64,19 +63,21 @@ import { readRuntimeStatus } from './runtime-status.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
 
-/**
- * The last few carrier decisions, newest last (issue #106). "Which browser did it pick, and why" is
- * the one fact the panel could not show, and the reason a Web user saw the sidebar after choosing
- * Chrome was indistinguishable from the setting not being written at all.
- */
-const carrierHistory: { readonly reason: string; readonly at: number }[] = []
-
-const PLUGIN_VERSION: string | undefined = (() => {
-  try {
-    const manifest = createRequire(import.meta.url)('../../package.json') as { version?: unknown }
-    return typeof manifest.version === 'string' ? manifest.version : undefined
-  } catch { return undefined }
-})()
+import { installReferenceRoutes } from './entry-reference-routes.ts'
+import { createPanelReferenceService } from './entry-reference-service.ts'
+import { watchCarrierSettingsFile } from './entry-settings-watch.ts'
+import { installReferenceCapture } from './entry-reference-capture.ts'
+import { adoptLegacyProfileRoot, authenticated, installSettingsRoute, paired } from './entry-settings-routes.ts'
+import type { PreviewBrowser, WebServerHost } from './entry-settings-routes.ts'
+import {
+  carrierHistory,
+  carrierSettingsKey,
+  isPreferredCarrier,
+  OPEN_REQUEST_TTL_MS,
+  PLUGIN_VERSION,
+  readSessionId,
+  readSurfaceForRoute,
+} from './entry-support.ts'
 import { CARRIER_REFRESH_MIN_INTERVAL_MS, handleRuntimeProvision, handleRuntimeStatus, kickStatusRefresh, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
 import { COMPAT_REPORT_ROUTE, handleCompatReport } from './compat-route.ts'
 import { AUDIT_ROUTE, handleAudit } from './audit-route.ts'
@@ -106,51 +107,9 @@ import {
   REFERENCE_STATUS_ROUTE,
 } from './reference-route.ts'
 
-function isPreferredCarrier(host: ElectronBrowserViewHost | undefined): host is ExtensionBrowserViewHost | PreferredBrowserViewHost {
-  return host instanceof ExtensionBrowserViewHost || host instanceof PreferredBrowserViewHost
-}
-
-/**
- * The reference bar as a <script> element, for documents served through the Web guest proxy.
- *
- * The desktop shell evaluates the same source with `executeJavaScript`; a proxied document has no such
- * handle, so it is injected inline. A literal `</script` inside the source would close the element, so
- * it is escaped on the way in.
- * @returns the inline script element.
- */
-function overlayTag(): string {
-  const source = overlayScript().replace(/<\/script/giu, '<\\/script')
-  return `<script data-dsh-ref-overlay-src="guest">(function(){\n${source}\n})()</script>`
-}
-
-
 /** Where the Web sidebar asks "what was just opened?". */
 
-/**
- * The surface this host would use for an open, echoed to the client.
- *
- * The client must not place a tab when the host is in "builtin" mode, or when an installed
- * Chrome/Edge or standalone Electron channel is selected (issue #106): that combination is the double-open.
- * @returns "panel" or "builtin".
- */
-function readSurfaceForRoute(): 'panel' | 'builtin' {
-  try {
-    // `process.getBuiltinModule` avoids adding imports to this file, whose header order is load-bearing
-    // for the plugin's own module graph.
-    const fs = (process as unknown as { getBuiltinModule?: (id: string) => { readFileSync: (p: string, e: string) => string } }).getBuiltinModule?.('fs')
-    if (fs === undefined) return 'panel'
-    const parsed = JSON.parse(fs.readFileSync(settingsPath(), 'utf8').replace(/^\uFEFF/u, '')) as { browser?: { surface?: unknown; channel?: unknown } }
-    if (parsed.browser?.surface === 'builtin') return 'builtin'
-    if (parsed.browser?.surface === 'panel') return 'panel'
-    return parsed.browser?.channel === 'chrome' || parsed.browser?.channel === 'edge' || parsed.browser?.channel === 'electron' ? 'builtin' : 'panel'
-  } catch { return 'panel' }
-}
-
-
-/** open 记录的有效期：超过就不再重放。这是一次即时事件，客户端 2 秒轮询一次，10 秒足够送达；
- *  留得越久，「关掉侧栏后刷新又被拉起来」的窗口越大（实测复现过）。 */
-const OPEN_REQUEST_TTL_MS = 10_000
-/** The client declares which surface it can host, so the host needs no file sniffing. */
+export { adoptLegacyProfileRoot } from './entry-settings-routes.ts'
 
 export {
   ELECTRON_BROWSER_PROVIDER_ID,
@@ -159,13 +118,6 @@ export {
 export type { ElectronBrowserViewHost, ElectronViewHandle } from './provider.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
-
-function carrierSettingsKey(settings: ReturnType<SettingsStore['get']>): string {
-  const usesPluginProfile = settings.browser.channel === 'electron'
-    || ((settings.browser.channel === 'chrome' || settings.browser.channel === 'edge') && settings.browser.systemProfile === 'plugin')
-  return JSON.stringify([settings.browser.channel, settings.browser.systemProfile, settings.browser.headless,
-    usesPluginProfile ? settings.cookies.persist : undefined])
-}
 
 export const name = 'browser-electron'
 
@@ -198,33 +150,6 @@ export const Config: z<Config> = z.object({
   snapshotMaxElements: z.number(),
   contentMaxChars: z.number(),
 })
-
-/**
- * This process's session id, read the way DSH's own desktop host reads it.
- *
- * `dsh-desktop-host/lib/index.js` does `ctx.get('agents')` then `agents.list()`, and uses
- * `agent.id` directly as a sessionId. One conversation per process, so the list holds this one.
- *
- * Returns undefined rather than throwing when the service is absent — an older host, or a
- * non-desktop composition. The caller falls back to a random id, which is what the bridge used
- * before and is safe: it only means "this process", not "this conversation".
- *
- * @param ctx - the plugin context.
- * @returns the session id, or undefined when it cannot be read.
- */
-function readSessionId(ctx: unknown): string | undefined {
-  try {
-    const surface = ctx as { get?: (name: string) => unknown }
-    if (typeof surface.get !== 'function') return undefined
-    const agents = surface.get('agents') as { list?: () => unknown } | undefined
-    const list = typeof agents?.list === 'function' ? agents.list() : undefined
-    if (!Array.isArray(list) || list.length === 0) return undefined
-    const first = list[0] as { id?: unknown } | undefined
-    return typeof first?.id === 'string' && first.id !== '' ? first.id : undefined
-  } catch {
-    return undefined
-  }
-}
 
 /** Register the Electron browser provider with `ctx.browser`. */
 export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config): void {
@@ -1023,130 +948,12 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     }
   }
 
-  /**
-   * Expose browser-reference capture, listing and reveal on the host's web server.
-   *
-   * The panel needs no browser session of its own: list and reveal act on the
-   * session recorded inside each reference, and capture takes the pair of ids
-   * from the caller. Skipped on a surface with no web server, exactly like the
-   * sibling routes.
-   * @param ctx - the plugin context.
-   * @param service - the shared reference service.
-   * @param carrier - the carrier recorded for captures that do not name one.
-   * @param queue - durable capture-to-draft hand-off.
-   */
-  function installReferenceRoutes(
-    ctx: Context,
-    service: ReturnType<typeof createReferenceService>,
-    carrier: () => BrowserReferenceCarrier,
-    queue: DeliveryQueue,
-  ): void {
-    const injectRoutes = (ctx as unknown as {
-      inject?: (deps: readonly string[], callback: (host: WebServerHost) => void) => void
-    }).inject
-    if (typeof injectRoutes !== 'function') return
-    try {
-      injectRoutes(['webServer'], (host) => {
-        const handlers = createReferenceRouteHandlers({ service, carrier, queue })
-        const routes: readonly (readonly [string, (request: IncomingMessage, response: ServerResponse) => void | Promise<void>, string])[] = [
-          [CLIENT_VERSION_ROUTE, (_request, response) => {
-            // 客户端产物的版本指纹：内容变了，浏览器就应换到新 bundle。
-            const candidates = [
-              fileURLToPath(new URL('../client.js', import.meta.url)),
-              fileURLToPath(new URL('../../lib/client.js', import.meta.url)),
-            ]
-            let version = "unknown"
-            for (const clientPath of candidates) {
-              try {
-                const stat = statSync(clientPath)
-                version = `${Math.round(stat.mtimeMs)}-${stat.size}`
-                break
-              } catch { /* 读不到就试下一个候选路径 */ }
-            }
-            response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            response.end(JSON.stringify({ ok: true, version }))
-          }, 'dsh-builtin-browser: client version'],
-          [REFERENCE_LIST_ROUTE, handlers.list, 'dsh-builtin-browser: reference list'],
-          [REFERENCE_GET_ROUTE, handlers.get, 'dsh-builtin-browser: reference detail'],
-          [REFERENCE_CAPTURE_ROUTE, handlers.capture, 'dsh-builtin-browser: reference capture'],
-          [REFERENCE_REVEAL_ROUTE, handlers.reveal, 'dsh-builtin-browser: reference reveal'],
-          [WEB_SOURCE_ROUTE, handlers.source, 'dsh-builtin-browser: web reference source'],
-          [REFERENCE_INSERT_ROUTE, handlers.insert, 'dsh-builtin-browser: reference draft insert'],
-          [REFERENCE_EXPORT_ROUTE, handlers.export, 'dsh-builtin-browser: reference export'],
-          [REFERENCE_IMPORT_ROUTE, handlers.importBundle, 'dsh-builtin-browser: reference import'],
-          [REFERENCE_DELIVERIES_ROUTE, handlers.deliveries, 'dsh-builtin-browser: reference deliveries'],
-          [REFERENCE_DELIVERY_ACK_ROUTE, handlers.ack, 'dsh-builtin-browser: reference delivery ack'],
-          [REFERENCE_DELIVERY_REMOVE_ROUTE, handlers.removeDelivery, 'dsh-builtin-browser: reference delivery remove'],
-          [REFERENCE_ASSET_ROUTE, handlers.asset, 'dsh-builtin-browser: reference asset bytes'],
-        ]
-        for (const [path, handler, label] of routes) {
-          host.effect(() => host.webServer.register({
-            kind: 'exact',
-            path,
-            auth: 'required',
-            handler: authenticated(ctx, handler),
-          }, label))
-        }
-        host.effect(() => host.webServer.register({
-          kind: 'exact',
-          path: REFERENCE_STATUS_ROUTE,
-          auth: 'required',
-          handler: authenticated(ctx, (request, response) => {
-            if (request.method !== 'GET') { replyJson(response, 405, { ok: false, error: 'method-not-allowed' }); return }
-            replyJson(response, 200, { ok: true, entry: referenceProvider?.referenceStatus() ?? null })
-          }),
-        }, 'dsh-builtin-browser: reference entry status'))
-      })
-    } catch {
-      // No web server: capture stays available through the agent tools.
-    }
-  }
 
-  /**
-   * Re-run the carrier choice when the settings FILE changes on disk.
-   *
-   * The route above covers a write through the panel. It does not cover a person editing
-   * `settings.json` by hand — and that is how `browser.channel` gets changed when the panel is
-   * unreachable or the user prefers the file. Measured: the document said `sidebar` and the plugin
-   * kept driving the self-hosted window built for the previous choice, because nothing re-read it.
-   *
-   * Change detection is on carrier settings, not the mtime: a poll that re-chose the carrier on
-   * every unrelated save would tear down and rebuild a working browser session for a switch that
-   * cannot affect it. mtime is only the cheap trigger to go and look.
-   */
-  const watchSettingsFile = (): void => {
-    const file = settingsPath()
-    let lastMtime = 0
-    try { lastMtime = statSync(file).mtimeMs } catch { /* not written yet */ }
-    const timer = setInterval(() => {
-      if (disposed) { clearInterval(timer); return }
-      let mtime = 0
-      try { mtime = statSync(file).mtimeMs } catch { return }
-      if (mtime === lastMtime) return
-      lastMtime = mtime
-      if (carrierSettingsKey(settings.get()) === chosenSettingsKey) return
-      ctx.logger?.info?.('dsh-builtin-browser: carrier settings changed on disk, re-choosing the carrier')
-      chooseCarrier()
-    }, 5_000)
-    // Unref-ed so a poll never holds the process open.
-    timer.unref?.()
-    ctx.effect(() => () => { clearInterval(timer) }, "dsh-builtin-browser: settings file watch")
-  }
-  watchSettingsFile()
+  watchCarrierSettingsFile(ctx, settings, () => chosenSettingsKey, () => disposed, chooseCarrier)
   installPreviewRoute(ctx, settings)
   installBridgeStatusRoute(ctx)
   installRuntimeStatusRoute(ctx, settings)
-  // One service for the panel's routes; the tool layer builds its own over the same store file.
-  const referenceService = createReferenceService(ctx.browser, {
-    sourceReady: async owner => { (await DesktopBridgeViewHost.discover(`session-${owner}`))?.dispose() },
-    sourceSession: (owner, pageId) => ctx.browser.bindPanelPage(`session-${owner}`, pageId),
-    // A visible-region snapshot is a read: the clipped CDP path never presents
-    // the conversation, raises a window or moves the pointer.
-    visibleCapture: async (sessionId, clip, signal) => {
-      const shot = await ctx.browser.screenshot(sessionWireId(resolveSessionHandle(sessionId)), { clip, format: 'png' }, signal)
-      return { dataUrl: shot.dataUrl, mime: 'image/png' }
-    },
-  })
+  const referenceService = createPanelReferenceService(ctx)
   const referenceCarrier = (): BrowserReferenceCarrier => {
     const channel = settings.get().browser.channel
     return channel === 'chrome' || channel === 'edge' ? channel : 'sidebar'
@@ -1158,324 +965,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
    * restarted without asking the browser for anything (§12.2).
    */
   const deliveryQueue = createDeliveryQueue()
-  installReferenceRoutes(ctx, referenceService, referenceCarrier, deliveryQueue)
+  installReferenceRoutes(ctx, referenceService, referenceCarrier, deliveryQueue, () => referenceProvider?.referenceStatus() ?? null)
   installShortcutRoutes(ctx)
 
-  /** Short, stable, non-sensitive codes for the page notice when an enqueue fails. */
-  type PrepareFailure = 'browser-session-id-required' | 'delivery-enqueue-failed'
-
-  /** Freeze a captured reference for its owning conversation. */
-  const prepareCaptured = (
-    reference: BrowserReference | undefined,
-    failures: readonly { readonly kind: string; readonly reason: string }[],
-    onFailure?: (code: PrepareFailure) => void,
-  ): boolean => {
-    if (reference === undefined) return false
-    // `resolveReferenceOwner` falls back to `browser:<uuid>` when no real DSH
-    // conversation id can be read. queue.prepare would "succeed" under that
-    // id, but the client polls with the REAL session id and can never match it,
-    // so the card silently never appears. Refuse the enqueue instead of
-    // reporting a success that cannot be delivered, and let the page ask the
-    // human to retry once the session is ready.
-    if ((reference.owner.sessionId ?? '').startsWith('browser:')) {
-      process.stderr.write('[dsh-browser] reference delivery refused: browser-session-id-required\n')
-      onFailure?.('browser-session-id-required')
-      return false
-    }
-    try {
-      deliveryQueue.prepare(reference, {
-        failures: failures.map(failure => ({
-          kind: (failure.kind === 'text' || failure.kind === 'image' || failure.kind === 'table'
-            ? failure.kind : 'reference') as 'text' | 'image' | 'table' | 'reference',
-          reason: failure.reason,
-        })),
-      })
-      return true
-    } catch (error) {
-      process.stderr.write(`[dsh-browser] reference delivery prepare failed: ${String(error)}\n`)
-      onFailure?.('delivery-enqueue-failed')
-      return false
-    }
-  }
-
-  // The production draft adapter. `insertIntoDraft` used to answer
-  // `draft-adapter-unavailable` because nothing ever registered one; now it
-  // freezes the reference into the durable queue. The CLIENT decides when the
-  // draft and assets are actually saved — only its ACK marks the delivery
-  // acknowledged, never this enqueue (§12.1).
-  //
-  // NOTE: installReferenceRoutes always receives the queue, so `/reference/insert`
-  // takes the `queue.prepare` branch and `insertIntoDraft` (hence this adapter)
-  // is not reached in production. It is kept as the fallback for a caller that
-  // constructs the routes WITHOUT a queue; removing it would make that path
-  // silently lose the capture.
-  referenceService.setDraftAdapter({
-    insertReference: async (reference) => {
-      const current = deliveryQueue.get(reference.referenceId)
-      if (current?.state === 'removed') return { applied: false, reason: 'reference-was-removed' }
-      // Only enqueue a capture that has no delivery yet, and HONOUR the result:
-      // an unready session or a failed prepare must not report `applied: true`
-      // for a card the client can never poll.
-      if (current === undefined && !prepareCaptured(reference, [])) {
-        return { applied: false, reason: 'delivery-enqueue-failed' }
-      }
-      return { applied: true }
-    },
-  })
-
-  /**
-   * The one sentence the page shows when a capture produced no reference.
-   *
-   * Ordered from most actionable to least: the reader is told what to DO, not
-   * which internal step failed.
-   */
-  const captureRefusalText = (failures: readonly { readonly reason: string }[]): string => {
-    const copy = referenceCaptureMessages
-    for (const failure of failures) {
-      const reason = failure.reason
-      const exact = copy[reason]
-      if (exact !== undefined) return exact
-      // Machine-coded reasons carry a detail suffix. A reader still deserves an
-      // actionable sentence instead of the generic fallback.
-      if (reason.startsWith('capture-failed:')) return referenceCaptureErrors.captureFailed
-      if (reason.startsWith('store-refused:')) return referenceCaptureErrors.storeRefused
-      if (reason.startsWith('frame-capture-refused:')) return copy['frame-capture-refused']
-      if (reason.startsWith('cell-image:')) return referenceCaptureErrors.imageUnreadable
-      if (reason.startsWith('image-')) return referenceCaptureErrors.imageFailed
-    }
-    return copy['capture-refused']
-  }
-
-  // The self-hosted Electron host reports a right-click or a floating-button
-  // press as a user action. Register the one handler that turns it into a
-  // capture; the disposer keeps a plugin reload from leaving a stale closure.
-  //
-  // R01: `action.windowId` is `browser:<uuid>` — a BROWSER session / view, not a
-  // DSH conversation. The real conversation id comes from `readSessionId(ctx)`
-  // above (the same `ctx.get('agents').list()` the desktop host uses). Both are
-  // recorded separately, and the owner is fixed at capture time, so switching
-  // to another conversation later cannot move this reference.
-  const disposeReferenceAction = setReferenceCaptureActionHandler(async action => {
-    // Re-read: the agent list is empty while the plugin applies, so the id captured
-    // at apply time can be missing exactly when the first capture arrives.
-    const owner = resolveReferenceOwner(readSessionId(ctx) ?? sessionId, action.windowId)
-    const outcome = await referenceService.capture({
-      sessionId: owner.sessionId,
-      browserSessionId: owner.browserSessionId,
-      origin: 'user-selection',
-      entry: action.entry,
-      carrier: referenceCarrier(),
-      ...action.frameSelector !== undefined ? { frameSelector: action.frameSelector } : {},
-      ...action.target !== undefined ? { target: action.target } : {},
-      ...action.comment !== undefined ? { comment: action.comment } : {},
-      // The bar froze the WHOLE capture before its comment field took focus.
-      // Only when that is missing (an older page script, a context-menu entry)
-      // do we fall back to locating the frozen wording.
-      ...action.capture !== undefined
-        ? { frozenCapture: action.capture }
-        : action.selectionText !== undefined && action.selectionText !== ''
-          ? { excerptText: action.selectionText }
-          : {},
-    })
-    if (outcome.reference === undefined) {
-      process.stderr.write(`[dsh-browser] reference capture refused: ${outcome.failures.map(item => item.reason).join(', ')}\n`)
-      // A refusal that is only logged looks like a dead button. Say it in the
-      // page, where the click happened. `notify` MUST NOT be allowed to reject:
-      // the provider's pump treats a thrown notification as an unreachable page
-      // and retires the sidebar the human is still looking at after 5 strikes.
-      try {
-        await referenceService.notify(owner.browserSessionId, captureRefusalText(outcome.failures))
-      } catch {
-        // Best effort: the capture is already decided; a page that cannot be
-        // notified must never escalate into tearing down the live sidebar.
-      }
-      return
-    }
-    let prepareFailure: PrepareFailure = 'delivery-enqueue-failed'
-    if (!prepareCaptured(outcome.reference, outcome.failures, code => { prepareFailure = code })) {
-      // The reference was saved but never entered the delivery queue. Without
-      // this notice the button looks successful and no card EVER appears. The
-      // code is short, stable and non-sensitive (no stack trace, no path).
-      try {
-        await referenceService.notify(owner.browserSessionId,
-          `当前会话还没准备好，请稍后重新添加这条引用。（错误码：${prepareFailure}）`)
-      } catch {
-        // Same as above: a failing notice must not reach the provider's pump.
-      }
-    }
-  })
-  ctx.effect(() => disposeReferenceAction, 'dsh-builtin-browser: reference action handler')
-  ctx.effect(() => () => deliveryQueue.dispose(), 'dsh-builtin-browser: reference delivery queue')
+  installReferenceCapture(ctx, referenceService, referenceCarrier, deliveryQueue, sessionId)
 }
 
-/**
- * Move a browser profile left behind by the old layout into the directory the plugin uses now.
- *
- * Before the `?.dsh` component was added here, a desktop launched from a shortcut (no `DSH_HOME`
- * in the environment) put its browser profile in `<homedir>/dsh-builtin-browser-host/` while its
- * settings and history lived in `<homedir>/.dsh/dsh-builtin-browser-host/`. Login state lives
- * INSIDE the browser profile, so leaving the old directory behind silently signs the user out of
- * everything they had signed into — reported after the fix shipped, as a one-time cost of it.
- *
- * That cost does not have to be paid. The move happens only when the new location is absent, so a
- * profile in use is never overwritten, and every failure — a cross-device rename, a permission
- * problem, a profile another process holds — falls through to an empty profile, which is exactly
- * what would have happened without this function. The old directory is then left untouched rather
- * than deleted, because a half-moved profile is worse than a stale one.
- *
- * @param profileRoot - the root the plugin resolves today (`<DSH_HOME>/dsh-builtin-browser-host`).
- * @param legacyRoot - the pre-`DSH_HOME` layout's root. Injected so the move can be exercised
- *   without touching the real home directory.
- */
-export function adoptLegacyProfileRoot(
-  profileRoot: string,
-  legacyRoot: string = join(homedir(), BROWSER_PROFILE_DIR),
-): void {
-  try {
-    if (legacyRoot === profileRoot) return
-    if (!existsSync(legacyRoot) || existsSync(profileRoot)) return
-    // `renameSync` needs the destination's PARENT to exist, and on a fresh install it does not:
-    // the old layout never created `.dsh` at all. Creating it is harmless if it is already there.
-    mkdirSync(dirname(profileRoot), { recursive: true })
-    renameSync(legacyRoot, profileRoot)
-  } catch {
-    // Nothing here is worth failing an apply over; the fallback is the pre-existing behaviour.
-  }
-}
-
-/** What the frame route needs from the browser service. */
-interface PreviewBrowser {
-  exists(session: string): boolean
-  capturePassive(session: string, signal?: AbortSignal): Promise<{ readonly dataUrl: string }>
-  watchableSessions?(): readonly string[]
-}
-
-/** Bind the host's signed browser-session authentication to a plugin route. */
-function authenticated(ctx: Context, handler: BrowserHttpHandler): BrowserHttpHandler {
-  return authenticatedRoute(() => {
-    const surface = ctx as unknown as { get(name: string): BrowserConnection | undefined }
-    return surface.get('connection')
-  }, handler)
-}
-
-function paired(ctx: Context, handler: BrowserHttpHandler): BrowserHttpHandler {
-  return pairedRoute(() => {
-    const surface = ctx as unknown as { get(name: string): BrowserPairingConnection | undefined }
-    return surface.get('connection')
-  }, handler)
-}
-
-/** The host web-server surface this plugin uses, described structurally. */
-interface WebServerHost {
-  readonly webServer: {
-    register(
-      spec: {
-        readonly kind: 'exact'
-        readonly path: string
-        readonly auth?: 'anonymous' | 'required' | 'deny'
-        readonly handler: BrowserHttpHandler
-      },
-      label?: string,
-    ): () => void
-  }
-  effect(callback: () => (() => void) | void): void
-}
-
-/**
- * Expose the settings document over the host's web server, which is how the
- * settings panel reads and writes it. A host without that service (headless /
- * CLI surfaces) simply skips this: the panel is then unreachable and the file
- * stays hand-editable — never a plugin-startup failure.
- * @param ctx - the plugin context.
- * @param settings - the settings document to expose.
- */
-function installSettingsRoute(
-  ctx: Context,
-  settings: SettingsStore,
-  onChannelChange?: () => void,
-  inspectCarrierCookies?: (origin: string) => Promise<import('./cookie-inspection.ts').CarrierCookieInspection>,
-): void {
-  const inject = (ctx as unknown as {
-    inject?: (deps: readonly string[], callback: (host: WebServerHost) => void) => void
-  }).inject
-  if (typeof inject !== 'function') return
-  try {
-    inject(['webServer'], (host) => {
-      host.effect(() => host.webServer.register({
-        kind: 'exact',
-        path: SETTINGS_ROUTE,
-        auth: 'required',
-        handler: authenticated(ctx, (request, response) => handleSettingsRequest(request, response, settings, onChannelChange)),
-      }, 'dsh-builtin-browser: settings'))
-      host.effect(() => host.webServer.register({
-        kind: 'exact',
-        path: CREDENTIALS_ROUTE,
-        auth: 'required',
-        handler: authenticated(ctx, (request, response) => handleCredentialsRequest(request, response)),
-      }, 'dsh-builtin-browser: credentials'))
-      host.effect(() => host.webServer.register({
-        kind: 'exact',
-        path: COOKIE_STATUS_ROUTE,
-        auth: 'required',
-        handler: authenticated(ctx, (request, response) => handleCookieStatusRequest(request, response, undefined, inspectCarrierCookies)),
-      }, 'dsh-builtin-browser: cookie status'))
-    })
-  } catch {
-    // No web server on this surface: the settings file remains the interface.
-  }
-}
-
-/**
- * One settings round-trip: `GET` reads the document, `PUT`/`POST` merges a
- * partial patch into it. Admission lives in `settings-route.ts` so it can be tested.
- * @param request - the incoming request.
- * @param response - the response to write.
- * @param settings - the settings document.
- * @param onChannelChange - re-runs the carrier choice when this write changed carrier settings.
- */
-async function handleSettingsRequest(
-  request: IncomingMessage,
-  response: ServerResponse,
-  settings: SettingsStore,
-  onChannelChange?: () => void,
-): Promise<void> {
-  const json = (status: number, body: unknown): void => {
-    writeJsonText(response, status, JSON.stringify(body), {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-    })
-  }
-  const method = request.method ?? 'GET'
-  if (!sameOrigin(request, method !== 'GET')) {
-    json(403, { ok: false, error: 'cross-origin request refused' })
-    return
-  }
-  if (method === 'GET') {
-    json(200, { ok: true, settings: settings.get(), path: settings.path() })
-    return
-  }
-  if (method !== 'PUT' && method !== 'POST') {
-    response.writeHead(405, { allow: 'GET, PUT' })
-    response.end()
-    return
-  }
-  try {
-    const text = await readTextBody(request)
-    const patch: unknown = text.trim() === '' ? {} : JSON.parse(text)
-    const before = carrierSettingsKey(settings.get())
-    const updated = settings.update(patch)
-    // Changed carrier settings are a request to switch carriers, not just values to store. The
-    // choice is re-run here so the write takes effect now — and the response says so, because a
-    // caller that cannot tell "applied" from "stored for later" has no way to know what it got,
-    // which is exactly how a write that did nothing read as a success.
-    const carrierChanged = carrierSettingsKey(updated) !== before
-    if (carrierChanged) onChannelChange?.()
-    json(200, {
-      ok: true,
-      settings: updated,
-      ...carrierChanged ? { carrierRechosen: true } : {},
-    })
-  } catch (error) {
-    json(400, { ok: false, error: `invalid settings patch: ${String(error)}` })
-  }
-}

@@ -1,6 +1,5 @@
 {
   "largeFiles": {
-    "src/browser-electron/entry.ts": 1481,
     "src/browser-electron/system-browser.ts": 1999
   },
   "cjkFiles": {
@@ -30,6 +29,7 @@
     "scripts/fix-exports.mjs": 84,
     "scripts/verify-exports.mjs": 331,
     "src/bridge-compatibility.ts": 56,
+    "src/browser-electron/entry-reference-capture.ts": 23,
     "src/browser-electron/entry.ts": 254,
     "src/browser-electron/guest-route.ts": 488,
     "src/browser-electron/open-slot.ts": 115,
