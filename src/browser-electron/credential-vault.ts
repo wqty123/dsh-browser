@@ -344,8 +344,14 @@ export class CredentialVault {
       }
       const key = await (options.unprotectKey ?? unprotectMasterKey)(document.protector, keyFile)
       const preference = options.keyProtection ?? 'auto'
-      if (entries.length > 0 && preference !== 'file-key') decryptSecret(key, entries[0].secret)
+      const hasDecryptableEntry = (): boolean => entries.length === 0 || entries.some(entry => {
+        try {
+          decryptSecret(key, entry.secret)
+          return true
+        } catch { return false }
+      })
       if (document.protector.kind === 'file-key' && preference !== 'file-key') {
+        if (!hasDecryptableEntry()) throw new Error('credential vault entries cannot be decrypted with their master key')
         const protectKey = options.protectKey ?? protectMasterKey
         const upgraded = await protectKey(key, keyFile, preference)
         if (upgraded.kind !== 'file-key') {
@@ -355,8 +361,8 @@ export class CredentialVault {
           return migrated
         }
       }
-      if (entries.length > 0 && preference === 'file-key') decryptSecret(key, entries[0].secret)
       if (document.protector.kind !== 'file-key' && preference === 'file-key') {
+        if (!hasDecryptableEntry()) throw new Error('credential vault entries cannot be decrypted with their master key')
         const protectKey = options.protectKey ?? ((candidate, path, choice) => protectMasterKey(candidate, path, choice, true))
         const downgraded = await protectKey(key, keyFile, preference)
         if (downgraded.kind === 'file-key') {

@@ -117,6 +117,25 @@ test('serialized vault opens cannot overwrite entries with a late empty setup', 
   assert.deepEqual(second.list().map(entry => entry.origin), ['https://overlap.example'])
 })
 
+test('one damaged entry does not block healthy logins or keychain migration', async () => {
+  const { file, keyFile } = await fixture()
+  const original = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  await original.add({ origin: 'https://damaged.example', username: 'damaged', password: 'damaged-secret' })
+  const healthy = await original.add({ origin: 'https://healthy.example', username: 'healthy', password: 'healthy-secret' })
+  const document = JSON.parse(await readFile(file, 'utf8'))
+  const damaged = document.entries.find(entry => entry.username === 'damaged')
+  damaged.secret.data = 'A' + damaged.secret.data.slice(1)
+  const { writeFile } = await import('node:fs/promises')
+  await writeFile(file, JSON.stringify(document, null, 2), { mode: 0o600 })
+  const reopened = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  assert.equal((await reopened.use(healthy.id, 'https://healthy.example')).password, 'healthy-secret')
+  const migrated = await CredentialVault.open(file, keyFile, {
+    keyProtection: 'os-required',
+    protectKey: async () => ({ kind: 'linux-secret-service', data: 'damaged-entry-test-account' }),
+  })
+  assert.equal(migrated.protection().backend, 'linux-secret-service')
+})
+
 test('overlapping first-time setup converges on one decryptable vault key', async () => {
   const { file, keyFile } = await fixture()
   let releaseFirst
