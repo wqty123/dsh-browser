@@ -155,7 +155,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_fill_saved_login',
-    description: 'Fill the single saved login matching the active page exact origin after fresh human approval. Never returns or exposes the password, never lists accounts, never submits the form, and refuses ambiguous accounts, cross-origin frames, navigation changes, and hosts without user approval. Disabled unless settings credentials.agentPasswordFill is "confirm".',
+    description: 'Fill the single saved login matching the active page exact origin after fresh human approval. Never returns or exposes the password, never lists accounts, never submits the form, and refuses ambiguous accounts, cross-origin frames, navigation changes, and hosts without user approval. Available only when settings credentials.agentPasswordFill is "confirm" and arbitrary JavaScript execution is off.',
     parameters: {},
     output: {
       schema: { type: 'object', additionalProperties: false, properties: {
@@ -187,7 +187,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         callId: ToolRunContext['callId']; signal: AbortSignal;
       }): Promise<TakeoverDecision> } | undefined
       if (approval === undefined) throw new BrowserToolError('browser: this host cannot ask the user to confirm saved-password fill', 'BROWSER_CREDENTIAL_FILL_CONFIRMATION_REQUIRED')
-      const approvalStartedAt = Date.now()
       const decision = await approval.request({
         agent: exec.agent,
         toolName: 'dsh_browser_fill_saved_login',
@@ -200,13 +199,14 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         signal: exec.signal,
       })
       if (decision !== 'allowed-once') throw new BrowserToolError('browser: saved-password fill was not approved', 'BROWSER_CREDENTIAL_FILL_CONFIRMATION_REQUIRED')
-      if (Date.now() - approvalStartedAt > 30_000) throw new BrowserToolError('browser: saved-password fill approval expired before use', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
+      const approvedAt = Date.now()
       const epochAfter = await browser.pageEpoch?.(session, exec.signal)
       if (epochBefore === undefined || epochAfter === undefined || JSON.stringify(epochBefore) !== JSON.stringify(epochAfter)) {
         throw new BrowserToolError('browser: the approved document changed or cannot be verified', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
       }
       if (!execution.live().policy.gates.agentPasswordFill) throw new BrowserToolError('browser: agent saved-password fill was switched off while approval was pending', 'BROWSER_CREDENTIAL_FILL_DISABLED')
       if (typeof browser.fillSavedLogin !== 'function') throw new BrowserToolError('browser: this carrier cannot broker saved-password fill', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
+      if (Date.now() - approvedAt > 30_000) throw new BrowserToolError('browser: saved-password fill approval expired before use', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
       const result = await browser.fillSavedLogin(session, { credentialId: meta.id, origin, expectedEpoch: epochBefore }, exec.signal)
       if (!result.ok) throw new BrowserToolError(`browser: saved-password fill failed: ${String(result.exception).slice(0, 200)}`, 'BROWSER_CREDENTIAL_FILL_PAGE_UNSAFE')
       const value = typeof result.value === 'string' ? JSON.parse(result.value) as { filled?: number } : result.value as { filled?: number }

@@ -94,6 +94,7 @@ const SHELLS = Object.freeze({
 export const SETTINGS = Object.freeze({
   defaults: {},
   'execute-off': { actions: { allowExecute: false } },
+  'password-fill-confirm': { actions: { allowExecute: false }, credentials: { agentPasswordFill: 'confirm' } },
   'download-off': { actions: { allowDownload: false } },
   'credential-read-off': { credentials: { allowRead: false } },
   'credential-write-off': { actions: { allowCredentialWrite: false } },

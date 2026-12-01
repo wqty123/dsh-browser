@@ -9,7 +9,7 @@
  */
 import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 import { spawn } from 'node:child_process'
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -49,6 +49,7 @@ export type KeyEnvelope =
 interface VaultDocument {
   readonly schema: typeof CREDENTIAL_VAULT_SCHEMA
   readonly protector: KeyEnvelope
+  readonly keyFingerprint?: string
   readonly entries: StoredCredentialEntry[]
 }
 
@@ -253,6 +254,10 @@ async function unprotectMasterKey(envelope: KeyEnvelope, keyFile: string): Promi
   }
 }
 
+function keyFingerprint(key: Buffer): string {
+  return createHash('sha256').update(key).digest('base64')
+}
+
 function encryptSecret(key: Buffer, password: string): SecretBox {
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, iv)
@@ -318,13 +323,15 @@ export class CredentialVault {
   readonly #key: Buffer
   readonly #protector: KeyEnvelope
   #entries: StoredCredentialEntry[]
+  #keyTrusted: boolean
 
-  private constructor(file: string, keyFile: string, key: Buffer, protector: KeyEnvelope, entries: StoredCredentialEntry[]) {
+  private constructor(file: string, keyFile: string, key: Buffer, protector: KeyEnvelope, entries: StoredCredentialEntry[], keyTrusted = true) {
     this.#file = file
     this.#keyFile = keyFile
     this.#key = key
     this.#protector = protector
     this.#entries = entries
+    this.#keyTrusted = keyTrusted
   }
 
   static async open(file = credentialVaultPath(), keyFile = credentialVaultKeyPath(), options: CredentialVaultOpenOptions = {}): Promise<CredentialVault> {
@@ -346,15 +353,19 @@ export class CredentialVault {
       }
       const key = await (options.unprotectKey ?? unprotectMasterKey)(document.protector, keyFile)
       const preference = options.keyProtection ?? 'auto'
+      const fingerprint = keyFingerprint(key)
+      if (typeof document.keyFingerprint === 'string' && document.keyFingerprint !== fingerprint) {
+        throw new Error('credential vault entries cannot be decrypted with their master key')
+      }
       const hasDecryptableEntry = (): boolean => entries.length === 0 || entries.some(entry => {
         try {
           decryptSecret(key, entry.secret)
           return true
         } catch { return false }
       })
-      if (!hasDecryptableEntry()) throw new Error('credential vault entries cannot be decrypted with their master key')
+      const keyTrusted = document.keyFingerprint === fingerprint || hasDecryptableEntry()
       if (document.protector.kind === 'file-key' && preference !== 'file-key') {
-        if (!hasDecryptableEntry()) throw new Error('credential vault entries cannot be decrypted with their master key')
+        if (!keyTrusted) return new CredentialVault(file, keyFile, key, document.protector, entries, false)
         const protectKey = options.protectKey ?? protectMasterKey
         const upgraded = await protectKey(key, keyFile, preference)
         if (upgraded.kind !== 'file-key') {
@@ -365,7 +376,7 @@ export class CredentialVault {
         }
       }
       if (document.protector.kind !== 'file-key' && preference === 'file-key') {
-        if (!hasDecryptableEntry()) throw new Error('credential vault entries cannot be decrypted with their master key')
+        if (!keyTrusted) return new CredentialVault(file, keyFile, key, document.protector, entries, false)
         const protectKey = options.protectKey ?? ((candidate, path, choice) => protectMasterKey(candidate, path, choice, true))
         const downgraded = await protectKey(key, keyFile, preference)
         if (downgraded.kind === 'file-key') {
@@ -374,7 +385,7 @@ export class CredentialVault {
           return migrated
         }
       }
-      return new CredentialVault(file, keyFile, key, document.protector, entries)
+      return new CredentialVault(file, keyFile, key, document.protector, entries, keyTrusted)
     }
 
     let key = randomBytes(32)
@@ -441,8 +452,13 @@ export class CredentialVault {
       .sort((a, b) => a.origin.localeCompare(b.origin) || a.username.localeCompare(b.username))
   }
 
+  private assertKeyCanProtectNewEntries(): void {
+    if (!this.#keyTrusted && this.#entries.length > 0) throw new Error('credential vault master key cannot be verified; remove damaged entries before saving new credentials')
+  }
+
   async add(input: { origin: string; username: string; password: string; note?: string }): Promise<CredentialEntryMeta> {
     this.reload()
+    this.assertKeyCanProtectNewEntries()
     const origin = canonicalOrigin(input.origin)
     const username = String(input.username ?? '').trim()
     if (username === '') throw new Error('username is required')
@@ -460,11 +476,13 @@ export class CredentialVault {
       secret: encryptSecret(this.#key, input.password),
     }
     this.commit([...this.#entries.filter(existing => !(existing.origin === origin && existing.username === username)), entry])
+    this.#keyTrusted = true
     return publicEntry(entry)
   }
 
   async update(id: string, input: { username?: string; password?: string; note?: string }): Promise<CredentialEntryMeta> {
     this.reload()
+    this.assertKeyCanProtectNewEntries()
     const index = this.#entries.findIndex(entry => entry.id === id)
     if (index < 0) throw new Error('credential not found')
     const current = this.#entries[index]
@@ -517,7 +535,7 @@ export class CredentialVault {
 
   private save(protector = this.currentProtector(), exclusive = false): void {
     mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 })
-    const document: VaultDocument = { schema: CREDENTIAL_VAULT_SCHEMA, protector, entries: this.#entries }
+    const document: VaultDocument = { schema: CREDENTIAL_VAULT_SCHEMA, protector, keyFingerprint: keyFingerprint(this.#key), entries: this.#entries }
     const temporary = `${this.#file}.${process.pid}.${randomUUID()}.tmp`
     try {
       const fd = openSync(temporary, 'wx', 0o600)

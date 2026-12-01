@@ -145,6 +145,23 @@ test('one damaged entry does not block healthy logins or keychain migration', as
   assert.equal(migrated.protection().backend, 'linux-secret-service')
 })
 
+test('legacy all-damaged entries can be removed but cannot hide a wrong-key write', async () => {
+  const { file, keyFile } = await fixture()
+  const original = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  await original.add({ origin: 'https://legacy-damaged.example', username: 'old', password: 'old-secret' })
+  const document = JSON.parse(await readFile(file, 'utf8'))
+  delete document.keyFingerprint
+  document.entries[0].secret.data = 'A' + document.entries[0].secret.data.slice(1)
+  const { writeFile } = await import('node:fs/promises')
+  await writeFile(file, JSON.stringify(document, null, 2), { mode: 0o600 })
+  const recovered = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  assert.equal(recovered.list().length, 1)
+  await assert.rejects(recovered.add({ origin: 'https://new.example', username: 'new', password: 'new-secret' }), /cannot be verified/)
+  assert.equal(await recovered.remove(recovered.list()[0].id), true)
+  await recovered.add({ origin: 'https://new.example', username: 'new', password: 'new-secret' })
+  assert.equal((await recovered.use(recovered.list().find(entry => entry.origin === 'https://new.example').id, 'https://new.example')).password, 'new-secret')
+})
+
 test('overlapping first-time setup converges on one decryptable vault key', async () => {
   const { file, keyFile } = await fixture()
   let releaseFirst
