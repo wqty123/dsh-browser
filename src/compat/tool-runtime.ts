@@ -52,9 +52,18 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
   let initialPolicyRevision: string | undefined
   let projection: ReadonlyMap<string, ToolProjectionEntry> = new Map()
   let authEverUseful = true
+  let inventorySnapshot: CapabilityInventory | undefined
+  let inventoryCollected = false
+  const currentInventory = (): CapabilityInventory | undefined => {
+    if (!inventoryCollected) {
+      inventorySnapshot = compatibilityInventory()
+      inventoryCollected = true
+    }
+    return inventorySnapshot
+  }
   const refresh = (): boolean => {
     try {
-      const inventory = compatibilityInventory()
+      const inventory = currentInventory()
       if (inventory === undefined) return false
       capabilityHash = inventory.cacheKey
       const policy = compilePolicySnapshot(readSettingsFacts(), inventory.cacheKey, inventory.generatedAt)
