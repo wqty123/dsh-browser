@@ -298,16 +298,9 @@
           ]
         },
         "visible-controllable-carrier": {
-          "status": "unavailable",
-          "limitations": ["manual-only"],
-          "evidence": [
-            {
-              "source": "web-panel-facts",
-              "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
-              "at": "2026-01-01T00:00:00.000Z"
-            }
-          ]
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
         },
         "sidebar": {
           "status": "unavailable",
@@ -828,8 +821,8 @@
       "messageKey": "compat.status.unknown",
       "userAction": "report-compatibility",
       "evidence": [
-        {"source":"chrome-facts","confidence":"probed","detail":"chrome live CDP verified","at":"2026-01-01T00:00:00.000Z"},
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: windowing-not-probed"}
+        {"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: not-probed"}
       ],
       "policyRevision": "sha256:97b9f85e70b0779b6f12c8f046f4e8498b5bbf25bb8ff45ff80e50237fc884f3"
     },

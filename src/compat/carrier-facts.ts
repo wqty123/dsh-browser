@@ -52,7 +52,11 @@ function manualPanelFacts(input: CarrierFactsInput): CarrierFacts {
       : fact('unknown', ['not-probed'], panelEvidence))
   const automationEvidence = [evidence('web-panel-facts', 'verified', 'web iframe panel has no CDP or trusted automation surface', at)]
   put(facts, AUTOMATION_CAPABILITIES, fact('unavailable', ['no-cdp', 'no-automation'], automationEvidence))
-  facts[VISIBLE_CAPABILITY] = fact('unavailable', ['manual-only'], automationEvidence)
+  facts[VISIBLE_CAPABILITY] = present
+    ? fact('available', ['manual-only', 'human-controlled', 'no-agent-control'], panelEvidence)
+    : probedAbsent
+      ? fact('unavailable', ['panel-absent'], panelEvidence)
+      : fact('unknown', ['not-probed'], panelEvidence)
   put(facts, HOST_CAPABILITIES, fact('unavailable', ['not-a-desktop-sidebar-host'], automationEvidence))
   return facts
 }

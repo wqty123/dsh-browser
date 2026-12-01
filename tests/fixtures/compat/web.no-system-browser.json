@@ -300,16 +300,9 @@
           ]
         },
         "visible-controllable-carrier": {
-          "status": "unavailable",
-          "limitations": ["manual-only"],
-          "evidence": [
-            {
-              "source": "web-panel-facts",
-              "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
-              "at": "2026-01-01T00:00:00.000Z"
-            }
-          ]
+          "status": "available",
+          "limitations": ["manual-only","human-controlled","no-agent-control"],
+          "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel host present","at":"2026-01-01T00:00:00.000Z"}]
         },
         "sidebar": {
           "status": "unavailable",
@@ -919,18 +912,12 @@
     {
       "schema": "dsh.browser.compat/v1",
       "feature": "browser.takeover",
-      "status": "unavailable",
-      "reasonCode": "carrier-capability-unavailable",
-      "messageKey": "compat.error.carrierCapability",
-      "userAction": "report-compatibility",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
       "evidence": [
-        {
-          "source": "sidebar-facts",
-          "confidence": "absent",
-          "detail": "sidebar automation cannot be inferred without nativeViews or an automation endpoint",
-          "at": "2026-01-01T00:00:00.000Z"
-        },
-        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: nativeViews-or-automation-endpoint-required"}
+        {"source":"web-panel-facts","confidence":"inferred","detail":"web panel host present","at":"2026-01-01T00:00:00.000Z"},
+        {"source":"decision-compiler","confidence":"inferred","detail":"limitations: manual-only, human-controlled, no-agent-control"}
       ],
       "policyRevision": "sha256:451e5a8e60bc71631eaa7de9f17b05b28b2a7e8cc6577fc6fecede7733201197"
     },
@@ -1008,5 +995,5 @@
       "policyRevision": "sha256:451e5a8e60bc71631eaa7de9f17b05b28b2a7e8cc6577fc6fecede7733201197"
     }
   ],
-  "summary": {"available":8,"degraded":0,"unavailable":15,"unknown":0}
+  "summary": {"available":9,"degraded":0,"unavailable":14,"unknown":0}
 }

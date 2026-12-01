@@ -37,6 +37,33 @@ export function projectTool(tool: string, decisions: readonly CompatibilityDecis
     return Object.freeze({ tool, visible: true, status: 'available', features: [], reasonCodes: [] })
   }
   const byFeature = new Map(decisions.map(decision => [decision.feature, decision]))
+  if (tool === 'dsh_browser_open') {
+    const automation = byFeature.get('browser.navigate')
+    const manual = ['panel.navigate', 'panel.open'].map(feature => byFeature.get(feature)).filter(decision => decision !== undefined)
+    const manualStatus = manual.length === 0 ? 'unavailable' : worst(manual.map(decision => decision.status))
+    const automationStatus = automation?.status ?? 'unavailable'
+    const manualRank = RANK[manualStatus]
+    const automationRank = RANK[automationStatus]
+    const status: SupportStatus = automationRank === RANK.available
+      ? 'available'
+      : manualRank >= RANK.degraded || automationRank === RANK.degraded
+        ? 'degraded'
+        : Math.max(manualRank, automationRank) === RANK.unknown
+          ? 'unknown'
+          : 'unavailable'
+    const reasonCodes = [
+      ...automation !== undefined && automationStatus !== 'available' ? [automation.reasonCode] : [],
+      ...manualRank >= RANK.degraded && automationRank < RANK.available ? ['manual-panel-fallback'] : [],
+      ...manualRank < RANK.degraded ? manual.map(decision => decision.reasonCode) : [],
+    ]
+    return Object.freeze({
+      tool,
+      visible: status !== 'unavailable',
+      status,
+      features: Object.freeze(['browser.navigate', 'panel.navigate', 'panel.open']),
+      reasonCodes: Object.freeze([...new Set(reasonCodes)]),
+    })
+  }
   const selected = features.map(feature => byFeature.get(feature.id)).filter(decision => decision !== undefined)
   const status = worst(selected.map(decision => decision.status))
   return Object.freeze({

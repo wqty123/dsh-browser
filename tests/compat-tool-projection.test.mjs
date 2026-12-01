@@ -7,12 +7,17 @@ const decision = (feature, status, reasonCode = `${feature}-${status}`) => ({
   messageKey: 'test', evidence: [], policyRevision: 'sha256:test',
 })
 
-test('tool projection chooses automation features over manual mentions of the same tool', () => {
+test('tool projection keeps open visible through the manual panel alternative', () => {
   const features = projectionFeaturesForTool('dsh_browser_open')
   assert.deepEqual(features.map(feature => feature.id), ['browser.navigate'])
-  const projected = projectTool('dsh_browser_open', [decision('browser.navigate', 'unavailable'), decision('panel.navigate', 'available')])
-  assert.equal(projected.visible, false)
-  assert.equal(projected.status, 'unavailable')
+  const projected = projectTool('dsh_browser_open', [
+    decision('browser.navigate', 'unavailable'),
+    decision('panel.navigate', 'available'),
+    decision('panel.open', 'available'),
+  ])
+  assert.equal(projected.visible, true)
+  assert.equal(projected.status, 'degraded')
+  assert.ok(projected.reasonCodes.includes('manual-panel-fallback'))
 })
 
 test('manual reference list/reveal stay visible when CDP capture is unavailable', () => {
