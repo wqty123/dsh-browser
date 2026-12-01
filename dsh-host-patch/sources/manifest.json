@@ -214,5 +214,17 @@
   "rc5/0018-fix-sidebar-right-follow-animated-native-slot-placem.patch": {
     "bytes": 4592,
     "sha256": "b2f528e28f8016d2763e1cbc705f2c38fdc0956184861173874e7f36d1a67f5c"
+  },
+  "main/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
+    "bytes": 11453,
+    "sha256": "bf573e56b9ddedec16365ea0e1c7aa2a315d506b55e76a2b2cd8fba1eb89c64d"
+  },
+  "rc3/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
+    "bytes": 11453,
+    "sha256": "a94a6317eab5954e48e7c5eb471c2d1934f285cef3a6e84cb70dead76e477928"
+  },
+  "rc5/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
+    "bytes": 11453,
+    "sha256": "c16cc4a4e34a852f1f767657b8ac34ed787b9bc64206a06693acc88137b445a2"
   }
 }

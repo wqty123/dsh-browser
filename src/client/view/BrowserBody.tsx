@@ -25,7 +25,7 @@ import { EngineSettingsDialog, SearchEngineMenu, ShortcutDialog, StartPage } fro
 import { TakeoverBanner } from './TakeoverBanner.tsx'
 import { connectBrowserTakeover } from '../browser/takeover-channel.ts'
 import { autofillIframePage, iframePage, subscribeIframePages } from '../browser/iframe-reference.ts'
-import { consumeCredentialCandidate, credentialCandidate, subscribeCredentialCandidates } from '../browser/credential-candidates.ts'
+import { consumeCredentialCandidate, credentialCandidate, publishCredentialCandidate, subscribeCredentialCandidates } from '../browser/credential-candidates.ts'
 import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
 import type { TakeoverNotice } from '../../takeover-protocol.ts'
@@ -62,7 +62,16 @@ function fillLoginScript(username: string, password: string, expectedOrigin: str
     };
     let filled = 0;
     if (set(userInput, spec.username)) filled += 1;
-    if (set(passwordInput, spec.password)) filled += 1;
+    if (set(passwordInput, spec.password)) {
+      passwordInput.__dshBrowserAutofilled = true;
+      const corrected = event => {
+        if (event.isTrusted !== true) return;
+        delete passwordInput.__dshBrowserAutofilled;
+        passwordInput.removeEventListener('input', corrected, true);
+      };
+      passwordInput.addEventListener('input', corrected, true);
+      filled += 1;
+    }
     spec.password = '';
     return { filled, username: userInput !== undefined, password: true, submitted: false };
   })()`
@@ -140,6 +149,54 @@ function CredentialSavePrompt(props: {
       {failed && <span className={css.addressHintError}>{t('password.saveFailed')}</span>}
     </div>
   )
+}
+
+function useNativeCredentialCapture(owner: string, pageId: string | undefined): void {
+  useEffect(() => {
+    if (pageId === undefined) return undefined
+    const views = nativeViews()
+    if (views === undefined) return undefined
+    let stopped = false
+    let armed = false
+    let polling = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let armedAt = 0
+    const arm = async (): Promise<void> => {
+      await views.command(pageId, 'DshBrowser.armCredentialCapture', { maxWaitMs: 600_000 })
+      if (stopped) {
+        void views.command(pageId, 'DshBrowser.disarmCredentialCapture', {}).catch(() => {})
+        return
+      }
+      armed = true
+      armedAt = Date.now()
+    }
+    const tick = async (): Promise<void> => {
+      if (stopped || polling) return
+      polling = true
+      try {
+        if (!armed || Date.now() - armedAt > 300_000) await arm()
+        const answer = await views.command(pageId, 'DshBrowser.pollCredentialCapture', {}) as { candidate?: unknown }
+        const candidate = answer.candidate
+        if (!stopped && typeof candidate === 'object' && candidate !== null && !Array.isArray(candidate)) {
+          const value = candidate as { url?: unknown; username?: unknown; password?: unknown }
+          if (typeof value.url === 'string' && typeof value.username === 'string' && typeof value.password === 'string') {
+            publishCredentialCandidate({ owner, pageId, url: value.url, username: value.username.trim(), password: value.password })
+          }
+        }
+        if (!stopped) timer = setTimeout(() => { void tick() }, 1_000)
+      } catch {
+        stopped = true
+      } finally {
+        polling = false
+      }
+    }
+    void tick()
+    return () => {
+      stopped = true
+      if (timer !== undefined) clearTimeout(timer)
+      if (armed) void views.command(pageId, 'DshBrowser.disarmCredentialCapture', {}).catch(() => {})
+    }
+  }, [owner, pageId])
 }
 
 function PasswordFillControl(props: {
@@ -395,6 +452,8 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
     ? undefined
     : reportedInitFailure
 
+  useNativeCredentialCapture(sessionId, takeoverWebPage === undefined ? pageId : undefined)
+
   return (
     <div className={css.root}>
       <div
@@ -459,7 +518,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           onClick={() => { setSandbox(tab.id, !sandboxed) }}
         ><SandboxPolicyIcon sandboxed={sandboxed} /></button>}
       </form>
-      <CredentialSavePrompt owner={sessionId} pageId={takeoverWebPage?.pageId} t={t} />
+      <CredentialSavePrompt owner={sessionId} pageId={pageId} t={t} />
       {focused && preview?.kind === 'resolved' && (
         <div className={css.addressHint} role="status">
           <span className={css.addressHintText}>

@@ -57,6 +57,22 @@ for (const target of spec.targets) {
   })
 }
 
+test('native credential capture commands are lease-scoped, expiring and source-backed', () => {
+  const main = spec.targets.find(target => target.id === 'main')
+  assert.equal(main.marker, 'DshBrowser.armCredentialCapture')
+  const inserted = main.edits.map(edit => edit.after).join('\n')
+  for (const method of ['DshBrowser.armCredentialCapture', 'DshBrowser.pollCredentialCapture', 'DshBrowser.disarmCredentialCapture']) assert.ok(inserted.includes(`"${method}"`), method)
+  for (const required of ['Runtime.addBinding', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.bindingCalled', '__dshBrowserCredentialCapture']) assert.ok(inserted.includes(required), required)
+  assert.match(inserted, /capture\.candidate = void 0/, 'polling consumes the transient candidate')
+  assert.match(inserted, /Math\.min\(600000|Math\.min\(600_000/, 'capture lifetime is bounded')
+  assert.ok(inserted.includes("HTMLFormElement.prototype, 'elements'"), 'externally associated and shadow-root form inputs are included even when named controls shadow form.elements')
+  assert.ok(inserted.includes('composedPath'), 'shadow-root submit events resolve to the submitted form')
+  assert.ok(inserted.includes('scheduleCredentialCaptureExpiry'), 'rearming extends the same capture without discarding an unpicked candidate')
+  assert.doesNotMatch(inserted, /credentialCapture.*writeFile|localStorage|sessionStorage|indexedDB/, 'no plaintext persistence side channel')
+  const patch = gunzipSync(fs.readFileSync(new URL(`../dsh-host-patch/sources/${release}/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz`, import.meta.url))).toString('utf8')
+  for (const required of ['credentialCaptureScript', 'validCredentialPayload', 'Runtime.addBinding', 'DshBrowser.armCredentialCapture']) assert.ok(patch.includes(required), required)
+})
+
 test('sidebar hashes are resolved from the target, including the laptop prefix and other modules', () => {
   const prefix = fixture('client', 'before').match(/\.([A-Za-z0-9_-]+)_session\{display:contents\}/)[1] + '_'
   const substitute = text => text.replaceAll(prefix, 'acoR2W_').replaceAll('_3o69ta_', 'otherGuide_').replaceAll('qifk2W_', 'otherExpand_')
@@ -105,7 +121,7 @@ test('a mismatched preload refuses the whole Desktop/sidebar plan without writes
   for (const id of ['client', 'main']) assert.equal(fs.readFileSync(file(id), 'utf8'), fixture(id, 'before'))
 })
 
-for (const revision of [2, 3, 4, 5, 6, 7, 8]) for (const extraEdit of [false, true]) test(`revision ${revision} upgrades transactionally and restores originals (${extraEdit})`, t => {
+for (const revision of [2, 3, 4, 5, 6, 7, 8, 9]) for (const extraEdit of [false, true]) test(`revision ${revision} upgrades transactionally and restores originals (${extraEdit})`, t => {
   const { packages, file } = setup(t)
   const previous = JSON.parse(revision >= 3
     ? gunzipSync(fs.readFileSync(new URL(`../dsh-host-patch/${release}-revision${revision}.json.gz`, import.meta.url))).toString('utf8')
