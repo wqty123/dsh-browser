@@ -200,11 +200,12 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       })
       if (decision !== 'allowed-once') throw new BrowserToolError('browser: saved-password fill was not approved', 'BROWSER_CREDENTIAL_FILL_CONFIRMATION_REQUIRED')
       const epochAfter = await browser.pageEpoch?.(session, exec.signal)
-      if (epochBefore !== undefined && epochAfter !== undefined && JSON.stringify(epochBefore) !== JSON.stringify(epochAfter)) {
-        throw new BrowserToolError('browser: the page navigated before the approved fill could run', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
+      if (epochBefore === undefined || epochAfter === undefined || JSON.stringify(epochBefore) !== JSON.stringify(epochAfter)) {
+        throw new BrowserToolError('browser: the approved document changed or cannot be verified', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
       }
+      if (!execution.live().policy.gates.agentPasswordFill) throw new BrowserToolError('browser: agent saved-password fill was switched off while approval was pending', 'BROWSER_CREDENTIAL_FILL_DISABLED')
       if (typeof browser.fillSavedLogin !== 'function') throw new BrowserToolError('browser: this carrier cannot broker saved-password fill', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
-      const result = await browser.fillSavedLogin(session, { credentialId: meta.id, origin }, exec.signal)
+      const result = await browser.fillSavedLogin(session, { credentialId: meta.id, origin, expectedEpoch: epochBefore }, exec.signal)
       if (!result.ok) throw new BrowserToolError(`browser: saved-password fill failed: ${String(result.exception).slice(0, 200)}`, 'BROWSER_CREDENTIAL_FILL_PAGE_UNSAFE')
       const value = typeof result.value === 'string' ? JSON.parse(result.value) as { filled?: number } : result.value as { filled?: number }
       if (Number(value?.filled ?? 0) < 1) throw new BrowserToolError('browser: no usable login form was found on the exact-origin page', 'BROWSER_CREDENTIAL_FILL_PAGE_UNSAFE')

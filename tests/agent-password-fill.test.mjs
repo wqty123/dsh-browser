@@ -76,7 +76,7 @@ test('approved fill passes only an opaque credential binding to the provider and
   const exec = { signal: new AbortController().signal, agent: { id: 'agent-fill-task' }, callId: 'call-1' }
   const result = await execOpenThenFill(tools, exec)
   assert.deepEqual(result, { filled: true, fields: ['username', 'password'], submitted: false })
-  assert.deepEqual(browser.calls, [{ credentialId: meta.id, origin: 'https://login.example' }])
+  assert.deepEqual(browser.calls, [{ credentialId: meta.id, origin: 'https://login.example', expectedEpoch: { frame: 'frame-1', loader: 'loader-1' } }])
   assert.equal(JSON.stringify(result).includes(secretCanary), false)
   assert.equal(JSON.stringify(browser.calls).includes(secretCanary), false)
   assert.equal(approvals.length, 1)

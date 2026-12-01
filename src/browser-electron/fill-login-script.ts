@@ -10,6 +10,7 @@ export function fillLoginScript(username: string, password: string, expectedOrig
     const passwordInput = passwords[0];
     const form = passwordInput.form || document;
     if (passwordInput.form && new URL(passwordInput.form.action, location.href).origin !== location.origin) return { filled: 0, reason: 'cross-origin-form-action' };
+    if (passwordInput.form && [...passwordInput.form.querySelectorAll('button,input[type="submit"],input[type="button"],input[type="image"]')].some(control => control.formAction && new URL(control.formAction, location.href).origin !== location.origin)) return { filled: 0, reason: 'cross-origin-form-action' };
     const usable = input => !input.disabled && !input.readOnly && !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(String(input.type || 'text').toLowerCase());
     const hint = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').toLowerCase();
     const inputs = [...form.querySelectorAll('input')].filter(usable);
