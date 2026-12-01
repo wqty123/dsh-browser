@@ -50,3 +50,12 @@ test('operation-shaped auth and batch tools are not hidden by one of their optio
   assert.equal(projectTool('dsh_browser_auth', [decision('browser.auth', 'unavailable')]).visible, true)
   assert.equal(projectTool('dsh_browser_do', [decision('browser.execute', 'unavailable')]).visible, true)
 })
+
+test('challenge detection follows CDP observation while manual takeover remains available', () => {
+  const decisions = [
+    decision('browser.observe', 'unavailable'),
+    decision('browser.takeover', 'available'),
+  ]
+  assert.equal(projectTool('dsh_browser_challenge', decisions).visible, false)
+  assert.equal(projectTool('dsh_browser_request_takeover', decisions).visible, true)
+})
