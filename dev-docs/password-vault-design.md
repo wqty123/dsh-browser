@@ -1,82 +1,82 @@
-# 侧栏账号密码库与一键填充 MVP 安全设计
+# Sidebar credential vault and one-click fill MVP security design
 
-## 1. 目标与非目标
+## 1. Goals and non-goals
 
-### MVP 目标
+### MVP goals
 
-1. 在设置页管理账号密码：新增、编辑、删除、查看站点与用户名。
-2. 密码不以明文落盘；模型上下文、日志、诊断导出和普通设置文件不接触明文密码。
-3. 侧栏浏览器提供“一键填充”：用户在当前登录页选择匹配账号后，由浏览器把用户名和密码填入表单。
-4. Cookie 优先：有效 Cookie 已让用户保持登录时不弹出密码填充；只有 Cookie 缺失、过期或失效时才需要账号密码。
-5. 提供 Cookie 自动登录诊断：能区分“没有 Cookie”“Cookie 已过期”“Cookie 存在但站点不认”“站点不使用 Cookie 登录”“跨 carrier 不共享”。
-6. Web 侧栏登录表单提交后提供“保存密码/暂不”提示；只有用户明确点击保存才写入密码库。
+1. Manage account credentials in the settings page: add, edit, delete, and view site/username.
+2. Never write passwords to disk in plaintext; model context, logs, diagnostic exports, and ordinary settings files must never touch plaintext passwords.
+3. Provide one-click fill in the sidebar browser: after the user selects a matching account on the current login page, the browser fills username and password into the form.
+4. Prefer cookies: when valid cookies already keep the user signed in, do not prompt for password fill; account credentials are needed only when cookies are missing, expired, or invalid.
+5. Provide cookie sign-in diagnostics distinguishing “no cookie”, “cookie expired”, “cookie exists but the site rejects it”, “site does not use cookie sign-in”, and “not shared across carriers”.
+6. After a Web sidebar login form is submitted, offer “save password / not now”; write to the vault only when the user explicitly clicks save.
 
-### MVP 非目标
+### MVP non-goals
 
-- 不做浏览器级同步，不导入 Edge/Chrome 密码库，不读取系统浏览器加密数据库。
-- 不让 Agent 直接读取明文密码。
-- 不做无确认的自动填充；密码填充必须由用户点击触发。
-- 不承诺在钓鱼站、近似域名、iframe 嵌入第三方登录页上自动填充。
-- 不把 Web panel、Desktop native sidebar、外部 Chrome/Edge 的 Cookie 强制合并；跨 carrier 登录态迁移是单独能力。
-- Desktop native sidebar 的自动保存捕获不在本 MVP 内实现。
+- No browser-level sync, no Edge/Chrome password import, and no reading of system-browser encrypted databases.
+- The Agent cannot directly read plaintext passwords.
+- No unconfirmed automatic filling; password filling must be triggered by a user click.
+- No promise to autofill phishing sites, lookalike domains, or third-party login pages embedded in iframes.
+- Do not forcibly merge cookies across Web panel, Desktop native sidebar, and external Chrome/Edge; cross-carrier login-state migration is a separate capability.
+- Automatic-save capture in the Desktop native sidebar is outside this MVP.
 
-## 2. 当前基础与缺口
+## 2. Current foundation and gaps
 
-当前仓库已有：
+The repository already has:
 
-- `dsh_browser_fill`：通用批量表单填充工具，但需要调用者提供字段值，不是密码管理器。
-- `dsh_browser_auth`：导出/恢复 Cookie；导出物本身就是 live credential，不能进入日志或模型上下文。
-- 侧栏会话 Cookie 持久化：按 `DSH_HOME` 保存和恢复；同一 home 的工作区共享登录。
-- `cookies.persist`：控制外部浏览器/插件 profile 的登录态保留。
-- Desktop native sidebar 客户端已经能通过 `DesktopNativeViews.command()` 对当前页面执行受限 CDP `Runtime.evaluate`。
-- Web iframe guest 已经有 `postMessage` 命令协议，用于引用、摘要、历史等操作。
+- `dsh_browser_fill`: a general batch form-fill tool, but callers must provide field values; it is not a password manager.
+- `dsh_browser_auth`: exports/restores cookies; exported material is itself a live credential and must not enter logs or model context.
+- Sidebar session-cookie persistence: saved and restored under `DSH_HOME`; workspaces in the same home share sign-in state.
+- `cookies.persist`: controls login-state retention for external-browser/plugin profiles.
+- The Desktop native sidebar client can already execute bounded CDP `Runtime.evaluate` on the current page through `DesktopNativeViews.command()`.
+- The Web iframe guest already has a `postMessage` command protocol for references, summaries, history, and related operations.
 
-缺口：
+Gaps:
 
-- 没有账号密码元数据模型。
-- 没有加密密码库。
-- 没有设置页管理 UI。
-- 没有从浏览器 chrome 触发填充的用户入口。
-- 没有统一的“当前页面是否已登录/是否可填充”判断。
-- Cookie 持久化失败时缺少面向用户的诊断分解。
+- No account credential metadata model.
+- No encrypted password vault.
+- No settings-page management UI.
+- No user entry point in browser chrome to trigger filling.
+- No unified decision for “is the current page signed in / can it be filled”.
+- Missing user-facing diagnostic decomposition when cookie persistence fails.
 
-## 3. 核心安全边界
+## 3. Core security boundaries
 
-### 3.1 身份与授权
+### 3.1 Identity and authorization
 
-- 设置页读写密码库必须走宿主认证 route，沿用 settings route 的 same-origin + loopback 规则。
-- 浏览器页面本身不能直接读密码库；它只能接收一次填充结果。
-- 填充动作必须由浏览器 chrome 中的人类点击触发。网页不能自行请求密码。
+- Settings-page reads/writes of the vault must use host-authenticated routes, following the settings route's same-origin + loopback rules.
+- A browser page itself cannot read the vault; it can only receive one fill result.
+- Fill must be triggered by a human click in browser chrome. Web pages cannot request passwords on their own.
 
-### 3.2 明文密码的最小生命周期
+### 3.2 Minimum plaintext-password lifetime
 
-明文密码只允许出现在：
+Plaintext passwords may exist only in:
 
-1. 用户在设置页输入/编辑密码时的客户端内存。
-2. 密码库 route 解密后的极短服务端内存。
-3. 用户点击填充后，用于执行填充脚本的一次性 payload。
-4. Web guest 提交登录表单时产生的候选密码：只经一次性 guest→chrome message 和 chrome 内存短暂保存，用户确认后写入密码库；忽略、替换或超时后丢弃。
+1. Client memory while the user enters/edits a password in the settings page.
+2. Very short-lived server memory after the vault route decrypts it.
+3. A one-time payload used to execute the fill script after the user clicks fill.
+4. Candidate passwords produced when a Web guest submits a login form: they pass only through a one-time guest→chrome message and short-lived chrome memory, are written to the vault after user confirmation, and are discarded when ignored, replaced, or timed out.
 
-明文密码不得出现在：
+Plaintext passwords must never appear in:
 
-- `settings.json`。
-- 工具输出、日志、diagnostics、audit event、CompattReport。
-- 模型可见上下文。
-- URL、postMessage 持久队列、localStorage、sessionStorage、Cookie。
+- `settings.json`.
+- Tool output, logs, diagnostics, audit events, or CompatReport.
+- Model-visible context.
+- URLs, persistent postMessage queues, localStorage, sessionStorage, or cookies.
 
-### 3.3 Agent 边界
+### 3.3 Agent boundary
 
-MVP 不向 `dsh_browser_*` 暴露“读取密码”的工具。后续如果增加 Agent 自动登录，也只能使用 opaque credential handle：
+The MVP exposes no `dsh_browser_*` tool that reads passwords. If Agent automatic sign-in is added later, it may use only an opaque credential handle:
 
 ```text
 dsh_browser_fill_saved_login({ credentialId, confirm? })
 ```
 
-输出只能是 `{ filled: true, fields }` 或错误，不能返回用户名/密码。该工具不在本 MVP 内实现。
+Output may only be `{ filled: true, fields }` or an error; it must not return username/password. That tool is outside this MVP.
 
-## 4. 数据模型
+## 4. Data model
 
-### 4.1 密码库条目
+### 4.1 Vault entry
 
 ```ts
 interface CredentialEntryMeta {
@@ -86,11 +86,11 @@ interface CredentialEntryMeta {
   createdAt: string
   updatedAt: string
   lastUsedAt?: string
-  note?: string              // 不允许写密码
+  note?: string              // passwords are not allowed here
 }
 ```
 
-内部存储条目额外携带 encrypted secret：
+Internally stored entries additionally carry the encrypted secret:
 
 ```ts
 interface StoredCredentialEntry extends CredentialEntryMeta {
@@ -103,169 +103,169 @@ interface StoredCredentialEntry extends CredentialEntryMeta {
 }
 ```
 
-### 4.2 密码库文件
+### 4.2 Vault file
 
-位置：
+Location:
 
 ```text
 <DSH_HOME>/dsh-builtin-browser-host/credential-vault.json
 ```
 
-约束：
+Constraints:
 
-- 文件权限尽可能为 `0600`，目录为 `0700`。
-- 原子写入：临时文件 + rename；失败时保留旧完整版本。
-- schema 版本化：`dsh.browser.credential-vault/v1`。
-- 条目独立校验：坏条目跳过并记录诊断，不让整个库不可读。
+- File permissions should be `0600` where possible, directory `0700`.
+- Atomic writes: temporary file + rename; failures retain the old complete version.
+- Versioned schema: `dsh.browser.credential-vault/v1`.
+- Entries validate independently: bad entries are skipped and recorded in diagnostics instead of making the whole vault unreadable.
 
-### 4.3 主密钥与保护后端
+### 4.3 Master key and protection backends
 
-密码使用随机 256-bit master key 派生的 AES-GCM 加密。master key 不直接出现在 vault JSON 中。
+Passwords use AES-GCM with a key derived from a random 256-bit master key. The master key does not appear directly in vault JSON.
 
-MVP 后端顺序：
+MVP backend order:
 
-1. **Windows DPAPI**：可用时用 CurrentUser scope 保护 master key。加密/解密通过 PowerShell 标准输入/输出传输 base64，不把 secret 放进命令行。
-2. **file-key fallback**：生成随机 master key，存入同目录 `credential-vault.key`，权限 `0600`。这不是 OS keychain；它只保证密码不明文落盘，不能防御已经获得同一 OS 用户文件读取能力的攻击者。
-3. 后续扩展：macOS Keychain、Linux Secret Service、Electron safeStorage。
+1. **Windows DPAPI**: when available, protect the master key with CurrentUser scope. Encryption/decryption passes base64 through PowerShell standard input/output and never places secrets in command lines.
+2. **file-key fallback**: generate a random master key and store it beside the vault as `credential-vault.key` with `0600` permissions. This is not an OS keychain; it only ensures passwords are not plaintext on disk and cannot defend an attacker who can already read the same OS user's files.
+3. Later extensions: macOS Keychain, Linux Secret Service, Electron safeStorage.
 
-这样划分是刻意的：MVP 先在 Windows 上获得接近系统级保护，同时保持跨平台可运行；fallback 的限制必须在设置页和文档中明示。
+This split is deliberate: the MVP obtains near-system-level protection on Windows while remaining cross-platform; fallback limitations must be explicit in the settings UI and documentation.
 
-## 5. 填充流程
+## 5. Fill flow
 
-### 5.1 用户触发流程
+### 5.1 User-triggered flow
 
-1. 浏览器 chrome 检测当前 target URL。
-2. 前端请求 `GET /dsh-builtin-browser/credentials?origin=<origin>`。
-3. 服务端只返回 metadata，不返回密码。
-4. 有匹配条目时，工具栏显示“填充登录”按钮/菜单。
-5. 用户点击具体账号。
-6. 前端请求 `POST /dsh-builtin-browser/credentials/use`。
-7. 服务端解密该条密码并更新 `lastUsedAt`。
-8. 前端把用户名/密码一次性送入当前 carrier 的填充 executor。
-9. executor 找到登录表单并填充；随后丢弃 payload。
+1. Browser chrome inspects the current target URL.
+2. The frontend requests `GET /dsh-builtin-browser/credentials?origin=<origin>`.
+3. The server returns only metadata, never passwords.
+4. When entries match, the toolbar shows a “fill login” button/menu.
+5. The user clicks a specific account.
+6. The frontend requests `POST /dsh-builtin-browser/credentials/use`.
+7. The server decrypts that entry's password and updates `lastUsedAt`.
+8. The frontend sends username/password once to the current carrier's fill executor.
+9. The executor finds the login form and fills it; the payload is then discarded.
 
-### 5.2 严格 origin 匹配
+### 5.2 Strict origin matching
 
-匹配键是 canonical origin：
+The match key is canonical origin:
 
 ```text
 scheme + host + port
 ```
 
-规则：
+Rules:
 
-- 默认只匹配完全相同的 origin。
-- `https://example.com` 不匹配 `https://login.example.com`。
-- `https://example.com` 不匹配 `http://example.com`。
-- 非标准端口必须参与匹配。
-- 后续可以有用户显式确认的“同站点允许”策略，但 MVP 不做。
+- By default only exactly the same origin matches.
+- `https://example.com` does not match `https://login.example.com`.
+- `https://example.com` does not match `http://example.com`.
+- Non-default ports participate in matching.
+- A user-confirmed same-site policy may be added later, but not in the MVP.
 
-### 5.3 页面填充 executor
+### 5.3 Page fill executor
 
-填充脚本语义：
+Fill-script semantics:
 
-- 优先寻找 `input[type=password]` 所在的 form。
-- 用户名候选：`autocomplete=username/email`、name/id/placeholder 含 user/email/account/login 的 input。
-- 密码候选：`type=password`。
-- 使用 native setter，并派发 `input`/`change`，兼容 React/Vue。
-- 不自动 submit；MVP 的一键填充是填充，不是自动登录提交。
-- 返回填充字段数量和失败原因，不返回秘密值。
+- Prefer the form containing `input[type=password]`.
+- Username candidates: inputs with `autocomplete=username/email` or name/id/placeholder containing user/email/account/login.
+- Password candidates: `type=password`.
+- Use native setters and dispatch `input`/`change` for React/Vue compatibility.
+- Never submit automatically; MVP one-click fill means filling, not automatic sign-in submission.
+- Return filled field count and failure reasons, never secret values.
 
- carrier 实现：
+Carrier implementations:
 
-- **Desktop native sidebar**：复用 `NativeViewPage` 的 `Runtime.evaluate` 通道。
-- **Web iframe guest**：扩展 guest `postMessage` 命令协议，新增 `autofill` operation；guest runtime 在页面内执行填充并 ack。
-- **外部 Chrome/Edge**：MVP 不实现插件密码库填充；用户应优先使用浏览器自己的密码管理器。
+- **Desktop native sidebar**: reuse `NativeViewPage`'s `Runtime.evaluate` channel.
+- **Web iframe guest**: extend the guest `postMessage` command protocol with an `autofill` operation; guest runtime executes filling inside the page and acknowledges.
+- **External Chrome/Edge**: plugin-vault filling is not implemented in the MVP; users should prefer the browser's own password manager.
 
-## 6. 设置页管理
+## 6. Settings-page management
 
-设置页新增“账号密码”分节：
+Add an “account passwords” section to settings:
 
-- 条目列表：origin、username、updatedAt/lastUsedAt。
-- 新增：origin、username、password、note。
-- 编辑：username/note；密码留空表示不变，填写表示替换。
-- 删除：需要用户确认。
-- 不显示明文密码；MVP 不提供“查看密码”。
+- Entry list: origin, username, updatedAt/lastUsedAt.
+- Add: origin, username, password, note.
+- Edit: username/note; blank password means unchanged, filled password means replace.
+- Delete: requires user confirmation.
+- Plaintext passwords are never displayed; the MVP has no “show password”.
 
-设置页只拿 metadata；只有保存新增/修改密码时把明文 POST 给服务端。编辑框清空后立即丢弃本地状态。
+The settings page receives only metadata; plaintext is POSTed to the server only when saving a new/changed password. Local state is discarded immediately after the edit box is cleared.
 
-## 7. Cookie 自动登录诊断
+## 7. Cookie sign-in diagnostics
 
-Cookie 自动登录与密码库是两个机制：
+Cookie sign-in and the password vault are separate mechanisms:
 
-- Cookie 是登录完成后的会话凭证。
-- 密码是重新建立会话的凭证。
+- Cookies are session credentials after sign-in completes.
+- Passwords are credentials for re-establishing a session.
 
-如果 Cookie 有效，浏览器本应自动进入登录态。诊断必须回答：
+If cookies are valid, the browser should automatically enter the signed-in state. Diagnostics must answer:
 
-| 诊断 | 含义 | 用户动作 |
+| Diagnosis | Meaning | User action |
 | --- | --- | --- |
-| `cookie-none` | 当前 carrier/profile 没有该站点 Cookie | 使用密码登录或确认是否换过 carrier/profile |
-| `cookie-expired` | 有过期时间且已过期 | 重新登录 |
-| `cookie-present` | Cookie 存在；是否有效要由站点判断 | 若仍退出，检查站点风控/设备绑定/服务端会话失效 |
-| `site-not-cookie` | 站点主要用 localStorage/token 而不是 Cookie | 仅恢复 Cookie 不够，需要站点存储或重新登录 |
-| `carrier-mismatch` | Cookie 在另一个 carrier/profile | 切回原 carrier，或显式迁移/重新登录 |
-| `restore-error` | Cookie 恢复文件损坏或条目无效 | 查看诊断，必要时重新登录 |
+| `cookie-none` | Current carrier/profile has no cookie for the site | Sign in with a password or confirm whether carrier/profile changed |
+| `cookie-expired` | Has an expiry time and is expired | Sign in again |
+| `cookie-present` | Cookie exists; whether it is valid is for the site to decide | If still signed out, check site risk control/device binding/server-side session invalidation |
+| `site-not-cookie` | Site primarily uses localStorage/token rather than cookies | Restoring cookies alone is insufficient; site storage or a new sign-in is needed |
+| `carrier-mismatch` | Cookie is in another carrier/profile | Switch back to the original carrier, or explicitly migrate/sign in again |
+| `restore-error` | Cookie restore file is corrupt or entries are invalid | Inspect diagnostics and sign in again when necessary |
 
-MVP 实现上先做只读诊断 helper：按输入地址的站点主机检查当前可见 Cookie 持久化状态，不导出 Cookie value。它不证明“一定已登录”，只证明“浏览器是否应当向该站点发送 Cookie”。
+The MVP first implements a read-only diagnostic helper: inspect visible cookie persistence for the entered address's site host without exporting cookie values. It does not prove “definitely signed in”; it only proves whether the browser should send cookies to that site.
 
-当前实现的边界：`GET /dsh-builtin-browser/cookie-status?origin=<origin>` 只覆盖 Web 侧栏访客 Cookie（Cookie 按浏览器规则不以端口区分），并只返回状态、计数和最近过期时间；不返回 Cookie 名称或值。`cookie-present` 表示至少有一个站点范围内未过期 Cookie，`matching` 才表示会随被检查的根地址发送的数量。Desktop native sidebar、Chrome、Edge 和 Electron profile 使用各自浏览器存储，因此该结果不能直接证明跨 carrier 状态。
+Current implementation boundary: `GET /dsh-builtin-browser/cookie-status?origin=<origin>` covers Web sidebar guest cookies only (cookies are not port-scoped under browser rules), and returns only status, counts, and nearest expiry; it returns neither cookie names nor values. `cookie-present` means at least one unexpired cookie exists in the site scope, while `matching` is the count that would be sent with the checked root address. Desktop native sidebar, Chrome, Edge, and Electron profiles use their own browser stores, so this result cannot directly prove cross-carrier state.
 
-## 8. 失败与滥用防护
+## 8. Failure and abuse protection
 
-- 填充失败不能回退到把密码写进错误消息。
-- 对不存在/不可读 vault，表现为空库，但写操作必须显式报错。
-- vault JSON 损坏时保留 `.bak`，不覆盖。
-- 每次填充都要有用户点击；网页脚本不能触发 route。
-- 永远不自动填充跨 origin iframe 里的密码框；MVP 只填充 top document。
-- `file-key` fallback 必须在 UI/文档中说明其保护边界。
+- Fill failure must not fall back to putting passwords into error messages.
+- A missing/unreadable vault appears as an empty vault, but write operations must explicitly fail.
+- Corrupt vault JSON is preserved as `.bak` and never overwritten.
+- Every fill requires a user click; page scripts cannot trigger the route.
+- Never autofill password fields inside cross-origin iframes; the MVP fills only the top document.
+- The `file-key` fallback's protection boundary must be stated in UI/docs.
 
-## 9. 测试要求
+## 9. Test requirements
 
-### 单元测试
+### Unit tests
 
-1. vault round-trip：新增后能解密填充；文件中没有明文密码。
-2. AES-GCM 篡改任一 ciphertext/tag 后解密失败。
-3. 坏 vault 不覆盖旧文件，坏条目单独跳过。
-4. origin canonicalization：协议、host 大小写、默认端口、显式端口。
-5. 填充脚本：能填 username/password；React-style setter；不 submit。
-6. route admission：跨 origin、Origin null、非 loopback 写请求拒绝。
-7. metadata list 不包含 secret 字段。
+1. Vault round trip: after adding, decryption can fill; the file contains no plaintext password.
+2. AES-GCM decryption fails after tampering with any ciphertext/tag.
+3. A bad vault does not overwrite the old file; bad entries are skipped independently.
+4. Origin canonicalization: scheme, host case, default port, explicit port.
+5. Fill script: fills username/password; React-style setter; no submit.
+6. Route admission: cross-origin, Origin null, and non-loopback writes are refused.
+7. Metadata list contains no secret fields.
 
-### 集成测试
+### Integration tests
 
-1. Web iframe guest `autofill` postMessage round-trip。
-2. Desktop native `Runtime.evaluate` executor 可被 fake nativeViews 验证。
-3. 设置页添加/删除/编辑只发送一次秘密，不在后续 GET 中出现。
-4. Cookie 诊断不会输出 cookie value。
+1. Web iframe guest `autofill` postMessage round trip.
+2. Desktop native `Runtime.evaluate` executor verifiable with fake nativeViews.
+3. Settings add/delete/edit sends the secret once and never exposes it in later GETs.
+4. Cookie diagnostics never output cookie values.
 
-## 10. 实施拆解
+## 10. Implementation breakdown
 
-### PR 1：密码库核心与 route
+### PR 1: vault core and route
 
 - `credential-vault.ts`
 - `credential-vault-route.ts`
-- host route 注册
-- vault/路由单元测试
+- host route registration
+- vault/route unit tests
 
-### PR 2：设置页管理 UI
+### PR 2: settings management UI
 
-- `CredentialsSettings` React 组件
-- locale 文案
-- GET/POST/DELETE client 调用
-- UI 测试/类型检查
+- `CredentialsSettings` React component
+- locale strings
+- GET/POST/DELETE client calls
+- UI tests/type checks
 
-### PR 3：侧栏一键填充
+### PR 3: sidebar one-click fill
 
-- 浏览器工具栏入口
+- browser toolbar entry
 - native executor
 - Web iframe guest autofill operation
-- 单元和 fake integration tests
+- unit and fake integration tests
 
-### PR 4：Cookie 自动登录诊断
+### PR 4: cookie sign-in diagnostics
 
 - origin-scoped cookie status helper
-- 设置页或诊断入口展示
-- 不输出 cookie value 的测试
+- settings or diagnostic entry display
+- tests proving cookie values are not output
 
-这些 PR 可以按依赖顺序合并，但 MVP 也可以先在一个 feature branch 上整体实现再拆分。
+These PRs can merge in dependency order, but the MVP can also be implemented on one feature branch and split later.
