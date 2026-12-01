@@ -30,6 +30,8 @@ test('file-key vault migrates by replacing only the master-key envelope', async 
       : Buffer.from(masterKey),
   })
   assert.equal(migrated.protection().backend, 'linux-secret-service')
+  assert.equal(migrated.protection().securityLevel, 'os-login')
+  assert.equal(migrated.protection().migrationRecommended, false)
   const after = JSON.parse(await readFile(file, 'utf8'))
   assert.equal(after.protector.kind, 'linux-secret-service')
   assert.equal(JSON.stringify(after.entries.find(entry => entry.id === meta.id).secret), beforeSecret)
@@ -62,6 +64,8 @@ test('explicit file-key migration keeps the newly written key usable after resta
     unprotectKey: async () => Buffer.from(masterKey),
   })
   assert.equal(migrated.protection().backend, 'file-key')
+  assert.equal(migrated.protection().securityLevel, 'file-only')
+  assert.equal(migrated.protection().migrationRecommended, true)
   assert.equal(existsSync(keyFile), true)
   const after = JSON.parse(await readFile(file, 'utf8'))
   assert.equal(JSON.stringify(after.entries.find(entry => entry.id === meta.id).secret), JSON.stringify(before.entries.find(entry => entry.id === meta.id).secret))

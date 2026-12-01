@@ -55,6 +55,10 @@ interface VaultDocument {
 
 export interface VaultProtectionInfo {
   readonly backend: KeyEnvelope['kind']
+  readonly displayName: string
+  readonly securityLevel: 'os-user' | 'os-login' | 'file-only'
+  readonly available: true
+  readonly migrationRecommended: boolean
   readonly file: string
   readonly keyFile?: string
   readonly warning?: string
@@ -410,8 +414,20 @@ export class CredentialVault {
 
   protection(): VaultProtectionInfo {
     const protector = this.currentProtector()
+    const descriptions = {
+      'windows-dpapi': ['Windows DPAPI', 'os-user'],
+      'macos-keychain': ['macOS Keychain', 'os-login'],
+      'linux-secret-service': ['Linux Secret Service', 'os-login'],
+      'electron-safe-storage': ['Electron safeStorage', 'os-login'],
+      'file-key': ['Owner-only key file', 'file-only'],
+    } as const
+    const [displayName, securityLevel] = descriptions[protector.kind]
     return {
       backend: protector.kind,
+      displayName,
+      securityLevel,
+      available: true,
+      migrationRecommended: protector.kind === 'file-key',
       file: this.#file,
       ...(protector.kind === 'file-key' ? {
         keyFile: this.#keyFile,
