@@ -14,6 +14,10 @@ Regenerate directly from the pinned DSH Git histories with `DSH_SOURCE_ROOT=<git
 
 DSH Tauri (`dsh-tauri/deepseek-harness-desktop`) runs its own electron-rs main process, not DeepSeek Harness Desktop's `lib/main.js`, so none of the rc.3/rc.5 targets exist there. Its sidebar guests used an in-memory `electron-browser-<uuid>` partition and lost every login at restart. `tauri.json` patches `runtime/<platform>-<arch>/runtime/browser.cjs`, a runtime directory identified by its `electron-rs.json` identifier `dsh-tauri`; each target is selected by the sha256 of the pristine file (v0.33.0), since the runtime carries no version. The patch gives every sidebar guest one `persist:dsh-sidebar-browser-<hash>` partition per DSH home (`DSH_HOME`, else Electron's user-data directory), as rc.5 does, and checkpoints the unpartitioned session cookies Chromium drops at exit (`dsh-sidebar-session-cookies.json` in that partition), restoring them before the next guest is leased. The embedded code is `tauri/sidebar-session.cjs`; regenerate the spec with `node tools/generate-tauri-host-patch.mjs` (a test fails when it is stale). Apply and restore it from the plugin settings while DSH Tauri runs, then restart DSH Tauri; a Tauri update replaces the runtime and needs the patch again.
 
+## Upstream exit path
+
+The long-term goal is not to maintain these runtime replacements indefinitely. [The upstream sidebar API proposal](../dev-docs/protocol/upstream-sidebar-api-proposal.md) splits the required host contract into incremental capability levels, and `tools/host-patch-surface-budget.json` ratchets the current patch surface so it can shrink but not silently grow.
+
 ## Standalone CLI (including Web)
 
 Run the dependency-free applier using a package's real directory, not the profile directory:
