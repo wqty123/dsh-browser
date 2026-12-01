@@ -29,7 +29,7 @@ function mount(browser, approval) {
   return tools
 }
 
-function fakeBrowser(fillResult = { filled: 2 }) {
+function fakeBrowser(fillResult = { filled: 2, username: true, password: true }) {
   const calls = []
   return {
     calls,
