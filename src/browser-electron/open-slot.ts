@@ -14,6 +14,7 @@
  * \`null\` even after an open.
  */
 const SLOT = '__dshBuiltinBrowserLastOpen'
+const HOSTS_SLOT = '__dshBuiltinBrowserPanelHosts'
 
 /**
  * Record an open request.
@@ -46,4 +47,20 @@ export function clearLastOpen(at?: number): boolean {
   if (at !== undefined && current.at !== at) return false
   delete (globalThis as unknown as Record<string, unknown>)[SLOT]
   return true
+}
+
+/** Remember the Host a connected Web sidebar is actually using, bounded to recent distinct names. */
+export function rememberPanelHost(authority: string | undefined): void {
+  if (authority === undefined) return
+  let hostname = ''
+  try { hostname = new URL('http://' + authority).hostname.toLowerCase().replace(/\.$/u, '') } catch { return }
+  if (hostname === '') return
+  const box = globalThis as unknown as Record<string, string[]>
+  const hosts = [hostname, ...(box[HOSTS_SLOT] ?? []).filter(host => host !== hostname)].slice(0, 8)
+  box[HOSTS_SLOT] = hosts
+}
+
+/** Recent Host names connected Web sidebars used, newest first. */
+export function panelHosts(): readonly string[] {
+  return Object.freeze([...((globalThis as unknown as Record<string, string[] | undefined>)[HOSTS_SLOT] ?? [])])
 }

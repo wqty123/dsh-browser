@@ -41,7 +41,7 @@ import { SettingsStore, settingsPath } from './settings-store.ts'
 import { sameOrigin } from './settings-route.ts'
 import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from './authenticated-route.ts'
 import { overlayScript } from '../browser-reference/entry.ts'
-import { getLastOpen } from './open-slot.ts'
+import { getLastOpen, rememberPanelHost } from './open-slot.ts'
 import { markWebPanelManualNavigation } from '../tool-browser/state.ts'
 import { GUEST_ROUTE, handleGuest } from './guest-route.ts'
 import { resolveSessionHandle, sessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
@@ -672,6 +672,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         request.on('end', () => { replyJson(response, 200, { ok: true, cleared: false }) })
         return
       }
+      rememberPanelHost(request.headers.host)
       const last = getLastOpen()
       const fresh = last !== undefined && Date.now() - last.at <= OPEN_REQUEST_TTL_MS ? last : undefined
       const selectedChannel = settings.get().browser.channel
