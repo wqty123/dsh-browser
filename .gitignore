@@ -9,4 +9,4 @@ p-live.json
 .tmp-*
 # generated build and dependency artifacts
 lib/
-node_modules/
+node_modules
