@@ -574,6 +574,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           <div className={css.start}>{t('loading')}</div>
         </div>}
       </div>
+      {sandboxed !== undefined && <p className={css.manualNotice} role="status">{t('manual.automationUnavailable')}</p>}
       {unknown && <p className={css.limit}>{t('address.unknown')}</p>}
       <EngineSettingsDialog open={enginesOpen} data={startPage} t={t} actions={engines}
         onClose={() => { setEnginesOpen(false) }} />
