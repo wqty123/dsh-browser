@@ -525,6 +525,8 @@ export class SettingsStore {
     try {
       mkdirSync(dirname(this.file), { recursive: true })
       writeFileAtomic(this.file, `${JSON.stringify(merged, null, 2)}\n`)
+      this.cached = merged
+      this.cachedMtimeMs = statSync(this.file).mtimeMs
     } catch (error) {
       // Do NOT publish the new value as cached, and do not pretend the file changed: a
       // reader compares the file's mtime against this stamp, so stamping "now" on a failed

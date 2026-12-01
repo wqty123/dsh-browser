@@ -22,6 +22,17 @@ function malformedSections(raw: unknown): readonly string[] {
     .filter(key => source[key] !== undefined && (typeof source[key] !== 'object' || source[key] === null || Array.isArray(source[key])))
 }
 
+export function gatesFromSettings(settings: BrowserSettings): PolicySnapshot['gates'] {
+  return Object.freeze({
+    execute: settings.actions.allowExecute,
+    download: settings.actions.allowDownload,
+    credentialRead: settings.credentials.allowRead,
+    credentialWrite: settings.actions.allowCredentialWrite,
+    remoteView: settings.remoteView.enabled,
+    history: settings.history.enabled,
+  })
+}
+
 /**
  * Resolve one already-parsed settings value into facts. The gate semantics deliberately mirror
  * settings-store: present-but-unreadable capability sections close their gates.
@@ -30,14 +41,7 @@ export function settingsFactsFromRaw(raw: unknown, at?: string): SettingsFacts {
   const warnings: string[] = []
   const settings = resolveSettings(raw, message => { warnings.push(message) })
   const malformed = malformedSections(raw)
-  const gates: PolicySnapshot['gates'] = {
-    execute: settings.actions.allowExecute,
-    download: settings.actions.allowDownload,
-    credentialRead: settings.credentials.allowRead,
-    credentialWrite: settings.actions.allowCredentialWrite,
-    remoteView: settings.remoteView.enabled,
-    history: settings.history.enabled,
-  }
+  const gates = gatesFromSettings(settings)
   const details: EvidenceRef[] = [
     evidence('settings', malformed.length === 0 ? 'verified' : 'inferred', malformed.length === 0
       ? 'settings document parsed'
