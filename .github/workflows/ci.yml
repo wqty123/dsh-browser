@@ -65,10 +65,21 @@ jobs:
         # A virtual display: `headless: auto` launches assume a desktop session, as on a user's machine.
         # These two rebuild a staged copy outside the workspace, where the build plugin cannot find
         # the monorepo declaration tree; the pack check below covers the packed contents instead.
-        run: >-
-          xvfb-run -a node tests/run.mjs
-          "--test-skip-pattern=^pack includes the extension and dependency-free native host"
-          "--test-skip-pattern=^packed host and cookie jar load after extraction"
+        run: |
+          coverage_args=()
+          if [[ "$DSH_VERSION" == "0.2.3-alpha.3" ]]; then
+            coverage_args=(
+              --experimental-test-coverage
+              '--test-coverage-include=lib/**'
+              --test-coverage-lines=69
+              --test-coverage-branches=78
+              --test-coverage-functions=50
+            )
+          fi
+          xvfb-run -a node tests/run.mjs \
+            "${coverage_args[@]}" \
+            "--test-skip-pattern=^pack includes the extension and dependency-free native host" \
+            "--test-skip-pattern=^packed host and cookie jar load after extraction"
       - name: Real-browser E2E (Browser Use P0/P1)
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
         # The Chrome binary itself, not the google-chrome wrapper script: the host only stops a
