@@ -74,12 +74,13 @@ declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
 }
 
 /** Required Browser services. */
-// 寮曠敤鍧烇紙鍒掗€夆啋娴潯鈫掕緭鍏ユ爮鑳跺泭锛変笌渚ф爮鏍囩鍚屽睘杩欎竴涓寘锛屽鎴风鍏ュ彛鎶婁袱鑰呬竴璧锋敞鍐屻€?
-// uiConversation 鏄紩鐢ㄥ潪闇€瑕佺殑浼氳瘽闈㈡湇鍔°€?
+// The reference block (selection → floating bar → input capsule) and the sidebar title belong to this package;
+// the client entry registers both together.
+// uiConversation is the conversation facade the reference block needs.
 export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiConversation', 'uiSession']
 
 /** Register the Browser type, localized guide entry, body, and title. */
-/** sessionStorage 閿細鏈〉鍔犺浇鏃剁湅鍒扮殑瀹㈡埛绔骇鐗╃増鏈€?*/
+/** sessionStorage key: the client artifact version seen by this page load. */
 const CLIENT_VERSION_WATCH = 'dsh-builtin-browser:client-version'
 
 type SidebarHostExtensions = {
@@ -101,10 +102,11 @@ function registerShortcutIfAbsent(
 }
 
 /**
- * 瀹㈡埛绔骇鐗╂槸瀹夸富鍚姩鏃跺悎鎴愮殑鏁村寘鑴氭湰锛孶RL 閲岀殑 rev 鍦ㄥ惎鍔ㄩ偅涓€鍒诲浐瀹氾細浜х墿鏇存柊鍚庢祻瑙堝櫒浠嶆寜鏃?
- * URL 鍛戒腑缂撳瓨锛屼簬鏄€屾敼浜嗕唬鐮佺晫闈笉鍙樸€嶃€傝繖閲岃疆璇㈠涓绘毚闇茬殑浜х墿鎸囩汗锛屼竴鏃﹀彉鍖栧氨甯︽柊鍙傛暟閲嶈浇鏈〉
- * 鈥斺€斿鎴风鏀瑰姩涓嶅啀闇€瑕侀噸鍚涓绘垨鎵嬪姩鐮寸紦瀛樸€?
- * @param ctx - 鎻掍欢瀹瑰櫒锛堢敤浜庨殢鎻掍欢鍗歌浇鍋滀笅杞锛夈€?
+ * The client artifact is a data-package script synthesized when the host starts; the rev in its URL is fixed
+ * at startup. After the artifact changes, the browser still caches the old URL, producing “code changed but
+ * the UI did not”. Poll the artifact fingerprint exposed by the host; when it changes, reload this page with
+ * a fresh parameter so client changes no longer require a host restart or manual cache bypass.
+ * @param ctx - plugin container (used to stop polling when the plugin unloads).
  */
 function watchClientVersion(ctx: Context): void {
   const check = async (): Promise<void> => {
@@ -134,9 +136,8 @@ function watchClientVersion(ctx: Context): void {
       sessionStorage.setItem(CLIENT_VERSION_WATCH, version)
       localStorage.setItem(CLIENT_VERSION_WATCH, version)
       reload(version)
-      location.replace(url.toString())
     } catch {
-      // 涓嬩竴娆¤疆璇㈠啀璇曪細杩欐潯閫氶亾澶辫触涓嶈褰卞搷鐣岄潰銆?
+      // Try again on the next poll: failure in this channel must not affect the UI.
     }
   }
   void check()
@@ -157,20 +158,22 @@ function watchClientVersion(ctx: Context): void {
 
 /** Register the Browser tab type. */
 export function apply(ctx: Context): void {
-  // 鍏堟寕瀹㈡埛绔嚜鏇存柊锛氫骇鐗╀竴鍙橈紝鏈〉鑷繁鎹㈠埌鏂?bundle锛堝惁鍒欎細涓€鐩寸敤缂撳瓨閲岀殑鏃ц剼鏈級銆?
+  // Install client self-update first: once the artifact changes, this page swaps itself to the new bundle
+  // (otherwise it keeps running the cached old script).
   // Isolated like the reference dock: an update watcher that cannot start must not take the whole
   // client registration with it (issue #132: one failing registration left the settings section
   // missing altogether).
   try { watchClientVersion(ctx) } catch (error) { console.warn('[dsh-builtin-browser] client version watch failed to start', error) }
   try { watchGuestAccess(ctx) } catch (error) { console.warn('[dsh-builtin-browser] guest access lifecycle failed to start', error) }
-  // 鍏堣寮曠敤鍧烇細瀹冩槸杈撳叆鏍忛偅涓€渚х殑娉ㄥ唽锛屼笌渚ф爮鏍囩浜掍笉渚濊禆銆?
-  // 姣忎釜娉ㄥ唽鍚勮嚜闅旂锛氫竴涓け璐ュ彧涓竴鍧楄兘鍔涳紝涓嶈兘鎶婂悓涓€ apply 閲岀殑鍏朵綑娉ㄥ唽涓€璧锋帎鏂€?
+  // Install the reference block first: it is the registration on the input side and is independent of the sidebar title.
+  // Each registration is isolated: one failure loses only one capability and must not break the other
+  // registrations in the same apply.
   let activateReferenceSession: (sessionId: string) => void = () => {}
   try {
     const referenceRuntime = applyReference(ctx as never)
     activateReferenceSession = sessionId => { referenceRuntime.setSession(sessionId) }
   } catch (error) { console.warn('[dsh-builtin-browser] reference dock failed to mount', error) }
-  // 鍐嶈璁剧疆椤靛垎鑺傦細鏃ф彃浠剁殑璁剧疆闈㈡澘锛堝涓?/dsh-builtin-browser/settings 鐨?UI锛夈€?
+  // Then install the settings-page section: the legacy plugin settings panel (the UI for host /dsh-builtin-browser/settings).
   try { applySettingsSection(ctx) } catch (error) { console.warn('[dsh-builtin-browser] settings section failed to mount', error) }
 
   const namespace = SIDEBAR_BROWSER_LOCALE_NS
