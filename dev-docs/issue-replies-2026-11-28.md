@@ -35,7 +35,7 @@
 针对更新/替换这条路径做了两处改动，随 **1.0.4** 发布。
 
 1. `tools/deploy-local.mjs --replace`：替换前把旧安装目录改名为 `<target>.backup-<时间戳>`，再写新版本，避免覆盖后新旧文件混杂；目录链接（Junction）安装会被拒绝并提示先移除链接。
-2. `docs/development.md` 增加「升级 / 替换已有安装」：目录安装用 `--replace`；npm 安装走 DSH 自己的「先移除再安装」。
+2. `dev-docs/development.md` 增加「升级 / 替换已有安装」：目录安装用 `--replace`；npm 安装走 DSH 自己的「先移除再安装」。
 
 如果你那次失败的原始报错还在，贴出来我可以确认属于哪一类（目录残留还是 npm 解析）。
 

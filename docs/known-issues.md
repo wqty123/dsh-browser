@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|
 | #142 | 桥接恢复后设置页仍常驻「桥接维护失败」 | 桥接 `installed` 且 `running` 时不再渲染终态失败（诊断折叠里保留） | `client-panel` 138/138；`70f294f` | — | — |
 | #126 | 唯一还原入口是「卸载并重装」（revert 完又装） | 宿主维护任务接受 `uninstall`（revert 即停）+ 设置页「仅移除桥接」按钮 | `automatic-maintenance`、`client-panel` 154/154；`2f164b7` | — | — |
-| #131 | 0.5.8 → 1.0.1 更新失败 | `deploy-local --replace`：旧目录改名为 `<target>.backup-<时间戳>`；Junction 安装拒绝替换并提示 | `deploy-manifest` 5/5；`f2510c6`；`docs/development.md`「升级 / 替换已有安装」 | 真实失败现场的原始报错（判断是目录残留还是 npm 解析） | 若是 npm 解析失败，补迁移段与错误提示 |
+| #131 | 0.5.8 → 1.0.1 更新失败 | `deploy-local --replace`：旧目录改名为 `<target>.backup-<时间戳>`；Junction 安装拒绝替换并提示 | `deploy-manifest` 5/5；`f2510c6`；`dev-docs/development.md`「升级 / 替换已有安装」 | 真实失败现场的原始报错（判断是目录残留还是 npm 解析） | 若是 npm 解析失败，补迁移段与错误提示 |
 | #127 | 多会话交替渲染 dock 触发 React #185 | 发布去重：快照未变化不再 `store.set`（`sameFrameState`） | `frame-state` 3/3；`fix(dock)` 提交 | 复现确认：两会话交替渲染后是否仍出现 `Maximum update depth exceeded` | 若仍复现，按 issue 里的 `publish` 栈改 store 订阅 |
 | #132 | 双注册带走客户端注册；关 Edge 弹 about:blank | 根因已定位：第二份注册来自上游 `@deepseek-ai/dsh-web-app` 在 Desktop profile 挂载的 `@deepseek-ai/dsh-client-ui-sidebar-browser`；旧 `- id: ui-sidebar-browser, disabled: true` 受 bundle 顺序与最后应用的用户 profile 层影响，不能保证上游始终禁用。根治是侧栏 extension/builtin 共存接管，不依赖上游一定缺席；虚假的 apply-once/settings latch 已移除 | `sidebar-coexistence`、`cordis-patch`；alpha3 `profile.ts`/`patch.ts` 组合复现 | — | — |
 | #59 | Desktop 上 `@deepseek-ai/*` 解析不到，四入口不激活 | 用户机器的诊断区**没有**「未解析 peer」行 → 该安装 peer 解析正常，问题不在这个环境 | runtime status 逐条解析 6 个 host peer，诊断区列出未解析项与错误原文；已证伪"发布清单带 `workspace:^`"（npm 上是真实范围） | `runtime-status` 165/165；`feat(diagnostics)` 提交 | 诊断区里那行未解析 peer 文本 | 若是应用 node_modules 布局问题 → 插件侧改用宿主注入的依赖解析 |

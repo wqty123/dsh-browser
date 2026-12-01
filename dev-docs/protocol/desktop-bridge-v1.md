@@ -71,7 +71,7 @@ When acquiring a guest (for either `<webview>` via `DesktopBrowserBridge.acquire
 - If the owning `sessionId` belongs to a workspace, passes `cwd:<workspace.path>`.
 - If the session is ungrouped, passes `session:<sessionId>`.
 
-When `persistentSession: true` is advertised, main derives one persistent partition from the resolved `DSH_HOME` (never from a renderer-supplied storage identity), so workspaces under the same `DSH_HOME` share storage while different `DSH_HOME` directories remain isolated (`docs/pr64-native-children.md`).
+When `persistentSession: true` is advertised, main derives one persistent partition from the resolved `DSH_HOME` (never from a renderer-supplied storage identity), so workspaces under the same `DSH_HOME` share storage while different `DSH_HOME` directories remain isolated (`dev-docs/pr64-native-children.md`).
 
 ## 4. Lifecycle and Carrier Selection in `src/client/index.ts`
 

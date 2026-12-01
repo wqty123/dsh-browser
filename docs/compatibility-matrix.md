@@ -35,7 +35,7 @@ These fixtures are tested failure/degradation modes and must never be relabeled 
 
 ## Protocol support promise
 
-Official desktop, Tauri, and conforming community shells are supported through the versioned protocols in `docs/protocol/`:
+Official desktop, Tauri, and conforming community shells are supported through the versioned protocols in `dev-docs/protocol/`:
 
 - Desktop bridge v1 for sidebar acquisition/release/open requests.
 - Native views v1 for CDP-capable native browser surfaces.

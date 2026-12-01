@@ -6,11 +6,11 @@ Primary references:
 - `src/compat/contracts.ts`, `src/compat/error-codes.ts`, `src/compat/feature-catalog.ts`
 - `src/compat/host-profile.ts`, `src/compat/protocol-probes.ts`, `src/compat/carrier-facts.ts`, `src/compat/settings-facts.ts`, `src/compat/collect-facts.ts`
 - `src/compat/capability-inventory.ts`, `src/compat/policy-snapshot.ts`, `src/compat/decision-compiler.ts`, `src/compat/report.ts`
-- `docs/architecture/compat-contract.md`
+- `dev-docs/architecture/compat-contract.md`
 
 ## 1. Compatibility Pipeline and Current Status
 
-The compatibility architecture follows one strict dependency direction (`docs/architecture/compat-contract.md`):
+The compatibility architecture follows one strict dependency direction (`dev-docs/architecture/compat-contract.md`):
 
 ```text
 contracts -> facts (L1) -> decisions (L2) -> report/projection -> SessionAuthority/CarrierPort -> tools/UI

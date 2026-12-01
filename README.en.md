@@ -81,9 +81,9 @@ When a site needs a login, CAPTCHA or other human verification, ask the agent to
 - [User guide](docs/user-guide.md)
 - [Tool parameters and examples](docs/tool-reference.md)
 - [Choosing tools, locating elements, and running steps](skills/dsh-builtin-browser/SKILL.md)
-- [Architecture](docs/architecture.md)
+- [Architecture](https://github.com/wqty123/dsh-browser/blob/master/dev-docs/architecture.md)
 - [Compatibility and operating conditions](docs/limitations.md)
-- [Build and test](docs/development.md)
+- [Build and test](https://github.com/wqty123/dsh-browser/blob/master/dev-docs/development.md)
 
 A community plugin built on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [Cordis](https://github.com/cordiverse/cordis). Thanks to everyone who contributed issue reports, reproduction steps, and patches.
 

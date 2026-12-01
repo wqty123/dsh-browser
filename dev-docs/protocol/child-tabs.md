@@ -8,7 +8,7 @@ Primary references:
 - `src/client/browser/child-tabs.ts` (`dispatchChildTab`)
 - `src/client/electron/NativeChildPresentation.ts`, `src/client/electron/NativeViewPage.ts`, `src/client/electron/ElectronWebViewImpl.ts`, `src/client/index.ts`
 - `src/client/view/IframePresentation.ts`
-- `docs/child-tabs.md`, `docs/pr64-native-children.md`
+- `docs/child-tabs.md`, `dev-docs/pr64-native-children.md`
 
 ## 1. Protocol Modes Overview
 
@@ -145,13 +145,13 @@ Parent NativeViewPage                Host Main (DesktopNativeChildTabs)         
         ├─ remove from Map & sidebarRight.closeIn  ┼─────────────────────────────────────►│ (dispose without navigating opener)
 ```
 
-### Lifecycle Invariants (`src/client/electron/NativeChildPresentation.ts`, `NativeViewPage.ts`, `docs/pr64-native-children.md`)
+### Lifecycle Invariants (`src/client/electron/NativeChildPresentation.ts`, `NativeViewPage.ts`, `dev-docs/pr64-native-children.md`)
 
 1. **Opener admission**: Main admits an opener only after its canonical tab and native slot are attached.
 2. **Record before open**: `NativeChildPresentation` records `DesktopNativeChild` in its map **before** calling `sidebarRight.openReservedTab(...)`, so `createNativePage` sees `children.child(tabId)` immediately and attaches `adoption: { url: child.url, acknowledge }`. If `openReservedTab` returns `false`, the plugin removes the pending entry.
 3. **Subscribe before adopt**: The child `NativeViewPage` subscribes to `nativeViews.onState(child.lease, ...)` before calling `childTabs.adopt(child.request, slot)` and does not call `nativeViews.acquire()` or `Page.navigate`.
 4. **Adoption verification**: `adopt(request, slot)` must require the original renderer, the parent's live admission, and the child-specific slot. Same-slot retries are idempotent; a foreign slot, foreign renderer, or ended request must be rejected. If `adopted.child !== scope || adopted.lease !== lease`, `NativeViewPage` throws `BROWSER_HANDLE_STALE`.
-5. **Unadopted expiry**: Main closes unadopted children after **10 seconds** (`docs/pr64-native-children.md`).
+5. **Unadopted expiry**: Main closes unadopted children after **10 seconds** (`dev-docs/pr64-native-children.md`).
 6. **Nested children**: Once adopted and attached, the child tab itself calls `listen(childScope)` and `registerOwner(childScope, slot)`, allowing grandchildren under the same Session.
 7. **Blank initial documents**: An adopted child whose initial observed URL is `'about:blank'` is allowed to reach `stage: 'ready'` (`documentReady: true`) without converting `about:blank` to an HTTP URL.
 8. **Closure and parent teardown**:
