@@ -250,6 +250,8 @@ function CredentialsSettings() {
   ])
 
   return h("div", { key: "passwords" }, [
+    protection?.backend ? h("p", { key: "protection", role: "status", style: styles.hint }, t("passwords.protection").replace("{backend}", protection.displayName || protection.backend).replace("{level}", t("passwords.security." + (protection.securityLevel || "file-only")))) : null,
+    protection?.migrationRecommended ? h("p", { key: "migration", role: "status", style: styles.hint }, t("passwords.migrationRecommended")) : null,
     protection?.warning ? h("p", { key: "warning", role: "status", style: styles.hint }, t("passwords.fileKeyWarning")) : null,
     items === null && error === "" ? h("p", { key: "loading", role: "status", style: styles.hint }, t("loading")) : null,
     error !== "" ? h("p", { key: "error", role: "alert", style: styles.error }, error) : null,
