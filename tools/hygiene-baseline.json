@@ -3,7 +3,6 @@
     "src/browser-electron/entry.ts": 1481,
     "src/browser-electron/host-main.ts": 1385,
     "src/browser-electron/provider-core.ts": 1153,
-    "src/browser-electron/provider-interaction.ts": 1040,
     "src/browser-electron/remote-host.ts": 1553,
     "src/browser-electron/system-browser.ts": 1999,
     "src/browser-reference/page-script.ts": 1537,
