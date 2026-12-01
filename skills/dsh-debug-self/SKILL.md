@@ -1,4 +1,4 @@
-﻿---
+---
 name: dsh-debug-self
 description: Use when a browser or DSH behaviour has failed more than once, or when the obvious explanation is environmental (needs a restart, a cache, a stale build). Turns a repeated failure into one measurable check so the same cause is not re-guessed, and records the check next to the work.
 ---
@@ -34,17 +34,17 @@ means the first explanation was never actually checked.
 
 Next to the fix, in the repo rather than in chat: the observed fact, the check, and the one-line rule it
 implies. A note that cannot be re-evaluated by the next reader is a story, not a finding.
-## 判据必须落在动作之前
+## Checks must happen before the action
 
-事后报错等于没有预防：调用已经发生，代价已经付出，用户看到的是"你又犯了一次"。
+Reporting an error afterward is not prevention: the call already happened, the cost was already paid, and the user only sees that the same mistake happened again.
 
-因此每一条要留下的教训，最终形态必须是**动作前的一次判定**，而不是动作后的一条消息：
+Every retained lesson must therefore end as **one decision before the action**, not a message after it:
 
-1. 把错误写成前置条件：「当 X 成立时，动作 A 不可执行」。
-2. 这个判定要放在**最早能拦住 A 的位置**——能写进代码就写进代码（拒绝在发起之前），只能人工就写进调用前的检查清单。
-3. 只在"事后"出现的提示不算完成。判据的验收标准是：**违规的那次调用根本没有发出去**。
-4. 反例（不合格）：代理返回 403 并附带说明。合格：代理在收到请求之前就拒绝，或工具在发起之前就不允许这次调用。
+1. Write the mistake as a precondition: “when X holds, action A must not execute”.
+2. Put that decision at the **earliest point that can stop A** — in code when possible (refuse before initiation), otherwise in the pre-call checklist.
+3. A warning that exists only after the fact is not complete. Acceptance means: **the violating call was never sent**.
+4. Incorrect (insufficient): the proxy returns 403 with an explanation. Correct: the proxy refuses before receiving the request, or the tool disallows the call before initiating it.
 
-例：侧栏（同源代理）不能承载本机地址，因为那等于让代理去抓自己所在的服务器。
-不合格做法——先发起，再由代理返回"不能到达 127.0.0.1"；
-合格做法——`panel` 面遇到 loopback 目标时，在 `open` 发起之前就拒绝，并指出应当改用 `builtin` 面。
+Example: the sidebar (same-origin proxy) cannot carry loopback addresses, because that would make the proxy fetch the server hosting it.
+Insufficient — initiate first, then have the proxy return “cannot reach 127.0.0.1”;
+correct — when the `panel` surface sees a loopback target, refuse before `open` is initiated and state that the `builtin` surface should be used instead.

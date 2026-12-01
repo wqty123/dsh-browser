@@ -1,4 +1,4 @@
-﻿---
+---
 name: dsh-debug-host
 description: Use when the thing under test IS DSH itself - a client bundle, the settings panel, the sidebar UI - and the page has to be refreshed and inspected. Covers which surface to open DSH on, why the sidebar cannot host it, and how to read the result.
 ---
@@ -45,12 +45,12 @@ If the question is "does DSH behave correctly", the answer comes from a DSH page
 refreshed after every client change. If the question is "does this site work", the answer comes from the
 sidebar.
 
-## panel 模式能做什么、不能做什么
+## What panel mode can and cannot do
 
-`surface: "panel"` 在创建浏览器会话之前就返回，所以：
+`surface: "panel"` returns before creating a browser session, so:
 
-- 能做：把页面放进 DSH 侧栏、让读者看到（`open`）。
-- 不能做：`snapshot` / `execute` / `scrape` / `click` / `fill` 这些依赖会话的工具，会以“无会话”失败。
+- It can place a page in the DSH sidebar where the reader can watch it (`open`).
+- It cannot use session-dependent tools such as `snapshot` / `execute` / `scrape` / `click` / `fill`; those fail with “no session”.
 
-要读页面内容或操作页面，用 `surface: "builtin"`（仅本机地址允许），或改用侧栏的引用通道（划选 → 浮条 → 引用）。
-不要把“panel 下读不到页面”当成 bug 反复排查：那是这一档的既定边界。
+To read or operate page content, use `surface: "builtin"` (loopback addresses only), or use the sidebar reference path (select → floating bar → reference).
+Do not repeatedly investigate “panel cannot read the page” as a bug: that is the intended boundary of this mode.
