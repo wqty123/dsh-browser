@@ -174,8 +174,7 @@ describe('P1 / problem 2 — an acknowledged delivery re-fetches temporarily mis
       expect(runtime.draftState('sess-A').since).toBe(5)
       expect(runtime.cards()).toHaveLength(1)
       // New contract: when a confirmed delivery first lands, insert one source-marker line
-      // (keeping the user text first). The same reference is inserted only once
-      // (store.hasInserted accounting) and does not accumulate again on polling.
+      // (keeping user text first). store.hasInserted accounting prevents repeats on later polls.
       expect(host.text.startsWith('保留用户的问题')).toBe(true)
       expect(host.text.match(/<dsh-browser-reference /g) ?? []).toHaveLength(1)
       expect(http.ackCalls).toHaveLength(0)
