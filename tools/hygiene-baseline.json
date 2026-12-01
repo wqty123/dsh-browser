@@ -10,9 +10,7 @@
     "src/browser-reference/service.ts": 1346,
     "src/client/reference/client/production/runtime.ts": 1078,
     "src/client/settings/panel.ts": 3155,
-    "tests/client-panel.test.mjs": 2761,
-    "tests/guest-route.test.mjs": 1001,
-    "tests/provider.test.mjs": 1140
+    "tests/client-panel.test.mjs": 2761
   },
   "cjkFiles": {
     "docs/HANDOVER-2026-11-15.md": 1846,

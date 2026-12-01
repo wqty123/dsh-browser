@@ -11,7 +11,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../assets/browser-policy.mjs'
 
-// The proxy's one retry pauses first; nothing here measures the pause.
 process.env.DSH_BROWSER_BLOCK_RETRY_MS ??= '0'
 
 const nativeFetch = globalThis.fetch
