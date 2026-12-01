@@ -1,49 +1,50 @@
-# 兼容性与边界
+# Compatibility and boundaries
 
 <a id="host-and-installation"></a>
+<a id="宿主与安装"></a>
 
-## 宿主与安装
+## Host and installation
 
-- **DSH 版本要求：** `1.0.x` 要求 DSH **`>=0.2.2-rc.3 <0.3.0`**（CI 持续验证 `0.2.2-rc.3`、`0.2.2-rc.5` 与 `0.2.3-alpha.3`）。仍内置 `0.2.2-rc.1` 的桌面端（如 `dataelement/dsh-desktop` 0.14.0）请待桌面端升级底座，或暂留在 `0.5.8`。
-- **Desktop：** Windows 和 macOS 提供设置内桥接维护。可用功能取决于宿主公开的接口及桥接状态。宿主补丁按 DSH **0.2.2-rc.3 / rc.5** 的受支持构建校验，不承诺同版本号的任意产物都能应用；rc.5 Desktop 的补丁基线来自源码构建，不代表已验证所有分发包。遇到无法识别的文件、备份或冲突修改时会拒绝，而不是强行安装。
-- **Web：** 有手动浏览和引用，没有 Desktop CDP、原生视图及 opener 语义。Web 宿主补丁不把 iframe 升级成原生浏览器。
-- **无独立回退：** 默认和旧的 `bundled` / `auto` 值都只使用侧栏，不存在自动选择外部浏览器的路径。独立 Electron 只在显式选择后启用；该选择会触发一次性运行时下载，而不是静默回退。
-- **原生子标签：** 有协议支持的 Desktop 将真正的浏览器子页放在同一侧栏。Web 和仅有 URL 通知的旧宿主只支持不依赖 opener 的子标签；不伪造窗口句柄，也不会用覆盖原标签冒充新标签。见[子标签契约](child-tabs.md)。
-- **安静模式：** 插件的操作不抢系统焦点或移动系统鼠标。浏览器的调试提示条、权限提示、下载提示等不受插件控制。
+- **DSH version requirement:** `1.0.x` requires DSH **`>=0.2.2-rc.3 <0.3.0`** (CI continuously validates `0.2.2-rc.3`, `0.2.2-rc.5`, and `0.2.3-alpha.3`). Desktop shells still embedding `0.2.2-rc.1` (such as `dataelement/dsh-desktop` 0.14.0) should wait for the shell to upgrade its base, or remain on `0.5.8` for now.
+- **Desktop:** Windows and macOS provide in-settings bridge maintenance. Available functionality depends on host-exposed interfaces and bridge state. Host patches are verified against supported DSH **0.2.2-rc.3 / rc.5** builds; arbitrary artifacts with the same version string are not promised to apply. The rc.5 Desktop patch baseline comes from a source build and does not mean every distributed package has been verified. Unrecognized files, backups, or conflicting modifications are refused rather than force-installed.
+- **Web:** manual browsing and references are available; Desktop CDP, native views, and opener semantics are not. The Web host patch does not upgrade an iframe into a native browser.
+- **No standalone fallback:** default and legacy `bundled` / `auto` values use only the sidebar; there is no path that automatically chooses an external browser. Standalone Electron starts only after explicit selection, and that selection triggers a one-time runtime download rather than a silent fallback.
+- **Native child tabs:** Desktop hosts with protocol support place real browser child pages in the same sidebar. Web and older hosts with only URL notification support only child tabs that do not depend on opener; they do not fabricate window handles or cover the original tab to impersonate a new one. See the [child-tab contract](child-tabs.md).
+- **Quiet mode:** plugin operations do not steal system focus or move the system mouse. Browser debugging infobars, permission prompts, download prompts, and similar UI remain outside plugin control.
 
-## Web 隔离与站点兼容性
+## Web isolation and site compatibility
 
-网页和嵌套 iframe 由代理承载，站点 Cookie 由插件保管，不读取 DSH 应用自己的凭据。DSH 0.2.3 的 Host 围栏会拒绝隔离来源发出的 `Origin: null` / cross-site 请求；插件因此只在精确 guest 代理路由上、且请求携带注入到所属应用文档的随机能力时，才通过宿主支持的 `webserver/request` 钩子提前接管。这个能力只能由已认证的所属文档续期，guest 请求本身不会续期；页面关闭时客户端会立即撤销，崩溃或异常断开时也有五分钟的空闲过期上限。其它路由和缺少/错误能力的请求仍走原围栏。沙箱不放开 `allow-same-origin`，网页保持 opaque origin，不能触达 DSH 同源存储与接口。
+Pages and nested iframes are proxied. Site cookies are held by the plugin, which does not read the DSH application's own credentials. DSH 0.2.3's Host fence rejects `Origin: null` / cross-site requests from isolated origins; the plugin therefore uses the host-supported `webserver/request` hook to take over early only on exact guest-proxy routes whose requests carry the random capability injected into the owning application document. Only the authenticated owning document can renew that capability; guest requests themselves cannot. The client revokes it immediately when the page closes, and abnormal disconnects still expire after at most five idle minutes. Other routes and requests with missing/wrong capabilities continue through the original fence. The sandbox does not enable `allow-same-origin`; pages remain in an opaque origin and cannot reach DSH same-origin storage or APIs.
 
-依赖跨窗口登录、worker 或其它受限能力的页面仍可能需要 Desktop 原生侧栏或本机浏览器。
+Pages depending on cross-window sign-in, workers, or other restricted capabilities may still need the Desktop native sidebar or a local browser.
 
-嵌套文档仍受响应沙箱约束。由于同源祖先无法与 `frame-ancestors` 的语义区分，guest 路由不使用 `frame-ancestors` 来禁止所有外部嵌入；隔离边界不是防点击劫持保证。
+Nested documents remain constrained by response sandboxing. Because same-origin ancestors cannot be distinguished semantically through `frame-ancestors`, the guest route does not use `frame-ancestors` to forbid all external embedding; the isolation boundary is not a clickjacking guarantee.
 
-## 登录态与接管
+## Login state and takeover
 
-- Desktop 原生侧栏和 Web 代理各自在 `DSH_HOME` 下保存站点登录状态。归同一个 DSH 实例的侧栏共享站点登录，不按任务分开；Desktop 和 Web 不互相导入。已保存的会话 Cookie 不人为添加过期时间，主动退出和到期仍生效。不要共享或上传状态目录。
-- 本机 Chrome / Edge 的独立配置不等于用户的个人配置。只有可用的个人浏览器扩展可以复用后者；回退的 CDP 会话没有个人浏览器的登录态。
-- 持久会话不是 `dsh_browser_auth` 的导入／导出；该工具还受独立的读写权限和当前站点范围限制。URL 不明时拒绝导出，不扩大范围。
-- CAPTCHA、滑块、登录和其它敏感确认由人工接管。插件不会绕过站点验证或重新提交敏感动作。
-- 拦截识别基于页面特征，尽力而为：未识别不代表没有拦截。`dsh_browser_open` 只对拒绝访问类（403/429、「Access denied」）暂停后在新会话中重试一次；人工验证交给人工接管，IP/网络封锁（如数据中心 IP 被拒）是运行环境的限制，不重试也不绕过，改用结果里列出的备用公开来源（站点 API、搜索结果、存档）。新会话不清除浏览器配置中的 Cookie。
+- Desktop native sidebar and Web proxy each persist site login state under `DSH_HOME`. Sidebars belonging to the same DSH instance share site sign-in, not separated by task; Desktop and Web do not import from each other. Saved session cookies are not given artificial expiry times; explicit sign-out and real expiry still apply. Do not share or upload the state directory.
+- A separate profile for local Chrome / Edge is not the user's personal profile. Only a working personal-browser extension can reuse the latter; fallback CDP sessions do not have the personal browser's login state.
+- Persistent sessions are not `dsh_browser_auth` import/export; that tool remains subject to independent read/write permissions and current-site scope. Export is refused when the URL is unclear rather than broadening scope.
+- CAPTCHA, sliders, sign-in, and other sensitive confirmations are handled by human takeover. The plugin does not bypass site verification or resubmit sensitive actions.
+- Interception recognition is best-effort page-feature detection: non-recognition does not prove there is no interception. `dsh_browser_open` retries once in a new session after a pause only for access-denied classes (403/429/“Access denied”); human verification is left to human takeover; IP/network blocks (such as a datacenter IP being refused) are environment limits and are neither retried nor bypassed — use the alternative public sources listed in the result (site APIs, search results, archives). The new session does not clear cookies in the browser profile.
 
-## 截图
+## Screenshots
 
-截图和尺寸设置取决于所选载体。桌面侧栏请求 JPEG 时可能得到 PNG；读取返回的媒体类型。整页截图在部分软件合成环境下可能失败，必要时改用视口截图。只读远程预览不是 Web guest 的 CDP 截图接口。
+Screenshots and sizing depend on the selected carrier. The Desktop sidebar may return PNG when JPEG is requested; read the returned media type. Full-page screenshots can fail in some software-compositing environments; use viewport screenshots when necessary. Read-only remote preview is not the Web guest CDP screenshot API.
 
-## 权限与门控
+## Permissions and gates
 
-- `dsh_browser_restrict` 是防误操作的**软护栏**,不是安全边界:模型可以自行解除白名单。要一个**模型拿工具改不掉**的限制,用设置页「Agent 能做什么」的三个动作开关(它们写在设置文档里,`dsh_browser_*` 工具没有一个会写它),或部署级的 `tool-browser` 配置 `allowedActions`(见 `cordis.patch.yml` 的注释)。
-- **这条边界要说准**:设置走的是本机 HTTP 端点,写入要求带同源 `Origin`(裸 HTTP 客户端因此写不进去),但**同源页面仍然可以写** —— 这是"插件暴露了一个 HTTP 端点"的固有代价,它**不是凭据系统**,面板上的说明也是这么写的。
-- 设置文档**存在但读不懂**(JSON 损坏、写到一半、权限读不到)时,四个**门控**开关(`credentials.allowRead` 与三个动作开关)一律按**关**处理,其余设置取默认值 ——"读不透操作者的意图"不等于"操作者什么都允许"。文件**不存在**(首次运行)仍按默认值。单个门控字段类型不对(`"false"` 字符串、`null`、数字)同样按**关**;门控所在的**小节**整个写成非对象(如 `actions: false`)也按**关**,而不是把里面的每个开关当成"缺席"、各取放行的默认值。
+- `dsh_browser_restrict` is a **soft guardrail** against mistakes, not a security boundary: the model can remove the allowlist itself. For a restriction the model cannot change with tools, use the three action switches under “What the Agent can do” in Settings (they are written to the settings document, and no `dsh_browser_*` tool writes it), or deployment-level `tool-browser` configuration `allowedActions` (see the comments in `cordis.patch.yml`).
+- **This boundary must be stated precisely:** settings use a local HTTP endpoint. Writes require a same-origin `Origin` (so a bare HTTP client cannot write), but **same-origin pages still can write** — this is inherent to exposing an HTTP endpoint, **not a credential system**, and the panel says so.
+- When the settings document **exists but cannot be understood** (corrupt JSON, partially written, unreadable permissions), all four **gate** switches (`credentials.allowRead` and the three action switches) are treated as **off**, while other settings use defaults — “the operator's intent cannot be read” does not mean “the operator allowed everything”. A **missing** file (first run) still uses defaults. A gate field with the wrong type (`"false"` string, `null`, number) is likewise **off**; if the entire containing **section** is written as a non-object (such as `actions: false`), it is also **off**, rather than treating every switch inside as absent and taking permissive defaults.
 
-## 下载与保存路径
+## Downloads and save paths
 
-- `dsh_browser_download` 在页面上下文内 `fetch`(带登录态),受同源/CORS 约束;仅允许 HTTP(S) 目标。
-- `savePath` 必须为**绝对路径**且位于 `downloadDir` 内(默认系统下载目录,自动识别 `Downloads`/`下载`/`下載` 与 `XDG_DOWNLOAD_DIR`,可用 `downloadDir` 覆盖),**不覆盖已存在文件**;`dsh_browser_screenshot` 的 `savePath` 走同一准入门。
-- 单文件上限 **256MB**(流式限流,按 Content-Length 提前拒绝),文件由浏览器子进程直接落盘。下载与截图使用独占的随机临时文件,不会覆盖既有 `.part` 或最终文件;支持硬链接的文件系统原子提交,不支持时用独占复制提交,该回退在进程崩溃时可能留下未完成的新文件。
-- 准入还会解析路径的**真实归属**:`downloadDir` 里的符号链接无法把写入带出目录,悬空链接同样被拒(它读作"名字已被占用",而不是"路径空闲")。
+- `dsh_browser_download` uses `fetch` inside the page context (with login state), is constrained by same-origin/CORS, and permits only HTTP(S) targets.
+- `savePath` must be an **absolute path** inside `downloadDir` (default: the system Downloads directory, recognizing `Downloads`/`下载`/`下載` and `XDG_DOWNLOAD_DIR`; override with `downloadDir`) and **never overwrites an existing file**; `dsh_browser_screenshot`'s `savePath` uses the same admission gate.
+- The single-file limit is **256MB** (streaming, with early refusal by Content-Length); files are written directly by the browser child process. Downloads and screenshots use exclusive random temporary files and never overwrite existing `.part` or final files; filesystems supporting hard links commit atomically, otherwise an exclusive copy is used, and that fallback can leave an incomplete new file after a process crash.
+- Admission also resolves a path's **real ownership**: symlinks inside `downloadDir` cannot redirect writes outside the directory, and dangling links are refused (interpreted as “name already occupied”, not “path free”).
 
-## 本机浏览器窗口模式
+## Local-browser window mode
 
-`browser.headless` 只用于 DSH 启动的独立 Chrome / Edge 配置。默认 `auto` 根据显示环境选择窗口或无头；`headless` 强制无头，`windowed` 要求显示可用。它不会改变 Desktop 或 Web 侧栏，也不控制扩展连接中的个人浏览器。
+`browser.headless` applies only to standalone Chrome / Edge profiles launched by DSH. Default `auto` chooses windowed or headless from the display environment; `headless` forces headless, and `windowed` requires a display. It does not change Desktop or Web sidebars and does not control personal browsers connected through the extension.

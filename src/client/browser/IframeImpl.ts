@@ -9,9 +9,9 @@ import type { BrowserTarget } from './url.ts'
 import { parseBrowserAddress } from './url.ts'
 
 /**
- * 把观测到的地址变成合法目标（只接受 http(s)，其余返回 undefined）。
- * @param url - 从 frame 自身地址解出的真实地址。
- * @param title - 沿用当前标题的占位值。
+ * Convert an observed address into a valid target (accepting only http(s); everything else returns undefined).
+ * @param url - real address resolved from the frame's own address.
+ * @param title - placeholder carrying forward the current title.
  */
 function toTarget(url: string, title: string): BrowserTarget | undefined {
   const parsed = parseBrowserAddress(url)

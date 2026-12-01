@@ -241,7 +241,7 @@ export function ReferenceCapsules({ sessionId, cards, actions, labels, notice, r
       >
         <span className={css.badge} aria-hidden>{card.index}</span>
         <span className={css.label}>{card.excerpt || card.source.title || card.source.host}</span>
-        {/* 这个位置原来是装饰性灰点：直接换成可点的删除键（交叉线由 CSS 画，避免字形缺失渲染成圆点）。 */}
+        {/* This position was originally a decorative gray dot: use a clickable delete key instead (the cross is drawn with CSS so a missing glyph cannot render as a dot). */}
         {!readOnly && actions.onRemove !== undefined && <span
           role="button"
           tabIndex={0}
@@ -261,7 +261,7 @@ export function ReferenceCapsules({ sessionId, cards, actions, labels, notice, r
             actions.onRemove?.(card.referenceId)
           }}
         >
-          {/* 叉用内联 SVG 画：不依赖字体字形，也不依赖 CSS 伪元素（两者都曾导致它不可见）。 */}
+          {/* Draw the cross with inline SVG: depend neither on font glyphs nor CSS pseudo-elements (both previously made it invisible). */}
           <svg width="9" height="9" viewBox="0 0 9 9" aria-hidden="true" focusable="false">
             <path d="M1 1 L8 8 M8 1 L1 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" fill="none" />
           </svg>
