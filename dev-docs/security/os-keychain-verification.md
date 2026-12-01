@@ -1,6 +1,6 @@
 # OS keychain release verification
 
-The credential vault must be verified on real desktop hosts before each release that changes key protection. VM-only Linux coverage does not prove macOS Keychain, Windows DPAPI, Electron `safeStorage`, or a desktop Linux Secret Service session.
+The credential vault must be verified on real desktop hosts before each release that changes key protection. VM-only Linux coverage does not prove macOS Keychain, Windows DPAPI, Electron `safeStorage`, or a desktop Linux Secret Service session. When run outside Electron, the tool locates the plugin-managed bare Electron runtime and reruns its safeStorage probe inside a real Electron main process; it does not mistake `ELECTRON_RUN_AS_NODE` for Electron safeStorage support.
 
 Run after `npm run build` on each host:
 
