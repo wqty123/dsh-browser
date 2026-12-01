@@ -128,7 +128,7 @@ function runSecretTool(args: readonly string[], input?: string): Promise<Buffer>
 
 const secretServiceArgs = (account: string) => ['service', 'dsh-browser', 'account', `credential-vault-master-key-${account}`] as const
 
-async function linuxSecretServiceProtect(key: Buffer): Promise<KeyEnvelope> {
+async function linuxSecretServiceProtect(key: Buffer): Promise<Extract<KeyEnvelope, { kind: 'linux-secret-service' }>> {
   const account = randomUUID()
   await runSecretTool(['store', '--label', 'DSH Browser credential vault', ...secretServiceArgs(account)], key.toString('base64'))
   return { kind: 'linux-secret-service', data: account }
@@ -247,6 +247,71 @@ async function protectMasterKey(key: Buffer, keyFile: string, preference: KeyPro
     diagnostics.osFailure = failures.length === 0 ? 'no OS keychain backend is available for the credential vault' : failures.join('; ')
   }
   return writeFileKey(key, keyFile, overwriteFileKey)
+}
+
+export interface OsKeychainBackendVerification {
+  readonly backend: 'windows-dpapi' | 'macos-keychain' | 'linux-secret-service' | 'electron-safe-storage'
+  readonly available: boolean
+  readonly detail?: string
+}
+
+export interface OsKeychainVerificationReport {
+  readonly platform: NodeJS.Platform
+  readonly electron?: string
+  readonly available: boolean
+  readonly backends: readonly OsKeychainBackendVerification[]
+}
+
+/**
+ * Round-trip a random throwaway key through every OS protection backend applicable to this host.
+ * The probe never uses or prints a vault secret; Linux Secret Service entries are deleted again.
+ */
+export async function verifyOperatingSystemKeychains(): Promise<OsKeychainVerificationReport> {
+  const key = randomBytes(32)
+  const backends: OsKeychainBackendVerification[] = []
+  try {
+    if (process.platform === 'win32') {
+      try {
+        const envelope = await windowsDpapi(key, true)
+        const roundTrip = await windowsDpapi(envelope, false)
+        backends.push({ backend: 'windows-dpapi', available: roundTrip.equals(key) })
+      } catch (error) {
+        backends.push({ backend: 'windows-dpapi', available: false, detail: protectionError(error) })
+      }
+    }
+    if (process.platform === 'linux') {
+      let account: string | undefined
+      try {
+        const envelope = await linuxSecretServiceProtect(key)
+        account = envelope.data
+        const roundTrip = await linuxSecretServiceUnprotect(envelope)
+        backends.push({ backend: 'linux-secret-service', available: roundTrip.equals(key) })
+      } catch (error) {
+        backends.push({ backend: 'linux-secret-service', available: false, detail: protectionError(error) })
+      } finally {
+        if (account !== undefined) await runSecretTool(['clear', ...secretServiceArgs(account)]).catch(() => {})
+      }
+    }
+    try {
+      const envelope = safeStorageProtect(key)
+      if (envelope === undefined) {
+        backends.push({ backend: process.platform === 'darwin' ? 'macos-keychain' : 'electron-safe-storage', available: false, detail: 'Electron safeStorage is unavailable in this process' })
+      } else {
+        const roundTrip = safeStorageUnprotect(envelope)
+        backends.push({ backend: envelope.kind as 'macos-keychain' | 'electron-safe-storage', available: roundTrip.equals(key) })
+      }
+    } catch (error) {
+      backends.push({ backend: process.platform === 'darwin' ? 'macos-keychain' : 'electron-safe-storage', available: false, detail: protectionError(error) })
+    }
+  } finally {
+    key.fill(0)
+  }
+  return {
+    platform: process.platform,
+    ...process.versions.electron === undefined ? {} : { electron: process.versions.electron },
+    available: backends.some(entry => entry.available),
+    backends,
+  }
 }
 
 async function unprotectMasterKey(envelope: KeyEnvelope, keyFile: string): Promise<Buffer> {
