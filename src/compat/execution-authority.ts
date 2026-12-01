@@ -30,7 +30,11 @@ export class SettingsExecutionAuthority implements ExecutionAuthority {
   private cachedKey: string | undefined
   private cached: ExecutionSnapshot | undefined
 
-  constructor(private readonly input: ExecutionAuthorityInput) {}
+  private readonly input: ExecutionAuthorityInput
+
+  constructor(input: ExecutionAuthorityInput) {
+    this.input = input
+  }
 
   current(): ExecutionSnapshot {
     const settings = this.input.settings()
