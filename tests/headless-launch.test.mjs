@@ -18,6 +18,7 @@ import { DEFAULT_SETTINGS, resolveSettings } from '../lib/browser-electron/setti
 
 const systemBrowser = ['system-browser-detection.ts','system-browser-lifecycle.ts','system-browser.ts'].map(name => readFileSync(new URL(`../src/browser-electron/${name}`, import.meta.url), 'utf8')).join('\n')
 const settingsStore = readFileSync(new URL('../src/browser-electron/settings-store.ts', import.meta.url), 'utf8')
+const systemBrowserTypes = readFileSync(new URL('../src/browser-electron/system-browser-types.ts', import.meta.url), 'utf8')
 
 /** A child-process stub the launcher returns; the host only reads exit codes off it. */
 function fakeChild(exited = false) {
@@ -62,7 +63,7 @@ test('a display-less host gets headless, a display gets a window', async () => {
   assert.equal(DEFAULT_SETTINGS.browser.headless, 'auto', 'and defaults to auto')
   assert.equal(DEFAULT_SETTINGS.browser.channel, 'sidebar', 'external windows require explicit opt-in')
   assert.equal(resolveSettings({ browser: {} }).browser.headless, 'auto', 'missing persisted settings retain auto')
-  assert.match(settingsStore, /export type HeadlessMode = 'auto' \| 'headless' \| 'windowed'/,
+  assert.match(systemBrowserTypes, /export type HeadlessMode = 'auto' \| 'headless' \| 'windowed'/,
     'three modes, not a boolean — a JSON document mixing strings and booleans is ambiguous')
   // Booleans are still accepted, because "headless: true" is what a person writes first.
   assert.match(settingsStore, /if \(value === true\) return 'headless'/, 'true maps to headless')
