@@ -1,92 +1,95 @@
-# 用户指南
+# User guide
 
-## 安装
+## Installation
 
-Desktop 和 Web 是独立 profile，两端都用时分别安装。下面的命令安装 npm 当前发布的版本；本文描述的是 1.0.x 的功能。
+Desktop and Web are independent profiles; install separately when using both. The commands below install the version currently published on npm; this document describes 1.0.x functionality.
 
 ```sh
 dsh plugin --profile desktop add dsh-builtin-browser
 dsh plugin --profile web add dsh-builtin-browser
 ```
 
-### 先移除再安装
+<a id="先移除再安装"></a>
 
-DSH 会拒绝重复安装（`already-installed`），不会自动更新。已有版本时，保存进行中的工作，在需要更新的 profile 先运行 `remove`，再添加目标版本。下面以桌面端为例；把 `VERSION` 改成已发布的目标版本，更新 Web 时把 `desktop` 改成 `web`。
+### Remove before installing
+
+DSH refuses duplicate installation (`already-installed`) and does not update automatically. When a version already exists, save work in progress, run `remove` in the profile that needs the update, then add the target version. The example below uses Desktop; replace `VERSION` with the published target version, and replace `desktop` with `web` when updating Web.
 
 ```sh
 dsh plugin --profile desktop remove dsh-builtin-browser
 dsh plugin --profile desktop add dsh-builtin-browser@VERSION
 ```
 
-重启对应的 DSH 实例。不要为了更新而删除整个 `DSH_HOME`；里面有该实例的配置和站点会话数据。桌面端的宿主补丁与 profile 中的插件是两回事；更新 Desktop 后，另外检查 **设置 → 浏览器** 的桥接和补丁状态。
+Restart the corresponding DSH instance. Do not delete all of `DSH_HOME` merely to update; it contains that instance's configuration and site session data. The Desktop host patch and the plugin in the profile are separate concerns; after updating Desktop, also check bridge and patch status under **Settings → Browser**.
 
 <a id="升级到-0416"></a>
+<a id="upgrade-to-0416"></a>
 
-寻找旧版 0.4.16 的升级说明？请看[当时的变更记录](../CHANGELOG.md)。
+Looking for upgrade notes for old 0.4.16? See [the changelog from that time](../CHANGELOG.md).
 
-## 桌面侧栏（Windows / macOS）
+## Desktop sidebar (Windows / macOS)
 
-1. 在 **设置 → 浏览器** 选择 **DSH 侧栏**，打开对话的浏览器侧栏。
-2. 让 Agent 打开一个地址。宿主提供可驱动的侧栏时，Agent 和你操作的是同一页；打开链接时不会有独立 Electron 窗口。
-3. 如桥接过旧或未就绪，保存工作后使用设置页提供的 **卸载并重装**。在 macOS 上，维护流程使用系统的退出请求；Windows 也走正常退出。若 DSH 提示有进行中的任务，可取消退出，维护不会强行结束会话。
-4. 启动后查看桥接与宿主补丁结果。重复失败时保留诊断结果，先核对 DSH 版本与构建，不要手动覆盖 `app.asar` 或从旧版本复制备份。
+1. Select **DSH sidebar** under **Settings → Browser**, then open the conversation's browser sidebar.
+2. Ask the Agent to open an address. When the host provides a drivable sidebar, the Agent and you operate the same page; opening links does not create a standalone Electron window.
+3. If the bridge is too old or not ready, save your work and use **Uninstall and reinstall** in Settings. On macOS, maintenance uses the system quit request; Windows also uses normal exit. If DSH warns about active tasks, you can cancel exit; maintenance never force-ends the session.
+4. After startup, inspect bridge and host-patch results. When failures repeat, preserve diagnostics and first verify the DSH version and build; do not manually overwrite `app.asar` or copy backups from old versions.
 
-### 宿主补丁做什么
+### What the host patch does
 
-受支持的 Desktop 构建可通过插件附带的补丁启用原生侧栏视图、真正的带 opener 子标签、后台会话渲染和 Desktop 主扩展。补丁只更改本机 DSH 文件，不需要改动上游仓库。应用前校验目标与备份；不匹配则拒绝应用。公开的版本号不是兼容性保证；参见[兼容性与边界](limitations.md#宿主与安装)。
+Supported Desktop builds can use the plugin-bundled patch to enable native sidebar views, real child tabs with opener, background session rendering, and the Desktop main extension. The patch changes only local DSH files and does not require modifying the upstream repository. Targets and backups are verified before application; mismatches are refused. A public version string is not a compatibility guarantee; see [Compatibility and boundaries](limitations.md#host-and-installation).
 
-如果部署不允许修改宿主，不要运行补丁流程。使用宿主原本就支持的侧栏能力；缺少能力时工具会说明原因，仍可手动浏览，或在允许的环境显式选择 Chrome / Edge。
+If your deployment does not permit host modification, do not run the patch flow. Use sidebar capabilities the host already supports; when a capability is missing, tools explain why. Manual browsing still works, or explicitly choose Chrome / Edge in an environment where that is allowed.
 
-## Web 侧栏
+## Web sidebar
 
-在 `dsh web` 的对话里打开侧栏浏览器。可以手动访问支持的网页、点击链接、填写支持的表单、发送选区引用。站点页在隔离的 iframe 中运行，不能读取 DSH 会话凭据或应用存储。
+Open the sidebar browser in a `dsh web` conversation. You can manually visit supported pages, click links, fill supported forms, and send selection references. Site pages run inside an isolated iframe and cannot read DSH session credentials or application storage.
 
-Web 侧栏并不是远程 Desktop：仅提供不依赖 opener 的子标签，不提供原生 CDP。网页功能如果依赖弹窗句柄、跨窗口消息或沙箱没有开放的 API，DSH 不会代替你在外部打开它。若任务需要原生控制，改用受支持的桌面侧栏，或显式选择运行 DSH 那台机器上的 Chrome / Edge。
+The Web sidebar is not a remote Desktop: it provides only child tabs that do not depend on opener, and provides no native CDP. If page functionality depends on popup handles, cross-window messages, or APIs unavailable to the sandbox, DSH will not open it externally for you. When a task needs native control, use a supported Desktop sidebar or explicitly choose Chrome / Edge on the machine running DSH.
 
-## 独立 Electron 窗口
+## Standalone Electron window
 
-在设置里选择 **独立 Electron 窗口**。第一次选择后插件自动把 Electron 运行时下载到 `DSH_HOME/dsh-builtin-browser-host/electron-runtime`；这只发生在显式选择之后，插件安装本身不会触网或运行 install-time 脚本。环境检查会显示“正在下载 / 准备失败 / 已就绪”，失败后可从那里重试，也可用 `ELECTRON_PATH` 指向已有的 bare Electron。窗口使用插件管理的配置，不读取日常 Chrome / Edge 的登录态。
+Select **Standalone Electron window** in Settings. After the first selection, the plugin automatically downloads the Electron runtime into `DSH_HOME/dsh-builtin-browser-host/electron-runtime`; this happens only after explicit selection. Installing the plugin itself neither accesses the network nor runs install-time scripts. Environment check shows “downloading / preparation failed / ready”; failures can be retried there, and `ELECTRON_PATH` can point to an existing bare Electron. The window uses a plugin-managed profile and does not read everyday Chrome / Edge login state.
 
-## Chrome / Edge：独立配置或自己的浏览器
+## Chrome / Edge: separate profile or your own browser
 
-在设置里显式选择 Chrome 或 Edge。默认使用 DSH 管理的独立配置，与日常浏览器的登录态分开。
+Explicitly choose Chrome or Edge in Settings. By default it uses a DSH-managed separate profile, independent of your everyday browser login state.
 
-如果想使用已经登录的浏览器，选择偏好个人配置，按需点击 **一键安装扩展**。若扩展尚未加载，按浏览器提示启用开发者模式、选择 **加载解压缩的扩展程序**，并选中设置打开的文件夹；已连接时不需要重复操作。不需要复制配对令牌或运行终端命令。组织策略阻止加载扩展时，可以继续使用独立配置。
+To use an already signed-in browser, choose the personal-profile preference and click **Install extension** when needed. If the extension is not loaded yet, follow the browser prompt to enable Developer mode, choose **Load unpacked**, and select the folder opened by Settings; when already connected, no repeated action is needed. No pairing token copying or terminal command is required. When organizational policy blocks extension loading, you can continue using the separate profile.
 
-每个新会话只在开始时选择载体：扩展不可用时使用独立配置的 CDP，不直接调试个人配置；扩展晚些时候连上，也不会切走已运行的 CDP 会话。清理会话不会关闭你的个人浏览器窗口或原有标签。
+Each new session chooses its carrier only at the start: when the extension is unavailable it uses CDP on the separate profile rather than directly debugging the personal profile; if the extension connects later, the already running CDP session is not switched away. Session cleanup never closes your personal browser windows or pre-existing tabs.
 
-## 划选和引用网页
+## Selecting and referencing web content
 
-1. 在侧栏选择文字、表格或含公式内容，在浮条里选择加入对话。
-2. 发送前核对引用胶囊和评论。引用保存发送时的内容，而不是稍后重新去网页取正文。
-3. 发送后悬停预览，或点 **回到原页面**。原标签不存在时会尝试在当前会话打开来源；页面已变化或选区无法重新定位时，仍可查看已保存的内容。
+1. Select text, tables, or formula-containing content in the sidebar, then choose to add it to the conversation in the floating bar.
+2. Before sending, check reference capsules and comments. A reference preserves the content at send time rather than fetching the page body again later.
+3. After sending, hover for a preview or click **Return to original page**. If the original tab no longer exists, the plugin tries to open the source in the current session; when the page changed or the selection cannot be relocated, the saved content remains visible.
 
-## 常用设置
+## Common settings
 
-| 设置 | 用途 |
+| Setting | Purpose |
 | --- | --- |
-| 安静模式 | Agent 操作不移动系统鼠标，不抬起前台窗口。浏览器自身的提示不受插件控制。 |
-| 允许远程观看 | 提供只读画面，不把 Agent 的控制权交给观看者。 |
-| Agent 权限 | 按部署需要决定是否允许脚本、下载和登录状态读写。 |
-| 本机浏览器窗口模式 | 仅控制使用 DSH 独立配置启动的 Chrome / Edge；不是侧栏的无头开关。 |
-| 下载交付 | 把已保存的文件交给 DSH 中配置好的上传工具，遵循原任务权限。 |
+| Quiet mode | Agent operations do not move the system mouse or raise foreground windows. Browser-owned prompts remain outside plugin control. |
+| Allow remote viewing | Provides a read-only view without handing Agent control to the viewer. |
+| Agent permissions | Decide whether scripts, downloads, and login-state reads/writes are allowed according to deployment needs. |
+| Local-browser window mode | Controls only Chrome / Edge launched with the DSH separate profile; it is not a headless switch for the sidebar. |
+| Download delivery | Hands saved files to upload tools configured in DSH, following the original task permissions. |
 
-`browser.channel` 默认是 `sidebar`；旧的 `bundled`、`auto` 同样表示仅侧栏。外部浏览器用 `chrome` 或 `edge` 显式选择，独立窗口用 `electron` 显式选择。不同会话的标签独立；侧栏站点登录状态可在同一个 `DSH_HOME` 内共享，Desktop 和 Web 各自保存，不互相复制。
+`browser.channel` defaults to `sidebar`; legacy `bundled` and `auto` also mean sidebar only. External browsers are explicitly selected with `chrome` or `edge`, and the standalone window with `electron`. Tabs in different sessions are independent; sidebar site login state can be shared inside the same `DSH_HOME`, while Desktop and Web persist separately and never copy each other.
 
-## 给 Agent 的示例
+## Examples for the Agent
 
-> 打开 https://example.com，总结页面的主要内容，并保留来源。
+> Open https://example.com, summarize the page's main content, and preserve the source.
 
-常用浏览器工具默认可用。需要更多动作时按组加载；固定步骤用 `dsh_browser_do`，带循环或条件的程序用 `dsh_browser_code`（标准模式）或 DSH 的 `run_code`（PTC 模式）。提交类动作之后，应检查页面反馈或服务器响应，不能把“已点击”当作“已提交”。登录、验证码和敏感确认由用户接管。
+Common browser tools are available by default. Load more actions by group when needed; use `dsh_browser_do` for fixed steps and `dsh_browser_code` (standard mode) or DSH's `run_code` (PTC mode) for programs with loops or conditions. After submit-like actions, inspect page feedback or server responses; “clicked” must not be treated as “submitted”. Sign-in, CAPTCHA, and sensitive confirmation are handled by the user.
 
-## 故障排查
+## Troubleshooting
 
-| 现象 | 怎么处理 |
+| Symptom | What to do |
 | --- | --- |
-| 桥接版本过旧或桌面升级后断开 | 检查设置中的桥接与补丁状态；保存任务后在兼容宿主上重装。 |
-| 页面可手动打开，Agent 却报告原生载体不可用 | 手动 Web 侧栏不是 CDP 工具载体。改用支持原生控制的 Desktop，或显式选 Chrome / Edge。 |
-| 切换对话后提示面板未展示 | 在不具备后台渲染支持的宿主上，先显示发起操作的会话。 |
-| 本机浏览器打开后没有原来的登录态 | 检查当前是扩展 / 个人配置还是 CDP / 独立配置；扩展后连上时只影响下一次新会话。 |
-| 网站不能登录或打开某种子标签 | Web 的沙箱能力有限，改用受支持的 Desktop 或本机浏览器；验证码交给用户。 |
+| Bridge too old or disconnected after Desktop upgrade | Check bridge and patch status in Settings; save tasks and reinstall on a compatible host. |
+| Page opens manually, but the Agent reports native carrier unavailable | The manual Web sidebar is not a CDP tool carrier. Use Desktop with native-control support, or explicitly choose Chrome / Edge. |
+| After switching conversations, a prompt says the panel is not displayed | On hosts without background rendering support, first display the conversation that initiated the operation. |
+| Local browser opens without the previous login state | Check whether the current mode is extension/personal profile or CDP/separate profile; an extension connecting later affects only the next new session. |
+| A site cannot sign in or open a kind of child tab | Web sandbox capabilities are limited; use supported Desktop or a local browser, and leave CAPTCHA to the user. |
 
-更多：[工具参考](tool-reference.md) · [兼容性与边界](limitations.md) · [构建和测试](https://github.com/wqty123/dsh-browser/blob/master/dev-docs/development.md)
+More: [Tool reference](tool-reference.md) · [Compatibility and boundaries](limitations.md) · [Build and test](https://github.com/wqty123/dsh-browser/blob/master/dev-docs/development.md)
