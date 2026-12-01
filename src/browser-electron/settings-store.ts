@@ -524,7 +524,15 @@ export class SettingsStore {
     const merged = resolveSettings(deepMerge(current as unknown as Record<string, unknown>, patch), m => this.log?.(m))
     try {
       mkdirSync(dirname(this.file), { recursive: true })
-      writeFileAtomic(this.file, `${JSON.stringify(merged, null, 2)}\n`)
+      const serialized = `${JSON.stringify(merged, null, 2)}\n`
+      writeFileAtomic(this.file, serialized)
+      if (readFileSync(this.file, 'utf8') === serialized) {
+        this.cached = merged
+        this.cachedMtimeMs = statSync(this.file).mtimeMs
+      } else {
+        this.cached = undefined
+        this.cachedMtimeMs = -1
+      }
     } catch (error) {
       // Do NOT publish the new value as cached, and do not pretend the file changed: a
       // reader compares the file's mtime against this stamp, so stamping "now" on a failed

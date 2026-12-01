@@ -6,6 +6,8 @@
 
 export type CompatSchemaVersion = 'dsh.browser.compat/v1'
 export type PolicySchemaVersion = 'dsh.browser.policy/v1'
+export type RuntimePreferencesSchemaVersion = 'dsh.browser.runtime-preferences/v1'
+export type ExecutionSchemaVersion = 'dsh.browser.execution/v1'
 export type SupportStatus = 'available' | 'degraded' | 'unavailable' | 'unknown'
 export type EvidenceConfidence = 'verified' | 'probed' | 'inferred' | 'absent'
 export type CarrierName = 'sidebar' | 'webPanel' | 'chrome' | 'edge' | 'electron' | 'none'
@@ -96,5 +98,44 @@ export interface PolicySnapshot {
   readonly createdAt: string
 }
 
+export interface RuntimePreferencesSnapshot {
+  readonly schema: RuntimePreferencesSchemaVersion
+  readonly revision: string
+  readonly history: {
+    readonly enabled: boolean
+    readonly maxEntries: number
+    readonly maxAgeDays: number
+  }
+  readonly ui: {
+    readonly autoExpandOnce: boolean
+    readonly closeWithSession: boolean
+    readonly virtualCursor: boolean
+    readonly quiet: boolean
+  }
+  readonly vision: {
+    readonly strategy: 'auto' | 'nonVisual'
+  }
+  readonly cookies: {
+    readonly persist: boolean
+  }
+  readonly delivery: {
+    readonly tool: string
+    readonly args: Readonly<Record<string, string>>
+    readonly onFail: 'keep-local' | 'stop'
+    readonly sites: Readonly<Record<string, string>>
+  }
+  readonly createdAt: string
+}
+
+export interface ExecutionSnapshot {
+  readonly schema: ExecutionSchemaVersion
+  readonly revision: string
+  readonly policy: PolicySnapshot
+  readonly preferences: RuntimePreferencesSnapshot
+  readonly createdAt: string
+}
+
 export const COMPAT_SCHEMA: CompatSchemaVersion = 'dsh.browser.compat/v1'
 export const POLICY_SCHEMA: PolicySchemaVersion = 'dsh.browser.policy/v1'
+export const RUNTIME_PREFERENCES_SCHEMA: RuntimePreferencesSchemaVersion = 'dsh.browser.runtime-preferences/v1'
+export const EXECUTION_SCHEMA: ExecutionSchemaVersion = 'dsh.browser.execution/v1'
