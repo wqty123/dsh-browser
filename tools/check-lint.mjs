@@ -4,7 +4,7 @@ import { join } from 'node:path'
 const roots = ['src', 'tests', 'scripts', 'tools']
 const extensions = new Set(['.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js', '.jsx'])
 const failures = []
-const ts = await import('typescript').then(module => module.default, () => undefined)
+const ts = await import('typescript').then(module => module.default ?? module, () => undefined)
 
 function maskNonCode(text) {
   const out = [...text]
