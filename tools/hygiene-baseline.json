@@ -3,7 +3,6 @@
     "src/browser-electron/entry.ts": 1481,
     "src/browser-electron/host-main.ts": 1385,
     "src/browser-electron/system-browser.ts": 1999,
-    "src/browser-reference/service.ts": 1346,
     "src/client/settings/panel.ts": 3155
   },
   "cjkFiles": {
