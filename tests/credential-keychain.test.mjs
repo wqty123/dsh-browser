@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile } from 'node:fs/promises'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CredentialVault } from '../lib/browser-electron/credential-vault.js'
+import { CredentialVault, openCredentialVault } from '../lib/browser-electron/credential-vault.js'
 
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-keychain-'))
@@ -42,6 +42,54 @@ test('file-key vault migrates by replacing only the master-key envelope', async 
   credential.password = ''
   masterKey.fill(0)
   assert.equal((await readFile(file, 'utf8')).includes(canary), false)
+})
+
+test('explicit file-key migration keeps the newly written key usable after restart', async () => {
+  const { file, keyFile } = await fixture()
+  let masterKey
+  const first = await CredentialVault.open(file, keyFile, {
+    keyProtection: 'os-required',
+    protectKey: async key => {
+      masterKey = Buffer.from(key)
+      return { kind: 'electron-safe-storage', data: 'test-envelope' }
+    },
+  })
+  const canary = 'file-key-migration-canary-77ac'
+  const meta = await first.add({ origin: 'https://downgrade.example', username: 'alice', password: canary })
+  const before = JSON.parse(await readFile(file, 'utf8'))
+  const migrated = await CredentialVault.open(file, keyFile, {
+    keyProtection: 'file-key',
+    unprotectKey: async () => Buffer.from(masterKey),
+  })
+  assert.equal(migrated.protection().backend, 'file-key')
+  assert.equal(existsSync(keyFile), true)
+  const after = JSON.parse(await readFile(file, 'utf8'))
+  assert.equal(JSON.stringify(after.entries.find(entry => entry.id === meta.id).secret), JSON.stringify(before.entries.find(entry => entry.id === meta.id).secret))
+  const reopened = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  const credential = await reopened.use(meta.id, 'https://downgrade.example')
+  assert.equal(credential.password, canary)
+  credential.password = ''
+  masterKey.fill(0)
+})
+
+test('serialized vault opens cannot overwrite entries with a late empty setup', async () => {
+  const { file, keyFile } = await fixture()
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const firstOpen = openCredentialVault(file, keyFile, {
+    keyProtection: 'file-key',
+    protectKey: async (key, path, preference) => {
+      await gate
+      writeFileSync(path, key.toString('base64'), { mode: 0o600 })
+      return { kind: 'file-key' }
+    },
+  })
+  const secondOpen = openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
+  release()
+  const first = await firstOpen
+  await first.add({ origin: 'https://overlap.example', username: 'alice', password: 'overlap-secret' })
+  const second = await secondOpen
+  assert.deepEqual(second.list().map(entry => entry.origin), ['https://overlap.example'])
 })
 
 test('os-required never silently falls back and file-key preference does not migrate', async () => {
