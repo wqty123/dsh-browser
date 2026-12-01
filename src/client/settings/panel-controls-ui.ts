@@ -148,6 +148,19 @@ function Toggle(props) {
  * that panel's DOM. The settings section is rendered by React, so it needs the notification rather
  * than a text pass.
  */
+const hostPatchNoticeEvent = "dsh-builtin-browser:host-patch-notice"
+function readHostPatchNotice() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(hostPatchNoticeEvent))
+    return saved?.page === performance.timeOrigin ? saved.key : ""
+  } catch { return "" /* Storage may be unavailable. */ }
+}
+function publishHostPatchNotice(key) {
+  try { sessionStorage.setItem(hostPatchNoticeEvent, JSON.stringify({ page: performance.timeOrigin, key })) }
+  catch { /* An open panel can still show the result without storage. */ }
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(hostPatchNoticeEvent, { detail: key }))
+}
+
 function HostPatchControls() {
   useLocaleVersion()
   const t = translateNow
