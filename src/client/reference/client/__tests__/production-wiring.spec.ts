@@ -502,8 +502,9 @@ describe('foundation #2 — the dock repaints from the subscription', () => {
     const view = render(createElement(Dock as never, { useDockCards } as never))
     // Nothing to show → nothing in the DOM at all: an empty wrapper would still
     // occupy the in-card chip row and defeat its `:empty` collapse.
-    // 空轨道的契约是「空壳 + 样式折叠」，不是返回 null：宿主输入面必须每次渲染都
-    // 交给 runtime，否则第一次投递永远拿不到面（`ReferenceDock` 里那段注释即此事）。
+    // The empty-rail contract is “empty shell + style collapse”, not null: the host input
+    // surface must be handed to runtime on every render, otherwise the first delivery
+    // never receives a surface (the `ReferenceDock` comment covers this case).
     const shell = view.container.querySelector('.dsh-browser-reference-dock')
     expect(shell).not.toBeNull()
     expect(shell?.getAttribute('data-cards')).toBe('0')

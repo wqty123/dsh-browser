@@ -64,7 +64,7 @@ export interface DockSnapshot {
   readonly revision: number
   readonly cards: readonly CardViewModel[]
   readonly availability: AvailabilityState
-  /** Outcome of the last "回到原文" attempt, so a failure is never silent. */
+  /** Outcome of the last "return to original text" attempt, so a failure is never silent. */
   readonly reveal?: { readonly status: string; readonly message: string; readonly referenceId?: string }
   /** Why a captured reference has not reached the composer yet, in one sentence. */
   readonly issue?: string
@@ -154,7 +154,7 @@ export interface ProductionRuntime {
    * URL there and try again, not to explain that it could not.
    */
   setSourceOpener(opener: ((url: string, signal: AbortSignal, sessionId?: string) => Promise<ReferenceSourcePage>) | undefined): void
-  /** 一条引用的可展示详情（消息胶囊悬停卡用）。 */
+  /** Displayable details for one reference (used by the message-capsule hover card). */
   referenceDetail(referenceId: string): (StoredReflection & { readonly sessionId: string; readonly card: CardViewModel }) | undefined
   /** Activate a canonical `dsh-browser-ref:` URI (reply-side link bridge). */
   activateUri(uri: string): Promise<RevealStatus>

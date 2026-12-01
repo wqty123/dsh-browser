@@ -154,7 +154,7 @@ describe('item 7 — the real send path produces a locatable source', () => {
       comments: new Map([[REFERENCE_ID, '只看这段']]),
     })
     const texts = content.map(part => (part.type === 'text' ? part.text : `<${part.type}>`))
-    // The label is markdown bold, not literal square brackets: `[引用评论] 321` reached the transcript
+    // The label is markdown bold, not literal square brackets: `[reference comment] 321` reached the transcript
     // as raw punctuation and read like part of the quoted page text.
     expect(readSubmissionQuote(texts[1]!, 0)?.body).toBe(`${COMMENT_LABEL}：只看这段\n`)
     expect(texts.at(-1)).toBe('用户问题')

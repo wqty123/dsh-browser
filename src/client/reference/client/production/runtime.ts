@@ -644,7 +644,7 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
       // draft: its source link must keep working after the card clears. It may
       // also sit in `pendingArchive` between an accepted send's retire and the
       // durable archive (quota failure), so resolve that window too — otherwise
-      // the sent message's link would read "来源不可用" until quota recovers.
+      // the sent message's link would read "source unavailable" until quota recovers.
       const reflection = store.state().reflections.find(entry => entry.referenceId === referenceId)
         ?? store.sentReflection(referenceId)
         ?? store.pendingReflection(referenceId)

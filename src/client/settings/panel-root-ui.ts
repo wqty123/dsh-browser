@@ -151,7 +151,7 @@ function SettingsRoot() {
   const [saved, setSaved] = useState(false)
   // The main panel is the carrier switch plus CDP readiness — CDP is the baseline that needs no
   // installation. The extension (drive the user's own browser) is an optional control that lives
-  // in 高级设置 and only renders while that section is open.
+  // in Advanced settings and only renders while that section is open.
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const saving = useRef(false)
   const savedTimer = useRef(null)

@@ -234,7 +234,7 @@ export function createReplyLinkComponent(
     const candidate = typed?.uri ?? typed?.node?.data?.uri ?? typed?.node?.data?.href
     if (typeof candidate !== 'string') return null
     // A plain https (or any non-canonical) URL must keep the host's raw-text
-    // fallback; without this gate it was rendered as a disabled "来源不可用"
+    // fallback; without this gate it was rendered as a disabled "source unavailable"
     // dead button. createBrowserRefRenderer applies the same scheme check.
     if (!candidate.startsWith(BROWSER_REF_SCHEME)) return null
     return renderSentCapsule(runtime, createElement, candidate, typed?.children ?? typed?.node?.data?.label)

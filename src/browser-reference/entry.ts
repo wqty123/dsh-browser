@@ -115,7 +115,7 @@ export function overlayScript(): string {
     // button. The comment is optional; confirming with an empty box quotes the
     // selection unchanged.
     // One overlay per document. A second injection (hot reload, retry, two carriers) used to leave the
-    // previous bar in the page with its old comment still typed in it — reported as "信息残留".
+    // previous bar in the page with its old comment still typed in it — reported as stale UI residue.
     'var stale = document.getElementById("' + OVERLAY_HOST_ID + '")',
     'if (stale && stale.parentNode) stale.parentNode.removeChild(stale)',
     'var host = document.createElement("div")',
@@ -299,7 +299,7 @@ export function overlayScript(): string {
     '}',
     // The bar belongs above the FIRST selected character, not above the bounding box of the whole
     // selection: a selection spanning several lines has a box that starts at the left margin, so the
-    // bar used to hang over unrelated text. Measured in the sidebar and reported as "太丑了".
+    // bar used to hang over unrelated text. Measured in the sidebar and reported as visually broken.
     'function firstCharBox(range) {',
     // Prefer the rectangle of the selection's **first line**: it is the line containing the first underlined
     // character and only one line tall. The old implementation collapsed first and expanded by one unit; for
@@ -393,8 +393,7 @@ export function overlayScript(): string {
     '  if (!host.isConnected && !host.__dshAttached) { (document.documentElement || document.body).appendChild(host); host.__dshAttached = true }',
     '  host.style.display = "block"; place(range)',
     '}',
-    // The selection must survive clicking or typing in the bar (§3: 点击或输入
-    // 评论不会导致选区丢失).
+    // The selection must survive clicking or typing a comment in the bar (§3).
     'listen(document, "mousedown", function (event) {',
     '  if (host.contains(event.target)) {',
     '    // Freeze BEFORE the focus move: clicking the textarea collapses the page',
@@ -435,7 +434,7 @@ export function overlayScript(): string {
     '    host.style.display = "none"',
     '  }',
     '})',
-    // IME: a composition Enter must never confirm (§3 中文输入法组词过程不会误确认).
+    // IME: a composition Enter must never confirm (§3: Chinese IME composition must not confirm accidentally).
     'listen(input, "keydown", function (event) {',
     '  if (event.key !== "Enter") return',
     '  if (event.isComposing === true || event.keyCode === 229) return',
@@ -494,7 +493,7 @@ export function overlayScript(): string {
     '  preview.style.display = "none"',
     '  confirm.style.opacity = "0.9"',
     // Leave NOTHING behind: the bar closes the moment the intent is queued.
-    // It used to stay for 1.2 s saying "已提交，正在加入…", and a throttled
+    // It used to stay for 1.2 s saying "submitted, adding…", and a throttled
     // timer in a background webContents could leave that strip pinned in a
     // corner for minutes — stray UI the user could not dismiss, describing a
     // selection that no longer existed.
@@ -520,7 +519,7 @@ export function overlayScript(): string {
     '})',
     // Attach to the ROOT element, not to body: pages that replace <body> after load (SPA shells, some CMS
     // templates) silently detached the bar, so selecting real article text showed nothing at all —
-    // measured on a CCTV article reached from 百度新闻 ("shown: none" while the same code worked on other
+    // measured on a CCTV article reached from Baidu News ("shown: none" while the same code worked on other
     // sites). A later re-attach guard in show() covers the remaining cases.
     ';(document.documentElement || document.body).appendChild(host)',
     // Collection point for the carrier without a preload bridge. Defined once,
