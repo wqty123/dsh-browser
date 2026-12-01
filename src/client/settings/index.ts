@@ -1,13 +1,14 @@
 /**
- * 设置页分节：装配从旧插件机械移植来的设置面板。
+ * Settings-page section: assembles the settings panel mechanically migrated from the legacy plugin.
  *
- * 旧面板以 `window.__ModuleLoader__.load({id, factory})` 的形式发布，工厂里用 `require("react")`
- * 取 React。本仓库的客户端半有两种运行形态——dev 下是由 vite 直接加载的原生 ESM（**没有** `require`），
- * 发布产物是 tsdown 打的 CJS 工厂。所以不能依赖环境里恰好有 `require`：这里显式注入一个只认
- * `react` 的 require 实现，两种形态行为一致。
+ * The legacy panel was published as `window.__ModuleLoader__.load({id, factory})`, and its factory obtains
+ * React through `require("react")`. This repository's client half has two runtime forms — native ESM loaded
+ * directly by vite in dev (**without** `require`), and a CJS factory bundled by tsdown for publish. It cannot
+ * depend on an ambient `require`: inject one explicitly that recognizes only `react`, so both forms behave alike.
  *
- * （踩过的坑：直接引用环境 `require` 时，dev 下会在 apply 里抛 TypeError，导致**同一 apply 里后续**
- * 的侧栏标签注册一起失效——界面表现为「浏览器入口和设置页同时消失」。）
+ * (Observed failure: directly using an ambient `require` throws TypeError in dev apply, which also disabled the
+ * sidebar tab registration later in the **same apply** — the UI symptom was that both the browser entry and
+ * settings page disappeared.)
  *
  * @module dsh-builtin-browser/client/settings
  */
@@ -15,15 +16,16 @@ import type { Context } from '@deepseek-ai/cordis'
 import * as React from 'react'
 import { loadSettingsPanel } from './panel.ts'
 
-/** 旧面板在运行期需要的模块；它只 require('react') 一个。 */
+/** Modules the legacy panel needs at runtime; it requires only `react`. */
 function panelRequire(id: string): unknown {
   if (id === 'react') return React
   throw new Error(`settings panel: unsupported module ${JSON.stringify(id)}`)
 }
 
 /**
- * 注册设置分节；失败只影响这一个分节，不牵连同一次 apply 里的其它注册。
- * @param ctx - 客户端上下文（`slots` 与 `locale` 由面板自己使用）。
+ * Register the settings section; failure affects only this section and does not take down other registrations
+ * in the same apply.
+ * @param ctx - client context (`slots` and `locale` are used by the panel itself).
  */
 export function applySettingsSection(ctx: Context): void {
   // DSH 0.2.3 replacement tears down the old entry before applying the new bundle, so this

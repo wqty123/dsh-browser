@@ -35,12 +35,12 @@ export function getLastOpen(): { readonly url: string; readonly at: number; read
 }
 
 /**
- * 清空 open 记录（客户端摆放完侧栏标签后回执）。
+ * Clear an open record (the client's acknowledgement after placing the sidebar tab).
  *
- * 「最后一次 open」如果一直留着，刷新页面或换一个标签页打开 DSH 时就会被重放，把用户已经关掉的
- * 侧栏与网页重新拉起来。拿到回执即清空，这条记录就变成一次性事件。
- * @param at - 只有记录的到达时间与之一致时才清空；省略则无条件清空。
- * @returns 是否真的清掉了。
+ * If the “last open” remains forever, refreshing the page or opening DSH in another tab replays it and pulls
+ * back the sidebar/page the user already closed. Clearing on acknowledgement makes the record a one-time event.
+ * @param at - clear only when the record's arrival time matches; omit to clear unconditionally.
+ * @returns whether a record was actually cleared.
  */
 export function clearLastOpen(at?: number): boolean {
   const current = getLastOpen()

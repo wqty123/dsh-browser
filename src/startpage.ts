@@ -47,9 +47,10 @@ const DEFAULT_SHORTCUT_OBJECTS = DEFAULT_SHORTCUTS.map(shortcut => ({ ...shortcu
 /**
  * Volatile-only config: preference writes update values without remounting the browser.
  *
- * 显式标注类型：schemastery 的 `z.object(...)` 推导类型在本仓库的声明生成里会引入无法命名的
- * `Dict` 引用（`TS2883`），导致 `target/dts` 里缺少本文件的 `.d.ts`，进而被发布前检查判为
- * 「声明缺失」。标注 `z<Config>` 只影响类型，运行期对象一字未改。
+ * Explicit type annotation: the inferred type of schemastery's `z.object(...)` introduces an unnameable
+ * `Dict` reference (`TS2883`) in this repository's declaration generation, leaving this file's `.d.ts` absent
+ * from `target/dts` and causing the pre-publish check to report a missing declaration. Annotating `z<Config>`
+ * affects only types; the runtime object is unchanged.
  */
 export const Config: z<Config> = z.object({
   version: z.number().default(BROWSER_STARTPAGE_VERSION).volatile(),

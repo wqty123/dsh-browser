@@ -58,15 +58,16 @@ export interface HostInputFace {
    */
   insertReference?(ref: ReferenceChipInsert, span: { readonly start: number; readonly end: number; readonly draftRev: number }): boolean
   /**
-   * 编辑器原生的「原子引用」插入（rc.3 的 `InputActions.insertQuote`）。
+   * The editor's native atomic-reference insertion (rc.3's `InputActions.insertQuote`).
    *
-   * 这是 rc.3 唯一可用的门径：`InputActions` 里没有 `insertReference`（那是 scoped 事件
-   * `slash/input-insert-reference` 的 `InputTarget` 面）。用 `insertQuote` 后编辑器把它当内置引用
-   * 对待——`InputState.draft` 会展开成引文、`occurrences` 随之增加，上游的发送闸门因此不再判空，
-   * 「只有引用也能发」在没有改上游的前提下成立。
+   * This is the only usable doorway in rc.3: `InputActions` has no `insertReference` (that is the `InputTarget`
+   * face of scoped event `slash/input-insert-reference`). After `insertQuote`, the editor treats it as a builtin
+   * reference — `InputState.draft` expands into quote text and `occurrences` increases, so the upstream send gate
+   * no longer treats the draft as empty and “a message containing only references can be sent” holds without
+   * changing upstream.
    */
   insertQuote?(text: string, summary?: string): boolean
-  /** 把光标放回编辑器（确认按钮在侧栏里点击时焦点不在输入框）。 */
+  /** Return the cursor to the editor (the confirm button is clicked in the sidebar, so focus is not in the input). */
   focusEditor?(): void
   /** Add captured images to the composer attachments, which the host sends ahead of the text. */
   attachImages?(images: readonly ComposerImage[]): readonly string[]
@@ -123,7 +124,7 @@ export interface StoredReflection {
   /**
    * The draft's own copy of the user's note. Editing it here never rewrites the
    * frozen page snapshot, so the quoted original keeps its provenance
-   * (three-state §5: 快照保留来源身份).
+   * (three-state §5: the snapshot preserves source identity).
    */
   readonly comment?: string
 }
@@ -155,10 +156,11 @@ export interface SessionDraftState {
   readonly pendingArchive: readonly StoredReflection[]
   readonly tombstones: readonly string[]
   /**
-   * 已经往编辑器里插过引文的引用 id。
+   * Reference ids already inserted into the editor as quotes.
    *
-   * 必须持久化：dock 重挂载（切会话、热替换）会重建运行时实例，内存里的记账随之清空，
-   * 于是同一条投递被反复插进草稿——界面上一整屏引号就是这么来的。
+   * This must persist: dock remounts (session switch, hot replacement) rebuild runtime instances and clear
+   * in-memory bookkeeping, so the same delivery would otherwise be inserted into the draft repeatedly — that is
+   * how a full screen of quotation marks appeared in the UI.
    */
   readonly inserted: readonly string[]
   /** Incremental `/deliveries` cursor, persisted per session. */
@@ -181,9 +183,9 @@ export interface SessionDraftStore {
   /** Remove + tombstone so a late retry cannot resurrect the reference. */
   remove(referenceId: string): boolean
   isTombstoned(referenceId: string): boolean
-  /** 该引用是否已经插过引文（持久化，跨运行时实例）。 */
+  /** Whether this reference has already been inserted as a quote (persistent across runtime instances). */
   hasInserted(referenceId: string): boolean
-  /** 记下「这条引用已经插过引文」；立即持久化。 */
+  /** Record that this reference has been inserted as a quote; persist immediately. */
   markInserted(referenceId: string): void
   hasReference(referenceId: string): boolean
   /** Flip one reflection's delivery state (e.g. -> 'acknowledged' after ACK). */
