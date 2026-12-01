@@ -4,7 +4,6 @@
     "src/browser-electron/host-main.ts": 1385,
     "src/browser-electron/system-browser.ts": 1999,
     "src/browser-reference/service.ts": 1346,
-    "src/client/reference/client/production/runtime.ts": 1078,
     "src/client/settings/panel.ts": 3155
   },
   "cjkFiles": {
@@ -88,6 +87,7 @@
     "src/client/reference/client/production/reference-labels.ts": 111,
     "src/client/reference/client/production/reply-link-bridge.ts": 24,
     "src/client/reference/client/production/reveal.ts": 12,
+    "src/client/reference/client/production/runtime-contracts.ts": 334,
     "src/client/reference/client/production/runtime.ts": 973,
     "src/client/reference/client/production/source-marker.ts": 4,
     "src/client/reference/client/types.ts": 14,
