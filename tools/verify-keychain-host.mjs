@@ -27,6 +27,7 @@ export function mergeBackendReports(nodeReport, electronReport) {
   return {
     ...nodeReport,
     electron: electronReport.electron ?? nodeReport.electron,
+    electronProbe: 'bare-electron',
     available: backends.some(entry => entry.available),
     backends,
   }
@@ -73,7 +74,7 @@ function inRealElectronMain() {
 
 export async function verifyKeychainHost() {
   const { verifyOperatingSystemKeychains } = await import(moduleUrl)
-  const direct = await verifyOperatingSystemKeychains()
+  const direct = { ...await verifyOperatingSystemKeychains(), probe: inRealElectronMain() ? 'current-electron-main' : 'node' }
   if (direct.available || inRealElectronMain()) return direct
   const probed = await verifyThroughElectron(root, moduleUrl)
   if (probed?.report !== undefined) return mergeBackendReports(direct, probed.report)
@@ -89,7 +90,7 @@ export async function verifyKeychainHost() {
 }
 
 export function formatKeychainReport(report) {
-  const lines = [`platform=${report.platform}${report.electron === undefined ? '' : ` electron=${report.electron}`}`]
+  const lines = [`platform=${report.platform}${report.electron === undefined ? '' : ` electron=${report.electron}`}${report.probe === undefined ? '' : ` probe=${report.probe}`}${report.electronProbe === undefined ? '' : ` electron-probe=${report.electronProbe}`}`]
   for (const backend of report.backends) {
     lines.push(`${backend.backend}: ${backend.available ? 'available' : `unavailable${backend.detail === undefined ? '' : ` (${backend.detail})`}`}`)
   }
