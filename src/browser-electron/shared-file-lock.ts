@@ -7,7 +7,8 @@
  * just acquired in between.
  * @module dsh-browser/browser-electron/shared-file-lock
  */
-import { closeSync, fchmodSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 const LOCK_TIMEOUT_MS = 5_000
@@ -150,6 +151,7 @@ function breakStaleLock(lockPath: string): boolean {
 /** Acquire a local-state mutation lock, or fail rather than risk a silent lost update. */
 export async function acquireSharedFileLock(file: string, timeoutMs = LOCK_TIMEOUT_MS): Promise<SharedFileLock> {
   const lockPath = `${file}.lock`
+  mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 })
   const owner = { pid: process.pid, token: randomUUID(), at: new Date().toISOString() }
   const deadline = Date.now() + timeoutMs
   for (;;) {
@@ -189,6 +191,7 @@ function waitSync(ms: number): void {
  */
 export function acquireSharedFileLockSync(file: string, timeoutMs = LOCK_TIMEOUT_MS): SharedFileLock {
   const lockPath = `${file}.lock`
+  mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 })
   const owner = { pid: process.pid, token: randomUUID(), at: new Date().toISOString() }
   const deadline = Date.now() + timeoutMs
   for (;;) {
