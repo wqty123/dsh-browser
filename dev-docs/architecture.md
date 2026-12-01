@@ -1,36 +1,36 @@
-# 浏览器架构
+# Browser architecture
 
-![Desktop 原生侧栏、Web 隔离页和显式选择的外部浏览器](../assets/browser-carriers.svg)
+![Desktop native sidebar, Web isolated page, and explicitly selected external browsers](../assets/browser-carriers.svg)
 
-## 会话、载体、工具
+## Sessions, carriers, and tools
 
-- **会话归属：** 每个任务有自己的标签与操作记录。句柄携带会话和标签身份，但不是授权凭据。宿主仍会验证发起方、侧栏位置与有效租约；会话结束、渲染器重载或页面销毁会让旧句柄失效。
-- **会话权威：** 任务会话的归属与生命周期集中在 `src/browser/session-authority.ts`：一个会话只能属于一个任务（`BROWSER_SESSION_OWNER_MISMATCH`），并发首次打开共享同一个待定会话，已死会话不会复用；重置、agent 释放、替换、进程退出都走同一路径——先解除映射、再关闭，且同一会话只关闭一次。
-- **载体选择：** 默认、`auto` 和 `bundled` 仅用 DSH 侧栏。宿主提供什么能力，就使用什么能力；不会用新窗口或别的会话替代。只有显式选择 Chrome / Edge 才走系统浏览器，只有显式选择独立 Electron 窗口才使用 `RemoteElectronViewHost`；它不是缺失侧栏时的自动回退。
-- **工具分发：** 原生调用、`dsh_browser_do` 和代码批处理共用工具权限与任务会话。默认只注册常用工具，其余按组加载且不再卸载。标准模式的 JavaScript REPL 按任务隔离；同一任务的单元串行执行，单元内独立读取可并行，动作保留顺序。PTC 模式下默认使用宿主 `run_code`。
+- **Session ownership:** each task has its own tabs and operation records. Handles carry session and tab identity, but are not authorization credentials. The host still verifies the caller, sidebar placement, and valid lease; session end, renderer reload, or page destruction invalidates old handles.
+- **Session authority:** task-session ownership and lifecycle are centralized in `src/browser/session-authority.ts`: one session can belong to only one task (`BROWSER_SESSION_OWNER_MISMATCH`), concurrent first opens share one pending session, and dead sessions are never reused. Reset, agent release, replacement, and process exit all use the same path — unmap first, then close, exactly once per session.
+- **Carrier selection:** default, `auto`, and `bundled` use only the DSH sidebar. The plugin uses the capabilities the host provides; it does not substitute a new window or another session. Only explicit Chrome / Edge selection uses the system browser, and only explicit standalone Electron selection uses `RemoteElectronViewHost`; it is not an automatic fallback when the sidebar is missing.
+- **Tool dispatch:** native calls, `dsh_browser_do`, and code batching share tool permissions and task sessions. Only common tools are registered by default; the rest load by group and are not unloaded. In standard mode the JavaScript REPL is isolated per task; units in one task execute serially, independent reads within a unit may run in parallel, and actions retain order. PTC mode uses the host `run_code` by default.
 
-## Desktop：宿主分配并组合原生页面
+## Desktop: the host allocates and composes native pages
 
-支持的宿主通过 Desktop main extension API 启动 profile 里的桥接入口，提供受限的快照、命令、下载和释放能力，不把裸 `WebContents` 交给工具。原生视图在 DSH 现有窗口的侧栏槽内渲染；槽负责裁剪、大小和可见性，页面身份在正式导航完成后才交给工具。对话未被选中时，可使用宿主的渲染保留接口，在不抢焦点的前提下维持页面；旧宿主仍可能要求先选中对话。
+Supported hosts start the profile's bridge entry through the Desktop main extension API, exposing bounded snapshot, command, download, and release capabilities rather than handing raw `WebContents` to tools. Native views render inside the sidebar slot of the existing DSH window; the slot owns clipping, sizing, and visibility, and page identity is handed to tools only after the formal navigation completes. When a conversation is not selected, the host rendering-retention interface can keep the page alive without stealing focus; older hosts may still require selecting the conversation first.
 
-原生子标签沿用同一套归属与租约。Chromium 创建的子页被接入原侧栏，而不是拿 URL 重新打开一份页面。详见[子标签契约](../docs/child-tabs.md)。
+Native child tabs use the same ownership and leases. Child pages created by Chromium are adopted into the original sidebar rather than reopened from their URL. See the [child-tab contract](../docs/child-tabs.md).
 
-## Web：隔离 guest 与引用通道
+## Web: isolated guest and reference channel
 
-手动 Web 浏览使用代理承载的 iframe，站点 Cookie 由代理负责，不与 DSH 应用认证共享。DSH 0.2.3 的 Host 围栏拒绝 opaque guest 的 `Origin: null` / cross-site 子资源请求；插件用宿主支持的 `webserver/request` 钩子只放行携带应用文档内随机能力的精确 guest 代理请求，因此沙箱不需要 `allow-same-origin`，网页继续保持 opaque origin。能力只接受所属已认证文档续期，页面关闭会立即撤销，异常断开最迟在五分钟空闲过期后失效。选区与回到原文指令通过校验的消息通道与所属对话交互；跨导航时必须匹配当前页面身份。引用先冻结结构化内容，再经同一个预览与定位流程供草稿、已发送消息和原文回跳使用。已发胶囊不需要重新抓取页面来还原预览。
+Manual Web browsing uses a proxied iframe. Site cookies belong to the proxy and are not shared with DSH application authentication. DSH 0.2.3's host fence rejects opaque-guest `Origin: null` / cross-site subresource requests; the plugin uses the host-supported `webserver/request` hook to admit only exact guest-proxy requests carrying a random capability from the application document, so the sandbox does not need `allow-same-origin` and pages remain in an opaque origin. The capability accepts renewal only from its owning authenticated document, is revoked immediately when the page closes, and expires after at most five idle minutes if the connection is lost abnormally. Selection and return-to-source commands use validated message channels tied to their owning conversation; across navigation they must match the current page identity. References freeze structured content first, then use the same preview and positioning flow for drafts, sent messages, and source reveal. Sent capsules do not need to fetch the page again to reconstruct previews.
 
-Web 不提供原生子页或 iframe 内 CDP 工具。不能提供的能力显式报错，无自动独立进程回退；需要独立窗口时必须显式选择 Electron、Chrome 或 Edge。
+Web provides neither native child pages nor CDP tools inside iframes. Unsupported capabilities fail explicitly; there is no automatic standalone-process fallback. When a separate window is required, the user must explicitly choose Electron, Chrome, or Edge.
 
-## 显式选择独立 Electron
+## Explicit standalone Electron
 
-选择独立 Electron 窗口后，插件在 `$DSH_HOME/dsh-builtin-browser-host/electron-runtime` 准备运行时。下载只在显式选择后开始，安装包没有 install-time 脚本；进行中状态与失败原因在环境检查中显示，失败后可在那里重试。运行时也接受 `ELECTRON_PATH` 指向已有 bare Electron。
+After standalone Electron is selected, the plugin prepares a runtime in `$DSH_HOME/dsh-builtin-browser-host/electron-runtime`. Download starts only after explicit selection; the install package has no install-time scripts. Progress and failure reasons appear in the environment check, where failures can be retried. The runtime also accepts `ELECTRON_PATH` pointing at an existing bare Electron.
 
-## 显式选择 Chrome / Edge
+## Explicit Chrome / Edge
 
-默认 CDP 载体使用 DSH 管理的独立配置。个人配置模式在新会话首次操作时尝试可选扩展，扩展未连接则该会话固定用独立配置的 CDP。扩展连接通过 Native Messaging；切换任务时调试连接按租约复用和释放。关闭任务不会关闭用户原有的浏览器窗口或标签。
+The default CDP carrier uses a DSH-managed separate profile. In personal-profile mode, the first operation of a new session tries the optional extension; if it does not connect, that session is pinned to CDP on the separate profile. Extension connections use Native Messaging; debug connections are reused and released by lease when switching tasks. Closing a task does not close the user's existing browser windows or tabs.
 
-## 宿主维护
+## Host maintenance
 
-宿主补丁随插件分发，仅在显式维护时应用。版本、目标文件和适用的备份均须校验；目标冲突时拒绝写入。桌面维护在应用退出后执行，并重启验证桥接。补丁不会在浏览器载体选择或插件启动时自动应用。
+The host patch ships with the plugin and is applied only through explicit maintenance. Versions, target files, and applicable backups are verified; target conflicts refuse writes. Desktop maintenance runs after the application exits and restarts it to verify the bridge. The patch is never applied automatically during browser-carrier selection or plugin startup.
 
-[用户指南](../docs/user-guide.md) · [兼容性与边界](../docs/limitations.md) · [工具参考](../docs/tool-reference.md)
+[User guide](../docs/user-guide.md) · [Compatibility and boundaries](../docs/limitations.md) · [Tool reference](../docs/tool-reference.md)
