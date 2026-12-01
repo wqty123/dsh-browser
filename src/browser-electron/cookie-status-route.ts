@@ -52,8 +52,11 @@ export async function handleCookieStatusRequest(
     return
   }
   const status = jar.inspect(target)
-  const carrier = inspectCarrier === undefined ? undefined : await inspectCarrier(target.origin)
-    .catch(() => ({ state: 'carrier-unavailable' as const, detail: 'the active browser carrier could not be inspected' }))
+  let carrier: CarrierCookieInspection | undefined
+  if (inspectCarrier !== undefined) {
+    try { carrier = await inspectCarrier(target.origin) }
+    catch { carrier = { state: 'carrier-unavailable', detail: 'the active browser carrier could not be inspected' } }
+  }
   const comparison = carrier?.coverage === 'browser-context' && carrier.status?.state === 'cookie-none' && status.applicable > 0 ? 'carrier-mismatch' : undefined
   reply(response, 200, {
     ok: true,
