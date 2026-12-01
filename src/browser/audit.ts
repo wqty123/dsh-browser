@@ -30,6 +30,7 @@ export interface AuditExport {
   readonly enabled: boolean
   readonly events: readonly AuditEvent[]
   readonly receipts: readonly ActionReceipt[]
+  readonly dropped: { readonly events: number; readonly receipts: number }
 }
 
 function kindForTool(tool: string): AuditKind | undefined {
@@ -43,6 +44,7 @@ function kindForTool(tool: string): AuditKind | undefined {
 /** Bounded memory-only audit ledger. */
 export class AuditLedger {
   private readonly events: AuditEvent[] = []
+  private dropped = 0
   private enabled = true
   private readonly capacity: number
   constructor(capacity = 512) {
@@ -66,7 +68,11 @@ export class AuditLedger {
       errorCode: receipt.errorCode,
       at: receipt.finishedAt ?? new Date().toISOString(),
     })
-    if (this.events.length > this.capacity) this.events.splice(0, this.events.length - this.capacity)
+    if (this.events.length > this.capacity) {
+      const count = this.events.length - this.capacity
+      this.events.splice(0, count)
+      this.dropped += count
+    }
   }
 
   list(): readonly AuditEvent[] {
@@ -83,14 +89,16 @@ export class AuditLedger {
 
   clear(): void {
     this.events.length = 0
+    this.dropped = 0
   }
 
-  export(receipts: readonly ActionReceipt[]): AuditExport {
+  export(receipts: readonly ActionReceipt[], receiptDropped = 0): AuditExport {
     return Object.freeze({
       schema: 'dsh.browser.audit-export/v1',
       enabled: this.enabled,
       events: this.list(),
       receipts: Object.freeze([...receipts]),
+      dropped: { events: this.dropped, receipts: receiptDropped },
     })
   }
 }

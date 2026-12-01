@@ -22,7 +22,7 @@ export async function handleAudit(request: IncomingMessage, response: ServerResp
     return
   }
   if (request.method === 'GET') {
-    replyJson(response, 200, { ok: true, audit: browserAudit.export(browserInvocations.list()) })
+    replyJson(response, 200, { ok: true, audit: browserAudit.export(browserInvocations.list(), browserInvocations.droppedCount) })
     return
   }
   if (request.method === 'DELETE') {

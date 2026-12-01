@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../lib/tool-browser/index.js'
-import { browserInvocations } from '../lib/browser/invocation.js'
+import { browserInvocations, samePageEpoch } from '../lib/browser/invocation.js'
 
 const root = await mkdtemp(join(tmpdir(), 'dsh-invocation-receipts-'))
 process.env.DSH_HOME = root
@@ -88,4 +88,10 @@ test('a refused invocation still records the same trace outcome and never stores
   assert.equal(receipt.outcome, 'error')
   assert.equal(receipt.errorCode, 'BROWSER_PROVIDER_FAILED')
   assert.doesNotMatch(JSON.stringify(browserInvocations.list()), /ReceiptSecretPassword!/)
+})
+
+test('samePageEpoch never treats two missing epochs as the same document', () => {
+  assert.equal(samePageEpoch(undefined, undefined), false)
+  assert.equal(samePageEpoch({ frameId: 'f', loaderId: 'l', url: 'https://x.test' }, undefined), false)
+  assert.equal(samePageEpoch({ frameId: 'f', loaderId: 'l', url: 'https://x.test' }, { frameId: 'f', loaderId: 'l', url: 'https://x.test' }), true)
 })

@@ -38,10 +38,13 @@ export interface ActionReceipt {
 /** Bounded in-memory receipt ledger. Oldest receipts are dropped first. */
 export class InvocationLedger {
   private readonly receipts: ActionReceipt[] = []
+  private dropped = 0
   private readonly capacity: number
   constructor(capacity = 512) {
     this.capacity = capacity
   }
+
+  get droppedCount(): number { return this.dropped }
 
   begin(input: Omit<ActionReceipt, 'schema' | 'traceId' | 'startedAt' | 'outcome'>): ActionReceipt {
     const receipt: ActionReceipt = {
@@ -52,7 +55,11 @@ export class InvocationLedger {
       outcome: 'running',
     }
     this.receipts.push(receipt)
-    if (this.receipts.length > this.capacity) this.receipts.splice(0, this.receipts.length - this.capacity)
+    if (this.receipts.length > this.capacity) {
+      const count = this.receipts.length - this.capacity
+      this.receipts.splice(0, count)
+      this.dropped += count
+    }
     return receipt
   }
 
@@ -70,6 +77,7 @@ export class InvocationLedger {
 
   clear(): void {
     this.receipts.length = 0
+    this.dropped = 0
   }
 }
 
@@ -78,7 +86,8 @@ export const browserInvocations = new InvocationLedger()
 
 /** Whether two epochs name the same document. */
 export function samePageEpoch(a: PageEpoch | undefined, b: PageEpoch | undefined): boolean {
-  return a?.frameId === b?.frameId && a?.loaderId === b?.loaderId
+  if (a === undefined || b === undefined) return false
+  return a.frameId === b.frameId && a.loaderId === b.loaderId
 }
 
 /** Stable error code extraction without recording the error message. */

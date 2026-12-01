@@ -6,6 +6,8 @@
  *   "browserBridge": { "methods": ["acquire", "release", "onOpenRequested"], "persistentSession": true },
  *   "nativeViews": { "present": true, "methods": ["acquire", "attach", "command", "onState", "release"], "persistentSession": true },
  *   "childTabs": { "version": 2, "methods": ["registerOwner", "onCreated", "onClosed", "adopt"] },
+ *   "sidebarRight": { "methods": ["nativeSlot", "openReservedTab"] },
+ *   "errorCodes": ["BROWSER_BRIDGE_VERSION_MISMATCH", "BROWSER_BRIDGE_PROTOCOL_MISMATCH", "BROWSER_BRIDGE_OUTDATED", "BROWSER_NATIVE_SURFACE_UNAVAILABLE", "BROWSER_NATIVE_CHILD_UNAVAILABLE"],
  *   "settings": {},
  *   "webPanelPresent": false
  * }
@@ -73,6 +75,8 @@ else {
     const childVersion = input.childTabs?.version
     const childMethods = methodNames(input.childTabs?.methods)
     if (childVersion === 1 || childVersion === 2) bridge.childTabs = { protocolVersion: childVersion, ...functionsFor(childMethods) }
+    const sidebarRightMethods = methodNames(input.sidebarRight?.methods)
+    const declaredErrorCodes = methodNames(input.errorCodes)
 
     const scope = bridgeMethods.length === 0 && nativeInput.present !== true && input.childTabs === undefined
       ? {}
@@ -105,10 +109,15 @@ else {
     const presentNativeMethods = inventory.protocols.nativeViews?.methods ?? []
     const presentChildMethods = inventory.protocols.childTabs?.methods ?? []
     const childRequired = childVersion === 2 ? REQUIRED_METHODS.childTabs2 : childVersion === 1 ? REQUIRED_METHODS.childTabs1 : []
+    const companionRequired = [
+      ...nativeInput.present === true ? ['nativeSlot'] : [],
+      ...childVersion === 2 ? ['openReservedTab'] : [],
+    ]
     const missingMethods = {
       browserBridge: missing(presentBridgeMethods, REQUIRED_METHODS.browserBridge),
       nativeViews: nativeInput.present === true ? missing(presentNativeMethods, REQUIRED_METHODS.nativeViews) : [],
       childTabs: missing(presentChildMethods, childRequired),
+      sidebarRight: missing(sidebarRightMethods, companionRequired),
     }
     const missingProtocols = [
       ...inventory.protocols.browserBridge === undefined ? ['browserBridge'] : [],
@@ -118,7 +127,7 @@ else {
     const bridgeComplete = inventory.protocols.browserBridge !== undefined && missingMethods.browserBridge.length === 0
     const nativeComplete = inventory.protocols.nativeViews !== undefined && missingMethods.nativeViews.length === 0
     const childComplete = input.childTabs === undefined || missingMethods.childTabs.length === 0
-    const level = !bridgeComplete || (nativeInput.present === true && !nativeComplete) || !childComplete
+    const level = !bridgeComplete || (nativeInput.present === true && !nativeComplete) || !childComplete || missingMethods.sidebarRight.length > 0
       ? 'nonconformant'
       : nativeComplete && inventory.protocols.childTabs?.version === 2
         ? 'full-sidebar-automation'
@@ -128,6 +137,16 @@ else {
     const relevant = Object.fromEntries(decisions
       .filter(decision => ['sidebar.acquire', 'sidebar.nativeViews', 'sidebar.childTabs', 'browser.navigate', 'browser.observe', 'browser.interaction', 'maintenance.patch'].includes(decision.feature))
       .map(decision => [decision.feature, { status: decision.status, reasonCode: decision.reasonCode, userAction: decision.userAction }]))
+    const companionUnavailable = (feature, method) => {
+      if (!missingMethods.sidebarRight.includes(method) || relevant[feature] === undefined) return
+      relevant[feature] = {
+        status: 'unavailable',
+        reasonCode: `sidebar-right-${method}-missing`,
+        userAction: 'implement-shell-sidebar-right',
+      }
+    }
+    companionUnavailable('sidebar.nativeViews', 'nativeSlot')
+    companionUnavailable('sidebar.childTabs', 'openReservedTab')
     process.stdout.write(JSON.stringify({
       schema: 'dsh.browser.conformance/v1',
       ok: level === 'full-sidebar-automation' || level === 'degraded-sidebar-automation',
@@ -135,7 +154,7 @@ else {
       missing: {
         methods: missingMethods,
         protocols: missingProtocols,
-        errorCodes: REQUIRED_ERROR_CODES,
+        errorCodes: missing(declaredErrorCodes, REQUIRED_ERROR_CODES),
       },
       decisions: relevant,
       report,

@@ -215,7 +215,10 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           return undefined
         }
+        let receiptFinished = false
         const finish = async (outcome: 'ok' | 'error', error?: unknown) => {
+          if (receiptFinished) return
+          receiptFinished = true
           const finalSession = state.sessionsByTask.get(owner) ?? initialSession
           browserInvocations.finish(receipt, outcome, {
             session: finalSession,
@@ -252,7 +255,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             throw converted
           }
         } catch (error) {
-          if (browserInvocations.list().find(entry => entry.traceId === receipt.traceId)?.outcome === 'running') {
+          if (!receiptFinished) {
             const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
             await finish('error', converted)
             throw converted
