@@ -20,18 +20,18 @@ import vm from 'node:vm'
  * instead of in the user's browser window.
  */
 
-const HOST_MAIN = fileURLToPath(new URL('../lib/browser-electron/host-main.js', import.meta.url))
+const HOST_MAIN = fileURLToPath(new URL('../lib/browser-electron/host-windows.js', import.meta.url))
 
 /**
- * Resolve a `const NAME = \`...\`` template literal out of host-main.js as the
- * string the JS engine would produce. host-main.js cannot be imported here (it
+ * Resolve a `const NAME = \`...\`` template literal out of host-windows.js as the
+ * string the JS engine would produce. host-windows.js cannot be imported here (it
  * requires Electron and starts the child-side RPC loop), so the shipped source
  * text is resolved the same way the engine resolves it.
  */
 function readTemplate(source, name) {
   const marker = `const ${name} = \``
   const start = source.indexOf(marker)
-  assert.notEqual(start, -1, `${name} not found in the shipped lib/browser-electron/host-main.js`)
+  assert.notEqual(start, -1, `${name} not found in the shipped lib/browser-electron/host-windows.js`)
   const from = start + marker.length
   const end = source.indexOf('`', from)
   assert.notEqual(end, -1, `${name} template literal is unterminated`)
