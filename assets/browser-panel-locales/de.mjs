@@ -49,7 +49,7 @@ export const de = {
   "compat.allAvailable": "Alle Funktionen sind auf diesem Host verfügbar.",
   "compat.more": "{count} mehr; Die Kompatibilitätsberichtsroute verfügt über den vollständigen maschinenlesbaren Bericht.",
   "compat.recheck": "Überprüfen Sie es noch einmal",
-  "compat.registrationNotice": "Die Tool-Registrierung ist beim Start des Plugins behoben. Nachdem Sie die Berechtigungen des Agenten oder des Browser-Betreibers geändert haben, starten Sie DSH neu oder laden Sie das Plugin neu, wenn der Host diese Aktion bereitstellt. Durch eine erneute Überprüfung wird nur dieser Bericht aktualisiert.",
+  "compat.registrationNotice": "Die Werkzeugregistrierung wird nach Änderungen an Agent-Berechtigungen oder Browser-Träger-Einstellungen automatisch aktualisiert. Eine erneute Prüfung aktualisiert weiterhin Host-Fakten, die nicht über Einstellungen gesteuert werden.",
   "compat.status.available": "verfügbar",
   "compat.status.degraded": "degradiert",
   "compat.status.unknown": "unbekannt",

@@ -49,7 +49,7 @@ export const zh = {
   "compat.allAvailable": "所有功能在当前宿主上都可用。",
   "compat.more": "另有 {count} 项；完整机器可读报告见兼容报告路由。",
   "compat.recheck": "重新检测",
-  "compat.registrationNotice": "工具注册在插件启动时确定；更改 Agent 权限或浏览器载体后，请重启 DSH 或按宿主能力重新加载插件。重新检测只更新报告。",
+  "compat.registrationNotice": "更改 Agent 权限或浏览器载体设置后，工具注册会自动更新。重新检测仍会刷新不受设置控制的宿主/载体事实。",
   "compat.status.available": "可用",
   "compat.status.degraded": "降级",
   "compat.status.unknown": "未知",

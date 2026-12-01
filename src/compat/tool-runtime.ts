@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { SettingsStore, settingsPath } from '../browser-electron/settings-store.ts'
 import { compileCapabilityInventory } from './capability-inventory.ts'
 import type { CapabilityInventory } from './contracts.ts'
@@ -25,6 +25,9 @@ export interface ToolRuntime {
   readonly initialPolicyRevision?: string
   readonly authEverUseful: boolean
   readonly policyRevision: () => string | undefined
+  readonly projectionFor: (name: string) => ToolProjectionEntry | undefined
+  readonly refresh: () => boolean
+  readonly watchProjectionChanges: (listener: () => void) => () => void
 }
 
 export function readToolSurface(): 'panel' | 'builtin' {
@@ -48,31 +51,66 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
   let capabilityHash = fallbackCapabilityHash
   let initialPolicyRevision: string | undefined
   let projection: ReadonlyMap<string, ToolProjectionEntry> = new Map()
-  try {
-    const inventory = compatibilityInventory()
-    if (inventory !== undefined) {
+  let authEverUseful = true
+  const refresh = (): boolean => {
+    try {
+      const inventory = compatibilityInventory()
+      if (inventory === undefined) return false
       capabilityHash = inventory.cacheKey
       const policy = compilePolicySnapshot(readSettingsFacts(), inventory.cacheKey, inventory.generatedAt)
-      initialPolicyRevision = policy.revision
+      initialPolicyRevision ??= policy.revision
       projection = projectTools(toolNames, compileCompatibilityDecisions(inventory, policy))
-    }
-  } catch { projection = new Map() }
+      authEverUseful = policy.gates.credentialRead || policy.gates.credentialWrite
+      return true
+    } catch { return false }
+  }
+  refresh()
   const execution = new SettingsExecutionAuthority({
     settings: () => settingsStore.get(),
     capabilityHash: () => capabilityHash,
   })
-  let authEverUseful = true
   try {
     const gates = execution.current().policy.gates
     authEverUseful = gates.credentialRead || gates.credentialWrite
   } catch { }
+  const signature = () => JSON.stringify({
+    authEverUseful,
+    entries: [...projection.entries()].sort(([left], [right]) => left.localeCompare(right)),
+  })
   return {
     execution,
-    projection,
+    get projection() { return projection },
     ...initialPolicyRevision === undefined ? {} : { initialPolicyRevision },
-    authEverUseful,
+    get authEverUseful() { return authEverUseful },
     policyRevision: () => {
       try { return execution.current().policy.revision } catch { return initialPolicyRevision }
+    },
+    projectionFor: name => projection.get(name),
+    refresh,
+    watchProjectionChanges: (listener) => {
+      let last = signature()
+      const check = () => {
+        refresh()
+        const next = signature()
+        if (next === last) return
+        last = next
+        listener()
+      }
+      const fileState = () => {
+        try {
+          const stat = statSync(settingsPath())
+          return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`
+        } catch { return 'missing' }
+      }
+      let lastFileState = fileState()
+      const timer = setInterval(() => {
+        const nextFileState = fileState()
+        if (nextFileState === lastFileState) return
+        lastFileState = nextFileState
+        check()
+      }, 1000)
+      timer.unref?.()
+      return () => clearInterval(timer)
     },
   }
 }

@@ -49,7 +49,7 @@ export const es = {
   "compat.allAvailable": "Todas las funciones están disponibles en este host.",
   "compat.more": "{count} más; la ruta del informe de compatibilidad tiene el informe completo legible por máquina.",
   "compat.recheck": "Vuelva a comprobar",
-  "compat.registrationNotice": "El registro de la herramienta se soluciona cuando se inicia el complemento. Después de cambiar los permisos del Agente o el operador del navegador, reinicie DSH o vuelva a cargar el complemento cuando el host proporcione esa acción. Volver a verificar actualiza solo este informe.",
+  "compat.registrationNotice": "El registro de herramientas se actualiza automáticamente cuando cambian los permisos del agente o el navegador portador. Una nueva comprobación actualiza los datos del host que los ajustes no controlan.",
   "compat.status.available": "disponible",
   "compat.status.degraded": "degradado",
   "compat.status.unknown": "desconocido",

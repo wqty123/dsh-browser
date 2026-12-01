@@ -5,7 +5,7 @@
     "README.md": 6,
     "README.zh.md": 1933,
     "assets/browser-messages.mjs": 535,
-    "assets/browser-panel-locales/ja.mjs": 1251,
+    "assets/browser-panel-locales/ja.mjs": 1255,
     "assets/browser-panel-locales/zh.mjs": 2732,
     "desktop-bridge/guest-proxy.mjs": 6,
     "desktop-bridge/plugin-browser-bridge.js": 12,

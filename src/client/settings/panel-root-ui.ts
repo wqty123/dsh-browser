@@ -136,7 +136,7 @@ function CompatibilityReport({ onChooseCarrier, onPatch } = {}) {
       title: tt(action.detailKey, action.detailKey),
       onClick: () => runAction(action),
     }, tt(action.labelKey, action.id)))) : null,
-    h("p", { key: "registration", style: styles.hint }, tt("compat.registrationNotice", "Tool registration is fixed when the plugin starts. After changing Agent permissions or the browser carrier, restart DSH or reload the plugin when the host provides that action. Rechecking updates this report only.")),
+    h("p", { key: "registration", style: styles.hint }, tt("compat.registrationNotice", "Tool registration updates automatically after Agent permission or browser carrier settings change. Rechecking still refreshes host/carrier facts that settings do not control.")),
     h("button", { key: "refresh", type: "button", style: styles.button, onClick: () => void read() }, tt("compat.recheck", "Recheck")),
   ])
 }

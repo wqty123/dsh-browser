@@ -21,7 +21,7 @@ Only the composition root, `SettingsStore`, and the fact/runtime adaptation laye
 
 The provider does not read raw settings either. Execution-time permissions and behavioral preferences are injected through `ExecutionAuthority` as an `ExecutionSnapshot`: a tool invocation captures one `current()` snapshot at the start so ordinary interaction preferences within that invocation do not mix two revisions; the provider's final defense line, operator UI switches, and persistent-data retention use `live()` to re-read the compiled policy/preferences, so an operator disabling a permission affects the next sensitive commit. The provider still cannot see the settings file, storage implementation, or raw JSON. `ExecutionSnapshot.revision` covers both the policy revision and runtime-preferences revision and enters receipt/audit metadata.
 
-The tool registration lifecycle remains explicitly `startup-static`: projection does not dynamically return a gate reopened after startup to the model tool surface; live execution policy still constrains every actual invocation. Restoring hidden tools requires restarting DSH or a host-provided plugin reload.
+Tool registration refreshes when the settings file changes: projection changes unregister, restore, or re-annotate affected browser tools without restarting DSH. Live execution policy still constrains every invocation, and changes outside the settings file require redetection or a host/plugin reload.
 
 ## L1 read-only fact layer
 
@@ -48,7 +48,7 @@ L2 remains in shadow mode: it compiles L1 facts and settings gates into decision
 - `src/compat/policy-snapshot.ts` compiles settings gates and browser selection into `PolicySnapshot`. `revision` covers both the settings hash and capability hash; any gate or capability input change must change the revision.
 - `src/compat/decision-compiler.ts` generates a `CompatibilityDecision` for every feature in the feature catalog. Policy gates take precedence over capabilities; missing capabilities are fail-closed. Fallback may appear only as an explicit decision output, `automatic` always remains `false` in the catalog, and carriers must never switch silently.
 - `src/compat/report.ts` emits a JSON-safe `CompatReport` containing host/inventory/policy/decisions/settingsHash/pluginVersion and state summaries. It removes the host root by default and redacts bare absolute paths so community users can submit diagnostic reports.
-- The tool registration lifecycle is explicitly `startup-static`: after settings gates, carrier selection, or probe results change, redetection refreshes only the report and does not dynamically return hidden tools to the model tool surface. Restoring the tool surface requires restarting DSH or a host-provided plugin reload; the report's `toolRegistration` field states this in machine-readable form.
+- Tool registration watches the settings file: after settings gates or carrier selection change, hidden tools are unregistered and restored tools are registered without restarting DSH. Probe results that change outside settings still require redetection or a host/plugin reload; the report's `toolRegistration` field states this in machine-readable form.
 
 ## Maintenance orchestration layer
 

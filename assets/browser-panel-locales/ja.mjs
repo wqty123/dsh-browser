@@ -49,7 +49,7 @@ export const ja = {
   "compat.allAvailable": "このホストではすべての機能が利用可能です。",
   "compat.more": "{count} 詳細;互換性レポート ルートには、完全な機械可読レポートが含まれています。",
   "compat.recheck": "再確認",
-  "compat.registrationNotice": "ツールの登録はプラグインの起動時に固定されます。エージェントの権限またはブラウザ キャリアを変更した後、ホストがそのアクションを提供するときに DSH を再起動するか、プラグインをリロードします。再チェックすると、このレポートのみが更新されます。",
+  "compat.registrationNotice": "Agent 権限またはブラウザーキャリア設定を変更すると、ツール登録は自動的に更新されます。再検査は、設定で制御されないホスト/キャリア情報も更新します。",
   "compat.status.available": "利用可能",
   "compat.status.degraded": "劣化した",
   "compat.status.unknown": "未知",
