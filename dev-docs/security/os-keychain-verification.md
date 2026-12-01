@@ -1,0 +1,20 @@
+# OS keychain release verification
+
+The credential vault must be verified on real desktop hosts before each release that changes key protection. VM-only Linux coverage does not prove macOS Keychain, Windows DPAPI, Electron `safeStorage`, or a desktop Linux Secret Service session.
+
+Run after `npm run build` on each host:
+
+```sh
+node tools/verify-keychain-host.mjs --require-os
+```
+
+Use `--json` when attaching machine-readable evidence to a release. The probe round-trips random throwaway bytes only and deletes its temporary Linux Secret Service entry; it never reads or prints a vault password.
+
+| Host matrix | Required result |
+| --- | --- |
+| Windows Desktop, packaged Electron | `windows-dpapi` or `electron-safe-storage` available |
+| macOS Desktop, packaged Electron | `macos-keychain` / `electron-safe-storage` available |
+| Linux Desktop with GNOME Keyring or KWallet | `linux-secret-service` or `electron-safe-storage` available |
+| Linux headless / no Secret Service | may fail `--require-os`; documented file-key fallback diagnostics must appear |
+
+If a backend is unavailable on a supported desktop host, do not treat unit tests as sufficient evidence. Either fix the host integration or document the exact platform limitation and the file-key risk shown to the user.
