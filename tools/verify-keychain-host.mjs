@@ -14,9 +14,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const moduleUrl = pathToFileURL(resolve(root, 'lib/browser-electron/credential-vault.js')).href
 
-function mergeBackendReports(nodeReport, electronReport) {
+export function mergeBackendReports(nodeReport, electronReport) {
   const backends = [...nodeReport.backends.filter(entry => entry.backend !== 'electron-safe-storage' && entry.backend !== 'macos-keychain')]
   for (const entry of electronReport.backends) {
+    // The Windows vault deliberately uses DPAPI directly and never falls through to safeStorage.
+    // Counting a safeStorage pass there would certify a backend the implementation cannot select.
+    if (nodeReport.platform === 'win32' && entry.backend === 'electron-safe-storage') continue
     const index = backends.findIndex(existing => existing.backend === entry.backend)
     if (index === -1) backends.push(entry)
     else if (entry.available || !backends[index].available) backends[index] = entry

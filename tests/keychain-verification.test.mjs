@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { verifyOperatingSystemKeychains } from '../lib/browser-electron/credential-vault.js'
-import { formatKeychainReport } from '../tools/verify-keychain-host.mjs'
+import { formatKeychainReport, mergeBackendReports } from '../tools/verify-keychain-host.mjs'
 
 test('OS keychain verification reports backend availability without key material', async () => {
   const report = await verifyOperatingSystemKeychains()
@@ -15,4 +15,18 @@ test('OS keychain verification reports backend availability without key material
   const text = formatKeychainReport(report)
   assert.match(text, /os-keychain: (?:un)?available/)
   assert.doesNotMatch(text, /^[A-Za-z0-9+/=]{44}$/m)
+})
+
+test('Windows verification does not count a backend the vault never selects', () => {
+  const nodeReport = {
+    platform: 'win32', available: false, probe: 'node',
+    backends: [{ backend: 'windows-dpapi', available: false, detail: 'dpapi failed' }],
+  }
+  const electronReport = {
+    platform: 'win32', electron: '40.0.0', available: true,
+    backends: [{ backend: 'electron-safe-storage', available: true }],
+  }
+  const merged = mergeBackendReports(nodeReport, electronReport)
+  assert.equal(merged.available, false)
+  assert.deepEqual(merged.backends.map(entry => entry.backend), ['windows-dpapi'])
 })
