@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { createFakeBrowser } from './fixtures/fake-cdp-browser.mjs'
 import { DEFAULT_SETTINGS, resolveSettings } from '../lib/browser-electron/settings-store.js'
 
-const systemBrowser = readFileSync(new URL('../src/browser-electron/system-browser.ts', import.meta.url), 'utf8')
+const systemBrowser = ['system-browser-detection.ts','system-browser-lifecycle.ts','system-browser.ts'].map(name => readFileSync(new URL(`../src/browser-electron/${name}`, import.meta.url), 'utf8')).join('\n')
 const settingsStore = readFileSync(new URL('../src/browser-electron/settings-store.ts', import.meta.url), 'utf8')
 
 /** A child-process stub the launcher returns; the host only reads exit codes off it. */

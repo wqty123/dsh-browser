@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const source = readFileSync(new URL('../src/browser-electron/system-browser.ts', import.meta.url), 'utf8')
+const source = ['system-browser-detection.ts','system-browser-lifecycle.ts','system-browser.ts'].map(name => readFileSync(new URL(`../src/browser-electron/${name}`, import.meta.url), 'utf8')).join('\n')
 
 /** A child-process stub the launcher returns; the host only reads exit codes off it. */
 function fakeChild() {
