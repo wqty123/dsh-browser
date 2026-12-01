@@ -1,4 +1,4 @@
-# 工具参考
+# Tool reference
 
 `dsh_browser_list_tabs` and `dsh_browser_session` return versioned opaque handles.
 Pass the complete tab `id` unchanged to `dsh_browser_switch_tab` or
@@ -10,24 +10,24 @@ provider and protocol-4 desktop bridge. The bridge binds them to live native gue
 at discovery/adoption and refuses released or replaced bindings. Legacy bridges
 must be restarted/upgraded; raw owner/guest/view-id RPC requests are not accepted.
 
-以下为浏览器工具目录；默认安装不会一次展示全部工具。守卫列的 ✅ 表示受 `dsh_browser_restrict` 白名单约束；– 表示该工具不受该白名单限制，**不代表跳过宿主权限**。
+The browser tool catalog follows; a default installation does not expose every tool at once. In the Guard column, ✅ means constrained by the `dsh_browser_restrict` allowlist; – means the tool is not constrained by that allowlist and **does not imply bypassing host permissions**.
 
-## 工具如何加载
+## How tools load
 
-| 配置 / 模式 | 行为 |
+| Configuration / mode | Behavior |
 | --- | --- |
-| `surface: core`（默认） | 常用工具立即可用；`dsh_browser_load_tools` 按需扩展列表。标准 DSH 模式也提供 `dsh_browser_code`。 |
-| `surface: code` | 仅暴露 `dsh_browser_code` 和接管工具；代码工具在 PTC 下也保留。 |
-| `surface: tools` | 一次注册全部单动作工具，不使用插件的代码工具。 |
-| DSH PTC + 默认 `core` | 使用宿主的 `run_code` 批处理，插件不重复提供 `dsh_browser_code`。 |
+| `surface: core` (default) | Common tools are immediately available; `dsh_browser_load_tools` expands the list on demand. Standard DSH mode also provides `dsh_browser_code`. |
+| `surface: code` | Exposes only `dsh_browser_code` and takeover tools; the code tool is retained under PTC as well. |
+| `surface: tools` | Registers all single-action tools at once and does not use the plugin code tool. |
+| DSH PTC + default `core` | Uses the host's `run_code` batching; the plugin does not duplicate `dsh_browser_code`. |
 
-`dsh_browser_load_tools({ groups: ['debug'] })` 返回本次加载的 `loaded` 和所请求组中已经可用的 `available`。组名：`forms`（表单及输入）、`navigation`（前进、刷新、历史及下载）、`debug`（观测、断言及排查）、`session`（会话、权限及快捷方式）、`more`（其它）。已加载工具不撤销。
+`dsh_browser_load_tools({ groups: ['debug'] })` returns `loaded` for this load and `available` for requested groups already available. Group names: `forms` (forms and input), `navigation` (forward, refresh, history, downloads), `debug` (observation, assertions, troubleshooting), `session` (sessions, permissions, shortcuts), `more` (others). Loaded tools are not revoked.
 
-## JavaScript 批处理
+## JavaScript batching
 
-`dsh_browser_code` 接收 `{ code, timeoutMs? }`（默认 120 秒，最长 600 秒），返回 `{ output, ok, calls, images }`。每个任务有自己的 REPL；顶层变量和函数可供后续单元使用，最后一个表达式可输出。动作按调用顺序执行，独立读取可以用 `Promise.all`。已经 `print()` 的内容在执行中取消或到时仍可返回；取消不会回滚页面动作，重试前先核对结果。
+`dsh_browser_code` accepts `{ code, timeoutMs? }` (default 120 seconds, maximum 600 seconds) and returns `{ output, ok, calls, images }`. Each task has its own REPL; top-level variables and functions remain available to later cells, and the final expression can be output. Actions run in call order; independent reads can use `Promise.all`. Content already passed to `print()` can still be returned when execution is cancelled or times out; cancellation does not roll back page actions, so verify results before retrying.
 
-以下代码放进 `code`：
+Place code like this in `code`:
 
 ```js
 await tools.dsh_browser_open({ url: 'https://example.com' })
@@ -38,155 +38,155 @@ const [content, match] = await Promise.all([
 print({ content, match })
 ```
 
-`tools.dsh_browser_<name>(args)` 返回该工具的 JSON 结果。它和 `click`、`goto_url` 等快捷函数失败时都抛出 `ToolCallError`，带 `toolName` 与错误代码 `code`。互不依赖的只读调用最多 10 个并行；改变页面状态的调用按发出顺序逐个执行，之后的调用等它完成。单元超时或被取消时，已打印的输出照常返回，并附上本单元已发出的调用及其结果（`ok`、`error` 或 `interrupted`）；被中断的动作可能已经生效，重试前先核对页面。也可用 `await help()` 查看 `goto_url`、`js`、`scroll(dy)` / `scroll(x, y, dy)` 等快捷函数。同一权限、接管阻断和会话约束适用；代码工具不会替你取得 Web guest 的 CDP 能力。
+`tools.dsh_browser_<name>(args)` returns that tool's JSON result. It and shortcut functions such as `click` and `goto_url` throw `ToolCallError` on failure, carrying `toolName` and error code `code`. At most 10 independent read-only calls run in parallel; calls that change page state execute one at a time in issue order, and later calls wait for completion. When a cell times out or is cancelled, printed output is still returned together with the calls issued by that cell and their results (`ok`, `error`, or `interrupted`); interrupted actions may already have taken effect, so inspect the page before retrying. Use `await help()` for shortcuts such as `goto_url`, `js`, `scroll(dy)` / `scroll(x, y, dy)`. The same permission, takeover-blocking, and session constraints apply; the code tool does not obtain CDP capability for a Web guest.
 
-## 请求人工接管
+## Request human takeover
 
-`dsh_browser_request_takeover({ reason, instructions? })` 把当前对话的可见侧栏标签交给用户，也可用于手动打开的 Web 隔离页。等待 `outcome`；只有 `done` 表示用户确认完成，仍须核对返回的 `page`。跳过或取消不代表成功。需要登录、验证码、2FA 或付款确认时走此入口。
+`dsh_browser_request_takeover({ reason, instructions? })` hands the visible sidebar tab of the current conversation to the user; it also works for manually opened Web isolated pages. Wait for `outcome`; only `done` means user-confirmed completion, and the returned `page` must still be checked. Skip or cancel does not mean success. Use this entry for sign-in, CAPTCHA, 2FA, or payment confirmation.
 
-## 固定步骤、观测与断言
+## Fixed steps, observation, and assertions
 
-页面探针收集控制台、网络和页面脚本弹窗记录，拖拽与悬停通过浏览器的 CDP 输入通道执行。`fetch` 和 `XHR` 记录包含状态码，资源计时记录的状态码为 0。
+Page probes collect console, network, and page-script dialog records; drag and hover use the browser's CDP input channel. `fetch` and `XHR` records include status codes; resource-timing records use status code 0.
 
-| 工具 | 参数 | 输出 | 守卫 | 说明 |
+| Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_do` | `steps`(必填,最多 40), `timeoutMs?`, `autoDismiss?` | `{ ok, completed, total, stoppedAt?, reason?, log[] }` | ✅ | **一次调用跑一串步骤**,失败即停并指出第几步。步骤键(每步恰好一个):`open{url}` `tap{target}` `field{target,text}` `type{text}` `key{key}` `scroll{deltaY}` `sleep_ms{ms}` `wait_text{text}` `wait_gone{text}` `wait_url{url}` `wait_idle{}` `eval{script}` `check{selector|text|url|js}`。等待基于条件而不是睡眠;`tap` 的目标被 cookie 横幅/弹窗盖住时先把它关掉 |
-| `dsh_browser_console` | `limit?`(默认 20,上限 100), `filter?`, `clear?` | `{ entries[] }` | – 豁免 | 页面控制台最新若干行(含 level);先 `clear:true` 可只看之后发生的事 |
-| `dsh_browser_network` | `limit?`, `filter?`, `onlyFailures?`, `clear?` | `{ entries[] }` | – 豁免 | fetch/XHR/资源计时行:方法、状态、类型、地址、耗时;`onlyFailures` 保留 0 与 >=400 |
-| `dsh_browser_wait_for_response` | `urlContains`(必填), `status?`, `timeoutMs?` | `{ matched, reason, entry? }` | – 豁免 | 等**本次调用之后**到达的响应(可按状态过滤);回答"提交到底有没有到服务器",截图答不了这个 |
-| `dsh_browser_assert` | `selector?` `text?` `url?` `js?`(至少一个) | `{ pass, checks[] }` | – 豁免 | 一次断言多件事,逐条给证据;"点到了"和"表单接受了"是两回事,重试前应先断言 |
-| `dsh_browser_dialog` | `policy?`(native/accept/dismiss), `limit?` | `{ policy, dialogs[] }` | ✅ | 默认保留网页原生弹窗；显式选择 accept 或 dismiss 后记录并自动应答 alert/confirm/prompt，选择 native 恢复原生处理 |
-| `dsh_browser_drag` | `fromX` `fromY` `toX` `toY`(必填), `steps?` | `{ ok, reason }` | ✅ | 通过 CDP 按下鼠标、按住移动并释放，操作滑块、排序列表、HTML5 拖放和画布。坐标使用当前视口的 CSS 像素，操作后可用 `assert` 核对控件值、顺序或页面结果 |
-| `dsh_browser_hover` | `target`(必填), `settleMs?` | `{ hovered, at }` | ✅ | 将浏览器指针移到目标中心，触发 CSS 悬停样式及鼠标事件。目标支持 `{by, value}`，可按 css、text 或 xpath 定位 |
-| `dsh_browser_doctor` | – | `{ report }` | – 豁免 | 自检:URL、进行中的请求数、静默时长、探针已装、三类缓冲各多少条、本任务被限制掉哪些工具 |
-| `dsh_browser_help` | `topic?` | `{ text }` | – 豁免 | 主题索引(locate/wait/batch/dialogs/network/verify/recovery/limits)或单篇正文 |
+| `dsh_browser_do` | `steps` (required, max 40), `timeoutMs?`, `autoDismiss?` | `{ ok, completed, total, stoppedAt?, reason?, log[] }` | ✅ | **Runs a sequence of steps in one call**, stops at failure and identifies the step. Step keys (exactly one per step): `open{url}` `tap{target}` `field{target,text}` `type{text}` `key{key}` `scroll{deltaY}` `sleep_ms{ms}` `wait_text{text}` `wait_gone{text}` `wait_url{url}` `wait_idle{}` `eval{script}` `check{selector|text|url|js}`. Waiting is condition-based rather than sleep-based; when a `tap` target is covered by a cookie banner/dialog, close that first |
+| `dsh_browser_console` | `limit?` (default 20, max 100), `filter?`, `clear?` | `{ entries[] }` | – exempt | Latest page console lines (including level); use `clear:true` first to see only later events |
+| `dsh_browser_network` | `limit?`, `filter?`, `onlyFailures?`, `clear?` | `{ entries[] }` | – exempt | fetch/XHR/resource-timing lines: method, status, type, address, duration; `onlyFailures` keeps 0 and >=400 |
+| `dsh_browser_wait_for_response` | `urlContains` (required), `status?`, `timeoutMs?` | `{ matched, reason, entry? }` | – exempt | Waits for responses arriving **after this call** (optionally filtered by status); answers “did the submission reach the server”, which a screenshot cannot |
+| `dsh_browser_assert` | `selector?` `text?` `url?` `js?` (at least one) | `{ pass, checks[] }` | – exempt | Asserts multiple facts in one call with evidence per check; “clicked” and “form accepted” are different, so assert before retrying |
+| `dsh_browser_dialog` | `policy?` (native/accept/dismiss), `limit?` | `{ policy, dialogs[] }` | ✅ | Keeps native web-page dialogs by default; explicitly choosing accept or dismiss records and automatically answers alert/confirm/prompt, while native restores native handling |
+| `dsh_browser_drag` | `fromX` `fromY` `toX` `toY` (required), `steps?` | `{ ok, reason }` | ✅ | Uses CDP to press, move while held, and release the mouse for sliders, sortable lists, HTML5 drag-and-drop, and canvas. Coordinates are CSS pixels in the current viewport; use `assert` afterward to verify control values, order, or page results |
+| `dsh_browser_hover` | `target` (required), `settleMs?` | `{ hovered, at }` | ✅ | Moves the browser pointer to the target center, triggering CSS hover styles and mouse events. Targets support `{by, value}` by css, text, or xpath |
+| `dsh_browser_doctor` | – | `{ report }` | – exempt | Self-check: URL, active request count, quiet duration, probe installation, counts in the three buffers, and tools restricted for this task |
+| `dsh_browser_help` | `topic?` | `{ text }` | – exempt | Topic index (locate/wait/batch/dialogs/network/verify/recovery/limits) or one topic body |
 
-`tap` 的 `target` 与 `click` 相同:一个字符串按可见文本匹配,或 `{by, value}`(`css`/`text`/`xpath`)。
+`tap`'s `target` is the same as `click`: a string matches visible text, or `{by, value}` (`css`/`text`/`xpath`).
 
-## 页面与导航
+## Page and navigation
 
-| 工具 | 参数 | 输出 | 守卫 | 说明 |
+| Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_open` | `url`(必填), `newTab?` | 快照(url/title/elements/truncated/challenge) | ✅ | 打开 URL,返回带编号元素的快照;`newTab: true` 在新标签打开 |
-| `dsh_browser_wait` | `timeoutMs?`, `url?`, `selector?` | `{ ready, reason }` | – | 等待页面加载完成(可选期望 URL / CSS 选择器);未就绪不抛错,返回原因 |
-| `dsh_browser_snapshot` | – | 快照 | – | 交互元素(输入框/按钮/链接)编号清单,供定位与点击;穿透同源 iframe 与 Shadow DOM,iframe 内元素标注 `frame`。元素有 `id` 或 `name` 时,每行末尾附**可直接引用**的 `{#id}` / `{[name=x]}`(推导不出来时该段不出现),可原样作为 `dsh_browser_click`/`dsh_browser_type` 的 `target {by:"css", value:"…"}` |
-| `dsh_browser_a11y` | `includeHidden?`, `maxNodes?`(10-5000,**默认 150**), `coords?` | `{ url, title?, count, nodes[], truncated }` | – | 无障碍树:每个交互节点的 `role`/`name`/`value`/`states`/`depth`/`tag`/`selector`,优先 Chrome `computedRole`/`computedName`,穿透同源 iframe 与 Shadow DOM。**默认不返回坐标**(需要像素落点时传 `coords: true`;要按文本驱动目标,用节点的 `name` 配 `dsh_browser_click` 的 `target {by:"text"}`)。`states` **省略字面量 `enabled`（`unchecked`、`collapsed` 等仍会打印）** —— 没有 `states=` 就是 enabled;缩进为一层一个空格 |
-| `dsh_browser_content` | `format`(html/markdown/txt/json,必填), `selector?`, `maxChars?`, `timeoutMs?` | `{ content, truncated }` | – | 抓取页面内容;`selector` 限定区域。**字符上限按格式**(默认):`html`/`json` **50 000**,`txt`/`markdown` **20 000**,单次调用用 `maxChars` 覆盖;被截断时结果末尾提示如何收窄。`json` 返回 `{"html": "<元素 outerHTML>", "tag": "<标签名>"}` —— 不是空对象(DOM 节点自身没有可枚举属性,`JSON.stringify` 一个元素只会得到 `{}`) |
-| `dsh_browser_challenge` | – | `{ blocked, kind?, reason?, hint? }` | – | 检测人机验证(CAPTCHA/Cloudflare/reCAPTCHA/hCaptcha/Turnstile);阻塞时请用户处理 |
+| `dsh_browser_open` | `url` (required), `newTab?` | snapshot (url/title/elements/truncated/challenge) | ✅ | Opens a URL and returns a snapshot with numbered elements; `newTab: true` opens in a new tab |
+| `dsh_browser_wait` | `timeoutMs?`, `url?`, `selector?` | `{ ready, reason }` | – | Waits for page loading (optional expected URL / CSS selector); unreadiness does not throw and returns a reason |
+| `dsh_browser_snapshot` | – | snapshot | – | Numbered list of interactive elements (inputs/buttons/links) for targeting and clicking; crosses same-origin iframes and Shadow DOM, marking iframe elements as `frame`. When an element has `id` or `name`, the line ends with a **directly reusable** `{#id}` / `{[name=x]}` (absent when it cannot be derived), usable verbatim as `target {by:"css", value:"…"}` for `dsh_browser_click`/`dsh_browser_type` |
+| `dsh_browser_a11y` | `includeHidden?`, `maxNodes?` (10-5000, **default 150**), `coords?` | `{ url, title?, count, nodes[], truncated }` | – | Accessibility tree: each interactive node's `role`/`name`/`value`/`states`/`depth`/`tag`/`selector`, preferring Chrome `computedRole`/`computedName`, crossing same-origin iframes and Shadow DOM. **Coordinates are omitted by default** (pass `coords: true` when pixel positions are needed; for text-driven targeting use node `name` with `dsh_browser_click` target `{by:"text"}`). `states` **omits the literal `enabled` (`unchecked`, `collapsed`, etc. still print)** — no `states=` means enabled; indentation is one space per depth level |
+| `dsh_browser_content` | `format` (html/markdown/txt/json, required), `selector?`, `maxChars?`, `timeoutMs?` | `{ content, truncated }` | – | Extracts page content; `selector` limits the region. **Character limits depend on format** (defaults): `html`/`json` **50,000**, `txt`/`markdown` **20,000**, overridden per call with `maxChars`; truncated results end with narrowing guidance. `json` returns `{"html": "<element outerHTML>", "tag": "<tag name>"}` — not an empty object (DOM nodes have no enumerable properties, so `JSON.stringify` on an element yields only `{}`) |
+| `dsh_browser_challenge` | – | `{ blocked, kind?, reason?, hint? }` | – | Detects human verification (CAPTCHA/Cloudflare/reCAPTCHA/hCaptcha/Turnstile); ask the user when blocked |
 
-## 页面操作
+## Page actions
 
-| 工具 | 参数 | 输出 | 守卫 | 说明 |
+| Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_execute` | `script`(必填), `args?` | `{ ok, value? / exception? }` | ✅ | 在页面执行 JS;脚本以 `return` 开头或作为表达式;`args` 以 `arguments[0..n]` 传入。**返回值上限 50 000 字符**,超出时结果里写明"截断于 50 000 / 实际 N 字符"(要完整内容请让表达式返回更小的值)。受设置「Agent 能做什么 → 允许在页面里执行脚本」门控,关闭后一律被拒(`BROWSER_EXECUTE_DISABLED`),且没有任何工具能把它打开 |
-| `dsh_browser_click` | `target?`(css/text/xpath), `x?`, `y?`(target 与坐标二选一) | `{ clicked }` | ✅ | 语义目标点击:按 `target` 定位、滚动到视口中央再点中心;或视口坐标点击(配合截图做视觉定位) |
-| `dsh_browser_click_sequence` | `points`(必填,`{x,y}[]`), `intervalMs?`(默认 40) | `{ clicked, failedAt?, error? }` | ✅ | 一次调用打一串**视口坐标**点击:只 `present()` 一次,每点走 `mouseMoved`/`mousePressed`/`mouseReleased`;点间默认 40 ms(低于此值页面会把两次按下读成双击或丢弃)。**首点失败即停**并回报 `failedAt`。用于 canvas 页面——它们不采信脚本派发的 `MouseEvent`/`PointerEvent`/`element.click()`,只认 `isTrusted` 的真实输入(实测:sudoku.com 一盘 84 点一次打完) |
-| `dsh_browser_type` | `text`(必填), `target?` | `{ typed }` | ✅ | 输入文本;传 `target` 先聚焦该元素(CDP `Input.insertText`) |
-| `dsh_browser_key` | `key`(必填,枚举) | `{ pressed }` | ✅ | 按命名按键:Enter/Tab/Escape/Backspace/Delete/方向键/Home/End/PageUp/PageDown/Space |
-| `dsh_browser_scroll` | `deltaX?`, `deltaY?`, `selector?`, `toTop?`, `toBottom?` | `{ scrolled }` | ✅ | 滚动页面:像素增量 / 选择器定位 / 顶部底部 |
-| `dsh_browser_back` | – | `{ back }` | ✅ | 页面历史后退一步(无前项时为空操作) |
-| `dsh_browser_forward` | – | `{ forward }` | ✅ | 页面历史前进一步(无后项时为空操作) |
-| `dsh_browser_refresh` | – | `{ refreshed }` | ✅ | 刷新当前页(等价浏览器刷新按钮) |
-| `dsh_browser_fill` | `fields`(必填,数组), `submit?` | `{ fields[], submitted }` | ✅ | 批量填表;字段按 `selector`/`name`/`label`/`placeholder` 匹配,值支持字符串/数字/布尔;单个字段失败不影响其余;`submit: true` 提交表单 |
-| `dsh_browser_set_value` | `target`(必填), `value`(必填) | `{ method, value }` | ✅ | 单个控件设值(按 css/text/xpath 定位);原生 setter + input/change,React 受控输入可用;select 按值/文本 |
-| `dsh_browser_check` | `target`(必填), `checked?` | `{ checked }` | ✅ | 勾选/取消勾选 checkbox 或 radio(按 target 定位) |
-| `dsh_browser_select` | `target`(必填), `optionValue?`/`optionText?`/`optionIndex?`(三选一) | `{ value, text }` | ✅ | 选中 `<select>` 的某个选项(按 target 定位) |
-| `dsh_browser_clear` | `target`(必填) | `{ cleared }` | ✅ | 清空输入/文本域/contenteditable,或取消勾选 checkbox/radio |
-| `dsh_browser_get_value` | `target`(必填) | `{ value?, checked?, selectedText? }` | – 豁免 | 读取元素当前值,用于操作后验证 |
-| `dsh_browser_scrape` | `item`(必填), `fields`(必填,映射), `timeoutMs?` | `{ count, items[] }` | – 豁免 | 结构化提取:容器选择器 + 字段映射(如 `{"title": "h3", "url": "a@href"}`);静态 CSS 查询、不执行任意代码、CSP 安全;等待 item 出现(默认 5s)。**结果是最紧凑的 JSON**(不缩进),条目数在最前面 |
+| `dsh_browser_execute` | `script` (required), `args?` | `{ ok, value? / exception? }` | ✅ | Executes JS in the page; script starts with `return` or is treated as an expression; `args` arrive as `arguments[0..n]`. **Return values are limited to 50,000 characters**, and overflow states “truncated at 50,000 / actual N characters” (return a smaller expression for complete content). Gated by Settings “What the Agent can do → allow executing scripts in pages”; when off it is always refused (`BROWSER_EXECUTE_DISABLED`), and no tool can turn it on |
+| `dsh_browser_click` | `target?` (css/text/xpath), `x?`, `y?` (either target or coordinates) | `{ clicked }` | ✅ | Semantic target click: locate by `target`, scroll to viewport center, then click center; or viewport-coordinate click (with screenshots for visual positioning) |
+| `dsh_browser_click_sequence` | `points` (required, `{x,y}[]`), `intervalMs?` (default 40) | `{ clicked, failedAt?, error? }` | ✅ | Performs a sequence of **viewport-coordinate** clicks in one call: only one `present()`, with each point using `mouseMoved`/`mousePressed`/`mouseReleased`; default 40 ms between points (lower values can be read as double-clicks or dropped). **Stops on first point failure** and reports `failedAt`. Intended for canvas pages, which do not trust script-dispatched `MouseEvent`/`PointerEvent`/`element.click()` and require real `isTrusted` input (measured: one sudoku.com game completed with 84 points in one call) |
+| `dsh_browser_type` | `text` (required), `target?` | `{ typed }` | ✅ | Types text; passing `target` first focuses that element (CDP `Input.insertText`) |
+| `dsh_browser_key` | `key` (required, enum) | `{ pressed }` | ✅ | Presses a named key: Enter/Tab/Escape/Backspace/Delete/arrow keys/Home/End/PageUp/PageDown/Space |
+| `dsh_browser_scroll` | `deltaX?`, `deltaY?`, `selector?`, `toTop?`, `toBottom?` | `{ scrolled }` | ✅ | Scrolls the page: pixel delta / selector target / top / bottom |
+| `dsh_browser_back` | – | `{ back }` | ✅ | Moves one step back in page history (no-op without a previous entry) |
+| `dsh_browser_forward` | – | `{ forward }` | ✅ | Moves one step forward in page history (no-op without a later entry) |
+| `dsh_browser_refresh` | – | `{ refreshed }` | ✅ | Refreshes the current page (equivalent to the browser refresh button) |
+| `dsh_browser_fill` | `fields` (required array), `submit?` | `{ fields[], submitted }` | ✅ | Batch form filling; fields match by `selector`/`name`/`label`/`placeholder`, values support string/number/boolean; one field failure does not affect the rest; `submit: true` submits the form |
+| `dsh_browser_set_value` | `target` (required), `value` (required) | `{ method, value }` | ✅ | Sets one control's value (located by css/text/xpath); native setter + input/change works for React controlled inputs; select by value/text |
+| `dsh_browser_check` | `target` (required), `checked?` | `{ checked }` | ✅ | Checks/unchecks checkbox or radio (located by target) |
+| `dsh_browser_select` | `target` (required), `optionValue?`/`optionText?`/`optionIndex?` (choose one) | `{ value, text }` | ✅ | Selects an option of `<select>` (located by target) |
+| `dsh_browser_clear` | `target` (required) | `{ cleared }` | ✅ | Clears input/textarea/contenteditable, or unchecks checkbox/radio |
+| `dsh_browser_get_value` | `target` (required) | `{ value?, checked?, selectedText? }` | – exempt | Reads an element's current value for post-action verification |
+| `dsh_browser_scrape` | `item` (required), `fields` (required mapping), `timeoutMs?` | `{ count, items[] }` | – exempt | Structured extraction: container selector + field mapping (such as `{"title": "h3", "url": "a@href"}`); static CSS query, no arbitrary code, CSP-safe; waits for item appearance (default 5s). **Result is compact JSON** (no indentation), with count first |
 
-## 网页引用
+## Web references
 
-在网页中选中文字、图片或表格后，由 `dsh_browser_reference_capture` 保存为不可变快照；之后用 `reference_reveal` 回到原页面并高亮。引用 id 可写成 `dsh-browser-ref:<id>`（或 `dsh-browser-ref:<id>/<partId>`）供回复正文引用。设置面板的「网页引用」列出最近 10 条并提供「定位」。
+After selecting text, an image, or a table in a page, `dsh_browser_reference_capture` stores it as an immutable snapshot; later use `reference_reveal` to return to the original page and highlight it. A reference id can be written as `dsh-browser-ref:<id>` (or `dsh-browser-ref:<id>/<partId>`) for citation in reply text. The settings panel's “Web references” lists the latest 10 and provides “Locate”.
 
-| 工具 | 参数 | 输出 | 守卫 | 说明 |
+| Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_reference_capture` | `allowPartial?`, `tableSelector?`, `excerptText?` | `{ ok, referenceId?, pageUrl?, title?, parts[], failures[] }` | – 豁免 | 采集当前选区：文字保存原文与前后文（Text Quote），图片保存实际字节（原图优先，取不到时页面内栅格化），表格保存行列/合并/表头/部分选择等结构。默认整组失败即拒绝（`failures` 说明哪个片段失败）；`allowPartial: true` 才提交成功片段。无选区时可传 `excerptText` 登记助手自己读到的原文（出现两次视为歧义并拒绝）。重复采集同一区域会得到新引用，旧快照不变 |
-| `dsh_browser_reference_reveal` | `referenceId`（必填，可带前缀）, `partId?` | `{ status, pageUrl, currentUrl?, note?, parts[] }` | – 豁免 | 回到引用：核对当前页面 URL，按 Text Quote（原文 + 前后文，空白折叠兜底）定位并高亮文字，或按来源/alt/表头定位图片与表格。`status`：`revealed` / `ambiguous`（同分候选，不猜）/ `missing` / `page-mismatch`（先打开保存的 pageUrl）/ `session-unavailable`（捕获它的浏览器已关闭）。不带 `partId` 时定位整组的第一个片段 |
-| `dsh_browser_reference_list` | `limit?`（默认 20，上限 100） | `{ references[] }` | – 豁免 | 本任务保存的引用，最新在前：id、页面、时间、每个片段一行预览 |
+| `dsh_browser_reference_capture` | `allowPartial?`, `tableSelector?`, `excerptText?` | `{ ok, referenceId?, pageUrl?, title?, parts[], failures[] }` | – exempt | Captures the current selection: text stores original text and context (Text Quote), images store actual bytes (original image first, rasterized in-page fallback), tables store rows/columns/merges/headers/partial-selection structure. By default the whole group is refused on failure (`failures` identifies the failed part); only `allowPartial: true` submits successful parts. Without a selection, `excerptText` can register original text read by the assistant itself (two occurrences are ambiguous and refused). Recapturing the same region creates a new reference without changing old snapshots |
+| `dsh_browser_reference_reveal` | `referenceId` (required, prefix allowed), `partId?` | `{ status, pageUrl, currentUrl?, note?, parts[] }` | – exempt | Returns to a reference: verifies current page URL, locates and highlights text by Text Quote (original text + context, whitespace-folding fallback), or locates images/tables by source/alt/header. `status`: `revealed` / `ambiguous` (equal candidates, no guessing) / `missing` / `page-mismatch` (open saved pageUrl first) / `session-unavailable` (capturing browser closed). Without `partId`, locates the group's first part |
+| `dsh_browser_reference_list` | `limit?` (default 20, max 100) | `{ references[] }` | – exempt | References saved by this task, newest first: id, page, time, one-line preview per part |
 
-引用数据保存在 `$DSH_HOME/dsh-builtin-browser-host/references.jsonl`，图片字节按内容哈希保存在同目录的 `reference-assets/` 下（`<sha256>.bin` 与 `<sha256>.json`）。交付记录（草稿交接）写在同目录的 `reference-deliveries.jsonl`。
+Reference data is stored in `$DSH_HOME/dsh-builtin-browser-host/references.jsonl`; image bytes are content-hashed under `reference-assets/` in the same directory (`<sha256>.bin` and `<sha256>.json`). Delivery records (draft handoff) are written to `reference-deliveries.jsonl` in the same directory.
 
-**引用如何进入对话**：`BrowserReferenceDraftAdapter` 已注册，`/reference/insert` 把引用冻结进持久交付队列，不再返回 `draft-adapter-unavailable`；真正的草稿写入由宿主 `ui-browser-reference` 客户端完成（轮询 → 保序追加 → 资产绑定 → ACK）。
+**How references enter the conversation**: `BrowserReferenceDraftAdapter` is registered; `/reference/insert` freezes references into the persistent delivery queue and no longer returns `draft-adapter-unavailable`; actual draft writes are performed by the host `ui-browser-reference` client (polling → ordered append → asset binding → ACK).
 
-| 路由 | 方法 | 说明 |
+| Route | Method | Notes |
 | --- | --- | --- |
-| `reference/list` `reference/get` | GET | 列表（摘要，最新在前）与单条详情（完整快照） |
-| `reference/capture` `reference/reveal` `reference/insert` | POST | 采集、定位、送入草稿队列；写操作要求同源 + 直连回环 |
-| `reference/export` `reference/import` | GET / POST | 导出 jsonl／markdown／zip／markdown-zip；导入只接受本插件 `format=zip` 包 |
-| `reference/deliveries?sessionId=&since=` | GET | 客户端按自己的会话轮询；**缺少 `sessionId` 一律 400**，不会返回其它会话的记录 |
-| `reference/delivery/ack` `reference/delivery/remove` | POST | ACK 只在草稿修订与全部图片资产绑定后成立；remove 写 tombstone，迟到重试不会复活 |
-| `reference/asset?key=&encoding=` | GET | 图片真实字节（`base64` 形态返回 JSON），供卡片缩略图与模型图片块使用 |
-| `reference/status` | GET | 诊断：本进程认哪个会话、侧栏扫描到几页、上次失败原因 |
+| `reference/list` `reference/get` | GET | List (summaries, newest first) and one detail (complete snapshot) |
+| `reference/capture` `reference/reveal` `reference/insert` | POST | Capture, reveal, and enqueue into drafts; writes require same-origin + direct loopback |
+| `reference/export` `reference/import` | GET / POST | Export jsonl/markdown/zip/markdown-zip; import accepts only this plugin's `format=zip` package |
+| `reference/deliveries?sessionId=&since=` | GET | Clients poll their own session; **missing `sessionId` is always 400** and never returns other sessions' records |
+| `reference/delivery/ack` `reference/delivery/remove` | POST | ACK is valid only after draft revision and all image assets are bound; remove writes a tombstone so late retries cannot resurrect |
+| `reference/asset?key=&encoding=` | GET | Real image bytes (`base64` form returns JSON), used for card thumbnails and model image blocks |
+| `reference/status` | GET | Diagnostics: which session this process recognizes, how many pages sidebar scan found, last failure reason |
 
-这里的侧栏选区交互与浏览器扩展的连接设置是两回事；显式选择外部浏览器时，实际工具能力取决于载体。
+Sidebar selection interaction here is separate from browser-extension connection settings; when an external browser is explicitly selected, actual tool capability depends on the carrier.
 
-## 起始页快捷方式
+## Start-page shortcuts
 
-起始页的共享快捷方式写在 `browser-startpage` 设置分节里，侧栏 UI 与该接口读写同一份数据。人工可在空标签页的起始页「添加」；没有侧栏的调用方（agent、脚本）用下面这个工具或同名 HTTP 接口。
+Shared start-page shortcuts are written in the `browser-startpage` settings section; the sidebar UI and this API read/write the same data. A person can use “Add” on an empty tab's start page; callers without a sidebar (agent, scripts) use the tool below or the same-named HTTP API.
 
-| 工具 | 参数 | 输出 | 守卫 | 说明 |
+| Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_shortcuts` | `action`（必填：`list`/`add`/`remove`）, `title?`, `url?`, `id?` | `{ shortcuts[], changed }` | – 豁免 | `list` 读取；`add` 追加一条（标题必填、地址必须是 http(s)、最多 48 条、同一地址不重复）；`remove` 按 id 删除。与侧栏 UI 共享一份列表：这里加的会出现在下一个空标签页，人工加的这里也能读到 |
+| `dsh_browser_shortcuts` | `action` (required: `list`/`add`/`remove`), `title?`, `url?`, `id?` | `{ shortcuts[], changed }` | – exempt | `list` reads; `add` appends one item (title required, address must be http(s), max 48, duplicate addresses rejected); `remove` deletes by id. Shares one list with the sidebar UI: entries added here appear in the next empty tab, and manually added entries can be read here |
 
-对应 HTTP 接口（写操作同样要求同源与直连回环）：`GET /dsh-builtin-browser/shortcuts`、`POST /dsh-builtin-browser/shortcuts/add`、`POST /dsh-builtin-browser/shortcuts/remove`。并发写入按修订号重试，重试时会基于最新列表重新计算这次编辑，不会覆盖掉另一个写入方的改动。
+Corresponding HTTP API (writes likewise require same-origin and direct loopback): `GET /dsh-builtin-browser/shortcuts`, `POST /dsh-builtin-browser/shortcuts/add`, `POST /dsh-builtin-browser/shortcuts/remove`. Concurrent writes retry by revision; each retry recomputes the edit against the latest list and does not overwrite another writer's change.
 
-## 标签与会话
+## Tabs and sessions
 
-| 工具 | 参数 | 输出 | 守卫 | 说明 |
+| Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_list_tabs` | – | `{ tabs: [{ id, url, active }] }` | – | 当前会话的标签列表(输出 schema 只有 `tabs`,**没有 `session` 字段**;会话标识请用 `dsh_browser_session`) |
-| `dsh_browser_switch_tab` | `tabId`(必填) | `{ switched }` | ✅ | 按完整会话标签句柄切换标签 |
-| `dsh_browser_close_tab` | `tabId`(必填) | `{ closed }` | ✅ | 关闭标签;关闭活动标签后激活下一个。**不属于只读豁免集合,受白名单约束**;`tabId` 只在本会话内查找（传入 `list_tabs` 返回的完整句柄）,陈旧 id 不会关掉别的任务的标签页 |
-| `dsh_browser_reset` | – | `{ reset }` | – 豁免 | 关闭本任务所有标签,回到一个空白标签(列入 `READ_ONLY_TOOLS`:限制到空的任务也必须能复位,否则白名单成了陷阱) |
-| `dsh_browser_session` | – | `{ session, tabs[] }` | – | 查看本任务的浏览器会话与标签 |
-| `dsh_browser_reset_session` | – | `{ reset }` | – 豁免 | 关闭并重建本任务的浏览器会话(崩溃/卡死后恢复;同上,永远可用) |
+| `dsh_browser_list_tabs` | – | `{ tabs: [{ id, url, active }] }` | – | Current session's tab list (output schema contains only `tabs`, **no `session` field**; use `dsh_browser_session` for session identity) |
+| `dsh_browser_switch_tab` | `tabId` (required) | `{ switched }` | ✅ | Switches tabs by complete session tab handle |
+| `dsh_browser_close_tab` | `tabId` (required) | `{ closed }` | ✅ | Closes a tab; after closing the active tab, activates the next one. **Not in the read-only exemption set and is allowlist-constrained**; `tabId` is looked up only in this session (pass the complete handle returned by `list_tabs`), so stale ids do not close another task's tab |
+| `dsh_browser_reset` | – | `{ reset }` | – exempt | Closes all this task's tabs and returns to one blank tab (included in `READ_ONLY_TOOLS`: even a task restricted to empty must be able to reset, otherwise the allowlist becomes a trap) |
+| `dsh_browser_session` | – | `{ session, tabs[] }` | – | Shows this task's browser session and tabs |
+| `dsh_browser_reset_session` | – | `{ reset }` | – exempt | Closes and rebuilds this task's browser session (recovery after crash/hang; likewise always available) |
 
-## 历史与下载
+## History and downloads
 
-| 工具 | 参数 | 输出 | 守卫 | 说明 |
+| Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_history` | `verbose?` | `{ entries[] }` | – | 操作日志(最新在后),含 seq/action/ok/params/result/error。**默认只渲染最近 20 条,且不显示每条的参数**(参数就是你刚发出去的),首行先给总条数,免得把尾部当成全部;要看参数时传 `verbose: true`。返回的完整 `entries[]` 不受条数限制 |
-| `dsh_browser_visited` | `limit`(默认 30,上限 200), `domain`(主机名包含匹配), `query`(URL 或标题包含匹配), `session`(按来源会话标签过滤) | `{ count, entries[] }` | – | **持久化浏览历史**(访问过的页面,最新在前):与 cookie 同址落盘(`$DSH_HOME/dsh-builtin-browser-host/history.jsonl`),关闭浏览器与重启 DSH 后仍在;上限默认 5000 条或 90 天(设置文档里的 `history.maxEntries` / `history.maxAgeDays` 可改)。重开某条用 `dsh_browser_open`;与 `dsh_browser_history`(会话内操作日志,随会话消失)是两件事;可在设置里关闭记录。渲染时**时间戳精确到分钟**,会话标记**只在切换时打印一次并取 8 位前缀** |
-| `dsh_browser_replay` | `seq`(必填) | `{ replayed }` | ✅ | 按序号回放某一步(navigate/execute/click/type/scroll/key) |
-| `dsh_browser_download` | `url`(必填), `savePath`(必填) | `{ path }` | ✅ | 带会话 cookie 下载到本地(仅 http(s);`savePath` 必须为绝对路径且位于 `downloadDir` 内——默认系统下载目录,自动识别 `Downloads`/`下载`/`下載` 与 `XDG_DOWNLOAD_DIR`;不覆盖已有文件;上限 256MB,受 CORS 约束;由子进程直接落盘)。受设置「允许下载文件到磁盘」门控(`BROWSER_DOWNLOAD_DISABLED`) |
+| `dsh_browser_history` | `verbose?` | `{ entries[] }` | – | Operation log (oldest first), with seq/action/ok/params/result/error. **By default only the latest 20 entries render, without per-entry parameters** (you just sent those parameters), and the first line gives the total count so the tail is not mistaken for everything; pass `verbose: true` to see parameters. The complete returned `entries[]` is not count-limited |
+| `dsh_browser_visited` | `limit` (default 30, max 200), `domain` (hostname contains), `query` (URL or title contains), `session` (filter by source session label) | `{ count, entries[] }` | – | **Persistent browsing history** (visited pages, newest first): stored next to cookies (`$DSH_HOME/dsh-builtin-browser-host/history.jsonl`), surviving browser close and DSH restart; default retention is 5000 entries or 90 days (`history.maxEntries` / `history.maxAgeDays` in settings can change it). Reopen an entry with `dsh_browser_open`; distinct from `dsh_browser_history` (in-session operation log that disappears with the session); recording can be disabled in Settings. Rendered **timestamps are minute-precision**, and session markers **print only on changes, with 8-character prefixes** |
+| `dsh_browser_replay` | `seq` (required) | `{ replayed }` | ✅ | Replays a step by sequence number (navigate/execute/click/type/scroll/key) |
+| `dsh_browser_download` | `url` (required), `savePath` (required) | `{ path }` | ✅ | Downloads locally with session cookies (http(s) only; `savePath` must be absolute and inside `downloadDir` — default system Downloads directory, recognizing `Downloads`/`下载`/`下載` and `XDG_DOWNLOAD_DIR`; never overwrites existing files; max 256MB, CORS-constrained; written directly by a child process). Gated by “allow downloading files to disk” (`BROWSER_DOWNLOAD_DISABLED`) |
 
-## 登录态与安全
+## Login state and security
 
-| 工具 | 参数 | 输出 | 守卫 | 说明 |
+| Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_auth` | `action`(flush/restore,必填), `cookies?` | `{ cookies[]? / restored? }` | ✅ | 导出当前页所属站点的 Cookie 或在受支持的载体恢复 Cookie。无法确定当前站点时拒绝导出。读取和恢复分别要求各自的权限。 |
-| `dsh_browser_restrict` | `allowed?` | `{ restrictedTo[] }` | – | 设置动作白名单;空列表解除;**只校验名字是否以 `dsh_browser_` 开头**(写错的前缀会报错,`dsh_browser_typo` 这种拼错但前缀合法的名字会被接受、等同于拦掉该名字,不额外报错);守卫按名字匹配,因此白名单里列什么名字就只放行什么名字。**软护栏**——模型可自行解除,非安全边界 |
+| `dsh_browser_auth` | `action` (flush/restore, required), `cookies?` | `{ cookies[]? / restored? }` | ✅ | Exports cookies for the current page's site or restores cookies on supported carriers. Export is refused when the current site cannot be determined. Reading and restoring require their respective permissions. |
+| `dsh_browser_restrict` | `allowed?` | `{ restrictedTo[] }` | – | Sets action allowlist; empty list clears it; **only validates that names start with `dsh_browser_`** (wrong prefixes error; a misspelled but validly prefixed name such as `dsh_browser_typo` is accepted and effectively blocks that name, without an additional error); guards match by name, so exactly the listed names are allowed. **Soft guardrail** — the model can remove it itself and it is not a security boundary |
 
-## 截图
+## Screenshots
 
-| 工具 | 参数 | 输出 | 守卫 | 说明 |
+| Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_screenshot` | `fullPage?`, `savePath?`, `format?`(png/jpeg), `quality?`, `maxWidth?`, `maxHeight?` | `{ dataUrl, path?, width?, height? }` | – | 默认 PNG；载体不支持 JPEG 时可返回 PNG。整页截图受合成环境限制。`savePath` 遵循下载目录限制，不覆盖已有文件。 |
+| `dsh_browser_screenshot` | `fullPage?`, `savePath?`, `format?` (png/jpeg), `quality?`, `maxWidth?`, `maxHeight?` | `{ dataUrl, path?, width?, height? }` | – | PNG by default; carriers without JPEG support may return PNG. Full-page screenshots depend on the compositing environment. `savePath` follows download-directory restrictions and never overwrites existing files. |
 
-## 常用组合
+## Common combinations
 
-**调研一个网站**
+**Research a website**
 ```
-dsh_browser_open https://site → dsh_browser_wait(url=...) → dsh_browser_content format=markdown → dsh_browser_snapshot → 逐页浏览
-```
-
-**登录并下载文件**
-```
-打开站点 → dsh_browser_request_takeover(reason=登录) → 核对已登录 → dsh_browser_download(url, savePath)
+dsh_browser_open https://site → dsh_browser_wait(url=...) → dsh_browser_content format=markdown → dsh_browser_snapshot → browse page by page
 ```
 
-**表单填写(React/Vue 页面)**
+**Sign in and download a file**
 ```
-dsh_browser_snapshot → dsh_browser_fill(fields=[{name:'email',value:'a@b.c'},{label:'备注',value:'测试内容'}], submit=true)
-```
-
-**误操作恢复**
-```
-dsh_browser_reset_session → dsh_browser_open(重新开始)
+open site → dsh_browser_request_takeover(reason=sign-in) → verify signed in → dsh_browser_download(url, savePath)
 ```
 
-**遇到验证码**
+**Fill a form (React/Vue page)**
 ```
-dsh_browser_challenge → dsh_browser_request_takeover → 核对用户完成后的页面状态
+dsh_browser_snapshot → dsh_browser_fill(fields=[{name:'email',value:'a@b.c'},{label:'Notes',value:'test content'}], submit=true)
+```
+
+**Recover from a mistake**
+```
+dsh_browser_reset_session → dsh_browser_open(start again)
+```
+
+**Encounter a CAPTCHA**
+```
+dsh_browser_challenge → dsh_browser_request_takeover → verify page state after the user finishes
 ```
