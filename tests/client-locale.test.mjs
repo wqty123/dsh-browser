@@ -5,12 +5,14 @@
 // bundle's own calls and checks them against both locale tables.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bundledModule } from './helpers/client-build.mjs'
+import { bundledModule, bundledModules } from './helpers/client-build.mjs'
 
 // Both halves come from the shipped bundle: the locale tables as inlined there, and the panel's own
 // compiled code, so a label the bundler dropped or renamed is caught too.
 const locales = bundledModule('assets/browser-panel-locales.mjs')
-const source = bundledModule('src/client/settings/panel.ts')
+const modules = bundledModules()
+const source = ['src/client/settings/panel-controls-ui.ts', 'src/client/settings/panel-sections-ui.ts', 'src/client/settings/panel-root-ui.ts', 'src/client/settings/panel.ts']
+  .map(path => modules.get(path) ?? '').join('\n')
 
 const EN_START = locales.search(/const en(?:\$\d+)? = \{/)
 assert.ok(/const zh(?:\$\d+)? = \{/.test(locales) && EN_START !== -1, 'both locale tables are present')
