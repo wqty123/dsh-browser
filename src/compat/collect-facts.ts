@@ -5,6 +5,7 @@
 import type { DesktopShellReport } from '../browser-electron/desktop-shell.ts'
 import { detectDesktopShell } from '../browser-electron/bridge-status.ts'
 import { detectBrowser } from '../browser-electron/system-browser.ts'
+import { readBridgeSidebarCompanion, type BridgeSidebarCompanionState } from '../browser-electron/bridge-endpoint.ts'
 import { hasElectronRuntime } from '../browser-electron/electron-provision.ts'
 import type { CapabilityInventory, EvidenceRef, HostProfile } from './contracts.ts'
 import { hostProfile } from './host-profile.ts'
@@ -28,6 +29,7 @@ export interface CollectCompatibilityFactsOptions {
   readonly shell?: DesktopShellReport
   readonly detectShell?: () => DesktopShellReport
   readonly scope?: object
+  readonly sidebarCompanion?: BridgeSidebarCompanionState
   readonly settings?: SettingsFacts
   readonly settingsPath?: string
   readonly system?: Partial<Record<'chrome' | 'edge' | 'electron', BinaryCarrierInput>>
@@ -60,7 +62,22 @@ export function collectCompatibilityFacts(options: CollectCompatibilityFactsOpti
     webPatchable: options.webPatchable,
     at,
   })
-  const protocolFacts = probeHostProtocols(options.scope ?? globalThis, at)
+  const probedProtocols = probeHostProtocols(options.scope ?? globalThis, at)
+  const companion = options.sidebarCompanion ?? (options.scope === undefined ? readBridgeSidebarCompanion() : undefined)
+  let protocols: CapabilityInventory['protocols'] = { ...probedProtocols.protocols }
+  const protocolEvidence = [...probedProtocols.evidence]
+  if (companion !== undefined) {
+    protocolEvidence.push({
+      source: 'bridge-endpoint-probe',
+      confidence: companion.status === 'declared' ? 'probed' : 'absent',
+      detail: companion.detail,
+      at,
+    })
+    if (protocols.sidebarCompanion === undefined && companion.status === 'declared') {
+      protocols = { ...protocols, sidebarCompanion: { version: 1, methods: Object.freeze([...companion.methods]) } }
+    }
+  }
+  const protocolFacts = { protocols, evidence: Object.freeze(protocolEvidence) }
   const settingsOptions = options.settingsPath === undefined ? { at } : { path: options.settingsPath, at }
   const settings = options.settings ?? readSettingsFacts(settingsOptions)
   const chrome = options.system?.chrome === undefined ? detectBrowser('chrome', env, platform) : undefined

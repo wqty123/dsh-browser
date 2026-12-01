@@ -27,6 +27,7 @@ export const SCOPES = Object.freeze({
         acquire: fn, release: fn, onOpenRequested: fn,
         nativeViews: { protocolVersion: 1, persistentSession: true, acquire: fn, attach: fn, command: fn, onState: fn, release: fn },
         childTabs: { protocolVersion: 2, registerOwner: fn, onCreated: fn, onClosed: fn, adopt: fn },
+        sidebarCompanion: { protocolVersion: 1, methods: ['nativeSlot', 'openReservedTab'] },
       },
     },
   }),
@@ -37,6 +38,7 @@ export const SCOPES = Object.freeze({
         acquire: fn, release: fn, onOpenRequested: fn,
         nativeViews: { protocolVersion: 1, acquire: fn, attach: fn, command: fn, onState: fn, release: fn },
         childTabs: { protocolVersion: 1, onRequested: fn },
+        sidebarCompanion: { protocolVersion: 1, methods: ['nativeSlot'] },
       },
     },
   }),
@@ -46,6 +48,7 @@ export const SCOPES = Object.freeze({
       browser: {
         acquire: fn, release: fn, onOpenRequested: fn,
         nativeViews: { protocolVersion: 1, acquire: fn, attach: fn, command: fn, onState: fn, release: fn },
+        sidebarCompanion: { protocolVersion: 1, methods: ['nativeSlot'] },
       },
     },
   }),

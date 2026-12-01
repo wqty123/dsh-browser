@@ -55,7 +55,7 @@ test('HostProfile preserves shell classification without turning versions into c
 test('protocol probes serialize methods and modes as facts and tolerate an absent host', () => {
   const nativeViewsApi = { protocolVersion: 1, persistentSession: true, acquire() {}, attach() {}, command() {}, onState() {}, release() {} }
   const childTabs = { protocolVersion: 2, registerOwner() {}, onCreated() {}, onClosed() {}, adopt() {} }
-  const browser = { acquire() {}, release() {}, onOpenRequested() {}, nativeViews: nativeViewsApi, childTabs }
+  const browser = { acquire() {}, release() {}, onOpenRequested() {}, nativeViews: nativeViewsApi, childTabs, sidebarCompanion: { protocolVersion: 1, methods: ['nativeSlot', 'openReservedTab'] } }
   const result = probeHostProtocols({ dshDesktop: { protocolVersion: 1, browser } }, '2026-01-01T00:00:00.000Z')
   assert.deepEqual(result.protocols.browserBridge, {
     version: 1,
@@ -64,6 +64,7 @@ test('protocol probes serialize methods and modes as facts and tolerate an absen
   })
   assert.deepEqual(result.protocols.nativeViews, { version: 1, methods: ['acquire', 'attach', 'command', 'onState', 'release'], persistentSession: true })
   assert.deepEqual(result.protocols.childTabs, { version: 2, modes: ['native-opener'], methods: ['adopt', 'onClosed', 'onCreated', 'registerOwner'] })
+  assert.deepEqual(result.protocols.sidebarCompanion, { version: 1, methods: ['nativeSlot', 'openReservedTab'] })
   assert.equal(result.evidence.some(row => row.confidence === 'probed'), true)
 
   const absent = probeHostProtocols({})
@@ -102,6 +103,7 @@ test('carrier facts expose limitations and never treat an unprobed binary as ava
       browserBridge: { version: 1, methods: ['acquire', 'release', 'onOpenRequested'], errorCodes: [] },
       nativeViews: { version: 1, persistentSession: true, methods: ['acquire', 'attach', 'command', 'onState', 'release'] },
       childTabs: { version: 1, modes: ['url-only'], methods: ['onRequested'] },
+      sidebarCompanion: { version: 1, methods: ['nativeSlot'] },
     },
     webPanel: { present: true },
     system: {
@@ -196,4 +198,42 @@ test('collectCompatibilityFacts aggregates fixture facts without real machine pr
   assert.equal(noPanelResult.carriers.webPanel.panel.status, 'unavailable')
   assert.equal(result.generatedAt, '2026-01-01T00:00:00.000Z')
   assert.match(result.cacheKey, /^sha256:/)
+})
+
+
+test('sidebar native and child capabilities require the renderer companion declaration', () => {
+  const host = hostProfile({ shell: shell('official-supported'), platform: 'linux', arch: 'x64' })
+  const protocols = {
+    browserBridge: { version: 1, methods: ['acquire', 'release', 'onOpenRequested'], errorCodes: [] },
+    nativeViews: { version: 1, persistentSession: true, methods: ['acquire', 'attach', 'command', 'onState', 'release'] },
+    childTabs: { version: 2, modes: ['native-opener'], methods: ['registerOwner', 'onCreated', 'onClosed', 'adopt'] },
+  }
+  const unprobed = collectCarrierFacts({ host, protocols, at: '2026-01-01T00:00:00.000Z' })
+  assert.equal(unprobed.sidebar.nativeViews.status, 'unknown')
+  assert.equal(unprobed.sidebar.childTabs.status, 'unknown')
+  assert.ok(unprobed.sidebar.nativeViews.limitations.includes('sidebar-companion-unprobed'))
+
+  const absent = collectCarrierFacts({
+    host,
+    protocols: { ...protocols, sidebarCompanion: { version: 1, methods: [] } },
+    at: '2026-01-01T00:00:00.000Z',
+  })
+  assert.equal(absent.sidebar.nativeViews.status, 'unavailable')
+  assert.equal(absent.sidebar.childTabs.status, 'unavailable')
+  assert.ok(absent.sidebar.nativeViews.limitations.includes('sidebar-companion-missing:nativeSlot'))
+  assert.ok(absent.sidebar.childTabs.limitations.includes('sidebar-companion-missing:openReservedTab'))
+})
+
+test('collectCompatibilityFacts merges a declared endpoint companion without replacing direct protocol facts', () => {
+  const facts = collectCompatibilityFacts({
+    at: '2026-01-01T00:00:00.000Z',
+    shell: shell('official-supported'),
+    scope: {},
+    settings: settingsFactsFromRaw({}, '2026-01-01T00:00:00.000Z'),
+    system: { chrome: { detected: false }, edge: { detected: false }, electron: { detected: false } },
+    sidebarCompanion: { status: 'declared', methods: ['nativeSlot'], detail: 'fixture endpoint declaration' },
+    webPanelPresent: false,
+  })
+  assert.deepEqual(facts.protocols.sidebarCompanion, { version: 1, methods: ['nativeSlot'] })
+  assert.equal(facts.protocolEvidence.some(row => row.source === 'bridge-endpoint-probe' && row.confidence === 'probed'), true)
 })

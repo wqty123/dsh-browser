@@ -37,6 +37,8 @@ nativeSlot?(
 
 If `nativeViews` is advertised but `sidebarRight.nativeSlot` is `undefined`, `NativeViewPage` throws an error with `code: 'BROWSER_NATIVE_SURFACE_UNAVAILABLE'` (`src/client/index.ts`).
 
+Runtime compatibility facts MUST NOT infer that companion from the renderer implementation. The client publishes the live method names as `__dshBuiltinBrowser.companionMethods`; the desktop bridge observes that names-only list and republishes it in its endpoint as `sidebarCompanion: { protocolVersion: 1, methods }`. Backend fact collection treats a missing declaration as unknown, a declared list without `nativeSlot` as unavailable, and never carries callable objects across the endpoint.
+
 ## 2. `DesktopNativeViews` Surface (Required vs Optional)
 
 ```ts

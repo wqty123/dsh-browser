@@ -112,6 +112,37 @@ export function readBridgeEndpoint(
   }
 }
 
+
+export interface BridgeSidebarCompanionState {
+  readonly status: 'declared' | 'unprobed' | 'invalid' | 'unavailable'
+  readonly methods: readonly string[]
+  readonly detail: string
+}
+
+/** Read the host-published sidebar companion declaration without opening the bridge socket. */
+export function readBridgeSidebarCompanion(
+  path: string = bridgeEndpointPath(),
+  now: number = Date.now(),
+): BridgeSidebarCompanionState {
+  const endpoint = readBridgeEndpoint(path, now)
+  if (!endpoint.alive) return { status: 'unavailable', methods: [], detail: endpoint.detail }
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { sidebarCompanion?: unknown }
+    if (raw.sidebarCompanion === undefined) {
+      return { status: 'unprobed', methods: [], detail: 'the live bridge endpoint does not declare sidebar companion methods' }
+    }
+    const companion = raw.sidebarCompanion as { protocolVersion?: unknown; methods?: unknown }
+    if (companion === null || typeof companion !== 'object' || companion.protocolVersion !== 1
+      || !Array.isArray(companion.methods) || companion.methods.some(name => typeof name !== 'string')) {
+      return { status: 'invalid', methods: [], detail: 'the live bridge endpoint has a malformed sidebar companion declaration' }
+    }
+    const methods = [...new Set(companion.methods as string[])].sort()
+    return { status: 'declared', methods, detail: `sidebar companion methods declared by the live bridge endpoint: ${methods.join(', ') || 'none'}` }
+  } catch (error) {
+    return { status: 'invalid', methods: [], detail: `the live bridge endpoint could not be re-read: ${String(error)}` }
+  }
+}
+
 /**
  * The endpoint file's mtime, for diagnostics that want to say "written at".
  *

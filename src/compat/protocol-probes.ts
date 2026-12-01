@@ -34,6 +34,7 @@ export function probeHostProtocols(scope: object = globalThis, at?: string): Pro
     browserBridge?: CapabilityInventory['protocols']['browserBridge']
     nativeViews?: CapabilityInventory['protocols']['nativeViews']
     childTabs?: CapabilityInventory['protocols']['childTabs']
+    sidebarCompanion?: CapabilityInventory['protocols']['sidebarCompanion']
   } = {}
 
   if (bridge === undefined) {
@@ -42,6 +43,17 @@ export function probeHostProtocols(scope: object = globalThis, at?: string): Pro
     const methods = functionNames(bridge, ['acquire', 'release', 'onOpenRequested'])
     protocols.browserBridge = { version: 1, methods, errorCodes: [] }
     details.push(evidence('desktop-bridge-probe', 'probed', `protocol 1 methods: ${methods.join(', ') || 'none enumerable'}`, at))
+  }
+
+  const companion = bridge?.sidebarCompanion
+  if (companion?.protocolVersion === 1 && Array.isArray(companion.methods) && companion.methods.every(name => typeof name === 'string')) {
+    const methods = [...new Set(companion.methods)].sort()
+    protocols.sidebarCompanion = { version: 1, methods: Object.freeze(methods) }
+    details.push(evidence('sidebar-companion-probe', 'probed', `methods: ${methods.join(', ') || 'none declared'}`, at))
+  } else if (companion !== undefined) {
+    details.push(evidence('sidebar-companion-probe', 'absent', 'sidebarCompanion declaration malformed', at))
+  } else {
+    details.push(evidence('sidebar-companion-probe', 'absent', 'sidebarCompanion declaration not present', at))
   }
 
   if (views !== undefined) {

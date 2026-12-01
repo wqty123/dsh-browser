@@ -204,3 +204,5 @@ The input is a JSON description of the renderer-facing protocol surface:
 ```
 
 The command prints `dsh.browser.conformance/v1` JSON containing `ok`, a support `level`, missing required bridge/native/child/companion methods, missing protocol objects, the required error codes missing from the declaration, the relevant compatibility decisions, and the complete redacted `CompatReport`. Exit code `1` means the minimum bridge surface is absent or incomplete; a degraded but conforming automation surface exits successfully with `level: "degraded-sidebar-automation"`.
+
+At runtime the same companion surface is published through the live desktop bridge endpoint as `sidebarCompanion`; this is how the Node backend distinguishes an unprobed companion (`unknown`) from a probed missing method (`unavailable`) without guessing from a DSH version string.

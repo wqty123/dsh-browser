@@ -111,6 +111,19 @@ const activeRequests = new Set()
  */
 const LOADED_AT = new Date().toISOString()
 const PROTOCOL = 4
+let sidebarCompanionMethods
+
+async function refreshSidebarCompanionMethods() {
+  try {
+    const shell = await resolveShell()
+    if (shell === undefined || shell.isDestroyed()) return
+    const methods = await shell.executeJavaScript(`(() => {
+      const methods = globalThis.__dshBuiltinBrowser?.companionMethods
+      return Array.isArray(methods) ? methods.filter(name => typeof name === 'string') : null
+    })()`)
+    if (Array.isArray(methods)) sidebarCompanionMethods = [...new Set(methods.filter(name => typeof name === 'string'))].sort()
+  } catch { /* best-effort host capability advertisement */ }
+}
 
 /**
  * The DOM root of THIS conversation's sidebar, as JavaScript to embed in a page script.
@@ -1030,6 +1043,7 @@ function publishEndpoint(port, token, dshHome) {
     pid: process.pid,
     startedAt: instanceStartedAt(),
     updatedAt: new Date().toISOString(),
+    ...sidebarCompanionMethods === undefined ? {} : { sidebarCompanion: { protocolVersion: 1, methods: sidebarCompanionMethods } },
   }
   try {
     const file = endpointFile(dshHome)
@@ -1397,12 +1411,13 @@ export function start(api) {
     if (publishEndpoint(port, token, api?.dshHome)) {
       console.log(`[dsh-browser-bridge] listening on 127.0.0.1:${port} (pid ${process.pid})`)
     }
+    void refreshSidebarCompanionMethods().finally(() => publishEndpoint(port, token, api?.dshHome))
   })
   // Re-publish: a reader must never be handed an endpoint owned by a dead shell.
   const keepalive = setInterval(() => {
     const address = server.address()
     const port = typeof address === 'object' && address !== null ? address.port : 0
-    if (port !== 0) publishEndpoint(port, token, api?.dshHome)
+    if (port !== 0) void refreshSidebarCompanionMethods().finally(() => publishEndpoint(port, token, api?.dshHome))
   }, 15_000)
   keepalive.unref?.()
   const onQuit = () => stop()
