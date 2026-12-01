@@ -61,6 +61,7 @@ test('the audit route exports diagnostics and can disable future recording witho
   assert.equal(before.json.audit.enabled, true)
   assert.equal(before.json.audit.events.length, 1)
   assert.equal(before.json.audit.receipts.length, 1)
+  assert.deepEqual(before.json.audit.dropped, { events: 0, receipts: 0 })
 
   const disabled = await call('POST', { enabled: false })
   assert.equal(disabled.status, 200)
@@ -83,4 +84,14 @@ test('the audit route clears retained events and rejects malformed writes and fo
 
   assert.equal((await call('POST', {})).status, 400)
   assert.equal((await call('PUT', { enabled: true })).status, 405)
+})
+
+test('bounded ledgers report dropped diagnostic counts', () => {
+  const receipts = new InvocationLedger(1)
+  const first = receipts.begin({ tool: 'dsh_browser_snapshot', owner: 'owner' })
+  receipts.finish(first, 'ok')
+  const second = receipts.begin({ tool: 'dsh_browser_snapshot', owner: 'owner' })
+  receipts.finish(second, 'ok')
+  assert.equal(receipts.droppedCount, 1)
+  assert.equal(browserAudit.export(receipts.list(), receipts.droppedCount).dropped.receipts, 1)
 })
