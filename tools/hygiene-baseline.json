@@ -1,6 +1,5 @@
 {
   "largeFiles": {
-    "src/browser-electron/system-browser.ts": 1999
   },
   "cjkFiles": {
     "dev-docs/HANDOVER-2026-11-15.md": 1846,
@@ -24,10 +23,6 @@
     "docs/tool-reference.md": 3414,
     "docs/user-guide.md": 1754,
     "docs/why-browser.md": 291,
-    "scripts/build-client.mjs": 12,
-    "scripts/build.mjs": 232,
-    "scripts/fix-exports.mjs": 84,
-    "scripts/verify-exports.mjs": 331,
     "src/bridge-compatibility.ts": 56,
     "src/browser-electron/entry-reference-capture.ts": 23,
     "src/browser-electron/entry.ts": 254,
@@ -47,7 +42,6 @@
     "src/client/browser/__tests__/reference-overlay.spec.ts": 10,
     "src/client/browser/__tests__/takeover.spec.tsx": 62,
     "src/client/definition.tsx": 87,
-    "src/client/index.ts": 427,
     "src/client/locales.ts": 1100,
     "src/client/reference/client/BrowserRefLink.tsx": 5,
     "src/client/reference/client/__tests__/browser-ref-link.spec.tsx": 7,
@@ -85,7 +79,7 @@
     "src/client/reference/client/production/reply-link-bridge.ts": 24,
     "src/client/reference/client/production/reveal.ts": 12,
     "src/client/reference/client/production/runtime-contracts.ts": 334,
-    "src/client/reference/client/production/runtime.ts": 973,
+    "src/client/reference/client/production/runtime.ts": 37,
     "src/client/reference/client/production/source-marker.ts": 4,
     "src/client/reference/client/types.ts": 14,
     "src/client/settings/__tests__/extension-install.spec.ts": 3,

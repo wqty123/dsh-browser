@@ -24,7 +24,8 @@ export type VisionStrategy = 'auto' | 'nonVisual'
  * Split from {@link VisionStrategy} because these answer different questions: that one is how the
  * agent examines a page, this one is whether the browser has anywhere to draw.
  */
-export type HeadlessMode = 'auto' | 'headless' | 'windowed'
+import type { HeadlessMode } from './system-browser-types.ts'
+export type { HeadlessMode } from './system-browser-types.ts'
 
 /** Every value {@link HeadlessMode} accepts, for validation and the settings UI. */
 export const HEADLESS_MODES = ['auto', 'headless', 'windowed'] as const

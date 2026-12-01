@@ -93,11 +93,11 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
   const hostInputFor = options.hostInputFor
   const cancellation = options.cancellation ?? createCancellationSource()
   let current = referenceOwnerKey(options.initialSessionId)
-  /** 会话切换的订阅者：侧栏页要在 id 到手后立刻收到，而不是只能靠下一次询问。 */
+  /** Subscriber for session switches: sidebar pages must receive the id as soon as it exists, not only on the next query. */
   const sessionListeners = new Set<(sessionId: string) => void>()
-  /** 每条引用的插入尝试次数（本运行时实例内有效），用于限次重试。 */
+  /** Per-reference insertion attempt count (within this runtime instance), used for bounded retries. */
   const insertAttempts = new Map<string, number>()
-  /** 每个会话上一次看到的草稿文本，用于识别「发送后草稿被清空」。 */
+  /** Last draft text seen in each session, used to recognize “draft cleared after send”. */
   const lastDrafts = new Map<string, string>()
   let disposed = false
 
@@ -160,7 +160,7 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
   // --- wake-on-visible --------------------------------------------------------
   // Chromium throttles a hidden renderer's timers to about one per minute. A
   // capture made while the window was in the background used to surface up to
-  // 41 s later — the "界面不会自动更新" report. Poll immediately when the window
+  // 41 s later — the “UI does not update automatically” report. Poll immediately when the window
   // regains focus instead of waiting for the throttled interval.
   let stopWake: (() => void) | undefined
 
@@ -352,8 +352,8 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
     const reference = composerReference(toOrderedGroup(delivery.snapshot), {
       index: index - 1, assets: assetStoreFor(sessionId), ...title === undefined ? {} : { title },
     })
-    // 插入需要编辑器里有光标：确认按钮是在侧栏 iframe 里点的，先聚焦编辑器。
-    try { host.focusEditor?.() } catch { /* 没有编辑器就交给下面的失败路径 */ }
+    // Insertion needs a cursor in the editor: the confirm button is clicked in the sidebar iframe, so focus the editor first.
+    try { host.focusEditor?.() } catch { /* If there is no editor, the failure path below handles it. */ }
     const uri = encodeBrowserRefUri({ referenceId: delivery.referenceId })
     let inserted = false
     try {
@@ -369,7 +369,7 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
       try {
         const ids = host.attachImages?.(reference.images) ?? []
         if (ids.length > 0) attachedImages.set(`${sessionId} ${delivery.referenceId}`, ids)
-      } catch { /* 图片附件是尽力而为：引文已带占位说明 */ }
+      } catch { /* Image attachments are best effort: the citation already carries placeholder text. */ }
     }
     return inserted
   }
@@ -413,15 +413,20 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
       const existed = store.hasReference(delivery.referenceId)
       const draft = ensureDraft(delivery, sessionId, 'acknowledged')
       if (!draft.ok) return { kind: 'save-failed', reason: draft.reason ?? 'recovery failed' }
-      // 引文只在**这张卡第一次出现时**插入编辑器。旧代码不看 `existed`，于是每条已确认的投递在
-      // 每轮轮询里都再插一次：几十轮下来草稿被同一段引文灌满（界面上一整屏引号），而且每次插入
-      // 都改一次草稿修订号。恢复路径（重启后重建卡片）本来就该只还原卡片，不重放插入。
-      // 记账放在**草稿 store**里（持久化）：运行时实例会被 dock 重挂载重建，内存记账跟着丢，
-      // 同一条投递就会被反复插进草稿（界面上一整屏引号）。
-      // 先记账再插：插入失败（编辑器被锁、修订号变动）时若不留记录，就会每个轮询周期重试一次，
-      // 界面表现为引文每秒叠加一条。记账是「这条引用已经处理过」，重试交给用户动作。
-      // 限次重试：插入可能因为编辑器还没聚焦或修订号刚变而失败，但绝不能每轮都试——
-      // 那会让引文在界面上每秒叠加一条。三次仍不成功就记账放弃，重试交给用户动作。
+      // Insert the citation only when this card first appears. Older code ignored `existed`, so every
+      // confirmed delivery was inserted again on each polling round: dozens of rounds filled the draft
+      // with the same citation (a full screen of quotation marks in the UI), and every insertion
+      // changed the draft revision. Recovery paths (rebuilding cards after restart) must restore cards
+      // only, not replay insertion.
+      // Record completion in the persistent draft store: runtime instances can be rebuilt when the
+      // dock remounts, losing in-memory bookkeeping and repeatedly inserting the same delivery into
+      // the draft (again a full screen of quotation marks).
+      // Record before inserting: if insertion fails (locked editor, changed revision) without a
+      // record, every polling cycle retries and the UI visibly adds one citation per second. The
+      // record means “this reference has been handled”; further retries belong to a user action.
+      // Bounded retry: insertion may fail because the editor is not focused yet or the revision just
+      // changed, but it must never retry every round — that would add one citation per second. After
+      // three failures, record it as handled and leave retries to a user action.
       if (!store.hasInserted(delivery.referenceId)) {
         const attempts = insertAttempts.get(delivery.referenceId) ?? 0
         if (attempts >= MAX_INSERT_ATTEMPTS) {
@@ -528,7 +533,7 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
         since = delivery.sequence
       }
     }
-    // 临时诊断：把这一轮每个投递的处置结果挂到 window，定位「有投递但不上卡」。
+    // Temporary diagnostics: expose this round's per-delivery disposition on window to locate “deliveries exist but no card appears”.
     // The banner follows the newest cycle: it appears while work is stuck and
     // clears by itself as soon as that work lands.
     if (issues.get(sessionId) !== issue) { issues.set(sessionId, issue); markDirty() }
@@ -559,7 +564,7 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
   if (current !== '') bindSession(current)
 
   let lastReport: PollReport | undefined
-  /** 只有显式 start() 之后，会话绑定才自动重起轮询（测试里用 pollOnce 手动驱动）。 */
+  /** Only after an explicit start() does session binding automatically restart polling (tests drive pollOnce manually). */
   let pollingRequested = false
   const poller = createDeliveryPoller({
     http,
@@ -796,7 +801,7 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
       lastDrafts.set(sessionId, draft)
       const store = draftStoreFor(sessionId)
       const ids = store.state().groups.map(group => group.referenceId)
-      // 上游接受消息后会清空草稿：这一刻把本会话的引用全部退役，输入框里的胶囊随之消失。
+      // After upstream accepts the message it clears the draft: retire all references in this session at that moment, and the input capsules disappear with them.
       if (draft.trim() === '') {
         if (previous.trim() !== '' && ids.length > 0) void consumeSubmitted(sessionId, ids)
         return
@@ -834,8 +839,10 @@ export function createProductionRuntime(options: ProductionRuntimeOptions): Prod
       assetStoreFor(sessionId)
       bindSession(sessionId)
       poller.setSession(sessionId)
-      // 自愈：dev 下插件 fiber 可能被热替换重挂载，旧实例的 disposer 会停掉轮询，而 dock 仍挂在
-      // 页面上。此时「有投递却永远不上卡、发送永远禁用」。会话每次绑定都确认轮询活着，停了就重起。
+      // Self-healing: in dev the plugin fiber can be hot-replaced and remounted; the old instance's
+      // disposer stops polling while the dock remains on the page. That produces “deliveries never
+      // appear on cards and sending stays disabled”. Every session bind verifies polling is alive and
+      // restarts it when stopped.
       if (pollingRequested && !disposed && !poller.isPolling()) poller.start()
       for (const listener of sessionListeners) listener(sessionId)
       markDirty()

@@ -1,7 +1,8 @@
-// 构建入口：宿主侧用 tsc 编到 `lib/`（类型错误不阻断——迁移来的源码在更严格的配置下仍有既有类型问题，
-// 但这些文件本来就能跑），客户端半由 `scripts/build-client.mjs` 直接以 DSH 0.2.3 信封形态编到
-// `lib/client.js`（`window.__ModuleLoader__.load({ id, factory, meta })` + `meta().stylesheets`），
-// 最后收尾出口并守卫形态。
+// Build entry: the host side compiles to `lib/` with tsc (type errors do not block because migrated
+// sources still have legacy issues under stricter configuration, but those files do run), and the
+// client half is written directly by `scripts/build-client.mjs` as `lib/client.js` in DSH 0.2.3
+// envelope form (`window.__ModuleLoader__.load({ id, factory, meta })` + `meta().stylesheets`).
+// Export finalization and shape guards run last.
 import { spawnSync } from 'node:child_process'
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -9,24 +10,24 @@ import { join } from 'node:path'
 const cwd = process.cwd()
 
 /**
- * 跑一条 node 命令并打印输出。
- * @param args - node 的参数（第一个是脚本路径）。
- * @param allowFailure - 非零退出是否可接受。
+ * Run one node command and print its output.
+ * @param args - node arguments (the first is the script path).
+ * @param allowFailure - whether a non-zero exit is acceptable.
  */
 function runNode(args, allowFailure = false) {
   const result = spawnSync(process.execPath, args, { stdio: 'inherit' })
   const code = result.status ?? 1
   if (code !== 0 && !allowFailure) {
-    console.error(`[build] node ${args.join(' ')} 失败，退出码 ${code}`)
+    console.error(`[build] node ${args.join(' ')} failed with exit code ${code}`)
     process.exit(code)
   }
 }
 
 /**
- * 定位包内可执行脚本（向仓库根方向查找 node_modules）。
- * @param relative - 相对 node_modules 的路径。
- * @param packageName - 包名，用于报错。
- * @returns 绝对路径。
+ * Locate an executable script inside a package, walking toward the repository root for node_modules.
+ * @param relative - path relative to node_modules.
+ * @param packageName - package name used in errors.
+ * @returns the absolute path.
  */
 function entryOf(relative, packageName) {
   let dir = cwd
@@ -37,18 +38,18 @@ function entryOf(relative, packageName) {
     if (parent === dir) break
     dir = parent
   }
-  console.error(`[build] 找不到 ${packageName} 的入口（已向上查找 6 层）：node_modules/${relative}`)
+  console.error(`[build] cannot find the ${packageName} entry after walking up 6 levels: node_modules/${relative}`)
   process.exit(1)
 }
 
-// 1) 宿主侧：tsc → lib/（`rewriteRelativeImportExtensions` 把 `./x.ts` 改写成 `./x.js`）
+// 1) Host side: tsc → lib/ (`rewriteRelativeImportExtensions` rewrites `./x.ts` as `./x.js`)
 runNode([entryOf('typescript/bin/tsc', 'typescript'), '-p', 'tsconfig.build.json'], true)
 runNode(['scripts/bundle-host.mjs'])
 
-// 2) 客户端半：rolldown + lightningcss → lib/client.js（0.2.3 `{ id, factory, meta }` 信封）
+// 2) Client half: rolldown + lightningcss → lib/client.js (0.2.3 `{ id, factory, meta }` envelope)
 runNode(['scripts/build-client.mjs'])
 
-// 3) 清理历史遗留的 dist/client.* 产物，避免旧产物残留在发布包里
+// 3) Remove legacy dist/client.* artifacts so stale output cannot remain in release packages
 for (const file of [
   join(cwd, 'dist', 'client.cjs'),
   join(cwd, 'dist', 'client.mjs'),
@@ -56,14 +57,14 @@ for (const file of [
 ]) {
   if (existsSync(file)) {
     rmSync(file, { force: true })
-    console.log(`[build] 已清理旧客户端产物：${file}`)
+    console.log(`[build] removed legacy client artifact: ${file}`)
   }
 }
 
-// 4) 出口收尾：写回 dev→src / publish→lib 的两套出口
+// 4) Export finalization: restore the two export sets, dev→src and publish→lib
 runNode(['scripts/fix-exports.mjs'])
 
-// 5) 出口守卫：形态与信封不合格直接失败
+// 5) Export guard: fail immediately when the shape or envelope is invalid
 runNode(['scripts/verify-exports.mjs'])
 
-console.log('[build] 完成：lib/<宿主侧> + lib/client.js<客户端半>')
+console.log('[build] complete: lib/<host side> + lib/client.js<client half>')
