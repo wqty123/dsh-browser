@@ -53,7 +53,7 @@ To compare actual release source builds (not only checked-in fixtures), arrange 
 node tools/check-host-patch-source.mjs <artifacts>
 ```
 
-All six comparisons must be byte-for-byte equal. See [the #36 verification record](../docs/pr64-extension-status.md) for scope and limitations.
+All six comparisons must be byte-for-byte equal. See [the #36 verification record](../dev-docs/pr64-extension-status.md) for scope and limitations.
 
 ## Native Sidebar views (#30)
 
@@ -61,4 +61,4 @@ Revision 3 exposes optional `dshDesktop.browser.nativeViews.protocolVersion === 
 
 Trusted main extensions receive scoped `browserGuests` snapshots, restricted commands, fetch and release capabilities; raw WebContents and numeric ids are not capabilities. Plugin readiness requires attachment and the current committed generation/frame/loader, carried through protocol-5 initialization. Rendering holds and the hidden-Session background marker remain required. Native sidebar operations never silently switch carriers when this API is unavailable; explicitly chosen Web/webview carriers retain their existing behavior.
 
-The sidebar-browser package changes only type declarations and Host type references; its runtime client is unchanged and needs no runtime edit. See [the #30 verification record](../docs/pr64-native-views.md) for native presentation and [native children](../docs/pr64-native-children.md) for protocol 2, lifecycle and acceptance commands. Source patches `0008`–`0010` add native children, their complete close/blank acknowledgements and structured errors in sandboxed preloads.
+The sidebar-browser package changes only type declarations and Host type references; its runtime client is unchanged and needs no runtime edit. See [the #30 verification record](../dev-docs/pr64-native-views.md) for native presentation and [native children](../dev-docs/pr64-native-children.md) for protocol 2, lifecycle and acceptance commands. Source patches `0008`–`0010` add native children, their complete close/blank acknowledgements and structured errors in sandboxed preloads.

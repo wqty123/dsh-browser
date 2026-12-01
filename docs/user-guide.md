@@ -89,4 +89,4 @@ Web 侧栏并不是远程 Desktop：仅提供不依赖 opener 的子标签，不
 | 本机浏览器打开后没有原来的登录态 | 检查当前是扩展 / 个人配置还是 CDP / 独立配置；扩展后连上时只影响下一次新会话。 |
 | 网站不能登录或打开某种子标签 | Web 的沙箱能力有限，改用受支持的 Desktop 或本机浏览器；验证码交给用户。 |
 
-更多：[工具参考](tool-reference.md) · [兼容性与边界](limitations.md) · [构建和测试](development.md)
+更多：[工具参考](tool-reference.md) · [兼容性与边界](limitations.md) · [构建和测试](../dev-docs/development.md)
