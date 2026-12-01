@@ -1,0 +1,72 @@
+// Issue #188: a shipped 1.2.0 tarball carried five 0-byte `v023-alpha3-revision*.json.gz` files, and
+// the module-level `gunzipSync` in `apply.mjs` threw while `browser-electron` was imported — the fiber
+// never activated, no browser provider was registered, and every browser tool failed. A broken spec is
+// a fact to report, never a reason to lose the carrier.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+import { readSpec, readSpecs } from '../dsh-host-patch/spec-load.mjs'
+
+function workspace(t) {
+  const root = mkdtempSync(join(tmpdir(), 'spec-load-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return {
+    root,
+    write(name, bytes) {
+      const file = join(root, name)
+      writeFileSync(file, bytes)
+      return pathToFileURL(file)
+    },
+  }
+}
+
+test('a gzipped spec reads back as the object it was', t => {
+  const w = workspace(t)
+  const url = w.write('ok.json.gz', gzipSync(Buffer.from(JSON.stringify({ version: '0.2.3-alpha.3' }), 'utf8')))
+  assert.deepEqual(readSpec(url, { gzip: true }), { version: '0.2.3-alpha.3' })
+})
+
+test('an empty file is skipped instead of thrown', t => {
+  const w = workspace(t)
+  const url = w.write('empty.json.gz', Buffer.alloc(0))
+  assert.equal(readSpec(url, { gzip: true }), undefined, 'a 0-byte revision must not throw')
+})
+
+test('a truncated gzip is skipped instead of thrown', t => {
+  const w = workspace(t)
+  const url = w.write('torn.json.gz', gzipSync(Buffer.from('{"version":', 'utf8')).subarray(0, 6))
+  assert.equal(readSpec(url, { gzip: true }), undefined)
+})
+
+test('a missing file is skipped instead of thrown', t => {
+  const w = workspace(t)
+  assert.equal(readSpec(new URL(`file:///${join(w.root, 'absent.json.gz').split('\\').join('/')}`), { gzip: true }), undefined)
+})
+
+test('the list keeps every readable spec and drops only the broken ones', t => {
+  const w = workspace(t)
+  const good = w.write('r6.json.gz', gzipSync(Buffer.from(JSON.stringify({ version: '0.2.3-alpha.3', revision: 6 }), 'utf8')))
+  const empty = w.write('r4.json.gz', Buffer.alloc(0))
+  const good2 = w.write('r3.json.gz', gzipSync(Buffer.from(JSON.stringify({ version: '0.2.3-alpha.3', revision: 3 }), 'utf8')))
+  const specs = readSpecs([good, empty, good2], { gzip: true })
+  assert.deepEqual(specs.map(spec => spec.revision), [6, 3], 'the two readable revisions survive')
+})
+
+test('an uncompressed spec reads without gzip', t => {
+  const w = workspace(t)
+  const url = w.write('r2.json', Buffer.from(JSON.stringify({ revision: 2 }), 'utf8'))
+  assert.deepEqual(readSpec(url), { revision: 2 })
+})
+test('apply.mjs still imports when a shipped revision is 0 bytes', async t => {
+  const w = workspace(t)
+  cpSync(join(process.cwd(), 'dsh-host-patch'), join(w.root, 'dsh-host-patch'), { recursive: true })
+  const broken = join(w.root, 'dsh-host-patch', 'v023-alpha3-revision4.json.gz')
+  writeFileSync(broken, Buffer.alloc(0))
+  const module = await import(pathToFileURL(join(w.root, 'dsh-host-patch', 'apply.mjs')).href)
+  assert.equal(typeof module.hostPatchStatus, 'function', 'the module loads and keeps its API')
+})
