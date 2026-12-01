@@ -86,6 +86,7 @@
     "tests/extension-automatic.test.mjs": 11,
     "tests/extension-controller.test.mjs": 4,
     "tests/extension-native-host.test.mjs": 6,
+    "tests/fixtures/runoob-html-tables.html": 3653,
     "tests/guest-baidu.test.mjs": 8,
     "tests/guest-route.test.mjs": 4,
     "tests/guest-runoob.test.mjs": 4,
