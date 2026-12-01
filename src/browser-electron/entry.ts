@@ -672,7 +672,8 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         request.on('end', () => { replyJson(response, 200, { ok: true, cleared: false }) })
         return
       }
-      rememberPanelHost(request.headers.host)
+      const owner = new URLSearchParams((request.url ?? '').split('?')[1] ?? '').get('session') ?? undefined
+      rememberPanelHost(request.headers.host, owner)
       const last = getLastOpen()
       const fresh = last !== undefined && Date.now() - last.at <= OPEN_REQUEST_TTL_MS ? last : undefined
       const selectedChannel = settings.get().browser.channel

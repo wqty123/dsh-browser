@@ -49,20 +49,34 @@ export function clearLastOpen(at?: number): boolean {
   return true
 }
 
-/** Remember the Host a connected Web sidebar is actually using, bounded to recent distinct names. */
-export function rememberPanelHost(authority: string | undefined): void {
+interface PanelHostEntry {
+  readonly owner: string
+  readonly host: string
+  readonly at: number
+}
+
+function panelOwner(owner: string | undefined): string {
+  const value = (owner ?? '').trim()
+  return value.startsWith('session-') ? value.slice('session-'.length) : value
+}
+
+/** Remember the Host a connected Web sidebar is actually using, keyed by its conversation. */
+export function rememberPanelHost(authority: string | undefined, owner?: string): void {
   if (authority === undefined) return
   let hostname = ''
   try { hostname = new URL('http://' + authority).hostname.toLowerCase().replace(/\.$/u, '') } catch { return }
   if (hostname === '') return
-  const box = globalThis as unknown as Record<string, string[]>
-  const hosts = [hostname, ...(box[HOSTS_SLOT] ?? []).filter(host => host !== hostname)].slice(0, 8)
-  box[HOSTS_SLOT] = hosts
+  const key = panelOwner(owner)
+  const box = globalThis as unknown as Record<string, PanelHostEntry[]>
+  const entries = [{ owner: key, host: hostname, at: Date.now() }, ...(box[HOSTS_SLOT] ?? []).filter(entry => entry.owner !== key)]
+  box[HOSTS_SLOT] = entries.slice(0, 64)
 }
 
-/** Recent Host names connected Web sidebars used, newest first. */
-export function panelHosts(): readonly string[] {
-  return Object.freeze([...((globalThis as unknown as Record<string, string[] | undefined>)[HOSTS_SLOT] ?? [])])
+/** The Host used by this conversation's connected sidebar, or the unkeyed host of an older client. */
+export function panelHostForOwner(owner: string | undefined): string | undefined {
+  const key = panelOwner(owner)
+  const entries = (globalThis as unknown as Record<string, PanelHostEntry[] | undefined>)[HOSTS_SLOT] ?? []
+  return (entries.find(entry => entry.owner === key) ?? entries.find(entry => entry.owner === ''))?.host
 }
 
 /** Forget observed sidebar hosts; tests and plugin disposal use this to avoid cross-instance leakage. */

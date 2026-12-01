@@ -3,7 +3,7 @@
  * @module dsh-browser/tool-browser/tools-navigation
  */
 
-import { panelHosts, setLastOpen } from '../browser-electron/open-slot.ts'
+import { panelHostForOwner, setLastOpen } from '../browser-electron/open-slot.ts'
 import { guestTargetAllowed } from '../browser-electron/guest-route.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeReport } from './block-recovery.ts'
@@ -14,6 +14,7 @@ import { ELEMENT_ITEM_SCHEMA, projectElement } from './element-fields.ts'
 import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, webPanelManualNavigationAvailable, type ToolScope, type ToolDefinition } from './state.ts'
 import { formatSnapshot } from './tools-observation.ts'
 import { blockRetryDelayMs } from '../browser/anti-bot.ts'
+import { referenceOwnerKey } from '../reference-owner.ts'
 
 /** Sleep, cut short by the call's cancellation. */
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
@@ -206,8 +207,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
               // The Web iframe is a manual-navigation carrier: it can display the proxied page,
               // but it has no CDP session. Record that state instead of pretending the open failed
               // or silently starting another browser.
-              const targetHost = target.hostname.toLowerCase().replace(/\.$/u, '')
-              const admitted = await guestTargetAllowed(target) && !panelHosts().includes(targetHost)
+              const host = panelHostForOwner(referenceOwnerKey(key))
+              const admitted = host === undefined ? await guestTargetAllowed(target) : await guestTargetAllowed(target, host)
               if (!admitted) {
                 throw Object.assign(
                   new Error('dsh-builtin-browser: the Web sidebar guest proxy cannot safely load this target; use surface: "builtin" for local, private, credentialed, or unresolvable URLs'),

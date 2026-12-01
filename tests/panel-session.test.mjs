@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promises as dns } from 'node:dns'
 
 const home = mkdtempSync(join(tmpdir(), 'dsh-panel-session-'))
 process.env.DSH_HOME = home
@@ -247,12 +248,28 @@ test('concurrent explicit panel opens serialize navigation and share one live se
 
 test('a Web iframe manual open refuses the connected DSH host name', async () => {
   markWebPanelManualNavigation(true)
-  rememberPanelHost('example.com:3080')
+  rememberPanelHost('example.com:3080', 'panel-task')
   try {
     const { run, calls } = mount({ openPanel: async () => undefined })
     await assert.rejects(run('open', { url: 'https://example.com/', surface: 'panel' }), /guest proxy cannot safely load/)
     assert.deepEqual(calls, [], 'the connected DSH host is neither placed nor reported as opened')
   } finally {
+    markWebPanelManualNavigation(false)
+    clearLastOpen()
+    clearPanelHosts()
+  }
+})
+
+test('a Web iframe manual open refuses a DNS alias of the connected DSH host', async () => {
+  markWebPanelManualNavigation(true)
+  rememberPanelHost('dsh-public.example:3080', 'panel-task')
+  const originalLookup = dns.lookup
+  dns.lookup = async hostname => [{ address: '93.184.216.34', family: 4 }]
+  try {
+    const { run } = mount({ openPanel: async () => undefined })
+    await assert.rejects(run('open', { url: 'https://alias.example/', surface: 'panel' }), /guest proxy cannot safely load/)
+  } finally {
+    dns.lookup = originalLookup
     markWebPanelManualNavigation(false)
     clearLastOpen()
     clearPanelHosts()

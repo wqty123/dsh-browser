@@ -2033,7 +2033,7 @@ const react = require("react")
     function drainOpenRequest() {
       const sessionId = guestSession()
       if (typeof sessionId !== "string" || sessionId === "") return
-      fetch(OPEN_REQUEST_ROUTE, { headers: { accept: "application/json" } })
+      fetch(OPEN_REQUEST_ROUTE + "?session=" + encodeURIComponent(sessionId), { headers: { accept: "application/json" } })
         .then(response => (response.ok ? response.json() : undefined))
         .then(body => {
           const open = body && body.open
