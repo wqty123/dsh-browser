@@ -22,7 +22,7 @@ validating a different published SDK. A standalone installation whose normal
 Without declarations in either location, TypeScript can still fall back to
 workspace source exports; do not interpret `skipLibCheck` as isolation in that case.
 
-# 开发
+# Development
 
 Neither `./host-main` nor `RemoteElectronViewHost` is a public export. The
 standalone Electron carrier is internal to the explicit `electron` channel and
@@ -74,9 +74,9 @@ this is host-contract evidence, not a Desktop/Web rendering or Mac focus test.
 Neither widened `engines.dsh` nor these checks prove compatibility with every
 DSH prerelease. A real native-sidebar keyboard reproduction on Mac remains required.
 
-## 构建与测试
+## Build and test
 
-在依赖已就绪的 DSH workspace 使用 Node.js 22.13 或更新版本。从插件包目录运行：
+Use Node.js 22.13 or newer in a DSH workspace whose dependencies are ready. From the plugin package directory, run:
 
 ```sh
 node scripts/build.mjs
@@ -84,92 +84,118 @@ node tests/run.mjs
 node tests/run.mjs tests/code-tool.test.mjs
 ```
 
-行为测试需要 `tsx`（或 `ts-node/esm`）来加载宿主依赖；在 monorepo 外不能直接解析 `workspace:^`。先看本文开头的已发布 SDK 类型检查方法。插件不随包安装 Electron；浏览器内核由宿主提供，不要放开全局依赖脚本来绕过审批。
+Behavior tests need `tsx` (or `ts-node/esm`) to load host dependencies; `workspace:^` cannot be resolved outside the monorepo. See the published-SDK type-check method at the top of this document first. The plugin does not install Electron with the package; the browser engine is supplied by the host, so do not weaken global dependency scripts to bypass approval.
 
-### 1.0.0 回归范围
+### 1.0.0 regression scope
 
-| 场景 | 需要复验 |
+| Scenario | Required verification |
 | --- | --- |
-| Desktop 侧栏 | 打开原生视图、切换对话、缩放面板、打开并关闭 opener 子标签；验证清理只作用于拥有者，不出现独立窗口。 |
-| Desktop 桥接 | 在受支持的 Windows / macOS 安装验证退出确认、重装、恢复和重启状态；不匹配的文件或备份不得被改写。 |
-| Web 隔离 | 复查普通子标签与不支持的 opener、引用送入对话和原文回跳，以及宿主凭据不可达。 |
-| 批处理 | 核对常用工具与按组加载、PTC 注册条件、独立读取与有序动作、同任务并发单元、取消前输出及多行代码。 |
+| Desktop sidebar | Open native views, switch conversations, resize the panel, and open/close opener child tabs; verify cleanup affects only the owner and no standalone window appears. |
+| Desktop bridge | On supported Windows / macOS installations verify exit confirmation, reinstall, recovery, and restart state; mismatched files or backups must not be rewritten. |
+| Web isolation | Recheck ordinary child tabs and unsupported openers, references entering conversations and returning to source, and inaccessibility of host credentials. |
+| Batching | Check common tools and load-by-group, PTC registration conditions, independent reads versus ordered actions, concurrent units in one task, output before cancellation, and multiline code. |
 
-单元测试并不等于安装包验收。需要原生组合、系统焦点或安装退出流程的场景，要用实际运行的对应宿主复验。
+Unit tests are not installation acceptance. Scenarios requiring native composition, system focus, or install/exit flows must be rechecked against the corresponding running host.
 
-## 部署到 profile（目录链接）
+## Deploying to a profile (directory link)
 
-profile 里若用 `link:./plugins/dsh-builtin-browser` 安装，pnpm 不会应用 `publishConfig`，包内 `exports` 仍是开发态
-（`./client` → `./src/client/index.ts`）。宿主的客户端模块服务只读 `exports`，于是会把 TypeScript 源码发给浏览器，
-浏览器执行不了，插件不注册（症状：设置页停在骨架屏、宿主日志 `loaded without registering`）。
+When a profile installs with `link:./plugins/dsh-builtin-browser`, pnpm does not apply `publishConfig`, so the package's
+`exports` remain in development form (`./client` → `./src/client/index.ts`). The host's client-module service reads only
+`exports`, therefore sends TypeScript source to the browser; the browser cannot execute it and the plugin never registers
+(symptoms: the settings page stays on the skeleton screen and the host logs `loaded without registering`).
 
-因此本地部署一律用脚本，不要手工复制目录：
+Therefore local deployment must always use the script rather than manually copying the directory:
 
 ```sh
-node tools/deploy-local.mjs                  # 构建 + 写入发布态 exports + 校验每个导出目标存在
-node tools/deploy-local.mjs --no-build        # 复用现有 lib/
+node tools/deploy-local.mjs                  # build + write publish exports + verify every export target exists
+node tools/deploy-local.mjs --no-build        # reuse existing lib/
 ```
 
-脚本把 `publishConfig.exports`（与 npm 发布时应用的是同一份映射）写进安装目录的 `package.json`，并断言
-`./client` 解析到 `./lib/client.js`、该文件带 `__ModuleLoader__` 信封。回归测试：`tests/deploy-manifest.test.mjs`。
+The script writes `publishConfig.exports` (the same mapping npm applies during publish) into the installed directory's
+`package.json`, and asserts that `./client` resolves to `./lib/client.js` with the `__ModuleLoader__` envelope.
+Regression test: `tests/deploy-manifest.test.mjs`.
 
-### 升级 / 替换已有安装（#131）
+### Upgrading / replacing an existing installation (#131)
 
-直接往已有目录里覆盖会留下"新旧文件混在一起"的安装。替换时先备份旧目录：
+Copying directly over an existing directory leaves a mixed old/new installation. Back up the old directory before replacement:
 
 ```sh
-node tools/deploy-local.mjs --replace        # 旧目录改名为 <target>.backup-<时间戳>，再装新的
+node tools/deploy-local.mjs --replace        # rename the old directory to <target>.backup-<timestamp>, then install the new one
 ```
 
-备份名里的时间戳精确到秒；确认新版可用后可以删除备份。目录链接安装（`node_modules/dsh-builtin-browser`
-是指向该目录的 Junction）会**拒绝** `--replace`：改名字会让链接悬空，脚本会直接报错并提示先移除链接。
+The backup timestamp is precise to seconds; after confirming the new version works, the backup can be deleted.
+Directory-link installations (`node_modules/dsh-builtin-browser` is a Junction to that directory) **refuse** `--replace`:
+renaming would leave the link dangling, so the script fails directly and asks the user to remove the link first.
 
-npm 安装的 profile 走 DSH 自己的插件管理：先移除旧版本，再安装新版本（`dsh plugin remove` → `dsh plugin add`）。
+Profiles installed through npm use DSH's own plugin management: remove the old version, then install the new one
+(`dsh plugin remove` → `dsh plugin add`).
 
-## 代码结构
+## Code structure
 
-| 目录 | 职责 |
+| Directory | Responsibility |
 | --- | --- |
-| `src/browser/` | `ctx.browser` seam 与全部请求/结果类型 |
-| `src/browser-electron/` | provider、桌面侧栏桥、Chrome / Edge 载体、Web guest 代理、设置与历史 |
-| `src/tool-browser/` | 模型侧 `dsh_browser_*` 工具;元素/节点字段集 `element-fields.ts`(item schema 与投影同源,一处声明) |
-| `src/types/` | electron 环境类型(shim,避免强制依赖 electron 类型) |
-| `desktop-bridge/` | 装进桌面端的那条 bridge 与幂等安装脚本(`install.mjs`) |
-| `tools/` | 运维脚本(如 `install-web-plugin.mjs`:钉版本 → 安装 → 修复 profile → 复验) |
-| `docs/` | 本套文档 |
+| `src/browser/` | `ctx.browser` seam and all request/result types |
+| `src/browser-electron/` | provider, Desktop sidebar bridge, Chrome / Edge carriers, Web guest proxy, settings and history |
+| `src/tool-browser/` | model-side `dsh_browser_*` tools; element/node field sets in `element-fields.ts` (item schema and projection share one declaration) |
+| `src/types/` | Electron environment types (shim, avoiding a forced Electron type dependency) |
+| `desktop-bridge/` | the bridge installed into Desktop and the idempotent install script (`install.mjs`) |
+| `tools/` | operational scripts (such as `install-web-plugin.mjs`: pin version → install → repair profile → verify) |
+| `docs/` | this documentation set |
 
-## 复验宿主兼容性
+## Rechecking host compatibility
 
-DSH 升级后想确认"有没有把我们弄坏",不用启动浏览器:
+After a DSH upgrade, to confirm whether it broke this plugin without starting a browser:
 
 ```sh
 node scripts/verify-host-compat.mjs
 ```
 
-它用某个 profile 里**真实安装**的 `@deepseek-ai/*` 包组装一个宿主,加载本插件的编译产物、经宿主自己的 `defineTool` 注册工具、再用一个假 provider 真调两个工具(`dsh_browser_session` / `dsh_browser_a11y`)。默认读 `$DSH_HOME/profiles` 下的 profile,可用 `DSH_PROFILE` / `DSH_HOME` 指定。
+It assembles a host from the **actually installed** `@deepseek-ai/*` packages in one profile, loads this plugin's compiled output,
+registers tools through the host's own `defineTool`, then really invokes two tools (`dsh_browser_session` / `dsh_browser_a11y`)
+with a fake provider. By default it reads profiles under `$DSH_HOME/profiles`; use `DSH_PROFILE` / `DSH_HOME` to select one.
 
-### 复验设置页的两个新端点(0.5.6)
+### Rechecking the settings page endpoints (0.5.6)
 
 ```sh
-node scripts/verify-runtime-status.mjs        # 与上面同一个 profile 解析规则
+node scripts/verify-runtime-status.mjs        # same profile resolution rule as above
 ```
 
-单元测试覆盖了处理器与判定逻辑,但覆盖不到**接线**:`ctx.inject(['webServer'])` 里注册的两个路径、以及把设置文档与安装树读进报告的 deps。路由没有注册与路由返回空,看起来是一样的 —— 这个探针用真实宿主包组装 cordis context、注册一个记录式 `webServer`、把插件注册的处理器挂到真实 loopback HTTP 上再发请求,断言四件事:两个路径都注册了、`GET` 返回可渲染的报告、无浏览器头的 `POST` 被 403 拒绝、面板式请求能拿到 `provision` 状态。它在**临时 `DSH_HOME`** 里跑,并固定 `ELECTRON_SKIP_BINARY_DOWNLOAD`,所以不会碰用户的设置文件,也不会触发 100 MB 下载。
+Unit tests cover handlers and decision logic, but not the **wiring**: the two routes registered in `ctx.inject(['webServer'])`,
+or the deps that read the settings document and installation tree into the report. An unregistered route and an empty route response
+look the same — this probe assembles a cordis context from real host packages, registers a recording `webServer`, mounts the
+plugin-registered handlers on real loopback HTTP, then asserts four things: both paths are registered, `GET` returns a renderable
+report, `POST` without browser headers is refused with 403, and panel-style requests receive `provision` state. It runs in a
+**temporary `DSH_HOME`** and pins `ELECTRON_SKIP_BINARY_DOWNLOAD`, so it touches neither the user's settings file nor a 100 MB download.
 
-`node scripts/consumer-install-check.mjs <tgz> <空目录>` 则是安装侧的那一条:默认 pnpm 下装 tarball,**无 `Ignored build scripts`**、`scripts` 恰好是 `build,prepack,test`、就绪端点所在的两个 `lib/` 文件在装出来的树里。
+`node scripts/consumer-install-check.mjs <tgz> <empty-directory>` is the installation-side check: install the tarball with default pnpm,
+with **no `Ignored build scripts`**, `scripts` exactly `build,prepack,test`, and the two `lib/` files for readiness endpoints present in the installed tree.
 
-## 关于 DSH 版本范围
+## About the DSH version range
 
-插件在 **`engines.dsh`** 里声明 `>=0.2.2-rc.3 <0.3.0`。
+The plugin declares `>=0.2.2-rc.3 <0.3.0` in **`engines.dsh`**.
 
-位置不是随便选的。DSH 从 0.2.1-alpha.3 之后改成:**有 `engines.dsh` 就只看它,`@deepseek-ai/dsh*` 的 `peerDependencies` 被忽略;没有 `engines.dsh` 才回退到 peer 规则**(`packages/boot/app-boot/src/plugin-compatibility.ts`;官方迁移指南在 `docs/upgrade-guide/v0.2.1-alpha.3/plugin-engines-dsh/`)。
+The location was not chosen arbitrarily. Since 0.2.1-alpha.3, DSH uses `engines.dsh` when present and ignores
+`peerDependencies` on `@deepseek-ai/dsh*`; only without `engines.dsh` does it fall back to peer rules
+(`packages/boot/app-boot/src/plugin-compatibility.ts`; the official migration guide is in
+`docs/upgrade-guide/v0.2.1-alpha.3/plugin-engines-dsh/`).
 
-本插件 1.0.x 依赖 `@deepseek-ai/dsh-error` 及 `0.2.2-rc.3+` 宿主契约，迁入 monorepo 后 peers 使用 `workspace:^`（发布时解析为 `^0.2.2-rc.3`），CI 持续验证 `0.2.2-rc.3`、`0.2.2-rc.5` 与 `0.2.3-alpha.3` 三条基线。`engines.dsh` 与实际下限对齐后，仍停留在 `0.2.2-rc.1` 等更早版本的宿主会在安装检查阶段得到明确拒绝，而不是放行后再因缺少 peer 包而回滚。
+This plugin's 1.0.x line depends on `@deepseek-ai/dsh-error` and the `0.2.2-rc.3+` host contract. After moving into the monorepo,
+peers use `workspace:^` (resolved to `^0.2.2-rc.3` when published), and CI continuously validates the `0.2.2-rc.3`,
+`0.2.2-rc.5`, and `0.2.3-alpha.3` baselines. With `engines.dsh` aligned to the real lower bound, hosts still on earlier versions
+such as `0.2.2-rc.1` receive a clear refusal during installation checks instead of being admitted and rolled back later for missing peer packages.
 
-这个范围在 **semver 默认语义**下**不匹配**任何带预发布标签的版本(如 `0.2.3-alpha.3`)—— 规范如此:预发布只被"同一 major.minor.patch 元组"的比较器允许。
+Under **default semver semantics**, this range **does not match** any prerelease-tagged version (such as `0.2.3-alpha.3`) — that is
+what the specification says: prereleases are admitted only by comparators with the same major.minor.patch tuple.
 
-DSH 判定时用的是 `includePrerelease: true`,因此 `0.2.2-rc.3+` 与 `0.2.3-alpha.3` 等预发布宿主**实际都在范围内**。若某个外部工具用默认语义得出"不兼容",那是它的语义与 DSH 不同,不是这里的声明写错了。
+DSH evaluates with `includePrerelease: true`, so prerelease hosts such as `0.2.2-rc.3+` and `0.2.3-alpha.3` **are actually in range**.
+If an external tool uses default semantics and concludes “incompatible”, that tool's semantics differ from DSH; the declaration here is not wrong.
 
-`engines.dsh` 里不接受 `workspace:` 值(只有 peers 接受);写成那样等于声明不兼容。
+`engines.dsh` does not accept `workspace:` values (only peers do); writing one is equivalent to declaring incompatibility.
 
-`dsh-host-patch/v023-alpha3.json` 的 Web 侧边栏锚点来自 npm 发布的 `@deepseek-ai/dsh-client-ui-sidebar-right@0.2.3-alpha.3`；`@deepseek-ai/dsh-desktop` 不发布到 npm，所以桌面端 `lib/main.js` 与 `lib/preload-app.cjs` 锚点和哈希取自上游 tag `dsh-v0.2.3-alpha.3` 的干净源码构建。alpha.3 的桌面 `main.js` 已经从 `@deepseek-ai/dsh-error` 导入 `HarnessError`，spec 不能再内联同名类；侧边栏产物是压缩单文件，插入 `openReservedTab` 时必须显式闭合方法并让结果通过解析。更新该 spec 时必须重新做 `status → apply → status → restore` 全目标往返，核对恢复后的 sha256 与原始产物一致，并解析三个 patched artifacts。
+The Web sidebar anchors in `dsh-host-patch/v023-alpha3.json` come from the npm-published
+`@deepseek-ai/dsh-client-ui-sidebar-right@0.2.3-alpha.3`; `@deepseek-ai/dsh-desktop` is not published to npm, so Desktop
+`lib/main.js` and `lib/preload-app.cjs` anchors and hashes come from a clean source build of upstream tag `dsh-v0.2.3-alpha.3`.
+The alpha.3 Desktop `main.js` already imports `HarnessError` from `@deepseek-ai/dsh-error`, so the spec must not inline another class
+with the same name; the sidebar artifact is a minified single file, so inserting `openReservedTab` must explicitly close the method
+and leave the result parseable. Whenever the spec is updated, redo the full-target `status → apply → status → restore` round trip,
+verify restored sha256 values match the original artifacts, and parse all three patched artifacts.
