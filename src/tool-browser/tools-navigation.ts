@@ -206,12 +206,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
               // The Web iframe is a manual-navigation carrier: it can display the proxied page,
               // but it has no CDP session. Record that state instead of pretending the open failed
               // or silently starting another browser.
-              const observedHosts = panelHosts()
-              let admitted = await guestTargetAllowed(target)
-              for (const host of observedHosts) {
-                if (!admitted) break
-                admitted = await guestTargetAllowed(target, host)
-              }
+              const targetHost = target.hostname.toLowerCase().replace(/\.$/u, '')
+              const admitted = await guestTargetAllowed(target) && !panelHosts().includes(targetHost)
               if (!admitted) {
                 throw Object.assign(
                   new Error('dsh-builtin-browser: the Web sidebar guest proxy cannot safely load this target; use surface: "builtin" for local, private, credentialed, or unresolvable URLs'),
