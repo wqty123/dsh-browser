@@ -20,13 +20,14 @@ import type { BrowserRuntime } from '../browser/runtime.ts'
 import { ElectronBrowserProvider } from './provider.ts'
 import { provisionElectronInBackground, provisionSnapshot, hasElectronRuntime } from './electron-provision.ts'
 import { RemoteElectronViewHost, defaultHostMainPath } from './remote-host.ts'
-import type { ElectronBrowserViewHost } from './provider.ts'
+import type { ElectronBrowserProviderConfig, ElectronBrowserViewHost } from './provider.ts'
 import type { CarrierLossReason } from '../browser/types.ts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { dshHome } from '../host/paths.ts'
+import { openCredentialVault } from '../host/credential-vault.ts'
 import { setTimeout as wait } from 'node:timers/promises'
 import { DesktopBridgeViewHost } from './desktop-bridge-host.ts'
 import { SidebarOnlyHost } from './sidebar-only-host.ts'
@@ -211,7 +212,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     referenceProvider = provider
     return provider
   }
-  const providerConfig = {
+  const providerConfig: ElectronBrowserProviderConfig = {
     // The conversation this process serves: the sidebar reference entry finds its
     // page through this id (see `adoptSidebarPageForReference`).
     referenceLabel: () => readSessionId(ctx),
@@ -220,6 +221,10 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     snapshotMaxElements: config.snapshotMaxElements,
     contentMaxChars: config.contentMaxChars,
     execution,
+    credentialReader: async (credentialId, origin, keyProtection) => {
+      const vault = await openCredentialVault(undefined, undefined, { keyProtection })
+      return await vault.use(credentialId, origin)
+    },
   }
 
   let panelOpening: Promise<{ host: DesktopBridgeViewHost; provider: ElectronBrowserProvider } | undefined> | undefined

@@ -1,5 +1,4 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { openCredentialVault } from '../host/credential-vault.ts'
 import { fillLoginScript } from './fill-login-script.ts'
 import type { RawCaptureResult } from '../browser-reference/page-script.ts'
 import { existsSync } from 'node:fs'
@@ -527,8 +526,14 @@ export abstract class ProviderCore {
       const currentEpoch = await epochReader?.call(this, session, signal)
       if (currentEpoch === undefined || JSON.stringify(currentEpoch) !== JSON.stringify(request.expectedEpoch)) return { ok: false, exception: 'approved document changed or is unavailable' }
     }
-    const vault = await openCredentialVault(undefined, undefined, { keyProtection: this.executionSource?.live().preferences.credentials.keyProtection ?? 'auto' })
-    const credential = await vault.use(request.credentialId, request.origin)
+    if (this.config.credentialReader === undefined) {
+      throw new BrowserError('browser: carrier has no host credential broker', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
+    }
+    const credential = await this.config.credentialReader(
+      request.credentialId,
+      request.origin,
+      this.executionSource?.live().preferences.credentials.keyProtection ?? 'auto',
+    )
     try {
       return await this.evaluatePage(session, { script: fillLoginScript(credential.username, credential.password, request.origin), args: [] }, signal, true)
     } finally {
