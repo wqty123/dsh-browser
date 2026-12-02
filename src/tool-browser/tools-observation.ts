@@ -136,7 +136,7 @@ function validateScrapeItems(items: readonly Record<string, unknown>[], required
   for (const name of names) coverage[name] = { present: 0, missing: 0 }
   items.forEach((item, index) => {
     for (const name of names) {
-      const value = item[name]
+      const value = Object.prototype.hasOwnProperty.call(item, name) ? item[name] : undefined
       const present = value !== undefined && value !== null && value !== ''
       if (present) coverage[name].present++
       else coverage[name].missing++
@@ -404,7 +404,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         // Compact, unlike the pretty-printed form this used to emit: two-space indentation
         // carries no information a model can use and cost 13.7% of a measured 39,559-character
         // result. The count leads so the caller can tell a short list from a capped one.
-        text: `${value.count} item(s):\n${JSON.stringify(value.items)}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}` : ''}`,
+        text: `${value.count} item(s):\n${JSON.stringify(value.items)}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
       }],
     },
     timeoutMs,
@@ -424,7 +424,10 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const validation = validateScrapeItems(
         items,
         Array.isArray(args.required) ? args.required.filter((name): name is string => typeof name === 'string') : [],
-        Object.fromEntries(Object.entries((args.validate ?? {}) as Record<string, unknown>).filter((entry): entry is [string, ScrapeValidationRule] => ['string', 'number', 'boolean', 'url'].includes(String(entry[1]))).map(([name, rule]) => [name, rule])),
+        Object.fromEntries(Object.entries((args.validate ?? {}) as Record<string, unknown>).map(([name, rule]) => {
+          if (!['string', 'number', 'boolean', 'url'].includes(String(rule))) throw new Error(`dsh_browser_scrape: validate.${name} must be string, number, boolean, or url`)
+          return [name, rule as ScrapeValidationRule]
+        })),
       )
       return { count: result.count, items: items as never, ...validation !== undefined ? { validation: validation as never } : {} }
     },

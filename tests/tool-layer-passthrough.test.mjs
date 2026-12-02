@@ -177,7 +177,16 @@ test('dsh_browser_scrape reports required-field and type validation coverage', a
     { index: 1, field: 'title', reason: 'missing' },
     { index: 1, field: 'url', reason: 'expected-url' },
   ])
-  assert.match(tools.get('dsh_browser_scrape').output.render({}, result)[0].text, /validation: incomplete/u)
+  const rendered = tools.get('dsh_browser_scrape').output.render({}, result)[0].text
+  assert.match(rendered, /validation: incomplete/u)
+  assert.match(rendered, /"field":"title".*"reason":"missing"/u)
+  assert.match(rendered, /"field":"url".*"reason":"expected-url"/u)
+  const inherited = await tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['constructor'] }, { task: 'test' })
+  assert.equal(inherited.validation.coverage.constructor.present, 0)
+  await assert.rejects(
+    tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, validate: { title: 'numbre' } }, { task: 'test' }),
+    /validate\.title must be/u,
+  )
 })
 
 test('dsh_browser_a11y hands the selector on', async () => {
