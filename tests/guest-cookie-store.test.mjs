@@ -217,7 +217,7 @@ test('empty, corrupt and unwritable stores remain usable without disclosing stor
   rmSync(file)
   mkdirSync(file)
   assert.doesNotThrow(() => jar.setCookies(new URL('https://site.example/'), ['SECRET=value; Max-Age=3600']))
-  assert.equal(jar.getCookieHeader(new URL('https://site.example/')), undefined, 'a failed persistent write is rolled back instead of becoming a pending live login cookie')
+  assert.equal(jar.getCookieHeader(new URL('https://site.example/')), 'SECRET=value', 'a failed persistent write remains memory-only instead of being silently lost')
   assert.equal(loadGuestCookies(directory).getCookieHeader(new URL('https://site.example/')), undefined)
   assert.deepEqual(readdirSync(directory), [basename(file)])
 })

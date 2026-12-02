@@ -152,17 +152,19 @@ export class GuestCookieJar {
       return
     }
     if (transaction?.cookies !== undefined) {
-      this.replaceCookies(transaction.cookies)
-      this.dirtyKeys.clear()
-    }
-    let persisted = true
-    try {
-      persisted = this.setCookiesPrepared(target, values, script)
-    } finally {
-      if (!persisted && transaction !== undefined) {
-        this.replaceCookies(transaction.cookies ?? [])
-        this.dirtyKeys.clear()
+      const pending = new Map<string, ScopedCookie | undefined>()
+      for (const key of this.dirtyKeys) {
+        pending.set(key, [...this.store.values()].find(cookie => storedCookieKey(cookie) === key))
       }
+      this.replaceCookies(transaction.cookies)
+      for (const [key, cookie] of pending) {
+        for (const [storeKey, entry] of [...this.store]) if (storedCookieKey(entry) === key) this.store.delete(storeKey)
+        if (cookie !== undefined) this.store.set(`pending-${key}`, cookie)
+      }
+    }
+    try {
+      this.setCookiesPrepared(target, values, script)
+    } finally {
       transaction?.release()
     }
   }

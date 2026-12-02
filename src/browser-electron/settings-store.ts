@@ -533,7 +533,8 @@ export class SettingsStore {
    * @returns the settings after the merge.
    */
   update(patch: unknown): BrowserSettings {
-    return withSharedFileLockSync(this.file, () => {
+    try {
+      return withSharedFileLockSync(this.file, () => {
       // Re-read under the lock even when the mtime looks unchanged: the merge base must be the
       // newest committed document, not a snapshot another process has since replaced.
       this.cached = undefined
@@ -564,7 +565,11 @@ export class SettingsStore {
 
       }
       return merged
-    })
+      })
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('settings could not be saved')) throw error
+      throw new Error(`dsh-builtin-browser: settings could not be saved: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
 }
 
