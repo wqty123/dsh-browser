@@ -243,7 +243,7 @@ function SettingsRoot() {
     const compatible = preset === "compatible" || developer
     patch({
       actions: { allowExecute: developer, allowDownload: compatible, allowCredentialWrite: compatible },
-      credentials: { allowRead: true, agentPasswordFill: "off" },
+      credentials: { allowRead: compatible, agentPasswordFill: "off" },
       remoteView: { enabled: false },
     })
   }
