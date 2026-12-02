@@ -2,6 +2,7 @@
 /** Import a browser password CSV into the encrypted dsh-browser vault. */
 import { existsSync, readFileSync } from 'node:fs'
 import { credentialVaultPath, openCredentialVault } from '../lib/browser-electron/credential-vault.js'
+import { SettingsStore } from '../lib/browser-electron/settings-store.js'
 import { parsePasswordCsv } from './password-csv.mjs'
 
 const args = process.argv.slice(2)
@@ -16,8 +17,9 @@ if (file === undefined || args.includes('--help')) {
 function assertNodeReadableVault() {
   const file = credentialVaultPath()
   if (!existsSync(file)) {
-    if (process.platform === 'darwin' && process.env.DSH_BROWSER_ALLOW_FILE_KEY_IMPORT !== '1') {
-      throw new Error('no credential vault exists yet, and creating one outside the Desktop host would use the weaker file-key fallback on macOS; add the first credential in the browser settings, then rerun this importer')
+    const preference = new SettingsStore().get().credentials.keyProtection
+    if (process.platform === 'darwin' && preference !== 'file-key' && process.env.DSH_BROWSER_ALLOW_FILE_KEY_IMPORT !== '1') {
+      throw new Error('no credential vault exists yet, and creating one outside the Desktop host would use the weaker file-key fallback on macOS; add the first credential in the browser settings or explicitly choose Owner-only key file, then rerun this importer')
     }
     return
   }
