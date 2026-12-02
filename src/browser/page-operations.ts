@@ -7,6 +7,7 @@
  * @module dsh-browser/browser/page-operations
  */
 
+import type { PageEpoch } from './invocation.ts'
 import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
 
 /** The narrow runtime surface needed by typed fixed operations. */
@@ -125,4 +126,20 @@ export async function detectPageChallenge(
     throw new Error('browser: fixed page operation detectChallenge returned an invalid result')
   }
   return candidate as BrowserChallenge
+}
+
+/** Read the active document epoch through the fixed pageEpoch operation. */
+export async function readPageEpoch(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  signal?: AbortSignal,
+): Promise<PageEpoch | undefined> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'pageEpoch' }, signal), 'pageEpoch')
+  if (value === undefined) return undefined
+  const candidate = value as Partial<PageEpoch> | null
+  if (candidate === null || typeof candidate !== 'object'
+    || typeof candidate.frameId !== 'string' || typeof candidate.loaderId !== 'string' || typeof candidate.url !== 'string') {
+    throw new Error('browser: fixed page operation pageEpoch returned an invalid result')
+  }
+  return candidate as PageEpoch
 }

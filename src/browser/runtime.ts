@@ -8,7 +8,7 @@
  */
 
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
-import { a11yPage, contentPage, detectPageChallenge, readPageValue, scrapePage, snapshotPage, waitForPage } from './page-operations.ts'
+import { a11yPage, contentPage, detectPageChallenge, readPageEpoch, readPageValue, scrapePage, snapshotPage, waitForPage } from './page-operations.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -261,8 +261,7 @@ export class BrowserRuntime extends Service {
 
   /** Main-document epoch for correlation, when the selected carrier can read it. */
   async pageEpoch(session: BrowserSessionId, signal?: AbortSignal): Promise<PageEpoch | undefined> {
-    const provider = this.resolveProvider(session)
-    return provider.pageEpoch?.(session, signal)
+    return readPageEpoch(this, session, signal)
   }
 
 

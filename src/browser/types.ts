@@ -22,7 +22,6 @@ export type BrowserSessionId = import('./handles.ts').BrowserSessionWireId
  * operation every provider shares; the seam deliberately keeps the request
  * minimal so a provider swap never changes how the model asks.
  */
-import type { PageEpoch } from './invocation.ts'
 
 export interface BrowserNavigateRequest {
   /**
@@ -414,6 +413,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'pulse' }
   | { readonly operation: 'snapshot' }
   | { readonly operation: 'detectChallenge' }
+  | { readonly operation: 'pageEpoch' }
   | ({ readonly operation: 'waitFor' } & BrowserWaitRequest)
   | ({ readonly operation: 'a11y' } & BrowserA11yRequest)
   | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string } }
@@ -722,9 +722,6 @@ export interface BrowserProvider {
   execute(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
   /** Fill one vault credential by id without exposing its password through the browser seam. */
   fillSavedLogin?(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult>
-
-  /** Read the active main-document epoch without starting or recreating a page, when the carrier exposes one. */
-  pageEpoch?(session: BrowserSessionId, signal?: AbortSignal): Promise<PageEpoch | undefined>
 
   /** Execute one fixed browser operation without granting arbitrary page scripting. */
   pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
