@@ -60,6 +60,8 @@ function harness(t, channel, discover = () => new Promise(() => {})) {
     browser: { registerPanelProvider(factory) {
       panelFactory = factory
       return () => { panelFactory = undefined }
+    }, registerVisitedHistory() {
+      return () => {}
     }, registerBrowserProvider(provider) {
       if (failRegistration) { failRegistration = false; throw new Error('registration failed') }
       current = provider.host

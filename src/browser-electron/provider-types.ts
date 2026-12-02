@@ -354,12 +354,11 @@ export interface ElectronBrowserProviderConfig {
   /** Session operation journal. Defaults to an in-memory journal scoped to this carrier instance. */
   readonly operationJournal?: import('../browser/types.ts').BrowserOperationJournal
   /**
-   * Persistent visited-page journal injected by the composition root. The carrier appends and reads
-   * through this narrow port; it never opens or chooses the storage file itself.
+   * Persistent visited-page journal injected by the composition root. The carrier appends through
+   * this narrow write port; it never opens, chooses, or projects the storage file itself.
    */
   readonly visitedHistory?: {
     append(page: VisitedPage): void
-    list(options?: { readonly limit?: number; readonly domain?: string; readonly query?: string; readonly session?: string }): readonly VisitedPage[]
     updateLimits(limits: { readonly maxEntries?: number; readonly maxAgeDays?: number }): void
     prune(): void
   }

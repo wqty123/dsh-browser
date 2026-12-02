@@ -76,7 +76,8 @@ test('the browsing history of a closed window survives', async () => {
       return ''
     }
   }
-  const p = new ElectronBrowserProvider(host, { visitedHistory: new HistoryStore(file) })
+  const store = new HistoryStore(file)
+  const p = new ElectronBrowserProvider(host, { visitedHistory: store })
   const sid = await p.open('task-1')
   await p.navigate(sid, { url: 'https://example.com/kept' })
 
@@ -90,7 +91,7 @@ test('the browsing history of a closed window survives', async () => {
 
   assert.equal(p.exists(sid), false, 'session ended')
   assert.ok(read().includes('/kept'), 'history is not part of the session')
-  assert.equal(p.visited()[0].url, 'https://example.com/kept', 'still listable afterwards')
+  assert.equal(store.list()[0].url, 'https://example.com/kept', 'still listable afterwards')
 })
 
 test('a notice for an unknown window is ignored, never thrown', async () => {

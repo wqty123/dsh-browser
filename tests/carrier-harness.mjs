@@ -38,6 +38,7 @@ export function carrierHarness(t, { channel = 'sidebar', discover = async () => 
     get(name) { if (name === 'connection') return { authorizeIndex() { return true } } },
     browser: {
       registerPanelProvider(factory) { panelFactory = factory; return () => { panelFactory = undefined } },
+      registerVisitedHistory() { return () => {} },
       registerBrowserProvider(provider) { current = provider.host; registered.push(current); return () => {} },
     },
     effect(fn) { const dispose = fn(); if (dispose) disposers.push(dispose) },

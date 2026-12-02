@@ -703,6 +703,11 @@ export interface BrowserOperationJournal {
   clear(session: BrowserSessionId): void
 }
 
+/** Read-side projection of the host-owned persistent visited-page history. */
+export interface BrowserVisitedHistoryReader {
+  list(options?: { readonly limit?: number; readonly domain?: string; readonly query?: string; readonly session?: string }): readonly VisitedPage[]
+}
+
 export interface BrowserProvider {
   readonly id: string
   /** Session operation journal owned outside the carrier implementation. */
@@ -776,13 +781,6 @@ export interface BrowserProvider {
   flushAuth(session: BrowserSessionId): Promise<readonly ExportedCookie[]>
   /** Import cookies into the session (restore login state). */
   restoreAuth(session: BrowserSessionId, cookies: readonly ExportedCookie[]): Promise<number>
-  /**
-   * Persisted visits, newest first: what survives the browser process, so a
-   * human or an Agent can find a page again after the interface was closed.
-   * @param options - result cap and an optional hostname filter.
-   * @returns the retained visits (empty when history is disabled).
-   */
-  visited(options?: { readonly limit?: number; readonly domain?: string }): readonly VisitedPage[]
   /**
    * Optional: whether a session is still live. A session can end outside the
    * tool layer — the human closed the browser window — so a cached id must be

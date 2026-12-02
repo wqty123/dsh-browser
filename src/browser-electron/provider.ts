@@ -370,15 +370,6 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
       .catch(() => { /* best-effort: history is never worth surfacing an error */ })
   }
 
-  /**
-   * List persisted visits, newest first — what `dsh_browser_visited` reads back.
-   * @param options - result cap and an optional hostname filter.
-   * @returns the matching visits, or an empty list when history is disabled.
-   */
-  visited(options: { readonly limit?: number; readonly domain?: string; readonly query?: string; readonly session?: string } = {}): readonly VisitedPage[] {
-    return this.historyStore?.list(options) ?? []
-  }
-
   /** Close the session and destroy all its views. Idempotent. `releasePages` asks for the
    *  conversation's pages to go too — the explicit reset's "close it entirely" — instead of
    *  leaving that to the session-end setting. */
