@@ -52,9 +52,13 @@ export async function handleAudit(request: IncomingMessage, response: ServerResp
     return
   }
   if (request.method === 'DELETE') {
+    const durableCleared = deps.persistent?.clear() ?? true
+    if (!durableCleared) {
+      replyJson(response, 500, { ok: false, error: 'audit-clear-failed' })
+      return
+    }
     browserAudit.clear()
     browserInvocations.clear()
-    deps.persistent?.clear()
     replyJson(response, 200, { ok: true, cleared: true })
     return
   }

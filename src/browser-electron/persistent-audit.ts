@@ -115,15 +115,21 @@ export class PersistentAuditStore {
     return fresh.length > this.maxEntries ? fresh.slice(-this.maxEntries) : fresh
   }
 
-  clear(): void {
+  clear(): boolean {
+    let cleared = false
     try {
       withSharedFileLockSync(this.file, () => rmSync(this.file, { force: true }))
+      cleared = !existsSync(this.file)
     } catch {
-      try { rmSync(this.file, { force: true }) } catch { /* best-effort */ }
+      try { rmSync(this.file, { force: true }) } catch { /* reported below */ }
+      cleared = !existsSync(this.file)
     }
-    this.knownEntries = 0
-    this.appendedSincePrune = 0
-    this.nextExpiryAt = Infinity
+    if (cleared) {
+      this.knownEntries = 0
+      this.appendedSincePrune = 0
+      this.nextExpiryAt = Infinity
+    }
+    return cleared
   }
 
   prune(): void {

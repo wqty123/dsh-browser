@@ -66,7 +66,7 @@ test('clear removes durable evidence and invocation persistence is best-effort',
   const store = new PersistentAuditStore(file)
   store.append(receipt())
   assert.equal(existsSync(file), true)
-  store.clear()
+  assert.equal(store.clear(), true)
   assert.equal(existsSync(file), false)
   assert.deepEqual(store.list(), [])
 
