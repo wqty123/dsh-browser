@@ -196,6 +196,9 @@ export interface BrowserSettings {
   }
 }
 
+/** Version of the settings document envelope written by this plugin. */
+export const SETTINGS_SCHEMA = 'dsh.browser.settings/v1'
+
 /** Defaults for every switch: the documented out-of-the-box behaviour. */
 export const DEFAULT_SETTINGS: BrowserSettings = {
   history: { enabled: true, maxEntries: 5_000, maxAgeDays: 90 },
@@ -480,6 +483,19 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
 }
 
 /**
+ * Parse a settings document envelope. Documents written before versioning have no schema key
+ * and are the legacy v0 input of v1; a different schema is unknown rather than reinterpreted.
+ */
+function parseSettingsDocument(body: string): unknown {
+  const parsed = JSON.parse(body) as unknown
+  if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const schema = (parsed as { schema?: unknown }).schema
+    if (schema !== undefined && schema !== SETTINGS_SCHEMA) throw new Error('unsupported settings schema')
+  }
+  return parsed
+}
+
+/**
  * File-backed settings with an in-memory snapshot. Reads re-stat the file so an
  * edit from another process (or the settings panel writing through a second
  * code path) is picked up without a restart; writes are serialized across local processes and atomic at the
@@ -547,7 +563,7 @@ export class SettingsStore {
       // value in it: the document looked correct, and the plugin quietly ran on
       // defaults — including switches the user had just turned off.
       const body = text?.replace(/^\uFEFF/, '')
-      this.cached = body === undefined ? DEFAULT_SETTINGS : resolveSettings(JSON.parse(body), m => this.log?.(m))
+      this.cached = body === undefined ? DEFAULT_SETTINGS : resolveSettings(parseSettingsDocument(body), m => this.log?.(m))
     } catch {
       // A document that EXISTS but cannot be parsed is not the same as no document at all: the
       // first is a corrupted or half-written file whose contents were the operator's decisions,
@@ -576,7 +592,7 @@ export class SettingsStore {
       const merged = resolveSettings(deepMerge(current as unknown as Record<string, unknown>, patch), m => this.log?.(m))
       try {
         mkdirSync(dirname(this.file), { recursive: true })
-        const serialized = `${JSON.stringify(merged, null, 2)}\n`
+        const serialized = `${JSON.stringify({ schema: SETTINGS_SCHEMA, ...merged }, null, 2)}\n`
         writeFileAtomic(this.file, serialized)
         if (readFileSync(this.file, 'utf8') === serialized) {
           this.cached = merged

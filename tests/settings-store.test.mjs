@@ -216,3 +216,27 @@ test('a settings file written with a UTF-8 BOM is still honoured', () => {
   assert.equal(settings.ui.virtualCursor, false)
   assert.equal(settings.history.enabled, DEFAULT_SETTINGS.history.enabled, 'unspecified fields keep defaults')
 })
+
+
+test('settings writes carry a schema envelope while legacy unversioned documents still read', () => {
+  const file = settingsFile()
+  const store = new SettingsStore(file)
+  store.update({ ui: { quiet: true } })
+  const written = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(written.schema, 'dsh.browser.settings/v1')
+  assert.equal(written.ui.quiet, true)
+
+  writeFileSync(file, JSON.stringify({ ui: { quiet: false }, credentials: { allowRead: true } }))
+  const legacy = new SettingsStore(file).get()
+  assert.equal(legacy.ui.quiet, false)
+  assert.equal(legacy.credentials.allowRead, true)
+})
+
+test('an unknown future settings schema fails closed instead of being reinterpreted', () => {
+  const file = settingsFile()
+  writeFileSync(file, JSON.stringify({ schema: 'dsh.browser.settings/v99', credentials: { allowRead: true }, actions: { allowExecute: true } }))
+  const settings = new SettingsStore(file).get()
+  assert.equal(settings.credentials.allowRead, false)
+  assert.equal(settings.actions.allowExecute, false)
+  assert.equal(settings.actions.allowDownload, false)
+})
