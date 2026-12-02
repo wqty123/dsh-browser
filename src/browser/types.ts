@@ -676,8 +676,8 @@ export interface BrowserProvider {
   readonly id: string
   /** Physical carrier label for diagnostics when it differs from the implementation id. */
   readonly carrierName?: string
-  /** Self-reported carrier capabilities. Optional during the CarrierPort migration. */
-  readonly capabilities?: BrowserCarrierCapabilities
+  /** Self-reported carrier capabilities: the mechanism contract behind this execution port. */
+  readonly capabilities: BrowserCarrierCapabilities
   /** Cheap local usability check; must not make network calls. */
   available(): boolean
   /**
@@ -720,7 +720,7 @@ export interface BrowserProvider {
   pageEpoch?(session: BrowserSessionId, signal?: AbortSignal): Promise<PageEpoch | undefined>
 
   /** Execute one fixed browser operation without granting arbitrary page scripting. */
-  pageOperation?(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
+  pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
   /** Wait until the page is ready (and optional URL/selector match). Honor `signal` for cancellation. */
   waitFor(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult>
   /** Produce an AI-friendly snapshot of the active tab. */

@@ -7,7 +7,6 @@
  * @module dsh-browser/browser
  */
 
-import { pageOperationScript } from './page-probe.ts'
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
@@ -389,10 +388,10 @@ export class BrowserRuntime extends Service {
   /** Execute one provider-owned page operation with validated operation names. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
     const provider = this.resolveProvider(session)
-    // Legacy providers retain their execute permission checks.
-    return provider.pageOperation
-      ? provider.pageOperation(session, request, signal)
-      : provider.execute(session, { script: pageOperationScript(request), trustedInternal: true }, signal)
+    if (typeof provider.pageOperation !== 'function') {
+      throw new BrowserError('browser: carrier cannot execute fixed page operations', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
+    }
+    return provider.pageOperation(session, request, signal)
   }
 
   /** Wait until the session's page is ready (and optional URL/selector match). */

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ElectronBrowserProvider, ELECTRON_CARRIER_CAPABILITIES } from '../lib/browser-electron/provider.js'
 import { testTab } from './canonical-fixtures.mjs'
+import { Context } from '@deepseek-ai/cordis'
+import { BrowserRuntime } from '../lib/browser/runtime.js'
 
 test('Electron provider self-reports CDP automation capabilities without implying host-specific support', () => {
   const provider = new ElectronBrowserProvider({
@@ -17,4 +19,21 @@ test('Electron provider self-reports CDP automation capabilities without implyin
   assert.equal(provider.capabilities.features.includes('browser.download'), false)
   assert.equal(provider.capabilities.features.includes('maintenance.patch'), false)
   provider.dispose()
+})
+
+test('fixed page operations are a mandatory carrier port and never fall back to arbitrary execute', async t => {
+  const ctx = new Context()
+  new BrowserRuntime(ctx)
+  t.after(() => ctx.fiber.dispose())
+  let executed = false
+  ctx.browser.registerBrowserProvider({
+    id: 'legacy-without-page-operation',
+    available: () => true,
+    execute: async () => { executed = true; return { ok: true, value: 'probe' } },
+  })
+  await assert.rejects(
+    ctx.browser.pageOperation('browser:session', { operation: 'url' }),
+    /fixed page operations/,
+  )
+  assert.equal(executed, false)
 })
