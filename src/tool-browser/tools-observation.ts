@@ -147,6 +147,19 @@ function validateScrapeItems(items: readonly Record<string, unknown>[], required
   return { complete: errors.length === 0, coverage, errors: errors.slice(0, 5), ...errors.length > 5 ? { truncatedErrors: errors.length - 5 } : {} }
 }
 
+function snapshotCost(state: ToolScope['state'], key: string, rendered: string, full: string, diff: boolean): void {
+  const cost = state.snapshotCostByTask.get(key) ?? { snapshots: 0, characters: 0, estimatedTokens: 0, diffSnapshots: 0, diffCharacters: 0, fullCharacters: 0 }
+  cost.snapshots += 1
+  cost.characters += rendered.length
+  cost.estimatedTokens += Math.ceil(rendered.length / 4)
+  if (diff) {
+    cost.diffSnapshots += 1
+    cost.diffCharacters += rendered.length
+    cost.fullCharacters += full.length
+  }
+  state.snapshotCostByTask.set(key, cost)
+}
+
 export function observationTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   const tools: ToolDefinition[] = []
@@ -216,11 +229,15 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         if (!oldest.done) state.snapshotBaselines.delete(oldest.value)
       }
       state.snapshotBaselines.set(baselineKey, projected)
+      const challenge = snapshot.challenge !== undefined ? reportChallenge(snapshot.challenge, snapshot.url) : undefined
+      const fullText = formatSnapshot(projected, { coords: args.coords === true })
+      const rendered = diff !== undefined ? `${diff}${challengeBanner(challenge)}` : fullText
+      snapshotCost(state, key, rendered, fullText, diff !== undefined)
       return {
         ...projected,
         truncated: snapshot.truncated,
         ...diff !== undefined ? { diff } : {},
-        ...snapshot.challenge !== undefined ? { challenge: reportChallenge(snapshot.challenge, snapshot.url) } : {},
+        ...challenge !== undefined ? { challenge } : {},
       }
     },
   }))
@@ -559,11 +576,14 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       schema: {
         type: 'object',
         additionalProperties: false,
-        properties: { summary: { type: 'object', additionalProperties: true, required: true } },
+        properties: {
+          summary: { type: 'object', additionalProperties: true, required: true },
+          snapshotCost: { type: 'object', additionalProperties: true },
+        },
       },
       render: (_args, value) => {
         const row = value.summary as ProbeRow
-        return [{ type: 'text', text: [
+        const lines = [
           `${String(row.url)}`,
           `${String(row.title)}`,
           `${String(row.readyState)}, ${String(row.pending)} in flight, quiet ${String(row.quietMs)}ms`,
@@ -571,7 +591,11 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           `viewport ${String(row.vpWidth)}×${String(row.vpHeight)} @${String(row.dpr)} (window ${String(row.winWidth)}×${String(row.winHeight)})`,
           row.selection ? `selection: ${String(row.selection)}` : 'no selection',
           String(row.text ?? ''),
-        ].join('\n') }]
+        ]
+        const cost = value.snapshotCost as { snapshots?: number; characters?: number; estimatedTokens?: number; diffCharacters?: number; fullCharacters?: number } | undefined
+        if (cost !== undefined) lines.push(`snapshot cost: ${String(cost.snapshots)} observation(s), ${String(cost.characters)} chars, ~${String(cost.estimatedTokens)} tokens`)
+        if (cost !== undefined && Number(cost.diffCharacters) > 0) lines.push(`diff output avoided ~${Math.max(0, Math.ceil((Number(cost.fullCharacters) - Number(cost.diffCharacters)) / 4))} tokens vs full snapshots`)
+        return [{ type: 'text', text: lines.join('\n') }]
       },
     },
     timeoutMs,
@@ -583,7 +607,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, key, agentOf(exec))
       await installProbe(browser, session, exec.signal)
       const summary = await probe<ProbeRow>(browser, session, 'summary', [], exec.signal)
-      return { summary }
+      const cost = state.snapshotCostByTask.get(key)
+      return { summary, ...cost !== undefined ? { snapshotCost: { ...cost } } : {} }
     },
   }))
 

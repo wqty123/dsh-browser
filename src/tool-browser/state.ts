@@ -105,12 +105,14 @@ export interface ToolBrowserState {
   pendingPanelOpens: Map<string, Promise<void>>
   /** Last projected snapshot per task/session, used only when the caller asks for a diff. */
   snapshotBaselines: Map<string, unknown>
+  /** Rendered snapshot cost per task: measured output, not model billing. */
+  snapshotCostByTask: Map<string, { snapshots: number; characters: number; estimatedTokens: number; diffSnapshots: number; diffCharacters: number; fullCharacters: number }>
 }
 
 export function createState(authority = new SessionAuthority()): ToolBrowserState {
   return {
     authority, sessionsByTask: authority.sessions, pendingOpens: authority.pending, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), panelUrlByTask: authority.panels, pendingPanelOpens: new Map(),
+    restrictedByTask: new Map(), panelUrlByTask: authority.panels, pendingPanelOpens: new Map(), snapshotCostByTask: new Map(),
   }
 }
 

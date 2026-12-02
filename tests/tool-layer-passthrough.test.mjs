@@ -197,6 +197,34 @@ test('dsh_browser_scrape reports required-field and type validation coverage', a
   )
 })
 
+test('snapshot cost is accumulated and exposed through compact state', async () => {
+  const summary = {
+    url: 'https://example.com/', title: 'Example Domain', readyState: 'complete', pending: 0, quietMs: 10,
+    inputs: 0, buttons: 1, links: 0, scrollY: 0, vpWidth: 800, vpHeight: 600, dpr: 1,
+    winWidth: 800, winHeight: 600, selection: '', text: 'hello',
+  }
+  const browser = fakeBrowser({
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '11' }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify(summary) }
+      throw new Error('unexpected page operation')
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  const value = await tools.get('dsh_browser_state').execute({}, { task: 'test' })
+  assert.equal(value.snapshotCost.snapshots, 2)
+  assert.ok(value.snapshotCost.characters > 0)
+  assert.ok(value.snapshotCost.estimatedTokens > 0)
+  assert.equal(value.snapshotCost.diffSnapshots, 1)
+  const rendered = tools.get('dsh_browser_state').output.render({}, value)[0].text
+  assert.match(rendered, /snapshot cost: 2 observation\(s\)/u)
+  assert.match(rendered, /diff output avoided/u)
+})
+
 test('dsh_browser_a11y hands the selector on', async () => {
   const { ctx, tools } = makeContext({ browser: fakeBrowser() })
   apply(ctx, { surface: 'tools' })
