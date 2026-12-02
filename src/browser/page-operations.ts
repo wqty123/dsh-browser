@@ -8,7 +8,7 @@
  */
 
 import type { PageEpoch } from './invocation.ts'
-import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserSetValueRequest, BrowserSetValueResult, BrowserCheckRequest, BrowserSelectRequest, BrowserSelectResult, BrowserClearRequest, BrowserFillRequest, BrowserFillResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
+import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserSetValueRequest, BrowserSetValueResult, BrowserClickRequest, BrowserElementTarget, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest, BrowserCheckRequest, BrowserSelectRequest, BrowserSelectResult, BrowserClearRequest, BrowserFillRequest, BrowserFillResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
 
 /** The narrow runtime surface needed by typed fixed operations. */
 export interface PageOperationRunner {
@@ -67,6 +67,74 @@ export async function readPageValue(
   return candidate as BrowserGetValueResult
 }
 
+
+
+/** Read the void result of a fixed operation that completes by effect rather than value. */
+function operationVoid(result: BrowserExecuteResult, operation: string): void {
+  const value = operationValue(result, operation)
+  if (value !== undefined && value !== null) throw new Error(`browser: fixed page operation ${operation} returned an invalid result`)
+}
+
+/** Click through the fixed input operation. */
+export async function clickPage(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserClickRequest | { readonly target: BrowserElementTarget },
+  signal?: AbortSignal,
+): Promise<void> {
+  operationVoid(await browser.pageOperation(session, { operation: 'click', ...request }, signal), 'click')
+}
+
+/** Click a coordinate sequence through the fixed input operation. */
+export async function clickPageSequence(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserClickSequenceRequest,
+  signal?: AbortSignal,
+): Promise<BrowserClickSequenceResult> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'clickSequence', ...request }, signal), 'clickSequence')
+  const candidate = value as Partial<BrowserClickSequenceResult> | null
+  if (candidate === null || typeof candidate !== 'object' || typeof candidate.clicked !== 'number') {
+    throw new Error('browser: fixed page operation clickSequence returned an invalid result')
+  }
+  return candidate as BrowserClickSequenceResult
+}
+
+/** Type text through the fixed input operation. */
+export async function typePageText(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserTypeRequest,
+  signal?: AbortSignal,
+): Promise<BrowserTypeResult> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'type', ...request }, signal), 'type')
+  if (value === undefined || value === null) return {}
+  const candidate = value as Partial<BrowserTypeResult> | null
+  if (candidate === null || typeof candidate !== 'object' || (candidate.sensitive !== undefined && typeof candidate.sensitive !== 'boolean')) {
+    throw new Error('browser: fixed page operation type returned an invalid result')
+  }
+  return candidate as BrowserTypeResult
+}
+
+/** Scroll through the fixed input operation. */
+export async function scrollPage(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserScrollRequest,
+  signal?: AbortSignal,
+): Promise<void> {
+  operationVoid(await browser.pageOperation(session, { operation: 'scroll', ...request }, signal), 'scroll')
+}
+
+/** Press one named key through the fixed input operation. */
+export async function pressPageKey(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserKeyRequest,
+  signal?: AbortSignal,
+): Promise<void> {
+  operationVoid(await browser.pageOperation(session, { operation: 'key', ...request }, signal), 'key')
+}
 
 /** Set one element value through the fixed form operation. */
 export async function setPageValue(

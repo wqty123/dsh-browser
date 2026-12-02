@@ -65,6 +65,11 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (request.operation === 'selectOption') return { ok: true, value: await this.selectOption(session, request, signal) }
     if (request.operation === 'clearField') return { ok: true, value: await this.clearField(session, request, signal) }
     if (request.operation === 'fillForm') return { ok: true, value: await this.fillForm(session, request, signal) }
+    if (request.operation === 'click') { await this.click(session, request, signal); return { ok: true, value: null } }
+    if (request.operation === 'clickSequence') return { ok: true, value: await this.clickSequence(session, request, signal) }
+    if (request.operation === 'type') return { ok: true, value: await this.type(session, request, signal) }
+    if (request.operation === 'scroll') { await this.scroll(session, request, signal); return { ok: true, value: null } }
+    if (request.operation === 'key') { await this.key(session, request, signal); return { ok: true, value: null } }
     if (request.operation === 'scrape' || request.operation === 'content' || request.operation === 'getValue') {
       const host: ScrapeOperationHost & ContentOperationHost & GetValueOperationHost = {
         contentMaxChars: this.contentMaxChars,
@@ -153,7 +158,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
    * Click at viewport coordinates, or at a located element's center when a
    * `target` (css/text/xpath) is given. CDP mousePressed + mouseReleased.
    */
-  async click(
+  protected async click(
     session: BrowserSessionId,
     request: BrowserClickRequest | { readonly target: BrowserElementTarget },
     signal?: AbortSignal,
@@ -305,7 +310,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
    * @param signal - cancellation between points.
    * @returns how many points landed, and where it stopped if it did not finish.
    */
-  async clickSequence(
+  protected async clickSequence(
     session: BrowserSessionId,
     request: BrowserClickSequenceRequest,
     signal?: AbortSignal,
@@ -366,9 +371,9 @@ export abstract class ProviderInteraction extends ProviderObservation {
    * Type into the focused element, or focus a located element (css/text/xpath)
    * first and then insert the text.
    */
-  async type(
+  protected async type(
     session: BrowserSessionId,
-    request: BrowserTypeRequest | { readonly target: BrowserElementTarget },
+    request: BrowserTypeRequest,
     signal?: AbortSignal,
   ): Promise<BrowserTypeResult> {
     const s = this.session(session)
@@ -377,10 +382,11 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // goes to the handle `present` reports instead of this one.
     const locateHandle = this.activeTab(s).handle
     signal?.throwIfAborted()
-    const hasTarget = 'target' in request
+    const target = request.target
+    const hasTarget = target !== undefined
     if (hasTarget) {
       const locateMs = PROVIDER_TIMEOUTS.lookup
-      const script = this.buildTargetScript(request.target, locateMs, `
+      const script = this.buildTargetScript(target, locateMs, `
         el.focus()
         return { ok: true }
       `)
@@ -389,7 +395,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       const cursorPoint = scriptPoint(out)
       if (cursorPoint !== undefined) this.showCursor(locateTab.handle, cursorPoint.x, cursorPoint.y, 'click', 'type', true)
     }
-    const text = 'text' in request ? request.text : ''
+    const text = request.text
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     // Input.insertText goes through the Input domain: same display-surface
     // requirement as click/key. It also reports which view is active once the barrier has
@@ -431,7 +437,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */
-  async scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void> {
+  protected async scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -464,7 +470,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Press one named key (Enter/Tab/arrows/…) via CDP key events. */
-  async key(session: BrowserSessionId, request: BrowserKeyRequest, signal?: AbortSignal): Promise<void> {
+  protected async key(session: BrowserSessionId, request: BrowserKeyRequest, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
     signal?.throwIfAborted()
     const spec = KEY_SPECS[request.key]

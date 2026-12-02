@@ -125,6 +125,9 @@ test('page observation, readiness, and challenge projections compose the fixed o
       if (request.operation === 'selectOption') return { ok: true, value: { value: 'cn', text: 'China' } }
       if (request.operation === 'clearField') return { ok: true, value: { cleared: true } }
       if (request.operation === 'fillForm') return { ok: true, value: { fields: [{ ok: true, target: 'name' }], submitted: false } }
+      if (request.operation === 'click' || request.operation === 'scroll' || request.operation === 'key') return { ok: true, value: null }
+      if (request.operation === 'clickSequence') return { ok: true, value: { clicked: 2 } }
+      if (request.operation === 'type') return { ok: true, value: {} }
       return { ok: false, exception: 'unexpected operation' }
     },
   })
@@ -139,7 +142,12 @@ test('page observation, readiness, and challenge projections compose the fixed o
   assert.deepEqual(await ctx.browser.selectOption('browser:session', { target: { by: 'css', value: '#x' }, optionText: 'China' }), { value: 'cn', text: 'China' })
   assert.deepEqual(await ctx.browser.clearField('browser:session', { target: { by: 'css', value: '#x' } }), { cleared: true })
   assert.deepEqual(await ctx.browser.fillForm('browser:session', { fields: [] }), { fields: [{ ok: true, target: 'name' }], submitted: false })
-  assert.deepEqual(operations, ['snapshot', 'a11y', 'waitFor', 'detectChallenge', 'pageEpoch', 'fillSavedLogin', 'setValue', 'check', 'selectOption', 'clearField', 'fillForm'])
+  await ctx.browser.click('browser:session', { x: 1, y: 2 })
+  assert.deepEqual(await ctx.browser.clickSequence('browser:session', { points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }), { clicked: 2 })
+  assert.deepEqual(await ctx.browser.type('browser:session', { text: 'hello' }), {})
+  await ctx.browser.scroll('browser:session', { deltaY: 10 })
+  await ctx.browser.key('browser:session', { key: 'Enter' })
+  assert.deepEqual(operations, ['snapshot', 'a11y', 'waitFor', 'detectChallenge', 'pageEpoch', 'fillSavedLogin', 'setValue', 'check', 'selectOption', 'clearField', 'fillForm', 'click', 'clickSequence', 'type', 'scroll', 'key'])
 })
 
 test('history replay is runtime orchestration and preserves replay marker entries', async t => {
@@ -153,10 +161,14 @@ test('history replay is runtime orchestration and preserves replay marker entrie
     available: () => true,
     operationJournal: journal,
     navigate: async (_session, request) => calls.push(['navigate', request]),
-    click: async (_session, request) => calls.push(['click', request]),
-    type: async (_session, request) => calls.push(['type', request]),
-    scroll: async (_session, request) => calls.push(['scroll', request]),
-    key: async (_session, request) => calls.push(['key', request]),
+    pageOperation: async (_session, request) => {
+      const { operation, ...params } = request
+      if (operation === 'click' || operation === 'type' || operation === 'scroll' || operation === 'key') {
+        calls.push([operation, params])
+        return { ok: true, value: operation === 'type' ? {} : null }
+      }
+      return { ok: false, exception: 'unexpected operation' }
+    },
     execute: async (_session, request) => {
       calls.push(['execute', request])
       return { ok: true, value: 'done' }

@@ -8,7 +8,7 @@
  */
 
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
-import { a11yPage, checkPageControl, clearPageField, contentPage, detectPageChallenge, fillPageForm, readPageEpoch, readPageValue, scrapePage, selectPageOption, setPageValue, snapshotPage, waitForPage } from './page-operations.ts'
+import { a11yPage, checkPageControl, clearPageField, clickPage, clickPageSequence, contentPage, detectPageChallenge, fillPageForm, readPageEpoch, readPageValue, pressPageKey, scrapePage, scrollPage, selectPageOption, setPageValue, snapshotPage, typePageText, waitForPage } from './page-operations.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -418,21 +418,21 @@ export class BrowserRuntime extends Service {
 
   /** Click at viewport coordinates (or a located element) through the selected provider. */
   async click(session: BrowserSessionId, request: BrowserClickRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).click(session, request, signal)
+    return clickPage(this, session, request, signal)
   }
 
   /** Click several points in order through the selected provider. */
   async clickSequence(session: BrowserSessionId, request: BrowserClickSequenceRequest, signal?: AbortSignal): Promise<BrowserClickSequenceResult> {
-    return this.resolveProvider(session).clickSequence(session, request, signal)
+    return clickPageSequence(this, session, request, signal)
   }
   /** Type into the focused element (or a located one) through the selected provider. */
-  async type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<BrowserTypeResult> {
-    return this.resolveProvider(session).type(session, request, signal)
+  async type(session: BrowserSessionId, request: BrowserTypeRequest, signal?: AbortSignal): Promise<BrowserTypeResult> {
+    return typePageText(this, session, request, signal)
   }
 
   /** Scroll the session's page through the selected provider. */
   async scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).scroll(session, request, signal)
+    return scrollPage(this, session, request, signal)
   }
 
   /** Go back in the session's page history through the selected provider. */
@@ -447,7 +447,7 @@ export class BrowserRuntime extends Service {
 
   /** Press one named key through the selected provider. */
   async key(session: BrowserSessionId, request: BrowserKeyRequest, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).key(session, request, signal)
+    return pressPageKey(this, session, request, signal)
   }
 
   /** Fill a form's fields in one batch through the selected provider. */
