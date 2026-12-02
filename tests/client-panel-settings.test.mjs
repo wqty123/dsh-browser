@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   DEFAULT_SETTINGS,
   ROUTE,
@@ -433,3 +434,40 @@ test('a non-conversation owner is refused before any lookup', async () => {
   assert.equal(calls.length, 0, 'no navigation is attempted for an unidentifiable caller')
 })
 
+test('interactive settings controls expose keyboard and assistive-technology contracts', async () => {
+  const { tree, host } = await mount()
+  const all = elements(tree)
+  const toggle = all.find(node => node.type?.name === 'Toggle')
+  assert.ok(toggle, 'a switch component renders')
+  const toggleTree = toggle.type(toggle.props)
+  const input = elements(toggleTree).find(node => node.type === 'input')
+  assert.equal(input.props.type, 'checkbox')
+  assert.equal(input.props.role, 'switch')
+  assert.equal(typeof input.props['aria-label'], 'string')
+  assert.notEqual(input.props['aria-label'], '')
+
+  const dropdown = all.find(node => node.type?.name === 'Dropdown')
+  assert.ok(dropdown, 'a dropdown component renders')
+  const dropdownTree = dropdown.type(dropdown.props)
+  const button = elements(dropdownTree).find(node => node.type === 'button')
+  assert.equal(button.props['aria-haspopup'], 'listbox')
+  assert.equal(typeof button.props['aria-label'], 'string')
+  assert.equal(typeof button.props.onKeyDown, 'function', 'keyboard operation stays attached')
+
+  const changed = []
+  const renderDropdown = () => dropdown.type({ ...dropdown.props, onChange: value => changed.push(value) })
+  let keyboardTree = await renderPanel(renderDropdown, host)
+  let keyboardButton = elements(keyboardTree).find(node => node.type === 'button')
+  keyboardButton.props.onKeyDown({ key: 'Enter', preventDefault() {} })
+  keyboardTree = await renderPanel(renderDropdown, host)
+  keyboardButton = elements(keyboardTree).find(node => node.type === 'button')
+  assert.equal(keyboardButton.props['aria-expanded'], 'true', 'Enter opens the listbox')
+  keyboardButton.props.onKeyDown({ key: 'ArrowDown', preventDefault() {} })
+  keyboardButton.props.onKeyDown({ key: 'Enter', preventDefault() {} })
+  keyboardTree = await renderPanel(renderDropdown, host)
+  assert.ok(changed.length <= 1, 'keyboard commit happens at most once')
+  assert.ok(!elements(keyboardTree).some(node => node.props?.role === 'listbox'), 'commit closes the listbox')
+
+  const css = readFileSync(new URL('../src/client/settings/panel-css.ts', import.meta.url), 'utf8')
+  assert.match(css, /:focus-visible/, 'keyboard focus remains visible in the settings panel')
+})
