@@ -2,7 +2,7 @@ import { CARRIER_CALL_TIMEOUT_MS, CARRIER_DOWNLOAD_TIMEOUT_MS, CARRIER_PROBE_TIM
 /** Drive the visible sidebar guest through canonical, bridge-bound handles. */
 import { BridgeConnection, type BridgeEndpoint } from './bridge-connection.ts'
 import { readFileSync } from 'node:fs'
-import { bridgeEndpointPath } from './paths.ts'
+import { bridgeEndpointPath } from '../host/paths.ts'
 import { randomUUID } from 'node:crypto'
 import { readTabHandle, resolveSessionHandle, resolveTabHandle, sessionWireId, tabWireId, type BrowserSessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import type { CommandOptions, ElectronBrowserViewHost, ElectronViewHandle, BrowserUserAction } from './provider.ts'

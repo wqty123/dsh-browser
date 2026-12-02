@@ -12,7 +12,7 @@
  * The section is validated by its owning entry's schema, so the bounds below exist
  * to give a caller a clear error BEFORE the settings layer rejects an opaque one;
  * they mirror `startpage-settings.ts` and must stay in step with it.
- * @module dsh-browser/browser-electron/startpage-shortcuts
+ * @module dsh-browser/host/startpage-shortcuts
  */
 
 /** Settings entry id of the start page (its Host companion's plugin id). */

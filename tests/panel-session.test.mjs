@@ -9,7 +9,7 @@ const home = mkdtempSync(join(tmpdir(), 'dsh-panel-session-'))
 process.env.DSH_HOME = home
 after(() => rmSync(home, { recursive: true, force: true }))
 const { apply } = await import('../lib/tool-browser/index.js')
-const { getLastOpen, clearLastOpen, rememberPanelHost, clearPanelHosts } = await import('../lib/browser-electron/open-slot.js')
+const { getLastOpen, clearLastOpen, rememberPanelHost, clearPanelHosts } = await import('../lib/host/open-slot.js')
 const { markWebPanelManualNavigation } = await import('../lib/tool-browser/state.js')
 
 function mount(overrides = {}, owner = 'panel-task') {

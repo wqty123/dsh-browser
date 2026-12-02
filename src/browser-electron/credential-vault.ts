@@ -14,8 +14,8 @@ import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, rea
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { SettingsStore } from './settings-store.ts'
-import { withSharedFileLock } from './shared-file-lock.ts'
-import { dshHome } from './paths.ts'
+import { withSharedFileLock } from '../host/shared-file-lock.ts'
+import { dshHome } from '../host/paths.ts'
 
 export const CREDENTIAL_VAULT_SCHEMA = 'dsh.browser.credential-vault/v1'
 

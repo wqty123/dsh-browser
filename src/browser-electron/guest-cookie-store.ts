@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { GuestCookieJar, normalizeStoredCookie, storedCookieKey, type StoredCookie } from './guest-cookie-jar.ts'
-import { dshHome } from './paths.ts'
-import { acquireSharedFileLockSync, type SharedFileLock } from './shared-file-lock.ts'
+import { dshHome } from '../host/paths.ts'
+import { acquireSharedFileLockSync, type SharedFileLock } from '../host/shared-file-lock.ts'
 
 function readCookieFile(file: string): StoredCookie[] {
   try {

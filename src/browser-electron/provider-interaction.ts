@@ -1,5 +1,5 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { pageOperationScript } from '../tool-browser/page-probe.ts'
+import { pageOperationScript } from '../browser/page-probe.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { paintCursor, type CursorAction } from './virtual-cursor.ts'
 import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
@@ -74,7 +74,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (coordinates.some(value => !Number.isFinite(value) || value < 0)) {
       throw new BrowserError('browser: pointer coordinates must be finite nonnegative viewport pixels', 'BROWSER_POINTER_INVALID')
     }
-    if (to !== undefined && this.executionSource?.current().preferences.vision.strategy === 'nonVisual') {
+    if (to !== undefined && this.executionSource?.live().preferences.vision.strategy === 'nonVisual') {
       throw new BrowserError('browser: coordinate dragging requires the visual strategy', 'BROWSER_NON_VISUAL_COORDINATES')
     }
     const s = this.session(session)
@@ -185,7 +185,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       // earlier vision pass or invented, and honouring them turns a silent
       // mis-click into a mystery. Refusing here, with a message that says what to
       // do instead, converts that into a usable instruction.
-      if (this.executionSource !== undefined && this.executionSource.current().preferences.vision.strategy === 'nonVisual') {
+      if (this.executionSource !== undefined && this.executionSource.live().preferences.vision.strategy === 'nonVisual') {
         throw new BrowserError(
           'browser: the configured non-visual strategy refuses coordinate clicks — pass a semantic target instead, e.g. target { by: "text", value: "Sign in" }, which locates the element from the DOM and clicks its centre',
           'BROWSER_NON_VISUAL_COORDINATES',
@@ -285,7 +285,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const s = this.session(session)
     const points = Array.isArray(request.points) ? request.points : []
     if (points.length === 0) return { clicked: 0 }
-    if (this.executionSource !== undefined && this.executionSource.current().preferences.vision.strategy === 'nonVisual') {
+    if (this.executionSource !== undefined && this.executionSource.live().preferences.vision.strategy === 'nonVisual') {
       throw new BrowserError(
         'browser: the configured non-visual strategy refuses coordinate clicks — pass a semantic target instead.',
         'BROWSER_NON_VISUAL_COORDINATES',

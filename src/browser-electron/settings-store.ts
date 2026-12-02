@@ -10,10 +10,11 @@ import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
  * @module dsh-browser/browser-electron/settings-store
  */
 
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { dshHome } from './paths.ts'
-import { withSharedFileLockSync } from './shared-file-lock.ts'
+import { writeFileAtomic } from '../host/atomic-file.ts'
+import { dshHome } from '../host/paths.ts'
+import { withSharedFileLockSync } from '../host/shared-file-lock.ts'
 import type { BrowserChannel } from './system-browser.ts'
 
 /** Vision/operation strategy the provider prefers when the model can see. */
@@ -193,6 +194,16 @@ export interface BrowserSettings {
     /** Per-site override: page host → tool name. */
     readonly sites: Readonly<Record<string, string>>
   }
+}
+
+/** Version of the settings document envelope written by this plugin. */
+export const SETTINGS_SCHEMA = 'dsh.browser.settings/v1'
+
+/** Whether this build can interpret the schema declared by one parsed settings document. */
+export function settingsSchemaSupported(raw: unknown): boolean {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return true
+  const schema = (raw as { schema?: unknown }).schema
+  return schema === undefined || schema === SETTINGS_SCHEMA
 }
 
 /** Defaults for every switch: the documented out-of-the-box behaviour. */
@@ -479,6 +490,28 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
 }
 
 /**
+ * Parse a settings document envelope. Documents written before versioning have no schema key
+ * and are the legacy v0 input of v1; a different schema is unknown rather than reinterpreted.
+ */
+function parseSettingsDocument(body: string): unknown {
+  const parsed = JSON.parse(body) as unknown
+  if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const schema = (parsed as { schema?: unknown }).schema
+    if (!settingsSchemaSupported(parsed)) throw new Error('unsupported settings schema')
+  }
+  return parsed
+}
+
+function fileDeclaresUnsupportedSchema(file: string): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as unknown
+    return !settingsSchemaSupported(raw)
+  } catch {
+    return false
+  }
+}
+
+/**
  * File-backed settings with an in-memory snapshot. Reads re-stat the file so an
  * edit from another process (or the settings panel writing through a second
  * code path) is picked up without a restart; writes are serialized across local processes and atomic at the
@@ -546,7 +579,7 @@ export class SettingsStore {
       // value in it: the document looked correct, and the plugin quietly ran on
       // defaults — including switches the user had just turned off.
       const body = text?.replace(/^\uFEFF/, '')
-      this.cached = body === undefined ? DEFAULT_SETTINGS : resolveSettings(JSON.parse(body), m => this.log?.(m))
+      this.cached = body === undefined ? DEFAULT_SETTINGS : resolveSettings(parseSettingsDocument(body), m => this.log?.(m))
     } catch {
       // A document that EXISTS but cannot be parsed is not the same as no document at all: the
       // first is a corrupted or half-written file whose contents were the operator's decisions,
@@ -567,6 +600,9 @@ export class SettingsStore {
   update(patch: unknown): BrowserSettings {
     try {
       return withSharedFileLockSync(this.file, () => {
+      if (fileDeclaresUnsupportedSchema(this.file)) {
+        throw new Error('dsh-builtin-browser: settings schema is not supported by this build; refusing to overwrite the document')
+      }
       // Re-read under the lock even when the mtime looks unchanged: the merge base must be the
       // newest committed document, not a snapshot another process has since replaced.
       this.cached = undefined
@@ -575,7 +611,7 @@ export class SettingsStore {
       const merged = resolveSettings(deepMerge(current as unknown as Record<string, unknown>, patch), m => this.log?.(m))
       try {
         mkdirSync(dirname(this.file), { recursive: true })
-        const serialized = `${JSON.stringify(merged, null, 2)}\n`
+        const serialized = `${JSON.stringify({ schema: SETTINGS_SCHEMA, ...merged }, null, 2)}\n`
         writeFileAtomic(this.file, serialized)
         if (readFileSync(this.file, 'utf8') === serialized) {
           this.cached = merged
@@ -602,42 +638,6 @@ export class SettingsStore {
       if (error instanceof Error && error.message.includes('settings could not be saved')) throw error
       throw new Error(`dsh-builtin-browser: settings could not be saved: ${error instanceof Error ? error.message : String(error)}`)
     }
-  }
-}
-
-/**
- * Replace a file's contents atomically: write a sibling temporary file, then rename it over
- * the target.
- *
- * `writeFileSync(target, …)` truncates and rewrites in place, so a crash, a full disk or an
- * antivirus lock in the middle leaves HALF a JSON document. That used to be silent: the reader
- * resolved an unparseable file to the defaults, so a torn write flipped `credentials.allowRead`
- * and the action switches back ON, and the next successful update wrote those defaults to disk
- * for good. The read side no longer does that (see {@link SETTINGS_WHEN_UNREADABLE}) — but the
- * write side still has to stop producing torn files at all, because half a document is not
- * something this plugin should ever leave behind.
- *
- * The rename is the commit point: a reader sees either the old document or the new one,
- * never a partial one. It stays in the same directory so the rename is atomic on Windows
- * as well as POSIX (`renameSync` maps to MoveFileEx there: same-volume replaces are
- * atomic, cross-volume ones are not supported at all).
- *
- * The temporary is written with a unique suffix rather than a fixed `.tmp`, so two writers
- * (the settings panel and a second DSH process) cannot rename each other's half-written
- * file into place. Shared with the history store, which had the same hole.
- * @param file - the target path.
- * @param contents - the complete new document.
- */
-export function writeFileAtomic(file: string, contents: string): void {
-  const temporary = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`
-  try {
-    writeFileSync(temporary, contents)
-    renameSync(temporary, file)
-  } catch (error) {
-    // The rename is the commit point, so a failure before it leaves the target untouched —
-    // only the temporary has to go, and it must not be left behind as garbage.
-    try { rmSync(temporary, { force: true }) } catch { /* the temp is already the least of it */ }
-    throw error
   }
 }
 

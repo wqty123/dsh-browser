@@ -14,9 +14,9 @@ import { createHash } from 'node:crypto'
 import { referenceOwnerKey } from '../reference-owner.ts'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { writeFileAtomic } from '../browser-electron/settings-store.ts'
-import { withSharedFileLockSync } from '../browser-electron/shared-file-lock.ts'
-import { dshHome } from '../browser-electron/paths.ts'
+import { writeFileAtomic } from '../host/atomic-file.ts'
+import { withSharedFileLockSync } from '../host/shared-file-lock.ts'
+import { dshHome } from '../host/paths.ts'
 import type { BrowserReference } from './types.ts'
 
 /** Retention limits; whichever is hit first starts trimming. */

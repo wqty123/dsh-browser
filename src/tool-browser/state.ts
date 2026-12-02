@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { BrowserTakeovers } from './takeover.ts'
 import type { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ExecutionAuthority } from '../compat/execution-authority.ts'
+import type { ExecutionSnapshot } from '../compat/contracts.ts'
 import { readToolSurface } from '../compat/tool-runtime.ts'
 import { assertCapability, CDP_CARRIER_CAPABILITIES, WEB_PANEL_CAPABILITIES, type BrowserSessionId, type CarrierCapabilities } from '../browser/types.ts'
 import { MAX_FILL_FIELDS, TOOL_WAIT_MIN_MS, TOOL_WAIT_RESERVE_MS } from '../../assets/browser-policy.mjs'
@@ -80,14 +81,21 @@ export function markWebPanelManualNavigation(available: boolean): void {
   (globalThis as unknown as Record<string, unknown>).__dshBrowserWebPanelManual = available
 }
 
+
+/** Attach the execution snapshot captured at the start of one tool invocation. */
+export function withExecutionSnapshot<Exec>(exec: Exec, snapshot: ExecutionSnapshot): Exec & { readonly executionSnapshot: ExecutionSnapshot } {
+  return { ...(exec as object), executionSnapshot: snapshot } as Exec & { readonly executionSnapshot: ExecutionSnapshot }
+}
+
+/** The immutable policy/preferences snapshot for this invocation; live only when no invocation captured one. */
+export function executionSnapshotFor(exec: unknown, authority: ExecutionAuthority): ExecutionSnapshot {
+  return (exec as { executionSnapshot?: ExecutionSnapshot } | undefined)?.executionSnapshot ?? authority.live()
+}
+
 /** Per-apply (per-context) tool state: sessions, in-flight opens, restriction. */
 export interface ToolBrowserState {
-  /** Owns task sessions: the maps below are its own, every bind and end goes through it. */
+  /** Owns task sessions and panel placement; every bind and end goes through it. */
   readonly authority: SessionAuthority
-  /** Per-task browser sessions, keyed by the calling DSH session id. */
-  readonly sessionsByTask: Map<string, BrowserSessionId>
-  /** In-flight first-open per task key, so concurrent first calls share one session. */
-  readonly pendingOpens: Map<string, Promise<BrowserSessionId>>
   /**
    * Action restriction per task, plus one from the plugin's own configuration.
    *
@@ -100,8 +108,6 @@ export interface ToolBrowserState {
    */
   configRestrictedTo: readonly string[] | undefined
   restrictedByTask: Map<string, readonly string[]>
-  /** Active panel opens, including Web iframes that cannot be driven over CDP. */
-  readonly panelUrlByTask: Map<string, string>
   pendingPanelOpens: Map<string, Promise<void>>
   /** Last projected snapshot per task/session, used only when the caller asks for a diff. */
   snapshotBaselines: Map<string, unknown>
@@ -119,8 +125,8 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
     },
   })
   state = {
-    authority: ownedAuthority, sessionsByTask: ownedAuthority.sessions, pendingOpens: ownedAuthority.pending, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), panelUrlByTask: ownedAuthority.panels, pendingPanelOpens: new Map(), snapshotCostByTask: new Map(),
+    authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(),
   }
   return state
 }
@@ -210,7 +216,7 @@ export function taskKey(exec: { agent?: { id?: string } } | undefined): string {
 
 /** Whether this task's page was placed in the DSH sidebar panel rather than a plugin-owned window. */
 export function panelBound(state: ToolBrowserState, key: string): boolean {
-  return state.panelUrlByTask.has(key)
+  return state.authority.panelFor(key) !== undefined
 }
 
 /**
@@ -218,7 +224,7 @@ export function panelBound(state: ToolBrowserState, key: string): boolean {
  * iframe panel: it can only be navigated. Everything else is a CDP-backed page.
  */
 export function carrierCapabilities(browser: NonNullable<Context['browser']>, state: ToolBrowserState, key: string): CarrierCapabilities {
-  const session = state.sessionsByTask.get(key)
+  const session = state.authority.sessionFor(key)
   return panelBound(state, key) && (session === undefined || !browser.exists(session)) ? WEB_PANEL_CAPABILITIES : CDP_CARRIER_CAPABILITIES
 }
 
@@ -323,7 +329,7 @@ export const internals = {
   get sessions(): ReadonlyMap<string, BrowserSessionId> {
     const merged = new Map<string, BrowserSessionId>()
     for (const state of liveStates) {
-      for (const [key, session] of state.sessionsByTask) merged.set(key, session)
+      for (const [key, session] of state.authority.sessionEntries()) merged.set(key, session)
     }
     return merged
   },

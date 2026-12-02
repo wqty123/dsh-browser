@@ -5,7 +5,7 @@
  * bridge endpoint — must resolve DSH_HOME the same way. The expression used to be inlined in
  * each module, which let one of them drift to a different directory and produced two
  * half-profiles that never met (see the note in entry.ts).
- * @module dsh-browser/browser-electron/paths
+ * @module dsh-browser/host/paths
  */
 import { homedir } from 'node:os'
 import { join } from 'node:path'

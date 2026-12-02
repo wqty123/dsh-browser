@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { authenticatedRoute, pairedRoute, isDirectLoopback } from '../lib/browser-electron/authenticated-route.js'
+import { authenticatedRoute, pairedRoute, isDirectLoopback } from '../lib/host/authenticated-route.js'
 
 async function withServer(connection, handler, run) {
   const server = createServer(authenticatedRoute(connection, handler))

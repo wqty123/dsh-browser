@@ -3,15 +3,15 @@
  * @module dsh-browser/tool-browser/tools-navigation
  */
 
-import { panelHostsForOwner, setLastOpen } from '../browser-electron/open-slot.ts'
+import { panelHostsForOwner, setLastOpen } from '../host/open-slot.ts'
 import { guestTargetAllowed } from '../browser-electron/guest-route.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeReport } from './block-recovery.ts'
-import { createShortcutStore, type ShortcutSettings } from '../browser-electron/startpage-shortcuts.ts'
+import { createShortcutStore, type ShortcutSettings } from '../host/startpage-shortcuts.ts'
 import type { BrowserSessionId } from '../browser/types.ts'
 import { resolveTabHandle, scopedTabs, sessionWireId, tabWireId } from '../browser/handles.ts'
 import { ELEMENT_ITEM_SCHEMA, projectElement } from './element-fields.ts'
-import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, webPanelManualNavigationAvailable, type ToolScope, type ToolDefinition } from './state.ts'
+import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, webPanelManualNavigationAvailable, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { formatSnapshot } from './tools-observation.ts'
 import { blockRetryDelayMs } from '../browser/anti-bot.ts'
 import { referenceOwnerKey } from '../reference-owner.ts'
@@ -193,8 +193,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         let session: BrowserSessionId | undefined
         const opening = (async () => {
           await preceding
-          await state.pendingOpens.get(key)
-          previous = state.sessionsByTask.get(key)
+          await state.authority.pendingOpenFor(key)
+          previous = state.authority.sessionFor(key)
           const target = new URL(args.url)
           if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new Error('dsh_browser_open: panel requires an HTTP/HTTPS URL')
           exec.signal?.throwIfAborted()
@@ -256,9 +256,9 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         }
       }
       await state.pendingPanelOpens.get(key)
-      await state.pendingOpens.get(key)
+      await state.authority.pendingOpenFor(key)
       if (panelBound(state, key)) await state.authority.release(browser, key, 'switch-surface')
-      const existing = state.sessionsByTask.get(key)
+      const existing = state.authority.sessionFor(key)
       const fresh = args.newTab !== true && (existing === undefined || !browser.exists(existing))
       let session = await ensureSession(browser, state, key, agentOf(exec), true)
       try {
@@ -276,7 +276,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       }
       // Hand the page to the Web sidebar as well, except when the user explicitly selected an
       // installed Chrome/Edge channel (issue #106: do not double-open the page in the sidebar).
-      const selectedChannel = scope.execution.current().policy.browser.channel
+      const selectedChannel = executionSnapshotFor(exec, scope.execution).policy.browser.channel
       if (selectedChannel !== 'chrome' && selectedChannel !== 'edge') {
         try { setLastOpen(args.url, Date.now()) } catch { /* best effort */ }
       }

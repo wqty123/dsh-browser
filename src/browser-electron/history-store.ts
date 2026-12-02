@@ -16,10 +16,10 @@ import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { dshHome } from './paths.ts'
+import { dshHome } from '../host/paths.ts'
 import type { VisitedPage } from '../browser/types.ts'
-import { writeFileAtomic } from './settings-store.ts'
-import { withSharedFileLockSync } from './shared-file-lock.ts'
+import { writeFileAtomic } from '../host/atomic-file.ts'
+import { withSharedFileLockSync } from '../host/shared-file-lock.ts'
 
 export type { VisitedPage }
 

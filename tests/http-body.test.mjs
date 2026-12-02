@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { readJsonBody, readTextBody } from '../lib/browser-electron/http-body.js'
+import { readJsonBody, readTextBody } from '../lib/host/http-body.js'
 
 const streamOf = chunks => Readable.from(chunks.map(chunk => Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
 

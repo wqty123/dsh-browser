@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import vm from 'node:vm'
 import { apply } from '../lib/tool-browser/index.js'
-import { pageOperationScript } from '../lib/tool-browser/page-probe.js'
+import { pageOperationScript } from '../lib/browser/page-probe.js'
 
 const root = await mkdtemp(join(tmpdir(), 'dsh-tool-boundaries-'))
 process.env.DSH_HOME = root

@@ -2,7 +2,7 @@
  * Bounded request bodies shared by every plugin HTTP route. Keeping one implementation means the
  * byte limit, UTF-8 decoding and oversize behaviour cannot drift between the settings and the
  * maintenance endpoints.
- * @module dsh-browser/browser-electron/http-body
+ * @module dsh-browser/host/http-body
  */
 import type { IncomingMessage } from 'node:http'
 

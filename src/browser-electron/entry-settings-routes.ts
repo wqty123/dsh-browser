@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { BROWSER_PROFILE_DIR, COOKIE_STATUS_ROUTE, CREDENTIALS_ROUTE, SETTINGS_ROUTE } from '../../assets/browser-policy.mjs'
 import { carrierSettingsKey } from './entry-support.ts'
 import type { SettingsStore } from './settings-store.ts'
-import { sameOrigin } from './settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import {
   authenticatedRoute,
   isDirectLoopback,
@@ -14,9 +14,9 @@ import {
   type BrowserConnection,
   type BrowserHttpHandler,
   type BrowserPairingConnection,
-} from './authenticated-route.ts'
-import { writeJsonText } from './json-reply.ts'
-import { readTextBody } from './http-body.ts'
+} from '../host/authenticated-route.ts'
+import { writeJsonText } from '../host/json-reply.ts'
+import { readTextBody } from '../host/http-body.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
 

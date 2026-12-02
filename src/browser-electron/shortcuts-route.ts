@@ -9,12 +9,12 @@ import { SHORTCUTS_ROUTE, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE } from '../.
  * @module dsh-browser/browser-electron/shortcuts-route
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { BrowserHttpHandler } from './authenticated-route.ts'
-import { isDirectLoopback } from './authenticated-route.ts'
-import { readJsonBody } from './http-body.ts'
-import { replyJson } from './json-reply.ts'
-import { sameOrigin } from './settings-route.ts'
-import { ShortcutError, type createShortcutStore } from './startpage-shortcuts.ts'
+import type { BrowserHttpHandler } from '../host/authenticated-route.ts'
+import { isDirectLoopback } from '../host/authenticated-route.ts'
+import { readJsonBody } from '../host/http-body.ts'
+import { replyJson } from '../host/json-reply.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
+import { ShortcutError, type createShortcutStore } from '../host/startpage-shortcuts.ts'
 
 /** Read the shared shortcut list. */
 export { SHORTCUTS_ROUTE }

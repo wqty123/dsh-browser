@@ -5,7 +5,7 @@
  * later writer may break it only after proving that the recorded process is gone. A single
  * breaker token prevents two recovery attempts from deleting a lock that a normal writer has
  * just acquired in between.
- * @module dsh-browser/browser-electron/shared-file-lock
+ * @module dsh-browser/host/shared-file-lock
  */
 import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'

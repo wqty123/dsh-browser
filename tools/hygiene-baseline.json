@@ -64,7 +64,7 @@
     "src/client/settings/panel-root-ui.ts": 147,
     "src/client/settings/panel-sidebar-service.ts": 2,
     "src/startpage-settings.ts": 2,
-    "src/tool-browser/page-probe.ts": 20,
+    "src/browser/page-probe.ts": 20,
     "src/tool-browser/state.ts": 17,
     "src/tool-browser/tools-debug.ts": 51,
     "src/tool-browser/tools-interaction.ts": 2,

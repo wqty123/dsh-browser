@@ -7,7 +7,7 @@
  * @module dsh-browser/browser
  */
 
-import { pageOperationScript } from '../tool-browser/page-probe.ts'
+import { pageOperationScript } from './page-probe.ts'
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'

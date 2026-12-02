@@ -76,7 +76,7 @@ import { createRpcLineReader } from './rpc-input.ts'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { withTimeoutShared } from './timing.ts'
-import { dshHome } from './paths.ts'
+import { dshHome } from '../host/paths.ts'
 
 // Report the binary actually running this child, even when ELECTRON_PATH
 // intentionally selects a different version from the plugin's dependency.

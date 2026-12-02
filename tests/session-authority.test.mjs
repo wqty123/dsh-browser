@@ -41,19 +41,25 @@ function owner() {
 
 const closes = calls => calls.filter(call => call[0] === 'close')
 
+test('task session maps are encapsulated behind the authority API', () => {
+  const authority = new SessionAuthority()
+  for (const key of ['sessions', 'pending', 'panels']) assert.equal(Object.hasOwn(authority, key), false)
+  assert.deepEqual(authority.sessionEntries(), [])
+})
+
 test('concurrent first opens for one task share a single pending session', async () => {
   const authority = new SessionAuthority()
   const browser = carrier()
   browser.gate.hold = true
   const first = authority.ensure(browser, 'task', undefined)
   const second = authority.ensure(browser, 'task', undefined)
-  assert.equal(authority.pending.size, 1)
+  assert.ok(authority.pendingOpenFor('task') !== undefined)
   await new Promise(setImmediate)
   browser.gate.release()
   const [a, b] = await Promise.all([first, second])
   assert.equal(a, b)
   assert.equal(browser.calls.filter(call => call[0] === 'open').length, 1)
-  assert.equal(authority.pending.size, 0)
+  assert.equal(authority.pendingOpenFor('task'), undefined)
   assert.equal(authority.ownerOf(a), 'task')
 })
 
@@ -65,7 +71,7 @@ test('disposing the owner scope closes the sessions it owns, once', async () => 
   scope.dispose()
   await new Promise(setImmediate)
   assert.deepEqual(closes(browser.calls), [['close', session, undefined]])
-  assert.equal(authority.sessions.has('task'), false)
+  assert.equal(authority.sessionFor('task'), undefined)
   assert.equal(authority.ownerOf(session), undefined)
 })
 
@@ -103,7 +109,7 @@ test('a session cannot have two owners', async () => {
   const mine = await authority.ensure(browser, 'a', undefined)
   const theirs = await authority.ensure(browser, 'b', undefined)
   assert.throws(() => authority.remember(browser, 'b', undefined, mine), { code: 'BROWSER_SESSION_OWNER_MISMATCH' })
-  assert.equal(authority.sessions.get('b'), theirs, 'the refused bind changed nothing')
+  assert.equal(authority.sessionFor('b'), theirs, 'the refused bind changed nothing')
   assert.equal(authority.ownerOf(mine), 'a')
   assert.throws(() => authority.handle('b', mine), { code: 'BROWSER_SESSION_OWNER_MISMATCH' })
   assert.deepEqual(authority.handle('a', mine), { owner: 'a', session: mine })
@@ -118,7 +124,7 @@ test('cleanup detaches before it closes, in an observable order', async () => {
   const session = await authority.ensure(browser, 'task', undefined)
   const close = browser.close
   browser.close = (id, options) => {
-    events.push(`carrier.close:${authority.sessions.has('task') ? 'still-mapped' : 'detached'}`)
+    events.push(`carrier.close:${authority.sessionFor('task') !== undefined ? 'still-mapped' : 'detached'}`)
     return close(id, options)
   }
   await authority.release(browser, 'task', 'reset', { releasePages: true })
@@ -132,7 +138,7 @@ test('a failed close still detaches and may be retried', async () => {
   const browser = carrier({ closeFails: true })
   const session = await authority.ensure(browser, 'task', undefined)
   await assert.rejects(authority.release(browser, 'task', 'reset'), /provider close failed/)
-  assert.equal(authority.sessions.has('task'), false)
+  assert.equal(authority.sessionFor('task'), undefined)
   await assert.rejects(authority.close(browser, session, 'dispose'), /provider close failed/)
   assert.deepEqual(events, ['detach', 'close', 'close-failed', 'close', 'close-failed'])
 })
@@ -171,7 +177,7 @@ test('an owner scope that refuses the effect closes the new session and restores
   const refusing = { effect() { throw new Error('scope disposed') } }
   assert.throws(() => authority.remember(browser, 'task', refusing, 'browser:new'), /scope disposed/)
   await new Promise(setImmediate)
-  assert.equal(authority.sessions.get('task'), previous)
+  assert.equal(authority.sessionFor('task'), previous)
   assert.equal(authority.ownerOf(previous), 'task')
   assert.deepEqual(closes(browser.calls), [['close', 'browser:new', undefined]])
 })

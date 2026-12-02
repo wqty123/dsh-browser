@@ -24,12 +24,12 @@ test('both capability sets name every capability', () => {
 
 test('a panel placement without a live session is the Web iframe panel', () => {
   const live = new Set(['browser:1'])
-  const browser = { exists: session => live.has(session) }
+  const browser = { exists: session => live.has(session), open: async () => 'browser:1', close: async () => {} }
   const state = createState()
   assert.equal(carrierCapabilities(browser, state, 'task'), CDP_CARRIER_CAPABILITIES, 'nothing placed yet')
-  state.panelUrlByTask.set('task', 'https://example.com/')
+  state.authority.remember(browser, 'task', undefined, undefined, 'https://example.com/')
   assert.equal(carrierCapabilities(browser, state, 'task'), WEB_PANEL_CAPABILITIES, 'placed, no session')
-  state.sessionsByTask.set('task', 'browser:1')
+  state.authority.remember(browser, 'task', undefined, 'browser:1', 'https://example.com/')
   assert.equal(carrierCapabilities(browser, state, 'task'), CDP_CARRIER_CAPABILITIES, 'the CDP-backed sidebar')
   live.clear()
   assert.equal(carrierCapabilities(browser, state, 'task'), WEB_PANEL_CAPABILITIES, 'its session closed')

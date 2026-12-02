@@ -5,7 +5,7 @@
  * same object (a surface can be built per context), so an instance field read back `null`. A module-level
  * slot is what both sides can see — and it is what lets the Web sidebar place a tool-opened page with one
  * call instead of a manual address-bar dance.
- * @module dsh-builtin-browser/browser-electron/open-slot
+ * @module dsh-builtin-browser/host/open-slot
  */
 
 /**

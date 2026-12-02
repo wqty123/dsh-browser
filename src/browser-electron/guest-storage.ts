@@ -2,7 +2,7 @@ import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { dshHome } from './paths.ts'
+import { dshHome } from '../host/paths.ts'
 
 type Entries = Map<string, string>
 type Partitions = Map<string, Entries>

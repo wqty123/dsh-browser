@@ -16,7 +16,7 @@ import { BrowserToolError, toBrowserToolError } from './errors.ts'
 import { CODE_PROMPT, CODE_TOOL, createCodeTool, type CatalogTool, type PagePulse } from './code-tool.ts'
 import { pageOperationValue } from './probe-client.ts'
 import { resolveTabHandle } from '../browser/handles.ts'
-import { readSurface, createState, liveStates, READ_ONLY_TOOLS, taskKey, type ToolScope, maxWaitFor, MAX_FILL_FIELDS, REGISTRATION_ORDER } from './state.ts'
+import { readSurface, createState, liveStates, READ_ONLY_TOOLS, taskKey, withExecutionSnapshot, type ToolScope, maxWaitFor, MAX_FILL_FIELDS, REGISTRATION_ORDER } from './state.ts'
 import { navigationTools } from './tools-navigation.ts'
 import { COMPAT_REPORT_ROUTE, TOOL_DEFAULT_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { observationTools } from './tools-observation.ts'
@@ -24,7 +24,6 @@ import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
 import { referenceTools } from './tools-reference.ts'
 import { createToolRuntime, ptcRuntimeActive, registerTool, type ToolProjectionEntry } from '../compat/tool-runtime.ts'
-import { runWithExecutionSnapshot } from '../compat/execution-authority.ts'
 import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
 
 export { READ_ONLY_TOOLS, internals } from './state.ts'
@@ -205,11 +204,11 @@ export function apply(ctx: Context, config: Config = {}): void {
         },
         execute: async (args, exec) => {
         const projected = projectionFor(name)
-        const invocationSnapshot = runtime.execution.current()
-        return runWithExecutionSnapshot(invocationSnapshot, async () => {
+        const invocationSnapshot = runtime.execution.live()
+        return (async () => {
         const owner = taskKey(exec)
         const browser = ctx.get('browser')
-        const initialSession = state.sessionsByTask.get(owner)
+        const initialSession = state.authority.sessionFor(owner)
         const argumentTab = typeof (args as { tabId?: unknown }).tabId === 'string' ? (args as { tabId: string }).tabId : undefined
         const epochNeeded = !READ_ONLY_TOOLS.has(name)
         const epochFor = async (session: typeof initialSession) => {
@@ -249,7 +248,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         const finish = async (outcome: 'ok' | 'error', error?: unknown) => {
           if (receiptFinished) return
           receiptFinished = true
-          const finalSession = state.sessionsByTask.get(owner) ?? initialSession
+          const finalSession = state.authority.sessionFor(owner) ?? initialSession
           browserInvocations.finish(receipt, outcome, {
             session: finalSession,
             carrier: carrierFor(finalSession),
@@ -267,7 +266,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             const requested = (args as { tabId?: string }).tabId
             let tab = requested
             if (requested?.startsWith('dsh-tab:')) {
-              const session = state.sessionsByTask.get(owner)
+              const session = state.authority.sessionFor(owner)
               if (session) tab = resolveTabHandle(state.authority.handle(owner, session), requested).tab
             }
             if (tab === undefined || takeovers.blocks(owner, tab)) {
@@ -275,7 +274,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             }
           }
           try {
-            const value = await execute(args, exec)
+            const value = await execute(args, withExecutionSnapshot(exec, invocationSnapshot))
             const failure = resultFailure(value)
             await finish(failure === undefined ? 'ok' : 'error', failure)
             return value
@@ -292,7 +291,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           throw error
         }
-        })
+        })()
       } }
       catalog.set(definition.name, definition as unknown as CatalogTool)
       syncCatalogTool(definition.name)
@@ -306,9 +305,9 @@ export function apply(ctx: Context, config: Config = {}): void {
   const traceOrchestration = <Args, Result>(toolName: string, execute: (args: Args, exec: never) => Promise<Result>) => {
     return async (args: Args, exec: never): Promise<Result> => {
       const owner = taskKey(exec)
-      const session = state.sessionsByTask.get(owner)
+      const session = state.authority.sessionFor(owner)
       const browser = ctx.get('browser')
-      const invocationSnapshot = runtime.execution.current()
+      const invocationSnapshot = runtime.execution.live()
       const receipt = browserInvocations.begin({
         tool: toolName,
         owner,
@@ -320,11 +319,11 @@ export function apply(ctx: Context, config: Config = {}): void {
       })
       try {
         const value = await execute(args, exec)
-        browserInvocations.finish(receipt, 'ok', { session: state.sessionsByTask.get(owner) ?? session })
+        browserInvocations.finish(receipt, 'ok', { session: state.authority.sessionFor(owner) ?? session })
         return value
       } catch (error) {
         const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
-        browserInvocations.finish(receipt, 'error', { errorCode: invocationErrorCode(converted), session: state.sessionsByTask.get(owner) ?? session })
+        browserInvocations.finish(receipt, 'error', { errorCode: invocationErrorCode(converted), session: state.authority.sessionFor(owner) ?? session })
         throw converted
       }
     }
@@ -348,7 +347,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       // Reads the page the action left behind without starting a session or installing the probe.
       const pulse = async (exec: never): Promise<PagePulse | undefined> => {
         const browser = ctx.get('browser')
-        const session = state.sessionsByTask.get(taskKey(exec))
+        const session = state.authority.sessionFor(taskKey(exec))
         if (browser === undefined || session === undefined) return undefined
         try {
           const raw = JSON.parse(await pageOperationValue(browser, session, { operation: 'pulse' }, (exec as { signal?: AbortSignal }).signal)) as Partial<PagePulse> | null

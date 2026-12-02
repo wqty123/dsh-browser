@@ -3,7 +3,7 @@
  * On DSH >= 0.2.3, `webServer` admits requests before dispatch and passes the
  * live Peer as the third handler argument; on older hosts, the connection
  * service verifies its signed cookie and completes denied responses.
- * @module dsh-browser/browser-electron/authenticated-route
+ * @module dsh-browser/host/authenticated-route
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { replyJson } from './json-reply.ts'
