@@ -11,7 +11,7 @@ import { compilePolicySnapshot } from '../compat/policy-snapshot.ts'
 import { compileCompatibilityDecisions } from '../compat/decision-compiler.ts'
 import { compileCompatReport, type CompatReport } from '../compat/report.ts'
 import { replyJson } from '../host/json-reply.ts'
-import { sameOrigin } from './settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 
 export { COMPAT_REPORT_ROUTE }
 

@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync
 import { dirname, join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { HostPatchResult } from './bridge-install.ts'
-import { sameOrigin } from './settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { readJsonBody } from '../host/http-body.ts'
 import { replyJson } from '../host/json-reply.ts'

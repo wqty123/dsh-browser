@@ -13,7 +13,7 @@ import type { BrowserHttpHandler } from '../host/authenticated-route.ts'
 import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { readJsonBody } from '../host/http-body.ts'
 import { replyJson } from '../host/json-reply.ts'
-import { sameOrigin } from './settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import { ShortcutError, type createShortcutStore } from '../host/startpage-shortcuts.ts'
 
 /** Read the shared shortcut list. */

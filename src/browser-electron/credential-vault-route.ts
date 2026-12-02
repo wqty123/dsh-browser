@@ -10,7 +10,7 @@ import { openCredentialVault, type CredentialVault } from './credential-vault.ts
 import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { readJsonBody } from '../host/http-body.ts'
 import { writeJsonText } from '../host/json-reply.ts'
-import { sameOrigin } from './settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 
 function reply(response: ServerResponse, status: number, body: unknown): void {
   writeJsonText(response, status, JSON.stringify(body), {

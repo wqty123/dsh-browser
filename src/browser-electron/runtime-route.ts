@@ -14,7 +14,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ProvisionSnapshot } from './electron-provision.ts'
 import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { replyJson } from '../host/json-reply.ts'
-import { sameOrigin } from './settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import type { RuntimeStatusReport } from './runtime-status.ts'
 
 /** Where the panel reads readiness. */

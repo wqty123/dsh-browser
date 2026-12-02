@@ -1,6 +1,6 @@
 /** Authenticated explicit maintenance protocol; older hosts cannot mistake it for direct install. */
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { sameOrigin } from './settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { replyJson } from '../host/json-reply.ts'
 import { readJsonBody } from '../host/http-body.ts'

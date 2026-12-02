@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { pairedRoute, type BrowserHttpHandler, type BrowserPairingConnection } from '../host/authenticated-route.ts'
 import { readJsonBody } from '../host/http-body.ts'
 import { replyJson } from '../host/json-reply.ts'
-import { sameOrigin } from '../browser-electron/settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import { referenceOwnerKey } from '../reference-owner.ts'
 import { TAKEOVER_ROUTE, TAKEOVER_TOOL, type TakeoverDecision, type TakeoverNotice, type TakeoverSummary } from '../takeover-protocol.ts'
 

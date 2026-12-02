@@ -3,7 +3,7 @@
  * Desktop protocol forwarding supplies the host session cookie while Chromium may omit Origin
  * and Referer for the custom application scheme. These checks preserve that request shape and
  * reject browser requests that explicitly name another web origin.
- * @module dsh-browser/browser-electron/settings-route
+ * @module dsh-browser/host/origin-admission
  */
 import type { IncomingMessage } from 'node:http'
 

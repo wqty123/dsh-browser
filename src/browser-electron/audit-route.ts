@@ -11,7 +11,7 @@ import { browserInvocations, type ActionReceipt } from '../browser/invocation.ts
 import { readJsonBody } from '../host/http-body.ts'
 import { replyJson } from '../host/json-reply.ts'
 import { isDirectLoopback } from '../host/authenticated-route.ts'
-import { sameOrigin } from './settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import type { PersistentAuditStore } from './persistent-audit.ts'
 
 export { AUDIT_ROUTE }

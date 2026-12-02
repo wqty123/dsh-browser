@@ -38,7 +38,7 @@ import { detectBrowser, searchSummary, SystemBrowserViewHost } from './system-br
 import { claimEphemeralProfile, ephemeralProfileName, sweepAbandonedEphemeralProfiles } from './ephemeral-profile.ts'
 import { MissingSystemBrowserHost } from './missing-system-browser.ts'
 import { SettingsStore, settingsPath } from './settings-store.ts'
-import { sameOrigin } from './settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from '../host/authenticated-route.ts'
 import { getLastOpen, rememberPanelHost } from '../host/open-slot.ts'
 import { markWebPanelManualNavigation } from '../tool-browser/state.ts'

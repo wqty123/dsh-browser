@@ -9,7 +9,7 @@ import { isDirectLoopback } from '../host/authenticated-route.ts'
 import type { GuestCookieJar } from './guest-cookie-jar.ts'
 import { peekLocalGuestCookies } from './guest-cookie-store.ts'
 import { writeJsonText } from '../host/json-reply.ts'
-import { sameOrigin } from './settings-route.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import { assessCookieSignIn, type CarrierCookieInspection } from './cookie-inspection.ts'
 
 function reply(response: ServerResponse, status: number, body: unknown): void {
