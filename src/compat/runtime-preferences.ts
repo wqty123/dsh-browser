@@ -16,6 +16,7 @@ export function compileRuntimePreferencesSnapshot(settings: BrowserSettings, cre
   })
   const vision = Object.freeze({ strategy: settings.vision.strategy })
   const cookies = Object.freeze({ persist: settings.cookies.persist })
+  const credentials = Object.freeze({ keyProtection: settings.credentials.keyProtection })
   const delivery = Object.freeze({
     tool: settings.delivery.tool,
     args: Object.freeze({ ...settings.delivery.args }),
@@ -28,11 +29,12 @@ export function compileRuntimePreferencesSnapshot(settings: BrowserSettings, cre
   })
   return Object.freeze({
     schema: RUNTIME_PREFERENCES_SCHEMA,
-    revision: factHash({ history, ui, vision, cookies, delivery, downloads }),
+    revision: factHash({ history, ui, vision, cookies, credentials, delivery, downloads }),
     history,
     ui,
     vision,
     cookies,
+    credentials,
     delivery,
     downloads,
     createdAt,

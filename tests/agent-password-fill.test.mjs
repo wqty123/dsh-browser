@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../lib/tool-browser/index.js'
-import { openCredentialVault, credentialVaultPath } from '../lib/browser-electron/credential-vault.js'
+import { openCredentialVault, credentialVaultPath } from '../lib/host/credential-vault.js'
 
 const root = await mkdtemp(join(tmpdir(), 'dsh-agent-fill-'))
 process.env.DSH_HOME = root

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { CredentialVault, openCredentialVault } from '../lib/browser-electron/credential-vault.js'
+import { CredentialVault, openCredentialVault } from '../lib/host/credential-vault.js'
 
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-keychain-'))
