@@ -8,7 +8,6 @@
  * @module dsh-browser/host/credential-vault
  */
 import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
-import { spawn } from 'node:child_process'
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -16,6 +15,7 @@ import { createRequire } from 'node:module'
 import type { KeyProtectionPreference } from '../browser/settings.ts'
 import { withSharedFileLock } from './shared-file-lock.ts'
 import { dshHome } from './paths.ts'
+import { runProcess } from './process-runner.ts'
 
 export const CREDENTIAL_VAULT_SCHEMA = 'dsh.browser.credential-vault/v1'
 
@@ -78,21 +78,10 @@ function canonicalOrigin(input: string): string {
 }
 
 function powerShell(script: string, input: Buffer): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-    })
-    const stdout: Buffer[] = []
-    const stderr: Buffer[] = []
-    child.stdout.on('data', chunk => stdout.push(Buffer.from(chunk)))
-    child.stderr.on('data', chunk => stderr.push(Buffer.from(chunk)))
-    child.on('error', reject)
-    child.on('close', code => {
-      if (code === 0) resolve(Buffer.concat(stdout))
-      else reject(new Error(`powershell exited with ${code}: ${Buffer.concat(stderr).toString('utf8').slice(0, 200)}`))
-    })
-    child.stdin.end(input)
+  return runProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], input, {
+    windowsHide: true,
+    label: 'powershell',
+    stderrLimit: 200,
   })
 }
 
@@ -109,18 +98,9 @@ async function windowsDpapi(data: Buffer, protect: boolean): Promise<Buffer> {
 }
 
 function runSecretTool(args: readonly string[], input?: string): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('secret-tool', [...args], { stdio: ['pipe', 'pipe', 'pipe'] })
-    const stdout: Buffer[] = []
-    const stderr: Buffer[] = []
-    child.stdout.on('data', chunk => stdout.push(Buffer.from(chunk)))
-    child.stderr.on('data', chunk => stderr.push(Buffer.from(chunk)))
-    child.on('error', reject)
-    child.on('close', code => {
-      if (code === 0) resolve(Buffer.concat(stdout))
-      else reject(new Error(`secret-tool exited with ${code}: ${Buffer.concat(stderr).toString('utf8').slice(0, 160)}`))
-    })
-    child.stdin.end(input === undefined ? '' : input + '\n')
+  return runProcess('secret-tool', args, Buffer.from(input === undefined ? '' : input + '\n', 'utf8'), {
+    label: 'secret-tool',
+    stderrLimit: 160,
   })
 }
 
