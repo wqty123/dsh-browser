@@ -36,8 +36,13 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
 type TargetScript = (sliceMs: number, last: boolean) => string
 
 export abstract class ProviderInteraction extends ProviderObservation {
+  private readonly agentInputMarkedAt = { mouse: 0, key: 0 }
+
   /** Mark CDP-originated input before dispatch so the page probe does not count it as human control. */
   private markAgentInput(handle: ElectronViewHandle, kind: 'mouse' | 'key'): void {
+    const now = Date.now()
+    if (now - this.agentInputMarkedAt[kind] < 250) return
+    this.agentInputMarkedAt[kind] = now
     const field = kind === 'mouse' ? 'agentMouseAt' : 'agentKeyAt'
     void handle.sendCommand('Runtime.evaluate', {
       expression: `globalThis.__dshProbe && (globalThis.__dshProbe.${field} = Date.now())`,
