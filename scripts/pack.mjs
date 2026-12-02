@@ -10,6 +10,7 @@
  * `files` govern the tarball, and refuses to pack when a consumer-critical path is missing.
  */
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
@@ -88,6 +89,37 @@ export function zeroByteFiles(target, options = {}) {
 }
 
 /**
+ * Non-secret release evidence for one tarball. The dependency sections are the exact manifest
+ * ranges consumers will resolve; the digest is over the bytes copied to the release destination.
+ * @param tarball - tarball path.
+ * @param manifest - publish-form package manifest.
+ * @param packReport - npm pack JSON entry.
+ * @returns the evidence document.
+ */
+export function releaseEvidence(tarball, manifest, packReport = {}) {
+  const bytes = readFileSync(tarball)
+  return {
+    schema: 'dsh.browser.release-evidence/v1',
+    generatedAt: new Date().toISOString(),
+    package: { name: manifest.name, version: manifest.version },
+    tarball: {
+      path: tarball,
+      bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      npmIntegrity: packReport.integrity,
+      npmShasum: packReport.shasum,
+      fileCount: Array.isArray(packReport.files) ? packReport.files.length : undefined,
+    },
+    toolchain: { node: process.version, platform: process.platform, arch: process.arch },
+    dependencies: {
+      dependencies: manifest.dependencies ?? {},
+      peerDependencies: manifest.peerDependencies ?? {},
+      optionalDependencies: manifest.optionalDependencies ?? {},
+    },
+  }
+}
+
+/**
  * Build and pack.
  * @param options - build first (default true) and where to put the tarball.
  * @returns the tarball path.
@@ -114,6 +146,8 @@ export function pack(options = {}) {
     if (filename === undefined) throw new Error('npm pack reported no filename')
     const destination = resolve(options.outDir ?? ROOT, filename)
     cpSync(join(staging, filename), destination)
+    const evidence = releaseEvidence(destination, staged, report[0] ?? {})
+    writeFileSync(`${destination}.evidence.json`, `${JSON.stringify(evidence, null, 2)}\n`, 'utf8')
     return destination
   } finally { rmSync(staging, { recursive: true, force: true }) }
 }
