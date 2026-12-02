@@ -152,6 +152,34 @@ test('reference guidance distinguishes tool-only capture storage from chat capsu
   assert.match(list.output.render({}, { references: [] })[0].text, /No browser references/u)
 })
 
+test('dsh_browser_scrape reports required-field and type validation coverage', async () => {
+  const browser = fakeBrowser({
+    scrape: async () => ({
+      count: 2,
+      items: [
+        { title: 'Complete', url: 'https://example.com/a' },
+        { title: '', url: 'not-a-url' },
+      ],
+    }),
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const result = await tools.get('dsh_browser_scrape').execute({
+    item: '.card', fields: { title: 'h2', url: 'a@href' }, required: ['title'], validate: { url: 'url' },
+  }, { task: 'test' })
+  assert.equal(result.validation.complete, false)
+  assert.deepEqual(result.validation.coverage, {
+    title: { present: 1, missing: 1 },
+    url: { present: 2, missing: 0 },
+  })
+  assert.deepEqual(result.validation.errors, [
+    { index: 1, field: 'title', reason: 'missing' },
+    { index: 1, field: 'url', reason: 'expected-url' },
+  ])
+  assert.match(tools.get('dsh_browser_scrape').output.render({}, result)[0].text, /validation: incomplete/u)
+})
+
 test('dsh_browser_a11y hands the selector on', async () => {
   const { ctx, tools } = makeContext({ browser: fakeBrowser() })
   apply(ctx, { surface: 'tools' })

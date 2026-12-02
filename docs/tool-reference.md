@@ -98,7 +98,7 @@ Page probes collect console, network, and page-script dialog records; drag and h
 | `dsh_browser_clear` | `target` (required) | `{ cleared }` | ✅ | Clears input/textarea/contenteditable, or unchecks checkbox/radio |
 | `dsh_browser_upload` | `target` (required), `path` (required), `mime?` | `{ ok, name?, size?, reason? }` | ✅ | Attaches one local file to an input/drop target. `path` must be absolute and inside the task workspace after symlink resolution; only that file is read, oversized files are refused, and the change event is fired |
 | `dsh_browser_get_value` | `target` (required) | `{ value?, checked?, selectedText? }` | – exempt | Reads an element's current value for post-action verification |
-| `dsh_browser_scrape` | `item` (required), `fields` (required mapping), `timeoutMs?` | `{ count, items[] }` | – exempt | Structured extraction: container selector + field mapping (such as `{"title": "h3", "url": "a@href"}`); static CSS query, no arbitrary code, CSP-safe; waits for item appearance (default 5s). **Result is compact JSON** (no indentation), with count first |
+| `dsh_browser_scrape` | `item` (required), `fields` (required mapping), `timeoutMs?`, `required?`, `validate?` | `{ count, items[] }` | – exempt | Structured extraction: container selector + field mapping (such as `{"title": "h3", "url": "a@href"}`); static CSS query, no arbitrary code, CSP-safe; waits for item appearance (default 5s). `required` names fields that must be non-empty in every item; `validate` maps fields to `string`/`number`/`boolean`/`url` expectations, returning coverage and the first validation errors without discarding partial extraction. **Result is compact JSON** (no indentation), with count first |
 
 ## Web references
 
