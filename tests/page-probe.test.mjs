@@ -175,6 +175,10 @@ test('trusted human input advances a generation while synthetic events do not', 
   assert.equal(before.humanGeneration, 0)
   for (const listener of page.document._listeners.click ?? []) listener({ type: 'click', isTrusted: false })
   assert.equal(page.__dshProbe.summary().humanGeneration, 0, 'agent-synthesized events are not human activity')
+  page.__dshProbe.agentInputAt = Date.now()
+  for (const listener of page.document._listeners.click ?? []) listener({ type: 'click', isTrusted: true })
+  assert.equal(page.__dshProbe.summary().humanGeneration, 0, 'trusted CDP input inside the agent suppression window is not human activity')
+  page.__dshProbe.agentInputAt = 0
   for (const listener of page.document._listeners.keydown ?? []) listener({ type: 'keydown', isTrusted: true })
   const after = page.__dshProbe.summary()
   assert.equal(after.humanGeneration, 1)

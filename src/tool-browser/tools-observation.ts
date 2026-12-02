@@ -226,15 +226,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         elements: snapshot.elements.map(el => projectElement(el)),
       }
       let humanGeneration = 0
-      if (args.diff === true) {
-        try {
+      try {
           await installProbe(browser, session, exec.signal)
           const summary = await probe<{ humanGeneration?: number }>(browser, session, 'summary', [], exec.signal)
           humanGeneration = Number(summary.humanGeneration) || 0
-        } catch {
-          // Diffing remains available on carriers that cannot install the page probe; the warning
-          // simply cannot be generated there. Snapshot observation itself must not fail for it.
-        }
+      } catch {
+        // Diffing remains available on carriers that cannot install the page probe; the warning
+        // simply cannot be generated there. Snapshot observation itself must not fail for it.
       }
       const baselineKey = `${key}\0${String(session)}`
       const previous = state.snapshotBaselines.get(baselineKey) as { url: string; title?: string; elements: readonly SnapshotRow[]; humanGeneration?: number } | undefined

@@ -36,6 +36,13 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
 type TargetScript = (sliceMs: number, last: boolean) => string
 
 export abstract class ProviderInteraction extends ProviderObservation {
+  /** Mark CDP-originated input before dispatch so the page probe does not count it as human control. */
+  private markAgentInput(handle: ElectronViewHandle): void {
+    void handle.sendCommand('Runtime.evaluate', {
+      expression: 'globalThis.__dshProbe && (globalThis.__dshProbe.agentInputAt = Date.now())',
+    }).catch(() => {})
+  }
+
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
     const script = pageOperationScript(request)
@@ -76,6 +83,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       return { ok: true, value: JSON.stringify(to === undefined ? false : { ok: false, reason: 'drag points must be inside the current viewport' }) }
     }
     const send = async (params: CdpMouseParams): Promise<void> => {
+      this.markAgentInput(handle)
       signal?.throwIfAborted()
       this.assertSameView(session, handle, this.activeTab(s).handle)
       await withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { ...params }), PROVIDER_TIMEOUTS.interaction, signal, 'browser: pointer input timed out')
@@ -189,13 +197,15 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // and the dispatch would go to another — and Chromium answers success either way.
     if ('target' in request) this.assertSameView(session, locateHandle, handle)
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
-    const send = (params: Record<string, unknown>, label: string): Promise<unknown> =>
-      withTimeout(
+    const send = (params: Record<string, unknown>, label: string): Promise<unknown> => {
+      this.markAgentInput(handle)
+      return withTimeout(
         handle.sendCommand('Input.dispatchMouseEvent', params),
         timeoutMs,
         signal,
         `browser: click ${label} timed out after ${timeoutMs}ms`,
       )
+    }
     // Paint the synthetic pointer before dispatching the mouse sequence so the
     // overlay evaluation never interleaves between mouseMoved, mousePressed, and
     // mouseReleased or races a form-submit navigation triggered by the click.
@@ -281,13 +291,15 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // 40 ms is above one frame at 30 fps, which is what keeps the page from reading two presses as a
     // double click. Faster runs were measured dropping presses outright.
     const gap = typeof request.intervalMs === 'number' && request.intervalMs >= 0 ? request.intervalMs : 40
-    const send = (params: Record<string, unknown>, label: string): Promise<unknown> =>
-      withTimeout(
+    const send = (params: Record<string, unknown>, label: string): Promise<unknown> => {
+      this.markAgentInput(handle)
+      return withTimeout(
         handle.sendCommand('Input.dispatchMouseEvent', params),
         timeoutMs,
         signal,
         `browser: click sequence ${label} timed out after ${timeoutMs}ms`,
       )
+    }
     let clicked = 0
     for (const [index, point] of points.entries()) {
       signal?.throwIfAborted()
@@ -368,6 +380,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       throw new BrowserError(`browser: type needs a focused text field, and ${active}; pass a target, or tap the field first`, 'BROWSER_TYPE_NO_FOCUS')
     }
     try {
+      this.markAgentInput(handle)
       await withTimeout(
         handle.sendCommand('Input.insertText', { text } satisfies CdpInsertTextParams),
         timeoutMs,
@@ -437,6 +450,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const release = (): Promise<Record<string, unknown>> =>
       handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...params })
     try {
+      this.markAgentInput(handle)
       await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', ...params }), timeoutMs, signal, `browser: key press timed out after ${timeoutMs}ms`)
     } catch (error) {
       // The press may still land late; release best-effort so the key is

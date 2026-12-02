@@ -81,6 +81,7 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
     lastNetworkAt: Date.now(),
     lastMutationAt: Date.now(),
     human: { generation: 0, kind: '', at: 0 },
+    agentInputAt: 0,
   }
   const cap = (list, item, limit) => { list.push(item); if (list.length > limit) list.splice(0, list.length - limit) }
   const asText = (value) => {
@@ -100,18 +101,37 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
 
   const humanEvent = (event) => {
     if (!event || event.isTrusted !== true) return
+    // CDP Input.* is trusted too. Carrier actions mark the probe immediately before dispatch;
+    // without this short suppression window every agent click/type would look like the human.
+    if (Date.now() - (Number(state.agentInputAt) || 0) < 300) return
     state.human.generation += 1
     state.human.kind = String(event.type || 'input')
     state.human.at = Date.now()
   }
-  if (document && typeof document.addEventListener === 'function') {
-    for (const type of ['click', 'keydown', 'input', 'change', 'wheel', 'scroll']) {
-      document.addEventListener(type, humanEvent, true)
-    }
-    restore.push(() => {
-      for (const type of ['click', 'keydown', 'input', 'change', 'wheel', 'scroll']) document.removeEventListener(type, humanEvent, true)
-    })
+  const humanTypes = ['click', 'keydown', 'input', 'change', 'wheel', 'scroll']
+  const humanDocs = []
+  const attachHumanEvents = (doc) => {
+    if (!doc || typeof doc.addEventListener !== 'function' || humanDocs.indexOf(doc) !== -1) return
+    humanDocs.push(doc)
+    for (const type of humanTypes) doc.addEventListener(type, humanEvent, true)
   }
+  const scanHumanDocuments = () => {
+    attachHumanEvents(document)
+    try {
+      const frames = document.querySelectorAll('iframe, frame')
+      for (let i = 0; i < frames.length; i += 1) {
+        try { attachHumanEvents(frames[i].contentDocument) } catch (error) { /* cross-origin frames stay outside the page's reach */ }
+      }
+    } catch (error) { /* a document that cannot list frames still has its own listeners */ }
+  }
+  scanHumanDocuments()
+  restore.push(() => {
+    for (const doc of humanDocs) {
+      for (const type of humanTypes) {
+        try { doc.removeEventListener(type, humanEvent, true) } catch (error) { /* document already gone */ }
+      }
+    }
+  })
 
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
     const original = console[level]
@@ -228,7 +248,7 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
   }
 
   try {
-    const observer = new MutationObserver(() => { state.lastMutationAt = Date.now() })
+    const observer = new MutationObserver(() => { state.lastMutationAt = Date.now(); scanHumanDocuments() })
     observer.observe(document.documentElement || document, { subtree: true, childList: true, attributes: true })
     restore.push(() => observer.disconnect())
   } catch (error) { /* no observer: quiet time falls back to network only */ }

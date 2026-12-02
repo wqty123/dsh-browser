@@ -255,7 +255,7 @@ test('network waterfall rendering adds only metadata on demand', () => {
   assert.doesNotMatch(detailed, /must never render/u)
 })
 
-test('snapshot diffs warn when trusted human input changed the shared page', async () => {
+test('snapshot diffs warn when trusted human input follows a full-snapshot baseline', async () => {
   let generation = 1
   const browser = fakeBrowser({
     pageOperation: async (_session, request) => {
@@ -267,7 +267,7 @@ test('snapshot diffs warn when trusted human input changed the shared page', asy
   const { ctx, tools } = makeContext({ browser })
   apply(ctx, { surface: 'tools' })
   await open(tools)
-  await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  await tools.get('dsh_browser_snapshot').execute({}, { task: 'test' })
   const second = await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
   assert.match(String(second.diff), /human input observed since the previous snapshot/u)
 })
