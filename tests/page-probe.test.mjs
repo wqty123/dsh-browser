@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 
-import { dragScript, PROBE_INSTALL_SCRIPT, PROBE_VERSION, probeCallScript, pageOperationScript } from '../lib/tool-browser/page-probe.js'
+import { dragScript, PROBE_INSTALL_SCRIPT, PROBE_VERSION, probeCallScript, pageOperationScript } from '../lib/browser/page-probe.js'
 
 /** A page just complete enough for the probe: no real DOM, but the same entry points. */
 function makePage(overrides = {}) {

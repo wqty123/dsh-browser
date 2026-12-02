@@ -23,7 +23,7 @@
  *   at first use, which is early enough for every ordinary page and honest about the rest.
  *
  * Idempotent by version: installing twice keeps the buffers that already exist.
- * @module dsh-browser/tool-browser/page-probe
+ * @module dsh-browser/browser/page-probe
  */
 
 import type { BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'

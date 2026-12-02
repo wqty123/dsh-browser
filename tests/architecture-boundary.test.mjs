@@ -36,6 +36,18 @@ test('tool-layer host probes and settings imports stay behind the compatibility 
   assert.deepEqual(offenders, [])
 })
 
+test('the browser capability core never imports the tool implementation layer', () => {
+  const offenders = []
+  for (const path of sources) {
+    const relative = path.slice(root.length + 1)
+    if (!relative.startsWith('src/browser/')) continue
+    for (const specifier of importsOf(path)) {
+      if (specifier.includes('tool-browser/')) offenders.push(`${relative}: ${specifier}`)
+    }
+  }
+  assert.deepEqual(offenders, [])
+})
+
 test('compatibility contracts stay serialization-first and dependency-free', () => {
   const path = join(root, 'src/compat/contracts.ts')
   assert.deepEqual(importsOf(path), [])
