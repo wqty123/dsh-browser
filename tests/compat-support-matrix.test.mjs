@@ -3,7 +3,16 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const doc = readFileSync(new URL('../docs/compatibility-matrix.md', import.meta.url), 'utf8')
-const matrix = JSON.parse(readFileSync(new URL('./fixtures/compat/matrix.json', import.meta.url), 'utf8'))
+const baseline = JSON.parse(readFileSync(new URL('./fixtures/compat/official-supported.full.json', import.meta.url), 'utf8'))
+const variants = JSON.parse(readFileSync(new URL('./fixtures/compat/variants.json', import.meta.url), 'utf8'))
+const baselineMatrix = Object.fromEntries(baseline.decisions.map(row => [row.feature, `${row.status}:${row.reasonCode}`]))
+const matrix = {
+  [variants.baseline]: baselineMatrix,
+  ...Object.fromEntries(Object.entries(variants.fixtures).map(([name, variant]) => [
+    name,
+    { ...baselineMatrix, ...variant.decisionChanges },
+  ])),
+}
 const supportedSection = doc.split('## Supported combinations')[1]?.split('## Supported with explicit degradation')[0] ?? ''
 const degradedSection = doc.split('## Supported with explicit degradation or manual-only boundaries')[1]?.split('## Unsupported as supported commitments')[0] ?? ''
 const names = text => [...text.matchAll(/`([^`]+)`/g)].map(match => match[1]).filter(name => matrix[name] !== undefined)

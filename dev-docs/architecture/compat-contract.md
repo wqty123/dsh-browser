@@ -38,6 +38,7 @@ L1 produces only facts. It makes no product decisions and does not change existi
 - `tests/compat-contracts.test.mjs` freezes contract JSON round trips and schema.
 - `tests/compat-catalog.test.mjs` freezes feature/tool/error registration relationships.
 - `tests/compat-facts.test.mjs` freezes the L1 fixture matrix: host classification, protocol facts, settings fail-closed behavior, carrier unknown/degraded states, and stable `cacheKey`s.
+- `tests/compat-matrix.test.mjs` freezes one complete baseline report plus compressed baseline-relative variant evidence, so matrix coverage does not duplicate the full report at every coordinate.
 - `tests/no-hardcoding-guard.test.mjs` continues to forbid version branches, personal paths, and unstable DOM classes.
 
 ## L2 decision compilation layer
