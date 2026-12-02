@@ -179,6 +179,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // replaced by the default — "my setting did nothing" and "I misspelled it" must not look alike.
   const settings = new SettingsStore(undefined, message => ctx.logger?.warn?.(message))
   const persistentAudit = new PersistentAuditStore()
+  persistentAudit.updateLimits(settings.get().audit)
   browserInvocations.setPersistence(receipt => {
     const audit = settings.get().audit
     if (!audit.persist || !browserAudit.isEnabled()) return
@@ -919,7 +920,10 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           kind: 'exact',
           path: AUDIT_ROUTE,
           auth: 'required',
-          handler: authenticated(ctx, (request, response) => handleAudit(request, response, { persistent: persistentAudit })),
+          handler: authenticated(ctx, (request, response) => {
+            persistentAudit.updateLimits(settings.get().audit)
+            return handleAudit(request, response, { persistent: persistentAudit })
+          }),
         }, 'dsh-builtin-browser: browser audit'))
       })
     } catch {
