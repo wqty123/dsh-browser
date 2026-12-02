@@ -36,6 +36,7 @@ import { BrowserProcessOwnership, type ProcessOwnershipOptions } from './process
 // Type-only: settings-store imports BrowserChannel from here, so a value import would be a cycle.
 // `hasDisplay` lives here instead of there for the same reason — it is a runtime function.
 import type { HeadlessMode } from './system-browser-types.ts'
+import type { BrowserChannel as SettingsBrowserChannel } from '../browser/settings.ts'
 
 /**
  * How long a killed browser is given to actually exit before the launch proceeds.
@@ -110,7 +111,7 @@ import type { CarrierPage } from '../browser/types.ts'
 import { readTabHandle, resolveSessionHandle, resolveTabHandle, sessionWireId, tabWireId, type BrowserSessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 
 /** Which browser the user asked for. */
-export type BrowserChannel = 'bundled' | 'electron' | 'chrome' | 'edge' | 'auto' | 'sidebar'
+export type BrowserChannel = SettingsBrowserChannel
 
 /** A resolved browser installation. */
 export interface DetectedBrowser {

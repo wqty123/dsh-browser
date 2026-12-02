@@ -1,4 +1,4 @@
-import type { BrowserSettings } from '../browser-electron/settings-store.ts'
+import type { BrowserSettings } from '../browser/settings.ts'
 import type { ExecutionSnapshot } from './contracts.ts'
 import { compileExecutionSnapshot } from './execution.ts'
 import { factHash } from './fact-utils.ts'

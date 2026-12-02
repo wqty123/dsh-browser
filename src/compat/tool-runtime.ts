@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs'
-import { SettingsStore, settingsPath } from '../browser-electron/settings-store.ts'
+import { settingsPath } from '../browser/settings.ts'
+import { SettingsStore } from '../browser-electron/settings-store.ts'
 import { compileCapabilityInventory } from './capability-inventory.ts'
 import type { CapabilityInventory } from './contracts.ts'
 import { collectCompatibilityFacts } from './collect-facts.ts'
