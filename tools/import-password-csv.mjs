@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Import a browser password CSV into the encrypted dsh-browser vault. */
 import { existsSync, readFileSync } from 'node:fs'
-import { credentialVaultPath, openCredentialVault } from '../lib/browser-electron/credential-vault.js'
+import { credentialVaultPath, openCredentialVault } from '../lib/host/credential-vault.js'
 import { SettingsStore } from '../lib/browser-electron/settings-store.js'
 import { parsePasswordCsv } from './password-csv.mjs'
 
