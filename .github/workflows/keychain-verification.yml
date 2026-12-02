@@ -38,4 +38,6 @@ jobs:
           xvfb-run -a dbus-run-session -- sh -c 'printf test | gnome-keyring-daemon --login --components=secrets >/dev/null 2>&1 || true; printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 || true; XDG_CURRENT_DESKTOP=GNOME DSH_KEYCHAIN_VERIFY_NO_SANDBOX=1 node tools/verify-keychain-host.mjs --require-os'
       - name: Verify macOS or Windows keychain
         if: runner.os != 'Linux'
-        run: DSH_KEYCHAIN_VERIFY_NO_SANDBOX=1 node tools/verify-keychain-host.mjs --require-os
+        env:
+          DSH_KEYCHAIN_VERIFY_NO_SANDBOX: '1'
+        run: node tools/verify-keychain-host.mjs --require-os
