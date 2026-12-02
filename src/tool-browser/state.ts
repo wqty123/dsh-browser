@@ -69,17 +69,7 @@ export function assertSurfaceCanHost(surface: 'panel' | 'builtin', url: string):
 
 
 /** Whether this process is the Web host whose sidebar can manually display proxied pages. */
-export function webPanelManualNavigationAvailable(): boolean {
-  return (globalThis as unknown as Record<string, unknown>).__dshBrowserWebPanelManual === true
-}
-
-/**
- * Remember the manual Web panel mode when no controllable sidebar exists.
- * Set by the plugin entry only for the Web host; tests may flip it around a case.
- */
-export function markWebPanelManualNavigation(available: boolean): void {
-  (globalThis as unknown as Record<string, unknown>).__dshBrowserWebPanelManual = available
-}
+export { webPanelManualNavigationAvailable } from '../host/surface-state.ts'
 
 
 /** Attach the execution snapshot captured at the start of one tool invocation. */
