@@ -52,6 +52,12 @@ export interface BrowserSettings {
     readonly maxEntries: number
     readonly maxAgeDays: number
   }
+  /** Opt-in durable action receipts: metadata-only audit evidence across restarts. */
+  readonly audit: {
+    readonly persist: boolean
+    readonly maxEntries: number
+    readonly maxAgeDays: number
+  }
   /** Login-state retention: cookies and the browser profile. */
   readonly cookies: {
     readonly persist: boolean
@@ -185,6 +191,7 @@ export interface BrowserSettings {
 /** Defaults for every switch: the documented out-of-the-box behaviour. */
 export const DEFAULT_SETTINGS: BrowserSettings = {
   history: { enabled: true, maxEntries: 5_000, maxAgeDays: 90 },
+  audit: { persist: false, maxEntries: 5_000, maxAgeDays: 30 },
   cookies: { persist: true },
   ui: { autoExpandOnce: true, closeWithSession: false, virtualCursor: true, quiet: false },
   vision: { strategy: 'auto' },
@@ -350,6 +357,7 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return SETTINGS_WHEN_UNREADABLE
   const source = raw as Record<string, unknown>
   const history = section(source, 'history')
+  const audit = section(source, 'audit')
   const cookies = section(source, 'cookies')
   const ui = section(source, 'ui')
   const vision = section(source, 'vision')
@@ -378,6 +386,11 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
       enabled: bool(history?.enabled, DEFAULT_SETTINGS.history.enabled),
       maxEntries: count(history?.maxEntries, DEFAULT_SETTINGS.history.maxEntries),
       maxAgeDays: count(history?.maxAgeDays, DEFAULT_SETTINGS.history.maxAgeDays),
+    },
+    audit: {
+      persist: audit !== undefined && gate((audit as { persist?: unknown }).persist, DEFAULT_SETTINGS.audit.persist),
+      maxEntries: count(audit?.maxEntries, DEFAULT_SETTINGS.audit.maxEntries),
+      maxAgeDays: count(audit?.maxAgeDays, DEFAULT_SETTINGS.audit.maxAgeDays),
     },
     cookies: { persist: bool(cookies?.persist, DEFAULT_SETTINGS.cookies.persist) },
     ui: {

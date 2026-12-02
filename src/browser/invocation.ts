@@ -41,11 +41,17 @@ export class InvocationLedger {
   private readonly receipts: ActionReceipt[] = []
   private dropped = 0
   private readonly capacity: number
+  private persist: ((receipt: ActionReceipt) => void) | undefined
   constructor(capacity = 512) {
     this.capacity = capacity
   }
 
   get droppedCount(): number { return this.dropped }
+
+  /** Attach a best-effort durable sink. Persistence failure must never fail the browser action. */
+  setPersistence(persist: ((receipt: ActionReceipt) => void) | undefined): void {
+    this.persist = persist
+  }
 
   begin(input: Omit<ActionReceipt, 'schema' | 'traceId' | 'startedAt' | 'outcome'>): ActionReceipt {
     const receipt: ActionReceipt = {
@@ -69,6 +75,7 @@ export class InvocationLedger {
     const index = this.receipts.indexOf(receipt)
     if (index !== -1) this.receipts[index] = finished
     browserAudit.record(finished)
+    try { this.persist?.(finished) } catch { /* audit persistence is best-effort by design */ }
     return finished
   }
 

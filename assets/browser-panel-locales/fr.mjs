@@ -89,6 +89,8 @@ export const fr = {
   "retry": "Réessayer",
   "saved": "Enregistré",
   "history.enabled": "Conserver l'historique de navigation",
+  "audit.persist": "Conserver les preuves d’audit des actions",
+  "audit.persist.hint": "Stocke localement des reçus d’actions contenant uniquement des métadonnées après redémarrage. Ne stocke jamais contenu de page, cookies, mots de passe, texte saisi ou captures.",
   "ui.title": "Présentation",
   "ui.autoExpandOnce": "Développer automatiquement le panneau latéral",
   "ui.closeWithSession": "Fermez le navigateur à la fin de la session",

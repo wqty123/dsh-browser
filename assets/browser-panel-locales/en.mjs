@@ -89,6 +89,8 @@ export const en = {
   "retry": "Retry",
   "saved": "Saved",
   "history.enabled": "Keep browsing history",
+  "audit.persist": "Keep action audit evidence",
+  "audit.persist.hint": "Stores metadata-only action receipts locally across restarts. Never stores page content, cookies, passwords, typed text, or screenshots.",
   "ui.title": "Presentation",
   "ui.autoExpandOnce": "Auto-expand the side panel",
   "ui.closeWithSession": "Close the browser when the session ends",

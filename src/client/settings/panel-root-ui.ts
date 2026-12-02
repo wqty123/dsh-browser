@@ -274,6 +274,7 @@ function SettingsRoot() {
       advancedOpen && systemBrowser ? selector("browser.systemProfile", settings.browser.systemProfile ?? "plugin",
         options("browser.mode.", ["plugin", "user"]), systemProfile => patch({ browser: { systemProfile } })) : null,
       toggle("history", "enabled"),
+      toggle("audit", "persist", "audit.persist", "audit.persist.hint"),
       selector("vision.strategy", settings.vision.strategy, [
         { value: "auto", label: t("vision.auto") },
         { value: "nonVisual", label: t("vision.nonVisual") },

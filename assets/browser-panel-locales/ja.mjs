@@ -89,6 +89,8 @@ export const ja = {
   "retry": "リトライ",
   "saved": "保存されました",
   "history.enabled": "閲覧履歴を残す",
+  "audit.persist": "操作監査証跡を保持",
+  "audit.persist.hint": "メタデータのみの操作レシートをローカルに保存し再起動後も保持します。ページ内容、Cookie、パスワード、入力テキスト、スクリーンショットは保存しません。",
   "ui.title": "プレゼンテーション",
   "ui.autoExpandOnce": "サイドパネルを自動拡張する",
   "ui.closeWithSession": "セッションが終了したらブラウザを閉じます",

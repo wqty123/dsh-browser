@@ -74,6 +74,14 @@ test('a missing file resolves to the documented defaults', () => {
   assert.equal(store.get().bridge.autoInstall, false, 'bridge maintenance is explicit by default')
 })
 
+test('persistent audit is opt-in and malformed sections cannot enable it', () => {
+  assert.equal(resolveSettings({}).audit.persist, false)
+  assert.equal(resolveSettings({ audit: { persist: true } }).audit.persist, true)
+  assert.equal(resolveSettings({ audit: false }).audit.persist, false)
+  assert.equal(resolveSettings({ audit: { persist: 'true' } }).audit.persist, false)
+  assert.equal(resolveSettings({ audit: { persist: true, maxEntries: 25, maxAgeDays: 7 } }).audit.maxEntries, 25)
+})
+
 test('bridge automatic-install compatibility defaults remain off', () => {
   for (const raw of [undefined, {}, { bridge: {} }, { bridge: { autoInstall: 'true' } }]) {
     assert.equal(resolveSettings(raw).bridge.autoInstall, false)
