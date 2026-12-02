@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // Issue #106: when the user explicitly selects Chrome or Edge (including the default
 // plugin profile), dsh_browser_open on Web must drive that installed browser carrier rather
 // than falling back to the Web iframe panel. Also verifies that probing non-Desktop candidate

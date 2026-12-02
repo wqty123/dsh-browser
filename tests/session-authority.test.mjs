@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // SessionAuthority: one owner per session, one shared first open, a single ordered cleanup path.
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'

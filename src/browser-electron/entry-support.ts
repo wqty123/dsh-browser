@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import { settingsPath, type SettingsStore } from './settings-store.ts'
+import { settingsPath, type SettingsStore } from '../host/settings-store.ts'
 import { ExtensionBrowserViewHost } from './extension-browser.ts'
 import { PreferredBrowserViewHost } from './preferred-browser.ts'
 import type { ElectronBrowserViewHost } from './provider.ts'

@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, symlink, unlink, truncate } from 'node:fs/promises'

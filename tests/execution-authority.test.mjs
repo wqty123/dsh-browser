@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { SettingsStore } from '../lib/browser-electron/settings-store.js'
+import { SettingsStore } from '../lib/host/settings-store.js'
 import { SettingsExecutionAuthority } from '../lib/compat/execution-authority.js'
 import { executionSnapshotFor, withExecutionSnapshot } from '../lib/tool-browser/state.js'
 

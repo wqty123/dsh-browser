@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 import { testTab, testScope, tabIn } from './canonical-fixtures.mjs'
 import { resolveSessionHandle, sessionWireId, tabWireId, readTabHandle } from '../lib/browser/handles.js'
 // The desktop sidebar host talks to the shell over a loopback bridge. These tests

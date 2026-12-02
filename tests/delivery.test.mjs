@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // Delivery: a saved file handed to an MCP tool, from a setting the user owns.
 //
 // The failure this guards is the quiet one: a download that says "done" while the remote copy never

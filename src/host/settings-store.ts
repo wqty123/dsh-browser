@@ -1,14 +1,13 @@
 /**
  * File-backed persistence for the browser settings contract.
- * @module dsh-browser/browser-electron/settings-store
+ * @module dsh-browser/host/settings-store
  */
 
 import { mkdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { writeFileAtomic } from '../host/atomic-file.ts'
-import { dshHome } from '../host/paths.ts'
+import { dirname } from 'node:path'
+import { writeFileAtomic } from './atomic-file.ts'
 import { settingsPath } from '../browser/settings.ts'
-import { withSharedFileLockSync } from '../host/shared-file-lock.ts'
+import { withSharedFileLockSync } from './shared-file-lock.ts'
 import { DEFAULT_SETTINGS, SETTINGS_SCHEMA, SETTINGS_WHEN_UNREADABLE, resolveSettings, settingsSchemaSupported } from '../browser/settings.ts'
 import type { BrowserSettings } from '../browser/settings.ts'
 export * from '../browser/settings.ts'

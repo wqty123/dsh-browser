@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { BROWSER_PROFILE_DIR, COOKIE_STATUS_ROUTE, CREDENTIALS_ROUTE, SETTINGS_ROUTE } from '../../assets/browser-policy.mjs'
 import { carrierSettingsKey } from './entry-support.ts'
-import type { SettingsStore } from './settings-store.ts'
+import type { SettingsStore } from '../host/settings-store.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
 import {
   authenticatedRoute,

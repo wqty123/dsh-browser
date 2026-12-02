@@ -1,3 +1,4 @@
+import '../helpers/register-fixture-compat-probes.mjs'
 /**
  * Real-browser E2E harness for dsh_browser_code: the production tool surface (tool-browser apply)
  * over BrowserRuntime + ElectronBrowserProvider + a headless SystemBrowserViewHost on the Chromium
@@ -13,7 +14,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { BrowserRuntime } from '../../lib/browser/runtime.js'
 import { registerCarrierTakeover } from '../../lib/browser/takeover-target.js'
 import { ElectronBrowserProvider } from '../../lib/browser-electron/provider.js'
-import { DEFAULT_SETTINGS } from '../../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS } from '../../lib/host/settings-store.js'
 import { SystemBrowserViewHost } from '../../lib/browser-electron/system-browser.js'
 import { apply } from '../../lib/tool-browser/index.js'
 import { executionAuthorityForSettings } from '../../lib/compat/execution-authority.js'

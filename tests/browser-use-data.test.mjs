@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // Data-first browsing on the code surface: data-source inspection, same-origin JSON fetches,
 // deterministic waits, and the title/alert half of the post-action line.
 import { test, after } from 'node:test'

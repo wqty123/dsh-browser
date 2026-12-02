@@ -152,7 +152,6 @@ Community shell authors can verify their integration against the repository's ex
        kind: 'third-party-shell',
        patchable: false,
        reason: 'community shell fixture',
-       recommendedCarrier: 'chrome',
        version: '0.1.0',
      },
      scope: myShellWindowFixture,

@@ -11,7 +11,7 @@ import { join } from 'node:path'
 
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { SystemBrowserViewHost } from '../lib/browser-electron/system-browser.js'
-import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 function pngSize(dataUrl) {

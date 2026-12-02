@@ -17,7 +17,7 @@ Therefore:
 
 ## Execution-time policy boundary
 
-Only the composition root, `SettingsStore`, and the fact/runtime adaptation layer in `src/compat` may read the raw settings file. The tool layer does not read settings, probe the host, or compile facts directly; it consumes the projection, `ExecutionAuthority`, and registration adaptation result provided by `src/compat/tool-runtime.ts`.
+Only the composition root, the host-layer `SettingsStore`, and the fact/runtime adaptation layer in `src/compat` may read the raw settings file. The tool layer does not read settings, probe the host, or compile facts directly; it consumes the projection, `ExecutionAuthority`, and registration adaptation result provided by `src/compat/tool-runtime.ts`.
 
 The provider does not read raw settings either. Execution-time permissions and behavioral preferences are injected through `ExecutionAuthority` as an `ExecutionSnapshot`: a tool invocation captures one `current()` snapshot at the start so ordinary interaction preferences within that invocation do not mix two revisions; the provider's final defense line, operator UI switches, and persistent-data retention use `live()` to re-read the compiled policy/preferences, so an operator disabling a permission affects the next sensitive commit. The provider still cannot see the settings file, storage implementation, or raw JSON. `ExecutionSnapshot.revision` covers both the policy revision and runtime-preferences revision and enters receipt/audit metadata.
 
@@ -31,7 +31,7 @@ L1 produces only facts. It makes no product decisions and does not change existi
 - `src/compat/protocol-probes.ts` serializes protocol probe results from `host-features.ts` as methods/modes/evidence without judging feature usability.
 - `src/compat/settings-facts.ts` projects settings gates, `settingsHash`, and malformed evidence. A missing file means first-run defaults; when the file exists but is unreadable or malformed JSON, capability gates remain fail-closed.
 - `src/compat/carrier-facts.ts` records capability status, limitations, and evidence for sidebar/webPanel/chrome/edge/electron. Unprobed binary/CDP must be `unknown`; discovering an executable without verifying CDP must also be `unknown`, never `available`.
-- `src/compat/collect-facts.ts` is the only aggregation entry. It reads host, protocol, settings, and binary discovery results, but never starts a browser, writes a patch, creates or repairs settings, or triggers provisioning.
+- `src/compat/collect-facts.ts` is the only aggregation entry. It reads host, protocol, settings, and binary discovery results through the `CompatibilityHostProbes` port, but never starts a browser, writes a patch, creates or repairs settings, or triggers provisioning. The Electron composition root registers the machine implementation of that port; compat never imports carrier implementation modules. Missing binary probes remain `unknown`, and missing composition probes close the tool projection rather than exposing tools optimistically.
 
 ## Test gates
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SettingsStore } from '../lib/browser-electron/settings-store.js'
+import { SettingsStore } from '../lib/host/settings-store.js'
 
 import {
   AUTO_INSTALL_COOLDOWN_MS,

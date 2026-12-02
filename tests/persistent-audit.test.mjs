@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { PersistentAuditStore } from '../lib/browser-electron/persistent-audit.js'
 import { InvocationLedger } from '../lib/browser/invocation.js'
 import { handleSettingsRequest } from '../lib/browser-electron/entry-settings-routes.js'
-import { SettingsStore } from '../lib/browser-electron/settings-store.js'
+import { SettingsStore } from '../lib/host/settings-store.js'
 import { createServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 

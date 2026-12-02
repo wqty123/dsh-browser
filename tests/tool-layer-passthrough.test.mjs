@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // Drive the registered tools for real, because nothing did.
 //
 // This file exists because of a specific escape. The provider computed a `selector` for every

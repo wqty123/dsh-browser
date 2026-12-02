@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { makeHost } from './helpers/provider-host.mjs'
-import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 test('repeated session open/close cycles release views and provider session state', async () => {

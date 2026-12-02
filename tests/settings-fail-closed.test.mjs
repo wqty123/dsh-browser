@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { SettingsStore } from '../lib/browser-electron/settings-store.js'
+import { SettingsStore } from '../lib/host/settings-store.js'
 
 function fixture(t, body = '{}') {
   const root = fs.mkdtempSync(join(tmpdir(), 'dsh-settings-gates-'))

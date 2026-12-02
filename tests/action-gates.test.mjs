@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 const { ElectronBrowserProvider } = await import('../lib/browser-electron/provider.js')
-const { DEFAULT_SETTINGS, resolveSettings } = await import('../lib/browser-electron/settings-store.js')
+const { DEFAULT_SETTINGS, resolveSettings } = await import('../lib/host/settings-store.js')
 
 const IMAGE_BASE64 = Buffer.from('fake-png-bytes').toString('base64')
 

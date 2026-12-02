@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveSettings } from '../lib/browser-electron/settings-store.js'
+import { resolveSettings } from '../lib/host/settings-store.js'
 import { carrierHarness, Sidebar } from './carrier-harness.mjs'
 import { provisionSnapshot, resetProvisionStateForTest } from '../lib/browser-electron/electron-provision.js'
 

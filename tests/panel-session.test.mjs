@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'

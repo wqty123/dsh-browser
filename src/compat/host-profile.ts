@@ -3,13 +3,13 @@
  * This module only adapts already-collected read-only facts; it does not patch, launch, or probe
  * write-capable maintenance paths.
  */
-import type { DesktopShellReport } from '../browser-electron/desktop-shell.ts'
+import type { CompatibilityShellReport } from './host-probes.ts'
 import { COMPAT_SCHEMA, type EvidenceRef, type HostProfile } from './contracts.ts'
 import { evidence } from './fact-utils.ts'
 
 export interface HostProfileInput {
   /** The existing read-only desktop shell report. Omit it for a web-only host fixture. */
-  readonly shell?: DesktopShellReport
+  readonly shell?: CompatibilityShellReport
   readonly platform?: string
   readonly arch?: string
   /** Mark a host that is known to be the web client rather than merely "no desktop found". */
@@ -24,7 +24,7 @@ function osOf(platform: string | undefined): HostProfile['os'] {
   return platform === 'win32' || platform === 'darwin' || platform === 'linux' ? platform : 'other'
 }
 
-function patchOf(kind: HostProfile['kind'], shell: DesktopShellReport | undefined, webPatchable?: boolean): HostProfile['patch'] {
+function patchOf(kind: HostProfile['kind'], shell: CompatibilityShellReport | undefined, webPatchable?: boolean): HostProfile['patch'] {
   if (kind === 'official-supported') {
     return {
       allowed: shell?.patchable === true,

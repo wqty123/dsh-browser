@@ -23,7 +23,7 @@ export { clientBundle }
 export const initializationSource = stripTypeScriptTypes(readFileSync(new URL('../../src/client/browser/initialization.ts', import.meta.url), 'utf8'))
 export const { createBrowserInitializationJournal, createBrowserInitializationReader } = await import(`data:text/javascript;base64,${Buffer.from(initializationSource).toString('base64')}`)
 
-export const { DEFAULT_SETTINGS } = await import('../../lib/browser-electron/settings-store.js')
+export const { DEFAULT_SETTINGS } = await import('../../lib/host/settings-store.js')
 
 export const SOURCE = settingsPanelBundle()
 export const ROUTE = '/dsh-builtin-browser/settings'
