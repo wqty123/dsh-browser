@@ -106,7 +106,16 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
     // without this short suppression window every agent click/type would look like the human.
     const mouseEvent = ['click', 'wheel', 'scroll'].indexOf(String(event.type)) !== -1
     const keyEvent = ['keydown', 'input', 'change'].indexOf(String(event.type)) !== -1
-    if ((mouseEvent && Date.now() - (Number(state.agentMouseAt) || 0) < 300) || (keyEvent && Date.now() - (Number(state.agentKeyAt) || 0) < 300)) return
+    const mouseMs = Date.now() - (Number(state.agentMouseAt) || 0)
+    const keyMs = Date.now() - (Number(state.agentKeyAt) || 0)
+    const type = String(event.type || '')
+    const target = event.target
+    const toggleType = target && String(target.type || '').toLowerCase()
+    // Activation is cascaded: a click on a checkbox emits trusted input/change, and Enter on a
+    // button emits a trusted click. Suppress only the cascade shape, not a person's text edit.
+    const mouseCascade = mouseMs < 300 && (type === 'input' || type === 'change') && (toggleType === 'checkbox' || toggleType === 'radio')
+    const keyCascade = keyMs < 300 && type === 'click'
+    if ((mouseEvent && mouseMs < 300) || (keyEvent && keyMs < 300) || mouseCascade || keyCascade) return
     state.human.generation += 1
     state.human.kind = String(event.type || 'input')
     state.human.at = Date.now()
