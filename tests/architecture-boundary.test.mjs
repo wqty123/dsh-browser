@@ -65,6 +65,26 @@ test('new provider code does not import the settings store directly', () => {
   assert.deepEqual(offenders, [])
 })
 
+
+test('fixed page operations stay behind the fixed carrier port', () => {
+  const source = readFileSync(join(root, 'src/browser/types.ts'), 'utf8')
+  const start = source.indexOf('export interface BrowserProvider {')
+  const end = source.indexOf('\n}\n', start)
+  assert.notEqual(start, -1)
+  assert.notEqual(end, -1)
+  const provider = source.slice(start, end)
+  const fixedOperations = [
+    'scrape', 'content', 'getValue', 'snapshot', 'a11y', 'waitFor', 'detectChallenge', 'pageEpoch', 'fillSavedLogin',
+    'setValue', 'check', 'selectOption', 'clearField', 'fillForm',
+    'click', 'clickSequence', 'type', 'scroll', 'key',
+    'navigate', 'reload', 'back', 'forward',
+  ]
+  for (const operation of fixedOperations) {
+    assert.equal(new RegExp(`^  ${operation}\\?\\(`, 'mu').test(provider), false, `${operation} must not reappear as a bespoke provider method`)
+    assert.equal(source.includes(`operation: '${operation}'`), true, `${operation} must remain a declared fixed operation`)
+  }
+})
+
 test('carrier implementations never open host persistent stores directly', () => {
   const offenders = []
   for (const path of sources) {

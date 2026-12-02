@@ -75,7 +75,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
 
 
   /** Navigate the active tab's view to a URL, honoring HTTP(S)-only admission. */
-  async navigate(session: BrowserSessionId, request: { readonly url: string }, signal?: AbortSignal): Promise<void> {
+  protected async navigate(session: BrowserSessionId, request: { readonly url: string }, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
     await this.prepareCarrier(signal, s.id)
     const tab = this.activeTab(s)
@@ -307,17 +307,17 @@ export abstract class ProviderNavigation extends ProviderTabs {
   }
 
   /** Go back in the active tab's history. */
-  async back(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
+  protected async back(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
     return this.historyStep(session, -1, signal)
   }
 
   /** Go forward in the active tab's history. */
-  async forward(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
+  protected async forward(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
     return this.historyStep(session, 1, signal)
   }
 
   /** Reload the active tab. */
-  async reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
+  protected async reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     const { handle } = tab
