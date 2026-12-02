@@ -81,7 +81,8 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
     lastNetworkAt: Date.now(),
     lastMutationAt: Date.now(),
     human: { generation: 0, kind: '', at: 0 },
-    agentInputAt: 0,
+    agentMouseAt: 0,
+    agentKeyAt: 0,
   }
   const cap = (list, item, limit) => { list.push(item); if (list.length > limit) list.splice(0, list.length - limit) }
   const asText = (value) => {
@@ -103,7 +104,9 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
     if (!event || event.isTrusted !== true) return
     // CDP Input.* is trusted too. Carrier actions mark the probe immediately before dispatch;
     // without this short suppression window every agent click/type would look like the human.
-    if (Date.now() - (Number(state.agentInputAt) || 0) < 300) return
+    const mouseEvent = ['click', 'wheel', 'scroll'].indexOf(String(event.type)) !== -1
+    const keyEvent = ['keydown', 'input', 'change'].indexOf(String(event.type)) !== -1
+    if ((mouseEvent && Date.now() - (Number(state.agentMouseAt) || 0) < 300) || (keyEvent && Date.now() - (Number(state.agentKeyAt) || 0) < 300)) return
     state.human.generation += 1
     state.human.kind = String(event.type || 'input')
     state.human.at = Date.now()

@@ -37,9 +37,10 @@ type TargetScript = (sliceMs: number, last: boolean) => string
 
 export abstract class ProviderInteraction extends ProviderObservation {
   /** Mark CDP-originated input before dispatch so the page probe does not count it as human control. */
-  private markAgentInput(handle: ElectronViewHandle): void {
+  private markAgentInput(handle: ElectronViewHandle, kind: 'mouse' | 'key'): void {
+    const field = kind === 'mouse' ? 'agentMouseAt' : 'agentKeyAt'
     void handle.sendCommand('Runtime.evaluate', {
-      expression: 'globalThis.__dshProbe && (globalThis.__dshProbe.agentInputAt = Date.now())',
+      expression: `globalThis.__dshProbe && (globalThis.__dshProbe.${field} = Date.now())`,
     }).catch(() => {})
   }
 
@@ -83,7 +84,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       return { ok: true, value: JSON.stringify(to === undefined ? false : { ok: false, reason: 'drag points must be inside the current viewport' }) }
     }
     const send = async (params: CdpMouseParams): Promise<void> => {
-      this.markAgentInput(handle)
+      this.markAgentInput(handle, 'mouse')
       signal?.throwIfAborted()
       this.assertSameView(session, handle, this.activeTab(s).handle)
       await withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { ...params }), PROVIDER_TIMEOUTS.interaction, signal, 'browser: pointer input timed out')
@@ -198,7 +199,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if ('target' in request) this.assertSameView(session, locateHandle, handle)
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     const send = (params: Record<string, unknown>, label: string): Promise<unknown> => {
-      this.markAgentInput(handle)
+      this.markAgentInput(handle, 'mouse')
       return withTimeout(
         handle.sendCommand('Input.dispatchMouseEvent', params),
         timeoutMs,
@@ -292,7 +293,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // double click. Faster runs were measured dropping presses outright.
     const gap = typeof request.intervalMs === 'number' && request.intervalMs >= 0 ? request.intervalMs : 40
     const send = (params: Record<string, unknown>, label: string): Promise<unknown> => {
-      this.markAgentInput(handle)
+      this.markAgentInput(handle, 'mouse')
       return withTimeout(
         handle.sendCommand('Input.dispatchMouseEvent', params),
         timeoutMs,
@@ -380,7 +381,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       throw new BrowserError(`browser: type needs a focused text field, and ${active}; pass a target, or tap the field first`, 'BROWSER_TYPE_NO_FOCUS')
     }
     try {
-      this.markAgentInput(handle)
+      this.markAgentInput(handle, 'key')
       await withTimeout(
         handle.sendCommand('Input.insertText', { text } satisfies CdpInsertTextParams),
         timeoutMs,
@@ -450,7 +451,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const release = (): Promise<Record<string, unknown>> =>
       handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...params })
     try {
-      this.markAgentInput(handle)
+      this.markAgentInput(handle, 'key')
       await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', ...params }), timeoutMs, signal, `browser: key press timed out after ${timeoutMs}ms`)
     } catch (error) {
       // The press may still land late; release best-effort so the key is

@@ -225,8 +225,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
         elements: snapshot.elements.map(el => projectElement(el)),
       }
-      let humanGeneration = 0
-      try {
+      let humanGeneration: number | undefined
+      if (snapshot.blank !== true) try {
           await installProbe(browser, session, exec.signal)
           const summary = await probe<{ humanGeneration?: number }>(browser, session, 'summary', [], exec.signal)
           humanGeneration = Number(summary.humanGeneration) || 0
@@ -239,7 +239,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       let diff: string | undefined
       if (args.diff === true && previous !== undefined) {
         diff = snapshotDiffReport(previous, projected, { coords: args.coords === true })
-        if ((previous.humanGeneration ?? 0) !== humanGeneration) diff += '\n(human input observed since the previous snapshot; verify the current state before acting on unchanged elements)'
+        if (previous.humanGeneration !== undefined && humanGeneration !== undefined && previous.humanGeneration !== humanGeneration) diff += '\n(human input observed since the previous snapshot; verify the current state before acting on unchanged elements)'
       }
       if (!state.snapshotBaselines.has(baselineKey) && state.snapshotBaselines.size >= 64) {
         const oldest = state.snapshotBaselines.keys().next()

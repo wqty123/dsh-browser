@@ -272,6 +272,19 @@ test('snapshot diffs warn when trusted human input follows a full-snapshot basel
   assert.match(String(second.diff), /human input observed since the previous snapshot/u)
 })
 
+test('a blank snapshot does not materialize a tab just to read input generation', async () => {
+  let operations = 0
+  const browser = fakeBrowser({
+    snapshot: async () => ({ url: 'about:blank', title: '', truncated: false, blank: true, elements: [] }),
+    pageOperation: async () => { operations += 1; return { ok: true, value: '12' } },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  await tools.get('dsh_browser_snapshot').execute({}, { task: 'test' })
+  assert.equal(operations, 0)
+})
+
 test('a canvas warning does not hide DOM controls from the snapshot', () => {
   const { ctx, tools } = makeContext({ browser: fakeBrowser() })
   apply(ctx, { surface: 'tools' })
