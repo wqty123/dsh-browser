@@ -29,6 +29,8 @@ function mount(overrides = {}, owner = 'panel-task') {
     openUrl: record('openUrl', request => { url = request.url }),
     snapshot: record('snapshot', () => ({ url, title, elements: [], truncated: false })),
     a11y: record('a11y', () => ({ url, title, count: 0, nodes: [], truncated: false })),
+    content: record('content', { content: 'live content', truncated: false }),
+    scrape: record('scrape', { count: 0, items: [] }),
     screenshot: record('screenshot', { dataUrl: 'data:image/png;base64,AA==', width: 1, height: 1 }),
     click: record('click'),
     type: record('type'),

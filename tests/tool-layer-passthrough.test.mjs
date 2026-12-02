@@ -37,10 +37,9 @@ function makeContext(services = {}) {
 /** Present one structured-scrape result through the fixed page-operation port. */
 function scrapeCarrier(result, observe) {
   return {
-    pageOperation: async (_session, request) => {
-      assert.equal(request.operation, 'scrape')
+    scrape: async (_session, request) => {
       observe?.(request)
-      return { ok: true, value: typeof result === 'function' ? await result(request) : result }
+      return typeof result === 'function' ? await result(request) : result
     },
   }
 }

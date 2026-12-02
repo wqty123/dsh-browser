@@ -16,7 +16,7 @@ mkdirSync(join(executeHome, 'dsh-builtin-browser-host'), { recursive: true })
 writeFileSync(join(executeHome, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
 
 function mount(overrides = {}, config = {}, services = {}) {
-  const { content: contentOverride, pageOperation: pageOperationOverride, ...browserOverrides } = overrides
+  const { content: contentOverride, ...browserOverrides } = overrides
   const tools = new Map()
   const options = new Map()
   const calls = []
@@ -33,12 +33,8 @@ function mount(overrides = {}, config = {}, services = {}) {
     click: record('click', { clicked: true }),
     type: record('type', { typed: true }),
     key: record('key', { pressed: true }),
+    content: contentOverride ?? record('content', { content: '# Example\nHello', truncated: false }),
     execute: record('execute', (_session, request) => ({ ok: true, value: JSON.stringify({ script: request.script ?? request }) })),
-    pageOperation: pageOperationOverride ?? (async (session, request) => {
-      if (request.operation !== 'content') return { ok: true, value: null }
-      const content = contentOverride ?? record('content', { content: '# Example\nHello', truncated: false })
-      return { ok: true, value: await content(session, request) }
-    }),
     ...browserOverrides,
   }
   apply({
