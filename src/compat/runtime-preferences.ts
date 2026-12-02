@@ -1,4 +1,4 @@
-import type { BrowserSettings } from '../browser-electron/settings-store.ts'
+import type { BrowserSettings } from '../browser/settings.ts'
 import { RUNTIME_PREFERENCES_SCHEMA, type RuntimePreferencesSnapshot } from './contracts.ts'
 import { factHash } from './fact-utils.ts'
 

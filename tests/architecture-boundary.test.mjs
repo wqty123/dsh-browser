@@ -72,10 +72,7 @@ const implementationImportDebts = new Map(Object.entries({
     'src/compat/collect-facts.ts: ../browser-electron/desktop-shell.ts',
     'src/compat/collect-facts.ts: ../browser-electron/electron-provision.ts',
     'src/compat/collect-facts.ts: ../browser-electron/system-browser.ts',
-    'src/compat/execution-authority.ts: ../browser-electron/settings-store.ts',
     'src/compat/host-profile.ts: ../browser-electron/desktop-shell.ts',
-    'src/compat/runtime-preferences.ts: ../browser-electron/settings-store.ts',
-    'src/compat/settings-facts.ts: ../browser-electron/settings-store.ts',
     'src/compat/tool-runtime.ts: ../browser-electron/settings-store.ts',
   ]),
   'src/browser-reference/': new Set([

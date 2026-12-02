@@ -3,7 +3,7 @@
  * parser/writer; this module only makes gates, evidence, and a stable input hash explicit.
  */
 import { readFileSync } from 'node:fs'
-import { resolveSettings, settingsPath, settingsSchemaSupported, type BrowserSettings } from '../browser-electron/settings-store.ts'
+import { resolveSettings, settingsPath, settingsSchemaSupported, type BrowserSettings } from '../browser/settings.ts'
 import type { EvidenceRef, PolicySnapshot } from './contracts.ts'
 import { evidence, factHash } from './fact-utils.ts'
 
