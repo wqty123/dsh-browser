@@ -68,6 +68,13 @@ export function normalizeStoredCookie(input: unknown): ScopedCookie | undefined 
   } catch { return undefined }
 }
 
+/** Browser cookie identity: domain, path and name; origin components are intentionally absent. */
+export function storedCookieKey(cookie: StoredCookie): string {
+  const normalized = normalizeStoredCookie(cookie)
+  if (normalized === undefined) return `${cookie.domain ?? ''}\0${cookie.path}\0${cookie.name}`
+  return `${normalized.domain}\0${normalized.path}\0${normalized.name}`
+}
+
 function defaultPath(pathname: string): string {
   const lastSlash = pathname.lastIndexOf('/')
   return lastSlash <= 0 ? '/' : pathname.slice(0, lastSlash)
@@ -97,8 +104,9 @@ const MAX_EXPIRED_COOKIE_RECORDS = 200
 
 export class GuestCookieJar {
   private readonly store = new Map<string, ScopedCookie>()
-  private readonly changed?: (cookies: readonly StoredCookie[]) => readonly StoredCookie[] | void
-  constructor(changed?: (cookies: readonly StoredCookie[]) => readonly StoredCookie[] | void, saved: readonly StoredCookie[] = []) {
+  private readonly changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void
+  private readonly dirtyKeys = new Set<string>()
+  constructor(changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void, saved: readonly StoredCookie[] = []) {
     this.changed = changed
     for (const value of saved) {
       const cookie = normalizeStoredCookie(value)
@@ -109,9 +117,11 @@ export class GuestCookieJar {
   }
 
   private save(): void {
-    const merged = this.changed?.([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()))
+    const changedKeys = [...this.dirtyKeys]
+    const merged = this.changed?.([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()), changedKeys)
     if (merged !== undefined) {
       this.store.clear()
+      for (const key of changedKeys) this.dirtyKeys.delete(key)
       for (const value of merged) {
         const cookie = normalizeStoredCookie(value)
         if (cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now())) {
@@ -170,6 +180,7 @@ export class GuestCookieJar {
       const key = previous !== undefined && !previousExpired ? previous[0] : cookie.domain + '\0' + path + '\0' + name
       if (previous !== undefined && previousExpired) this.store.delete(previous[0])
       for (const [other] of matching) if (other !== key) this.store.delete(other)
+      this.dirtyKeys.add(storedCookieKey(cookie))
       if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) this.store.delete(key)
       else this.store.set(key, cookie)
     }

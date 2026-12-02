@@ -39,7 +39,7 @@ test('persistent and session cookies survive a real process restart without logg
   if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
 })
 
-test('legacy per-origin entries migrate losslessly to host-only cookies, including colliding old origins', t => {
+test('legacy per-origin entries migrate to canonical host-only cookies without duplicate sending', t => {
   const directory = fixture(t), file = join(directory, 'cookies.json')
   const legacy = [
     { origin:'https://passport.example.test', name:'SAME', value:'https', path:'/', secure:false, httpOnly:false },
@@ -50,10 +50,13 @@ test('legacy per-origin entries migrate losslessly to host-only cookies, includi
   const jar = loadGuestCookies(directory)
   const migrated = JSON.parse(readFileSync(file,'utf8'))
   assert.equal(migrated.version, 1)
-  assert.deepEqual(migrated.cookies, legacy.map(cookie => ({...cookie,domain:'passport.example.test',hostOnly:true})))
+  assert.deepEqual(migrated.cookies, [
+    {...legacy[1],domain:'passport.example.test',hostOnly:true},
+    {...legacy[2],domain:'passport.example.test',hostOnly:true},
+  ], 'later legacy records win because browser cookie identity is domain/path/name, not origin')
   const shared = new URL('https://passport.example.test:9443/account')
-  assert.equal(jar.getCookieHeader(shared), 'LOCKED=private; SAME=https; SAME=http-port')
-  assert.equal(jar.getDocumentCookie(shared), 'SAME=https; SAME=http-port')
+  assert.equal(jar.getCookieHeader(shared), 'LOCKED=private; SAME=http-port')
+  assert.equal(jar.getDocumentCookie(shared), 'SAME=http-port')
   assert.equal(jar.getCookieHeader(new URL('https://child.passport.example.test/account')), undefined)
   assert.equal(jar.getCookieHeader(new URL('https://www.example.test/account')), undefined)
   assert.equal(loadGuestCookies(directory).getCookieHeader(shared), jar.getCookieHeader(shared))
@@ -108,6 +111,56 @@ test('independent processes merge concurrent additions and deletions instead of 
   const pairs = header.split('; ').filter(Boolean).sort()
   assert.deepEqual(pairs, ['ADDED=yes', 'UPDATE_ME=updated'])
   assert.equal(readdirSync(directory).includes('cookies.json.lock'), false)
+})
+
+
+test('cookie identity excludes origin and a later explicit write wins across instances', t => {
+  const directory = fixture(t)
+  const first = loadGuestCookies(directory)
+  const second = loadGuestCookies(directory)
+  first.setCookies(new URL('https://site.example:8443/'), ['SHARED=first; Path=/'])
+  second.setCookies(new URL('https://site.example:9443/'), ['SHARED=second; Path=/'])
+  assert.equal(loadGuestCookies(directory).getCookieHeader(new URL('https://site.example/')), 'SHARED=second')
+  assert.equal(second.getCookieHeader(new URL('https://site.example/')), 'SHARED=second', 'the merged live jar does not send duplicate origin variants')
+})
+
+test('an explicit rewrite of the old value beats a peer deletion in lock order', async t => {
+  const directory = fixture(t), ready = fixture(t)
+  const module = new URL('../lib/browser-electron/guest-cookie-store.js', import.meta.url).href
+  const seed = loadGuestCookies(directory)
+  seed.setCookies(new URL('https://site.example/'), ['REWRITE=old; Path=/'])
+  const child = `
+    import { readdirSync, writeFileSync } from 'node:fs'
+    import { join } from 'node:path'
+    import { loadGuestCookies } from ${JSON.stringify(module)}
+    const [directory, ready, worker] = process.argv.slice(1)
+    const jar = loadGuestCookies(directory)
+    const url = new URL('https://site.example/')
+    const has = name => readdirSync(ready).includes(name)
+    const waitFor = async name => {
+      const deadline = Date.now() + 5000
+      while (!has(name) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
+    }
+    writeFileSync(join(ready, 'loaded-' + worker), '')
+    await waitFor('loaded-delete')
+    await waitFor('loaded-rewrite')
+    if (worker === 'delete') {
+      jar.setCookies(url, ['REWRITE=gone; Max-Age=0; Path=/'])
+      writeFileSync(join(ready, 'deleted'), '')
+    } else {
+      await waitFor('deleted')
+      jar.setCookies(url, ['REWRITE=old; Path=/'])
+    }
+  `
+  const run = worker => new Promise((resolve, reject) => {
+    const spawned = spawn(process.execPath, ['--input-type=module', '-e', child, directory, ready, worker], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    spawned.stderr.on('data', chunk => { stderr += chunk })
+    spawned.on('error', reject)
+    spawned.on('close', code => code === 0 ? resolve() : reject(new Error(`worker ${worker}: ${stderr}`)))
+  })
+  await Promise.all([run('delete'), run('rewrite')])
+  assert.equal(loadGuestCookies(directory).getCookieHeader(new URL('https://site.example/')), 'REWRITE=old')
 })
 
 test('a persisted merge refreshes the live jar with cookies added by another instance', t => {
