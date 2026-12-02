@@ -11,6 +11,10 @@ async function fixture() {
   return { file: join(dir, 'credential-vault.json'), keyFile: join(dir, 'credential-vault.key') }
 }
 
+function corruptBase64(text) {
+  return `${text.startsWith('A') ? 'B' : 'A'}${text.slice(1)}`
+}
+
 test('file-key vault migrates by replacing only the master-key envelope', async () => {
   const { file, keyFile } = await fixture()
   const first = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
@@ -137,7 +141,7 @@ test('one damaged entry does not block healthy logins or keychain migration', as
   const healthy = await original.add({ origin: 'https://healthy.example', username: 'healthy', password: 'healthy-secret' })
   const document = JSON.parse(await readFile(file, 'utf8'))
   const damaged = document.entries.find(entry => entry.username === 'damaged')
-  damaged.secret.data = 'A' + damaged.secret.data.slice(1)
+  damaged.secret.data = corruptBase64(damaged.secret.data)
   const { writeFile } = await import('node:fs/promises')
   await writeFile(file, JSON.stringify(document, null, 2), { mode: 0o600 })
   const reopened = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
@@ -155,7 +159,7 @@ test('legacy all-damaged entries can be removed but cannot hide a wrong-key writ
   await original.add({ origin: 'https://legacy-damaged.example', username: 'old', password: 'old-secret' })
   const document = JSON.parse(await readFile(file, 'utf8'))
   delete document.keyFingerprint
-  document.entries[0].secret.data = 'A' + document.entries[0].secret.data.slice(1)
+  document.entries[0].secret.data = corruptBase64(document.entries[0].secret.data)
   const { writeFile } = await import('node:fs/promises')
   await writeFile(file, JSON.stringify(document, null, 2), { mode: 0o600 })
   const recovered = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
@@ -174,7 +178,7 @@ test('removing part of a legacy vault with an unverified key does not fingerprin
   const originalKey = await readFile(keyFile, 'utf8')
   const document = JSON.parse(await readFile(file, 'utf8'))
   delete document.keyFingerprint
-  document.entries[0].secret.data = 'A' + document.entries[0].secret.data.slice(1)
+  document.entries[0].secret.data = corruptBase64(document.entries[0].secret.data)
   const { writeFile } = await import('node:fs/promises')
   await writeFile(file, JSON.stringify(document, null, 2), { mode: 0o600 })
   await writeFile(keyFile, Buffer.alloc(32, 9).toString('base64'), { mode: 0o600 })
