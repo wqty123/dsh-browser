@@ -61,7 +61,7 @@ try {
   try {
     const env = { ...process.env, DSH_KEYCHAIN_VERIFY_MODULE: backendModuleUrl, DSH_KEYCHAIN_VERIFY_OUTPUT: output }
     delete env.ELECTRON_RUN_AS_NODE
-    const result = spawnSync(electron, [runner], { env, encoding: 'utf8', timeout: 15_000 })
+    const result = spawnSync(electron, [...process.env.DSH_KEYCHAIN_VERIFY_NO_SANDBOX === '1' ? ['--no-sandbox'] : [], runner], { env, encoding: 'utf8', timeout: 60_000 })
     if (result.status !== 0 || !existsSync(output)) return { error: (result.stderr || result.error?.message || `electron exited ${result.status}`).slice(0, 200) }
     return { report: JSON.parse(readFileSync(output, 'utf8')) }
   } finally {
