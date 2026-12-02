@@ -4,6 +4,7 @@ import type { BrowserTabWireId } from '../browser/handles.ts'
 import type { BrowserReferenceTarget } from '../browser-reference/types.ts'
 import type { RawCaptureResult } from '../browser-reference/page-script.ts'
 import type { ExecutionAuthority } from '../compat/execution-authority.ts'
+import type { KeyProtectionPreference } from '../browser/settings.ts'
 import { BrowserError } from '../browser/types.ts'
 import type { DocumentIdentity } from './document-readiness.ts'
 
@@ -407,6 +408,15 @@ export interface ElectronBrowserProviderConfig {
    * `dsh web`), where the sidebar entry simply does not apply.
    */
   readonly referenceLabel?: string | (() => string | undefined)
+  /**
+   * Host-injected credential reader. The carrier may consume a secret inside a page-fill operation,
+   * but it must not know where credentials are stored or how their master key is protected.
+   */
+  readonly credentialReader?: (
+    credentialId: string,
+    origin: string,
+    keyProtection: KeyProtectionPreference,
+  ) => Promise<{ username: string; password: string }>
 }
 
 /**
