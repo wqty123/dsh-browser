@@ -47,16 +47,15 @@ async function verifyThroughElectron(root, backendModuleUrl) {
   const output = join(directory, 'report.json')
   writeFileSync(runner, `import { app } from 'electron'
 import { writeFileSync } from 'node:fs'
-try {
-  await app.whenReady()
+app.whenReady().then(async () => {
   const { verifyOperatingSystemKeychains } = await import(process.env.DSH_KEYCHAIN_VERIFY_MODULE)
   const report = await verifyOperatingSystemKeychains()
   writeFileSync(process.env.DSH_KEYCHAIN_VERIFY_OUTPUT, JSON.stringify(report))
   app.exit(0)
-} catch (error) {
+}).catch(error => {
   console.error(error instanceof Error ? error.message : String(error))
   app.exit(2)
-}
+})
 `, { mode: 0o600 })
   try {
     const env = { ...process.env, DSH_KEYCHAIN_VERIFY_MODULE: backendModuleUrl, DSH_KEYCHAIN_VERIFY_OUTPUT: output }
