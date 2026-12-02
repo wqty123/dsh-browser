@@ -8,6 +8,7 @@
  */
 
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
+import { contentPage, readPageValue, scrapePage } from './page-operations.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -20,6 +21,8 @@ import type {
   BrowserClickRequest,
   BrowserClickSequenceRequest,
   BrowserClickSequenceResult,
+  BrowserContentRequest,
+  BrowserContentResult,
   BrowserDownloadRequest,
   BrowserDownloadResult,
   BrowserElementTarget,
@@ -28,6 +31,8 @@ import type {
   BrowserExecuteResult,
   BrowserFillRequest,
   BrowserFillResult,
+  BrowserGetValueRequest,
+  BrowserGetValueResult,
   BrowserHistoryEntry,
   BrowserNavigateRequest,
   BrowserOpenRequest,
@@ -35,6 +40,8 @@ import type {
   BrowserProvider,
   BrowserScreenshotRequest,
   BrowserScreenshotResult,
+  BrowserScrapeRequest,
+  BrowserScrapeResult,
   BrowserSelectRequest,
   BrowserSelectResult,
   BrowserSessionId,
@@ -406,6 +413,11 @@ export class BrowserRuntime extends Service {
     return this.resolveProvider(session).reload(session, signal)
   }
 
+  /** Fetch page content by composing the carrier's fixed content operation. */
+  async content(session: BrowserSessionId, request: BrowserContentRequest, signal?: AbortSignal): Promise<BrowserContentResult> {
+    return contentPage(this, session, request, signal)
+  }
+
   /** Click at viewport coordinates (or a located element) through the selected provider. */
   async click(session: BrowserSessionId, request: BrowserClickRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void> {
     return this.resolveProvider(session).click(session, request, signal)
@@ -463,6 +475,16 @@ export class BrowserRuntime extends Service {
   /** Clear one element through the selected provider. */
   async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
     return this.resolveProvider(session).clearField(session, request, signal)
+  }
+
+  /** Read one element's value by composing the carrier's fixed value operation. */
+  async getValue(session: BrowserSessionId, request: BrowserGetValueRequest, signal?: AbortSignal): Promise<BrowserGetValueResult> {
+    return readPageValue(this, session, request, signal)
+  }
+
+  /** Extract structured data by composing the carrier's fixed scrape operation. */
+  async scrape(session: BrowserSessionId, request: BrowserScrapeRequest, signal?: AbortSignal): Promise<BrowserScrapeResult> {
+    return scrapePage(this, session, request, signal)
   }
 
   /** Capture the current page through the selected provider. */

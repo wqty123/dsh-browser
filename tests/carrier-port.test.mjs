@@ -42,7 +42,7 @@ test('structured scraping is a fixed page operation, not a bespoke carrier metho
   const ctx = new Context()
   new BrowserRuntime(ctx)
   t.after(() => ctx.fiber.dispose())
-  assert.equal('scrape' in ctx.browser, false)
+  assert.equal(typeof ctx.browser.scrape, 'function')
   assert.equal('scrape' in new ElectronBrowserProvider({ createView: () => undefined, destroyView() {} }), false)
 })
 
@@ -51,7 +51,7 @@ test('content projection is a typed fixed page operation, not a bespoke carrier 
   const ctx = new Context()
   new BrowserRuntime(ctx)
   t.after(() => ctx.fiber.dispose())
-  assert.equal('content' in ctx.browser, false)
+  assert.equal(typeof ctx.browser.content, 'function')
   assert.equal('content' in new ElectronBrowserProvider({ createView: () => undefined, destroyView() {} }), false)
   assert.equal(typeof contentPage, 'function')
   const result = await contentPage({
@@ -68,7 +68,7 @@ test('element value reads are typed fixed page operations, not bespoke carrier m
   const ctx = new Context()
   new BrowserRuntime(ctx)
   t.after(() => ctx.fiber.dispose())
-  assert.equal('getValue' in ctx.browser, false)
+  assert.equal(typeof ctx.browser.getValue, 'function')
   assert.equal('getValue' in new ElectronBrowserProvider({ createView: () => undefined, destroyView() {} }), false)
   const result = await readPageValue({
     pageOperation: async (_session, request) => {
@@ -77,4 +77,27 @@ test('element value reads are typed fixed page operations, not bespoke carrier m
     },
   }, 'browser:session', { target: { by: 'css', value: '#field' } })
   assert.deepEqual(result, { value: 'abc', selectedText: 'Abc' })
+})
+
+
+test('runtime projection methods compose the fixed operation port instead of requiring provider methods', async t => {
+  const ctx = new Context()
+  new BrowserRuntime(ctx)
+  t.after(() => ctx.fiber.dispose())
+  const operations = []
+  ctx.browser.registerBrowserProvider({
+    id: 'fixed-only',
+    available: () => true,
+    pageOperation: async (_session, request) => {
+      operations.push(request.operation)
+      if (request.operation === 'scrape') return { ok: true, value: { count: 1, total: 1, items: [{ title: 'A' }] } }
+      if (request.operation === 'content') return { ok: true, value: { content: 'hello', truncated: false } }
+      if (request.operation === 'getValue') return { ok: true, value: { value: 'abc' } }
+      return { ok: false, exception: 'unexpected operation' }
+    },
+  })
+  assert.deepEqual(await ctx.browser.scrape('browser:session', { item: '.card', fields: [] }), { count: 1, total: 1, items: [{ title: 'A' }] })
+  assert.deepEqual(await ctx.browser.content('browser:session', { format: 'txt' }), { content: 'hello', truncated: false })
+  assert.deepEqual(await ctx.browser.getValue('browser:session', { target: { by: 'css', value: '#field' } }), { value: 'abc' })
+  assert.deepEqual(operations, ['scrape', 'content', 'getValue'])
 })
