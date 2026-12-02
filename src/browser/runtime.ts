@@ -28,8 +28,6 @@ import type {
   BrowserExecuteResult,
   BrowserFillRequest,
   BrowserFillResult,
-  BrowserGetValueRequest,
-  BrowserGetValueResult,
   BrowserHistoryEntry,
   BrowserNavigateRequest,
   BrowserOpenRequest,
@@ -465,11 +463,6 @@ export class BrowserRuntime extends Service {
   /** Clear one element through the selected provider. */
   async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
     return this.resolveProvider(session).clearField(session, request, signal)
-  }
-
-  /** Read one element's value through the selected provider. */
-  async getValue(session: BrowserSessionId, request: BrowserGetValueRequest, signal?: AbortSignal): Promise<BrowserGetValueResult> {
-    return this.resolveProvider(session).getValue(session, request, signal)
   }
 
   /** Capture the current page through the selected provider. */

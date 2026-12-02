@@ -7,7 +7,7 @@
  * @module dsh-browser/browser/page-operations
  */
 
-import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId } from './types.ts'
+import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId } from './types.ts'
 
 /** The narrow runtime surface needed by typed fixed operations. */
 export interface PageOperationRunner {
@@ -49,4 +49,19 @@ export async function contentPage(
     throw new Error('browser: fixed page operation content returned an invalid result')
   }
   return candidate as BrowserContentResult
+}
+
+/** Read one element value through the fixed getValue operation. */
+export async function readPageValue(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserGetValueRequest,
+  signal?: AbortSignal,
+): Promise<BrowserGetValueResult> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'getValue', ...request }, signal), 'getValue')
+  const candidate = value as Partial<BrowserGetValueResult> | null
+  if (candidate === null || typeof candidate !== 'object' || !('value' in candidate)) {
+    throw new Error('browser: fixed page operation getValue returned an invalid result')
+  }
+  return candidate as BrowserGetValueResult
 }

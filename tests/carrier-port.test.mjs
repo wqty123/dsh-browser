@@ -62,3 +62,19 @@ test('content projection is a typed fixed page operation, not a bespoke carrier 
   }, 'browser:session', { format: 'txt' })
   assert.deepEqual(result, { content: 'hello', truncated: false })
 })
+
+test('element value reads are typed fixed page operations, not bespoke carrier methods', async t => {
+  const { readPageValue } = await import('../lib/browser/page-operations.js')
+  const ctx = new Context()
+  new BrowserRuntime(ctx)
+  t.after(() => ctx.fiber.dispose())
+  assert.equal('getValue' in ctx.browser, false)
+  assert.equal('getValue' in new ElectronBrowserProvider({ createView: () => undefined, destroyView() {} }), false)
+  const result = await readPageValue({
+    pageOperation: async (_session, request) => {
+      assert.equal(request.operation, 'getValue')
+      return { ok: true, value: { value: 'abc', selectedText: 'Abc' } }
+    },
+  }, 'browser:session', { target: { by: 'css', value: '#field' } })
+  assert.deepEqual(result, { value: 'abc', selectedText: 'Abc' })
+})

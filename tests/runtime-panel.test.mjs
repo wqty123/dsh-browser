@@ -66,7 +66,7 @@ test('all session operations dispatch to the panel provider even when the defaul
     'openUrl', 'listTabs', 'switchTab', 'closeTab', 'reset', 'navigate', 'execute', 'pageOperation',
     'waitFor', 'snapshot', 'a11y', 'reload', 'click', 'clickSequence', 'type', 'scroll',
     'back', 'forward', 'key', 'fillForm', 'setValue', 'check', 'selectOption', 'clearField',
-    'getValue', 'screenshot', 'capturePassive', 'detectChallenge', 'history',
+    'screenshot', 'capturePassive', 'detectChallenge', 'history',
     'exists', 'replay', 'download', 'flushAuth', 'restoreAuth',
   ]) {
     const before = calls.length

@@ -9,6 +9,7 @@ import { ProviderObservation } from './provider-observation.ts'
 import { fillFormScript } from './fill-form-script.ts'
 import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
+import { getValuePageOperation, type GetValueOperationHost } from './provider-get-value-operation.ts'
 
 const FOCUSED_EDITABLE_SCRIPT = `(() => {
   const NON_TEXT_INPUTS = ['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']
@@ -53,17 +54,19 @@ export abstract class ProviderInteraction extends ProviderObservation {
 
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
-    if (request.operation === 'scrape' || request.operation === 'content') {
-      const host: ScrapeOperationHost & ContentOperationHost = {
+    if (request.operation === 'scrape' || request.operation === 'content' || request.operation === 'getValue') {
+      const host: ScrapeOperationHost & ContentOperationHost & GetValueOperationHost = {
         contentMaxChars: this.contentMaxChars,
         session: id => this.session(id),
         activeTab: s => this.activeTab(s),
         interrupt: (handle, timedOut) => this.interrupt(handle, timedOut),
         record: (s, action, params, ok, detail) => this.record(s, action, params, ok, detail),
+        buildTargetScript: (spec, timeoutMs, body) => this.buildTargetScript(spec, timeoutMs, body),
+        runTargetScript: (tab, script, timeoutMs, operationSignal, errorCode, errorLabel) => this.runTargetScript(tab, script, timeoutMs, operationSignal, errorCode, errorLabel),
       }
-      return request.operation === 'scrape'
-        ? scrapePageOperation(host, session, request, signal)
-        : contentPageOperation(host, session, request, signal)
+      if (request.operation === 'scrape') return scrapePageOperation(host, session, request, signal)
+      if (request.operation === 'content') return contentPageOperation(host, session, request, signal)
+      return getValuePageOperation(host, session, request, signal)
     }
     const script = pageOperationScript(request)
     if (request.operation === 'drag') {
@@ -829,31 +832,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Read one element's current value (for verification). */
-  async getValue(session: BrowserSessionId, request: BrowserGetValueRequest, signal?: AbortSignal): Promise<BrowserGetValueResult> {
-    const s = this.session(session)
-    const tab = this.activeTab(s)
-    signal?.throwIfAborted()
-    const timeoutMs = request.timeoutMs ?? PROVIDER_TIMEOUTS.interaction
-    const body = `
-      const type = (el.type || '').toLowerCase()
-      if (type === 'password') return { ok: true, value: null }
-      if (type === 'checkbox' || type === 'radio') return { ok: true, value: null, checked: el.checked }
-      if (el.tagName === 'SELECT') {
-        const o = el.options[el.selectedIndex]
-        return { ok: true, value: el.value, selectedText: o ? (o.textContent || '').trim() : null }
-      }
-      const v = el.value !== undefined ? el.value : el.textContent
-      return { ok: true, value: v === undefined || v === null ? null : String(v) }
-    `
-    const script = this.buildTargetScript(request.target, timeoutMs, body)
-    const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_GET_VALUE_FAILED', 'browser: getValue')
-    this.record(s, 'getValue', { target: request.target }, true)
-    return {
-      value: out.value === null || out.value === undefined ? null : String(out.value),
-      ...out.checked !== undefined ? { checked: out.checked === true } : {},
-      ...out.selectedText !== undefined && out.selectedText !== null ? { selectedText: String(out.selectedText) } : {},
-    }
-  }
+
 
   /**
    * Show the synthetic pointer on a view, unless the user switched it off. The
