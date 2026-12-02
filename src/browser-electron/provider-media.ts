@@ -218,7 +218,8 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // savePath admission: the shared gate — absolute, inside `downloadDir`,
     // and never an existing file. Screenshots use the very same one.
     const savePath = this.admitSavePath(request.savePath, 'download')
-    const policy = this.executionSource?.current().preferences.downloads ?? { allowExecutables: false, allowedExtensions: [] as readonly string[] }
+    const execution = this.executionSource
+    const policy = (execution?.live() ?? execution?.current())?.preferences.downloads ?? { allowExecutables: false, allowedExtensions: [] as readonly string[] }
     const extension = downloadExtension(savePath)
     if (policy.allowedExtensions.length > 0 && !policy.allowedExtensions.includes(extension)) {
       throw new BrowserError(`browser: download extension "${extension || '(none)'}" is outside the operator allowlist`, 'BROWSER_DOWNLOAD_BLOCKED')

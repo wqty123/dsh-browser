@@ -450,8 +450,8 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
       allowedExtensions: downloads !== undefined && Array.isArray((downloads as { allowedExtensions?: unknown }).allowedExtensions)
         ? [...new Set((downloads as { allowedExtensions: unknown[] }).allowedExtensions
           .filter((value): value is string => typeof value === 'string')
-          .map(value => value.trim().toLowerCase().replace(/^\.+/, ''))
-          .filter(value => /^[a-z0-9][a-z0-9+-]{0,15}$/.test(value)))]
+          .map(value => value.trim().toLowerCase().replace(/^\.+/, '').slice(0, 32))
+          .filter(value => value !== ''))]
         : [],
     },
     // Fail-closed, and stated separately from `gate`'s fallback so the intent is visible: an
