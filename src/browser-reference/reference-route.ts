@@ -11,7 +11,7 @@ import { REFERENCE_LIST_ROUTE, REFERENCE_GET_ROUTE, CLIENT_VERSION_ROUTE, REFERE
  * The page is never named by the caller: capture and reveal act on the browser
  * session recorded in the reference, so a request cannot point the plugin at
  * another conversation's page by inventing an id.
- * @module dsh-browser/browser-electron/reference-route
+ * @module dsh-browser/browser-reference/reference-route
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -25,14 +25,14 @@ import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { readBinaryBody, readJsonBody } from '../host/http-body.ts'
 import { replyJson } from '../host/json-reply.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
-import { importReferenceBundle } from '../browser-reference/import.ts'
-import { validateFrameSelector } from '../browser-reference/entry.ts'
-import { MAX_FROZEN_CAPTURE_CHARS } from '../browser-reference/page-script.ts'
-import { summarizeReference, type ReferenceSummary } from '../browser-reference/service.ts'
-import type { BrowserReferenceService } from '../browser-reference/service.ts'
-import type { DeliveryQueue } from '../browser-reference/delivery.ts'
-import type { ReferenceExportFormat } from '../browser-reference/export.ts'
-import type { BrowserReferenceCarrier, BrowserReferenceEntry, BrowserReferenceOrigin, BrowserReferenceTarget } from '../browser-reference/types.ts'
+import { importReferenceBundle } from './import.ts'
+import { validateFrameSelector } from './entry.ts'
+import { MAX_FROZEN_CAPTURE_CHARS } from './page-script.ts'
+import { summarizeReference, type ReferenceSummary } from './service.ts'
+import type { BrowserReferenceService } from './service.ts'
+import type { DeliveryQueue } from './delivery.ts'
+import type { ReferenceExportFormat } from './export.ts'
+import type { BrowserReferenceCarrier, BrowserReferenceEntry, BrowserReferenceOrigin, BrowserReferenceTarget } from './types.ts'
 
 /** Paths this module serves. */
 export { REFERENCE_LIST_ROUTE }

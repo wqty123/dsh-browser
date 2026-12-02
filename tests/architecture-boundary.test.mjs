@@ -80,7 +80,6 @@ const implementationImportDebts = new Map(Object.entries({
   'src/tool-browser/': new Set([
   ]),
   'src/client/': new Set([
-    'src/client/browser/__tests__/reference-capture-flow.spec.tsx: ../../../browser-electron/reference-route.ts',
   ]),
 }))
 

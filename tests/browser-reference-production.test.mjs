@@ -10,7 +10,7 @@ import { createServer } from 'node:http'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createReferenceRouteHandlers } from '../lib/browser-electron/reference-route.js'
+import { createReferenceRouteHandlers } from '../lib/browser-reference/reference-route.js'
 import { createDeliveryQueue } from '../lib/browser-reference/delivery.js'
 
 const TEXT_A = '网页选区引用把用户看到的原文冻结下来：这一段跨越了段落、列表和引用块，'

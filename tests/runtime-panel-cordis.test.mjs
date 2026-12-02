@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { BrowserRuntime } from '../lib/browser/runtime.js'
 import { createReferenceService } from '../lib/browser-reference/service.js'
 import { ReferenceStore } from '../lib/browser-reference/store.js'
-import { createReferenceRouteHandlers } from '../lib/browser-electron/reference-route.js'
+import { createReferenceRouteHandlers } from '../lib/browser-reference/reference-route.js'
 import { openReferenceSource } from '../src/client/reference/client/production/source-opener.ts'
 
 function runtime(t) {

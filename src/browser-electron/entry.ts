@@ -108,7 +108,7 @@ import {
   REFERENCE_ASSET_ROUTE,
   CLIENT_VERSION_ROUTE,
   REFERENCE_STATUS_ROUTE,
-} from './reference-route.ts'
+} from '../browser-reference/reference-route.ts'
 
 /** Where the Web sidebar asks "what was just opened?". */
 
