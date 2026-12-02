@@ -475,7 +475,7 @@ for (const failure of ['corrupt', 'invalid-entry', 'unreadable']) {
       assert.equal(login.status, 303)
     }
     const saved = JSON.parse(readFileSync(file, 'utf8'))
-    assert.equal(saved.cookies.length, failure === 'unreadable' ? 3 : 1)
+    assert.equal(saved.cookies.length, failure === 'unreadable' ? 2 : 1, 'writes made while storage was unusable remain memory-only; only the new explicit login is persisted')
     if (failure === 'invalid-entry') assert.equal(saved.cookies[0].origin, 'https://ordinary.example')
     assert.equal(readFileSync(file, 'utf8').includes('SECRET'), false)
     cookieJar = loadGuestCookies(directory)
