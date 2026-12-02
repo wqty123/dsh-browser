@@ -216,7 +216,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         throw new BrowserToolError('browser: the approved document changed or cannot be verified', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
       }
       if (!execution.live().policy.gates.agentPasswordFill) throw new BrowserToolError('browser: agent saved-password fill was switched off while approval was pending', 'BROWSER_CREDENTIAL_FILL_DISABLED')
-      if (typeof browser.fillSavedLogin !== 'function') throw new BrowserToolError('browser: this carrier cannot broker saved-password fill', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
       if (Date.now() - approvedAt > 30_000) throw new BrowserToolError('browser: saved-password fill approval expired before use', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
       const result = await browser.fillSavedLogin(session, { credentialId: meta.id, origin, expectedEpoch: epochBefore }, exec.signal)
       if (!result.ok) throw new BrowserToolError(`browser: saved-password fill failed: ${String(result.exception).slice(0, 200)}`, 'BROWSER_CREDENTIAL_FILL_PAGE_UNSAFE')

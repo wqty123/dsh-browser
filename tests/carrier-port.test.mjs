@@ -118,6 +118,7 @@ test('page observation, readiness, and challenge projections compose the fixed o
       if (request.operation === 'waitFor') return { ok: true, value: { ready: true, reason: 'condition met' } }
       if (request.operation === 'detectChallenge') return { ok: true, value: { blocked: false, reason: 'no challenge' } }
       if (request.operation === 'pageEpoch') return { ok: true, value: { frameId: 'frame', loaderId: 'loader', url: 'https://example.test/' } }
+      if (request.operation === 'fillSavedLogin') return { ok: true, value: { filled: 2, username: true, password: true } }
       return { ok: false, exception: 'unexpected operation' }
     },
   })
@@ -126,5 +127,6 @@ test('page observation, readiness, and challenge projections compose the fixed o
   assert.deepEqual(await ctx.browser.waitFor('browser:session', { url: 'https://example.test/' }), { ready: true, reason: 'condition met' })
   assert.deepEqual(await ctx.browser.detectChallenge('browser:session'), { blocked: false, reason: 'no challenge' })
   assert.deepEqual(await ctx.browser.pageEpoch('browser:session'), { frameId: 'frame', loaderId: 'loader', url: 'https://example.test/' })
-  assert.deepEqual(operations, ['snapshot', 'a11y', 'waitFor', 'detectChallenge', 'pageEpoch'])
+  assert.deepEqual(await ctx.browser.fillSavedLogin('browser:session', { credentialId: 'cred', origin: 'https://example.test' }), { ok: true, value: { filled: 2, username: true, password: true } })
+  assert.deepEqual(operations, ['snapshot', 'a11y', 'waitFor', 'detectChallenge', 'pageEpoch', 'fillSavedLogin'])
 })

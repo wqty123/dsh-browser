@@ -53,7 +53,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
   }
 
   /** Fill one vault credential without returning its password through the provider seam. */
-  async fillSavedLogin(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+  protected async fillSavedLoginOperation(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult> {
     if (request.expectedEpoch !== undefined) {
       const currentEpoch = await this.pageEpochOperation(session, signal)
       if (currentEpoch === undefined || JSON.stringify(currentEpoch) !== JSON.stringify(request.expectedEpoch)) return { ok: false, exception: 'approved document changed or is unavailable' }

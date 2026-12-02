@@ -19,7 +19,7 @@ test('saved-login fill consumes a host-injected credential reader without openin
     },
   })
   const sid = await p.open()
-  const result = await p.fillSavedLogin(sid, { credentialId: 'cred-1', origin: 'https://login.example' })
+  const result = await p.pageOperation(sid, { operation: 'fillSavedLogin', credentialId: 'cred-1', origin: 'https://login.example' })
   assert.equal(result.ok, true)
   assert.deepEqual(reads, [{ credentialId: 'cred-1', origin: 'https://login.example', keyProtection: 'auto' }])
   assert.match(script, /injected-secret/, 'the secret reaches only the page-fill script')
