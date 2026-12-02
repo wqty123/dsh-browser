@@ -13,6 +13,8 @@ import { dshHome } from '../host/paths.ts'
 
 export type BrowserChannel = 'bundled' | 'electron' | 'chrome' | 'edge' | 'auto' | 'sidebar'
 
+export type KeyProtectionPreference = 'auto' | 'os-required' | 'file-key'
+
 /** Vision/operation strategy the provider prefers when the model can see. */
 export type VisionStrategy = 'auto' | 'nonVisual'
 
@@ -123,7 +125,7 @@ export interface BrowserSettings {
     /** Whether the agent may request a user-confirmed saved-password fill. */
     readonly agentPasswordFill: 'off' | 'confirm'
     /** Master-key protector preference for the credential vault. */
-    readonly keyProtection: 'auto' | 'os-required' | 'file-key'
+    readonly keyProtection: KeyProtectionPreference
   }
   /**
    * Live view of the browser for a remote operator (issue #34).

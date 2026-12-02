@@ -18,6 +18,7 @@ import {
 import { writeJsonText } from '../host/json-reply.ts'
 import { readTextBody } from '../host/http-body.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
+import { openCredentialVault } from '../host/credential-vault.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
 
 /**
@@ -123,7 +124,7 @@ export function installSettingsRoute(
         kind: 'exact',
         path: CREDENTIALS_ROUTE,
         auth: 'required',
-        handler: authenticated(ctx, (request, response) => handleCredentialsRequest(request, response)),
+        handler: authenticated(ctx, (request, response) => handleCredentialsRequest(request, response, () => openCredentialVault(undefined, undefined, { keyProtection: settings.get().credentials.keyProtection }))),
       }, 'dsh-builtin-browser: credentials'))
       host.effect(() => host.webServer.register({
         kind: 'exact',

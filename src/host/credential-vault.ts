@@ -5,7 +5,7 @@
  * 256-bit master key. On Windows the master key is protected with DPAPI when available;
  * elsewhere the MVP uses an owner-only key file. The file-key backend is deliberately exposed
  * through diagnostics rather than being presented as an OS keychain.
- * @module dsh-browser/browser-electron/credential-vault
+ * @module dsh-browser/host/credential-vault
  */
 import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 import { spawn } from 'node:child_process'
@@ -13,9 +13,9 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
-import { SettingsStore } from './settings-store.ts'
-import { withSharedFileLock } from '../host/shared-file-lock.ts'
-import { dshHome } from '../host/paths.ts'
+import type { KeyProtectionPreference } from '../browser/settings.ts'
+import { withSharedFileLock } from './shared-file-lock.ts'
+import { dshHome } from './paths.ts'
 
 export const CREDENTIAL_VAULT_SCHEMA = 'dsh.browser.credential-vault/v1'
 
@@ -107,8 +107,6 @@ async function windowsDpapi(data: Buffer, protect: boolean): Promise<Buffer> {
   const output = await powerShell(script, Buffer.from(data.toString('base64'), 'utf8'))
   return Buffer.from(output.toString('utf8').trim(), 'base64')
 }
-
-type KeyProtectionPreference = 'auto' | 'os-required' | 'file-key'
 
 function runSecretTool(args: readonly string[], input?: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -680,12 +678,8 @@ export class CredentialVault {
 
 const vaults = new Map<string, Promise<CredentialVault>>()
 
-function configuredKeyProtection(): KeyProtectionPreference {
-  try { return new SettingsStore().get().credentials.keyProtection } catch { return 'auto' }
-}
-
 export function openCredentialVault(file = credentialVaultPath(), keyFile = credentialVaultKeyPath(), options: CredentialVaultOpenOptions = {}): Promise<CredentialVault> {
-  const merged = { keyProtection: configuredKeyProtection(), ...options }
+  const merged = { keyProtection: 'auto' as const, ...options }
   const key = `${file}\n${keyFile}`
   const previous = (vaults.get(key) ?? Promise.resolve()).catch(() => undefined as never)
   const vault = previous.then(() => CredentialVault.open(file, keyFile, merged))

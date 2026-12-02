@@ -80,7 +80,6 @@ const implementationImportDebts = new Map(Object.entries({
     'src/browser-reference/service.ts: ../browser-electron/guest-route.ts',
   ]),
   'src/tool-browser/': new Set([
-    'src/tool-browser/tools-debug.ts: ../browser-electron/credential-vault.ts',
     'src/tool-browser/tools-navigation.ts: ../browser-electron/guest-route.ts',
   ]),
   'src/client/': new Set([

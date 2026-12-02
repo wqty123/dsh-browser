@@ -35,6 +35,7 @@ test('execution authority compiles a stable serializable execution snapshot', t 
   assert.equal(first.policy.gates.execute, false)
   assert.equal(first.preferences.history.enabled, true)
   assert.equal(first.preferences.delivery.args.file_path, '{path}')
+  assert.equal(first.preferences.credentials.keyProtection, 'auto')
   assert.equal(authority.live(), first, 'unchanged inputs reuse the memoized snapshot')
 
   const roundTrip = JSON.parse(JSON.stringify(first))
@@ -58,6 +59,11 @@ test('revisions are stable across timestamps and react to the right inputs', t =
   assert.notEqual(gated.policy.revision, first.policy.revision)
   assert.equal(gated.preferences.revision, first.preferences.revision, 'permission-only changes do not rewrite behavior preferences')
   assert.notEqual(gated.revision, first.revision)
+
+  store.update({ credentials: { keyProtection: 'file-key' } })
+  const protectedKeys = authority.live()
+  assert.equal(protectedKeys.preferences.credentials.keyProtection, 'file-key')
+  assert.notEqual(protectedKeys.preferences.revision, gated.preferences.revision)
 
   store.update({ ui: { quiet: true } })
   const quiet = authority.live()
