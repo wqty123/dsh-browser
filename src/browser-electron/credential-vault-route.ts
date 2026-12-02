@@ -7,9 +7,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { GUEST_ROUTE, URL_PARSE_BASE } from '../../assets/browser-policy.mjs'
 import { openCredentialVault, type CredentialVault } from './credential-vault.ts'
-import { isDirectLoopback } from './authenticated-route.ts'
-import { readJsonBody } from './http-body.ts'
-import { writeJsonText } from './json-reply.ts'
+import { isDirectLoopback } from '../host/authenticated-route.ts'
+import { readJsonBody } from '../host/http-body.ts'
+import { writeJsonText } from '../host/json-reply.ts'
 import { sameOrigin } from './settings-route.ts'
 
 function reply(response: ServerResponse, status: number, body: unknown): void {

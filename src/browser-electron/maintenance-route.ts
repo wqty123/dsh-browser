@@ -1,9 +1,9 @@
 /** Authenticated explicit maintenance protocol; older hosts cannot mistake it for direct install. */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { sameOrigin } from './settings-route.ts'
-import { isDirectLoopback } from './authenticated-route.ts'
-import { replyJson } from './json-reply.ts'
-import { readJsonBody } from './http-body.ts'
+import { isDirectLoopback } from '../host/authenticated-route.ts'
+import { replyJson } from '../host/json-reply.ts'
+import { readJsonBody } from '../host/http-body.ts'
 import { maintenanceRetryableLive, type AutomaticMaintenanceJob, type AutomaticMaintenanceOptions } from './automatic-maintenance.ts'
 
 import { AUTOMATIC_MAINTENANCE_ROUTE } from '../../assets/browser-policy.mjs'

@@ -10,7 +10,7 @@ import { compileCapabilityInventory } from '../compat/capability-inventory.ts'
 import { compilePolicySnapshot } from '../compat/policy-snapshot.ts'
 import { compileCompatibilityDecisions } from '../compat/decision-compiler.ts'
 import { compileCompatReport, type CompatReport } from '../compat/report.ts'
-import { replyJson } from './json-reply.ts'
+import { replyJson } from '../host/json-reply.ts'
 import { sameOrigin } from './settings-route.ts'
 
 export { COMPAT_REPORT_ROUTE }

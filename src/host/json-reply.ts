@@ -9,7 +9,7 @@
  * - `content-length` computed from the bytes actually written, so a proxy cannot truncate;
  * - `no-store` because every answer here is a reading of the current moment;
  * - `nosniff` + a same-origin resource policy, because these bodies name paths and pids.
- * @module dsh-browser/browser-electron/json-reply
+ * @module dsh-browser/host/json-reply
  */
 import type { OutgoingHttpHeaders, ServerResponse } from 'node:http'
 

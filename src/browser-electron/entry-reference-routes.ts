@@ -24,7 +24,7 @@ import {
 } from './reference-route.ts'
 import { authenticated } from './entry-settings-routes.ts'
 import type { WebServerHost } from './entry-settings-routes.ts'
-import { replyJson } from './json-reply.ts'
+import { replyJson } from '../host/json-reply.ts'
 
 /**
  * Expose browser-reference capture, listing and reveal on the host's web server.

@@ -5,9 +5,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { overlayScript } from './browser-reference/entry.ts'
 import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM, GUEST_ACCESS_ROUTE, GUEST_ACCESS_REVOKE_ROUTE } from '../assets/browser-policy.mjs'
 import { GUEST_ROUTE, handleGuest } from './browser-electron/guest-route.ts'
-import { authenticatedRoute, type BrowserConnection, type BrowserHttpHandler, type BrowserHttpPeer } from './browser-electron/authenticated-route.ts'
-import { readJsonBody } from './browser-electron/http-body.ts'
-import { replyJson } from './browser-electron/json-reply.ts'
+import { authenticatedRoute, type BrowserConnection, type BrowserHttpHandler, type BrowserHttpPeer } from './host/authenticated-route.ts'
+import { readJsonBody } from './host/http-body.ts'
+import { replyJson } from './host/json-reply.ts'
 
 /**
  * Live capabilities minted into app documents. They are renewed only through the authenticated

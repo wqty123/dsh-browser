@@ -14,9 +14,9 @@ import {
   type BrowserConnection,
   type BrowserHttpHandler,
   type BrowserPairingConnection,
-} from './authenticated-route.ts'
-import { writeJsonText } from './json-reply.ts'
-import { readTextBody } from './http-body.ts'
+} from '../host/authenticated-route.ts'
+import { writeJsonText } from '../host/json-reply.ts'
+import { readTextBody } from '../host/http-body.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
 
