@@ -24,6 +24,7 @@ export function parseCsv(text) {
       field = ''
     } else field += char
   }
+  if (quoted) throw new Error('password CSV ends inside a quoted field')
   row.push(field)
   if (row.some(value => value !== '')) rows.push(row)
   return rows

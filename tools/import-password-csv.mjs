@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Import a browser password CSV into the encrypted dsh-browser vault. */
-import { readFileSync } from 'node:fs'
-import { openCredentialVault } from '../lib/browser-electron/credential-vault.js'
+import { existsSync, readFileSync } from 'node:fs'
+import { credentialVaultPath, openCredentialVault } from '../lib/browser-electron/credential-vault.js'
 import { parsePasswordCsv } from './password-csv.mjs'
 
 const args = process.argv.slice(2)
@@ -12,6 +12,22 @@ if (file === undefined || args.includes('--help')) {
   process.exit(file === undefined ? 2 : 0)
 }
 
+
+function assertNodeReadableVault() {
+  const file = credentialVaultPath()
+  if (!existsSync(file)) {
+    if (process.platform === 'darwin' && process.env.DSH_BROWSER_ALLOW_FILE_KEY_IMPORT !== '1') {
+      throw new Error('no credential vault exists yet, and creating one outside the Desktop host would use the weaker file-key fallback on macOS; add the first credential in the browser settings, then rerun this importer')
+    }
+    return
+  }
+  let protector
+  try { protector = JSON.parse(readFileSync(file, 'utf8'))?.protector?.kind } catch { return }
+  if (protector === 'electron-safe-storage' || protector === 'macos-keychain') {
+    throw new Error(`this vault is protected by ${protector}, which is only available inside the Desktop/Electron host; import is refused rather than weakening or corrupting the vault`)
+  }
+}
+
 const parsed = parsePasswordCsv(readFileSync(file, 'utf8'))
 const unique = new Map()
 for (const entry of parsed.entries) unique.set(`${entry.origin}\n${entry.username}`, entry)
@@ -20,6 +36,7 @@ if (dryRun) {
   console.log(JSON.stringify({ ok: parsed.errors.length === 0, dryRun: true, valid: unique.size, duplicates, invalid: parsed.errors.length, errors: parsed.errors }, null, 2))
   process.exit(parsed.errors.length === 0 ? 0 : 1)
 }
+assertNodeReadableVault()
 const vault = await openCredentialVault()
 let imported = 0
 const failures = [...parsed.errors]
