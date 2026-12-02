@@ -16,7 +16,7 @@ import { BrowserToolError, toBrowserToolError } from './errors.ts'
 import { CODE_PROMPT, CODE_TOOL, createCodeTool, type CatalogTool, type PagePulse } from './code-tool.ts'
 import { pageOperationValue } from './probe-client.ts'
 import { resolveTabHandle } from '../browser/handles.ts'
-import { readSurface, createState, liveStates, READ_ONLY_TOOLS, taskKey, type ToolScope, maxWaitFor, MAX_FILL_FIELDS, REGISTRATION_ORDER } from './state.ts'
+import { readSurface, createState, liveStates, READ_ONLY_TOOLS, taskKey, withExecutionSnapshot, type ToolScope, maxWaitFor, MAX_FILL_FIELDS, REGISTRATION_ORDER } from './state.ts'
 import { navigationTools } from './tools-navigation.ts'
 import { COMPAT_REPORT_ROUTE, TOOL_DEFAULT_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { observationTools } from './tools-observation.ts'
@@ -24,7 +24,6 @@ import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
 import { referenceTools } from './tools-reference.ts'
 import { createToolRuntime, ptcRuntimeActive, registerTool, type ToolProjectionEntry } from '../compat/tool-runtime.ts'
-import { runWithExecutionSnapshot } from '../compat/execution-authority.ts'
 import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
 
 export { READ_ONLY_TOOLS, internals } from './state.ts'
@@ -205,8 +204,8 @@ export function apply(ctx: Context, config: Config = {}): void {
         },
         execute: async (args, exec) => {
         const projected = projectionFor(name)
-        const invocationSnapshot = runtime.execution.current()
-        return runWithExecutionSnapshot(invocationSnapshot, async () => {
+        const invocationSnapshot = runtime.execution.live()
+        return (async () => {
         const owner = taskKey(exec)
         const browser = ctx.get('browser')
         const initialSession = state.authority.sessionFor(owner)
@@ -275,7 +274,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             }
           }
           try {
-            const value = await execute(args, exec)
+            const value = await execute(args, withExecutionSnapshot(exec, invocationSnapshot))
             const failure = resultFailure(value)
             await finish(failure === undefined ? 'ok' : 'error', failure)
             return value
@@ -292,7 +291,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           throw error
         }
-        })
+        })()
       } }
       catalog.set(definition.name, definition as unknown as CatalogTool)
       syncCatalogTool(definition.name)
@@ -308,7 +307,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       const owner = taskKey(exec)
       const session = state.authority.sessionFor(owner)
       const browser = ctx.get('browser')
-      const invocationSnapshot = runtime.execution.current()
+      const invocationSnapshot = runtime.execution.live()
       const receipt = browserInvocations.begin({
         tool: toolName,
         owner,

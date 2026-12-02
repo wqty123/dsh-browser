@@ -4,8 +4,9 @@
  */
 
 import { statSync } from 'node:fs'
+import type { RuntimePreferencesSnapshot } from '../compat/contracts.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
+import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { effectProperties, pageFingerprint, observedEffect, effectText, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
@@ -653,7 +654,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...typeof result.bytes === 'number' ? { bytes: result.bytes } : {},
         ...typeof result.sha256 === 'string' ? { sha256: result.sha256 } : {},
       }
-      const plan = deliveryPlan(args.url as string, result.path)
+      const plan = deliveryPlan(args.url as string, result.path, executionSnapshotFor(exec, execution).preferences.delivery)
       if (plan === undefined) return { path: result.path, ...evidence }
       let remoteValue: JsonValue | undefined
       try {
@@ -733,9 +734,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
    * @param path - the absolute local path just written.
    * @returns the plan, or undefined when nothing is configured (the old behaviour).
    */
-  function deliveryPlan(url: string, path: string): { tool: string; args: Record<string, string>; onFail: 'keep-local' | 'stop' } | undefined {
-    let delivery
-    try { delivery = execution.current().preferences.delivery } catch { return undefined }
+  function deliveryPlan(url: string, path: string, delivery: RuntimePreferencesSnapshot['delivery'] | undefined): { tool: string; args: Record<string, string>; onFail: 'keep-local' | 'stop' } | undefined {
     if (delivery === undefined) return undefined
     let host = ''
     try { host = new URL(url).hostname.toLowerCase() } catch { host = '' }

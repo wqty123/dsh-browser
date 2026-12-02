@@ -6,7 +6,7 @@
 import { type ToolRunContext, defineTool } from '@deepseek-ai/dsh-tools'
 import { TAKEOVER_TOOL, type TakeoverDecision, type TakeoverOutcome, type TakeoverSummary } from '../takeover-protocol.ts'
 import { clearLastOpen, getLastOpen } from '../host/open-slot.ts'
-import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
+import { assertAllowed, agentOf, taskKey, ensureSession, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { BrowserToolError } from './errors.ts'
 import { credentialSurrogates } from '../browser/credentials.ts'
 import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, type ProbeRow, runChecks } from './probe-client.ts'
@@ -180,7 +180,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => false,
     async execute(_args, exec) {
       assertAllowed(state, 'dsh_browser_fill_saved_login', taskKey(exec))
-      const gates = execution.current().policy.gates
+      const gates = executionSnapshotFor(exec, execution).policy.gates
       if (!gates.agentPasswordFill) throw new BrowserToolError('browser: agent saved-password fill is switched off in settings (Browser → credentials)', 'BROWSER_CREDENTIAL_FILL_DISABLED')
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
@@ -253,7 +253,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => false,
     async execute(args, exec) {
       assertAllowed(state, 'dsh_browser_auth', taskKey(exec))
-      const gates = execution.current().policy.gates
+      const gates = executionSnapshotFor(exec, execution).policy.gates
       if (args.action === 'flush' && !gates.credentialRead) {
         throw new BrowserToolError('browser: reading cookies is switched off in settings (Browser → credentials)', 'BROWSER_AUTH_DISABLED')
       }
@@ -733,7 +733,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         const check = step.check
         return check !== null && typeof check === 'object' && typeof (check as { js?: unknown }).js === 'string'
       })
-      if (needsScript && !execution.current().policy.gates.execute) {
+      if (needsScript && !executionSnapshotFor(exec, execution).policy.gates.execute) {
         throw new BrowserToolError('browser: running page scripts is switched off in settings (Browser → actions); remove eval/wait_js/check.js steps', 'BROWSER_EXECUTE_DISABLED')
       }
       await installProbe(browser, session, exec.signal)

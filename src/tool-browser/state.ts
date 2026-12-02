@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { BrowserTakeovers } from './takeover.ts'
 import type { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ExecutionAuthority } from '../compat/execution-authority.ts'
+import type { ExecutionSnapshot } from '../compat/contracts.ts'
 import { readToolSurface } from '../compat/tool-runtime.ts'
 import { assertCapability, CDP_CARRIER_CAPABILITIES, WEB_PANEL_CAPABILITIES, type BrowserSessionId, type CarrierCapabilities } from '../browser/types.ts'
 import { MAX_FILL_FIELDS, TOOL_WAIT_MIN_MS, TOOL_WAIT_RESERVE_MS } from '../../assets/browser-policy.mjs'
@@ -78,6 +79,17 @@ export function webPanelManualNavigationAvailable(): boolean {
  */
 export function markWebPanelManualNavigation(available: boolean): void {
   (globalThis as unknown as Record<string, unknown>).__dshBrowserWebPanelManual = available
+}
+
+
+/** Attach the execution snapshot captured at the start of one tool invocation. */
+export function withExecutionSnapshot<Exec>(exec: Exec, snapshot: ExecutionSnapshot): Exec & { readonly executionSnapshot: ExecutionSnapshot } {
+  return { ...(exec as object), executionSnapshot: snapshot } as Exec & { readonly executionSnapshot: ExecutionSnapshot }
+}
+
+/** The immutable policy/preferences snapshot for this invocation; live only when no invocation captured one. */
+export function executionSnapshotFor(exec: unknown, authority: ExecutionAuthority): ExecutionSnapshot {
+  return (exec as { executionSnapshot?: ExecutionSnapshot } | undefined)?.executionSnapshot ?? authority.live()
 }
 
 /** Per-apply (per-context) tool state: sessions, in-flight opens, restriction. */

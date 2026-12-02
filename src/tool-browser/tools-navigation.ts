@@ -11,7 +11,7 @@ import { createShortcutStore, type ShortcutSettings } from '../host/startpage-sh
 import type { BrowserSessionId } from '../browser/types.ts'
 import { resolveTabHandle, scopedTabs, sessionWireId, tabWireId } from '../browser/handles.ts'
 import { ELEMENT_ITEM_SCHEMA, projectElement } from './element-fields.ts'
-import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, webPanelManualNavigationAvailable, type ToolScope, type ToolDefinition } from './state.ts'
+import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, webPanelManualNavigationAvailable, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { formatSnapshot } from './tools-observation.ts'
 import { blockRetryDelayMs } from '../browser/anti-bot.ts'
 import { referenceOwnerKey } from '../reference-owner.ts'
@@ -276,7 +276,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       }
       // Hand the page to the Web sidebar as well, except when the user explicitly selected an
       // installed Chrome/Edge channel (issue #106: do not double-open the page in the sidebar).
-      const selectedChannel = scope.execution.current().policy.browser.channel
+      const selectedChannel = executionSnapshotFor(exec, scope.execution).policy.browser.channel
       if (selectedChannel !== 'chrome' && selectedChannel !== 'edge') {
         try { setLastOpen(args.url, Date.now()) } catch { /* best effort */ }
       }

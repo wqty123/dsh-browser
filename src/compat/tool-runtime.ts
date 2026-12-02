@@ -89,7 +89,7 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
     capabilityHash: () => capabilityHash,
   })
   try {
-    const gates = execution.current().policy.gates
+    const gates = execution.live().policy.gates
     authEverUseful = gates.credentialRead || gates.credentialWrite
   } catch { }
   const signature = () => JSON.stringify({
@@ -102,7 +102,7 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
     ...initialPolicyRevision === undefined ? {} : { initialPolicyRevision },
     get authEverUseful() { return authEverUseful },
     policyRevision: () => {
-      try { return execution.current().policy.revision } catch { return initialPolicyRevision }
+      try { return execution.live().policy.revision } catch { return initialPolicyRevision }
     },
     projectionFor: name => projection.get(name),
     refresh,
