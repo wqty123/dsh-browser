@@ -111,7 +111,6 @@ export class GuestCookieJar {
   private readonly store = new Map<string, ScopedCookie>()
   private readonly changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void
   private readonly dirtyKeys = new Set<string>()
-  private readonly memoryOnlyKeys = new Set<string>()
   private readonly beginTransaction?: () => GuestCookieTransaction
   constructor(changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void, saved: readonly StoredCookie[] = [], beginTransaction?: () => GuestCookieTransaction) {
     this.changed = changed
@@ -139,12 +138,8 @@ export class GuestCookieJar {
     const changedKeys = [...this.dirtyKeys]
     const merged = this.changed([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()), changedKeys)
     for (const key of changedKeys) this.dirtyKeys.delete(key)
-    if (merged === undefined) {
-      for (const key of changedKeys) this.memoryOnlyKeys.add(key)
-      return false
-    }
+    if (merged === undefined) return false
     this.replaceCookies(merged)
-    for (const key of changedKeys) this.memoryOnlyKeys.delete(key)
     return true
   }
 
@@ -156,20 +151,12 @@ export class GuestCookieJar {
     } catch {
       return
     }
-    if (transaction?.cookies !== undefined) {
-      const pending = new Map<string, ScopedCookie | undefined>()
-      for (const key of new Set([...this.dirtyKeys, ...this.memoryOnlyKeys])) {
-        pending.set(key, [...this.store.values()].find(cookie => storedCookieKey(cookie) === key))
-      }
-      this.replaceCookies(transaction.cookies)
-      for (const [key, cookie] of pending) {
-        for (const [storeKey, entry] of [...this.store]) if (storedCookieKey(entry) === key) this.store.delete(storeKey)
-        if (cookie !== undefined) this.store.set(`pending-${key}`, cookie)
-      }
-    }
+    if (transaction?.cookies !== undefined) this.replaceCookies(transaction.cookies)
+    let persisted = true
     try {
-      this.setCookiesPrepared(target, values, script)
+      persisted = this.setCookiesPrepared(target, values, script)
     } finally {
+      if (!persisted && transaction !== undefined) this.replaceCookies(transaction.cookies ?? [])
       transaction?.release()
     }
   }

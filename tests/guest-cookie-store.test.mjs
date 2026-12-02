@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { loadGuestCookies, localGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
+import { GuestCookieJar } from '../src/browser-electron/guest-cookie-jar.ts'
 
 function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'guest-cookie-store-'))
@@ -78,6 +79,21 @@ test('expiry, replacement by a session cookie, and explicit deletion remain effe
   assert.equal(jar.getCookieHeader(url), 'LONG=yes; REPLACE=session-only')
 })
 
+
+
+test('cookie mutation preparation fails closed and empty batches do not refresh state', () => {
+  const blocked = new GuestCookieJar(undefined, [], () => { throw new Error('lock unavailable') })
+  blocked.setCookies(new URL('https://site.example/'), ['REFUSED=yes; Path=/'])
+  assert.equal(blocked.getCookieHeader(new URL('https://site.example/')), undefined)
+
+  let released = 0
+  const memory = new GuestCookieJar(undefined, [], () => ({ release: () => { released++ } }))
+  memory.setCookies(new URL('https://site.example/'), ['KEPT=yes; Path=/'])
+  assert.equal(released, 1)
+  memory.setCookies(new URL('https://site.example/'), [])
+  assert.equal(released, 1, 'an empty batch does not open a transaction or refresh authoritative state')
+  assert.equal(memory.getCookieHeader(new URL('https://site.example/')), 'KEPT=yes')
+})
 
 test('independent processes merge concurrent additions and deletions instead of overwriting the jar', async t => {
   const directory = fixture(t), ready = fixture(t)
@@ -178,13 +194,13 @@ test('an explicit rewrite of the old value beats a peer deletion in lock order',
 })
 
 
-test('a memory-only failed write does not overwrite a newer peer write during a later unrelated save', t => {
+test('a rolled-back failed write cannot overwrite a newer peer write during a later unrelated save', t => {
   const directory = fixture(t), file = join(directory, 'cookies.json'), url = new URL('https://site.example/')
   rmSync(file, { force: true })
   mkdirSync(file)
   const stale = loadGuestCookies(directory)
   stale.setCookies(url, ['CONTESTED=memory-only; Path=/'])
-  assert.equal(stale.getCookieHeader(url), 'CONTESTED=memory-only')
+  assert.equal(stale.getCookieHeader(url), undefined)
   rmSync(file, { recursive: true })
   const peer = loadGuestCookies(directory)
   peer.setCookies(url, ['CONTESTED=newer; Path=/'])
@@ -233,7 +249,7 @@ test('empty, corrupt and unwritable stores remain usable without disclosing stor
   rmSync(file)
   mkdirSync(file)
   assert.doesNotThrow(() => jar.setCookies(new URL('https://site.example/'), ['SECRET=value; Max-Age=3600']))
-  assert.equal(jar.getCookieHeader(new URL('https://site.example/')), 'SECRET=value', 'a failed persistent write remains memory-only instead of being silently lost')
+  assert.equal(jar.getCookieHeader(new URL('https://site.example/')), undefined, 'a failed persistent write rolls back instead of bypassing shared-state protections')
   assert.equal(loadGuestCookies(directory).getCookieHeader(new URL('https://site.example/')), undefined)
   assert.deepEqual(readdirSync(directory), [basename(file)])
 })
