@@ -177,6 +177,22 @@ test('an explicit rewrite of the old value beats a peer deletion in lock order',
   assert.equal(loadGuestCookies(directory).getCookieHeader(new URL('https://site.example/')), 'REWRITE=old')
 })
 
+
+test('a memory-only failed write does not overwrite a newer peer write during a later unrelated save', t => {
+  const directory = fixture(t), file = join(directory, 'cookies.json'), url = new URL('https://site.example/')
+  rmSync(file, { force: true })
+  mkdirSync(file)
+  const stale = loadGuestCookies(directory)
+  stale.setCookies(url, ['CONTESTED=memory-only; Path=/'])
+  assert.equal(stale.getCookieHeader(url), 'CONTESTED=memory-only')
+  rmSync(file, { recursive: true })
+  const peer = loadGuestCookies(directory)
+  peer.setCookies(url, ['CONTESTED=newer; Path=/'])
+  stale.setCookies(url, ['UNRELATED=yes; Path=/'])
+  const header = loadGuestCookies(directory).getCookieHeader(url) ?? ''
+  assert.deepEqual(header.split('; ').sort(), ['CONTESTED=newer', 'UNRELATED=yes'])
+})
+
 test('a persisted merge refreshes the live jar with cookies added by another instance', t => {
   const directory = fixture(t), url = new URL('https://site.example/')
   const first = loadGuestCookies(directory)

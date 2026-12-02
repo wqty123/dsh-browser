@@ -71,25 +71,17 @@ function keyedCookies(cookies: readonly StoredCookie[]): Map<string, StoredCooki
   return keyed
 }
 
-function sameCookie(left: StoredCookie | undefined, right: StoredCookie | undefined): boolean {
-  return left === right || (left !== undefined && right !== undefined && JSON.stringify(left) === JSON.stringify(right))
-}
-
 export function loadGuestCookies(directory: string): GuestCookieJar {
   const file = join(directory, 'cookies.json')
   const saved = readCookieFile(file)
-  let baseline = keyedCookies(saved)
-  const persist = (cookies: readonly StoredCookie[], changedKeys: readonly string[] = [], synchronizeBaseline = true): readonly StoredCookie[] | undefined => {
+  const persist = (cookies: readonly StoredCookie[], changedKeys: readonly string[] = []): readonly StoredCookie[] | undefined => {
     try {
       return withCookieLock(file, () => {
         const disk = keyedCookies(readCookieFile(file))
         const current = keyedCookies(cookies)
         const merged = new Map(disk)
-        const explicit = new Set(changedKeys)
-        for (const key of new Set([...baseline.keys(), ...current.keys(), ...explicit])) {
-          const before = baseline.get(key)
+        for (const key of new Set(changedKeys)) {
           const after = current.get(key)
-          if (!explicit.has(key) && sameCookie(before, after)) continue
           if (after === undefined) merged.delete(key)
           else merged.set(key, after)
         }
@@ -105,7 +97,6 @@ export function loadGuestCookies(directory: string): GuestCookieJar {
           closeSync(fd)
           fd = undefined
           renameSync(temporary, file)
-          if (synchronizeBaseline) baseline = new Map(merged)
           return mergedCookies
         } catch {} finally {
           if (fd !== undefined) { try { closeSync(fd) } catch {} }
@@ -124,7 +115,7 @@ export function loadGuestCookies(directory: string): GuestCookieJar {
       release: () => held.release(),
     }
   })
-  persist(saved, [], false)
+  persist(saved)
   return jar
 }
 

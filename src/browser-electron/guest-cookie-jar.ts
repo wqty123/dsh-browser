@@ -111,6 +111,7 @@ export class GuestCookieJar {
   private readonly store = new Map<string, ScopedCookie>()
   private readonly changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void
   private readonly dirtyKeys = new Set<string>()
+  private readonly memoryOnlyKeys = new Set<string>()
   private readonly beginTransaction?: () => GuestCookieTransaction
   constructor(changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void, saved: readonly StoredCookie[] = [], beginTransaction?: () => GuestCookieTransaction) {
     this.changed = changed
@@ -137,9 +138,13 @@ export class GuestCookieJar {
     if (this.changed === undefined) return true
     const changedKeys = [...this.dirtyKeys]
     const merged = this.changed([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()), changedKeys)
-    if (merged === undefined) return false
-    this.replaceCookies(merged)
     for (const key of changedKeys) this.dirtyKeys.delete(key)
+    if (merged === undefined) {
+      for (const key of changedKeys) this.memoryOnlyKeys.add(key)
+      return false
+    }
+    this.replaceCookies(merged)
+    for (const key of changedKeys) this.memoryOnlyKeys.delete(key)
     return true
   }
 
@@ -153,7 +158,7 @@ export class GuestCookieJar {
     }
     if (transaction?.cookies !== undefined) {
       const pending = new Map<string, ScopedCookie | undefined>()
-      for (const key of this.dirtyKeys) {
+      for (const key of new Set([...this.dirtyKeys, ...this.memoryOnlyKeys])) {
         pending.set(key, [...this.store.values()].find(cookie => storedCookieKey(cookie) === key))
       }
       this.replaceCookies(transaction.cookies)
