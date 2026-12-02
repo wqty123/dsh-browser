@@ -52,6 +52,67 @@ export function formatSnapshot(snapshot: {
   return `${header}\n\n${body}${tail}${banner}`
 }
 
+
+interface SnapshotRow {
+  readonly ref: number
+  readonly kind: string
+  readonly label: string
+  readonly x: number
+  readonly y: number
+  readonly frame?: boolean
+  readonly selector?: string
+}
+
+function snapshotIdentity(rows: readonly SnapshotRow[]): Map<string, SnapshotRow> {
+  const seen = new Map<string, number>()
+  const keyed = new Map<string, SnapshotRow>()
+  for (const row of rows) {
+    const base = row.selector !== undefined && row.selector !== ''
+      ? `selector\0${row.selector}\0${row.frame === true ? 'frame' : 'top'}`
+      : `label\0${row.kind}\0${row.label}\0${row.frame === true ? 'frame' : 'top'}`
+    const occurrence = (seen.get(base) ?? 0) + 1
+    seen.set(base, occurrence)
+    keyed.set(`${base}\0${occurrence}`, row)
+  }
+  return keyed
+}
+
+function snapshotRowLine(row: SnapshotRow, prefix: string, coords = false): string {
+  return `${prefix} [${row.ref}] ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}${coords ? ` (${row.x},${row.y})` : ''}`
+}
+
+/**
+ * Compact delta between two projected snapshots. Element refs remain fresh in `added`/`changed`;
+ * removed rows keep their old labels only because their refs no longer address anything.
+ */
+export function snapshotDiffReport(previous: { url: string; title?: string; elements: readonly SnapshotRow[] }, current: { url: string; title?: string; elements: readonly SnapshotRow[] }, options: { coords?: boolean } = {}): string {
+  const before = snapshotIdentity(previous.elements)
+  const after = snapshotIdentity(current.elements)
+  const added: SnapshotRow[] = []
+  const removed: SnapshotRow[] = []
+  const changed: Array<{ before: SnapshotRow; after: SnapshotRow }> = []
+  for (const [key, row] of after) {
+    const old = before.get(key)
+    if (old === undefined) added.push(row)
+    else if (old.kind !== row.kind || old.label !== row.label || old.frame !== row.frame || (options.coords === true && (old.x !== row.x || old.y !== row.y))) changed.push({ before: old, after: row })
+  }
+  for (const [key, row] of before) if (!after.has(key)) removed.push(row)
+  const lines = [`URL: ${current.url}${current.title !== undefined ? `\nTitle: ${current.title}` : ''}`]
+  if (previous.url !== current.url) lines.push(`navigated: ${previous.url} -> ${current.url}`)
+  const semanticChanged = changed.filter(({ before, after }) => before.kind !== after.kind || before.label !== after.label || before.frame !== after.frame)
+  const movedOnly = changed.filter(pair => !semanticChanged.includes(pair))
+  const changeLines = [
+    ...added.map(row => snapshotRowLine(row, '+', options.coords === true)),
+    ...removed.map(row => `- ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}`),
+    ...semanticChanged.map(({ before, after }) => `${snapshotRowLine(after, '~', options.coords === true)} (was ${before.kind}: ${before.label}${options.coords === true ? ` at ${before.x},${before.y}` : ''})`),
+    ...movedOnly.map(({ before, after }) => `${snapshotRowLine(after, '~', true)} (moved from ${before.x},${before.y})`),
+  ]
+  const limit = 60
+  lines.push('', changeLines.length === 0 ? '(no interactive element changes)' : changeLines.slice(0, limit).join('\n'))
+  if (changeLines.length > limit) lines.push(`(diff truncated: ${changeLines.length - limit} more changes; use a full snapshot before relying on omitted rows)`)
+  return lines.join('\n')
+}
+
 /**
  * Define this module's tools for one apply.
  * @param scope - the apply's context, settings and per-apply state.
@@ -66,6 +127,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     description: 'Return an AI-friendly snapshot of the current shared-browser page: numbered interactive elements (inputs, buttons, links) the model can cite. This is the primary way to understand a page, and it needs no image input — every listed element can afterwards be addressed by a semantic target (dsh_browser_click, dsh_browser_type, dsh_browser_check, …) rather than by coordinates.',
     parameters: {
       coords: { type: 'boolean', description: 'Also print each element\'s viewport coordinates. Off by default; only useful when a vision pass is going to click a pixel position.' },
+      diff: { type: 'boolean', description: 'Render only changes since this task\'s previous snapshot in the same browser session. The first diff snapshot is a full baseline; later ones are compact.' },
     },
     output: {
       schema: {
@@ -98,23 +160,37 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
             },
           },
           challenge: CHALLENGE_SCHEMA,
+          diff: { type: 'string' },
         },
       },
-      render: (args, value) => [{ type: 'text', text: formatSnapshot(value, { coords: args.coords === true }) }],
+      render: (args, value) => [{ type: 'text', text: typeof value.diff === 'string' ? `${value.diff}${challengeBanner(value.challenge)}` : formatSnapshot(value, { coords: args.coords === true }) }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
-    async execute(_args, exec) {
+    async execute(args, exec) {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
       const session = await ensureSession(browser, state, key, agentOf(exec))
       const snapshot = await browser.snapshot(session, exec.signal)
-      return {
+      const projected = {
         url: snapshot.url,
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
         elements: snapshot.elements.map(el => projectElement(el)),
+      }
+      const baselineKey = `${key}\0${String(session)}`
+      const previous = state.snapshotBaselines.get(baselineKey) as { url: string; title?: string; elements: readonly SnapshotRow[] } | undefined
+      let diff: string | undefined
+      if (args.diff === true && previous !== undefined) diff = snapshotDiffReport(previous, projected, { coords: args.coords === true })
+      if (!state.snapshotBaselines.has(baselineKey) && state.snapshotBaselines.size >= 64) {
+        const oldest = state.snapshotBaselines.keys().next()
+        if (!oldest.done) state.snapshotBaselines.delete(oldest.value)
+      }
+      state.snapshotBaselines.set(baselineKey, projected)
+      return {
+        ...projected,
         truncated: snapshot.truncated,
+        ...diff !== undefined ? { diff } : {},
         ...snapshot.challenge !== undefined ? { challenge: reportChallenge(snapshot.challenge, snapshot.url) } : {},
       }
     },

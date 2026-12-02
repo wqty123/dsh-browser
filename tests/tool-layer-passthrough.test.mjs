@@ -217,3 +217,33 @@ test('a required field in the output schema is one the tool can actually produce
   }
   assert.deepEqual(problems, [], problems.join('; '))
 })
+
+test('snapshot diff renders only changed interactive elements after the baseline', async () => {
+  let elements = [
+    { ref: 1, kind: 'button', label: 'Keep', selector: '#keep', x: 10, y: 20 },
+    { ref: 2, kind: 'link', label: 'Remove', selector: '#remove', x: 10, y: 40 },
+  ]
+  const browser = fakeBrowser({ snapshot: async () => ({ url: 'https://example.com/', title: 'Example', truncated: false, elements }) })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const exec = { task: 'test' }
+  const first = await tools.get('dsh_browser_snapshot').execute({ diff: true }, exec)
+  assert.equal(first.diff, undefined, 'the first diff snapshot is the full baseline')
+  elements = [
+    { ref: 1, kind: 'button', label: 'Keep', selector: '#keep', x: 10, y: 20 },
+    { ref: 2, kind: 'button', label: 'Added', selector: '#added', x: 10, y: 40 },
+  ]
+  const second = await tools.get('dsh_browser_snapshot').execute({ diff: true }, exec)
+  assert.match(second.diff, /\+ \[2\] button: Added \{#added\}/u)
+  assert.match(second.diff, /- link: Remove \{#remove\}/u)
+  assert.doesNotMatch(second.diff, /Keep/u, 'unchanged rows stay out of the model-facing diff')
+  const rendered = tools.get('dsh_browser_snapshot').output.render({ diff: true }, second)[0].text
+  assert.equal(rendered, second.diff)
+  const challenged = tools.get('dsh_browser_snapshot').output.render({ diff: true }, { ...second, challenge: { blocked: true, kind: 'recaptcha', reason: 'Google reCAPTCHA verification', recovery: 'takeover', advice: 'Ask the human with dsh_browser_request_takeover.' } })[0].text
+  assert.match(challenged, /CHALLENGE \(recaptcha\).*dsh_browser_request_takeover/su)
+
+  elements = [{ ref: 1, kind: 'button', label: 'Keep', selector: '#keep', x: 30, y: 20 }]
+  const moved = await tools.get('dsh_browser_snapshot').execute({ diff: true, coords: true }, exec)
+  assert.match(moved.diff, /~ \[1\] button: Keep \{#keep\} \(30,20\) \(moved from 10,20\)/u)
+})
