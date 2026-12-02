@@ -37,6 +37,17 @@ const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { check: { type: 'json', required: true } } },
 ] as const
 
+function evidenceUrl(value: unknown): string {
+  try {
+    const url = new URL(String(value))
+    url.username = ''
+    url.password = ''
+    url.hash = ''
+    for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
+    return url.toString()
+  } catch { return String(value) }
+}
+
 export function debugTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, takeovers, timeoutMs, maxWaitMs, execution } = scope
   const tools: ToolDefinition[] = []
@@ -324,6 +335,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       onlyFailures: { type: 'boolean', description: 'Only rows with status 0, or status >= 400.' },
       clear: { type: 'boolean', description: 'Clear the buffer before reading.' },
       waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies are never included.' },
+      format: { type: 'string', enum: ['rows', 'har'], description: 'rows = compact text; har = HAR-like JSON evidence with timings/sizes and no response bodies.' },
     },
     output: {
       schema: {
@@ -333,6 +345,30 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       },
       render: (args, value) => {
         const rows = value.entries as ProbeRow[]
+        if (args.format === 'har') {
+          const entries = rows.map(row => {
+            const finalUrl = typeof row.finalUrl === 'string' && row.finalUrl !== '' ? evidenceUrl(row.finalUrl) : undefined
+            const decoded = row.decodedBytes !== undefined ? Number(row.decodedBytes) : Number(row.bytes || 0)
+            return {
+              startedDateTime: new Date(Number(row.at) || Date.now()).toISOString(),
+              time: Number(row.ms) || 0,
+              request: { method: String(row.method), url: evidenceUrl(row.url) },
+              response: {
+                status: Number(row.status) || 0,
+                ...finalUrl !== undefined ? { redirectURL: finalUrl } : {},
+                content: { size: decoded, mimeType: String(row.type || '') },
+                transferSize: row.kind === 'resource' && row.transferSize !== undefined ? Number(row.transferSize) : -1,
+                _dsh: {
+                  kind: String(row.kind || ''), protocol: String(row.protocol || ''), initiator: String(row.initiator || ''),
+                  redirected: row.redirected === true || finalUrl !== undefined,
+                  bodyIncluded: false,
+                },
+              },
+              timings: row.timing ?? {},
+            }
+          })
+          return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) }]
+        }
         if (rows.length === 0) return [{ type: 'text', text: 'No responses recorded yet.' }]
         if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
         return [{ type: 'text', text: rows.map(row => {
@@ -634,7 +670,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         wait: 'dsh_browser_wait waits for load + an optional URL/selector. dsh_browser_wait_for_response waits for a server answer (that is the "did it submit" wait). dsh_browser_console/network then explain what the page did.',
         batch: 'dsh_browser_do runs several steps in one call: open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
         dialogs: 'JavaScript dialogs are answered automatically (default: dismiss). dsh_browser_dialog reports them and can switch to "accept". A dialog from the browser itself (beforeunload, HTTP auth) is not covered — expect a stalled call there and reload.',
-        network: 'dsh_browser_network lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). Only fetch/XHR rows carry a real status.',
+        network: 'dsh_browser_network lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). Only fetch/XHR rows carry a real status. waterfall adds timing/size evidence; format=har returns a HAR-like JSON trace without response bodies.',
         verify: 'dsh_browser_assert asserts selector/text/url/js and returns evidence per assertion. Prefer it over reading a screenshot: "clicked" and "the form accepted it" are different claims, and a retry of an unverified submit can double it.',
         recovery: 'dsh_browser_reset_session closes this task\'s browser session without touching others. dsh_browser_refresh reloads the page. If a carrier was lost, the page context is gone: re-read the page before continuing, and never re-submit something whose result you did not verify.',
         limits: 'There is no CDP escape hatch and no network interception: the probe sees what the page sees. Downloads go through dsh_browser_download and a directory admission gate. Executing page JavaScript is a settings switch the model cannot lift.',

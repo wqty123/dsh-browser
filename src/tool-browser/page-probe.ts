@@ -202,7 +202,7 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
           bytes: positive((() => { try { return this.getResponseHeader('content-length') } catch (error) { return 0 } })()),
           finalUrl: (() => {
             if (!this.responseURL || this.responseURL === meta.url) return ''
-            try { if (this.responseURL === new URL(meta.url, location.href).href) return '' } catch (error) { /* compare literally below */ }
+            try { if (this.responseURL === new URL(meta.url, document.baseURI || location.href).href) return '' } catch (error) { /* compare literally below */ }
             return short(this.responseURL, 300)
           })(),
         })
@@ -232,7 +232,7 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
           }
           note({
             at: Math.round((performance.timeOrigin || Date.now()) + entry.startTime), kind: 'resource', method: 'GET',
-            url: short(entry.name, 300), status: 0, ms: Math.round(entry.duration), bytes: entry.transferSize || entry.encodedBodySize || 0,
+            url: short(entry.name, 300), status: 0, ms: Math.round(entry.duration), bytes: entry.transferSize || entry.encodedBodySize || 0, transferSize: entry.transferSize || 0,
             encodedBytes: entry.encodedBodySize || 0, decodedBytes: entry.decodedBodySize || 0,
             initiator: short(entry.initiatorType || '', 40), protocol: short(entry.nextHopProtocol || '', 20), timing: timing,
           })

@@ -214,6 +214,13 @@ test('XHR relative URLs are normalized before redirect reporting', () => {
   redirected.responseURL = 'https://fixture.test/elsewhere'
   redirected.send()
   assert.equal(page.__dshProbe.read('network', '/api', 5).at(-1).finalUrl, 'https://fixture.test/elsewhere')
+
+  page.document.baseURI = 'https://fixture.test/app/'
+  const direct = new page.XMLHttpRequest()
+  direct.open('GET', 'api')
+  direct.responseURL = 'https://fixture.test/app/api'
+  direct.send()
+  assert.equal(page.__dshProbe.read('network', 'api', 5).at(-1).finalUrl, '', 'document base resolution is not a redirect')
 })
 
 test('restricted resource timing omits unavailable phases and cache entries use encoded size', () => {

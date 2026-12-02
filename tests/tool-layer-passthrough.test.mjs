@@ -245,7 +245,7 @@ test('network waterfall rendering adds only metadata on demand', () => {
   const network = tools.get('dsh_browser_network')
   const entries = [{
     method: 'GET', status: 200, kind: 'resource', ms: 55, url: 'https://cdn.test/app.js',
-    type: 'text/javascript', bytes: 900, protocol: 'h2', initiator: 'script',
+    type: 'text/javascript', bytes: 900, transferSize: 800, decodedBytes: 1000, protocol: 'h2', initiator: 'script',
     timing: { dns: 2, connect: 5, tls: 4, ttfb: 21, download: 20 }, body: 'must never render',
   }]
   const plain = network.output.render({}, { entries })[0].text
@@ -253,6 +253,29 @@ test('network waterfall rendering adds only metadata on demand', () => {
   const detailed = network.output.render({ waterfall: true }, { entries })[0].text
   assert.match(detailed, /text\/javascript 900B h2 init=script dns=2ms connect=5ms tls=4ms ttfb=21ms download=20ms/u)
   assert.doesNotMatch(detailed, /must never render/u)
+  const har = network.output.render({ format: 'har' }, { entries })[0].text
+  const trace = JSON.parse(har)
+  assert.equal(trace.log.entries.length, 1)
+  assert.equal(trace.log.entries[0].response.status, 200)
+  assert.equal(trace.log.entries[0].response._dsh.bodyIncluded, false)
+  assert.equal(trace.log.entries[0].timings.ttfb, 21)
+  assert.equal(trace.log.entries[0].response.content.size, 1000)
+  assert.equal(trace.log.entries[0].response.transferSize, 800)
+  assert.doesNotMatch(har, /must never render/u)
+
+  const empty = JSON.parse(network.output.render({ format: 'har' }, { entries: [] })[0].text)
+  assert.deepEqual(empty.log.entries, [])
+  const redirected = [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'xhr', ms: 8,
+    url: 'https://example.test/start?token=secret-token#fragment', finalUrl: 'https://example.test/end?signature=secret-signature',
+    bytes: 0,
+  }]
+  const redirectTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: redirected })[0].text).log.entries[0]
+  assert.equal(redirectTrace.request.url, 'https://example.test/start?token=%5Bredacted%5D')
+  assert.equal(redirectTrace.response.redirectURL, 'https://example.test/end?signature=%5Bredacted%5D')
+  assert.equal(redirectTrace.response._dsh.redirected, true)
+  assert.equal(redirectTrace.response.transferSize, -1)
+  assert.equal(redirectTrace.response.content.size, 0)
 })
 
 test('snapshot diffs warn when trusted human input follows a full-snapshot baseline', async () => {
