@@ -118,6 +118,35 @@ export function snapshotDiffReport(previous: { url: string; title?: string; elem
  * @param scope - the apply's context, settings and per-apply state.
  * @returns the tool definitions, for the entry to register.
  */
+
+type ScrapeValidationRule = 'string' | 'number' | 'boolean' | 'url'
+
+function validScrapeType(value: unknown, rule: ScrapeValidationRule): boolean {
+  if (rule === 'string') return typeof value === 'string'
+  if (rule === 'number') return typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)))
+  if (rule === 'boolean') return typeof value === 'boolean' || value === 'true' || value === 'false'
+  try { new URL(String(value)); return true } catch { return false }
+}
+
+function validateScrapeItems(items: readonly Record<string, unknown>[], required: readonly string[], rules: Record<string, ScrapeValidationRule>): Record<string, unknown> | undefined {
+  const names = [...new Set([...required, ...Object.keys(rules)])]
+  if (names.length === 0) return undefined
+  const errors: Array<Record<string, unknown>> = []
+  const coverage: Record<string, { present: number; missing: number }> = {}
+  for (const name of names) coverage[name] = { present: 0, missing: 0 }
+  items.forEach((item, index) => {
+    for (const name of names) {
+      const value = Object.prototype.hasOwnProperty.call(item, name) ? item[name] : undefined
+      const present = value !== undefined && value !== null && value !== ''
+      if (present) coverage[name].present++
+      else coverage[name].missing++
+      if (!present && required.includes(name)) errors.push({ index, field: name, reason: 'missing' })
+      else if (present && rules[name] !== undefined && !validScrapeType(value, rules[name])) errors.push({ index, field: name, reason: `expected-${rules[name]}` })
+    }
+  })
+  return { complete: errors.length === 0, coverage, errors: errors.slice(0, 5), ...errors.length > 5 ? { truncatedErrors: errors.length - 5 } : {} }
+}
+
 export function observationTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   const tools: ToolDefinition[] = []
@@ -353,6 +382,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         description: 'Field map: name -> selector[@attr] (e.g. {"title": "h3", "url": "a@href"}).',
       },
       timeoutMs: { type: 'number', description: 'Wait budget for the item selector in ms (default 5000).' },
+      required: { type: 'array', items: { type: 'string' }, description: 'Field names that must be present and non-empty in every extracted item.' },
+      validate: { type: 'object', additionalProperties: true, description: 'Optional field type expectations: field -> string, number, boolean, or url. Validation reports coverage and the first errors without discarding partial extraction.' },
     },
     output: {
       schema: {
@@ -365,6 +396,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
             required: true,
             items: { type: 'object', additionalProperties: true },
           },
+          validation: { type: 'object', additionalProperties: true },
         },
       },
       render: (_args, value) => [{
@@ -372,7 +404,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         // Compact, unlike the pretty-printed form this used to emit: two-space indentation
         // carries no information a model can use and cost 13.7% of a measured 39,559-character
         // result. The count leads so the caller can tell a short list from a capped one.
-        text: `${value.count} item(s):\n${JSON.stringify(value.items)}`,
+        text: `${value.count} item(s):\n${JSON.stringify(value.items)}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
       }],
     },
     timeoutMs,
@@ -388,7 +420,16 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         fields: Object.entries(fields).map(([name, selector]) => ({ name, selector })),
         ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
       }, exec.signal)
-      return { count: result.count, items: result.items.map(it => ({ ...it })) as never }
+      const items = result.items.map(it => ({ ...it })) as Record<string, unknown>[]
+      const validation = validateScrapeItems(
+        items,
+        Array.isArray(args.required) ? args.required.filter((name): name is string => typeof name === 'string') : [],
+        Object.fromEntries(Object.entries((args.validate ?? {}) as Record<string, unknown>).map(([name, rule]) => {
+          if (!['string', 'number', 'boolean', 'url'].includes(String(rule))) throw new Error(`dsh_browser_scrape: validate.${name} must be string, number, boolean, or url`)
+          return [name, rule as ScrapeValidationRule]
+        })),
+      )
+      return { count: result.count, items: items as never, ...validation !== undefined ? { validation: validation as never } : {} }
     },
   }))
 

@@ -152,6 +152,51 @@ test('reference guidance distinguishes tool-only capture storage from chat capsu
   assert.match(list.output.render({}, { references: [] })[0].text, /No browser references/u)
 })
 
+test('dsh_browser_scrape reports required-field and type validation coverage', async () => {
+  const browser = fakeBrowser({
+    scrape: async () => ({
+      count: 2,
+      items: [
+        { title: 'Complete', url: 'https://example.com/a' },
+        { title: '', url: 'not-a-url' },
+      ],
+    }),
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const result = await tools.get('dsh_browser_scrape').execute({
+    item: '.card', fields: { title: 'h2', url: 'a@href' }, required: ['title'], validate: { url: 'url' },
+  }, { task: 'test' })
+  assert.equal(result.validation.complete, false)
+  assert.deepEqual(result.validation.coverage, {
+    title: { present: 1, missing: 1 },
+    url: { present: 2, missing: 0 },
+  })
+  assert.deepEqual(result.validation.errors, [
+    { index: 1, field: 'title', reason: 'missing' },
+    { index: 1, field: 'url', reason: 'expected-url' },
+  ])
+  const rendered = tools.get('dsh_browser_scrape').output.render({}, result)[0].text
+  assert.match(rendered, /validation: incomplete/u)
+  assert.match(rendered, /"field":"title".*"reason":"missing"/u)
+  assert.match(rendered, /"field":"url".*"reason":"expected-url"/u)
+  const complete = await tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['url'], validate: { url: 'url' } }, { task: 'test' })
+  assert.equal(complete.validation.complete, false, 'the second fixture row still has an invalid URL')
+  const inherited = await tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['constructor'] }, { task: 'test' })
+  assert.equal(inherited.validation.coverage.constructor.present, 0)
+  const browserComplete = fakeBrowser({ scrape: async () => ({ count: 1, items: [{ title: 'Complete', price: '12.5', inStock: 'true', url: 'https://example.com/a' }] }) })
+  const completeCtx = makeContext({ browser: browserComplete })
+  apply(completeCtx.ctx, { surface: 'tools' })
+  await open(completeCtx.tools)
+  const clean = await completeCtx.tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['title'], validate: { title: 'string', price: 'number', inStock: 'boolean', url: 'url' } }, { task: 'test' })
+  assert.equal(clean.validation.complete, true)
+  await assert.rejects(
+    tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, validate: { title: 'numbre' } }, { task: 'test' }),
+    /validate\.title must be/u,
+  )
+})
+
 test('dsh_browser_a11y hands the selector on', async () => {
   const { ctx, tools } = makeContext({ browser: fakeBrowser() })
   apply(ctx, { surface: 'tools' })
