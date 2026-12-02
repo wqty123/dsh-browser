@@ -7,6 +7,8 @@ on:
       - 'tools/verify-keychain-host.mjs'
       - 'src/browser-electron/credential-vault.ts'
       - 'src/browser-electron/electron-paths.ts'
+      - 'src/browser-electron/paths.ts'
+      - 'assets/browser-policy.mjs'
       - 'scripts/install-electron.mjs'
   workflow_dispatch:
 
