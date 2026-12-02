@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { DEFAULT_SETTINGS, SettingsStore, resolveSettings } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS, SettingsStore, resolveSettings } from '../lib/host/settings-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
@@ -132,7 +132,7 @@ test('update merges, persists, and reads back', () => {
 
 test('independent processes serialize read-merge-write settings updates', async () => {
   const file = settingsFile()
-  const moduleUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '../lib/browser-electron/settings-store.js')).href
+  const moduleUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '../lib/host/settings-store.js')).href
   const child = `
     import { SettingsStore } from ${JSON.stringify(moduleUrl)}
     const [file, worker] = process.argv.slice(1)

@@ -1,3 +1,4 @@
+import '../helpers/register-fixture-compat-probes.mjs'
 import { createServer, request } from 'node:http'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'

@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs'
 import { settingsPath } from '../browser/settings.ts'
-import { SettingsStore } from '../browser-electron/settings-store.ts'
+import { SettingsStore } from '../host/settings-store.ts'
 import { compileCapabilityInventory } from './capability-inventory.ts'
 import type { CapabilityInventory } from './contracts.ts'
 import { collectCompatibilityFacts } from './collect-facts.ts'
@@ -61,14 +61,25 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
   const fallbackCapabilityHash = 'registration-projection-unavailable'
   let capabilityHash = fallbackCapabilityHash
   let initialPolicyRevision: string | undefined
-  let projection: ReadonlyMap<string, ToolProjectionEntry> = new Map()
-  let authEverUseful = true
+  const probelessProjection = (): ReadonlyMap<string, ToolProjectionEntry> => new Map(toolNames.map(tool => [tool, Object.freeze({
+    tool,
+    visible: false,
+    status: 'unknown' as const,
+    features: Object.freeze([]),
+    reasonCodes: Object.freeze(['compatibility-inventory-unavailable']),
+  })]))
+  // Without host facts there is no evidence for exposing any tool. Unknown stays honest, but the
+  // projection is closed rather than optimistically visible.
+  let projection: ReadonlyMap<string, ToolProjectionEntry> = probelessProjection()
+  let authEverUseful = false
   let inventorySnapshot: CapabilityInventory | undefined
   let inventoryCollected = false
   const currentInventory = (): CapabilityInventory | undefined => {
     if (!inventoryCollected) {
       inventorySnapshot = compatibilityInventory()
-      inventoryCollected = true
+      // Missing composition probes are a startup ordering state, not a permanent host fact:
+      // cache only a successful inventory so a later facts-changed notification can recover.
+      inventoryCollected = inventorySnapshot !== undefined
     }
     return inventorySnapshot
   }

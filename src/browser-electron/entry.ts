@@ -37,7 +37,7 @@ import { registerCarrierTakeover } from '../browser/takeover-target.ts'
 import { detectBrowser, searchSummary, SystemBrowserViewHost } from './system-browser.ts'
 import { claimEphemeralProfile, ephemeralProfileName, sweepAbandonedEphemeralProfiles } from './ephemeral-profile.ts'
 import { MissingSystemBrowserHost } from './missing-system-browser.ts'
-import { SettingsStore, settingsPath } from './settings-store.ts'
+import { SettingsStore, settingsPath } from '../host/settings-store.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
 import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from '../host/authenticated-route.ts'
 import { getLastOpen, rememberPanelHost } from '../host/open-slot.ts'
@@ -85,6 +85,8 @@ import { PersistentAuditStore } from './persistent-audit.ts'
 import { browserInvocations } from '../browser/invocation.ts'
 import { browserAudit } from '../browser/audit.ts'
 import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
+import { registerCompatibilityHostProbes } from '../compat/host-probes.ts'
+import { electronCompatibilityHostProbes } from './compatibility-probes.ts'
 import { SettingsExecutionAuthority } from '../compat/execution-authority.ts'
 import { compatibilityInventory, notifyCompatibilityFactsChanged } from '../compat/tool-runtime.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
@@ -156,6 +158,10 @@ export const Config: z<Config> = z.object({
 
 /** Register the Electron browser provider with `ctx.browser`. */
 export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config): void {
+  // Composition wiring: compat owns the probe questions, this Electron line owns the machine
+  // implementations. Tool and report code never import those implementation modules directly.
+  ctx.effect(() => registerCompatibilityHostProbes(electronCompatibilityHostProbes()), 'dsh-builtin-browser: compatibility host probes')
+  notifyCompatibilityFactsChanged()
   if (runningTauriRuntime() !== undefined) {
     try { publishTauriDesktopMain() } catch (error) { ctx.logger?.warn?.(`dsh-builtin-browser: cannot name the sidebar bridge to DSH Tauri: ${String(error)}`) }
   }

@@ -1,14 +1,16 @@
 /**
  * Read-only compatibility facts collector. This is the L1 aggregation seam: it reads the host,
- * protocol objects, settings, and binary discovery results, then leaves all product decisions to L2.
+ * protocol objects, settings, and binary discovery results through the compat probe port, then
+ * leaves all product decisions to L2.
  */
-import type { DesktopShellReport } from '../browser-electron/desktop-shell.ts'
-import { detectDesktopShell } from '../browser-electron/bridge-status.ts'
-import { detectBrowser } from '../browser-electron/system-browser.ts'
-import { readBridgeSidebarCompanion, type BridgeSidebarCompanionState } from '../browser-electron/bridge-endpoint.ts'
-import { hasElectronRuntime } from '../browser-electron/electron-provision.ts'
 import type { CapabilityInventory, EvidenceRef, HostProfile } from './contracts.ts'
 import { hostProfile } from './host-profile.ts'
+import {
+  compatibilityHostProbes,
+  type CompatibilityHostProbes,
+  type CompatibilityShellReport,
+  type SidebarCompanionProbeState,
+} from './host-probes.ts'
 import { probeHostProtocols } from './protocol-probes.ts'
 import { readSettingsFacts, type SettingsFacts } from './settings-facts.ts'
 import { collectCarrierFacts, carrierFactsCacheKey, type BinaryCarrierInput, type CarrierFactsInput } from './carrier-facts.ts'
@@ -26,10 +28,11 @@ export interface CompatibilityFacts {
 export interface CollectCompatibilityFactsOptions {
   /** Fixture/output overrides; when present the corresponding real probe is not called. */
   readonly host?: HostProfile
-  readonly shell?: DesktopShellReport
-  readonly detectShell?: () => DesktopShellReport
+  readonly shell?: CompatibilityShellReport
+  readonly detectShell?: () => CompatibilityShellReport
+  readonly probes?: CompatibilityHostProbes
   readonly scope?: object
-  readonly sidebarCompanion?: BridgeSidebarCompanionState
+  readonly sidebarCompanion?: SidebarCompanionProbeState
   readonly settings?: SettingsFacts
   readonly settingsPath?: string
   readonly system?: Partial<Record<'chrome' | 'edge' | 'electron', BinaryCarrierInput>>
@@ -46,16 +49,47 @@ function detected(detail: string | undefined, found: boolean): BinaryCarrierInpu
   return { detected: found, detail }
 }
 
+function unprobed(detail: string): BinaryCarrierInput {
+  return { detail }
+}
+
+function systemBrowserFact(
+  kind: 'chrome' | 'edge',
+  probes: CompatibilityHostProbes | undefined,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): BinaryCarrierInput {
+  if (probes?.detectBrowser === undefined) return unprobed(`${kind} host probe unavailable`)
+  const browser = probes.detectBrowser(kind, env, platform)
+  const label = kind === 'chrome' ? 'Chrome' : 'Edge'
+  return detected(browser?.path ?? `${label} executable not found`, browser !== undefined)
+}
+
+function electronFact(probes: CompatibilityHostProbes | undefined): BinaryCarrierInput {
+  if (probes?.hasElectronRuntime === undefined) return unprobed('electron host probe unavailable')
+  const present = probes.hasElectronRuntime()
+  return detected(present ? 'Electron runtime present' : 'Electron runtime not present', present)
+}
+
 /**
  * Collect the current facts. Every probe here is read-only: no browser is launched, no host patch
  * is written, no settings file is created or repaired, and no provisioning is started.
+ *
+ * Machine probes come from the composition root through {@link CompatibilityHostProbes}; fixtures
+ * can override each fact directly. If no shell fact or probe exists at all, collection fails rather
+ * than inventing a `none` host.
  */
 export function collectCompatibilityFacts(options: CollectCompatibilityFactsOptions = {}): CompatibilityFacts {
   const at = options.at ?? new Date().toISOString()
   const env = options.env ?? process.env
   const platform = options.platform ?? process.platform
+  const probes = options.probes ?? compatibilityHostProbes()
+  const shell = options.shell ?? options.detectShell?.() ?? probes?.detectShell?.()
+  if (options.host === undefined && shell === undefined) {
+    throw new Error('compatibility host probes are not registered')
+  }
   const host = options.host ?? hostProfile({
-    shell: options.shell ?? (options.detectShell ?? detectDesktopShell)(),
+    ...shell === undefined ? {} : { shell },
     platform,
     arch: options.arch,
     web: options.web,
@@ -63,7 +97,7 @@ export function collectCompatibilityFacts(options: CollectCompatibilityFactsOpti
     at,
   })
   const probedProtocols = probeHostProtocols(options.scope ?? globalThis, at)
-  const companion = options.sidebarCompanion ?? (options.scope === undefined ? readBridgeSidebarCompanion() : undefined)
+  const companion = options.sidebarCompanion ?? (options.scope === undefined ? probes?.readSidebarCompanion?.() : undefined)
   let protocols: CapabilityInventory['protocols'] = { ...probedProtocols.protocols }
   const protocolEvidence = [...probedProtocols.evidence]
   if (companion !== undefined) {
@@ -80,13 +114,10 @@ export function collectCompatibilityFacts(options: CollectCompatibilityFactsOpti
   const protocolFacts = { protocols, evidence: Object.freeze(protocolEvidence) }
   const settingsOptions = options.settingsPath === undefined ? { at } : { path: options.settingsPath, at }
   const settings = options.settings ?? readSettingsFacts(settingsOptions)
-  const chrome = options.system?.chrome === undefined ? detectBrowser('chrome', env, platform) : undefined
-  const edge = options.system?.edge === undefined ? detectBrowser('edge', env, platform) : undefined
-  const electronPresent = options.system?.electron === undefined ? hasElectronRuntime() : false
   const system: CarrierFactsInput['system'] = {
-    chrome: options.system?.chrome ?? detected(chrome?.path ?? 'Chrome executable not found', chrome !== undefined),
-    edge: options.system?.edge ?? detected(edge?.path ?? 'Edge executable not found', edge !== undefined),
-    electron: options.system?.electron ?? detected(electronPresent ? 'Electron runtime present' : 'Electron runtime not present', electronPresent),
+    chrome: options.system?.chrome ?? systemBrowserFact('chrome', probes, env, platform),
+    edge: options.system?.edge ?? systemBrowserFact('edge', probes, env, platform),
+    electron: options.system?.electron ?? electronFact(probes),
   }
   const carrierInput: CarrierFactsInput = {
     host,

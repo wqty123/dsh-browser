@@ -67,13 +67,6 @@ test('new provider code does not import the settings store directly', () => {
 
 const implementationImportDebts = new Map(Object.entries({
   'src/compat/': new Set([
-    'src/compat/collect-facts.ts: ../browser-electron/bridge-endpoint.ts',
-    'src/compat/collect-facts.ts: ../browser-electron/bridge-status.ts',
-    'src/compat/collect-facts.ts: ../browser-electron/desktop-shell.ts',
-    'src/compat/collect-facts.ts: ../browser-electron/electron-provision.ts',
-    'src/compat/collect-facts.ts: ../browser-electron/system-browser.ts',
-    'src/compat/host-profile.ts: ../browser-electron/desktop-shell.ts',
-    'src/compat/tool-runtime.ts: ../browser-electron/settings-store.ts',
   ]),
   'src/browser-reference/': new Set([
   ]),

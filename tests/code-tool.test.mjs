@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // dsh_browser_code is the model's whole browser surface: one script batches many actions, and
 // every helper goes through the same registered tool (gates, sessions, rendering) as before.
 import { test, after } from 'node:test'

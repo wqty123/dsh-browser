@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { apply } from '../lib/browser-electron/entry.js'
-import { DEFAULT_SETTINGS, SettingsStore } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS, SettingsStore } from '../lib/host/settings-store.js'
 import { DesktopBridgeViewHost } from '../lib/browser-electron/desktop-bridge-host.js'
 import { nativeRegistration } from '../lib/browser-electron/extension-setup.js'
 

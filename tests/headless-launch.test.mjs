@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createFakeBrowser } from './fixtures/fake-cdp-browser.mjs'
-import { DEFAULT_SETTINGS, resolveSettings } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS, resolveSettings } from '../lib/host/settings-store.js'
 
 const systemBrowser = ['system-browser-detection.ts','system-browser-lifecycle.ts','system-browser.ts'].map(name => readFileSync(new URL(`../src/browser-electron/${name}`, import.meta.url), 'utf8')).join('\n')
 const settingsContract = readFileSync(new URL('../src/browser/settings.ts', import.meta.url), 'utf8')
