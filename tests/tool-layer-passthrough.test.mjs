@@ -253,6 +253,13 @@ test('network waterfall rendering adds only metadata on demand', () => {
   const detailed = network.output.render({ waterfall: true }, { entries })[0].text
   assert.match(detailed, /text\/javascript 900B h2 init=script dns=2ms connect=5ms tls=4ms ttfb=21ms download=20ms/u)
   assert.doesNotMatch(detailed, /must never render/u)
+  const har = network.output.render({ format: 'har' }, { entries })[0].text
+  const trace = JSON.parse(har)
+  assert.equal(trace.log.entries.length, 1)
+  assert.equal(trace.log.entries[0].response.status, 200)
+  assert.equal(trace.log.entries[0].response._dsh.bodyIncluded, false)
+  assert.equal(trace.log.entries[0].timings.ttfb, 21)
+  assert.doesNotMatch(har, /must never render/u)
 })
 
 test('snapshot diffs warn when trusted human input follows a full-snapshot baseline', async () => {
