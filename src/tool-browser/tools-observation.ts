@@ -40,13 +40,15 @@ export function formatSnapshot(snapshot: {
   // A blank page, a canvas page and a page with nothing interactive are three different facts, and
   // the old wording reported all of them as "no interactive elements found" — which reads as a
   // successful look. Each now says what it is and what to do next.
+  const inventory = lines.length > 0 ? lines.join('\n') : '(no interactive elements found)'
   const body = snapshot.blank === true
     ? `BLANK PAGE: ${snapshot.note ?? 'nothing has been opened in this browser'}. `
       + 'Do not drive this page — open a URL first (`dsh_browser_open`).'
     : snapshot.canvas === true
       ? `CANVAS PAGE: ${snapshot.note ?? 'this page draws its interface on a canvas'}. `
-        + 'A DOM snapshot cannot describe it; use `dsh_browser_screenshot` and coordinate clicks.'
-      : lines.length > 0 ? lines.join('\n') : '(no interactive elements found)'
+        + 'The canvas itself needs `dsh_browser_screenshot` and coordinate clicks; any DOM controls outside it remain listed below.\n'
+        + inventory
+      : inventory
   const tail = snapshot.truncated === true ? '\n(snapshot truncated)' : ''
   const banner = challengeBanner(snapshot.challenge)
   return `${header}\n\n${body}${tail}${banner}`

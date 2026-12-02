@@ -254,6 +254,17 @@ test('network waterfall rendering adds only metadata on demand', () => {
   assert.doesNotMatch(detailed, /must never render/u)
 })
 
+test('a canvas warning does not hide DOM controls from the snapshot', () => {
+  const { ctx, tools } = makeContext({ browser: fakeBrowser() })
+  apply(ctx, { surface: 'tools' })
+  const rendered = tools.get('dsh_browser_snapshot').output.render({}, {
+    url: 'https://example.com/', title: 'Canvas', truncated: false, canvas: true,
+    elements: [{ ref: 1, kind: 'button', label: 'Toolbar', x: 10, y: 20, selector: '#toolbar' }],
+  })[0].text
+  assert.match(rendered, /CANVAS PAGE/u)
+  assert.match(rendered, /\[1\] button: Toolbar/u)
+})
+
 test('dsh_browser_a11y hands the selector on', async () => {
   const { ctx, tools } = makeContext({ browser: fakeBrowser() })
   apply(ctx, { surface: 'tools' })
