@@ -99,14 +99,17 @@ export function snapshotDiffReport(previous: { url: string; title?: string; elem
   for (const [key, row] of before) if (!after.has(key)) removed.push(row)
   const lines = [`URL: ${current.url}${current.title !== undefined ? `\nTitle: ${current.title}` : ''}`]
   if (previous.url !== current.url) lines.push(`navigated: ${previous.url} -> ${current.url}`)
+  const semanticChanged = changed.filter(({ before, after }) => before.kind !== after.kind || before.label !== after.label || before.frame !== after.frame)
+  const movedOnly = changed.filter(pair => !semanticChanged.includes(pair))
   const changeLines = [
     ...added.map(row => snapshotRowLine(row, '+', options.coords === true)),
     ...removed.map(row => `- ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}`),
-    ...changed.map(({ before, after }) => `${snapshotRowLine(after, '~', options.coords === true)} (was ${before.kind}: ${before.label}${options.coords === true ? ` at ${before.x},${before.y}` : ''})`),
+    ...semanticChanged.map(({ before, after }) => `${snapshotRowLine(after, '~', options.coords === true)} (was ${before.kind}: ${before.label}${options.coords === true ? ` at ${before.x},${before.y}` : ''})`),
+    ...movedOnly.map(({ before, after }) => `${snapshotRowLine(after, '~', true)} (moved from ${before.x},${before.y})`),
   ]
   const limit = 60
   lines.push('', changeLines.length === 0 ? '(no interactive element changes)' : changeLines.slice(0, limit).join('\n'))
-  if (changeLines.length > limit) lines.push(`(diff truncated: ${changeLines.length - limit} more changes)`)
+  if (changeLines.length > limit) lines.push(`(diff truncated: ${changeLines.length - limit} more changes; use a full snapshot before relying on omitted rows)`)
   return lines.join('\n')
 }
 

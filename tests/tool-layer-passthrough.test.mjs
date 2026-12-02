@@ -245,5 +245,5 @@ test('snapshot diff renders only changed interactive elements after the baseline
 
   elements = [{ ref: 1, kind: 'button', label: 'Keep', selector: '#keep', x: 30, y: 20 }]
   const moved = await tools.get('dsh_browser_snapshot').execute({ diff: true, coords: true }, exec)
-  assert.match(moved.diff, /~ \[1\] button: Keep \{#keep\} \(30,20\) \(was button: Keep at 10,20\)/u)
+  assert.match(moved.diff, /~ \[1\] button: Keep \{#keep\} \(30,20\) \(moved from 10,20\)/u)
 })
