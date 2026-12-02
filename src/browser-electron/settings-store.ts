@@ -199,6 +199,13 @@ export interface BrowserSettings {
 /** Version of the settings document envelope written by this plugin. */
 export const SETTINGS_SCHEMA = 'dsh.browser.settings/v1'
 
+/** Whether this build can interpret the schema declared by one parsed settings document. */
+export function settingsSchemaSupported(raw: unknown): boolean {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return true
+  const schema = (raw as { schema?: unknown }).schema
+  return schema === undefined || schema === SETTINGS_SCHEMA
+}
+
 /** Defaults for every switch: the documented out-of-the-box behaviour. */
 export const DEFAULT_SETTINGS: BrowserSettings = {
   history: { enabled: true, maxEntries: 5_000, maxAgeDays: 90 },
@@ -490,9 +497,18 @@ function parseSettingsDocument(body: string): unknown {
   const parsed = JSON.parse(body) as unknown
   if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
     const schema = (parsed as { schema?: unknown }).schema
-    if (schema !== undefined && schema !== SETTINGS_SCHEMA) throw new Error('unsupported settings schema')
+    if (!settingsSchemaSupported(parsed)) throw new Error('unsupported settings schema')
   }
   return parsed
+}
+
+function fileDeclaresUnsupportedSchema(file: string): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as unknown
+    return !settingsSchemaSupported(raw)
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -584,6 +600,9 @@ export class SettingsStore {
   update(patch: unknown): BrowserSettings {
     try {
       return withSharedFileLockSync(this.file, () => {
+      if (fileDeclaresUnsupportedSchema(this.file)) {
+        throw new Error('dsh-builtin-browser: settings schema is not supported by this build; refusing to overwrite the document')
+      }
       // Re-read under the lock even when the mtime looks unchanged: the merge base must be the
       // newest committed document, not a snapshot another process has since replaced.
       this.cached = undefined

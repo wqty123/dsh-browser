@@ -237,3 +237,13 @@ test('collectCompatibilityFacts merges a declared endpoint companion without rep
   assert.deepEqual(facts.protocols.sidebarCompanion, { version: 1, methods: ['nativeSlot'] })
   assert.equal(facts.protocolEvidence.some(row => row.source === 'bridge-endpoint-probe' && row.confidence === 'probed'), true)
 })
+
+
+test('unsupported settings schemas are unreadable facts with closed gates', () => {
+  const facts = settingsFactsFromRaw({ schema: 'dsh.browser.settings/v99', actions: { allowExecute: true, allowDownload: true }, credentials: { allowRead: true } })
+  assert.equal(facts.readable, false)
+  assert.equal(facts.gates.execute, false)
+  assert.equal(facts.gates.download, false)
+  assert.equal(facts.gates.credentialRead, false)
+  assert.match(facts.evidence[0].detail, /unsupported settings schema/)
+})

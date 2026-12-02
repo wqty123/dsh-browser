@@ -240,3 +240,12 @@ test('an unknown future settings schema fails closed instead of being reinterpre
   assert.equal(settings.actions.allowExecute, false)
   assert.equal(settings.actions.allowDownload, false)
 })
+
+
+test('an unsupported settings schema is never overwritten by a later settings edit', () => {
+  const file = settingsFile()
+  const original = JSON.stringify({ schema: 'dsh.browser.settings/v99', customFutureSection: { keep: true }, credentials: { allowRead: true } }, null, 2) + '\n'
+  writeFileSync(file, original)
+  assert.throws(() => new SettingsStore(file).update({ ui: { quiet: true } }), /schema is not supported|settings could not be saved/)
+  assert.equal(readFileSync(file, 'utf8'), original)
+})
