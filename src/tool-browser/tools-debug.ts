@@ -338,7 +338,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         return [{ type: 'text', text: rows.map(row => {
           const parts = []
           if (row.type !== undefined && row.type !== '') parts.push(String(row.type))
-          const bytes = Number(row.bytes ?? row.encodedBytes ?? 0)
+          const bytes = Number(row.bytes || row.encodedBytes || 0)
           if (bytes > 0) parts.push(`${bytes}B`)
           if (row.protocol !== undefined && row.protocol !== '') parts.push(String(row.protocol))
           if (row.initiator !== undefined && row.initiator !== '') parts.push(`init=${String(row.initiator)}`)

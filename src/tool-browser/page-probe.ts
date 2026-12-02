@@ -184,7 +184,7 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
           }
           note({
             at: Math.round((performance.timeOrigin || Date.now()) + entry.startTime), kind: 'resource', method: 'GET',
-            url: short(entry.name, 300), status: 0, ms: Math.round(entry.duration), bytes: entry.transferSize || 0,
+            url: short(entry.name, 300), status: 0, ms: Math.round(entry.duration), bytes: entry.transferSize || entry.encodedBodySize || 0,
             encodedBytes: entry.encodedBodySize || 0, decodedBytes: entry.decodedBodySize || 0,
             initiator: short(entry.initiatorType || '', 40), protocol: short(entry.nextHopProtocol || '', 20), timing: timing,
           })
