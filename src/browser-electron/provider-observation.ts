@@ -1,5 +1,5 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserContentRequest, BrowserContentResult, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
+import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserContentRequest, BrowserContentResult, BrowserSessionId, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { challengeDetectSource } from '../browser/anti-bot.ts'
@@ -597,71 +597,5 @@ export abstract class ProviderObservation extends ProviderNavigation {
    * through the field selectors; `selector@attr` reads an attribute instead
    * of text (`a@href` yields an absolute URL).
    */
-  async scrape(session: BrowserSessionId, request: BrowserScrapeRequest, signal?: AbortSignal): Promise<BrowserScrapeResult> {
-    const s = this.session(session)
-    const tab = this.activeTab(s)
-    signal?.throwIfAborted()
-    const timeoutMs = request.timeoutMs ?? PROVIDER_TIMEOUTS.interaction
-    const script = (sliceMs: number, last: boolean): string => `(async () => {${DEEP_DOM_SOURCE}
-      const itemSel = ${JSON.stringify(request.item)}
-      const fields = ${JSON.stringify(request.fields)}
-      const sliceMs = ${String(sliceMs)}
-      const last = ${String(last)}
-      const sleep = ms => new Promise(r => setTimeout(r, ms))
-      const parseField = f => {
-        const m = /^(.*)@([A-Za-z][A-Za-z0-9_-]*)$/.exec(f.selector.trim())
-        if (m) return { base: m[1].trim(), attr: m[2] }
-        return { base: f.selector, attr: null }
-      }
-      const deadline = Date.now() + sliceMs
-      let items = []
-      for (;;) {
-        // Immediate, like match() above: an unparseable selector can never match.
-        try { items = __dshQueryAll(itemSel) }
-        catch (error) { return { ok: false, error: 'invalid CSS selector ' + JSON.stringify(itemSel) + ' (' + String((error && error.message) || error) + ')' } }
-        if (items.length > 0) break
-        if (Date.now() >= deadline) return last ? { ok: false, error: 'no elements matched: ' + itemSel } : { pending: true }
-        await sleep(100)
-      }
-      const offset = ${Math.max(0, Math.min(Math.trunc(Number(request.offset) || 0), 1000000))}
-      const limit = ${Math.max(0, Math.min(Math.trunc(Number.isFinite(Number(request.limit)) ? Number(request.limit) : 500), 500))}
-      const selected = items.slice(offset, offset + limit)
-      const out = []
-      for (const it of selected) {
-        const row = {}
-        for (const f of fields) {
-          const { base, attr } = parseField(f)
-          let el = null
-          try { el = base === '' ? it : it.querySelector(base) } catch { el = null }
-          if (!el) { row[f.name] = null; continue }
-          if (attr !== null) {
-            const v = el.getAttribute(attr)
-            row[f.name] = attr === 'href' && el.tagName === 'A' && v ? new URL(v, el.baseURI).href : v
-            continue
-          }
-          row[f.name] = (el.textContent || '').trim()
-        }
-        out.push(row)
-      }
-      return { ok: true, total: items.length, count: out.length, items: out }
-    })()`
-    const deadline = Date.now() + timeoutMs
-    let value: { ok?: boolean; pending?: boolean; error?: string; total?: number; count?: number; items?: Record<string, string | null>[] }
-    do {
-      const { sliceMs, last } = pagePollSlice(deadline)
-      const result = await withTimeout(
-        handleSendEvaluate(tab.handle, script(sliceMs, last)),
-        Math.max(sliceMs, deadline - Date.now()) + TARGET_SCRIPT_GRACE_MS,
-        signal,
-        `browser: scrape timed out after ${timeoutMs}ms`,
-        timedOut => { this.interrupt(tab.handle, timedOut) },
-      )
-      if (!result.ok) throw new BrowserError(`browser: scrape evaluation failed: ${result.exception}`, 'BROWSER_SCRAPE_FAILED')
-      value = result.value as typeof value
-    } while (value?.pending === true)
-    if (value.ok !== true) throw new BrowserError(`browser: scrape failed: ${value.error ?? 'unknown'}`, 'BROWSER_SCRAPE_FAILED')
-    const items = value.items ?? []
-    this.record(s, 'scrape', { item: request.item, fields: request.fields.map(f => f.name) }, true, { result: `${items.length} items` })
-    return { count: items.length, total: value.total ?? items.length, items }
-  }
+
 }

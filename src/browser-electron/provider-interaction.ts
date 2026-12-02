@@ -2,11 +2,12 @@ import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { pageOperationScript } from '../browser/page-probe.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { paintCursor, type CursorAction } from './virtual-cursor.ts'
-import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
+import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserScrapeRequest, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, TARGET_SCRIPT_GRACE_MS, pagePollSlice, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
 import { ProviderObservation } from './provider-observation.ts'
 import { fillFormScript } from './fill-form-script.ts'
+import { scrapePageOperation } from './provider-scrape-operation.ts'
 
 const FOCUSED_EDITABLE_SCRIPT = `(() => {
   const NON_TEXT_INPUTS = ['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']
@@ -51,6 +52,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
 
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    if (request.operation === 'scrape') return this.scrapePageOperation(session, request, signal)
     const script = pageOperationScript(request)
     if (request.operation === 'drag') {
       return this.dispatchPointer(session, request.from, request.to, request.steps, signal)
@@ -60,6 +62,15 @@ export abstract class ProviderInteraction extends ProviderObservation {
       return this.dispatchPointer(session, point, undefined, 1, signal)
     }
     return this.evaluatePage(session, { script }, signal)
+  }
+
+  private async scrapePageOperation(session: BrowserSessionId, request: BrowserScrapeRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    return scrapePageOperation({
+      session: id => this.session(id),
+      activeTab: s => this.activeTab(s),
+      interrupt: (handle, timedOut) => this.interrupt(handle, timedOut),
+      record: (s, action, params, ok, detail) => this.record(s, action, params, ok, detail),
+    }, session, request, signal)
   }
 
   /** Send page pointer input through CDP while preserving presentation and cancellation policy. */

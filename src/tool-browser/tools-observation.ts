@@ -459,13 +459,16 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const fields = (args.fields ?? {}) as Record<string, string>
-      const result = await browser.scrape(session, {
+      const executed = await browser.pageOperation(session, {
+        operation: 'scrape',
         item: args.item,
         fields: Object.entries(fields).map(([name, selector]) => ({ name, selector })),
         ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
         ...args.offset !== undefined ? { offset: args.offset } : {},
         ...args.limit !== undefined ? { limit: args.limit } : {},
       }, exec.signal)
+      if (!executed.ok) throw new Error(`dsh_browser_scrape: page operation failed: ${executed.exception}`)
+      const result = executed.value as { count: number; total?: number; items: readonly Record<string, string | null>[] }
       const items = result.items.map(it => ({ ...it })) as Record<string, unknown>[]
       const validation = validateScrapeItems(
         items,

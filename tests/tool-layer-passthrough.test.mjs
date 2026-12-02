@@ -34,11 +34,22 @@ function makeContext(services = {}) {
   return { ctx, tools }
 }
 
+/** Present one structured-scrape result through the fixed page-operation port. */
+function scrapeCarrier(result, observe) {
+  return {
+    pageOperation: async (_session, request) => {
+      assert.equal(request.operation, 'scrape')
+      observe?.(request)
+      return { ok: true, value: typeof result === 'function' ? await result(request) : result }
+    },
+  }
+}
 /**
  * A browser double shaped like the provider's real result, selector included.
  * @param overrides - extra or replacement members.
  * @returns the double.
  */
+
 function fakeBrowser(overrides = {}) {
   return {
     open: async () => 'session-1',
@@ -155,15 +166,13 @@ test('reference guidance distinguishes tool-only capture storage from chat capsu
 })
 
 test('dsh_browser_scrape reports required-field and type validation coverage', async () => {
-  const browser = fakeBrowser({
-    scrape: async () => ({
-      count: 2,
-      items: [
-        { title: 'Complete', url: 'https://example.com/a' },
-        { title: '', url: 'not-a-url' },
-      ],
-    }),
-  })
+  const browser = fakeBrowser(scrapeCarrier({
+    count: 2,
+    items: [
+      { title: 'Complete', url: 'https://example.com/a' },
+      { title: '', url: 'not-a-url' },
+    ],
+  }))
   const { ctx, tools } = makeContext({ browser })
   apply(ctx, { surface: 'tools' })
   await open(tools)
@@ -187,7 +196,7 @@ test('dsh_browser_scrape reports required-field and type validation coverage', a
   assert.equal(complete.validation.complete, false, 'the second fixture row still has an invalid URL')
   const inherited = await tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['constructor'] }, { task: 'test' })
   assert.equal(inherited.validation.coverage.constructor.present, 0)
-  const browserComplete = fakeBrowser({ scrape: async () => ({ count: 1, items: [{ title: 'Complete', price: '12.5', inStock: 'true', url: 'https://example.com/a' }] }) })
+  const browserComplete = fakeBrowser(scrapeCarrier({ count: 1, items: [{ title: 'Complete', price: '12.5', inStock: 'true', url: 'https://example.com/a' }] }))
   const completeCtx = makeContext({ browser: browserComplete })
   apply(completeCtx.ctx, { surface: 'tools' })
   await open(completeCtx.tools)
@@ -418,12 +427,7 @@ test('snapshot diff renders only changed interactive elements after the baseline
 
 test('dsh_browser_scrape passes extraction windows and renders their total', async () => {
   let request
-  const browser = fakeBrowser({
-    scrape: async (_session, value) => {
-      request = value
-      return { count: 1, total: 3, items: [{ title: 'A' }] }
-    },
-  })
+  const browser = fakeBrowser(scrapeCarrier({ count: 1, total: 3, items: [{ title: 'A' }] }, value => { request = value }))
   const { ctx, tools } = makeContext({ browser })
   apply(ctx, { surface: 'tools' })
   await open(tools)
