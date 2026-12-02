@@ -417,6 +417,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'upload'; readonly target: { by: 'css' | 'text' | 'xpath'; value: string }; readonly file: { name: string; mime: string; base64: string } }
   | ({ readonly operation: 'scrape' } & BrowserScrapeRequest)
   | ({ readonly operation: 'content' } & BrowserContentRequest)
+  | ({ readonly operation: 'getValue' } & BrowserGetValueRequest)
 
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
 export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary'
@@ -762,8 +763,6 @@ export interface BrowserProvider {
   selectOption(session: BrowserSessionId, request: BrowserSelectRequest, signal?: AbortSignal): Promise<BrowserSelectResult>
   /** Clear one input/textarea/contenteditable (or uncheck). */
   clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }>
-  /** Read one element's current value (for verification). */
-  getValue(session: BrowserSessionId, request: BrowserGetValueRequest, signal?: AbortSignal): Promise<BrowserGetValueResult>
   /** Scroll the active tab. Honor `signal` for cancellation. */
   scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void>
   /** Go back in the active tab's history. Honor `signal` for cancellation. */

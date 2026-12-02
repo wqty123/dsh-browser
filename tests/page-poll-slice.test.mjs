@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { PAGE_POLL_SLICE_MS, TARGET_SCRIPT_GRACE_MS } from '../lib/browser-electron/provider-core.js'
+import { readPageValue } from '../lib/browser/page-operations.js'
 import { scrapePageOperation } from './helpers/scrape-page-operation.mjs'
 
 const bridgeLimit = Number(/const CDP_COMMAND_TIMEOUT_MS = ([\d_]+)/
@@ -97,7 +98,7 @@ test('a target tool with a long budget locates in slices and reports the miss wi
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
   await assert.rejects(
-    () => p.getValue(sid, { target: { by: 'css', value: '#chat-textarea' }, timeoutMs: 16_000 }),
+    () => readPageValue(p, sid, { target: { by: 'css', value: '#chat-textarea' }, timeoutMs: 16_000 }),
     error => /element not found/.test(error.message) && /looked for 16000ms/.test(error.message),
   )
   assert.ok(held.length >= 5)

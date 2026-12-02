@@ -11,6 +11,7 @@ import { makeHost } from './helpers/provider-host.mjs'
 import { readTabHandle, resolveSessionHandle } from '../lib/browser/handles.js'
 import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
+import { readPageValue } from '../lib/browser/page-operations.js'
 import { scrapePageOperation } from './helpers/scrape-page-operation.mjs'
 
 
@@ -626,7 +627,7 @@ test('form ops setValue/check/select/clear/getValue use the located element', as
   assert.equal(sel.value, 'cn')
   assert.equal(sel.text, 'China')
   await p.clearField(sid, { target: { by: 'css', value: '#user' } })
-  const gv = await p.getValue(sid, { target: { by: 'css', value: '#user' } })
+  const gv = await readPageValue(p, sid, { target: { by: 'css', value: '#user' } })
   assert.equal(gv.value, 'cn')
   await p.close(sid)
 })
