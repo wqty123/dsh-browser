@@ -624,7 +624,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         await sleep(100)
       }
       const offset = ${Math.max(0, Math.min(Math.trunc(Number(request.offset) || 0), 1000000))}
-      const limit = ${Math.max(1, Math.min(Math.trunc(Number(request.limit) || 500), 500))}
+      const limit = ${Math.max(0, Math.min(Math.trunc(Number.isFinite(Number(request.limit)) ? Number(request.limit) : 500), 500))}
       const selected = items.slice(offset, offset + limit)
       const out = []
       for (const it of selected) {

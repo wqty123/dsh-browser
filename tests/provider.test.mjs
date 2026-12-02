@@ -705,6 +705,8 @@ test('scrape extracts items through static CSS fields', async () => {
   assert.match(lastExpr, /a@href/)
   assert.match(lastExpr, /const offset = 1/)
   assert.match(lastExpr, /const limit = 1/)
+  await p.scrape(sid, { item: 'div.card', fields: [{ name: 'title', selector: 'h3' }], limit: 0 })
+  assert.match(lastExpr, /const limit = 0/, 'limit zero stays zero so a caller can count matches without rows')
   await p.close(sid)
 })
 
