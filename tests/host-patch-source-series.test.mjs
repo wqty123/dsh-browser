@@ -16,6 +16,28 @@ const git = (cwd, args, input) => {
   assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`)
   return result.stdout.trim()
 }
+
+test('main upstream patch series is manifest-verified, renumbered and capability-mapped', t => {
+  const output = mkdtempSync(join(tmpdir(), 'dsh-upstream-series-'))
+  t.after(() => rmSync(output, { recursive: true, force: true }))
+  const result = spawnSync(process.execPath, ['tools/prepare-upstream-patch-series.mjs', 'main', output], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  const metadata = JSON.parse(readFileSync(join(output, 'upstream-series.json'), 'utf8'))
+  assert.equal(metadata.schema, 'dsh.browser.upstream-patch-series/v1')
+  assert.equal(metadata.patches.length, series.releases.main.patches.length)
+  assert.deepEqual(metadata.patches.map(patch => patch.capabilityLevel), [
+    'L1', 'L1', 'L1', 'L3', 'L1', 'L3', 'L2', 'L4', 'L4', 'L1',
+    'L2', 'L2', 'L2', 'L2', 'L2', 'L2', 'L2', 'L3', 'L5',
+  ])
+  assert.equal(metadata.patches[2].subject, 'feat(desktop): report resolved and running main-extension status')
+  const total = metadata.patches.length
+  for (const [index, patch] of metadata.patches.entries()) {
+    const text = readFileSync(join(output, patch.file), 'utf8')
+    assert.ok(text.includes(`Subject: [PATCH ${String(index + 1).padStart(2, '0')}/${total}]`), patch.file)
+    assert.ok(!text.includes(`/18]`), 'stale total must not survive renumbering')
+  }
+})
+
 for (const [release, entry] of Object.entries(series.releases)) {
   test(`${release}: complete shipped source series reconstructs the source-build tree`, t => {
     const cwd = mkdtempSync(join(tmpdir(), 'dsh-source-series-'))
