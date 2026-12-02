@@ -256,6 +256,29 @@ function SettingsRoot() {
   const systemBrowser = ["chrome", "edge"].includes(settings.browser.channel)
   const pluginOwnedProfile = settings.browser.channel === "electron"
     || (systemBrowser && settings.browser.systemProfile !== "user")
+  const applyPreset = preset => {
+    if (typeof window.confirm === "function" && !window.confirm(t(`presets.${preset}.confirm`))) return
+    const developer = preset === "developer"
+    const compatible = preset === "compatible" || developer
+    patch({
+      actions: { allowExecute: developer, allowDownload: compatible, allowCredentialWrite: compatible },
+      credentials: { allowRead: compatible, agentPasswordFill: "off" },
+      remoteView: { enabled: false },
+    })
+  }
+  const presetRow = h("div", { key: "presets", className: "dsh-bb-row", style: styles.row }, [
+    h("span", { key: "text", style: styles.label }, [
+      h("span", { key: "label" }, t("presets.title")),
+      h("span", { key: "hint", style: styles.hint }, t("presets.hint")),
+    ]),
+    h("span", { key: "buttons", style: { display: "flex", gap: "6px", flexWrap: "wrap" } }, ["safe", "compatible", "developer"].map(preset => h("button", {
+      key: preset,
+      type: "button",
+      style: styles.button,
+      disabled: busy,
+      onClick: () => applyPreset(preset),
+    }, t(`presets.${preset}`)))),
+  ])
 
   return h("div", { style: styles.wrap, className: "dsh-bb-settings" }, [
     selector("browser.channel", settings.browser.channel === "bundled" || settings.browser.channel === "auto" ? "sidebar" : settings.browser.channel,
@@ -271,6 +294,7 @@ function SettingsRoot() {
       toggle("remoteView", "enabled", "remoteView.enabled", "remoteView.enabled.hint"),
     ]),
     section("actions.title", [
+      presetRow,
       toggle("actions", "allowExecute", "actions.allowExecute", "actions.allowExecute.hint"),
       toggle("actions", "allowDownload"),
       toggle("credentials", "allowRead"),
