@@ -26,6 +26,8 @@ function provider(id, calls) {
       const operation = args[0]?.operation
       if (operation === 'snapshot') return { ok: true, value: { url: 'https://example.test/', elements: [], truncated: false } }
       if (operation === 'a11y') return { ok: true, value: { url: 'https://example.test/', count: 0, nodes: [], truncated: false } }
+      if (operation === 'waitFor') return { ok: true, value: { ready: true, reason: 'condition met' } }
+      if (operation === 'detectChallenge') return { ok: true, value: { blocked: false } }
       return { ok: true, value: null }
     }
     return name === 'exists' ? true : id
@@ -78,7 +80,7 @@ test('all session operations dispatch to the panel provider even when the defaul
     const before = calls.length
     await runtime[method](session, {})
     assert.equal(calls.length, before + 1, method)
-    const dispatched = method === 'snapshot' || method === 'a11y' ? 'pageOperation' : method
+    const dispatched = ['snapshot', 'a11y', 'waitFor', 'detectChallenge'].includes(method) ? 'pageOperation' : method
     assert.deepEqual(calls.at(-1).slice(0, 3), ['sidebar', dispatched, session], method)
   }
   await runtime.close(session)

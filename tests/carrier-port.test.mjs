@@ -103,7 +103,7 @@ test('runtime projection methods compose the fixed operation port instead of req
 })
 
 
-test('snapshot and accessibility projections compose the fixed operation port', async t => {
+test('page observation, readiness, and challenge projections compose the fixed operation port', async t => {
   const ctx = new Context()
   new BrowserRuntime(ctx)
   t.after(() => ctx.fiber.dispose())
@@ -115,10 +115,14 @@ test('snapshot and accessibility projections compose the fixed operation port', 
       operations.push(request.operation)
       if (request.operation === 'snapshot') return { ok: true, value: { url: 'https://example.test/', elements: [], truncated: false } }
       if (request.operation === 'a11y') return { ok: true, value: { url: 'https://example.test/', count: 0, nodes: [], truncated: false } }
+      if (request.operation === 'waitFor') return { ok: true, value: { ready: true, reason: 'condition met' } }
+      if (request.operation === 'detectChallenge') return { ok: true, value: { blocked: false, reason: 'no challenge' } }
       return { ok: false, exception: 'unexpected operation' }
     },
   })
   assert.deepEqual(await ctx.browser.snapshot('browser:session'), { url: 'https://example.test/', elements: [], truncated: false })
   assert.deepEqual(await ctx.browser.a11y('browser:session', { maxNodes: 25 }), { url: 'https://example.test/', count: 0, nodes: [], truncated: false })
-  assert.deepEqual(operations, ['snapshot', 'a11y'])
+  assert.deepEqual(await ctx.browser.waitFor('browser:session', { url: 'https://example.test/' }), { ready: true, reason: 'condition met' })
+  assert.deepEqual(await ctx.browser.detectChallenge('browser:session'), { blocked: false, reason: 'no challenge' })
+  assert.deepEqual(operations, ['snapshot', 'a11y', 'waitFor', 'detectChallenge'])
 })
