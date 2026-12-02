@@ -175,8 +175,8 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
             dns: positive((entry.domainLookupEnd || 0) - (entry.domainLookupStart || 0)),
             connect: positive((entry.connectEnd || 0) - (entry.connectStart || 0)),
             tls: positive(entry.secureConnectionStart ? (entry.connectEnd || 0) - entry.secureConnectionStart : 0),
-            ttfb: positive((entry.responseStart || 0) - (entry.requestStart || 0)),
-            download: positive((entry.responseEnd || 0) - (entry.responseStart || 0)),
+            ttfb: entry.requestStart && entry.responseStart ? positive(entry.responseStart - entry.requestStart) : 0,
+            download: entry.responseStart && entry.responseEnd ? positive(entry.responseEnd - entry.responseStart) : 0,
           }
           note({
             at: Math.round((performance.timeOrigin || Date.now()) + entry.startTime), kind: 'resource', method: 'GET',
