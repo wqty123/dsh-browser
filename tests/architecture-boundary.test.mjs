@@ -83,6 +83,9 @@ test('fixed page operations stay behind the fixed carrier port', () => {
     assert.equal(new RegExp(`^  ${operation}\\?\\(`, 'mu').test(provider), false, `${operation} must not reappear as a bespoke provider method`)
     assert.equal(source.includes(`operation: '${operation}'`), true, `${operation} must remain a declared fixed operation`)
   }
+  for (const projection of ['visited']) {
+    assert.equal(new RegExp(`^  ${projection}\\?\\(`, 'mu').test(provider), false, `${projection} is host-owned and must not reappear as a carrier method`)
+  }
 })
 
 test('carrier implementations never open host persistent stores directly', () => {

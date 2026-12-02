@@ -76,6 +76,7 @@ export type {
   BrowserSnapshotResult,
   BrowserTab,
   BrowserTypeRequest,
+  BrowserVisitedHistoryReader,
   ExportedCookie,
 } from './browser/types.ts'
 export { BrowserRuntime } from './browser/runtime.ts'

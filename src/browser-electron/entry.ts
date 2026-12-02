@@ -215,6 +215,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     return provider
   }
   const visitedHistory = new HistoryStore()
+  ctx.browser.registerVisitedHistory(visitedHistory)
   const providerConfig: ElectronBrowserProviderConfig = {
     // The conversation this process serves: the sidebar reference entry finds its
     // page through this id (see `adoptSidebarPageForReference`).

@@ -59,6 +59,8 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_HISTORY_INVALID', 'history-invalid', 'compat.error.historyInvalid', 'retry'),
   entry('BROWSER_HISTORY_NOT_REPLAYABLE', 'history-not-replayable', 'compat.error.historyNotReplayable', 'retry'),
   entry('BROWSER_HISTORY_UNKNOWN', 'history-unknown', 'compat.error.historyUnknown', 'retry'),
+  entry('BROWSER_VISITED_HISTORY_UNAVAILABLE', 'visited-history-unavailable', 'compat.error.visitedHistoryUnavailable', 'report-compatibility'),
+  entry('BROWSER_DUPLICATE_VISITED_HISTORY', 'duplicate-visited-history', 'compat.error.duplicateVisitedHistory'),
   entry('BROWSER_KEY_FAILED', 'key-failed', 'compat.error.keyFailed', 'retry'),
   entry('BROWSER_KEY_UNSUPPORTED', 'key-unsupported', 'compat.error.keyUnsupported', 'choose-chrome'),
   entry('BROWSER_LAUNCH_UNACKNOWLEDGED', 'launch-unacknowledged', 'compat.error.launchUnacknowledged', 'retry'),

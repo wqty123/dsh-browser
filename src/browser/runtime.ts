@@ -37,6 +37,7 @@ import type {
   BrowserNavigateRequest,
   BrowserOpenRequest,
   BrowserOperationJournal,
+  BrowserVisitedHistoryReader,
   BrowserPreviewFrame,
   BrowserProvider,
   BrowserScreenshotRequest,
@@ -112,6 +113,7 @@ export type {
   BrowserTab,
   BrowserTypeRequest,
   BrowserTypeResult,
+  BrowserVisitedHistoryReader,
   ExportedCookie,
 } from './types.ts'
 
@@ -150,6 +152,7 @@ export class BrowserRuntime extends Service {
 
   private providers = new Map<string, BrowserProvider>()
   private readonly providerId: string | undefined
+  private visitedHistoryReader: BrowserVisitedHistoryReader | undefined
   private panelProvider: { create: (label?: string) => Promise<BrowserProvider | undefined> } | undefined
   private readonly panelSessions = new Map<BrowserSessionId, BrowserProvider>()
   private readonly panelPages = new Map<string, Promise<BrowserSessionId>>()
@@ -196,6 +199,19 @@ export class BrowserRuntime extends Service {
     }.bind(this), 'browser.registerProvider()')
     // ctx.effect's disposer returns Promise<void>; our disposer API is
     // synchronous fire-and-forget — discard the (always-resolved) promise.
+    return () => void dispose()
+  }
+
+  /** Register the host-owned visited-history projection; it is not a carrier capability. */
+  registerVisitedHistory(reader: BrowserVisitedHistoryReader): () => void {
+    if (this.visitedHistoryReader !== undefined) throw new BrowserError('browser: persistent visited history is already registered', 'BROWSER_DUPLICATE_VISITED_HISTORY')
+    const registration = reader
+    const dispose = this.ctx.effect(() => {
+      this.visitedHistoryReader = registration
+      return () => {
+        if (this.visitedHistoryReader === registration) this.visitedHistoryReader = undefined
+      }
+    }, 'browser.registerVisitedHistory()')
     return () => void dispose()
   }
 
@@ -529,10 +545,12 @@ export class BrowserRuntime extends Service {
    * Persisted visits, newest first — the record that outlives the browser
    * process, as opposed to {@link history}'s session-scoped operation log.
    * @param options - result cap and an optional hostname filter.
-   * @returns the retained visits (empty when history recording is disabled).
+   * @returns the retained visits (empty when recording is disabled); unavailability is explicit.
    */
   visited(options?: { readonly limit?: number; readonly domain?: string }): readonly VisitedPage[] {
-    return this.resolveProvider().visited(options)
+    const reader = this.visitedHistoryReader
+    if (reader === undefined) throw new BrowserError('browser: persistent visited history is not available on this surface', 'BROWSER_VISITED_HISTORY_UNAVAILABLE')
+    return reader.list(options)
   }
 
   /**

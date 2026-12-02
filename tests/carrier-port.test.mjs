@@ -154,6 +154,19 @@ test('page observation, readiness, and challenge projections compose the fixed o
   assert.deepEqual(operations, ['snapshot', 'a11y', 'waitFor', 'detectChallenge', 'pageEpoch', 'fillSavedLogin', 'setValue', 'check', 'selectOption', 'clearField', 'fillForm', 'click', 'clickSequence', 'type', 'scroll', 'key', 'navigate', 'reload', 'back', 'forward'])
 })
 
+
+test('visited history projects through the host reader rather than a carrier method', async t => {
+  const ctx = new Context()
+  new BrowserRuntime(ctx)
+  t.after(() => ctx.fiber.dispose())
+  assert.throws(() => ctx.browser.visited(), { code: 'BROWSER_VISITED_HISTORY_UNAVAILABLE' })
+  const pages = [{ at: 1, url: 'https://example.test/', title: 'Example' }]
+  ctx.browser.registerVisitedHistory({ list: () => pages })
+  assert.deepEqual(ctx.browser.visited(), pages)
+  assert.throws(() => ctx.browser.registerVisitedHistory({ list: () => [] }), { code: 'BROWSER_DUPLICATE_VISITED_HISTORY' })
+  assert.equal('visited' in new ElectronBrowserProvider({ createView: () => undefined, destroyView() {} }), false)
+})
+
 test('history replay is runtime orchestration and preserves replay marker entries', async t => {
   const ctx = new Context()
   new BrowserRuntime(ctx)
