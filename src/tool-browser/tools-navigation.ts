@@ -3,7 +3,7 @@
  * @module dsh-browser/tool-browser/tools-navigation
  */
 
-import { panelHostsForOwner, setLastOpen } from '../browser-electron/open-slot.ts'
+import { panelHostsForOwner, setLastOpen } from '../host/open-slot.ts'
 import { guestTargetAllowed } from '../browser-electron/guest-route.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeReport } from './block-recovery.ts'

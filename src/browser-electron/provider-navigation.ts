@@ -1,5 +1,5 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { setLastOpen } from './open-slot.ts'
+import { setLastOpen } from '../host/open-slot.ts'
 import { forgetCursor } from './virtual-cursor.ts'
 import { documentReady, mainDocument, type DocumentIdentity } from './document-readiness.ts'
 import type { BrowserOpenRequest, BrowserSessionId } from '../browser/types.ts'

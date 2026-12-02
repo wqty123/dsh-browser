@@ -5,7 +5,7 @@
 
 import { type ToolRunContext, defineTool } from '@deepseek-ai/dsh-tools'
 import { TAKEOVER_TOOL, type TakeoverDecision, type TakeoverOutcome, type TakeoverSummary } from '../takeover-protocol.ts'
-import { clearLastOpen, getLastOpen } from '../browser-electron/open-slot.ts'
+import { clearLastOpen, getLastOpen } from '../host/open-slot.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
 import { BrowserToolError } from './errors.ts'
 import { credentialSurrogates } from '../browser/credentials.ts'

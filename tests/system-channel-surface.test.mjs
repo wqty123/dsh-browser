@@ -10,7 +10,7 @@ import { join } from 'node:path'
 
 import { readSurface } from '../lib/tool-browser/state.js'
 import { apply } from '../lib/tool-browser/index.js'
-import { clearLastOpen, getLastOpen } from '../lib/browser-electron/open-slot.js'
+import { clearLastOpen, getLastOpen } from '../lib/host/open-slot.js'
 import { readDesktopIdentity } from '../lib/browser-electron/desktop-identity.js'
 
 function withTempHome(t, settings) {
