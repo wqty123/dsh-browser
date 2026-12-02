@@ -30,7 +30,7 @@ import type { BrowserPageOperationRequest, BrowserProbeMethod } from '../browser
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 10
+export const PROBE_VERSION = 11
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -86,6 +86,16 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
     try { return typeof value === 'string' ? value : JSON.stringify(value) } catch (error) { return String(value) }
   }
   const short = (value, limit) => { const text = String(value == null ? '' : value); return text.length > limit ? text.slice(0, limit) + '…' : text }
+  const positive = (value) => {
+    const number = Number(value)
+    return Number.isFinite(number) && number > 0 ? Math.round(number) : 0
+  }
+  const headerBytes = (headers) => {
+    try {
+      const raw = headers && typeof headers.get === 'function' ? headers.get('content-length') : null
+      return raw === null || raw === '' ? 0 : positive(raw)
+    } catch (error) { return 0 }
+  }
 
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
     const original = console[level]
@@ -106,12 +116,18 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
       const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase()
       const started = Date.now()
       state.pending += 1
-      const settle = (status, type) => {
+      const settle = (status, type, response) => {
         state.pending = Math.max(0, state.pending - 1)
-        note({ at: started, kind: 'fetch', method: method, url: short(url, 300), status: status, type: short(type || '', 80), ms: Date.now() - started })
+        note({
+          at: started, kind: 'fetch', method: method, url: short(url, 300), status: status,
+          type: short(type || '', 80), ms: Date.now() - started,
+          bytes: response ? headerBytes(response.headers) : 0,
+          responseType: response ? short(response.type || '', 30) : '',
+          redirected: response ? response.redirected === true : false,
+        })
       }
       return nativeFetch.apply(this, arguments).then(
-        (response) => { let type = ''; try { type = response.headers.get('content-type') || '' } catch (error) { /* opaque */ } settle(response.status, type); return response },
+        (response) => { let type = ''; try { type = response.headers.get('content-type') || '' } catch (error) { /* opaque */ } settle(response.status, type, response); return response },
         (error) => { settle(0); throw error },
       )
     })
@@ -132,7 +148,16 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
         state.pending = Math.max(0, state.pending - 1)
         let type = ''
         try { type = this.getResponseHeader('content-type') || '' } catch (error) { /* not readable */ }
-        note({ at: meta.at, kind: 'xhr', method: meta.method, url: short(meta.url, 300), status: this.status || 0, type: short(type, 80), ms: Date.now() - meta.at })
+        note({
+          at: meta.at, kind: 'xhr', method: meta.method, url: short(meta.url, 300), status: this.status || 0,
+          type: short(type, 80), ms: Date.now() - meta.at,
+          bytes: positive((() => { try { return this.getResponseHeader('content-length') } catch (error) { return 0 } })()),
+          finalUrl: (() => {
+            if (!this.responseURL || this.responseURL === meta.url) return ''
+            try { if (this.responseURL === new URL(meta.url, location.href).href) return '' } catch (error) { /* compare literally below */ }
+            return short(this.responseURL, 300)
+          })(),
+        })
         this.removeEventListener('loadend', done)
       }
       this.addEventListener('loadend', done)
@@ -150,7 +175,19 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
           const key = entry.name + '|' + entry.startTime
           if (seen.has(key)) continue
           seen.add(key)
-          note({ at: Math.round((performance.timeOrigin || Date.now()) + entry.startTime), kind: 'resource', method: 'GET', url: short(entry.name, 300), status: 0, ms: Math.round(entry.duration), bytes: entry.transferSize || 0 })
+          const timing = {
+            dns: positive((entry.domainLookupEnd || 0) - (entry.domainLookupStart || 0)),
+            connect: positive((entry.connectEnd || 0) - (entry.connectStart || 0)),
+            tls: positive(entry.secureConnectionStart ? (entry.connectEnd || 0) - entry.secureConnectionStart : 0),
+            ttfb: entry.requestStart && entry.responseStart ? positive(entry.responseStart - entry.requestStart) : 0,
+            download: entry.responseStart && entry.responseEnd ? positive(entry.responseEnd - entry.responseStart) : 0,
+          }
+          note({
+            at: Math.round((performance.timeOrigin || Date.now()) + entry.startTime), kind: 'resource', method: 'GET',
+            url: short(entry.name, 300), status: 0, ms: Math.round(entry.duration), bytes: entry.transferSize || entry.encodedBodySize || 0,
+            encodedBytes: entry.encodedBodySize || 0, decodedBytes: entry.decodedBodySize || 0,
+            initiator: short(entry.initiatorType || '', 40), protocol: short(entry.nextHopProtocol || '', 20), timing: timing,
+          })
         }
       })
       observer.observe({ type: 'resource', buffered: true })

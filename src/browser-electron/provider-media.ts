@@ -1,8 +1,9 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createReadStream, lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import { writeFileNoReplace } from './file-write.ts'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
-import type { BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
+import type { BrowserDownloadResult, BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout } from './provider-core.ts'
 import { ProviderInteraction } from './provider-interaction.ts'
@@ -25,6 +26,29 @@ function entryExists(path: string): boolean {
     return true
   } catch {
     return false
+  }
+}
+
+export async function downloadEvidence(path: string, signal?: AbortSignal): Promise<Pick<BrowserDownloadResult, 'bytes' | 'sha256'>> {
+  signal?.throwIfAborted()
+  const hash = createHash('sha256')
+  let bytes = 0
+  const stream = createReadStream(path)
+  const abort = (): void => {
+    const reason = signal?.reason instanceof Error ? signal.reason : new Error('browser: download cancelled')
+    stream.destroy(reason)
+  }
+  signal?.addEventListener('abort', abort, { once: true })
+  try {
+    for await (const chunk of stream) {
+      signal?.throwIfAborted()
+      bytes += chunk.length
+      hash.update(chunk)
+    }
+    signal?.throwIfAborted()
+    return { bytes, sha256: hash.digest('hex') }
+  } finally {
+    signal?.removeEventListener('abort', abort)
   }
 }
 
@@ -161,7 +185,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
    * @param signal - optional cancellation.
    * @returns the path the file was written to.
    */
-  async download(session: BrowserSessionId, request: { readonly url: string; readonly savePath: string }, signal?: AbortSignal): Promise<{ readonly path: string }> {
+  async download(session: BrowserSessionId, request: { readonly url: string; readonly savePath: string }, signal?: AbortSignal): Promise<BrowserDownloadResult> {
     // Before admission, and before the session is even resolved: a switched-off action is
     // not a path problem, and the caller should hear the real reason.
     this.assertActionAllowed('download')
@@ -200,8 +224,16 @@ export abstract class ProviderMedia extends ProviderInteraction {
       signal,
       `browser: download timed out after ${timeoutMs}ms`,
     )
-    this.record(s, 'download', { url: request.url, savePath }, true, { result: savePath })
-    return { path: savePath }
+    let evidence: Pick<BrowserDownloadResult, 'bytes' | 'sha256'> = {}
+    try {
+      evidence = await downloadEvidence(savePath, signal)
+    } catch (error) {
+      if (signal?.aborted === true) throw error
+      // The file itself is the primary artifact. Evidence omission is explicit in the result shape;
+      // deleting an otherwise successful download because a local hash read failed would be worse.
+    }
+    this.record(s, 'download', { url: request.url, savePath }, true, { result: savePath, ...evidence })
+    return { path: savePath, ...evidence }
   }
 
   /**

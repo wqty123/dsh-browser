@@ -4,7 +4,9 @@ import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import vm from 'node:vm'
+import { createHash } from 'node:crypto'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
+import { downloadEvidence } from '../lib/browser-electron/provider-media.js'
 import { tabIn } from './canonical-fixtures.mjs'
 
 const source = fs.readFileSync(new URL('../lib/browser-electron/host-main.js', import.meta.url), 'utf8')
@@ -56,11 +58,28 @@ test('download leaves an existing .part hard link and its outside target untouch
     const target = path.join(directory, 'report.txt')
     fs.writeFileSync(outside, 'keep outside data')
     fs.linkSync(outside, target + '.part')
-    await provider.download(session, { url: 'https://example.com/file', savePath: target })
+    const downloaded = await provider.download(session, { url: 'https://example.com/file', savePath: target })
+    const bytes = Buffer.from('downloaded bytes')
+    assert.equal(downloaded.bytes, bytes.length)
+    assert.equal(downloaded.sha256, createHash('sha256').update(bytes).digest('hex'))
     assert.equal(fs.readFileSync(outside, 'utf8'), 'keep outside data')
     assert.equal(fs.readFileSync(target + '.part', 'utf8'), 'keep outside data')
     assert.equal(fs.readFileSync(target, 'utf8'), 'downloaded bytes')
   })
+})
+
+test('download evidence honors cancellation instead of reporting a cancelled completion', async () => {
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'dsh-download-evidence-'))
+  const target = path.join(root, 'file.bin')
+  fs.writeFileSync(target, Buffer.alloc(1024, 7))
+  try {
+    const controller = new AbortController()
+    controller.abort(new Error('turn stopped'))
+    await assert.rejects(downloadEvidence(target, controller.signal), /turn stopped/)
+    const completed = await downloadEvidence(target)
+    assert.equal(completed.bytes, 1024)
+    assert.equal(completed.sha256, createHash('sha256').update(Buffer.alloc(1024, 7)).digest('hex'))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 
 test('download refuses a final file created while the network request was pending', async () => {

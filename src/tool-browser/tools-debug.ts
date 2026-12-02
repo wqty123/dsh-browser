@@ -323,6 +323,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       filter: { type: 'string', description: 'Only rows whose address contains this text.' },
       onlyFailures: { type: 'boolean', description: 'Only rows with status 0, or status >= 400.' },
       clear: { type: 'boolean', description: 'Clear the buffer before reading.' },
+      waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies are never included.' },
     },
     output: {
       schema: {
@@ -330,10 +331,25 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         additionalProperties: false,
         properties: { entries: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true } },
       },
-      render: (_args, value) => {
+      render: (args, value) => {
         const rows = value.entries as ProbeRow[]
         if (rows.length === 0) return [{ type: 'text', text: 'No responses recorded yet.' }]
-        return [{ type: 'text', text: rows.map(row => `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
+        if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
+        return [{ type: 'text', text: rows.map(row => {
+          const parts = []
+          if (row.type !== undefined && row.type !== '') parts.push(String(row.type))
+          const bytes = Number(row.bytes || row.encodedBytes || 0)
+          if (bytes > 0) parts.push(`${bytes}B`)
+          if (row.protocol !== undefined && row.protocol !== '') parts.push(String(row.protocol))
+          if (row.initiator !== undefined && row.initiator !== '') parts.push(`init=${String(row.initiator)}`)
+          const timing = row.timing as unknown as Record<string, unknown> | undefined
+          for (const key of ['dns', 'connect', 'tls', 'ttfb', 'download']) {
+            const value = Number(timing?.[key] ?? 0)
+            if (value > 0) parts.push(`${key}=${value}ms`)
+          }
+          if (row.redirected === true || (row.finalUrl !== undefined && row.finalUrl !== '')) parts.push('redirected')
+          return `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}${parts.length > 0 ? ` [${parts.join(' ')}]` : ''}`
+        }).join('\n') }]
       },
     },
     timeoutMs,

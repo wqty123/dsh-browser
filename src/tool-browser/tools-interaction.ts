@@ -625,6 +625,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         additionalProperties: false,
         properties: {
           path: { type: 'string', required: true },
+          bytes: { type: 'number' },
+          sha256: { type: 'string' },
           handoff: { type: 'object', additionalProperties: true },
           remoteError: { type: 'string' },
           remoteResult: { type: 'object', additionalProperties: true },
@@ -632,6 +634,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       },
       render: (_args, value) => {
         const lines = [`Downloaded to ${value.path}.`]
+        if (typeof value.bytes === 'number' && typeof value.sha256 === 'string') lines.push(`Evidence: ${value.bytes} bytes, sha256 ${value.sha256}.`)
         if (value.handoff !== undefined) lines.push(`Handed to ${String((value.handoff as Record<string, unknown>).tool)}: ${String((value.handoff as Record<string, unknown>).result ?? 'ok')}`)
         if (value.remoteError !== undefined) lines.push(`The local file is intact; the remote side did not take it: ${String(value.remoteError)}`)
         return [{ type: 'text', text: lines.join('\n') }]
@@ -646,8 +649,12 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const result = await browser.download(session, { url: args.url, savePath: args.savePath }, exec.signal)
       // Delivery is an attribute of the download: empty tool = the old behaviour, byte for byte.
+      const evidence = {
+        ...typeof result.bytes === 'number' ? { bytes: result.bytes } : {},
+        ...typeof result.sha256 === 'string' ? { sha256: result.sha256 } : {},
+      }
       const plan = deliveryPlan(args.url as string, result.path)
-      if (plan === undefined) return { path: result.path }
+      if (plan === undefined) return { path: result.path, ...evidence }
       let remoteValue: JsonValue | undefined
       try {
         const tools = (ctx as unknown as { get?: (name: string) => {
@@ -700,13 +707,14 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           concluded = settled?.concludesTurn === true
         }
         if (concluded) exec.concludeTurn()
-        return { path: result.path, handoff: { tool: plan.tool, result: summary, value: remoteValue ?? null } }
+        return { path: result.path, ...evidence, handoff: { tool: plan.tool, result: summary, value: remoteValue ?? null } }
       } catch (error) {
         exec.signal.throwIfAborted()
         const reason = error instanceof Error ? error.message : String(error)
         if (plan.onFail === 'stop') throw new Error(`dsh_browser_download: saved to ${result.path} locally, but the handoff to "${plan.tool}" failed: ${reason}`)
         return {
           path: result.path,
+          ...evidence,
           remoteError: plan.tool + ': ' + reason,
           ...remoteValue === undefined ? {} : { remoteResult: { tool: plan.tool, value: remoteValue } },
         }

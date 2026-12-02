@@ -24,6 +24,7 @@ import type {
   BrowserContentRequest,
   BrowserContentResult,
   BrowserDownloadRequest,
+  BrowserDownloadResult,
   BrowserElementTarget,
   BrowserExecuteRequest,
   BrowserPageOperationRequest,
@@ -573,7 +574,7 @@ export class BrowserRuntime extends Service {
   }
 
   /** Download a URL to a local file through the provider. */
-  async download(session: BrowserSessionId, request: BrowserDownloadRequest, signal?: AbortSignal): Promise<{ readonly path: string }> {
+  async download(session: BrowserSessionId, request: BrowserDownloadRequest, signal?: AbortSignal): Promise<BrowserDownloadResult> {
     return this.resolveProvider(session).download(session, request, signal)
   }
 
