@@ -76,3 +76,11 @@ Credential capture and fill are high-risk capabilities and must not be part of L
 ## Patch retirement criteria
 
 The plugin can stop runtime-patching a host when all capabilities it uses are either present in that host's conformance report or explicitly absent with a supported degraded behavior. Until then, the patch surface is treated as debt and is ratcheted by `tools/host-patch-surface-budget.json`: it may shrink, but it must not grow without a deliberate budget update.
+
+A submission-ready patch series can be prepared without mutating the byte-stable fixtures:
+
+```sh
+node tools/prepare-upstream-patch-series.mjs main /tmp/dsh-sidebar-upstream
+```
+
+The command validates every compressed patch against `sources/manifest.json`, corrects the format-patch numbering, and writes `upstream-series.json` mapping each patch to the L1-L5 retirement level above. Adding a patch without assigning its level fails preparation, so the upstream exit path cannot silently drift.
