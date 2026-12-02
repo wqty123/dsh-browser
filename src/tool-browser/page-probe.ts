@@ -202,7 +202,7 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
           bytes: positive((() => { try { return this.getResponseHeader('content-length') } catch (error) { return 0 } })()),
           finalUrl: (() => {
             if (!this.responseURL || this.responseURL === meta.url) return ''
-            try { if (this.responseURL === new URL(meta.url, location.href).href) return '' } catch (error) { /* compare literally below */ }
+            try { if (this.responseURL === new URL(meta.url, document.baseURI || location.href).href) return '' } catch (error) { /* compare literally below */ }
             return short(this.responseURL, 300)
           })(),
         })
