@@ -8,7 +8,7 @@
  */
 
 import type { PageEpoch } from './invocation.ts'
-import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserSetValueRequest, BrowserSetValueResult, BrowserClickRequest, BrowserElementTarget, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest, BrowserCheckRequest, BrowserSelectRequest, BrowserSelectResult, BrowserClearRequest, BrowserFillRequest, BrowserFillResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
+import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserSetValueRequest, BrowserSetValueResult, BrowserClickRequest, BrowserElementTarget, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest, BrowserNavigateRequest, BrowserCheckRequest, BrowserSelectRequest, BrowserSelectResult, BrowserClearRequest, BrowserFillRequest, BrowserFillResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
 
 /** The narrow runtime surface needed by typed fixed operations. */
 export interface PageOperationRunner {
@@ -73,6 +73,44 @@ export async function readPageValue(
 function operationVoid(result: BrowserExecuteResult, operation: string): void {
   const value = operationValue(result, operation)
   if (value !== undefined && value !== null) throw new Error(`browser: fixed page operation ${operation} returned an invalid result`)
+}
+
+
+/** Navigate through the fixed traversal operation. */
+export async function navigatePage(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserNavigateRequest,
+  signal?: AbortSignal,
+): Promise<void> {
+  operationVoid(await browser.pageOperation(session, { operation: 'navigate', ...request }, signal), 'navigate')
+}
+
+/** Reload through the fixed traversal operation. */
+export async function reloadPage(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  signal?: AbortSignal,
+): Promise<void> {
+  operationVoid(await browser.pageOperation(session, { operation: 'reload' }, signal), 'reload')
+}
+
+/** Go back through the fixed traversal operation. */
+export async function backPage(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  signal?: AbortSignal,
+): Promise<void> {
+  operationVoid(await browser.pageOperation(session, { operation: 'back' }, signal), 'back')
+}
+
+/** Go forward through the fixed traversal operation. */
+export async function forwardPage(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  signal?: AbortSignal,
+): Promise<void> {
+  operationVoid(await browser.pageOperation(session, { operation: 'forward' }, signal), 'forward')
 }
 
 /** Click through the fixed input operation. */

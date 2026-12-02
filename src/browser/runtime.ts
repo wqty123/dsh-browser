@@ -8,7 +8,7 @@
  */
 
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
-import { a11yPage, checkPageControl, clearPageField, clickPage, clickPageSequence, contentPage, detectPageChallenge, fillPageForm, readPageEpoch, readPageValue, pressPageKey, scrapePage, scrollPage, selectPageOption, setPageValue, snapshotPage, typePageText, waitForPage } from './page-operations.ts'
+import { a11yPage, backPage, checkPageControl, clearPageField, clickPage, clickPageSequence, contentPage, forwardPage, detectPageChallenge, fillPageForm, readPageEpoch, readPageValue, navigatePage, pressPageKey, reloadPage, scrapePage, scrollPage, selectPageOption, setPageValue, snapshotPage, typePageText, waitForPage } from './page-operations.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -369,7 +369,7 @@ export class BrowserRuntime extends Service {
 
   /** Navigate the session's page through the selected provider. */
   async navigate(session: BrowserSessionId, request: BrowserNavigateRequest, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).navigate(session, request, signal)
+    return navigatePage(this, session, request, signal)
   }
 
   /** Execute JS in the session's page context through the selected provider. */
@@ -408,7 +408,7 @@ export class BrowserRuntime extends Service {
 
   /** Reload the session's active tab through the selected provider. */
   async reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).reload(session, signal)
+    return reloadPage(this, session, signal)
   }
 
   /** Fetch page content by composing the carrier's fixed content operation. */
@@ -437,12 +437,12 @@ export class BrowserRuntime extends Service {
 
   /** Go back in the session's page history through the selected provider. */
   async back(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).back(session, signal)
+    return backPage(this, session, signal)
   }
 
   /** Go forward in the session's page history through the selected provider. */
   async forward(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).forward(session, signal)
+    return forwardPage(this, session, signal)
   }
 
   /** Press one named key through the selected provider. */

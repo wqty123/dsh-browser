@@ -70,6 +70,10 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (request.operation === 'type') return { ok: true, value: await this.type(session, request, signal) }
     if (request.operation === 'scroll') { await this.scroll(session, request, signal); return { ok: true, value: null } }
     if (request.operation === 'key') { await this.key(session, request, signal); return { ok: true, value: null } }
+    if (request.operation === 'navigate') { await this.navigate(session, request, signal); return { ok: true, value: null } }
+    if (request.operation === 'reload') { await this.reload(session, signal); return { ok: true, value: null } }
+    if (request.operation === 'back') { await this.back(session, signal); return { ok: true, value: null } }
+    if (request.operation === 'forward') { await this.forward(session, signal); return { ok: true, value: null } }
     if (request.operation === 'scrape' || request.operation === 'content' || request.operation === 'getValue') {
       const host: ScrapeOperationHost & ContentOperationHost & GetValueOperationHost = {
         contentMaxChars: this.contentMaxChars,

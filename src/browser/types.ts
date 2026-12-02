@@ -435,6 +435,10 @@ export type BrowserPageOperationRequest =
   | ({ readonly operation: 'type' } & BrowserTypeRequest)
   | ({ readonly operation: 'scroll' } & BrowserScrollRequest)
   | ({ readonly operation: 'key' } & BrowserKeyRequest)
+  | ({ readonly operation: 'navigate' } & BrowserNavigateRequest)
+  | { readonly operation: 'reload' }
+  | { readonly operation: 'back' }
+  | { readonly operation: 'forward' }
 
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
 export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary'
@@ -738,18 +742,10 @@ export interface BrowserProvider {
   closeTab(session: BrowserSessionId, tabId: import('./handles.ts').BrowserTabWireId): Promise<void>
   /** Close every tab and reset the session's state. */
   reset(session: BrowserSessionId): Promise<void>
-  /** Navigate the active tab. Honor `signal` for cancellation. */
-  navigate(session: BrowserSessionId, request: BrowserNavigateRequest, signal?: AbortSignal): Promise<void>
   /** Execute JS in the active tab's page context. */
   execute(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
   /** Execute one fixed browser operation without granting arbitrary page scripting. */
   pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
-  /** Reload the active tab. Honor `signal` for cancellation. */
-  reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
-  /** Go back in the active tab's history. Honor `signal` for cancellation. */
-  back(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
-  /** Go forward in the active tab's history. Honor `signal` for cancellation. */
-  forward(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
   /** Capture the current page. Honor `signal` for cancellation. */
   screenshot(session: BrowserSessionId, request?: BrowserScreenshotRequest, signal?: AbortSignal): Promise<BrowserScreenshotResult>
   /**
