@@ -5,7 +5,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { pageOperationScript } from '../browser/page-probe.ts'
-import { CURSOR_ID } from '../browser-electron/virtual-cursor.ts'
+import { CURSOR_ID } from '../browser/page-overlay.ts'
 import type { BrowserSessionId, BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
 
 export const effectProperties = {

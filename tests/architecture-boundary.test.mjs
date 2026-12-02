@@ -87,7 +87,6 @@ const implementationImportDebts = new Map(Object.entries({
     'src/browser-reference/store.ts: ../browser-electron/shared-file-lock.ts',
   ]),
   'src/tool-browser/': new Set([
-    'src/tool-browser/probe-client.ts: ../browser-electron/virtual-cursor.ts',
     'src/tool-browser/takeover.ts: ../browser-electron/authenticated-route.ts',
     'src/tool-browser/takeover.ts: ../browser-electron/http-body.ts',
     'src/tool-browser/takeover.ts: ../browser-electron/json-reply.ts',
