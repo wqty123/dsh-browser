@@ -352,6 +352,16 @@ export interface BrowserDownloadRequest {
   readonly savePath: string
 }
 
+/** Non-secret evidence about the file a download committed. */
+export interface BrowserDownloadResult {
+  /** The admitted local path. */
+  readonly path: string
+  /** Bytes read from the committed file while hashing it. */
+  readonly bytes?: number
+  /** SHA-256 digest of those bytes, lowercase hex. */
+  readonly sha256?: string
+}
+
 /** A serializable cookie, exported from or imported into the browser session. */
 export interface ExportedCookie {
   /** Cookie URL (scheme + domain + path), as accepted by cookies.set. */
@@ -785,7 +795,7 @@ export interface BrowserProvider {
    */
   watchableSessions?(): readonly BrowserSessionId[]
   /** Download a URL to a local file. Honor `signal` for cancellation. */
-  download(session: BrowserSessionId, request: BrowserDownloadRequest, signal?: AbortSignal): Promise<{ readonly path: string }>
+  download(session: BrowserSessionId, request: BrowserDownloadRequest, signal?: AbortSignal): Promise<BrowserDownloadResult>
   /** Export the session's cookies (login state). */
   flushAuth(session: BrowserSessionId): Promise<readonly ExportedCookie[]>
   /** Import cookies into the session (restore login state). */
