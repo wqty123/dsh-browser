@@ -56,6 +56,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
     if (request.operation === 'snapshot') return { ok: true, value: await this.snapshotOperation(session, signal) }
     if (request.operation === 'detectChallenge') return { ok: true, value: await this.detectChallengeOperation(session, signal) }
+    if (request.operation === 'pageEpoch') return { ok: true, value: await this.pageEpochOperation(session, signal) }
     if (request.operation === 'waitFor') return { ok: true, value: await this.waitForOperation(session, request, signal) }
     if (request.operation === 'a11y') return { ok: true, value: await this.a11yOperation(session, request, signal) }
     if (request.operation === 'scrape' || request.operation === 'content' || request.operation === 'getValue') {
