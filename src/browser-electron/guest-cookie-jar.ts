@@ -133,16 +133,18 @@ export class GuestCookieJar {
     }
   }
 
-  private save(): void {
+  private save(): boolean {
+    if (this.changed === undefined) return true
     const changedKeys = [...this.dirtyKeys]
-    const merged = this.changed?.([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()), changedKeys)
-    if (merged !== undefined) {
-      this.replaceCookies(merged)
-      for (const key of changedKeys) this.dirtyKeys.delete(key)
-    }
+    const merged = this.changed([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()), changedKeys)
+    if (merged === undefined) return false
+    this.replaceCookies(merged)
+    for (const key of changedKeys) this.dirtyKeys.delete(key)
+    return true
   }
 
   setCookies(target: URL, values: readonly string[], script = false): void {
+    if (values.length === 0) return
     let transaction: GuestCookieTransaction | undefined
     try {
       transaction = this.beginTransaction?.()
@@ -153,14 +155,19 @@ export class GuestCookieJar {
       this.replaceCookies(transaction.cookies)
       this.dirtyKeys.clear()
     }
+    let persisted = true
     try {
-      this.setCookiesPrepared(target, values, script)
+      persisted = this.setCookiesPrepared(target, values, script)
     } finally {
+      if (!persisted && transaction !== undefined) {
+        this.replaceCookies(transaction.cookies ?? [])
+        this.dirtyKeys.clear()
+      }
       transaction?.release()
     }
   }
 
-  private setCookiesPrepared(target: URL, values: readonly string[], script = false): void {
+  private setCookiesPrepared(target: URL, values: readonly string[], script = false): boolean {
     const now = Date.now()
     for (const raw of values) {
       if (/[\x00-\x08\x0a-\x1f\x7f]/u.test(raw)) continue
@@ -213,7 +220,7 @@ export class GuestCookieJar {
       if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) this.store.delete(key)
       else this.store.set(key, cookie)
     }
-    if (values.length > 0) this.save()
+    return this.save()
   }
 
 
