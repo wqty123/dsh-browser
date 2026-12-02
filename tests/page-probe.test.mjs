@@ -126,6 +126,45 @@ test('a fetch is recorded with its status, and its rejection still propagates', 
   assert.equal(failed.status, 0, 'and the attempt is still recorded, with status 0')
 })
 
+test('fetch and resource rows carry safe waterfall metadata without bodies', async () => {
+  const response = {
+    status: 200,
+    headers: { get: name => name === 'content-length' ? '1234' : name === 'content-type' ? 'application/json' : null },
+    type: 'basic',
+    redirected: true,
+  }
+  const { page } = install({ fetch: async () => response })
+  await page.fetch('https://api.test/items')
+  const row = page.__dshProbe.read('network', 'items', 5).at(-1)
+  assert.equal(row.bytes, 1234)
+  assert.equal(row.type, 'application/json')
+  assert.equal(row.responseType, 'basic')
+  assert.equal(row.redirected, true)
+  assert.equal(row.body, undefined)
+
+  const observed = []
+  const resourcePage = install({
+    PerformanceObserver: class {
+      constructor(callback) { this.callback = callback }
+      observe() {
+        this.callback({ getEntries: () => [{
+          name: 'https://cdn.test/app.js', startTime: 10, duration: 55,
+          transferSize: 900, encodedBodySize: 800, decodedBodySize: 2000,
+          initiatorType: 'script', nextHopProtocol: 'h2',
+          domainLookupStart: 1, domainLookupEnd: 3, connectStart: 3, secureConnectionStart: 4,
+          connectEnd: 8, requestStart: 9, responseStart: 30, responseEnd: 50,
+        }] })
+      }
+      disconnect() {}
+    },
+  })
+  const resource = resourcePage.probe.read('network', 'app.js', 5).at(-1)
+  assert.equal(resource.initiator, 'script')
+  assert.equal(resource.protocol, 'h2')
+  assert.equal(resource.encodedBytes, 800)
+  assert.deepEqual({ ...resource.timing }, { dns: 2, connect: 5, tls: 4, ttfb: 21, download: 20 })
+})
+
 test('dialogs are answered by policy, and recorded either way', () => {
   const { page, probe } = install()
   assert.equal(page.confirm('native?'), 'native-confirm')
