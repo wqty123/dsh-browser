@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parsePasswordCsv } from '../tools/password-csv.mjs'
@@ -16,6 +16,31 @@ test('password CSV parsing preserves quoted secrets and normalizes origins witho
   assert.equal(parsed.errors[0].line, 3)
   assert.equal(JSON.stringify(parsed).includes('not-a-url'), false, 'row errors do not copy the rejected URL text')
 })
+test('password CSV import honours an explicit owner-only key file preference', () => {
+  if (process.platform !== 'linux') return
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-password-csv-import-'))
+  try {
+    const home = join(dir, 'home')
+    const bin = join(dir, 'bin')
+    mkdirSync(join(home, 'dsh-builtin-browser-host'), { recursive: true })
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'secret-tool'), '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+    writeFileSync(join(home, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ credentials: { keyProtection: 'file-key' } }))
+    const file = join(dir, 'passwords.csv')
+    writeFileSync(file, 'url,username,password\nhttps://example.com/,user,secret-one\n')
+    const run = spawnSync(process.execPath, ['tools/import-password-csv.mjs', file], {
+      cwd: new URL('..', import.meta.url).pathname,
+      encoding: 'utf8',
+      env: { ...process.env, DSH_HOME: home, PATH: `${bin}:${process.env.PATH}` },
+    })
+    assert.equal(run.status, 0, run.stderr || run.stdout)
+    const vault = JSON.parse(readFileSync(join(home, 'dsh-builtin-browser-host', 'credential-vault.json'), 'utf8'))
+    assert.equal(vault.protector.kind, 'file-key')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 
 test('password CSV importer dry-run reports counts only and never prints credentials', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-password-csv-'))
