@@ -189,7 +189,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const epochBefore = await browser.pageEpoch?.(session, exec.signal)
       const snapshot = await browser.snapshot(session, exec.signal)
       const origin = new URL(snapshot.url).origin
-      const vault = await openCredentialVault(undefined, undefined, { keyProtection: executionSnapshotFor(exec, execution).preferences.credentials.keyProtection })
+      const vault = await openCredentialVault(undefined, undefined, { keyProtection: execution.live().preferences.credentials.keyProtection })
       const matches = vault.list(origin)
       if (matches.length !== 1) throw new BrowserToolError(matches.length === 0 ? 'browser: no saved login matches this exact origin' : 'browser: multiple saved logins match this origin; choose one in the browser chrome first', 'BROWSER_CREDENTIAL_FILL_AMBIGUOUS')
       const meta = matches[0]
