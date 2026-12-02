@@ -20,7 +20,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
    * in the CURRENT document, so after a navigation the old document may
    * briefly answer; pass the expected `url` to disambiguate.
    */
-  async waitFor(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult> {
+  protected async waitForOperation(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult> {
     const tab = this.activeTab(this.session(session))
     signal?.throwIfAborted()
     const timeoutMs = request.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS
@@ -457,7 +457,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
   }
 
   /** Check whether a human-verification challenge is blocking the active tab. */
-  async detectChallenge(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserChallenge> {
+  protected async detectChallengeOperation(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserChallenge> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()

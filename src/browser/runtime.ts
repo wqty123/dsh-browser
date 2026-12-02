@@ -8,7 +8,7 @@
  */
 
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
-import { a11yPage, contentPage, readPageValue, scrapePage, snapshotPage } from './page-operations.ts'
+import { a11yPage, contentPage, detectPageChallenge, readPageValue, scrapePage, snapshotPage, waitForPage } from './page-operations.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -395,7 +395,7 @@ export class BrowserRuntime extends Service {
 
   /** Wait until the session's page is ready (and optional URL/selector match). */
   async waitFor(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult> {
-    return this.resolveProvider(session).waitFor(session, request, signal)
+    return waitForPage(this, session, request, signal)
   }
 
   /** Produce an AI-friendly snapshot of the session's page. */
@@ -515,7 +515,7 @@ export class BrowserRuntime extends Service {
 
   /** Check for a human-verification challenge on the active tab. */
   async detectChallenge(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserChallenge> {
-    return this.resolveProvider(session).detectChallenge(session, signal)
+    return detectPageChallenge(this, session, signal)
   }
 
   /** Return the session's chronological operation log through the provider. */

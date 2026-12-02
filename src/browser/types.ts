@@ -413,6 +413,8 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'url' }
   | { readonly operation: 'pulse' }
   | { readonly operation: 'snapshot' }
+  | { readonly operation: 'detectChallenge' }
+  | ({ readonly operation: 'waitFor' } & BrowserWaitRequest)
   | ({ readonly operation: 'a11y' } & BrowserA11yRequest)
   | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string } }
   | { readonly operation: 'drag'; readonly from: { x: number; y: number }; readonly to: { x: number; y: number }; readonly steps: number }
@@ -726,12 +728,8 @@ export interface BrowserProvider {
 
   /** Execute one fixed browser operation without granting arbitrary page scripting. */
   pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
-  /** Wait until the page is ready (and optional URL/selector match). Honor `signal` for cancellation. */
-  waitFor(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult>
   /** Reload the active tab. Honor `signal` for cancellation. */
   reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
-  /** Check whether a human-verification challenge is blocking the active tab. */
-  detectChallenge(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserChallenge>
   /**
    * Click at viewport coordinates, or at a located element's center when the
    * request carries a `target`. Honor `signal` for cancellation.

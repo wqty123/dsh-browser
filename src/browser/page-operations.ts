@@ -7,7 +7,7 @@
  * @module dsh-browser/browser/page-operations
  */
 
-import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserA11yRequest, BrowserA11yResult } from './types.ts'
+import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
 
 /** The narrow runtime surface needed by typed fixed operations. */
 export interface PageOperationRunner {
@@ -95,4 +95,34 @@ export async function a11yPage(
     throw new Error('browser: fixed page operation a11y returned an invalid result')
   }
   return candidate as BrowserA11yResult
+}
+
+/** Wait for page readiness through the fixed waitFor operation. */
+export async function waitForPage(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserWaitRequest,
+  signal?: AbortSignal,
+): Promise<BrowserWaitResult> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'waitFor', ...request }, signal), 'waitFor')
+  const candidate = value as Partial<BrowserWaitResult> | null
+  if (candidate === null || typeof candidate !== 'object'
+    || typeof candidate.ready !== 'boolean' || typeof candidate.reason !== 'string') {
+    throw new Error('browser: fixed page operation waitFor returned an invalid result')
+  }
+  return candidate as BrowserWaitResult
+}
+
+/** Detect a human-verification challenge through the fixed challenge operation. */
+export async function detectPageChallenge(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  signal?: AbortSignal,
+): Promise<BrowserChallenge> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'detectChallenge' }, signal), 'detectChallenge')
+  const candidate = value as Partial<BrowserChallenge> | null
+  if (candidate === null || typeof candidate !== 'object' || typeof candidate.blocked !== 'boolean') {
+    throw new Error('browser: fixed page operation detectChallenge returned an invalid result')
+  }
+  return candidate as BrowserChallenge
 }

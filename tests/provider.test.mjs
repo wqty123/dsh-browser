@@ -11,7 +11,7 @@ import { makeHost } from './helpers/provider-host.mjs'
 import { readTabHandle, resolveSessionHandle } from '../lib/browser/handles.js'
 import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
-import { a11yPage, readPageValue, snapshotPage } from '../lib/browser/page-operations.js'
+import { a11yPage, readPageValue, snapshotPage, waitForPage } from '../lib/browser/page-operations.js'
 import { scrapePageOperation } from './helpers/scrape-page-operation.mjs'
 
 
@@ -167,11 +167,11 @@ test('waitFor returns ready when conditions met and a verdict on timeout', async
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
   host.page.wait = { urlOk: true, loadedOk: true, foundOk: true }
-  const ok = await p.waitFor(sid, { url: 'https://a.example/' })
+  const ok = await waitForPage(p, sid, { url: 'https://a.example/' })
   assert.equal(ok.ready, true)
 
   host.page.wait = { urlOk: false, loadedOk: true, foundOk: true }
-  const miss = await p.waitFor(sid, { url: 'https://a.example/', timeoutMs: 100 })
+  const miss = await waitForPage(p, sid, { url: 'https://a.example/', timeoutMs: 100 })
   assert.equal(miss.ready, false)
   assert.match(miss.reason, /url/)
   await p.close(sid)
@@ -281,7 +281,7 @@ test('waitFor URL check is same-origin, not a bare prefix', async () => {
     if (method === 'Runtime.evaluate') { lastExpr = params.expression || ''; return { result: { value: { urlOk: true, loadedOk: true, foundOk: true } } } }
     return {}
   }
-  await p.waitFor(sid, { url: 'https://a.example/path' })
+  await waitForPage(p, sid, { url: 'https://a.example/path' })
   assert.ok(lastExpr.includes('want.origin === got.origin'), 'URL match must be scoped to the same origin')
   assert.ok(lastExpr.includes('href === wantUrl'), 'exact match must still be accepted')
   await p.close(sid)
