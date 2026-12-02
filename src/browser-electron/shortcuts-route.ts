@@ -14,7 +14,7 @@ import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { readJsonBody } from '../host/http-body.ts'
 import { replyJson } from '../host/json-reply.ts'
 import { sameOrigin } from './settings-route.ts'
-import { ShortcutError, type createShortcutStore } from './startpage-shortcuts.ts'
+import { ShortcutError, type createShortcutStore } from '../host/startpage-shortcuts.ts'
 
 /** Read the shared shortcut list. */
 export { SHORTCUTS_ROUTE }

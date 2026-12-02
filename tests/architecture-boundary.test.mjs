@@ -90,7 +90,6 @@ const implementationImportDebts = new Map(Object.entries({
     'src/tool-browser/takeover.ts: ../browser-electron/settings-route.ts',
     'src/tool-browser/tools-debug.ts: ../browser-electron/credential-vault.ts',
     'src/tool-browser/tools-navigation.ts: ../browser-electron/guest-route.ts',
-    'src/tool-browser/tools-navigation.ts: ../browser-electron/startpage-shortcuts.ts',
   ]),
   'src/client/': new Set([
     'src/client/browser/__tests__/iframe-reference.spec.ts: ../../../browser-electron/guest-runtime.ts',
