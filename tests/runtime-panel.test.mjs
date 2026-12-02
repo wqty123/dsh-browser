@@ -64,7 +64,7 @@ test('all session operations dispatch to the panel provider even when the defaul
   runtime.providers = new Map([['replacement', provider('replacement', calls)]])
   for (const method of [
     'openUrl', 'listTabs', 'switchTab', 'closeTab', 'reset', 'navigate', 'execute', 'pageOperation',
-    'waitFor', 'snapshot', 'a11y', 'reload', 'content', 'click', 'clickSequence', 'type', 'scroll',
+    'waitFor', 'snapshot', 'a11y', 'reload', 'click', 'clickSequence', 'type', 'scroll',
     'back', 'forward', 'key', 'fillForm', 'setValue', 'check', 'selectOption', 'clearField',
     'getValue', 'screenshot', 'capturePassive', 'detectChallenge', 'history',
     'exists', 'replay', 'download', 'flushAuth', 'restoreAuth',

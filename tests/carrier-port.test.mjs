@@ -45,3 +45,20 @@ test('structured scraping is a fixed page operation, not a bespoke carrier metho
   assert.equal('scrape' in ctx.browser, false)
   assert.equal('scrape' in new ElectronBrowserProvider({ createView: () => undefined, destroyView() {} }), false)
 })
+
+test('content projection is a typed fixed page operation, not a bespoke carrier method', async t => {
+  const { contentPage } = await import('../lib/browser/page-operations.js')
+  const ctx = new Context()
+  new BrowserRuntime(ctx)
+  t.after(() => ctx.fiber.dispose())
+  assert.equal('content' in ctx.browser, false)
+  assert.equal('content' in new ElectronBrowserProvider({ createView: () => undefined, destroyView() {} }), false)
+  assert.equal(typeof contentPage, 'function')
+  const result = await contentPage({
+    pageOperation: async (_session, request) => {
+      assert.equal(request.operation, 'content')
+      return { ok: true, value: { content: 'hello', truncated: false } }
+    },
+  }, 'browser:session', { format: 'txt' })
+  assert.deepEqual(result, { content: 'hello', truncated: false })
+})

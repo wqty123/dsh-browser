@@ -20,8 +20,6 @@ import type {
   BrowserClickRequest,
   BrowserClickSequenceRequest,
   BrowserClickSequenceResult,
-  BrowserContentRequest,
-  BrowserContentResult,
   BrowserDownloadRequest,
   BrowserDownloadResult,
   BrowserElementTarget,
@@ -89,8 +87,6 @@ export type {
   BrowserWaitResult,
   BrowserScrollRequest,
   BrowserKeyRequest,
-  BrowserContentRequest,
-  BrowserContentResult,
   BrowserDownloadRequest,
   BrowserExecuteRequest,
   BrowserExecuteResult,
@@ -410,11 +406,6 @@ export class BrowserRuntime extends Service {
   /** Reload the session's active tab through the selected provider. */
   async reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
     return this.resolveProvider(session).reload(session, signal)
-  }
-
-  /** Fetch page content in a requested format. */
-  async content(session: BrowserSessionId, request: BrowserContentRequest, signal?: AbortSignal): Promise<BrowserContentResult> {
-    return this.resolveProvider(session).content(session, request, signal)
   }
 
   /** Click at viewport coordinates (or a located element) through the selected provider. */

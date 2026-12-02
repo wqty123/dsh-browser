@@ -7,7 +7,8 @@ import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, TARGET_SCRIPT_GRACE_MS, pagePollSlice, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
 import { ProviderObservation } from './provider-observation.ts'
 import { fillFormScript } from './fill-form-script.ts'
-import { scrapePageOperation } from './provider-scrape-operation.ts'
+import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
+import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
 
 const FOCUSED_EDITABLE_SCRIPT = `(() => {
   const NON_TEXT_INPUTS = ['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']
@@ -52,7 +53,18 @@ export abstract class ProviderInteraction extends ProviderObservation {
 
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
-    if (request.operation === 'scrape') return this.scrapePageOperation(session, request, signal)
+    if (request.operation === 'scrape' || request.operation === 'content') {
+      const host: ScrapeOperationHost & ContentOperationHost = {
+        contentMaxChars: this.contentMaxChars,
+        session: id => this.session(id),
+        activeTab: s => this.activeTab(s),
+        interrupt: (handle, timedOut) => this.interrupt(handle, timedOut),
+        record: (s, action, params, ok, detail) => this.record(s, action, params, ok, detail),
+      }
+      return request.operation === 'scrape'
+        ? scrapePageOperation(host, session, request, signal)
+        : contentPageOperation(host, session, request, signal)
+    }
     const script = pageOperationScript(request)
     if (request.operation === 'drag') {
       return this.dispatchPointer(session, request.from, request.to, request.steps, signal)
@@ -62,15 +74,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
       return this.dispatchPointer(session, point, undefined, 1, signal)
     }
     return this.evaluatePage(session, { script }, signal)
-  }
-
-  private async scrapePageOperation(session: BrowserSessionId, request: BrowserScrapeRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
-    return scrapePageOperation({
-      session: id => this.session(id),
-      activeTab: s => this.activeTab(s),
-      interrupt: (handle, timedOut) => this.interrupt(handle, timedOut),
-      record: (s, action, params, ok, detail) => this.record(s, action, params, ok, detail),
-    }, session, request, signal)
   }
 
   /** Send page pointer input through CDP while preserving presentation and cancellation policy. */
