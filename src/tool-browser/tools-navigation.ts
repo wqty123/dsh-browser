@@ -193,8 +193,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         let session: BrowserSessionId | undefined
         const opening = (async () => {
           await preceding
-          await state.pendingOpens.get(key)
-          previous = state.sessionsByTask.get(key)
+          await state.authority.pendingOpenFor(key)
+          previous = state.authority.sessionFor(key)
           const target = new URL(args.url)
           if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new Error('dsh_browser_open: panel requires an HTTP/HTTPS URL')
           exec.signal?.throwIfAborted()
@@ -256,9 +256,9 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         }
       }
       await state.pendingPanelOpens.get(key)
-      await state.pendingOpens.get(key)
+      await state.authority.pendingOpenFor(key)
       if (panelBound(state, key)) await state.authority.release(browser, key, 'switch-surface')
-      const existing = state.sessionsByTask.get(key)
+      const existing = state.authority.sessionFor(key)
       const fresh = args.newTab !== true && (existing === undefined || !browser.exists(existing))
       let session = await ensureSession(browser, state, key, agentOf(exec), true)
       try {

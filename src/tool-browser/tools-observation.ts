@@ -538,7 +538,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
       await state.pendingPanelOpens.get(key)
-      const existing = state.sessionsByTask.get(key)
+      const existing = state.authority.sessionFor(key)
       assertCapability(carrierCapabilities(browser, state, key), 'screenshot',
         'Web 侧栏暂不支持截图：iframe 无法被网页静默截图 (panel surface unavailable). Use the CDP-backed DSH desktop sidebar with a connected desktop bridge for screenshots.')
       if (args.annotate === true && args.fullPage === true) throw new Error('annotate marks the viewport; drop fullPage or annotate')

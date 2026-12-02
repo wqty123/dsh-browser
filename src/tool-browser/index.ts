@@ -209,7 +209,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         return runWithExecutionSnapshot(invocationSnapshot, async () => {
         const owner = taskKey(exec)
         const browser = ctx.get('browser')
-        const initialSession = state.sessionsByTask.get(owner)
+        const initialSession = state.authority.sessionFor(owner)
         const argumentTab = typeof (args as { tabId?: unknown }).tabId === 'string' ? (args as { tabId: string }).tabId : undefined
         const epochNeeded = !READ_ONLY_TOOLS.has(name)
         const epochFor = async (session: typeof initialSession) => {
@@ -249,7 +249,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         const finish = async (outcome: 'ok' | 'error', error?: unknown) => {
           if (receiptFinished) return
           receiptFinished = true
-          const finalSession = state.sessionsByTask.get(owner) ?? initialSession
+          const finalSession = state.authority.sessionFor(owner) ?? initialSession
           browserInvocations.finish(receipt, outcome, {
             session: finalSession,
             carrier: carrierFor(finalSession),
@@ -267,7 +267,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             const requested = (args as { tabId?: string }).tabId
             let tab = requested
             if (requested?.startsWith('dsh-tab:')) {
-              const session = state.sessionsByTask.get(owner)
+              const session = state.authority.sessionFor(owner)
               if (session) tab = resolveTabHandle(state.authority.handle(owner, session), requested).tab
             }
             if (tab === undefined || takeovers.blocks(owner, tab)) {
@@ -306,7 +306,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   const traceOrchestration = <Args, Result>(toolName: string, execute: (args: Args, exec: never) => Promise<Result>) => {
     return async (args: Args, exec: never): Promise<Result> => {
       const owner = taskKey(exec)
-      const session = state.sessionsByTask.get(owner)
+      const session = state.authority.sessionFor(owner)
       const browser = ctx.get('browser')
       const invocationSnapshot = runtime.execution.current()
       const receipt = browserInvocations.begin({
@@ -320,11 +320,11 @@ export function apply(ctx: Context, config: Config = {}): void {
       })
       try {
         const value = await execute(args, exec)
-        browserInvocations.finish(receipt, 'ok', { session: state.sessionsByTask.get(owner) ?? session })
+        browserInvocations.finish(receipt, 'ok', { session: state.authority.sessionFor(owner) ?? session })
         return value
       } catch (error) {
         const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
-        browserInvocations.finish(receipt, 'error', { errorCode: invocationErrorCode(converted), session: state.sessionsByTask.get(owner) ?? session })
+        browserInvocations.finish(receipt, 'error', { errorCode: invocationErrorCode(converted), session: state.authority.sessionFor(owner) ?? session })
         throw converted
       }
     }
@@ -348,7 +348,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       // Reads the page the action left behind without starting a session or installing the probe.
       const pulse = async (exec: never): Promise<PagePulse | undefined> => {
         const browser = ctx.get('browser')
-        const session = state.sessionsByTask.get(taskKey(exec))
+        const session = state.authority.sessionFor(taskKey(exec))
         if (browser === undefined || session === undefined) return undefined
         try {
           const raw = JSON.parse(await pageOperationValue(browser, session, { operation: 'pulse' }, (exec as { signal?: AbortSignal }).signal)) as Partial<PagePulse> | null
