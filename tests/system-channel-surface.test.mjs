@@ -12,14 +12,14 @@ import { join } from 'node:path'
 import { readSurface } from '../lib/tool-browser/state.js'
 import { apply } from '../lib/tool-browser/index.js'
 import { clearLastOpen, getLastOpen } from '../lib/host/open-slot.js'
+import { declareBrowserSurface, clearBrowserSurfaceDeclaration } from '../lib/host/surface-state.js'
 import { readDesktopIdentity } from '../lib/browser-electron/desktop-identity.js'
 
 function withTempHome(t, settings) {
   const home = mkdtempSync(join(tmpdir(), 'dsh-issue106-'))
   const previousHome = process.env.DSH_HOME
-  const previousSurface = globalThis.__dshBrowserSurface
   process.env.DSH_HOME = home
-  delete globalThis.__dshBrowserSurface
+  clearBrowserSurfaceDeclaration()
   if (settings !== undefined) {
     mkdirSync(join(home, 'dsh-builtin-browser-host'), { recursive: true })
     writeFileSync(join(home, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify(settings))
@@ -28,8 +28,7 @@ function withTempHome(t, settings) {
     clearLastOpen()
     if (previousHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previousHome
-    if (previousSurface === undefined) delete globalThis.__dshBrowserSurface
-    else globalThis.__dshBrowserSurface = previousSurface
+    clearBrowserSurfaceDeclaration()
     rmSync(home, { recursive: true, force: true })
   })
   return home
@@ -44,9 +43,9 @@ test('readSurface resolves explicit chrome/edge/electron channels to builtin eve
   for (const channel of ['chrome', 'edge', 'electron']) {
     writeFileSync(file, JSON.stringify({ browser: { channel, systemProfile: 'plugin' } }))
     assert.equal(readSurface(), 'builtin', `${channel} defaults to builtin`)
-    globalThis.__dshBrowserSurface = 'panel'
+    declareBrowserSurface('panel')
     assert.equal(readSurface(), 'builtin', `${channel} overrides a Web panel declaration`)
-    delete globalThis.__dshBrowserSurface
+    clearBrowserSurfaceDeclaration()
   }
 
   writeFileSync(file, JSON.stringify({ browser: { channel: 'sidebar', systemProfile: 'plugin' } }))

@@ -1,4 +1,5 @@
 import '../helpers/register-fixture-compat-probes.mjs'
+import { declareBrowserSurface, clearBrowserSurfaceDeclaration } from '../../lib/host/surface-state.js'
 /**
  * Real-browser E2E harness for dsh_browser_code: the production tool surface (tool-browser apply)
  * over BrowserRuntime + ElectronBrowserProvider + a headless SystemBrowserViewHost on the Chromium
@@ -286,7 +287,6 @@ async function profileReleased(profile) {
  */
 export async function codeBrowser(t, { approval } = {}) {
   const previousHome = process.env.DSH_HOME
-  const previousSurface = globalThis.__dshBrowserSurface
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-p1-')))
   const workspace = join(root, 'workspace')
   const profile = join(root, 'profile')
@@ -296,7 +296,7 @@ export async function codeBrowser(t, { approval } = {}) {
   mkdirSync(join(home, 'dsh-builtin-browser-host'), { recursive: true })
   writeFileSync(join(home, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
   // Loopback fixture pages are refused on the Web panel surface; the standalone browser is the product path here.
-  globalThis.__dshBrowserSurface = 'builtin'
+  declareBrowserSurface('builtin')
   const host = new SystemBrowserViewHost({ kind: 'chrome', path: chromeBinary() }, profile, [], profile, undefined, 'headless', undefined, undefined, { managed: true })
   const provider = new ElectronBrowserProvider(host, { history: { enabled: false }, execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, actions: { ...DEFAULT_SETTINGS.actions, allowExecute: true } })) })
   const ctx = new Context()
@@ -327,8 +327,7 @@ export async function codeBrowser(t, { approval } = {}) {
     await profileReleased(profile)
     if (previousHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previousHome
-    if (previousSurface === undefined) delete globalThis.__dshBrowserSurface
-    else globalThis.__dshBrowserSurface = previousSurface
+    clearBrowserSurfaceDeclaration()
     rmSync(root, { recursive: true, force: true })
   })
   return { run, tools, workspace, root, provider, agent }

@@ -41,7 +41,7 @@ import { SettingsStore, settingsPath } from '../host/settings-store.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
 import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from '../host/authenticated-route.ts'
 import { getLastOpen, rememberPanelHost } from '../host/open-slot.ts'
-import { markWebPanelManualNavigation } from '../tool-browser/state.ts'
+import { declareBrowserSurface, registerWebPanelManualNavigation } from '../host/surface-state.ts'
 import { GUEST_ROUTE, handleGuest } from '../host/guest-route.ts'
 import { resolveSessionHandle, sessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { handleBridgeStatus, handlePreviewFrame, handlePreviewSessions, BRIDGE_STATUS_ROUTE, PREVIEW_ROUTE, PREVIEW_SESSIONS_ROUTE } from './preview-route.ts'
@@ -576,7 +576,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     if (typeof injectPreview !== 'function') return
     try {
       injectPreview(['webServer', 'browser'], (host) => {
-        markWebPanelManualNavigation(process.versions.electron === undefined)
+        if (process.versions.electron === undefined) {
+          host.effect(() => registerWebPanelManualNavigation())
+        }
         const browser = (ctx as unknown as { browser?: PreviewBrowser }).browser
         if (browser === undefined) return
         host.effect(() => host.webServer.register({
@@ -598,7 +600,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       readJsonBody(request).then((body) => {
         const surface = body !== null && typeof body === 'object' && (body as { surface?: unknown }).surface
         if (surface === 'panel' || surface === 'builtin') {
-          (globalThis as unknown as Record<string, unknown>).__dshBrowserSurface = surface
+          declareBrowserSurface(surface)
         }
         replyJson(response, 200, { ok: true })
       }).catch(() => { replyJson(response, 200, { ok: false }) })

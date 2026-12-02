@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { settingsPath } from '../browser/settings.ts'
 import { SettingsStore } from '../host/settings-store.ts'
+import { declaredBrowserSurface } from '../host/surface-state.ts'
 import { compileCapabilityInventory } from './capability-inventory.ts'
 import type { CapabilityInventory } from './contracts.ts'
 import { collectCompatibilityFacts } from './collect-facts.ts'
@@ -42,7 +43,7 @@ export interface ToolRuntime {
 }
 
 export function readToolSurface(): 'panel' | 'builtin' {
-  const declared = (globalThis as unknown as Record<string, unknown>).__dshBrowserSurface
+  const declared = declaredBrowserSurface()
   if (declared === 'builtin') return 'builtin'
   try {
     const raw = readFileSync(settingsPath(), 'utf8').replace(/^\uFEFF/u, '')
