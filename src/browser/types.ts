@@ -214,12 +214,18 @@ export interface BrowserScrapeRequest {
   readonly fields: readonly BrowserScrapeField[]
   /** Wait budget for the item selector to appear. Default 5000. */
   readonly timeoutMs?: number
+  /** Number of matching containers to skip before extracting. Default 0. */
+  readonly offset?: number
+  /** Maximum containers to extract in this call. Default all remaining, capped at 500. */
+  readonly limit?: number
 }
 
 /** Structured extraction result. */
 export interface BrowserScrapeResult {
-  /** Number of items extracted. */
+  /** Number of items extracted in this window. */
   readonly count: number
+  /** Number of item containers that matched before offset/limit. */
+  readonly total?: number
   /** One object per item; missing fields are null. */
   readonly items: readonly Record<string, string | null>[]
 }

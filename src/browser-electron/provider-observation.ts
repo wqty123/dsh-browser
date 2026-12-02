@@ -623,8 +623,11 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (Date.now() >= deadline) return last ? { ok: false, error: 'no elements matched: ' + itemSel } : { pending: true }
         await sleep(100)
       }
+      const offset = ${Math.max(0, Math.min(Math.trunc(Number(request.offset) || 0), 1000000))}
+      const limit = ${Math.max(0, Math.min(Math.trunc(Number.isFinite(Number(request.limit)) ? Number(request.limit) : 500), 500))}
+      const selected = items.slice(offset, offset + limit)
       const out = []
-      for (const it of items) {
+      for (const it of selected) {
         const row = {}
         for (const f of fields) {
           const { base, attr } = parseField(f)
@@ -640,10 +643,10 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         out.push(row)
       }
-      return { ok: true, count: out.length, items: out }
+      return { ok: true, total: items.length, count: out.length, items: out }
     })()`
     const deadline = Date.now() + timeoutMs
-    let value: { ok?: boolean; pending?: boolean; error?: string; count?: number; items?: Record<string, string | null>[] }
+    let value: { ok?: boolean; pending?: boolean; error?: string; total?: number; count?: number; items?: Record<string, string | null>[] }
     do {
       const { sliceMs, last } = pagePollSlice(deadline)
       const result = await withTimeout(
@@ -659,6 +662,6 @@ export abstract class ProviderObservation extends ProviderNavigation {
     if (value.ok !== true) throw new BrowserError(`browser: scrape failed: ${value.error ?? 'unknown'}`, 'BROWSER_SCRAPE_FAILED')
     const items = value.items ?? []
     this.record(s, 'scrape', { item: request.item, fields: request.fields.map(f => f.name) }, true, { result: `${items.length} items` })
-    return { count: items.length, items }
+    return { count: items.length, total: value.total ?? items.length, items }
   }
 }
