@@ -12,7 +12,7 @@ import { NODE_ITEM_SCHEMA, projectElement, projectNode } from './element-fields.
 import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
 import { installProbe, probe, type ProbeRow } from './probe-client.ts'
-import { scrapePage } from '../browser/page-operations.ts'
+import { contentPage, scrapePage } from '../browser/page-operations.ts'
 
 /**
  * Format a snapshot element list for the model.
@@ -402,7 +402,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const result = await browser.content(session, {
+      const result = await contentPage(browser, session, {
         format: args.format,
         ...args.selector !== undefined ? { selector: args.selector } : {},
         ...args.maxChars !== undefined ? { maxChars: args.maxChars } : {},

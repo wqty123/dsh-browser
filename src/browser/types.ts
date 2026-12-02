@@ -416,6 +416,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'drag'; readonly from: { x: number; y: number }; readonly to: { x: number; y: number }; readonly steps: number }
   | { readonly operation: 'upload'; readonly target: { by: 'css' | 'text' | 'xpath'; value: string }; readonly file: { name: string; mime: string; base64: string } }
   | ({ readonly operation: 'scrape' } & BrowserScrapeRequest)
+  | ({ readonly operation: 'content' } & BrowserContentRequest)
 
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
 export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary'
@@ -732,8 +733,6 @@ export interface BrowserProvider {
   reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
   /** Check whether a human-verification challenge is blocking the active tab. */
   detectChallenge(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserChallenge>
-  /** Fetch page content in a requested format. */
-  content(session: BrowserSessionId, request: BrowserContentRequest, signal?: AbortSignal): Promise<BrowserContentResult>
   /**
    * Click at viewport coordinates, or at a located element's center when the
    * request carries a `target`. Honor `signal` for cancellation.

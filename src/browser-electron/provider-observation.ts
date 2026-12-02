@@ -1,5 +1,5 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserContentRequest, BrowserContentResult, BrowserSessionId, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
+import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { challengeDetectSource } from '../browser/anti-bot.ts'
@@ -482,120 +482,6 @@ export abstract class ProviderObservation extends ProviderNavigation {
     }
   }
 
-  /** Fetch page content in a requested format. */
-  async content(session: BrowserSessionId, request: BrowserContentRequest, signal?: AbortSignal): Promise<BrowserContentResult> {
-    const tab = this.activeTab(this.session(session))
-    signal?.throwIfAborted()
-    const selector = request.selector ?? ''
-    const format = request.format
-    // Per-format caps. A full HTML document is enormous, but the same limit applied to
-    // plain text is no limit at all (a whole page of text measured 25,882 characters).
-    // This bounds the common case instead of letting one call spend 25k-33k tokens.
-    //
-    // The plugin config overrides the lot when it is set — see `contentMaxChars`. The caller's
-    // own `maxChars` still outranks both: an explicit per-call bound is the most specific
-    // statement of intent there is.
-    const maxChars = request.maxChars
-      ?? this.contentMaxChars
-      ?? (format === 'html' || format === 'json' ? 50_000 : 20_000)
-    const script = `(() => {${DEEP_DOM_SOURCE}
-      const root = ${selector === '' ? 'document.body' : `__dshQuery(${JSON.stringify(selector)})`}
-      if (!root) return { ok: false, reason: 'selector not found' }
-      const fmt = ${JSON.stringify(format)}
-      // Both walkers pierce shadow roots and same-origin iframes (cross-origin
-      // iframes stay opaque — the browser forbids reading them).
-      let content = ''
-      if (fmt === 'txt') {
-        // Prefer the browser's own rendered text.
-        //
-        // Walking text nodes and joining them is not equivalent: pages that wrap
-        // every character in its own element — one-character spans for a
-        // per-character animation, which is common — produce one text node per
-        // letter, and joining those with spaces turns every word into a column of
-        // letters. The rendered text reassembles them the way a reader sees them,
-        // and it also honours visibility, so hidden text does not leak out.
-        // (No backticks in this comment: it lives inside a template literal.)
-        const rendered = typeof root.innerText === 'string' ? root.innerText : ''
-        if (rendered.trim() !== '') {
-          content = rendered
-        } else {
-          // Fallback for nodes without layout (a detached root, or a fragment):
-          // collect text directly, still piercing shadow roots and same-origin
-          // iframes, and join without inventing separators beyond what the markup
-          // already implies.
-          const parts = []
-          const textWalk = (node) => {
-            if (node.nodeType === Node.TEXT_NODE) { const t = (node.textContent || '').trim(); if (t) parts.push(t); return }
-            if (node.nodeType !== Node.ELEMENT_NODE) return
-            const tag = node.tagName.toLowerCase()
-            if (tag === 'script' || tag === 'style' || tag === 'noscript') return
-            if (tag === 'iframe') {
-              try { const d = node.contentDocument; if (d && d.body) for (const c of d.body.childNodes) textWalk(c) } catch { /* cross-origin */ }
-              return
-            }
-            if (node.shadowRoot) for (const c of node.shadowRoot.childNodes) textWalk(c)
-            for (const child of node.childNodes) textWalk(child)
-          }
-          textWalk(root)
-          content = parts.join(' ')
-        }
-      }
-      else if (fmt === 'html') content = root.outerHTML || ''
-      // A DOM element has no own enumerable properties — everything lives on the prototype
-      // chain — so JSON.stringify(root) is always "{}". That is not a structured view of
-      // the page, it is an empty object the caller will read as "no data here" and then
-      // retry with other selectors. Serialise the markup instead, which is what a caller
-      // asking for JSON of an element can actually use.
-      else if (fmt === 'json') content = JSON.stringify({ html: root.outerHTML, tag: root.tagName.toLowerCase() })
-      else {
-        // markdown: headings, paragraphs, links, lists (best-effort)
-        const parts = []
-        const walk = (node) => {
-          if (node.nodeType === Node.TEXT_NODE) { const t = (node.textContent || '').trim(); if (t) parts.push(t); return }
-          if (node.nodeType !== Node.ELEMENT_NODE) return
-          const tag = node.tagName.toLowerCase()
-          if (tag === 'script' || tag === 'style' || tag === 'noscript') return
-          if (tag === 'iframe') {
-            try { const d = node.contentDocument; if (d && d.body) for (const c of d.body.childNodes) walk(c) } catch { /* cross-origin */ }
-            return
-          }
-          if (node.shadowRoot) for (const c of node.shadowRoot.childNodes) walk(c)
-          if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') parts.push('\\n' + '#'.repeat(Number(tag[1])) + ' ' + (node.textContent || '').trim() + '\\n')
-          else if (tag === 'a') { const t = (node.textContent || '').trim(); if (t) parts.push('[' + t + '](' + (node.href || '') + ')') }
-          else if (tag === 'li') parts.push('  - ' + (node.textContent || '').trim())
-          else if (tag === 'p' || tag === 'div' || tag === 'section' || tag === 'article') { const t = (node.textContent || '').trim(); if (t) parts.push(t + '\\n') }
-          else { for (const child of node.childNodes) walk(child) }
-        }
-        walk(root)
-        // Join without a separator: each part already carries its own trailing
-        // newline, so a space join would smear headings/links into run-on text.
-        content = parts.join('')
-      }
-      const truncated = content.length > ${String(maxChars)}
-      return { ok: true, content: content.slice(0, ${String(maxChars)}), truncated }
-    })()`
-    // Honor a per-call timeout: content evaluation can hang on a heavy page,
-    // so a caller-supplied budget bounds it. Unlike a bare signal entry check,
-    // withTimeout also interrupts a call already in flight.
-    const timeoutMs = request.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS
-    const result = await withTimeout(
-      handleSendEvaluate(tab.handle, script),
-      timeoutMs,
-      signal,
-      `browser: content timed out after ${timeoutMs}ms`,
-      timedOut => { this.interrupt(tab.handle, timedOut) },
-    )
-    if (!result.ok) throw new BrowserError(`browser: content evaluation failed: ${result.exception}`, 'BROWSER_CONTENT_FAILED')
-    const value = result.value as { ok: boolean; reason?: string; content?: string; truncated?: boolean }
-    if (!value.ok) throw new BrowserError(`browser: content fetch failed: ${value.reason ?? 'unknown'}`, 'BROWSER_CONTENT_FAILED')
-    return { content: value.content ?? '', truncated: value.truncated ?? false }
-  }
 
-  /**
-   * Extract structured data from repeated DOM items (static CSS, CSP-safe —
-   * no arbitrary code runs). Waits for the item selector, then maps each item
-   * through the field selectors; `selector@attr` reads an attribute instead
-   * of text (`a@href` yields an absolute URL).
-   */
 
 }
