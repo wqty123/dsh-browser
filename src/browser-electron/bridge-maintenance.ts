@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { desktopLayout, desktopPaths, readDesktopIdentity } from './desktop-identity.ts'
-import { dshHome as dshHomePath } from './paths.ts'
+import { dshHome as dshHomePath } from '../host/paths.ts'
 import type { BridgeAction } from './bridge-install.ts'
 
 export interface BridgeMaintenanceOptions {

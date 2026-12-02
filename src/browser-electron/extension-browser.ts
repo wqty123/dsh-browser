@@ -6,7 +6,7 @@ import type { NativeBrowserClient, ExtensionConnectionStatus } from '../../nativ
 import { readTabHandle, resolveSessionHandle, resolveTabHandle, sessionWireId, tabWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import type { BrowserSessionId, CarrierPage } from '../browser/types.ts'
 import type { ElectronBrowserViewHost, ElectronViewHandle } from './provider.ts'
-import { dshHome } from './paths.ts'
+import { dshHome } from '../host/paths.ts'
 
 interface Lease { lease: string; tabId: number }
 interface View {

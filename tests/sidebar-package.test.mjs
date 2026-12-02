@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { browserHostLogPath, dshHome } from '../lib/browser-electron/paths.js'
+import { browserHostLogPath, dshHome } from '../lib/host/paths.js'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 

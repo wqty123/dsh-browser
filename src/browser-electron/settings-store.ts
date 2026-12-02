@@ -10,10 +10,11 @@ import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
  * @module dsh-browser/browser-electron/settings-store
  */
 
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { dshHome } from './paths.ts'
-import { withSharedFileLockSync } from './shared-file-lock.ts'
+import { writeFileAtomic } from '../host/atomic-file.ts'
+import { dshHome } from '../host/paths.ts'
+import { withSharedFileLockSync } from '../host/shared-file-lock.ts'
 import type { BrowserChannel } from './system-browser.ts'
 
 /** Vision/operation strategy the provider prefers when the model can see. */
@@ -602,42 +603,6 @@ export class SettingsStore {
       if (error instanceof Error && error.message.includes('settings could not be saved')) throw error
       throw new Error(`dsh-builtin-browser: settings could not be saved: ${error instanceof Error ? error.message : String(error)}`)
     }
-  }
-}
-
-/**
- * Replace a file's contents atomically: write a sibling temporary file, then rename it over
- * the target.
- *
- * `writeFileSync(target, …)` truncates and rewrites in place, so a crash, a full disk or an
- * antivirus lock in the middle leaves HALF a JSON document. That used to be silent: the reader
- * resolved an unparseable file to the defaults, so a torn write flipped `credentials.allowRead`
- * and the action switches back ON, and the next successful update wrote those defaults to disk
- * for good. The read side no longer does that (see {@link SETTINGS_WHEN_UNREADABLE}) — but the
- * write side still has to stop producing torn files at all, because half a document is not
- * something this plugin should ever leave behind.
- *
- * The rename is the commit point: a reader sees either the old document or the new one,
- * never a partial one. It stays in the same directory so the rename is atomic on Windows
- * as well as POSIX (`renameSync` maps to MoveFileEx there: same-volume replaces are
- * atomic, cross-volume ones are not supported at all).
- *
- * The temporary is written with a unique suffix rather than a fixed `.tmp`, so two writers
- * (the settings panel and a second DSH process) cannot rename each other's half-written
- * file into place. Shared with the history store, which had the same hole.
- * @param file - the target path.
- * @param contents - the complete new document.
- */
-export function writeFileAtomic(file: string, contents: string): void {
-  const temporary = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`
-  try {
-    writeFileSync(temporary, contents)
-    renameSync(temporary, file)
-  } catch (error) {
-    // The rename is the commit point, so a failure before it leaves the target untouched —
-    // only the temporary has to go, and it must not be left behind as garbage.
-    try { rmSync(temporary, { force: true }) } catch { /* the temp is already the least of it */ }
-    throw error
   }
 }
 

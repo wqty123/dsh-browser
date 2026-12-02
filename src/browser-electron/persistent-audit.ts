@@ -10,9 +10,9 @@ import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 
 import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { dshHome } from './paths.ts'
+import { dshHome } from '../host/paths.ts'
 import type { ActionReceipt } from '../browser/invocation.ts'
-import { withSharedFileLockSync } from './shared-file-lock.ts'
+import { withSharedFileLockSync } from '../host/shared-file-lock.ts'
 
 export interface PersistentAuditLimits {
   readonly maxEntries?: number

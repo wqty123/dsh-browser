@@ -79,12 +79,8 @@ const implementationImportDebts = new Map(Object.entries({
     'src/compat/tool-runtime.ts: ../browser-electron/settings-store.ts',
   ]),
   'src/browser-reference/': new Set([
-    'src/browser-reference/delivery.ts: ../browser-electron/paths.ts',
     'src/browser-reference/service-factory.ts: ../browser-electron/guest-route.ts',
     'src/browser-reference/service.ts: ../browser-electron/guest-route.ts',
-    'src/browser-reference/store.ts: ../browser-electron/paths.ts',
-    'src/browser-reference/store.ts: ../browser-electron/settings-store.ts',
-    'src/browser-reference/store.ts: ../browser-electron/shared-file-lock.ts',
   ]),
   'src/tool-browser/': new Set([
     'src/tool-browser/takeover.ts: ../browser-electron/settings-route.ts',

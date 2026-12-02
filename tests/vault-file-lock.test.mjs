@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { CredentialVault } from '../lib/browser-electron/credential-vault.js'
-import { acquireSharedFileLock } from '../lib/browser-electron/shared-file-lock.js'
+import { acquireSharedFileLock } from '../lib/host/shared-file-lock.js'
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 

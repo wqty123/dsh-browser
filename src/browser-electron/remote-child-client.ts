@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { BrowserUserAction } from './provider.ts'
-import { browserHostLogPath } from './paths.ts'
+import { browserHostLogPath } from '../host/paths.ts'
 import { resolveElectronPath } from './electron-paths.ts'
 
 export const READY_TIMEOUT_MS = 20_000
