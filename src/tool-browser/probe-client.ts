@@ -4,7 +4,6 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { pageOperationScript } from '../browser/page-probe.ts'
 import { CURSOR_ID } from '../browser/page-overlay.ts'
 import type { BrowserSessionId, BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
 
@@ -61,9 +60,7 @@ export async function pageValue(browser: NonNullable<Context['browser']>, sessio
 
 /** Fixed operations keep their inputs as data and preserve arbitrary-script permissions. */
 export async function pageOperationValue(browser: NonNullable<Context['browser']>, session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<string> {
-  const result = typeof browser.pageOperation === 'function'
-    ? await browser.pageOperation(session, request, signal)
-    : await browser.execute(session, { script: pageOperationScript(request), trustedInternal: true }, signal)
+  const result = await browser.pageOperation(session, request, signal)
   if (!result.ok) throw new Error('page operation failed: ' + result.exception)
   return typeof result.value === 'string' ? result.value : JSON.stringify(result.value ?? null)
 }
