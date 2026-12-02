@@ -158,6 +158,13 @@ export interface BrowserSettings {
     /** Write cookies — importing login state (`dsh_browser_auth` restore). */
     readonly allowCredentialWrite: boolean
   }
+  /** File-type policy for downloads, applied before any bytes are fetched. */
+  readonly downloads: {
+    /** Permit executable/installer/script extensions. Default false. */
+    readonly allowExecutables: boolean
+    /** Lowercase extensions without dots; empty means every non-executable type. */
+    readonly allowedExtensions: readonly string[]
+  }
   /**
    * Where a downloaded file goes after it lands on disk.
    *
@@ -203,6 +210,7 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   remoteView: { enabled: false },
   bridge: { autoInstall: false },
   actions: { allowExecute: false, allowDownload: true, allowCredentialWrite: true },
+  downloads: { allowExecutables: false, allowedExtensions: [] },
   // Local by default: the file lands in downloadDir and nothing leaves the machine until the user
   // names a tool here. {file_path} is the argument name both Feishu's and Netdisk's upload tools use.
   delivery: { tool: '', args: { file_path: '{path}' }, onFail: 'keep-local', sites: {} },
@@ -253,6 +261,7 @@ const SETTINGS_WHEN_UNREADABLE: BrowserSettings = {
   ...DEFAULT_SETTINGS,
   credentials: { allowRead: false, agentPasswordFill: 'off', keyProtection: 'auto' },
   actions: { allowExecute: false, allowDownload: false, allowCredentialWrite: false },
+  downloads: { allowExecutables: false, allowedExtensions: [] },
 }
 
 /**
@@ -364,6 +373,7 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
   const credentials = section(source, 'credentials')
   const browser = section(source, 'browser')
   const actions = section(source, 'actions')
+  const downloads = section(source, 'downloads')
   const remoteView = section(source, 'remoteView')
   // Read defensively: this section is hand-editable, and a bad value must fall back to "local only"
   // rather than fail the whole document.
@@ -434,6 +444,15 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
       allowCredentialWrite: actions === undefined
         ? false
         : gate(actionsUsable.allowCredentialWrite, DEFAULT_SETTINGS.actions.allowCredentialWrite),
+    },
+    downloads: {
+      allowExecutables: downloads !== undefined && gate((downloads as { allowExecutables?: unknown }).allowExecutables, DEFAULT_SETTINGS.downloads.allowExecutables),
+      allowedExtensions: downloads !== undefined && Array.isArray((downloads as { allowedExtensions?: unknown }).allowedExtensions)
+        ? [...new Set((downloads as { allowedExtensions: unknown[] }).allowedExtensions
+          .filter((value): value is string => typeof value === 'string')
+          .map(value => value.trim().toLowerCase().replace(/^\.+/, ''))
+          .filter(value => /^[a-z0-9][a-z0-9+-]{0,15}$/.test(value)))]
+        : [],
     },
     // Fail-closed, and stated separately from `gate`'s fallback so the intent is visible: an
     // unreadable or absent section means nobody watches. Unlike the other switches, whose defaults

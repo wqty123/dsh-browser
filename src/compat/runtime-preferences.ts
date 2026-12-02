@@ -22,14 +22,19 @@ export function compileRuntimePreferencesSnapshot(settings: BrowserSettings, cre
     onFail: settings.delivery.onFail,
     sites: Object.freeze({ ...settings.delivery.sites }),
   })
+  const downloads = Object.freeze({
+    allowExecutables: settings.downloads.allowExecutables,
+    allowedExtensions: Object.freeze([...settings.downloads.allowedExtensions]),
+  })
   return Object.freeze({
     schema: RUNTIME_PREFERENCES_SCHEMA,
-    revision: factHash({ history, ui, vision, cookies, delivery }),
+    revision: factHash({ history, ui, vision, cookies, delivery, downloads }),
     history,
     ui,
     vision,
     cookies,
     delivery,
+    downloads,
     createdAt,
   })
 }

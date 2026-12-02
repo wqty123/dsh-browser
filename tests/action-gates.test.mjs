@@ -163,3 +163,24 @@ test('a switch flipped while the plugin runs applies to the very next command', 
     await provider.close(session)
   }
 })
+
+test('download file-type policy blocks executables and extensions outside the allowlist before transfer', async () => {
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    actions: { ...DEFAULT_SETTINGS.actions, allowDownload: true },
+    downloads: { allowExecutables: false, allowedExtensions: ['exe'] },
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-download-policy-'))
+  const provider = new ElectronBrowserProvider(makeHost(), { downloadDir: dir, execution: executionAuthorityForSettings(() => settings) })
+  const session = await provider.open('download-file-policy')
+  const target = join(dir, 'download-policy-test.exe')
+  await assert.rejects(
+    () => provider.download(session, { url: 'https://a.example/program.exe', savePath: target }),
+    error => error.code === 'BROWSER_DOWNLOAD_BLOCKED' && /executable or script/.test(error.message),
+  )
+  settings.downloads.allowedExtensions = ['pdf']
+  await assert.rejects(
+    () => provider.download(session, { url: 'https://a.example/image.png', savePath: join(dir, 'download-policy-test.png') }),
+    error => error.code === 'BROWSER_DOWNLOAD_BLOCKED' && /allowlist/.test(error.message),
+  )
+})
