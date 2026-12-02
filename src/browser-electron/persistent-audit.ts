@@ -8,7 +8,7 @@ import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
  * @module dsh-browser/browser-electron/persistent-audit
  */
 
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { dshHome } from './paths.ts'
 import type { ActionReceipt } from '../browser/invocation.ts'
@@ -87,6 +87,17 @@ export class PersistentAuditStore {
     try {
       withSharedFileLockSync(this.file, () => {
         mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 })
+        // A crash can leave an unterminated tail. End that damaged record before appending;
+        // otherwise the next valid receipt becomes part of the same unparseable line.
+        if (existsSync(this.file) && statSync(this.file).size > 0) {
+          const fd = openSync(this.file, 'r')
+          try {
+            const last = Buffer.alloc(1)
+            if (readSync(fd, last, 0, 1, statSync(this.file).size - 1) === 1 && last[0] !== 10) appendFileSync(this.file, '\n')
+          } finally {
+            closeSync(fd)
+          }
+        }
         appendFileSync(this.file, `${JSON.stringify(receipt)}\n`, { mode: 0o600 })
         chmodSync(this.file, 0o600)
       })

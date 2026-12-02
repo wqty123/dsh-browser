@@ -52,6 +52,15 @@ test('persistent audit retention keeps the newest bounded entries', () => {
   assert.deepEqual(store.list().map(row => row.traceId), rows.slice(-2).map(row => row.traceId))
 })
 
+test('a crash-truncated tail cannot swallow the next completed receipt', () => {
+  const file = storeFile()
+  const store = new PersistentAuditStore(file)
+  writeFileSync(file, '{"traceId":"incomplete"')
+  const completed = receipt()
+  store.append(completed)
+  assert.deepEqual(store.list().map(row => row.traceId), [completed.traceId])
+})
+
 test('clear removes durable evidence and invocation persistence is best-effort', () => {
   const file = storeFile()
   const store = new PersistentAuditStore(file)
