@@ -61,7 +61,7 @@ Page probes collect console, network, and page-script dialog records; drag and h
 | `dsh_browser_drag` | `fromX` `fromY` `toX` `toY` (required), `steps?` | `{ ok, reason }` | ✅ | Uses CDP to press, move while held, and release the mouse for sliders, sortable lists, HTML5 drag-and-drop, and canvas. Coordinates are CSS pixels in the current viewport; use `assert` afterward to verify control values, order, or page results |
 | `dsh_browser_hover` | `target` (required), `settleMs?` | `{ hovered, at }` | ✅ | Moves the browser pointer to the target center, triggering CSS hover styles and mouse events. Targets support `{by, value}` by css, text, or xpath |
 | `dsh_browser_doctor` | – | `{ report }` | – exempt | Self-check: URL, active request count, quiet duration, probe installation, counts in the three buffers, and tools restricted for this task |
-| `dsh_browser_help` | `topic?` | `{ text }` | – exempt | Topic index (locate/wait/batch/dialogs/network/verify/recovery/limits) or one topic body |
+| `dsh_browser_help` | `topic?` | `{ text }` | – exempt | Topic index (recipes/locate/wait/batch/dialogs/network/verify/recovery/limits) or one topic body |
 
 `tap`'s `target` is the same as `click`: a string matches visible text, or `{by, value}` (`css`/`text`/`xpath`).
 
