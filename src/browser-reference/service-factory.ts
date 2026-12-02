@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs'
-import { fetchGuestResource } from '../browser-electron/guest-route.ts'
+import { fetchGuestResource } from '../host/guest-route.ts'
 import { webReferenceSources } from './web-sources.ts'
 import { ReferenceStore } from './store.ts'
 import type { VisibleClip, VisibleCaptureResult } from './visible.ts'

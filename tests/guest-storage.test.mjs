@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { GuestStorage } from '../src/browser-electron/guest-storage.ts'
+import { GuestStorage } from '../src/host/guest-storage.ts'
 
 const origin = 'https://site.example'
 const context = 'one-browser-context'

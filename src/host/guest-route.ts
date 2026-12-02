@@ -4,7 +4,7 @@ import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM, GUEST_ROUTE, RELAXED_BROWSER_
  * Web guests execute in CSP-sandboxed opaque origins, including direct document loads.
  * Only this proxy prefix is available to guest network requests. App storage, APIs,
  * cookies and authenticated reference submission remain in the owning app frame.
- * @module dsh-builtin-browser/browser-electron/guest-route
+ * @module dsh-builtin-browser/host/guest-route
  */
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
 import { promises as dns, type LookupAddress } from 'node:dns'

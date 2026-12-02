@@ -76,15 +76,10 @@ const implementationImportDebts = new Map(Object.entries({
     'src/compat/tool-runtime.ts: ../browser-electron/settings-store.ts',
   ]),
   'src/browser-reference/': new Set([
-    'src/browser-reference/service-factory.ts: ../browser-electron/guest-route.ts',
-    'src/browser-reference/service.ts: ../browser-electron/guest-route.ts',
   ]),
   'src/tool-browser/': new Set([
-    'src/tool-browser/tools-navigation.ts: ../browser-electron/guest-route.ts',
   ]),
   'src/client/': new Set([
-    'src/client/browser/__tests__/iframe-reference.spec.ts: ../../../browser-electron/guest-runtime.ts',
-    'src/client/browser/__tests__/reference-capture-flow.spec.tsx: ../../../browser-electron/reference-route.ts',
   ]),
 }))
 

@@ -42,7 +42,7 @@ import { sameOrigin } from '../host/origin-admission.ts'
 import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from '../host/authenticated-route.ts'
 import { getLastOpen, rememberPanelHost } from '../host/open-slot.ts'
 import { markWebPanelManualNavigation } from '../tool-browser/state.ts'
-import { GUEST_ROUTE, handleGuest } from './guest-route.ts'
+import { GUEST_ROUTE, handleGuest } from '../host/guest-route.ts'
 import { resolveSessionHandle, sessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { handleBridgeStatus, handlePreviewFrame, handlePreviewSessions, BRIDGE_STATUS_ROUTE, PREVIEW_ROUTE, PREVIEW_SESSIONS_ROUTE } from './preview-route.ts'
 import { detectDesktopShell, findDesktopInstall, readBridgeStatus } from './bridge-status.ts'
@@ -108,7 +108,7 @@ import {
   REFERENCE_ASSET_ROUTE,
   CLIENT_VERSION_ROUTE,
   REFERENCE_STATUS_ROUTE,
-} from './reference-route.ts'
+} from '../browser-reference/reference-route.ts'
 
 /** Where the Web sidebar asks "what was just opened?". */
 

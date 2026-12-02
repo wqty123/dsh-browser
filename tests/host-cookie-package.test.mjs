@@ -24,18 +24,19 @@ test('packed host and cookie jar load after extraction without plugin node_modul
     import assert from 'node:assert/strict';
     await assert.rejects(import('esbuild'), { code: 'ERR_MODULE_NOT_FOUND' });
     const { bundleHostCookies } = await import(${JSON.stringify(new URL('../scripts/bundle-host.mjs', import.meta.url).href)});
-    console.log(JSON.stringify(await bundleHostCookies(new URL(${JSON.stringify(pathToFileURL(join(staging, 'lib/browser-electron/guest-cookie-jar.js')).href)}))));
+    console.log(JSON.stringify(await bundleHostCookies(new URL(${JSON.stringify(pathToFileURL(join(staging, 'lib/host/guest-cookie-jar.js')).href)}))));
   `]))
   for (const dependency of ['tldts', 'tldts-core']) {
     assert.ok(modules.some(path => path.replaceAll('\\', '/').includes(`/node_modules/${dependency}/`)
       || path.replaceAll('\\', '/').startsWith(`node_modules/${dependency}/`)), `${dependency} must be bundled without esbuild`)
   }
   assert.equal(existsSync(join(pkg, 'node_modules')), false)
-  const license = readFileSync(join(pkg, 'lib/browser-electron/guest-cookie-jar.LICENSE.txt'), 'utf8')
+  assert.equal(existsSync(join(pkg, 'lib/browser-electron/undici-runtime.js')), false, 'moved host artifacts do not ship twice')
+  const license = readFileSync(join(pkg, 'lib/host/guest-cookie-jar.LICENSE.txt'), 'utf8')
   assert.match(license, /tldts-core/); assert.match(license, /Permission is hereby granted, free of charge/)
-  const undiciLicense = readFileSync(join(pkg, 'lib/browser-electron/undici-runtime.LICENSE.txt'), 'utf8')
+  const undiciLicense = readFileSync(join(pkg, 'lib/host/undici-runtime.LICENSE.txt'), 'utf8')
   assert.match(undiciLicense, /undici/); assert.match(undiciLicense, /Ethan Arrowood/); assert.match(undiciLicense, /Permission is hereby granted, free of charge/)
-  const jarUrl = pathToFileURL(join(pkg, 'lib/browser-electron/guest-cookie-jar.js')).href
+  const jarUrl = pathToFileURL(join(pkg, 'lib/host/guest-cookie-jar.js')).href
   writeFileSync(join(pkg, 'unbundled.js'), "export { getDomain } from 'tldts'")
   run(process.execPath, ['--input-type=module', '-e', `import assert from 'node:assert/strict';
     await assert.rejects(import('./unbundled.js'), error => error.code === 'ERR_MODULE_NOT_FOUND' && error.message.includes('tldts'));
@@ -46,7 +47,7 @@ test('packed host and cookie jar load after extraction without plugin node_modul
   run(process.execPath, ['--input-type=module', '-e', `import assert from 'node:assert/strict';
     import { createServer } from 'node:http';
     await assert.rejects(import('./unbundled-undici.js'), error => error.code === 'ERR_MODULE_NOT_FOUND' && error.message.includes('undici'));
-    const { Agent, undiciFetch } = await import('./lib/browser-electron/undici-runtime.js');
+    const { Agent, undiciFetch } = await import('./lib/host/undici-runtime.js');
     assert.equal(typeof Agent, 'function'); assert.equal(typeof undiciFetch, 'function');
     const server = createServer((request, response) => response.end('bundled undici'));
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

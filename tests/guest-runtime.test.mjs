@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
-import { guestRuntimeScript } from '../src/browser-electron/guest-runtime.ts'
-import { GUEST_ROUTE, guestPath, relayTag } from '../src/browser-electron/guest-route.ts'
+import { guestRuntimeScript } from '../src/host/guest-runtime.ts'
+import { GUEST_ROUTE, guestPath, relayTag } from '../src/host/guest-route.ts'
 import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
 
 function page(storage, storageAvailable = true, referrerPolicy, accessToken = '') {

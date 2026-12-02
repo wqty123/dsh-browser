@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -85,6 +85,8 @@ export function packedPackage(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const source = fileURLToPath(new URL('../../', import.meta.url))
   const staging = stagePackage(source, join(root, 'source'))
+  mkdirSync(join(staging, 'lib/browser-electron'), { recursive: true })
+  writeFileSync(join(staging, 'lib/browser-electron/undici-runtime.js'), 'throw new Error("stale artifact must not ship")\n')
   const extracted = join(root, 'extracted')
   mkdirSync(extracted)
   const run = (command, args, cwd = root, options = {}) => {

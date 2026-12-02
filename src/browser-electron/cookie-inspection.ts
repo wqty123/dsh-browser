@@ -1,5 +1,5 @@
 import { isIP } from 'node:net'
-import type { GuestCookieStatus } from './guest-cookie-jar.ts'
+import type { GuestCookieStatus } from '../host/guest-cookie-jar.ts'
 
 export interface CarrierCookieInspection {
   readonly coverage?: 'browser-context' | 'page-url'

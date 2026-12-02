@@ -4,7 +4,7 @@ import { createServer, request } from 'node:http'
 import { once } from 'node:events'
 import { promises as dns } from 'node:dns'
 import { registerWebGuest } from '../src/web-guest.ts'
-import { GUEST_ROUTE, guestPath } from '../src/browser-electron/guest-route.ts'
+import { GUEST_ROUTE, guestPath } from '../src/host/guest-route.ts'
 import { RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../assets/browser-policy.mjs'
 
 test('registered guest route commits the same data-font policy on HTML navigations and every response branch', async t => {

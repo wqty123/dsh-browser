@@ -12,7 +12,7 @@ import { referenceMenuTemplate } from '../lib/browser-reference/entry.js'
 import { BrowserReferenceService } from '../lib/browser-reference/service.js'
 import { ReferenceStore } from '../lib/browser-reference/store.js'
 import { captureScript } from '../lib/browser-reference/page-script.js'
-import { createReferenceRouteHandlers } from '../lib/browser-electron/reference-route.js'
+import { createReferenceRouteHandlers } from '../lib/browser-reference/reference-route.js'
 
 // ---------------------------------------------------------------- R01 ownership
 
