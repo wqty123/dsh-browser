@@ -123,8 +123,11 @@ test('click settles cursor paint before mouseMoved/mousePressed/mouseReleased an
     if (command.method === 'Input.dispatchMouseEvent') return command.params.type
     if (command.method === 'Runtime.evaluate' && String(command.params?.expression).includes('__dsh_agent_cursor__')) return 'cursor'
     if (command.method === 'Runtime.evaluate' && String(command.params?.expression).includes('scrollIntoView')) return 'locate'
+    // Probe bookkeeping is input metadata, not page feedback; ordering matters among the
+    // locate/cursor/mouse steps themselves.
+    if (command.method === 'Runtime.evaluate' && String(command.params?.expression).includes('__dshProbe')) return undefined
     return command.method
-  })
+  }).filter(step => step !== undefined)
   assert.deepEqual(sequence, ['locate', 'cursor', 'mouseMoved', 'mousePressed', 'mouseReleased'],
     'cursor paint must settle before mouse events so it never interleaves between move and press')
   const locateExpr = String(check.commands[0].params.expression)

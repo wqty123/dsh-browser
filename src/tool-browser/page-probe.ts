@@ -30,7 +30,7 @@ import type { BrowserPageOperationRequest, BrowserProbeMethod } from '../browser
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 11
+export const PROBE_VERSION = 12
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -80,6 +80,9 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
     pending: 0,
     lastNetworkAt: Date.now(),
     lastMutationAt: Date.now(),
+    human: { generation: 0, kind: '', at: 0 },
+    agentMouseAt: 0,
+    agentKeyAt: 0,
   }
   const cap = (list, item, limit) => { list.push(item); if (list.length > limit) list.splice(0, list.length - limit) }
   const asText = (value) => {
@@ -96,6 +99,51 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
       return raw === null || raw === '' ? 0 : positive(raw)
     } catch (error) { return 0 }
   }
+
+  const humanEvent = (event) => {
+    if (!event || event.isTrusted !== true) return
+    // CDP Input.* is trusted too. Carrier actions mark the probe immediately before dispatch;
+    // without this short suppression window every agent click/type would look like the human.
+    const mouseEvent = ['click', 'wheel', 'scroll'].indexOf(String(event.type)) !== -1
+    const keyEvent = ['keydown', 'input', 'change'].indexOf(String(event.type)) !== -1
+    const mouseMs = Date.now() - (Number(state.agentMouseAt) || 0)
+    const keyMs = Date.now() - (Number(state.agentKeyAt) || 0)
+    const type = String(event.type || '')
+    const target = event.target
+    const toggleType = target && String(target.type || '').toLowerCase()
+    // Activation is cascaded: a click on a checkbox emits trusted input/change, and Enter on a
+    // button emits a trusted click. Suppress only the cascade shape, not a person's text edit.
+    const mouseCascade = mouseMs < 300 && (type === 'input' || type === 'change') && (toggleType === 'checkbox' || toggleType === 'radio')
+    const keyCascade = keyMs < 300 && type === 'click'
+    if ((mouseEvent && mouseMs < 300) || (keyEvent && keyMs < 300) || mouseCascade || keyCascade) return
+    state.human.generation += 1
+    state.human.kind = String(event.type || 'input')
+    state.human.at = Date.now()
+  }
+  const humanTypes = ['click', 'keydown', 'input', 'change', 'wheel', 'scroll']
+  const humanDocs = []
+  const attachHumanEvents = (doc) => {
+    if (!doc || typeof doc.addEventListener !== 'function' || humanDocs.indexOf(doc) !== -1) return
+    humanDocs.push(doc)
+    for (const type of humanTypes) doc.addEventListener(type, humanEvent, true)
+  }
+  const scanHumanDocuments = () => {
+    attachHumanEvents(document)
+    try {
+      const frames = document.querySelectorAll('iframe, frame')
+      for (let i = 0; i < frames.length; i += 1) {
+        try { attachHumanEvents(frames[i].contentDocument) } catch (error) { /* cross-origin frames stay outside the page's reach */ }
+      }
+    } catch (error) { /* a document that cannot list frames still has its own listeners */ }
+  }
+  scanHumanDocuments()
+  restore.push(() => {
+    for (const doc of humanDocs) {
+      for (const type of humanTypes) {
+        try { doc.removeEventListener(type, humanEvent, true) } catch (error) { /* document already gone */ }
+      }
+    }
+  })
 
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
     const original = console[level]
@@ -212,7 +260,7 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
   }
 
   try {
-    const observer = new MutationObserver(() => { state.lastMutationAt = Date.now() })
+    const observer = new MutationObserver(() => { state.lastMutationAt = Date.now(); scanHumanDocuments() })
     observer.observe(document.documentElement || document, { subtree: true, childList: true, attributes: true })
     restore.push(() => observer.disconnect())
   } catch (error) { /* no observer: quiet time falls back to network only */ }
@@ -455,6 +503,9 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
       dpr: Number(globalThis.devicePixelRatio || 1),
       winWidth: Math.round(globalThis.outerWidth || 0),
       winHeight: Math.round(globalThis.outerHeight || 0),
+      humanGeneration: state.human.generation,
+      humanKind: state.human.kind,
+      humanMs: state.human.at > 0 ? Date.now() - state.human.at : 0,
       selection: short(globalThis.getSelection ? String(globalThis.getSelection()) : '', 120),
       text: short(String(body || '').replace(/\\s+/g, ' ').trim(), 400),
     }

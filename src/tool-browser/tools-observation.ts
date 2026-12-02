@@ -225,15 +225,27 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
         elements: snapshot.elements.map(el => projectElement(el)),
       }
+      let humanGeneration: number | undefined
+      if (snapshot.blank !== true) try {
+          await installProbe(browser, session, exec.signal)
+          const summary = await probe<{ humanGeneration?: number }>(browser, session, 'summary', [], exec.signal)
+          humanGeneration = Number(summary.humanGeneration) || 0
+      } catch {
+        // Diffing remains available on carriers that cannot install the page probe; the warning
+        // simply cannot be generated there. Snapshot observation itself must not fail for it.
+      }
       const baselineKey = `${key}\0${String(session)}`
-      const previous = state.snapshotBaselines.get(baselineKey) as { url: string; title?: string; elements: readonly SnapshotRow[] } | undefined
+      const previous = state.snapshotBaselines.get(baselineKey) as { url: string; title?: string; elements: readonly SnapshotRow[]; humanGeneration?: number } | undefined
       let diff: string | undefined
-      if (args.diff === true && previous !== undefined) diff = snapshotDiffReport(previous, projected, { coords: args.coords === true })
+      if (args.diff === true && previous !== undefined) {
+        diff = snapshotDiffReport(previous, projected, { coords: args.coords === true })
+        if (previous.humanGeneration !== undefined && humanGeneration !== undefined && previous.humanGeneration !== humanGeneration) diff += '\n(human input observed since the previous snapshot; verify the current state before acting on unchanged elements)'
+      }
       if (!state.snapshotBaselines.has(baselineKey) && state.snapshotBaselines.size >= 64) {
         const oldest = state.snapshotBaselines.keys().next()
         if (!oldest.done) state.snapshotBaselines.delete(oldest.value)
       }
-      state.snapshotBaselines.set(baselineKey, projected)
+      state.snapshotBaselines.set(baselineKey, { ...projected, humanGeneration })
       const challenge = snapshot.challenge !== undefined ? reportChallenge(snapshot.challenge, snapshot.url) : undefined
       const displayed = {
         ...projected,
@@ -598,6 +610,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           `${String(row.url)}`,
           `${String(row.title)}`,
           `${String(row.readyState)}, ${String(row.pending)} in flight, quiet ${String(row.quietMs)}ms`,
+          Number(row.humanGeneration) > 0 ? `human input generation ${String(row.humanGeneration)} (${String(row.humanKind || 'event')}, ${String(row.humanMs)}ms ago); re-read before assuming agent state` : 'no trusted human input observed',
           `${String(row.inputs)} input(s), ${String(row.buttons)} button(s), ${String(row.links)} link(s), scroll ${String(row.scrollY)}`,
           `viewport ${String(row.vpWidth)}×${String(row.vpHeight)} @${String(row.dpr)} (window ${String(row.winWidth)}×${String(row.winHeight)})`,
           row.selection ? `selection: ${String(row.selection)}` : 'no selection',
