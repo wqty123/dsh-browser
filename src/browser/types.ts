@@ -414,6 +414,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'snapshot' }
   | { readonly operation: 'detectChallenge' }
   | { readonly operation: 'pageEpoch' }
+  | { readonly operation: 'fillSavedLogin'; readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }
   | ({ readonly operation: 'waitFor' } & BrowserWaitRequest)
   | ({ readonly operation: 'a11y' } & BrowserA11yRequest)
   | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string } }
@@ -720,9 +721,6 @@ export interface BrowserProvider {
   navigate(session: BrowserSessionId, request: BrowserNavigateRequest, signal?: AbortSignal): Promise<void>
   /** Execute JS in the active tab's page context. */
   execute(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
-  /** Fill one vault credential by id without exposing its password through the browser seam. */
-  fillSavedLogin?(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult>
-
   /** Execute one fixed browser operation without granting arbitrary page scripting. */
   pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
   /** Reload the active tab. Honor `signal` for cancellation. */
