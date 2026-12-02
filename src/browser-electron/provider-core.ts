@@ -3,7 +3,6 @@ import type { RawCaptureResult } from '../browser-reference/page-script.ts'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { HistoryStore } from './history-store.ts'
 import type { ExecutionAuthority } from '../compat/execution-authority.ts'
 import type { DocumentIdentity } from './document-readiness.ts'
 import type { BrowserExecuteRequest, BrowserExecuteResult, BrowserHistoryEntry, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
@@ -396,10 +395,10 @@ export abstract class ProviderCore {
   protected readonly downloadDir: string | undefined
 
   /**
-   * Persistent browsing history, or `undefined` when the user turned it off.
+   * Persistent browsing history injected by the composition root, or `undefined` in a bare test carrier.
    * Sessions come and go; this record outlives all of them.
    */
-  protected readonly historyStore: HistoryStore | undefined
+  protected readonly historyStore: ElectronBrowserProviderConfig['visitedHistory']
 
   /** Live execution-policy source; absent when nothing owns a settings document. */
   protected readonly executionSource: ExecutionAuthority | undefined
@@ -421,14 +420,7 @@ export abstract class ProviderCore {
     // Chinese desktop (`~/下载`) works without configuring `downloadDir`.
     this.downloadDir = config.downloadDir ?? defaultDownloadDir()
     this.executionSource = config.execution
-    // Browsing history follows the browser profile's persistence rules (close
-    // the interface, lose nothing), and can be switched off from settings.
-    this.historyStore = config.history?.enabled === false
-      ? undefined
-      : new HistoryStore(config.history?.file, {
-        ...config.history?.maxEntries !== undefined ? { maxEntries: config.history.maxEntries } : {},
-        ...config.history?.maxAgeDays !== undefined ? { maxAgeDays: config.history.maxAgeDays } : {},
-      })
+    this.historyStore = config.visitedHistory
     // Route toolbar (host UI) actions into the session model: the human and
     // the agent then always drive the same tabs, history, and navigation.
     this.host.onUserAction?.(action => { if (!this.disposed) void this.handleUserAction(action) })

@@ -542,7 +542,7 @@ for (const explicitError of [false, true]) test(`history and reload recover from
     return handle
   }
   const p = new ElectronBrowserProvider(host, {
-    history: { enabled: false }, execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, quiet: true } })),
+    execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, quiet: true } })),
   })
   try {
     const sid = await p.open()

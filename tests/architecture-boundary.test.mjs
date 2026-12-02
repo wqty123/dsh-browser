@@ -65,14 +65,13 @@ test('new provider code does not import the settings store directly', () => {
   assert.deepEqual(offenders, [])
 })
 
-
-test('carrier implementations never open the host credential vault directly', () => {
+test('carrier implementations never open host persistent stores directly', () => {
   const offenders = []
   for (const path of sources) {
     const relative = path.slice(root.length + 1)
     if (!relative.startsWith('src/browser-electron/provider')) continue
     for (const specifier of importsOf(path)) {
-      if (/(?:^|\/)host\/credential-vault\.ts$/u.test(specifier)) offenders.push(`${relative}: ${specifier}`)
+      if (/(?:^|\/)host\/(?:credential-vault|history-store)\.ts$/u.test(specifier)) offenders.push(`${relative}: ${specifier}`)
     }
   }
   assert.deepEqual(offenders, [])

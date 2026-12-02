@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { HistoryStore } from '../lib/browser-electron/history-store.js'
+import { HistoryStore } from '../lib/host/history-store.js'
 import { ReferenceStore } from '../lib/browser-reference/store.js'
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -25,7 +25,7 @@ test('independent processes serialize history and reference appends without losi
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const historyFile = join(directory, 'state', 'history.jsonl')
   const referenceFile = join(directory, 'state', 'references.jsonl')
-  const historyModule = pathToFileURL(join(packageRoot, 'lib/browser-electron/history-store.js')).href
+  const historyModule = pathToFileURL(join(packageRoot, 'lib/host/history-store.js')).href
   const referenceModule = pathToFileURL(join(packageRoot, 'lib/browser-reference/store.js')).href
   const child = `
     import { HistoryStore } from ${JSON.stringify(historyModule)}

@@ -20,7 +20,7 @@ for (const mode of ['success', 'empty', 'refused', 'missing handler', 'invalid c
     const received = []
     const provider = new ElectronBrowserProvider({
       createView() { throw new Error('unexpected new view') }, destroyView() {},
-    }, { history: { enabled: false } })
+    }, {})
     provider.stopReferenceEntryPump()
     const tab = { id: 'tab', url: intent.capture.url, handle: {
       id: 'guest', async sendCommand(method, params) {

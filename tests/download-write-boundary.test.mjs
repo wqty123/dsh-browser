@@ -43,7 +43,7 @@ async function withDownload(run, duringFetch = () => {}) {
     } },
     destroyView() {},
   }
-  const provider = new ElectronBrowserProvider(host, { downloadDir: directory, history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, { downloadDir: directory, })
   const session = await provider.open('audit-download')
   try { await run({ root, directory, provider, session }) }
   finally {
@@ -98,7 +98,7 @@ test('provider passes the calling task to carrier page listing and closing', asy
     destroyView() {},
     async listPages(owner) { calls.push(['list', owner]); return [{ id: tabIn(owner, 'page:extra'), url: 'https://example.com/' }] },
     async closePage(id, owner) { calls.push(['close', id, owner]) },
-  }, { history: { enabled: false } })
+  }, {})
   const session = await provider.open('session-audit')
   try {
     await provider.listTabs(session)

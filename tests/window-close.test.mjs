@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { HistoryStore } from '../lib/host/history-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 
 /** Host stub that lets the test play the human closing a window. */
@@ -75,7 +76,7 @@ test('the browsing history of a closed window survives', async () => {
       return ''
     }
   }
-  const p = new ElectronBrowserProvider(host, { history: { file } })
+  const p = new ElectronBrowserProvider(host, { visitedHistory: new HistoryStore(file) })
   const sid = await p.open('task-1')
   await p.navigate(sid, { url: 'https://example.com/kept' })
 

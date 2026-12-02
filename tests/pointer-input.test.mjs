@@ -31,7 +31,7 @@ async function recordingProvider(onMouse = async () => {}) {
   }
   const provider = new ElectronBrowserProvider(host, {
     execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, quiet: true } })),
-    history: { enabled: false },
+
   })
   const session = await provider.open('pointer-input-regression')
   return {

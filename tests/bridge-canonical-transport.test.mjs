@@ -88,7 +88,7 @@ test('registered tools retain canonical identity through runtime, provider, host
   await once(server, 'listening')
   const host = await DesktopBridgeViewHost.discover('session-a')
   assert.ok(host)
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false },
+  const provider = new ElectronBrowserProvider(host, {
     execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, closeWithSession: true } })),
   })
   const ctx = new Context()

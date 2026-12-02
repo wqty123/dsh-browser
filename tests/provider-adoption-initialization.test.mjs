@@ -16,7 +16,7 @@ test('sidebar overlay queues have one client consumer; external carriers retain 
       createView: () => { throw new Error('unexpected view') }, destroyView() {}, showView() {},
       listPages: async () => { discoveries++; return [] },
       adoptPage: async () => { throw new Error('unexpected page') },
-    }, { referenceLabel: () => 'reference-owner', history: { enabled: false } })
+    }, { referenceLabel: () => 'reference-owner', })
     try {
       t.mock.timers.tick(1200)
       await new Promise(resolve => setImmediate(resolve))
@@ -52,7 +52,7 @@ function fixture({ listing = true, readFails = false } = {}) {
       return { ...handle, id }
     },
   }
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, {})
   return { calls, page, provider }
 }
 

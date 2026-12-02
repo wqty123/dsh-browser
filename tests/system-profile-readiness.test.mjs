@@ -118,7 +118,7 @@ test('registered builtin open returns a slow launch refusal, never a quarantined
     timers.push(setTimeout(() => stderr.emit('data', 'DevTools remote debugging requires a non-default data directory.'), 3200))
     return child
   })
-  const provider = new ElectronBrowserProvider(h.host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(h.host, {})
   t.after(() => provider.dispose())
   const tools = new Map()
   const browser = {
@@ -153,7 +153,7 @@ for (const [name, launcher, expected, exitCode] of [
 ]) {
   test(`provider navigation preserves ${name} and bounded launch diagnostics`, async t => {
     const h = setup(t, launcher)
-    const provider = new ElectronBrowserProvider(h.host, { history: { enabled: false } })
+    const provider = new ElectronBrowserProvider(h.host, {})
     t.after(() => provider.dispose())
     const session = await provider.open('launch-owner')
     await assert.rejects(provider.navigate(session, { url: 'https://example.test/' }), error => {
