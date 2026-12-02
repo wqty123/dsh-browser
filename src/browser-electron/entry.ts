@@ -1,5 +1,5 @@
 import { referenceCaptureMessages, referenceCaptureErrors } from '../../assets/browser-messages.mjs'
-import { BROWSER_PROFILE_DIR, SETTINGS_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE, EXTENSION_INSTALL_ROUTE, OPEN_REQUEST_ROUTE, SURFACE_DECL_ROUTE, BRIDGE_ACTION_ROUTE } from '../../assets/browser-policy.mjs'
+import { BROWSER_PROFILE_DIR, SETTINGS_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE, EXTENSION_INSTALL_ROUTE, BRIDGE_ACTION_ROUTE } from '../../assets/browser-policy.mjs'
 /**
  * Electron browser provider plugin entry: registers the Electron-backed
  * `BrowserProvider` with `ctx.browser`. The provider needs a view host (real
@@ -40,8 +40,7 @@ import { MissingSystemBrowserHost } from './missing-system-browser.ts'
 import { SettingsStore, settingsPath } from '../host/settings-store.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
 import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from '../host/authenticated-route.ts'
-import { getLastOpen, rememberPanelHost } from '../host/open-slot.ts'
-import { declareBrowserSurface, registerWebPanelManualNavigation } from '../host/surface-state.ts'
+import { registerWebPanelManualNavigation } from '../host/surface-state.ts'
 import { GUEST_ROUTE, handleGuest } from '../host/guest-route.ts'
 import { resolveSessionHandle, sessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { handleBridgeStatus, handlePreviewFrame, handlePreviewSessions, BRIDGE_STATUS_ROUTE, PREVIEW_ROUTE, PREVIEW_SESSIONS_ROUTE } from './preview-route.ts'
@@ -64,6 +63,7 @@ import { handleCredentialsRequest } from './credential-vault-route.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
 
 import { installReferenceRoutes } from './entry-reference-routes.ts'
+import { installSurfaceCoordinationRoutes } from './entry-surface-routes.ts'
 import { createPanelReferenceService } from './entry-reference-service.ts'
 import { watchCarrierSettingsFile } from './entry-settings-watch.ts'
 import { installReferenceCapture } from './entry-reference-capture.ts'
@@ -589,56 +589,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         }, 'dsh-builtin-browser: live view frame'))
         // The Web sidebar's iframe has no handle into a cross-origin guest, so the guest is served
   // through this prefix instead: same origin, readable, injectable. See guest-route.ts.
-  // The client is the authority on which surface exists in THIS shell: it either has a sidebar or not.
-  // Reading settings.json from the host was unreliable (a module instance can hold a stale home), and it
-  // needed a restart to take effect. A declaration rides recomposition instead.
-  host.effect(() => host.webServer.register({
-    kind: 'exact',
-    path: SURFACE_DECL_ROUTE,
-    auth: 'required',
-    handler: authenticated(ctx, (request, response) => {
-      readJsonBody(request).then((body) => {
-        const surface = body !== null && typeof body === 'object' && (body as { surface?: unknown }).surface
-        if (surface === 'panel' || surface === 'builtin') {
-          declareBrowserSurface(surface)
-        }
-        replyJson(response, 200, { ok: true })
-      }).catch(() => { replyJson(response, 200, { ok: false }) })
-    }),
-  }, 'dsh-builtin-browser: surface declaration'))
-  // One slot the Web sidebar polls: it cannot be told through a bridge, so it asks.
-  host.effect(() => host.webServer.register({
-    kind: 'exact',
-    path: OPEN_REQUEST_ROUTE,
-    auth: 'required',
-    handler: authenticated(ctx, (request, response) => {
-      // This record **must not be consumed by the first client that polls it**: one process can contain multiple
-      // DSH windows/tabs (one for a person and another for automation). If the first asker cleared it, another
-      // window would never see the open, appearing as “the tool says it opened but nothing opened here”. So do
-      // not clear it here; expire only by time. Each client remembers “already handled” in its own sessionStorage,
-      // avoiding both replay and stealing.
-      if ((request.method ?? 'GET').toUpperCase() === 'POST') {
-        request.resume()
-        request.on('end', () => { replyJson(response, 200, { ok: true, cleared: false }) })
-        return
-      }
-      const owner = new URLSearchParams((request.url ?? '').split('?')[1] ?? '').get('session') ?? undefined
-      rememberPanelHost(request.headers.host, owner)
-      const last = getLastOpen()
-      const fresh = last !== undefined && Date.now() - last.at <= OPEN_REQUEST_TTL_MS ? last : undefined
-      const selectedChannel = settings.get().browser.channel
-      const usesExternalBrowser = isPreferredCarrier(adoptedCarrier)
-        || adoptedCarrier instanceof SystemBrowserViewHost
-        || adoptedCarrier instanceof MissingSystemBrowserHost
-        || adoptedCarrier instanceof RemoteElectronViewHost
-        || selectedChannel === 'chrome'
-        || selectedChannel === 'edge'
-        || selectedChannel === 'electron'
-      const explicitPanel = fresh?.surface === 'panel'
-      const surface = explicitPanel ? 'panel' : usesExternalBrowser ? 'builtin' : readSurfaceForRoute()
-      replyJson(response, 200, { ok: true, surface, open: usesExternalBrowser && !explicitPanel ? null : fresh ?? null })
-    }),
-  }, 'dsh-builtin-browser: open request slot'))
+  installSurfaceCoordinationRoutes(host, ctx, { settings, adoptedCarrier: () => adoptedCarrier })
   // The guest proxy is registered by the root line (see src/web-guest.ts): on web the Electron line can be disabled.
   // The list the panel needs before it can build a frame URL at all: session ids only.
         host.effect(() => host.webServer.register({
