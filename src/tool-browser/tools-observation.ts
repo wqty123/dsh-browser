@@ -281,6 +281,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           url: { type: 'string', required: true },
           title: { type: 'string' },
           count: { type: 'number', required: true },
+          total: { type: 'number' },
           truncated: { type: 'boolean' },
           nodes: {
             type: 'array',
@@ -422,6 +423,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         description: 'Field map: name -> selector[@attr] (e.g. {"title": "h3", "url": "a@href"}).',
       },
       timeoutMs: { type: 'number', description: 'Wait budget for the item selector in ms (default 5000).' },
+      offset: { type: 'number', description: 'Number of matching containers to skip before extracting (default 0).' },
+      limit: { type: 'number', description: 'Maximum containers to extract in this call (default/cap 500).' },
       required: { type: 'array', items: { type: 'string' }, description: 'Field names that must be present and non-empty in every extracted item.' },
       validate: { type: 'object', additionalProperties: true, description: 'Optional field type expectations: field -> string, number, boolean, or url. Validation reports coverage and the first errors without discarding partial extraction.' },
     },
@@ -431,6 +434,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         additionalProperties: false,
         properties: {
           count: { type: 'number', required: true },
+          total: { type: 'number' },
           items: {
             type: 'array',
             required: true,
@@ -444,7 +448,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         // Compact, unlike the pretty-printed form this used to emit: two-space indentation
         // carries no information a model can use and cost 13.7% of a measured 39,559-character
         // result. The count leads so the caller can tell a short list from a capped one.
-        text: `${value.count} item(s):\n${JSON.stringify(value.items)}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
+        text: `${value.count} item(s)${typeof value.total === 'number' && value.total !== value.count ? ` of ${value.total}` : ''}:\n${JSON.stringify(value.items)}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
       }],
     },
     timeoutMs,
@@ -459,6 +463,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         item: args.item,
         fields: Object.entries(fields).map(([name, selector]) => ({ name, selector })),
         ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
+        ...args.offset !== undefined ? { offset: args.offset } : {},
+        ...args.limit !== undefined ? { limit: args.limit } : {},
       }, exec.signal)
       const items = result.items.map(it => ({ ...it })) as Record<string, unknown>[]
       const validation = validateScrapeItems(
@@ -469,7 +475,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           return [name, rule as ScrapeValidationRule]
         })),
       )
-      return { count: result.count, items: items as never, ...validation !== undefined ? { validation: validation as never } : {} }
+      return { count: result.count, total: result.total ?? result.count, items: items as never, ...validation !== undefined ? { validation: validation as never } : {} }
     },
   }))
 

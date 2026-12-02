@@ -687,7 +687,7 @@ test('scrape extracts items through static CSS fields', async () => {
   const host = makeHost({
     evaluate: (_method, params) => {
       lastExpr = params.expression || ''
-      return { result: { value: { ok: true, count: 2, items: [{ title: 'A', url: 'https://a.example/1' }, { title: 'B', url: null }] } } }
+      return { result: { value: { ok: true, total: 3, count: 1, items: [{ title: 'A', url: 'https://a.example/1' }] } } }
     },
   })
   const p = new ElectronBrowserProvider(host)
@@ -695,11 +695,16 @@ test('scrape extracts items through static CSS fields', async () => {
   const r = await p.scrape(sid, {
     item: 'div.card',
     fields: [{ name: 'title', selector: 'h3' }, { name: 'url', selector: 'a@href' }],
+    offset: 1,
+    limit: 1,
   })
-  assert.equal(r.count, 2)
-  assert.equal(r.items[1].url, null)
+  assert.equal(r.count, 1)
+  assert.equal(r.total, 3)
+  assert.equal(r.items[0].url, 'https://a.example/1')
   assert.match(lastExpr, /div\.card/)
   assert.match(lastExpr, /a@href/)
+  assert.match(lastExpr, /const offset = 1/)
+  assert.match(lastExpr, /const limit = 1/)
   await p.close(sid)
 })
 

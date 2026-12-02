@@ -391,3 +391,21 @@ test('snapshot diff renders only changed interactive elements after the baseline
   const moved = await tools.get('dsh_browser_snapshot').execute({ diff: true, coords: true }, exec)
   assert.match(moved.diff, /~ \[1\] button: Keep \{#keep\} \(30,20\) \(moved from 10,20\)/u)
 })
+
+test('dsh_browser_scrape passes extraction windows and renders their total', async () => {
+  let request
+  const browser = fakeBrowser({
+    scrape: async (_session, value) => {
+      request = value
+      return { count: 1, total: 3, items: [{ title: 'A' }] }
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const result = await tools.get('dsh_browser_scrape').execute({ item: '.card', fields: { title: 'h2' }, offset: 1, limit: 1 }, { task: 'test' })
+  assert.equal(request.offset, 1)
+  assert.equal(request.limit, 1)
+  assert.equal(result.total, 3)
+  assert.match(tools.get('dsh_browser_scrape').output.render({}, result)[0].text, /^1 item\(s\) of 3:/u)
+})
