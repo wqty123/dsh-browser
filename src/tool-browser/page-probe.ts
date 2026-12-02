@@ -30,7 +30,7 @@ import type { BrowserPageOperationRequest, BrowserProbeMethod } from '../browser
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 11
+export const PROBE_VERSION = 12
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -80,6 +80,7 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
     pending: 0,
     lastNetworkAt: Date.now(),
     lastMutationAt: Date.now(),
+    human: { generation: 0, kind: '', at: 0 },
   }
   const cap = (list, item, limit) => { list.push(item); if (list.length > limit) list.splice(0, list.length - limit) }
   const asText = (value) => {
@@ -95,6 +96,21 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
       const raw = headers && typeof headers.get === 'function' ? headers.get('content-length') : null
       return raw === null || raw === '' ? 0 : positive(raw)
     } catch (error) { return 0 }
+  }
+
+  const humanEvent = (event) => {
+    if (!event || event.isTrusted !== true) return
+    state.human.generation += 1
+    state.human.kind = String(event.type || 'input')
+    state.human.at = Date.now()
+  }
+  if (document && typeof document.addEventListener === 'function') {
+    for (const type of ['click', 'keydown', 'input', 'change', 'wheel', 'scroll']) {
+      document.addEventListener(type, humanEvent, true)
+    }
+    restore.push(() => {
+      for (const type of ['click', 'keydown', 'input', 'change', 'wheel', 'scroll']) document.removeEventListener(type, humanEvent, true)
+    })
   }
 
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
@@ -455,6 +471,9 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
       dpr: Number(globalThis.devicePixelRatio || 1),
       winWidth: Math.round(globalThis.outerWidth || 0),
       winHeight: Math.round(globalThis.outerHeight || 0),
+      humanGeneration: state.human.generation,
+      humanKind: state.human.kind,
+      humanMs: state.human.at > 0 ? Date.now() - state.human.at : 0,
       selection: short(globalThis.getSelection ? String(globalThis.getSelection()) : '', 120),
       text: short(String(body || '').replace(/\\s+/g, ' ').trim(), 400),
     }

@@ -202,7 +202,7 @@ test('snapshot cost is accumulated and exposed through compact state', async () 
   const summary = {
     url: 'https://example.com/', title: 'Example Domain', readyState: 'complete', pending: 0, quietMs: 10,
     inputs: 0, buttons: 1, links: 0, scrollY: 0, vpWidth: 800, vpHeight: 600, dpr: 1,
-    winWidth: 800, winHeight: 600, selection: '', text: 'hello',
+    winWidth: 800, winHeight: 600, selection: '', text: 'hello', humanGeneration: 2, humanKind: 'click', humanMs: 25,
   }
   const browser = fakeBrowser({
     snapshot: async () => ({
@@ -234,6 +234,7 @@ test('snapshot cost is accumulated and exposed through compact state', async () 
   const rendered = tools.get('dsh_browser_state').output.render({}, value)[0].text
   assert.match(rendered, /snapshot cost: 2 observation\(s\)/u)
   assert.match(rendered, /diff output avoided/u)
+  assert.match(rendered, /human input generation 2 \(click, 25ms ago\)/u)
   internals.clearSession('default')
   assert.equal([...liveStates].some(state => state.snapshotCostByTask.has('default')), false, 'ending the task session drops its snapshot counters')
 })
@@ -252,6 +253,23 @@ test('network waterfall rendering adds only metadata on demand', () => {
   const detailed = network.output.render({ waterfall: true }, { entries })[0].text
   assert.match(detailed, /text\/javascript 900B h2 init=script dns=2ms connect=5ms tls=4ms ttfb=21ms download=20ms/u)
   assert.doesNotMatch(detailed, /must never render/u)
+})
+
+test('snapshot diffs warn when trusted human input changed the shared page', async () => {
+  let generation = 1
+  const browser = fakeBrowser({
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '12' }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({ humanGeneration: generation++ }) }
+      throw new Error('unexpected page operation')
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  const second = await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  assert.match(String(second.diff), /human input observed since the previous snapshot/u)
 })
 
 test('a canvas warning does not hide DOM controls from the snapshot', () => {

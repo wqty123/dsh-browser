@@ -33,6 +33,9 @@ function makePage(overrides = {}) {
       querySelector: () => null,
       querySelectorAll: () => [element],
       evaluate: () => ({ singleNodeValue: null }),
+      _listeners: {},
+      addEventListener(type, listener) { (this._listeners[type] ??= []).push(listener) },
+      removeEventListener(type, listener) { this._listeners[type] = (this._listeners[type] ?? []).filter(item => item !== listener) },
     },
     getComputedStyle: () => ({ position: 'static', zIndex: '0' }),
     performance: { timeOrigin: Date.now() },
@@ -164,6 +167,19 @@ test('fetch and resource rows carry safe waterfall metadata without bodies', asy
   assert.equal(resource.protocol, 'h2')
   assert.equal(resource.encodedBytes, 800)
   assert.deepEqual({ ...resource.timing }, { dns: 2, connect: 5, tls: 4, ttfb: 21, download: 20 })
+})
+
+test('trusted human input advances a generation while synthetic events do not', () => {
+  const { page } = install()
+  const before = page.__dshProbe.summary()
+  assert.equal(before.humanGeneration, 0)
+  for (const listener of page.document._listeners.click ?? []) listener({ type: 'click', isTrusted: false })
+  assert.equal(page.__dshProbe.summary().humanGeneration, 0, 'agent-synthesized events are not human activity')
+  for (const listener of page.document._listeners.keydown ?? []) listener({ type: 'keydown', isTrusted: true })
+  const after = page.__dshProbe.summary()
+  assert.equal(after.humanGeneration, 1)
+  assert.equal(after.humanKind, 'keydown')
+  assert.equal(typeof after.humanMs, 'number')
 })
 
 test('XHR relative URLs are normalized before redirect reporting', () => {
