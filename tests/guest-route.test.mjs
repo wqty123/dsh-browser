@@ -468,14 +468,14 @@ for (const failure of ['corrupt', 'invalid-entry', 'unreadable']) {
     cookieJar = loadGuestCookies(directory)
     const account = await call(guestPath('https://ordinary.example/account'))
     assert.equal(account.status, 200)
-    assert.equal(JSON.parse(account.body).headers.cookie, failure === 'invalid-entry' ? 'VALID=yes' : 'VISITED=root')
+    assert.equal(JSON.parse(account.body).headers.cookie, failure === 'invalid-entry' ? 'VALID=yes' : failure === 'unreadable' ? undefined : 'VISITED=root')
     if (failure === 'unreadable') {
       rmSync(file, { recursive: true })
       const login = await call(guestPath('https://ordinary.example/persistent-login'), { method: 'POST' })
       assert.equal(login.status, 303)
     }
     const saved = JSON.parse(readFileSync(file, 'utf8'))
-    assert.equal(saved.cookies.length, failure === 'unreadable' ? 3 : 1)
+    assert.equal(saved.cookies.length, failure === 'unreadable' ? 2 : 1, 'writes made while storage was unusable remain memory-only; only the new explicit login is persisted')
     if (failure === 'invalid-entry') assert.equal(saved.cookies[0].origin, 'https://ordinary.example')
     assert.equal(readFileSync(file, 'utf8').includes('SECRET'), false)
     cookieJar = loadGuestCookies(directory)

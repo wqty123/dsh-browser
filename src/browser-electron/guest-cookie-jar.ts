@@ -68,6 +68,13 @@ export function normalizeStoredCookie(input: unknown): ScopedCookie | undefined 
   } catch { return undefined }
 }
 
+/** Browser cookie identity: domain, path and name; origin components are intentionally absent. */
+export function storedCookieKey(cookie: StoredCookie): string {
+  const normalized = normalizeStoredCookie(cookie)
+  if (normalized === undefined) return `${cookie.domain ?? ''}\0${cookie.path}\0${cookie.name}`
+  return `${normalized.domain}\0${normalized.path}\0${normalized.name}`
+}
+
 function defaultPath(pathname: string): string {
   const lastSlash = pathname.lastIndexOf('/')
   return lastSlash <= 0 ? '/' : pathname.slice(0, lastSlash)
@@ -95,11 +102,19 @@ export interface GuestCookieStatus {
 
 const MAX_EXPIRED_COOKIE_RECORDS = 200
 
+export interface GuestCookieTransaction {
+  readonly cookies?: readonly StoredCookie[]
+  release(): void
+}
+
 export class GuestCookieJar {
   private readonly store = new Map<string, ScopedCookie>()
-  private readonly changed?: (cookies: readonly StoredCookie[]) => void
-  constructor(changed?: (cookies: readonly StoredCookie[]) => void, saved: readonly StoredCookie[] = []) {
+  private readonly changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void
+  private readonly dirtyKeys = new Set<string>()
+  private readonly beginTransaction?: () => GuestCookieTransaction
+  constructor(changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void, saved: readonly StoredCookie[] = [], beginTransaction?: () => GuestCookieTransaction) {
     this.changed = changed
+    this.beginTransaction = beginTransaction
     for (const value of saved) {
       const cookie = normalizeStoredCookie(value)
       if (cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now())) {
@@ -108,11 +123,45 @@ export class GuestCookieJar {
     }
   }
 
-  private save(): void {
-    this.changed?.([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()))
+  private replaceCookies(cookies: readonly StoredCookie[]): void {
+    this.store.clear()
+    for (const value of cookies) {
+      const cookie = normalizeStoredCookie(value)
+      if (cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now())) {
+        this.store.set(String(this.store.size), cookie)
+      }
+    }
+  }
+
+  private save(): boolean {
+    if (this.changed === undefined) return true
+    const changedKeys = [...this.dirtyKeys]
+    const merged = this.changed([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()), changedKeys)
+    for (const key of changedKeys) this.dirtyKeys.delete(key)
+    if (merged === undefined) return false
+    this.replaceCookies(merged)
+    return true
   }
 
   setCookies(target: URL, values: readonly string[], script = false): void {
+    if (values.length === 0) return
+    let transaction: GuestCookieTransaction | undefined
+    try {
+      transaction = this.beginTransaction?.()
+    } catch {
+      return
+    }
+    if (transaction?.cookies !== undefined) this.replaceCookies(transaction.cookies)
+    let persisted = true
+    try {
+      persisted = this.setCookiesPrepared(target, values, script)
+    } finally {
+      if (!persisted && transaction !== undefined) this.replaceCookies(transaction.cookies ?? [])
+      transaction?.release()
+    }
+  }
+
+  private setCookiesPrepared(target: URL, values: readonly string[], script = false): boolean {
     const now = Date.now()
     for (const raw of values) {
       if (/[\x00-\x08\x0a-\x1f\x7f]/u.test(raw)) continue
@@ -161,10 +210,11 @@ export class GuestCookieJar {
       const key = previous !== undefined && !previousExpired ? previous[0] : cookie.domain + '\0' + path + '\0' + name
       if (previous !== undefined && previousExpired) this.store.delete(previous[0])
       for (const [other] of matching) if (other !== key) this.store.delete(other)
+      this.dirtyKeys.add(storedCookieKey(cookie))
       if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) this.store.delete(key)
       else this.store.set(key, cookie)
     }
-    if (values.length > 0) this.save()
+    return this.save()
   }
 
 

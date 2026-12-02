@@ -2,8 +2,9 @@ import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 import { randomUUID } from 'node:crypto'
 import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { GuestCookieJar, normalizeStoredCookie, type StoredCookie } from './guest-cookie-jar.ts'
+import { GuestCookieJar, normalizeStoredCookie, storedCookieKey, type StoredCookie } from './guest-cookie-jar.ts'
 import { dshHome } from './paths.ts'
+import { acquireSharedFileLockSync, type SharedFileLock } from './shared-file-lock.ts'
 
 function readCookieFile(file: string): StoredCookie[] {
   try {
@@ -16,36 +17,104 @@ function readCookieFile(file: string): StoredCookie[] {
       if (data === null || typeof data !== 'object') throw new Error()
       const record = data as Record<string, unknown>
       if (record.version !== 1 || !Array.isArray(record.cookies)) throw new Error()
-      return record.cookies.flatMap(value => {
+      return [...keyedCookies(record.cookies.flatMap(value => {
         const cookie = normalizeStoredCookie(value)
         return cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now()) ? [cookie] : []
-      })
+      })).values()]
     } finally { if (fd !== undefined) closeSync(fd) }
   } catch {}
   return []
 }
 
+const heldCookieLocks = new Map<string, { readonly lock: SharedFileLock; users: number }>()
+
+function acquireCookieLock(file: string): { release(): void } {
+  let held = heldCookieLocks.get(file)
+  if (held === undefined) {
+    held = { lock: acquireSharedFileLockSync(file), users: 0 }
+    heldCookieLocks.set(file, held)
+  }
+  held.users++
+  let released = false
+  return {
+    release() {
+      if (released) return
+      released = true
+      held.users--
+      if (held.users === 0 && heldCookieLocks.get(file) === held) {
+        heldCookieLocks.delete(file)
+        held.lock.release()
+      }
+    },
+  }
+}
+
+function withCookieLock<T>(file: string, operation: () => T): T {
+  const held = acquireCookieLock(file)
+  try {
+    return operation()
+  } finally {
+    held.release()
+  }
+}
+
+function keyedCookies(cookies: readonly StoredCookie[]): Map<string, StoredCookie> {
+  const keyed = new Map<string, StoredCookie>()
+  for (const cookie of cookies) {
+    const normalized = normalizeStoredCookie(cookie)
+    if (normalized !== undefined) {
+      const key = storedCookieKey(normalized)
+      keyed.delete(key)
+      keyed.set(key, normalized)
+    }
+  }
+  return keyed
+}
+
 export function loadGuestCookies(directory: string): GuestCookieJar {
   const file = join(directory, 'cookies.json')
   const saved = readCookieFile(file)
-  const persist = (cookies: readonly StoredCookie[]) => {
-    const temporary = file + '.' + randomUUID() + '.tmp'
-    let fd: number | undefined
+  const persist = (cookies: readonly StoredCookie[], changedKeys: readonly string[] = []): readonly StoredCookie[] | undefined => {
     try {
-      mkdirSync(directory, { recursive: true, mode: 0o700 })
-      fd = openSync(temporary, 'wx', 0o600)
-      fchmodSync(fd, 0o600)
-      writeFileSync(fd, JSON.stringify({ version: 1, cookies }))
-      fsyncSync(fd)
-      closeSync(fd)
-      fd = undefined
-      renameSync(temporary, file)
-    } catch {} finally {
-      if (fd !== undefined) { try { closeSync(fd) } catch {} }
-      try { rmSync(temporary, { force: true }) } catch { /* A failed write may leave an owner-only temporary file. */ }
+      return withCookieLock(file, () => {
+        const disk = keyedCookies(readCookieFile(file))
+        const current = keyedCookies(cookies)
+        const merged = new Map(disk)
+        for (const key of new Set(changedKeys)) {
+          const after = current.get(key)
+          if (after === undefined) merged.delete(key)
+          else merged.set(key, after)
+        }
+        const mergedCookies = [...merged.values()]
+        const temporary = file + '.' + randomUUID() + '.tmp'
+        let fd: number | undefined
+        try {
+          mkdirSync(directory, { recursive: true, mode: 0o700 })
+          fd = openSync(temporary, 'wx', 0o600)
+          fchmodSync(fd, 0o600)
+          writeFileSync(fd, JSON.stringify({ version: 1, cookies: mergedCookies }))
+          fsyncSync(fd)
+          closeSync(fd)
+          fd = undefined
+          renameSync(temporary, file)
+          return mergedCookies
+        } catch {} finally {
+          if (fd !== undefined) { try { closeSync(fd) } catch {} }
+          try { rmSync(temporary, { force: true }) } catch { /* A failed write may leave an owner-only temporary file. */ }
+        }
+        return undefined
+      })
+    } catch {
+      return undefined
     }
   }
-  const jar = new GuestCookieJar(persist, saved)
+  const jar = new GuestCookieJar(persist, saved, () => {
+    const held = acquireCookieLock(file)
+    return {
+      cookies: readCookieFile(file),
+      release: () => held.release(),
+    }
+  })
   persist(saved)
   return jar
 }

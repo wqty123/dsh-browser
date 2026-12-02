@@ -13,6 +13,7 @@ import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { dshHome } from './paths.ts'
+import { withSharedFileLockSync } from './shared-file-lock.ts'
 import type { BrowserChannel } from './system-browser.ts'
 
 /** Vision/operation strategy the provider prefers when the model can see. */
@@ -448,8 +449,8 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
 /**
  * File-backed settings with an in-memory snapshot. Reads re-stat the file so an
  * edit from another process (or the settings panel writing through a second
- * code path) is picked up without a restart; writes are atomic enough for a
- * single-writer plugin and never throw at the caller.
+ * code path) is picked up without a restart; writes are serialized across local processes and atomic at the
+ * file-commit point.
  */
 export class SettingsStore {
   private cached: BrowserSettings | undefined
@@ -532,32 +533,43 @@ export class SettingsStore {
    * @returns the settings after the merge.
    */
   update(patch: unknown): BrowserSettings {
-    const current = this.get()
-    const merged = resolveSettings(deepMerge(current as unknown as Record<string, unknown>, patch), m => this.log?.(m))
     try {
-      mkdirSync(dirname(this.file), { recursive: true })
-      const serialized = `${JSON.stringify(merged, null, 2)}\n`
-      writeFileAtomic(this.file, serialized)
-      if (readFileSync(this.file, 'utf8') === serialized) {
-        this.cached = merged
-        this.cachedMtimeMs = statSync(this.file).mtimeMs
-      } else {
-        this.cached = undefined
-        this.cachedMtimeMs = -1
-      }
-    } catch (error) {
-      // Do NOT publish the new value as cached, and do not pretend the file changed: a
-      // reader compares the file's mtime against this stamp, so stamping "now" on a failed
-      // write made the next get() re-read the file and silently revert the user's change.
-      // Clear the cache before failing: the value on disk is still the old one, so leaving
-      // the merged document cached would hand the next reader something that does not exist —
-      // and the stamp would make it look fresh until the mtime comparison rolled it back.
+      return withSharedFileLockSync(this.file, () => {
+      // Re-read under the lock even when the mtime looks unchanged: the merge base must be the
+      // newest committed document, not a snapshot another process has since replaced.
       this.cached = undefined
       this.cachedMtimeMs = -1
-      throw new Error(`dsh-builtin-browser: settings could not be saved: ${error instanceof Error ? error.message : String(error)}`)
+      const current = this.get()
+      const merged = resolveSettings(deepMerge(current as unknown as Record<string, unknown>, patch), m => this.log?.(m))
+      try {
+        mkdirSync(dirname(this.file), { recursive: true })
+        const serialized = `${JSON.stringify(merged, null, 2)}\n`
+        writeFileAtomic(this.file, serialized)
+        if (readFileSync(this.file, 'utf8') === serialized) {
+          this.cached = merged
+          this.cachedMtimeMs = statSync(this.file).mtimeMs
+        } else {
+          this.cached = undefined
+          this.cachedMtimeMs = -1
+        }
+      } catch (error) {
+        // Do NOT publish the new value as cached, and do not pretend the file changed: a
+        // reader compares the file's mtime against this stamp, so stamping "now" on a failed
+        // write made the next get() re-read the file and silently revert the user's change.
+        // Clear the cache before failing: the value on disk is still the old one, so leaving
+        // the merged document cached would hand the next reader something that does not exist —
+        // and the stamp would make it look fresh until the mtime comparison rolled it back.
+        this.cached = undefined
+        this.cachedMtimeMs = -1
+        throw new Error(`dsh-builtin-browser: settings could not be saved: ${error instanceof Error ? error.message : String(error)}`)
 
+      }
+      return merged
+      })
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('settings could not be saved')) throw error
+      throw new Error(`dsh-builtin-browser: settings could not be saved: ${error instanceof Error ? error.message : String(error)}`)
     }
-    return merged
   }
 }
 
