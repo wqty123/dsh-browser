@@ -70,7 +70,12 @@ export function makeHost(overrides = {}) {
             // merely CONTAIN location.href and must reach the overrides.
             if (expr.trim() === 'location.href') return { result: { value: url } }
             if (expr.includes('NON_TEXT_INPUTS')) return { result: { value: overrides.focused?.() ?? { editable: true, active: 'INPUT' } } }
-            if (typeof overrides.evaluate === 'function') return overrides.evaluate(method, params)
+            if (typeof overrides.evaluate === 'function') {
+              const answer = await overrides.evaluate(method, params)
+              if (answer !== undefined) return answer
+            }
+            if (expr.includes('const cap =')) return { result: { value: { url, title: 'Fixture', elements: [], truncated: false } } }
+            if (expr.includes('const includeHidden') && expr.includes('const maxNodes')) return { result: { value: { url, title: 'Fixture', count: 0, nodes: [], truncated: false } } }
             return { result: { value: { ok: true, content: 'x' } } }
           }
           return {}

@@ -22,6 +22,12 @@ function provider(id, calls) {
     return 'browser:' + id
   } }, { get: (target, name) => name === 'then' ? undefined : name in target ? target[name] : (session, ...args) => {
     calls.push([id, name, session, ...args])
+    if (name === 'pageOperation') {
+      const operation = args[0]?.operation
+      if (operation === 'snapshot') return { ok: true, value: { url: 'https://example.test/', elements: [], truncated: false } }
+      if (operation === 'a11y') return { ok: true, value: { url: 'https://example.test/', count: 0, nodes: [], truncated: false } }
+      return { ok: true, value: null }
+    }
     return name === 'exists' ? true : id
   } })
 }
@@ -72,7 +78,8 @@ test('all session operations dispatch to the panel provider even when the defaul
     const before = calls.length
     await runtime[method](session, {})
     assert.equal(calls.length, before + 1, method)
-    assert.deepEqual(calls.at(-1).slice(0, 3), ['sidebar', method, session], method)
+    const dispatched = method === 'snapshot' || method === 'a11y' ? 'pageOperation' : method
+    assert.deepEqual(calls.at(-1).slice(0, 3), ['sidebar', dispatched, session], method)
   }
   await runtime.close(session)
   assert.deepEqual(calls.at(-1).slice(0, 3), ['sidebar', 'close', session])
@@ -94,7 +101,8 @@ test('a panel session does not require any default provider', async () => {
   const runtime = runtimeWith()
   runtime.registerPanelProvider(async () => provider('sidebar', calls))
   const session = await runtime.openPanel('task')
-  assert.equal(await runtime.a11y(session, {}), 'sidebar')
+  assert.deepEqual(await runtime.a11y(session, {}), { url: 'https://example.test/', count: 0, nodes: [], truncated: false })
+  assert.deepEqual(calls.at(-1).slice(0, 3), ['sidebar', 'pageOperation', session])
   assert.throws(() => runtime.exists('unknown-session'), /no browser provider/)
 })
 

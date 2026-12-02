@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { tabIn } from './canonical-fixtures.mjs'
 import { readTabHandle, resolveSessionHandle } from '../lib/browser/handles.js'
+import { a11yPage, snapshotPage } from '../lib/browser/page-operations.js'
 
 const { ElectronBrowserProvider } = await import(process.env.BROWSER_PROVIDER_UNDER_TEST
   ?? new URL('../lib/browser-electron/provider.js', import.meta.url).href)
@@ -59,8 +60,8 @@ test('a carrier page is readable immediately after switching to it and is adopte
   const { provider, calls, page } = fixture()
   const session = await provider.open('session-adoption-test')
   await provider.switchTab(session, tabIn(session, `page:${page.id}`))
-  const snapshot = await provider.snapshot(session)
-  const a11y = await provider.a11y(session, {})
+  const snapshot = await snapshotPage(provider, session)
+  const a11y = await a11yPage(provider, session, {})
   assert.equal(snapshot.url, page.url)
   assert.notEqual(snapshot.blank, true)
   assert.equal(a11y.url, page.url)
@@ -74,7 +75,7 @@ test('an adoption without page metadata reads the committed URL before succeedin
   const { provider, page } = fixture({ listing: false })
   const session = await provider.open('session-adoption-test')
   await provider.switchTab(session, tabIn(session, `page:${page.id}`))
-  assert.equal((await provider.snapshot(session)).url, page.url)
+  assert.equal((await snapshotPage(provider, session)).url, page.url)
   await provider.close(session)
 })
 
@@ -83,6 +84,6 @@ test('a failed adopted-document read releases only the new handle and keeps the 
   const session = await provider.open('session-adoption-test')
   await assert.rejects(provider.switchTab(session, tabIn(session, `page:${page.id}`)), /page disappeared during adoption/)
   assert.deepEqual(calls.destroyed, [tabIn(session, `page:${page.id}`)])
-  assert.equal((await provider.snapshot(session)).blank, true)
+  assert.equal((await snapshotPage(provider, session)).blank, true)
   await provider.close(session)
 })

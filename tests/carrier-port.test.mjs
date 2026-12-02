@@ -101,3 +101,24 @@ test('runtime projection methods compose the fixed operation port instead of req
   assert.deepEqual(await ctx.browser.getValue('browser:session', { target: { by: 'css', value: '#field' } }), { value: 'abc' })
   assert.deepEqual(operations, ['scrape', 'content', 'getValue'])
 })
+
+
+test('snapshot and accessibility projections compose the fixed operation port', async t => {
+  const ctx = new Context()
+  new BrowserRuntime(ctx)
+  t.after(() => ctx.fiber.dispose())
+  const operations = []
+  ctx.browser.registerBrowserProvider({
+    id: 'fixed-observations',
+    available: () => true,
+    pageOperation: async (_session, request) => {
+      operations.push(request.operation)
+      if (request.operation === 'snapshot') return { ok: true, value: { url: 'https://example.test/', elements: [], truncated: false } }
+      if (request.operation === 'a11y') return { ok: true, value: { url: 'https://example.test/', count: 0, nodes: [], truncated: false } }
+      return { ok: false, exception: 'unexpected operation' }
+    },
+  })
+  assert.deepEqual(await ctx.browser.snapshot('browser:session'), { url: 'https://example.test/', elements: [], truncated: false })
+  assert.deepEqual(await ctx.browser.a11y('browser:session', { maxNodes: 25 }), { url: 'https://example.test/', count: 0, nodes: [], truncated: false })
+  assert.deepEqual(operations, ['snapshot', 'a11y'])
+})

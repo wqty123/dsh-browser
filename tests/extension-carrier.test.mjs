@@ -20,6 +20,7 @@ import { testScope, tabIn } from './canonical-fixtures.mjs'
 import { takeoverHost, until } from './fixtures/takeover-host.mjs'
 import { BrowserTakeovers } from '../src/tool-browser/takeover.ts'
 import { chromiumPage } from './fixtures/chromium-page.mjs'
+import { a11yPage, snapshotPage } from '../lib/browser/page-operations.js'
 
 function fixture(command = async () => ({})) {
   const event = () => ({ addListener() {} }), calls = [], listeners = new Set()
@@ -160,11 +161,11 @@ test('uninstalled and unpaired carrier errors precede navigation/quarantine, wit
   const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
   const session = await provider.open('owner')
   await assert.rejects(provider.openUrl(session, { url: 'https://example.test/' }), /Extension is not connected.*CDP/)
-  await assert.rejects(provider.snapshot(session), /Extension is not connected.*CDP/)
+  await assert.rejects(snapshotPage(provider, session), /Extension is not connected.*CDP/)
   writeFileSync(join(directory, 'config.json'), JSON.stringify({ browser: 'edge', label: 'Personal' }))
   assert.equal(host.connectionStatus().state, 'not-paired')
   await assert.rejects(provider.openUrl(session, { url: 'https://example.test/' }), /not paired/)
-  await assert.rejects(provider.snapshot(session), /not paired/)
+  await assert.rejects(snapshotPage(provider, session), /not paired/)
   await provider.close(session); provider.dispose(); host.dispose()
 })
 

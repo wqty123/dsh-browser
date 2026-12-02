@@ -412,6 +412,8 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'text'; readonly text: string }
   | { readonly operation: 'url' }
   | { readonly operation: 'pulse' }
+  | { readonly operation: 'snapshot' }
+  | ({ readonly operation: 'a11y' } & BrowserA11yRequest)
   | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string } }
   | { readonly operation: 'drag'; readonly from: { x: number; y: number }; readonly to: { x: number; y: number }; readonly steps: number }
   | { readonly operation: 'upload'; readonly target: { by: 'css' | 'text' | 'xpath'; value: string }; readonly file: { name: string; mime: string; base64: string } }
@@ -726,10 +728,6 @@ export interface BrowserProvider {
   pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
   /** Wait until the page is ready (and optional URL/selector match). Honor `signal` for cancellation. */
   waitFor(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult>
-  /** Produce an AI-friendly snapshot of the active tab. */
-  snapshot(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult>
-  /** Read the active tab's accessibility tree (semantic, interactive nodes). */
-  a11y(session: BrowserSessionId, request: BrowserA11yRequest, signal?: AbortSignal): Promise<BrowserA11yResult>
   /** Reload the active tab. Honor `signal` for cancellation. */
   reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
   /** Check whether a human-verification challenge is blocking the active tab. */

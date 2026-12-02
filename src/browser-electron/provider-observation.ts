@@ -81,7 +81,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
   }
 
   /** Produce an AI-friendly snapshot of the active tab. */
-  async snapshot(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
+  protected async snapshotOperation(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -262,7 +262,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
    * opaque. Coordinates are top-document viewport-relative, so a node can
    * also be driven by click/type.
    */
-  async a11y(session: BrowserSessionId, request: BrowserA11yRequest, signal?: AbortSignal): Promise<BrowserA11yResult> {
+  protected async a11yOperation(session: BrowserSessionId, request: BrowserA11yRequest, signal?: AbortSignal): Promise<BrowserA11yResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
