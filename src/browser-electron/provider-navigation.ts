@@ -1,5 +1,4 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { setLastOpen } from '../host/open-slot.ts'
 import { forgetCursor } from './virtual-cursor.ts'
 import { documentReady, mainDocument, type DocumentIdentity } from './document-readiness.ts'
 import type { BrowserExecuteResult, BrowserOpenRequest, BrowserSessionId } from '../browser/types.ts'
@@ -14,7 +13,6 @@ const SETTLE_POLL_MS = 25
 
 export abstract class ProviderNavigation extends ProviderTabs {
   async openUrl(session: BrowserSessionId, request: BrowserOpenRequest, signal?: AbortSignal): Promise<void> {
-    try { setLastOpen(request.url, Date.now()) } catch { /* best effort */ }
     const s = this.session(session)
     await this.prepareCarrier(signal, s.id)
     if (request.newTab === true) {

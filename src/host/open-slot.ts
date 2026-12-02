@@ -1,7 +1,7 @@
 /**
- * The last page a tool opened, shared by the provider and the HTTP surface.
+ * The last page a tool opened, shared by tool orchestration and the HTTP surface.
  *
- * The provider instance that runs a tool and the one that answers routes are not guaranteed to be the
+ * The tool runtime that opens a page and the HTTP surface that answers routes are not guaranteed to be the
  * same object (a surface can be built per context), so an instance field read back `null`. A module-level
  * slot is what both sides can see — and it is what lets the Web sidebar place a tool-opened page with one
  * call instead of a manual address-bar dance.
