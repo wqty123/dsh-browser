@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PersistentAuditStore } from '../lib/browser-electron/persistent-audit.js'
 import { InvocationLedger } from '../lib/browser/invocation.js'
+import { handleSettingsRequest } from '../lib/browser-electron/entry-settings-routes.js'
+import { SettingsStore } from '../lib/browser-electron/settings-store.js'
+import { createServer, request as httpRequest } from 'node:http'
+import { once } from 'node:events'
 
 function receipt(tool = 'dsh_browser_snapshot', outcome = 'ok') {
   return {
@@ -50,6 +54,40 @@ test('persistent audit retention keeps the newest bounded entries', () => {
     store.prune()
   }
   assert.deepEqual(store.list().map(row => row.traceId), rows.slice(-2).map(row => row.traceId))
+})
+
+
+test('forwarded callers cannot change audit persistence or retention settings', async () => {
+  const settings = new SettingsStore(join(mkdtempSync(join(tmpdir(), 'dsh-audit-settings-')), 'settings.json'))
+  const server = createServer((req, res) => void handleSettingsRequest(req, res, settings))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const port = server.address().port
+    const write = async forwarded => await new Promise((resolve, reject) => {
+      const req = httpRequest({
+        host: '127.0.0.1', port, path: '/settings', method: 'PUT',
+        headers: {
+          'content-type': 'application/json',
+          origin: `http://127.0.0.1:${port}`,
+          'sec-fetch-site': 'same-origin',
+          ...forwarded ? { 'x-forwarded-for': '203.0.113.8' } : {},
+        },
+      }, resolve)
+      req.end(JSON.stringify({ audit: { persist: true, maxEntries: 10 } }))
+      req.on('error', reject)
+    })
+    const remote = await write(true)
+    assert.equal(remote.statusCode, 403)
+    assert.equal(settings.get().audit.persist, false)
+    const local = await write(false)
+    assert.equal(local.statusCode, 200)
+    assert.equal(settings.get().audit.persist, true)
+    assert.equal(settings.get().audit.maxEntries, 10)
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
 })
 
 test('a crash-truncated tail cannot swallow the next completed receipt', () => {

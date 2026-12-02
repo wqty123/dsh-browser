@@ -9,6 +9,7 @@ import type { SettingsStore } from './settings-store.ts'
 import { sameOrigin } from './settings-route.ts'
 import {
   authenticatedRoute,
+  isDirectLoopback,
   pairedRoute,
   type BrowserConnection,
   type BrowserHttpHandler,
@@ -173,6 +174,13 @@ export async function handleSettingsRequest(
   try {
     const text = await readTextBody(request)
     const patch: unknown = text.trim() === '' ? {} : JSON.parse(text)
+    // Retention and persistence of forensic evidence are machine-local security controls. A
+    // forwarded operator may change ordinary settings remotely, but must not erase or suppress
+    // the audit trail of the machine that actually ran the actions.
+    if (typeof patch === 'object' && patch !== null && Object.prototype.hasOwnProperty.call(patch, 'audit') && !isDirectLoopback(request)) {
+      json(403, { ok: false, error: 'audit-settings-require-local-request' })
+      return
+    }
     const before = carrierSettingsKey(settings.get())
     const updated = settings.update(patch)
     // Changed carrier settings are a request to switch carriers, not just values to store. The
