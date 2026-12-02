@@ -109,11 +109,20 @@ export interface ToolBrowserState {
   snapshotCostByTask: Map<string, { snapshots: number; characters: number; estimatedTokens: number; diffSnapshots: number; diffCharacters: number; fullCharacters: number }>
 }
 
-export function createState(authority = new SessionAuthority()): ToolBrowserState {
-  return {
-    authority, sessionsByTask: authority.sessions, pendingOpens: authority.pending, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), panelUrlByTask: authority.panels, pendingPanelOpens: new Map(), snapshotCostByTask: new Map(),
+export function createState(authority?: SessionAuthority): ToolBrowserState {
+  let state!: ToolBrowserState
+  const ownedAuthority = authority ?? new SessionAuthority({
+    observe: event => {
+      if (event.step !== 'detach' || event.key === undefined) return
+      state.snapshotCostByTask.delete(event.key)
+      state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
+    },
+  })
+  state = {
+    authority: ownedAuthority, sessionsByTask: ownedAuthority.sessions, pendingOpens: ownedAuthority.pending, snapshotBaselines: new Map(), configRestrictedTo: undefined,
+    restrictedByTask: new Map(), panelUrlByTask: ownedAuthority.panels, pendingPanelOpens: new Map(), snapshotCostByTask: new Map(),
   }
+  return state
 }
 
 /** Every live state, for the test hook (introspection only, never shared). */
