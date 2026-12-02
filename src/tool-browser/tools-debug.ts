@@ -37,6 +37,17 @@ const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { check: { type: 'json', required: true } } },
 ] as const
 
+function evidenceUrl(value: unknown): string {
+  try {
+    const url = new URL(String(value))
+    url.username = ''
+    url.password = ''
+    url.hash = ''
+    for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
+    return url.toString()
+  } catch { return String(value) }
+}
+
 export function debugTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, takeovers, timeoutMs, maxWaitMs, execution } = scope
   const tools: ToolDefinition[] = []
@@ -334,27 +345,31 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       },
       render: (args, value) => {
         const rows = value.entries as ProbeRow[]
-        if (rows.length === 0) return [{ type: 'text', text: 'No responses recorded yet.' }]
         if (args.format === 'har') {
-          const entries = rows.map(row => ({
-            startedDateTime: new Date(Number(row.at) || Date.now()).toISOString(),
-            time: Number(row.ms) || 0,
-            request: { method: String(row.method), url: String(row.finalUrl || row.url) },
-            response: {
-              status: Number(row.status) || 0,
-              content: { size: Number(row.decodedBytes || row.bytes || 0), mimeType: String(row.type || '') },
-              transferSize: Number(row.bytes || row.encodedBytes || 0),
-              _dsh: {
-                kind: String(row.kind || ''), protocol: String(row.protocol || ''), initiator: String(row.initiator || ''),
-                // Explicit evidence boundary: the probe never copies response bodies, so this
-                // HAR-like trace is safe to persist or hand to a model without redacting secrets.
-                bodyIncluded: false,
+          const entries = rows.map(row => {
+            const finalUrl = typeof row.finalUrl === 'string' && row.finalUrl !== '' ? evidenceUrl(row.finalUrl) : undefined
+            const decoded = row.decodedBytes !== undefined ? Number(row.decodedBytes) : Number(row.bytes || 0)
+            return {
+              startedDateTime: new Date(Number(row.at) || Date.now()).toISOString(),
+              time: Number(row.ms) || 0,
+              request: { method: String(row.method), url: evidenceUrl(row.url) },
+              response: {
+                status: Number(row.status) || 0,
+                ...finalUrl !== undefined ? { redirectURL: finalUrl } : {},
+                content: { size: decoded, mimeType: String(row.type || '') },
+                transferSize: row.kind === 'resource' && row.transferSize !== undefined ? Number(row.transferSize) : -1,
+                _dsh: {
+                  kind: String(row.kind || ''), protocol: String(row.protocol || ''), initiator: String(row.initiator || ''),
+                  redirected: row.redirected === true || finalUrl !== undefined,
+                  bodyIncluded: false,
+                },
               },
-            },
-            timings: row.timing ?? {},
-          }))
+              timings: row.timing ?? {},
+            }
+          })
           return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) }]
         }
+        if (rows.length === 0) return [{ type: 'text', text: 'No responses recorded yet.' }]
         if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
         return [{ type: 'text', text: rows.map(row => {
           const parts = []
