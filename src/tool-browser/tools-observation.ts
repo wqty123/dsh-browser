@@ -160,7 +160,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           diff: { type: 'string' },
         },
       },
-      render: (args, value) => [{ type: 'text', text: typeof value.diff === 'string' ? value.diff : formatSnapshot(value, { coords: args.coords === true }) }],
+      render: (args, value) => [{ type: 'text', text: typeof value.diff === 'string' ? `${value.diff}${challengeBanner(value.challenge)}` : formatSnapshot(value, { coords: args.coords === true }) }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
