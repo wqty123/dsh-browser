@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stagePublishManifest } from '../scripts/publish-manifest.mjs'
-import { missingConsumerPaths, zeroByteFiles, CONSUMER_PATHS } from '../scripts/pack.mjs'
+import { missingConsumerPaths, zeroByteFiles, CONSUMER_PATHS, releaseEvidence } from '../scripts/pack.mjs'
 
 test('the staged manifest keeps the files list that governs the tarball', () => {
   const manifest = {
@@ -45,4 +45,25 @@ test('an empty file in the staged tree is reported, so it cannot be published', 
     writeFileSync(join(root, 'dsh-host-patch', 'ok.json'), '{}')
     assert.deepEqual(zeroByteFiles(root), ['dsh-host-patch/v023-alpha3-revision4.json.gz'])
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('release evidence records tarball digest, size, toolchain, and dependency ranges', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-pack-evidence-'))
+  try {
+    const tarball = join(root, 'release.tgz')
+    writeFileSync(tarball, 'release-bytes')
+    const evidence = releaseEvidence(tarball, {
+      name: 'dsh-builtin-browser', version: '1.2.1',
+      dependencies: { katex: '0.16.25' }, peerDependencies: { '@deepseek-ai/cordis': 'workspace:^' },
+    }, { integrity: 'sha512-test', shasum: 'abc', files: [{}] })
+    assert.equal(evidence.schema, 'dsh.browser.release-evidence/v1')
+    assert.equal(evidence.tarball.bytes, 13)
+    assert.match(evidence.tarball.sha256, /^[0-9a-f]{64}$/)
+    assert.equal(evidence.tarball.npmIntegrity, 'sha512-test')
+    assert.equal(evidence.tarball.fileCount, 1)
+    assert.equal(evidence.dependencies.dependencies.katex, '0.16.25')
+    assert.equal(JSON.stringify(evidence).includes('release-bytes'), false, 'evidence contains metadata, not package contents')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

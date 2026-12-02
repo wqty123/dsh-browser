@@ -11,6 +11,8 @@
 
 Browse in the DSH sidebar and add formatted page selections to the conversation. On supported Desktop hosts, the Agent operates the same page you are watching; tabs and action history belong to their own tasks. [1.2.0 release changes](CHANGELOG.md)
 
+Release packing writes a sibling `<tarball>.evidence.json` with the package version, tarball byte count/SHA-256, npm integrity metadata, toolchain, and dependency ranges; publish that evidence beside the tarball so installers can verify what was released.
+
 ![Browser carriers: Desktop sidebar, isolated Web sidebar, and explicitly selected Chrome or Edge](assets/browser-carriers.svg)
 
 ## Quick start
