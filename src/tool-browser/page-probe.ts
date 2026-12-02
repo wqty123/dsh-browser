@@ -152,7 +152,11 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
           at: meta.at, kind: 'xhr', method: meta.method, url: short(meta.url, 300), status: this.status || 0,
           type: short(type, 80), ms: Date.now() - meta.at,
           bytes: positive((() => { try { return this.getResponseHeader('content-length') } catch (error) { return 0 } })()),
-          finalUrl: this.responseURL && this.responseURL !== meta.url ? short(this.responseURL, 300) : '',
+          finalUrl: (() => {
+            if (!this.responseURL || this.responseURL === meta.url) return ''
+            try { if (this.responseURL === new URL(meta.url, location.href).href) return '' } catch (error) { /* compare literally below */ }
+            return short(this.responseURL, 300)
+          })(),
         })
         this.removeEventListener('loadend', done)
       }
