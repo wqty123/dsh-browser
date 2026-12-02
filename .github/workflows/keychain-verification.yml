@@ -1,0 +1,45 @@
+name: OS keychain verification
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/keychain-verification.yml'
+      - 'tools/verify-keychain-host.mjs'
+      - 'src/browser-electron/credential-vault.ts'
+      - 'src/browser-electron/electron-paths.ts'
+      - 'src/browser-electron/paths.ts'
+      - 'assets/browser-policy.mjs'
+      - 'scripts/install-electron.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.x
+          check-latest: true
+          package-manager-cache: false
+      - name: Provision Electron
+        run: node scripts/install-electron.mjs
+      - name: Verify Linux Secret Service
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnome-keyring dbus-x11 libsecret-tools xvfb
+          xvfb-run -a dbus-run-session -- sh -c 'printf test | gnome-keyring-daemon --login --components=secrets >/dev/null 2>&1 || true; printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 || true; XDG_CURRENT_DESKTOP=GNOME DSH_KEYCHAIN_VERIFY_NO_SANDBOX=1 node tools/verify-keychain-host.mjs --require-os'
+      - name: Verify macOS or Windows keychain
+        if: runner.os != 'Linux'
+        env:
+          DSH_KEYCHAIN_VERIFY_NO_SANDBOX: '1'
+        run: node tools/verify-keychain-host.mjs --require-os

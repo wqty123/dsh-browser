@@ -12,7 +12,8 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const moduleUrl = pathToFileURL(resolve(root, 'lib/browser-electron/credential-vault.js')).href
+const builtModule = resolve(root, 'lib/browser-electron/credential-vault.js')
+const moduleUrl = pathToFileURL(existsSync(builtModule) ? builtModule : resolve(root, 'src/browser-electron/credential-vault.ts')).href
 
 export function mergeBackendReports(nodeReport, electronReport) {
   const backends = [...nodeReport.backends.filter(entry => entry.backend !== 'electron-safe-storage' && entry.backend !== 'macos-keychain')]
@@ -36,7 +37,7 @@ export function mergeBackendReports(nodeReport, electronReport) {
 async function verifyThroughElectron(root, backendModuleUrl) {
   let electron
   try {
-    const { resolveElectronPath } = await import(pathToFileURL(resolve(root, 'lib/browser-electron/electron-paths.js')).href)
+    const { resolveElectronPath } = await import(pathToFileURL(existsSync(resolve(root, 'lib/browser-electron/electron-paths.js')) ? resolve(root, 'lib/browser-electron/electron-paths.js') : resolve(root, 'src/browser-electron/electron-paths.ts')).href)
     electron = resolveElectronPath()
   } catch {
     return undefined
@@ -46,21 +47,20 @@ async function verifyThroughElectron(root, backendModuleUrl) {
   const output = join(directory, 'report.json')
   writeFileSync(runner, `import { app } from 'electron'
 import { writeFileSync } from 'node:fs'
-try {
-  await app.whenReady()
+app.whenReady().then(async () => {
   const { verifyOperatingSystemKeychains } = await import(process.env.DSH_KEYCHAIN_VERIFY_MODULE)
   const report = await verifyOperatingSystemKeychains()
   writeFileSync(process.env.DSH_KEYCHAIN_VERIFY_OUTPUT, JSON.stringify(report))
   app.exit(0)
-} catch (error) {
+}).catch(error => {
   console.error(error instanceof Error ? error.message : String(error))
   app.exit(2)
-}
+})
 `, { mode: 0o600 })
   try {
     const env = { ...process.env, DSH_KEYCHAIN_VERIFY_MODULE: backendModuleUrl, DSH_KEYCHAIN_VERIFY_OUTPUT: output }
     delete env.ELECTRON_RUN_AS_NODE
-    const result = spawnSync(electron, [runner], { env, encoding: 'utf8', timeout: 15_000 })
+    const result = spawnSync(electron, [...process.env.DSH_KEYCHAIN_VERIFY_NO_SANDBOX === '1' ? ['--no-sandbox'] : [], runner], { env, encoding: 'utf8', timeout: 60_000 })
     if (result.status !== 0 || !existsSync(output)) return { error: (result.stderr || result.error?.message || `electron exited ${result.status}`).slice(0, 200) }
     return { report: JSON.parse(readFileSync(output, 'utf8')) }
   } finally {
