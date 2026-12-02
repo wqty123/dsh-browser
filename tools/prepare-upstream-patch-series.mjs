@@ -29,8 +29,18 @@ function renumber(raw, index, total) {
   if (match === null) throw new Error('missing format-patch subject')
   const subject = match[0]
   const rewritten = subject.replace(/^Subject: \[PATCH[^\]]*\]/, `Subject: [PATCH ${String(index).padStart(2, '0')}/${total}]`)
-  if (rewritten === subject) throw new Error('subject does not carry patch numbering')
   return text.slice(0, match.index) + rewritten + text.slice((match.index ?? 0) + subject.length)
+}
+
+function completeSubject(text) {
+  const lines = text.split('\n')
+  const start = lines.findIndex(line => line.startsWith('Subject: '))
+  if (start === -1) return undefined
+  let subject = lines[start].replace(/^Subject: \[PATCH[^\]]*\] ?/, '')
+  for (let index = start + 1; index < lines.length && lines[index].startsWith(' '); index++) {
+    subject += ` ${lines[index].trim()}`
+  }
+  return subject
 }
 
 export function prepareUpstreamSeries(release = 'main', output) {
@@ -55,7 +65,7 @@ export function prepareUpstreamSeries(release = 'main', output) {
     if (level === undefined) throw new Error(`no upstream capability level assigned for patch ${index}; update CAPABILITY_LEVELS deliberately`)
     const outputName = basename(name)
     writeFileSync(join(output, outputName), renumber(raw, index, total))
-    const subject = raw.toString().split('\n').find(line => line.startsWith('Subject: '))?.replace(/^Subject: \[PATCH[^\]]*\] ?/, '')
+    const subject = completeSubject(raw.toString())
     return { file: outputName, commit: patch.commit, capabilityLevel: level, subject }
   })
   const metadata = {

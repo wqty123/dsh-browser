@@ -29,6 +29,7 @@ test('main upstream patch series is manifest-verified, renumbered and capability
     'L1', 'L1', 'L1', 'L3', 'L1', 'L3', 'L2', 'L4', 'L4', 'L1',
     'L2', 'L2', 'L2', 'L2', 'L2', 'L2', 'L2', 'L3', 'L5',
   ])
+  assert.equal(metadata.patches[2].subject, 'feat(desktop): report resolved and running main-extension status')
   const total = metadata.patches.length
   for (const [index, patch] of metadata.patches.entries()) {
     const text = readFileSync(join(output, patch.file), 'utf8')
