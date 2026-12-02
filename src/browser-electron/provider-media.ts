@@ -29,14 +29,27 @@ function entryExists(path: string): boolean {
   }
 }
 
-async function downloadEvidence(path: string): Promise<Pick<BrowserDownloadResult, 'bytes' | 'sha256'>> {
+export async function downloadEvidence(path: string, signal?: AbortSignal): Promise<Pick<BrowserDownloadResult, 'bytes' | 'sha256'>> {
+  signal?.throwIfAborted()
   const hash = createHash('sha256')
   let bytes = 0
-  for await (const chunk of createReadStream(path)) {
-    bytes += chunk.length
-    hash.update(chunk)
+  const stream = createReadStream(path)
+  const abort = (): void => {
+    const reason = signal?.reason instanceof Error ? signal.reason : new Error('browser: download cancelled')
+    stream.destroy(reason)
   }
-  return { bytes, sha256: hash.digest('hex') }
+  signal?.addEventListener('abort', abort, { once: true })
+  try {
+    for await (const chunk of stream) {
+      signal?.throwIfAborted()
+      bytes += chunk.length
+      hash.update(chunk)
+    }
+    signal?.throwIfAborted()
+    return { bytes, sha256: hash.digest('hex') }
+  } finally {
+    signal?.removeEventListener('abort', abort)
+  }
 }
 
 /**
@@ -213,8 +226,9 @@ export abstract class ProviderMedia extends ProviderInteraction {
     )
     let evidence: Pick<BrowserDownloadResult, 'bytes' | 'sha256'> = {}
     try {
-      evidence = await downloadEvidence(savePath)
-    } catch {
+      evidence = await downloadEvidence(savePath, signal)
+    } catch (error) {
+      if (signal?.aborted === true) throw error
       // The file itself is the primary artifact. Evidence omission is explicit in the result shape;
       // deleting an otherwise successful download because a local hash read failed would be worse.
     }
