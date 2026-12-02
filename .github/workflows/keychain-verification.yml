@@ -27,6 +27,7 @@ jobs:
         with:
           node-version: 24.x
           check-latest: true
+          package-manager-cache: false
       - name: Provision Electron
         run: node scripts/install-electron.mjs
       - name: Verify Linux Secret Service
