@@ -32,6 +32,11 @@ function provider(id, calls) {
       if (operation === 'a11y') return { ok: true, value: { url: 'https://example.test/', count: 0, nodes: [], truncated: false } }
       if (operation === 'waitFor') return { ok: true, value: { ready: true, reason: 'condition met' } }
       if (operation === 'detectChallenge') return { ok: true, value: { blocked: false } }
+      if (operation === 'setValue') return { ok: true, value: { method: 'input', value: 'x' } }
+      if (operation === 'check') return { ok: true, value: { checked: true } }
+      if (operation === 'selectOption') return { ok: true, value: { value: 'v', text: 't' } }
+      if (operation === 'clearField') return { ok: true, value: { cleared: true } }
+      if (operation === 'fillForm') return { ok: true, value: { fields: [], submitted: false } }
       return { ok: true, value: null }
     }
     return name === 'exists' ? true : id
@@ -84,7 +89,7 @@ test('all session operations dispatch to the panel provider even when the defaul
     const before = calls.length
     await runtime[method](session, {})
     assert.equal(calls.length, before + 1, method)
-    const dispatched = ['snapshot', 'a11y', 'waitFor', 'detectChallenge'].includes(method) ? 'pageOperation' : method
+    const dispatched = ['snapshot', 'a11y', 'waitFor', 'detectChallenge', 'fillForm', 'setValue', 'check', 'selectOption', 'clearField'].includes(method) ? 'pageOperation' : method
     assert.deepEqual(calls.at(-1).slice(0, 3), ['sidebar', dispatched, session], method)
   }
   await runtime.close(session)

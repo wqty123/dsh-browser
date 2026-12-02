@@ -423,6 +423,11 @@ export type BrowserPageOperationRequest =
   | ({ readonly operation: 'scrape' } & BrowserScrapeRequest)
   | ({ readonly operation: 'content' } & BrowserContentRequest)
   | ({ readonly operation: 'getValue' } & BrowserGetValueRequest)
+  | ({ readonly operation: 'setValue' } & BrowserSetValueRequest)
+  | ({ readonly operation: 'check' } & BrowserCheckRequest)
+  | ({ readonly operation: 'selectOption' } & BrowserSelectRequest)
+  | ({ readonly operation: 'clearField' } & BrowserClearRequest)
+  | ({ readonly operation: 'fillForm' } & BrowserFillRequest)
 
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
 export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary'
@@ -755,14 +760,6 @@ export interface BrowserProvider {
    * request carries a `target`. Honor `signal` for cancellation.
    */
   type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<BrowserTypeResult>
-  /** Set one element's value (native setter + input/change events). */
-  setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult>
-  /** Check or uncheck one checkbox/radio. */
-  check(session: BrowserSessionId, request: BrowserCheckRequest, signal?: AbortSignal): Promise<{ readonly checked: boolean }>
-  /** Select one option of a `<select>`. */
-  selectOption(session: BrowserSessionId, request: BrowserSelectRequest, signal?: AbortSignal): Promise<BrowserSelectResult>
-  /** Clear one input/textarea/contenteditable (or uncheck). */
-  clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }>
   /** Scroll the active tab. Honor `signal` for cancellation. */
   scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void>
   /** Go back in the active tab's history. Honor `signal` for cancellation. */
@@ -771,8 +768,6 @@ export interface BrowserProvider {
   forward(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
   /** Press one named key (Enter/Tab/arrows/…). Honor `signal` for cancellation. */
   key(session: BrowserSessionId, request: BrowserKeyRequest, signal?: AbortSignal): Promise<void>
-  /** Fill a form's fields in one batch. Honor `signal` for cancellation. */
-  fillForm(session: BrowserSessionId, request: BrowserFillRequest, signal?: AbortSignal): Promise<BrowserFillResult>
   /** Capture the current page. Honor `signal` for cancellation. */
   screenshot(session: BrowserSessionId, request?: BrowserScreenshotRequest, signal?: AbortSignal): Promise<BrowserScreenshotResult>
   /**

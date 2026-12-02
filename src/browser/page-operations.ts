@@ -8,7 +8,7 @@
  */
 
 import type { PageEpoch } from './invocation.ts'
-import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
+import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserSetValueRequest, BrowserSetValueResult, BrowserCheckRequest, BrowserSelectRequest, BrowserSelectResult, BrowserClearRequest, BrowserFillRequest, BrowserFillResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
 
 /** The narrow runtime surface needed by typed fixed operations. */
 export interface PageOperationRunner {
@@ -65,6 +65,82 @@ export async function readPageValue(
     throw new Error('browser: fixed page operation getValue returned an invalid result')
   }
   return candidate as BrowserGetValueResult
+}
+
+
+/** Set one element value through the fixed form operation. */
+export async function setPageValue(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserSetValueRequest,
+  signal?: AbortSignal,
+): Promise<BrowserSetValueResult> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'setValue', ...request }, signal), 'setValue')
+  const candidate = value as Partial<BrowserSetValueResult> | null
+  if (candidate === null || typeof candidate !== 'object' || typeof candidate.method !== 'string' || typeof candidate.value !== 'string') {
+    throw new Error('browser: fixed page operation setValue returned an invalid result')
+  }
+  return candidate as BrowserSetValueResult
+}
+
+/** Check or uncheck one control through the fixed form operation. */
+export async function checkPageControl(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserCheckRequest,
+  signal?: AbortSignal,
+): Promise<{ readonly checked: boolean }> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'check', ...request }, signal), 'check')
+  const candidate = value as Partial<{ readonly checked: boolean }> | null
+  if (candidate === null || typeof candidate !== 'object' || typeof candidate.checked !== 'boolean') {
+    throw new Error('browser: fixed page operation check returned an invalid result')
+  }
+  return candidate as { readonly checked: boolean }
+}
+
+/** Select one option through the fixed form operation. */
+export async function selectPageOption(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserSelectRequest,
+  signal?: AbortSignal,
+): Promise<BrowserSelectResult> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'selectOption', ...request }, signal), 'selectOption')
+  const candidate = value as Partial<BrowserSelectResult> | null
+  if (candidate === null || typeof candidate !== 'object' || typeof candidate.value !== 'string' || typeof candidate.text !== 'string') {
+    throw new Error('browser: fixed page operation selectOption returned an invalid result')
+  }
+  return candidate as BrowserSelectResult
+}
+
+/** Clear one field through the fixed form operation. */
+export async function clearPageField(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserClearRequest,
+  signal?: AbortSignal,
+): Promise<{ readonly cleared: boolean }> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'clearField', ...request }, signal), 'clearField')
+  const candidate = value as Partial<{ readonly cleared: boolean }> | null
+  if (candidate === null || typeof candidate !== 'object' || typeof candidate.cleared !== 'boolean') {
+    throw new Error('browser: fixed page operation clearField returned an invalid result')
+  }
+  return candidate as { readonly cleared: boolean }
+}
+
+/** Fill a form batch through the fixed form operation. */
+export async function fillPageForm(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserFillRequest,
+  signal?: AbortSignal,
+): Promise<BrowserFillResult> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'fillForm', ...request }, signal), 'fillForm')
+  const candidate = value as Partial<BrowserFillResult> | null
+  if (candidate === null || typeof candidate !== 'object' || !Array.isArray(candidate.fields) || typeof candidate.submitted !== 'boolean') {
+    throw new Error('browser: fixed page operation fillForm returned an invalid result')
+  }
+  return candidate as BrowserFillResult
 }
 
 /** Produce an AI-friendly page inventory through the fixed snapshot operation. */
