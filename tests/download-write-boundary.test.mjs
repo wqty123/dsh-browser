@@ -4,6 +4,7 @@ import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import vm from 'node:vm'
+import { createHash } from 'node:crypto'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { tabIn } from './canonical-fixtures.mjs'
 
@@ -56,7 +57,10 @@ test('download leaves an existing .part hard link and its outside target untouch
     const target = path.join(directory, 'report.txt')
     fs.writeFileSync(outside, 'keep outside data')
     fs.linkSync(outside, target + '.part')
-    await provider.download(session, { url: 'https://example.com/file', savePath: target })
+    const downloaded = await provider.download(session, { url: 'https://example.com/file', savePath: target })
+    const bytes = Buffer.from('downloaded bytes')
+    assert.equal(downloaded.bytes, bytes.length)
+    assert.equal(downloaded.sha256, createHash('sha256').update(bytes).digest('hex'))
     assert.equal(fs.readFileSync(outside, 'utf8'), 'keep outside data')
     assert.equal(fs.readFileSync(target + '.part', 'utf8'), 'keep outside data')
     assert.equal(fs.readFileSync(target, 'utf8'), 'downloaded bytes')
