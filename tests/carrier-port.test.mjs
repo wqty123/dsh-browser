@@ -37,3 +37,11 @@ test('fixed page operations are a mandatory carrier port and never fall back to 
   )
   assert.equal(executed, false)
 })
+
+test('structured scraping is a fixed page operation, not a bespoke carrier method', async t => {
+  const ctx = new Context()
+  new BrowserRuntime(ctx)
+  t.after(() => ctx.fiber.dispose())
+  assert.equal('scrape' in ctx.browser, false)
+  assert.equal('scrape' in new ElectronBrowserProvider({ createView: () => undefined, destroyView() {} }), false)
+})

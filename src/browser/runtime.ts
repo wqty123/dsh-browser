@@ -37,8 +37,6 @@ import type {
   BrowserOpenRequest,
   BrowserPreviewFrame,
   BrowserProvider,
-  BrowserScrapeRequest,
-  BrowserScrapeResult,
   BrowserScreenshotRequest,
   BrowserScreenshotResult,
   BrowserSelectRequest,
@@ -481,11 +479,6 @@ export class BrowserRuntime extends Service {
   /** Read one element's value through the selected provider. */
   async getValue(session: BrowserSessionId, request: BrowserGetValueRequest, signal?: AbortSignal): Promise<BrowserGetValueResult> {
     return this.resolveProvider(session).getValue(session, request, signal)
-  }
-
-  /** Extract structured data through the selected provider. */
-  async scrape(session: BrowserSessionId, request: BrowserScrapeRequest, signal?: AbortSignal): Promise<BrowserScrapeResult> {
-    return this.resolveProvider(session).scrape(session, request, signal)
   }
 
   /** Capture the current page through the selected provider. */

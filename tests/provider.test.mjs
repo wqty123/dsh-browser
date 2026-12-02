@@ -11,6 +11,7 @@ import { makeHost } from './helpers/provider-host.mjs'
 import { readTabHandle, resolveSessionHandle } from '../lib/browser/handles.js'
 import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
+import { scrapePageOperation } from './helpers/scrape-page-operation.mjs'
 
 
 test('source binding retains the exact adopted page and destroys only the unused placeholder', async () => {
@@ -692,7 +693,7 @@ test('scrape extracts items through static CSS fields', async () => {
   })
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
-  const r = await p.scrape(sid, {
+  const r = await scrapePageOperation(p, sid, {
     item: 'div.card',
     fields: [{ name: 'title', selector: 'h3' }, { name: 'url', selector: 'a@href' }],
     offset: 1,
@@ -705,7 +706,7 @@ test('scrape extracts items through static CSS fields', async () => {
   assert.match(lastExpr, /a@href/)
   assert.match(lastExpr, /const offset = 1/)
   assert.match(lastExpr, /const limit = 1/)
-  await p.scrape(sid, { item: 'div.card', fields: [{ name: 'title', selector: 'h3' }], limit: 0 })
+  await scrapePageOperation(p, sid, { item: 'div.card', fields: [{ name: 'title', selector: 'h3' }], limit: 0 })
   assert.match(lastExpr, /const limit = 0/, 'limit zero stays zero so a caller can count matches without rows')
   await p.close(sid)
 })
