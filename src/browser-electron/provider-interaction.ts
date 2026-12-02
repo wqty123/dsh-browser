@@ -60,6 +60,11 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (request.operation === 'fillSavedLogin') return this.fillSavedLoginOperation(session, request, signal)
     if (request.operation === 'waitFor') return { ok: true, value: await this.waitForOperation(session, request, signal) }
     if (request.operation === 'a11y') return { ok: true, value: await this.a11yOperation(session, request, signal) }
+    if (request.operation === 'setValue') return { ok: true, value: await this.setValue(session, request, signal) }
+    if (request.operation === 'check') return { ok: true, value: await this.check(session, request, signal) }
+    if (request.operation === 'selectOption') return { ok: true, value: await this.selectOption(session, request, signal) }
+    if (request.operation === 'clearField') return { ok: true, value: await this.clearField(session, request, signal) }
+    if (request.operation === 'fillForm') return { ok: true, value: await this.fillForm(session, request, signal) }
     if (request.operation === 'scrape' || request.operation === 'content' || request.operation === 'getValue') {
       const host: ScrapeOperationHost & ContentOperationHost & GetValueOperationHost = {
         contentMaxChars: this.contentMaxChars,
@@ -504,7 +509,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
    * controlled inputs included) plus input/change events, handles
    * select/checkbox/radio/contenteditable, and optionally submits the form.
    */
-  async fillForm(session: BrowserSessionId, request: BrowserFillRequest, signal?: AbortSignal): Promise<BrowserFillResult> {
+  protected async fillForm(session: BrowserSessionId, request: BrowserFillRequest, signal?: AbortSignal): Promise<BrowserFillResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -686,7 +691,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Set one element's value (native setter + input/change, React-friendly). */
-  async setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult> {
+  protected async setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -740,7 +745,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Check or uncheck one checkbox/radio. */
-  async check(session: BrowserSessionId, request: BrowserCheckRequest, signal?: AbortSignal): Promise<{ readonly checked: boolean }> {
+  protected async check(session: BrowserSessionId, request: BrowserCheckRequest, signal?: AbortSignal): Promise<{ readonly checked: boolean }> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -768,7 +773,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Select one option of a <select>, by value, visible text, or index. */
-  async selectOption(session: BrowserSessionId, request: BrowserSelectRequest, signal?: AbortSignal): Promise<BrowserSelectResult> {
+  protected async selectOption(session: BrowserSessionId, request: BrowserSelectRequest, signal?: AbortSignal): Promise<BrowserSelectResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -802,7 +807,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Clear one input/textarea/contenteditable (or uncheck a checkbox/radio). */
-  async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
+  protected async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()

@@ -8,7 +8,7 @@
  */
 
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
-import { a11yPage, contentPage, detectPageChallenge, readPageEpoch, readPageValue, scrapePage, snapshotPage, waitForPage } from './page-operations.ts'
+import { a11yPage, checkPageControl, clearPageField, contentPage, detectPageChallenge, fillPageForm, readPageEpoch, readPageValue, scrapePage, selectPageOption, setPageValue, snapshotPage, waitForPage } from './page-operations.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -452,27 +452,27 @@ export class BrowserRuntime extends Service {
 
   /** Fill a form's fields in one batch through the selected provider. */
   async fillForm(session: BrowserSessionId, request: BrowserFillRequest, signal?: AbortSignal): Promise<BrowserFillResult> {
-    return this.resolveProvider(session).fillForm(session, request, signal)
+    return fillPageForm(this, session, request, signal)
   }
 
   /** Set one element's value through the selected provider. */
   async setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult> {
-    return this.resolveProvider(session).setValue(session, request, signal)
+    return setPageValue(this, session, request, signal)
   }
 
   /** Check or uncheck one checkbox/radio through the selected provider. */
   async check(session: BrowserSessionId, request: BrowserCheckRequest, signal?: AbortSignal): Promise<{ readonly checked: boolean }> {
-    return this.resolveProvider(session).check(session, request, signal)
+    return checkPageControl(this, session, request, signal)
   }
 
   /** Select one option of a `<select>` through the selected provider. */
   async selectOption(session: BrowserSessionId, request: BrowserSelectRequest, signal?: AbortSignal): Promise<BrowserSelectResult> {
-    return this.resolveProvider(session).selectOption(session, request, signal)
+    return selectPageOption(this, session, request, signal)
   }
 
   /** Clear one element through the selected provider. */
   async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
-    return this.resolveProvider(session).clearField(session, request, signal)
+    return clearPageField(this, session, request, signal)
   }
 
   /** Read one element's value by composing the carrier's fixed value operation. */

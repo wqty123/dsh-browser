@@ -120,6 +120,11 @@ test('page observation, readiness, and challenge projections compose the fixed o
       if (request.operation === 'detectChallenge') return { ok: true, value: { blocked: false, reason: 'no challenge' } }
       if (request.operation === 'pageEpoch') return { ok: true, value: { frameId: 'frame', loaderId: 'loader', url: 'https://example.test/' } }
       if (request.operation === 'fillSavedLogin') return { ok: true, value: { filled: 2, username: true, password: true } }
+      if (request.operation === 'setValue') return { ok: true, value: { method: 'input', value: 'x' } }
+      if (request.operation === 'check') return { ok: true, value: { checked: true } }
+      if (request.operation === 'selectOption') return { ok: true, value: { value: 'cn', text: 'China' } }
+      if (request.operation === 'clearField') return { ok: true, value: { cleared: true } }
+      if (request.operation === 'fillForm') return { ok: true, value: { fields: [{ ok: true, target: 'name' }], submitted: false } }
       return { ok: false, exception: 'unexpected operation' }
     },
   })
@@ -129,7 +134,12 @@ test('page observation, readiness, and challenge projections compose the fixed o
   assert.deepEqual(await ctx.browser.detectChallenge('browser:session'), { blocked: false, reason: 'no challenge' })
   assert.deepEqual(await ctx.browser.pageEpoch('browser:session'), { frameId: 'frame', loaderId: 'loader', url: 'https://example.test/' })
   assert.deepEqual(await ctx.browser.fillSavedLogin('browser:session', { credentialId: 'cred', origin: 'https://example.test' }), { ok: true, value: { filled: 2, username: true, password: true } })
-  assert.deepEqual(operations, ['snapshot', 'a11y', 'waitFor', 'detectChallenge', 'pageEpoch', 'fillSavedLogin'])
+  assert.deepEqual(await ctx.browser.setValue('browser:session', { target: { by: 'css', value: '#x' }, value: 'x' }), { method: 'input', value: 'x' })
+  assert.deepEqual(await ctx.browser.check('browser:session', { target: { by: 'css', value: '#x' } }), { checked: true })
+  assert.deepEqual(await ctx.browser.selectOption('browser:session', { target: { by: 'css', value: '#x' }, optionText: 'China' }), { value: 'cn', text: 'China' })
+  assert.deepEqual(await ctx.browser.clearField('browser:session', { target: { by: 'css', value: '#x' } }), { cleared: true })
+  assert.deepEqual(await ctx.browser.fillForm('browser:session', { fields: [] }), { fields: [{ ok: true, target: 'name' }], submitted: false })
+  assert.deepEqual(operations, ['snapshot', 'a11y', 'waitFor', 'detectChallenge', 'pageEpoch', 'fillSavedLogin', 'setValue', 'check', 'selectOption', 'clearField', 'fillForm'])
 })
 
 test('history replay is runtime orchestration and preserves replay marker entries', async t => {
