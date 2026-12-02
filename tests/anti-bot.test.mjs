@@ -5,6 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { blockRetryDelayMs, challengeDetectSource, classifyBlock, fallbackRoutes, recoveryAdvice } from '../lib/browser/anti-bot.js'
+import { challengeBanner, reportChallenge } from '../lib/tool-browser/block-recovery.js'
 
 test('human verifications go to the human, never to a retry', () => {
   for (const [evidence, kind] of [
@@ -69,6 +70,26 @@ test('fallback routes: the site API first, then search, then archives', () => {
   assert.match(fallbackRoutes('https://shop.example/discount/50%off')[0].url, /bing\.com.*50%25off/u)
   assert.deepEqual(fallbackRoutes('about:blank'), [])
   assert.deepEqual(fallbackRoutes('not a url'), [])
+})
+
+
+test('challenge reports and banners project every optional field without inventing one', () => {
+  assert.deepEqual(reportChallenge({ blocked: false }, 'https://example.test/'), { blocked: false })
+  const minimal = reportChallenge({ blocked: true }, 'about:blank')
+  assert.equal(minimal.blocked, true)
+  assert.equal(minimal.kind, undefined)
+  assert.equal(minimal.fallbacks, undefined)
+  assert.equal(challengeBanner(undefined), '')
+  assert.equal(challengeBanner({ blocked: false }), '')
+  assert.match(challengeBanner(minimal), /CHALLENGE \(blocked\): human-verification/u)
+  const full = reportChallenge({ blocked: true, kind: 'rate-limit', reason: 'Rate limited', recovery: 'retry', status: 429 }, 'https://www.reddit.com/r/node/comments/abc/title/', true)
+  assert.equal(full.retried, true)
+  assert.equal(full.status, 429)
+  assert.ok(Array.isArray(full.fallbacks))
+  const banner = challengeBanner(full)
+  assert.match(banner, /CHALLENGE \(rate-limit, HTTP 429\): Rate limited/u)
+  assert.match(banner, /Already retried once/u)
+  assert.match(banner, /Fallback routes:\n  - api:/u)
 })
 
 test('the page-context detector is one self-contained expression, and the retry pause is tunable', () => {
