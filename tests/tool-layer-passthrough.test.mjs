@@ -240,4 +240,10 @@ test('snapshot diff renders only changed interactive elements after the baseline
   assert.doesNotMatch(second.diff, /Keep/u, 'unchanged rows stay out of the model-facing diff')
   const rendered = tools.get('dsh_browser_snapshot').output.render({ diff: true }, second)[0].text
   assert.equal(rendered, second.diff)
+  const challenged = tools.get('dsh_browser_snapshot').output.render({ diff: true }, { ...second, challenge: { blocked: true, kind: 'recaptcha', reason: 'Google reCAPTCHA verification', recovery: 'takeover', advice: 'Ask the human with dsh_browser_request_takeover.' } })[0].text
+  assert.match(challenged, /CHALLENGE \(recaptcha\).*dsh_browser_request_takeover/su)
+
+  elements = [{ ref: 1, kind: 'button', label: 'Keep', selector: '#keep', x: 30, y: 20 }]
+  const moved = await tools.get('dsh_browser_snapshot').execute({ diff: true, coords: true }, exec)
+  assert.match(moved.diff, /~ \[1\] button: Keep \{#keep\} \(30,20\) \(was button: Keep at 10,20\)/u)
 })

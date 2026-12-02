@@ -77,15 +77,15 @@ function snapshotIdentity(rows: readonly SnapshotRow[]): Map<string, SnapshotRow
   return keyed
 }
 
-function snapshotRowLine(row: SnapshotRow, prefix: string): string {
-  return `${prefix} [${row.ref}] ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}`
+function snapshotRowLine(row: SnapshotRow, prefix: string, coords = false): string {
+  return `${prefix} [${row.ref}] ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}${coords ? ` (${row.x},${row.y})` : ''}`
 }
 
 /**
  * Compact delta between two projected snapshots. Element refs remain fresh in `added`/`changed`;
  * removed rows keep their old labels only because their refs no longer address anything.
  */
-export function snapshotDiffReport(previous: { url: string; title?: string; elements: readonly SnapshotRow[] }, current: { url: string; title?: string; elements: readonly SnapshotRow[] }): string {
+export function snapshotDiffReport(previous: { url: string; title?: string; elements: readonly SnapshotRow[] }, current: { url: string; title?: string; elements: readonly SnapshotRow[] }, options: { coords?: boolean } = {}): string {
   const before = snapshotIdentity(previous.elements)
   const after = snapshotIdentity(current.elements)
   const added: SnapshotRow[] = []
@@ -94,15 +94,15 @@ export function snapshotDiffReport(previous: { url: string; title?: string; elem
   for (const [key, row] of after) {
     const old = before.get(key)
     if (old === undefined) added.push(row)
-    else if (old.kind !== row.kind || old.label !== row.label || old.frame !== row.frame) changed.push({ before: old, after: row })
+    else if (old.kind !== row.kind || old.label !== row.label || old.frame !== row.frame || (options.coords === true && (old.x !== row.x || old.y !== row.y))) changed.push({ before: old, after: row })
   }
   for (const [key, row] of before) if (!after.has(key)) removed.push(row)
   const lines = [`URL: ${current.url}${current.title !== undefined ? `\nTitle: ${current.title}` : ''}`]
   if (previous.url !== current.url) lines.push(`navigated: ${previous.url} -> ${current.url}`)
   const changeLines = [
-    ...added.map(row => snapshotRowLine(row, '+')),
+    ...added.map(row => snapshotRowLine(row, '+', options.coords === true)),
     ...removed.map(row => `- ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}`),
-    ...changed.map(({ before, after }) => `${snapshotRowLine(after, '~')} (was ${before.kind}: ${before.label})`),
+    ...changed.map(({ before, after }) => `${snapshotRowLine(after, '~', options.coords === true)} (was ${before.kind}: ${before.label}${options.coords === true ? ` at ${before.x},${before.y}` : ''})`),
   ]
   const limit = 60
   lines.push('', changeLines.length === 0 ? '(no interactive element changes)' : changeLines.slice(0, limit).join('\n'))
@@ -178,7 +178,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const baselineKey = `${key}\0${String(session)}`
       const previous = state.snapshotBaselines.get(baselineKey) as { url: string; title?: string; elements: readonly SnapshotRow[] } | undefined
       let diff: string | undefined
-      if (args.diff === true && previous !== undefined) diff = snapshotDiffReport(previous, projected)
+      if (args.diff === true && previous !== undefined) diff = snapshotDiffReport(previous, projected, { coords: args.coords === true })
       if (!state.snapshotBaselines.has(baselineKey) && state.snapshotBaselines.size >= 64) {
         const oldest = state.snapshotBaselines.keys().next()
         if (!oldest.done) state.snapshotBaselines.delete(oldest.value)
