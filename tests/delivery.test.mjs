@@ -16,6 +16,7 @@ process.env.DSH_HOME = home
 mkdirSync(join(home, 'dsh-builtin-browser-host'), { recursive: true })
 
 const { apply } = await import('../lib/tool-browser/index.js')
+const { planDownloadHandoff, executeDownloadHandoff } = await import('../lib/tool-browser/download-handoff.js')
 
 /** Write the settings document this test's plugin instance will read. */
 function settings(delivery) {
@@ -29,6 +30,30 @@ const savedFile = (() => {
   writeFileSync(path, 'x'.repeat(1024))
   return path
 })()
+
+test('the download handoff seam is a standalone planner and executor', async () => {
+  const plan = planDownloadHandoff('https://example.com/report.pdf', savedFile, {
+    tool: 'upload', args: { file_path: '{path}', size: '{size}' }, onFail: 'keep-local', sites: {},
+  })
+  assert.equal(plan.tool, 'upload')
+  assert.deepEqual(plan.args, { file_path: savedFile, size: '1024' })
+  const calls = []
+  const outcome = await executeDownloadHandoff({
+    setExecutor() {},
+    execute: async input => {
+      calls.push(input)
+      return { results: [{ callId: input.calls[0].id, result: { isError: false, value: { uploaded: true } } }], additionalContexts: [], concluded: false }
+    },
+  }, plan, {
+    signal: new AbortController().signal,
+    agent: { id: 'task-seam' },
+    deferContext() {},
+    concludeTurn() {},
+  }, savedFile)
+  assert.equal(calls.length, 1)
+  assert.deepEqual(outcome.handoff.value, { uploaded: true })
+})
+
 
 /** A context with a tools service that records the handoff call. */
 function makeContext(handoff = async () => ({ isError: false, value: { uploaded: true } }), batched = true) {
