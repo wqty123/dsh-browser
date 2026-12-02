@@ -197,6 +197,22 @@ test('dsh_browser_scrape reports required-field and type validation coverage', a
   )
 })
 
+test('network waterfall rendering adds only metadata on demand', () => {
+  const { ctx, tools } = makeContext({ browser: fakeBrowser() })
+  apply(ctx, { surface: 'tools' })
+  const network = tools.get('dsh_browser_network')
+  const entries = [{
+    method: 'GET', status: 200, kind: 'resource', ms: 55, url: 'https://cdn.test/app.js',
+    type: 'text/javascript', bytes: 900, protocol: 'h2', initiator: 'script',
+    timing: { dns: 2, connect: 5, tls: 4, ttfb: 21, download: 20 }, body: 'must never render',
+  }]
+  const plain = network.output.render({}, { entries })[0].text
+  assert.equal(plain, 'GET 200 resource 55ms https://cdn.test/app.js')
+  const detailed = network.output.render({ waterfall: true }, { entries })[0].text
+  assert.match(detailed, /text\/javascript 900B h2 init=script dns=2ms connect=5ms tls=4ms ttfb=21ms download=20ms/u)
+  assert.doesNotMatch(detailed, /must never render/u)
+})
+
 test('dsh_browser_a11y hands the selector on', async () => {
   const { ctx, tools } = makeContext({ browser: fakeBrowser() })
   apply(ctx, { surface: 'tools' })
