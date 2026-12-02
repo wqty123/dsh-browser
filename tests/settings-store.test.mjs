@@ -3,6 +3,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { dirname } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -115,6 +118,36 @@ test('update merges, persists, and reads back', () => {
 
   const onDisk = JSON.parse(readFileSync(file, 'utf8'))
   assert.equal(onDisk.history.enabled, false)
+})
+
+
+
+test('independent processes serialize read-merge-write settings updates', async () => {
+  const file = settingsFile()
+  const moduleUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '../lib/browser-electron/settings-store.js')).href
+  const child = `
+    import { SettingsStore } from ${JSON.stringify(moduleUrl)}
+    const [file, worker] = process.argv.slice(1)
+    new SettingsStore(file).update(worker === '0'
+      ? { history: { enabled: false } }
+      : worker === '1'
+        ? { ui: { autoExpandOnce: false } }
+        : worker === '2'
+          ? { cookies: { persist: false } }
+          : { vision: { strategy: 'nonVisual' } })
+  `
+  await Promise.all(Array.from({ length: 4 }, (_, worker) => new Promise((resolve, reject) => {
+    const spawned = spawn(process.execPath, ['--input-type=module', '-e', child, file, String(worker)], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    spawned.stderr.on('data', chunk => { stderr += chunk })
+    spawned.on('error', reject)
+    spawned.on('close', code => code === 0 ? resolve() : reject(new Error(stderr)))
+  })))
+  const merged = new SettingsStore(file).get()
+  assert.equal(merged.history.enabled, false)
+  assert.equal(merged.ui.autoExpandOnce, false)
+  assert.equal(merged.cookies.persist, false)
+  assert.equal(merged.vision.strategy, 'nonVisual')
 })
 
 test('a malformed file refuses the capability gates instead of failing or defaulting', () => {

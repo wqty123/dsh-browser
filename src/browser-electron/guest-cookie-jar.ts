@@ -97,8 +97,8 @@ const MAX_EXPIRED_COOKIE_RECORDS = 200
 
 export class GuestCookieJar {
   private readonly store = new Map<string, ScopedCookie>()
-  private readonly changed?: (cookies: readonly StoredCookie[]) => void
-  constructor(changed?: (cookies: readonly StoredCookie[]) => void, saved: readonly StoredCookie[] = []) {
+  private readonly changed?: (cookies: readonly StoredCookie[]) => readonly StoredCookie[] | void
+  constructor(changed?: (cookies: readonly StoredCookie[]) => readonly StoredCookie[] | void, saved: readonly StoredCookie[] = []) {
     this.changed = changed
     for (const value of saved) {
       const cookie = normalizeStoredCookie(value)
@@ -109,7 +109,16 @@ export class GuestCookieJar {
   }
 
   private save(): void {
-    this.changed?.([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()))
+    const merged = this.changed?.([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()))
+    if (merged !== undefined) {
+      this.store.clear()
+      for (const value of merged) {
+        const cookie = normalizeStoredCookie(value)
+        if (cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now())) {
+          this.store.set(String(this.store.size), cookie)
+        }
+      }
+    }
   }
 
   setCookies(target: URL, values: readonly string[], script = false): void {

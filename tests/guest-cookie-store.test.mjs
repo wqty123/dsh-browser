@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { loadGuestCookies, localGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
 
 function fixture(t) {
@@ -73,6 +73,53 @@ test('expiry, replacement by a session cookie, and explicit deletion remain effe
   now += 1000
   assert.equal(loadGuestCookies(directory).getCookieHeader(url), 'LONG=yes; REPLACE=session-only')
   assert.equal(jar.getCookieHeader(url), 'LONG=yes; REPLACE=session-only')
+})
+
+
+test('independent processes merge concurrent additions and deletions instead of overwriting the jar', async t => {
+  const directory = fixture(t), ready = fixture(t)
+  const module = new URL('../lib/browser-electron/guest-cookie-store.js', import.meta.url).href
+  const seed = loadGuestCookies(directory)
+  seed.setCookies(new URL('https://site.example/'), ['DELETE_ME=original; Path=/', 'UPDATE_ME=original; Path=/'])
+  const child = `
+    import { readdirSync, writeFileSync } from 'node:fs'
+    import { join } from 'node:path'
+    import { loadGuestCookies } from ${JSON.stringify(module)}
+    const [directory, ready, worker] = process.argv.slice(1)
+    const jar = loadGuestCookies(directory)
+    writeFileSync(join(ready, worker), '')
+    const deadline = Date.now() + 5000
+    while (readdirSync(ready).length < 2 && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+    const url = new URL('https://site.example/')
+    if (worker === 'add') jar.setCookies(url, ['ADDED=yes; Path=/'])
+    if (worker === 'delete') jar.setCookies(url, ['DELETE_ME=gone; Max-Age=0; Path=/', 'UPDATE_ME=updated; Path=/'])
+  `
+  const run = worker => new Promise((resolve, reject) => {
+    const spawned = spawn(process.execPath, ['--input-type=module', '-e', child, directory, ready, worker], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    spawned.stderr.on('data', chunk => { stderr += chunk })
+    spawned.on('error', reject)
+    spawned.on('close', code => code === 0 ? resolve() : reject(new Error(`worker ${worker}: ${stderr}`)))
+  })
+  await Promise.all([run('add'), run('delete')])
+  const header = loadGuestCookies(directory).getCookieHeader(new URL('https://site.example/')) ?? ''
+  const pairs = header.split('; ').filter(Boolean).sort()
+  assert.deepEqual(pairs, ['ADDED=yes', 'UPDATE_ME=updated'])
+  assert.equal(readdirSync(directory).includes('cookies.json.lock'), false)
+})
+
+test('a persisted merge refreshes the live jar with cookies added by another instance', t => {
+  const directory = fixture(t), url = new URL('https://site.example/')
+  const first = loadGuestCookies(directory)
+  const second = loadGuestCookies(directory)
+  first.setCookies(url, ['FIRST=yes; Path=/'])
+  assert.equal(second.getCookieHeader(url), undefined, 'no cross-instance read is invented before a write')
+  second.setCookies(url, ['SECOND=yes; Path=/'])
+  assert.deepEqual((second.getCookieHeader(url) ?? '').split('; ').sort(), ['FIRST=yes', 'SECOND=yes'])
+  first.setCookies(url, ['THIRD=yes; Path=/'])
+  assert.deepEqual((first.getCookieHeader(url) ?? '').split('; ').sort(), ['FIRST=yes', 'SECOND=yes', 'THIRD=yes'])
 })
 
 test('one shared jar per DSH_HOME, isolated from other DSH homes', t => {
