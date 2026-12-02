@@ -73,6 +73,8 @@ export interface BrowserClickSequenceResult {
 export interface BrowserTypeRequest {
   /** The text to insert. */
   readonly text: string
+  /** Optional element to focus before inserting. */
+  readonly target?: BrowserElementTarget
 }
 
 /** Scroll the page: by pixel deltas, to an element, or to top/bottom. */
@@ -428,6 +430,11 @@ export type BrowserPageOperationRequest =
   | ({ readonly operation: 'selectOption' } & BrowserSelectRequest)
   | ({ readonly operation: 'clearField' } & BrowserClearRequest)
   | ({ readonly operation: 'fillForm' } & BrowserFillRequest)
+  | ({ readonly operation: 'click' } & (BrowserClickRequest | { readonly target: BrowserElementTarget }))
+  | ({ readonly operation: 'clickSequence' } & BrowserClickSequenceRequest)
+  | ({ readonly operation: 'type' } & BrowserTypeRequest)
+  | ({ readonly operation: 'scroll' } & BrowserScrollRequest)
+  | ({ readonly operation: 'key' } & BrowserKeyRequest)
 
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
 export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary'
@@ -739,35 +746,10 @@ export interface BrowserProvider {
   pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
   /** Reload the active tab. Honor `signal` for cancellation. */
   reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
-  /**
-   * Click at viewport coordinates, or at a located element's center when the
-   * request carries a `target`. Honor `signal` for cancellation.
-   */
-  click(session: BrowserSessionId, request: BrowserClickRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void>
-  /**
-   * Click several points in order, in one round trip.
-   *
-   * Exists because a canvas page accepts only genuine input: one click per call meant two calls
-   * per cell on a 9x9 board. Stops at the first point that fails rather than pressing through a
-   * page that has moved under it, and reports how far it got.
-   * @param session - the session to click in.
-   * @param request - the points and the interval between them.
-   * @param signal - cancellation between points.
-   */
-  clickSequence(session: BrowserSessionId, request: BrowserClickSequenceRequest, signal?: AbortSignal): Promise<BrowserClickSequenceResult>
-  /**
-   * Type into the focused element, or focus a located element first when the
-   * request carries a `target`. Honor `signal` for cancellation.
-   */
-  type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<BrowserTypeResult>
-  /** Scroll the active tab. Honor `signal` for cancellation. */
-  scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void>
   /** Go back in the active tab's history. Honor `signal` for cancellation. */
   back(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
   /** Go forward in the active tab's history. Honor `signal` for cancellation. */
   forward(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
-  /** Press one named key (Enter/Tab/arrows/…). Honor `signal` for cancellation. */
-  key(session: BrowserSessionId, request: BrowserKeyRequest, signal?: AbortSignal): Promise<void>
   /** Capture the current page. Honor `signal` for cancellation. */
   screenshot(session: BrowserSessionId, request?: BrowserScreenshotRequest, signal?: AbortSignal): Promise<BrowserScreenshotResult>
   /**
