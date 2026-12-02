@@ -33,7 +33,7 @@ async function captureTallPage(t, extraArgs) {
     undefined,
     { managed: true },
   )
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false }, execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
   t.after(() => {
     provider.dispose()
     host.dispose()

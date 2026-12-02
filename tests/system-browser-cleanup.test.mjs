@@ -278,7 +278,7 @@ test('explicitly adopted personal blank targets remain detach-only', async t => 
 
 test('provider explicit close reaches the owned target and preserves the logical tab on refusal', async t => {
   const { browser, host } = await carrier(t, { adopted: true })
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, {})
   t.after(() => provider.dispose())
   const session = await provider.open('explicit-close-owner')
   await provider.execute(session, { script: '1' })

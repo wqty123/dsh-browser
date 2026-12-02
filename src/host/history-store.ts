@@ -11,7 +11,7 @@ import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
  * Format: one JSON object per line, append-only. Appending stays cheap for a
  * long session, and a half-written tail (crash, power loss) is dropped on read
  * instead of poisoning the whole file.
- * @module dsh-browser/browser-electron/history-store
+ * @module dsh-browser/host/history-store
  */
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'

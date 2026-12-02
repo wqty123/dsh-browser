@@ -1,4 +1,4 @@
-import type { BrowserHistoryEntry, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
+import type { BrowserHistoryEntry, BrowserSessionId, ExportedCookie, VisitedPage } from '../browser/types.ts'
 import type { CarrierPage, CarrierLossReason } from '../browser/types.ts'
 import type { BrowserTabWireId } from '../browser/handles.ts'
 import type { BrowserReferenceTarget } from '../browser-reference/types.ts'
@@ -356,26 +356,16 @@ export interface ElectronBrowserProviderConfig {
   /** Allow navigation only to HTTP(S) URLs; reject anything else. Default true. */
   readonly httpOnly?: boolean
   /**
-   * Persistent browsing history (visited pages), independent of session
-   * lifetime. `enabled: false` keeps the browser working but records nothing;
-   * the retained limits ride along so a user's choice from the settings panel
-   * reaches the store without a second configuration path.
+   * Persistent visited-page journal injected by the composition root. The carrier appends and reads
+   * through this narrow port; it never opens or chooses the storage file itself.
    */
-  readonly history?: {
-    readonly enabled?: boolean
-    readonly maxEntries?: number
-    readonly maxAgeDays?: number
-    /**
-     * Explicit history file path. Default: beside the browser profile
-     * (`$DSH_HOME/dsh-builtin-browser-host/history.jsonl`).
-     */
-    readonly file?: string
+  readonly visitedHistory?: {
+    append(page: VisitedPage): void
+    list(options?: { readonly limit?: number; readonly domain?: string; readonly query?: string; readonly session?: string }): readonly VisitedPage[]
+    updateLimits(limits: { readonly maxEntries?: number; readonly maxAgeDays?: number }): void
+    prune(): void
   }
-  /**
-   * Live settings source (the settings panel's document). When present it wins
-   * over the static `history` config, so a switch flipped in the UI takes effect
-   * without restarting DSH.
-   */
+  /** Live settings source (the settings panel's document). */
   readonly execution?: ExecutionAuthority
   /** Maximum snapshot elements before truncation. Default 60. */
   readonly snapshotMaxElements?: number

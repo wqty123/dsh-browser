@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { HistoryStore } from '../lib/host/history-store.js'
 import { DEFAULT_SETTINGS, SettingsStore, resolveSettings } from '../lib/host/settings-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
@@ -186,7 +187,7 @@ test('the provider honours a settings switch flipped at runtime', async () => {
   let settings = { ...DEFAULT_SETTINGS, history: { ...DEFAULT_SETTINGS.history, enabled: true } }
   const history = join(mkdtempSync(join(tmpdir(), 'dsh-settings-hist-')), 'history.jsonl')
   const p = new ElectronBrowserProvider(makeHost(), {
-    history: { file: history },
+    visitedHistory: new HistoryStore(history),
     execution: executionAuthorityForSettings(() => settings),
   })
   const sid = await p.open()

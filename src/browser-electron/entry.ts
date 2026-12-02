@@ -28,6 +28,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { dshHome } from '../host/paths.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
+import { HistoryStore } from '../host/history-store.ts'
 import { setTimeout as wait } from 'node:timers/promises'
 import { DesktopBridgeViewHost } from './desktop-bridge-host.ts'
 import { SidebarOnlyHost } from './sidebar-only-host.ts'
@@ -212,6 +213,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     referenceProvider = provider
     return provider
   }
+  const visitedHistory = new HistoryStore()
   const providerConfig: ElectronBrowserProviderConfig = {
     // The conversation this process serves: the sidebar reference entry finds its
     // page through this id (see `adoptSidebarPageForReference`).
@@ -221,6 +223,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     snapshotMaxElements: config.snapshotMaxElements,
     contentMaxChars: config.contentMaxChars,
     execution,
+    visitedHistory,
     credentialReader: async (credentialId, origin, keyProtection) => {
       const vault = await openCredentialVault(undefined, undefined, { keyProtection })
       return await vault.use(credentialId, origin)

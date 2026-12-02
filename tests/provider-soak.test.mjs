@@ -9,7 +9,7 @@ import { executionAuthorityForSettings } from '../lib/compat/execution-authority
 test('repeated session open/close cycles release views and provider session state', async () => {
   const host = makeHost()
   const provider = new ElectronBrowserProvider(host, {
-    history: { enabled: false },
+
     execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS),
   })
   for (let cycle = 0; cycle < 100; cycle += 1) {
@@ -25,7 +25,7 @@ test('repeated session open/close cycles release views and provider session stat
 test('operation history remains bounded during a long-lived session', async () => {
   const host = makeHost()
   const provider = new ElectronBrowserProvider(host, {
-    history: { enabled: false },
+
     execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS),
   })
   const session = await provider.open('soak-history')

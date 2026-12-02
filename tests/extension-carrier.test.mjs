@@ -88,7 +88,7 @@ test('disconnect invalidates old views and epoch page handles, with no replay or
 for (const preferred of [false, true]) test(`session close awaits actual scoped detach through ${preferred ? 'preferred' : 'direct'} extension carrier`, async () => {
   const h = fixture()
   const host = preferred ? new PreferredBrowserViewHost('edge', { createView() { throw Error('unexpected fallback') }, destroyView() {} }, h.client) : h.host
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, {})
   const session = await provider.open('owner')
   const tab = provider.sessions.get(session).tabs[0]
   await tab.handle.sendCommand('Runtime.evaluate', {})
@@ -158,7 +158,7 @@ test('uninstalled and unpaired carrier errors precede navigation/quarantine, wit
   const directory = mkdtempSync(join(tmpdir(), 'dsh-extension-missing-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const host = new ExtensionBrowserViewHost('edge', new NativeBrowserClient(directory, 'edge'))
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, {})
   const session = await provider.open('owner')
   await assert.rejects(provider.openUrl(session, { url: 'https://example.test/' }), /Extension is not connected.*CDP/)
   await assert.rejects(snapshotPage(provider, session), /Extension is not connected.*CDP/)
@@ -201,7 +201,7 @@ test('real page through extension controller/carrier: navigation, a11y, vision a
   const url = `http://127.0.0.1:${server.address().port}/`
   const h = fixture(chrome.command), ctx = new Context()
   new BrowserRuntime(ctx)
-  const provider = new ElectronBrowserProvider(h.host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(h.host, {})
   ctx.browser.registerBrowserProvider(provider); ctx.browser.registerPanelProvider(async () => provider)
   const remove = registerCarrierTakeover(ctx.browser, owner => provider.takeoverTargets(owner).map(target => ({ ...target, connected: () => h.host.connectedView(target.tabId) })))
   const tools = takeoverHost(ctx.browser), saved = []
@@ -258,7 +258,7 @@ test('real page through extension controller/carrier: navigation, a11y, vision a
 test('preferred carrier cookie inspection never creates an unopened extension tab', async () => {
   const h = fixture()
   const host = new PreferredBrowserViewHost('edge', { createView() { throw Error('unexpected fallback') }, destroyView() {} }, h.client)
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, {})
   await provider.open('owner')
   const result = await provider.inspectCookiesForOrigin('https://example.test/')
   assert.equal(result.state, 'carrier-session-required')

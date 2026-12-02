@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { HistoryStore } from '../lib/browser-electron/history-store.js'
+import { HistoryStore } from '../lib/host/history-store.js'
 
 function fixture(t, limits = {}) {
   const root = fs.mkdtempSync(join(tmpdir(), 'dsh-retention-'))
