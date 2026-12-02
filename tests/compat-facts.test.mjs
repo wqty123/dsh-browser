@@ -240,6 +240,20 @@ test('collectCompatibilityFacts merges a declared endpoint companion without rep
 })
 
 
+
+test('a host override does not evaluate machine shell probes', () => {
+  const host = hostProfile({ shell: shell('tauri'), platform: 'linux', arch: 'arm64' })
+  const facts = collectCompatibilityFacts({
+    host,
+    probes: { detectShell: () => { throw new Error('host probe should not run') } },
+    scope: {},
+    settings: settingsFactsFromRaw({}, '2026-01-01T00:00:00.000Z'),
+    system: { chrome: { detected: false }, edge: { detected: false }, electron: { detected: false } },
+    at: '2026-01-01T00:00:00.000Z',
+  })
+  assert.equal(facts.host, host)
+})
+
 test('host probes are composition input and missing binary probes stay honestly unknown', () => {
   const settings = settingsFactsFromRaw({}, '2026-01-01T00:00:00.000Z')
   const missing = collectCompatibilityFacts({

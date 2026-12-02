@@ -84,7 +84,9 @@ export function collectCompatibilityFacts(options: CollectCompatibilityFactsOpti
   const env = options.env ?? process.env
   const platform = options.platform ?? process.platform
   const probes = options.probes ?? compatibilityHostProbes()
-  const shell = options.shell ?? options.detectShell?.() ?? probes?.detectShell?.()
+  // A host override is a complete fact override: probing the machine anyway would make even a
+  // deterministic fixture depend on host health.
+  const shell = options.host === undefined ? options.shell ?? options.detectShell?.() ?? probes?.detectShell?.() : undefined
   if (options.host === undefined && shell === undefined) {
     throw new Error('compatibility host probes are not registered')
   }
