@@ -102,13 +102,30 @@ export interface GuestCookieStatus {
 
 const MAX_EXPIRED_COOKIE_RECORDS = 200
 
+export interface GuestCookieTransaction {
+  readonly cookies?: readonly StoredCookie[]
+  release(): void
+}
+
 export class GuestCookieJar {
   private readonly store = new Map<string, ScopedCookie>()
   private readonly changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void
   private readonly dirtyKeys = new Set<string>()
-  constructor(changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void, saved: readonly StoredCookie[] = []) {
+  private readonly beginTransaction?: () => GuestCookieTransaction
+  constructor(changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void, saved: readonly StoredCookie[] = [], beginTransaction?: () => GuestCookieTransaction) {
     this.changed = changed
+    this.beginTransaction = beginTransaction
     for (const value of saved) {
+      const cookie = normalizeStoredCookie(value)
+      if (cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now())) {
+        this.store.set(String(this.store.size), cookie)
+      }
+    }
+  }
+
+  private replaceCookies(cookies: readonly StoredCookie[]): void {
+    this.store.clear()
+    for (const value of cookies) {
       const cookie = normalizeStoredCookie(value)
       if (cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now())) {
         this.store.set(String(this.store.size), cookie)
@@ -120,18 +137,30 @@ export class GuestCookieJar {
     const changedKeys = [...this.dirtyKeys]
     const merged = this.changed?.([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()), changedKeys)
     if (merged !== undefined) {
-      this.store.clear()
+      this.replaceCookies(merged)
       for (const key of changedKeys) this.dirtyKeys.delete(key)
-      for (const value of merged) {
-        const cookie = normalizeStoredCookie(value)
-        if (cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now())) {
-          this.store.set(String(this.store.size), cookie)
-        }
-      }
     }
   }
 
   setCookies(target: URL, values: readonly string[], script = false): void {
+    let transaction: GuestCookieTransaction | undefined
+    try {
+      transaction = this.beginTransaction?.()
+    } catch {
+      return
+    }
+    if (transaction?.cookies !== undefined) {
+      this.replaceCookies(transaction.cookies)
+      this.dirtyKeys.clear()
+    }
+    try {
+      this.setCookiesPrepared(target, values, script)
+    } finally {
+      transaction?.release()
+    }
+  }
+
+  private setCookiesPrepared(target: URL, values: readonly string[], script = false): void {
     const now = Date.now()
     for (const raw of values) {
       if (/[\x00-\x08\x0a-\x1f\x7f]/u.test(raw)) continue

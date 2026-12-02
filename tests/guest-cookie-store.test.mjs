@@ -124,6 +124,20 @@ test('cookie identity excludes origin and a later explicit write wins across ins
   assert.equal(second.getCookieHeader(new URL('https://site.example/')), 'SHARED=second', 'the merged live jar does not send duplicate origin variants')
 })
 
+
+test('a stale instance cannot overwrite a peer-protected HttpOnly or Secure cookie', t => {
+  const directory = fixture(t), url = new URL('https://site.example/')
+  const writer = loadGuestCookies(directory)
+  const stale = loadGuestCookies(directory)
+  writer.setCookies(url, ['PROTECTED=safe; Secure; HttpOnly; Path=/'])
+  stale.setDocumentCookie(url, 'PROTECTED=forged; Path=/')
+  assert.equal(loadGuestCookies(directory).getCookieHeader(url), 'PROTECTED=safe')
+  assert.equal(stale.getCookieHeader(url), 'PROTECTED=safe')
+  stale.setCookies(new URL('http://site.example/'), ['PROTECTED=insecure-forged; Path=/'])
+  assert.equal(loadGuestCookies(directory).getCookieHeader(url), 'PROTECTED=safe')
+  assert.equal(stale.getCookieHeader(url), 'PROTECTED=safe')
+})
+
 test('an explicit rewrite of the old value beats a peer deletion in lock order', async t => {
   const directory = fixture(t), ready = fixture(t)
   const module = new URL('../lib/browser-electron/guest-cookie-store.js', import.meta.url).href

@@ -4,7 +4,7 @@ import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, mkdirSync, open
 import { join } from 'node:path'
 import { GuestCookieJar, normalizeStoredCookie, storedCookieKey, type StoredCookie } from './guest-cookie-jar.ts'
 import { dshHome } from './paths.ts'
-import { withSharedFileLockSync } from './shared-file-lock.ts'
+import { acquireSharedFileLockSync, type SharedFileLock } from './shared-file-lock.ts'
 
 function readCookieFile(file: string): StoredCookie[] {
   try {
@@ -24,6 +24,38 @@ function readCookieFile(file: string): StoredCookie[] {
     } finally { if (fd !== undefined) closeSync(fd) }
   } catch {}
   return []
+}
+
+const heldCookieLocks = new Map<string, { readonly lock: SharedFileLock; users: number }>()
+
+function acquireCookieLock(file: string): { release(): void } {
+  let held = heldCookieLocks.get(file)
+  if (held === undefined) {
+    held = { lock: acquireSharedFileLockSync(file), users: 0 }
+    heldCookieLocks.set(file, held)
+  }
+  held.users++
+  let released = false
+  return {
+    release() {
+      if (released) return
+      released = true
+      held.users--
+      if (held.users === 0 && heldCookieLocks.get(file) === held) {
+        heldCookieLocks.delete(file)
+        held.lock.release()
+      }
+    },
+  }
+}
+
+function withCookieLock<T>(file: string, operation: () => T): T {
+  const held = acquireCookieLock(file)
+  try {
+    return operation()
+  } finally {
+    held.release()
+  }
 }
 
 function keyedCookies(cookies: readonly StoredCookie[]): Map<string, StoredCookie> {
@@ -49,7 +81,7 @@ export function loadGuestCookies(directory: string): GuestCookieJar {
   let baseline = keyedCookies(saved)
   const persist = (cookies: readonly StoredCookie[], changedKeys: readonly string[] = [], synchronizeBaseline = true): readonly StoredCookie[] | undefined => {
     try {
-      return withSharedFileLockSync(file, () => {
+      return withCookieLock(file, () => {
         const disk = keyedCookies(readCookieFile(file))
         const current = keyedCookies(cookies)
         const merged = new Map(disk)
@@ -85,7 +117,13 @@ export function loadGuestCookies(directory: string): GuestCookieJar {
       return undefined
     }
   }
-  const jar = new GuestCookieJar(persist, saved)
+  const jar = new GuestCookieJar(persist, saved, () => {
+    const held = acquireCookieLock(file)
+    return {
+      cookies: readCookieFile(file),
+      release: () => held.release(),
+    }
+  })
   persist(saved, [], false)
   return jar
 }
