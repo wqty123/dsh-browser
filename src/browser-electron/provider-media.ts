@@ -99,6 +99,17 @@ const PREVIEW_MAX_WIDTH = 1280
 
 const PREVIEW_MAX_HEIGHT = 720
 
+const EXECUTABLE_EXTENSIONS = new Set([
+  'appimage', 'bat', 'cmd', 'com', 'cpl', 'deb', 'dmg', 'exe', 'hta', 'jar', 'js', 'msi',
+  'pkg', 'ps1', 'rpm', 'scr', 'sh', 'vb', 'vbe', 'vbs', 'wsf', 'wsh',
+])
+
+function downloadExtension(path: string): string {
+  const name = path.split(/[\\/]/).pop() ?? ''
+  const match = /\.([A-Za-z0-9][A-Za-z0-9+-]{0,15})$/.exec(name)
+  return match?.[1]?.toLowerCase() ?? ''
+}
+
 export abstract class ProviderMedia extends ProviderInteraction {
   /**
    * Admit a caller-supplied save path for a file the browser writes to disk.
@@ -207,6 +218,15 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // savePath admission: the shared gate — absolute, inside `downloadDir`,
     // and never an existing file. Screenshots use the very same one.
     const savePath = this.admitSavePath(request.savePath, 'download')
+    const execution = this.executionSource
+    const policy = (execution?.live() ?? execution?.current())?.preferences.downloads ?? { allowExecutables: false, allowedExtensions: [] as readonly string[] }
+    const extension = downloadExtension(savePath)
+    if (policy.allowedExtensions.length > 0 && !policy.allowedExtensions.includes(extension)) {
+      throw new BrowserError(`browser: download extension "${extension || '(none)'}" is outside the operator allowlist`, 'BROWSER_DOWNLOAD_BLOCKED')
+    }
+    if (policy.allowExecutables !== true && EXECUTABLE_EXTENSIONS.has(extension)) {
+      throw new BrowserError(`browser: refusing executable or script download extension ".${extension}" (enable executable downloads in settings)`, 'BROWSER_DOWNLOAD_BLOCKED')
+    }
     const downloadable = handle
     if (typeof downloadable.download !== 'function') {
       throw new BrowserError('browser: the selected carrier does not provide file downloads', 'BROWSER_DOWNLOAD_UNSUPPORTED')

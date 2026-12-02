@@ -126,6 +126,10 @@ export interface RuntimePreferencesSnapshot {
     readonly onFail: 'keep-local' | 'stop'
     readonly sites: Readonly<Record<string, string>>
   }
+  readonly downloads: {
+    readonly allowExecutables: boolean
+    readonly allowedExtensions: readonly string[]
+  }
   readonly createdAt: string
 }
 

@@ -18,7 +18,7 @@ export interface SettingsFacts {
 function malformedSections(raw: unknown): readonly string[] {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return ['<root>']
   const source = raw as Record<string, unknown>
-  return ['history', 'cookies', 'ui', 'vision', 'credentials', 'browser', 'actions', 'remoteView', 'bridge', 'delivery']
+  return ['history', 'cookies', 'ui', 'vision', 'credentials', 'browser', 'actions', 'remoteView', 'bridge', 'delivery', 'downloads']
     .filter(key => source[key] !== undefined && (typeof source[key] !== 'object' || source[key] === null || Array.isArray(source[key])))
 }
 
