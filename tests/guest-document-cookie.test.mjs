@@ -8,11 +8,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import vm from 'node:vm'
-import { GuestCookieJar } from '../src/browser-electron/guest-cookie-jar.ts'
-import { loadGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
-import { GuestStorage } from '../src/browser-electron/guest-storage.ts'
-import { guestStorageScript } from '../src/browser-electron/guest-storage-runtime.ts'
-import { guestPath, handleGuest } from '../src/browser-electron/guest-route.ts'
+import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
+import { loadGuestCookies } from '../src/host/guest-cookie-store.ts'
+import { GuestStorage } from '../src/host/guest-storage.ts'
+import { guestStorageScript } from '../src/host/guest-storage-runtime.ts'
+import { guestPath, handleGuest } from '../src/host/guest-route.ts'
 import { GUEST_ACCESS_PARAM } from '../assets/browser-policy.mjs'
 import { chromiumPage } from './fixtures/chromium-page.mjs'
 
@@ -233,7 +233,7 @@ test('opaque Chromium documents synchronously share script and server cookies wi
       method:'POST', body:JSON.stringify(operation), headers:{'content-type':'text/plain'} })
     assert.equal(response.status, status)
   }
-  const module = new URL('../lib/browser-electron/guest-cookie-store.js', import.meta.url).href
+  const module = new URL('../lib/host/guest-cookie-store.js', import.meta.url).href
   const restart = spawnSync(process.execPath,['--input-type=module','-e',`import assert from 'node:assert/strict';import {loadGuestCookies} from ${JSON.stringify(module)};const jar=loadGuestCookies(${JSON.stringify(directory)});assert.equal(jar.getDocumentCookie(new URL('https://www.example.test:8443/')),'script=immediate; server=received; sibling=shared');assert.equal(jar.getDocumentCookie(new URL('https://other.example/')),'');`],{encoding:'utf8'})
   assert.equal(restart.status, 0, restart.stderr)
 })

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { promises as dns } from 'node:dns'
 import { webReferenceHttp } from './fixtures/web-reference-http.mjs'
-import { guestPath } from '../lib/browser-electron/guest-route.js'
+import { guestPath } from '../lib/host/guest-route.js'
 import { WebReferenceSources } from '../lib/browser-reference/web-sources.js'
 
 test('web frozen capture and registered model reveal share an owned source over real HTTP, not a fictitious browser session', async t => {

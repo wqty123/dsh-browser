@@ -4,7 +4,7 @@
  */
 
 import { panelHostsForOwner, setLastOpen } from '../host/open-slot.ts'
-import { guestTargetAllowed } from '../browser-electron/guest-route.ts'
+import { guestTargetAllowed } from '../host/guest-route.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeReport } from './block-recovery.ts'
 import { createShortcutStore, type ShortcutSettings } from '../host/startpage-shortcuts.ts'

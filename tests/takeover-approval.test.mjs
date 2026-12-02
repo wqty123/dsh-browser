@@ -170,7 +170,7 @@ test('production has no host approval import and takeover uses only existing wor
   const declared = new Set([...Object.keys(manifest.dependencies), ...Object.keys(manifest.peerDependencies), ...Object.keys(manifest.devDependencies)])
   const takeoverFiles = new Set(['takeover-protocol.ts', 'tool-browser/index.ts', 'tool-browser/tools-debug.ts', 'tool-browser/takeover.ts',
     'client/browser/takeover-channel.ts', 'client/browser/iframe-reference.ts', 'client/view/TakeoverBanner.tsx',
-    'client/view/BrowserBody.tsx', 'client/view/IframePresentation.ts', 'browser-electron/guest-runtime.ts'])
+    'client/view/BrowserBody.tsx', 'client/view/IframePresentation.ts', 'host/guest-runtime.ts'])
   async function visit(directory, prefix = '') {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const path = prefix + entry.name, url = new URL(entry.name + (entry.isDirectory() ? '/' : ''), directory)

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { setTimeout } from 'node:timers/promises'
-import { handleGuest, guestPath } from '../src/browser-electron/guest-route.ts'
-import { GuestStorage } from '../src/browser-electron/guest-storage.ts'
-import { GuestCookieJar } from '../src/browser-electron/guest-cookie-jar.ts'
+import { handleGuest, guestPath } from '../src/host/guest-route.ts'
+import { GuestStorage } from '../src/host/guest-storage.ts'
+import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
 import { chromiumPage } from './fixtures/chromium-page.mjs'
 
 test('live Baidu accepts human-style Chinese input and renders search results through the opaque guest proxy', {

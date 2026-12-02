@@ -2,7 +2,7 @@
 import { runInNewContext } from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
-import { guestRuntimeScript } from '../../../browser-electron/guest-runtime.ts'
+import { guestRuntimeScript } from '../../../host/guest-runtime.ts'
 import { captureEntrySource } from '../../../browser-reference/page-script.ts'
 import { BrowserController, type BrowserControllerOptions } from '../BrowserController.ts'
 import { createBrowserInitializationJournal, createBrowserInitializationReader } from '../initialization.ts'

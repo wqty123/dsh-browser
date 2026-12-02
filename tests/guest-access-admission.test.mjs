@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { registerWebGuest, GUEST_ACCESS_IDLE_TIMEOUT_MS, MAX_GUEST_ACCESS_TOKENS } from '../src/web-guest.ts'
-import { guestPath } from '../src/browser-electron/guest-route.ts'
+import { guestPath } from '../src/host/guest-route.ts'
 import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM, GUEST_ACCESS_ROUTE, GUEST_ACCESS_REVOKE_ROUTE, GUEST_ROUTE } from '../assets/browser-policy.mjs'
 
 function mount() {
