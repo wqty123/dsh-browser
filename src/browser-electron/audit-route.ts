@@ -48,7 +48,10 @@ export async function handleAudit(request: IncomingMessage, response: ServerResp
     return
   }
   if (request.method === 'GET') {
-    replyJson(response, 200, { ok: true, audit: mergedAudit(deps.persistent) })
+    // Durable evidence crosses restarts and therefore has a larger blast radius than the
+    // in-memory diagnostic ledger. Remote operators keep the pre-existing memory view; only
+    // a direct local caller can read cross-session forensic evidence.
+    replyJson(response, 200, { ok: true, audit: mergedAudit(isDirectLoopback(request) ? deps.persistent : undefined) })
     return
   }
   if (request.method === 'DELETE') {
