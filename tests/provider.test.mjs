@@ -308,7 +308,7 @@ test('scroll records history and rejects a missing selector', async () => {
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
   await p.scroll(sid, { toBottom: true })
-  const h = await p.history(sid)
+  const h = await p.operationJournal.entries(sid)
   assert.equal(h.at(-1).action, 'scroll')
   assert.equal(h.at(-1).ok, true)
   await p.close(sid)
@@ -353,7 +353,7 @@ test('user actions from the host UI route into the session model', async () => {
 
   // back at the history start is a successful no-op, recorded in history.
   host.userAction({ type: 'back', windowId: sid })
-  await waitFor(async () => (await p.history(sid)).at(-1).action === 'back')
+  await waitFor(async () => (await p.operationJournal.entries(sid)).at(-1).action === 'back')
 
   // Actions for a gone session are ignored, not errors.
   host.userAction({ type: 'navigate', windowId: 'browser:nope', url: 'https://x.example/' })
@@ -387,7 +387,7 @@ test('navigation rejects an unparsed document at the deadline instead of recordi
   const provider = new ElectronBrowserProvider(host)
   const session = await provider.open()
   await assert.rejects(provider.navigate(session, { url: 'https://example.com/' }), { code: 'BROWSER_DOCUMENT_TIMEOUT' })
-  const entries = await provider.history(session)
+  const entries = await provider.operationJournal.entries(session)
   assert.equal(entries.some(entry => entry.action === 'navigate' && entry.ok === true), false)
   await assert.rejects(snapshotPage(provider, session), { code: 'BROWSER_GUEST_QUARANTINED' })
   assert.equal(host.views.size, 1, 'readiness failure does not create a replacement guest')
@@ -422,7 +422,7 @@ test('same-document navigation uses the acknowledged existing loader rather than
     return send(method, params)
   }
   await provider.navigate(session, { url: 'https://example.com/#quote' })
-  assert.equal((await provider.history(session)).at(-1).ok, true)
+  assert.equal((await provider.operationJournal.entries(session)).at(-1).ok, true)
   await provider.close(session)
 })
 
@@ -444,7 +444,7 @@ test('cancellation during readiness is not recorded as a successful navigation',
   const provider = new ElectronBrowserProvider(host)
   const session = await provider.open()
   await assert.rejects(provider.navigate(session, { url: 'https://example.com/' }, controller.signal), error => error === reason)
-  assert.equal((await provider.history(session)).some(entry => entry.action === 'navigate' && entry.ok), false)
+  assert.equal((await provider.operationJournal.entries(session)).some(entry => entry.action === 'navigate' && entry.ok), false)
   await provider.navigate(session, { url: 'https://example.com/retry' })
   await provider.close(session)
 })
@@ -482,7 +482,7 @@ test('an older readiness operation cannot acknowledge a newer navigation', async
   await provider.navigate(session, { url: 'https://example.com/newer' })
   await refused
   release()
-  assert.equal((await provider.history(session)).filter(entry => entry.action === 'navigate' && entry.ok).length, 1)
+  assert.equal((await provider.operationJournal.entries(session)).filter(entry => entry.action === 'navigate' && entry.ok).length, 1)
   await provider.close(session)
 })
 
@@ -570,7 +570,7 @@ test('reload issues Page.reload and records history', async () => {
   const sid = await p.open()
   await p.reload(sid)
   assert.equal(host.events.reload, 1)
-  assert.equal((await p.history(sid)).at(-1).action, 'reload')
+  assert.equal((await p.operationJournal.entries(sid)).at(-1).action, 'reload')
   await p.close(sid)
 })
 
@@ -647,13 +647,13 @@ test('click/type with a target locate in-page first', async () => {
   const sid = await p.open()
   await p.click(sid, { target: { by: 'css', value: '#go' } })
   assert.ok(located, 'click located the element in-page')
-  assert.deepEqual((await p.history(sid)).at(-1).params, { target: { by: 'css', value: '#go' } })
+  assert.deepEqual((await p.operationJournal.entries(sid)).at(-1).params, { target: { by: 'css', value: '#go' } })
   await p.type(sid, { text: 'hi', target: { by: 'css', value: '#in' } })
   assert.ok(focused, 'type focused the element first')
   // Regression: typing with a target must NOT drop the text (it used to send
   // an empty insert when a target was present).
   assert.equal(host.events.insertText, 'hi', 'type with target still inserts the text')
-  assert.deepEqual((await p.history(sid)).at(-1).params, { text: 'hi', target: { by: 'css', value: '#in' } })
+  assert.deepEqual((await p.operationJournal.entries(sid)).at(-1).params, { text: 'hi', target: { by: 'css', value: '#in' } })
   await p.close(sid)
 })
 

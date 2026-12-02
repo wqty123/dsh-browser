@@ -5,7 +5,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { ExecutionAuthority } from '../compat/execution-authority.ts'
 import type { DocumentIdentity } from './document-readiness.ts'
-import type { BrowserExecuteRequest, BrowserExecuteResult, BrowserHistoryEntry, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
+import type { BrowserExecuteRequest, BrowserExecuteResult, BrowserHistoryEntry, BrowserOperationJournal, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
+import { SessionOperationJournal } from '../browser/session-journal.ts'
 import { BrowserError } from '../browser/types.ts'
 import type { BrowserTabWireId } from '../browser/handles.ts'
 import type { CarrierPage, CarrierLossReason } from '../browser/types.ts'
@@ -394,6 +395,9 @@ export abstract class ProviderCore {
   protected readonly contentMaxChars: number | undefined
   protected readonly downloadDir: string | undefined
 
+  /** Session operation journal: the one authority for operation entries and sequence numbers. */
+  readonly operationJournal: BrowserOperationJournal
+
   /**
    * Persistent browsing history injected by the composition root, or `undefined` in a bare test carrier.
    * Sessions come and go; this record outlives all of them.
@@ -420,6 +424,7 @@ export abstract class ProviderCore {
     // Chinese desktop (`~/下载`) works without configuring `downloadDir`.
     this.downloadDir = config.downloadDir ?? defaultDownloadDir()
     this.executionSource = config.execution
+    this.operationJournal = config.operationJournal ?? new SessionOperationJournal()
     this.historyStore = config.visitedHistory
     // Route toolbar (host UI) actions into the session model: the human and
     // the agent then always drive the same tabs, history, and navigation.

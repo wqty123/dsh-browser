@@ -1,4 +1,4 @@
-import type { BrowserHistoryEntry, BrowserSessionId, ExportedCookie, VisitedPage } from '../browser/types.ts'
+import type { BrowserSessionId, ExportedCookie, VisitedPage } from '../browser/types.ts'
 import type { CarrierPage, CarrierLossReason } from '../browser/types.ts'
 import type { BrowserTabWireId } from '../browser/handles.ts'
 import type { BrowserReferenceTarget } from '../browser-reference/types.ts'
@@ -345,16 +345,14 @@ export interface Session {
   readonly label?: string
   readonly tabs: Tab[]
   activeIndex: number
-  /** Chronological operation log (navigate/execute/click/type/fill/download/auth). */
-  readonly history: BrowserHistoryEntry[]
-  /** Monotonic sequence counter for history entries (survives truncation). */
-  nextSeq: number
 }
 
 /** Provider config: navigation admission defaults and snapshot caps. */
 export interface ElectronBrowserProviderConfig {
   /** Allow navigation only to HTTP(S) URLs; reject anything else. Default true. */
   readonly httpOnly?: boolean
+  /** Session operation journal. Defaults to an in-memory journal scoped to this carrier instance. */
+  readonly operationJournal?: import('../browser/types.ts').BrowserOperationJournal
   /**
    * Persistent visited-page journal injected by the composition root. The carrier appends and reads
    * through this narrow port; it never opens or chooses the storage file itself.

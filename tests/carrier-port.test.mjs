@@ -4,6 +4,7 @@ import { ElectronBrowserProvider, ELECTRON_CARRIER_CAPABILITIES } from '../lib/b
 import { testTab } from './canonical-fixtures.mjs'
 import { Context } from '@deepseek-ai/cordis'
 import { BrowserRuntime } from '../lib/browser/runtime.js'
+import { SessionOperationJournal } from '../lib/browser/session-journal.js'
 
 test('Electron provider self-reports CDP automation capabilities without implying host-specific support', () => {
   const provider = new ElectronBrowserProvider({
@@ -130,3 +131,62 @@ test('page observation, readiness, and challenge projections compose the fixed o
   assert.deepEqual(await ctx.browser.fillSavedLogin('browser:session', { credentialId: 'cred', origin: 'https://example.test' }), { ok: true, value: { filled: 2, username: true, password: true } })
   assert.deepEqual(operations, ['snapshot', 'a11y', 'waitFor', 'detectChallenge', 'pageEpoch', 'fillSavedLogin'])
 })
+
+test('history replay is runtime orchestration and preserves replay marker entries', async t => {
+  const ctx = new Context()
+  new BrowserRuntime(ctx)
+  t.after(() => ctx.fiber.dispose())
+  const journal = new SessionOperationJournal()
+  const calls = []
+  ctx.browser.registerBrowserProvider({
+    id: 'replay-primitives',
+    available: () => true,
+    operationJournal: journal,
+    navigate: async (_session, request) => calls.push(['navigate', request]),
+    click: async (_session, request) => calls.push(['click', request]),
+    type: async (_session, request) => calls.push(['type', request]),
+    scroll: async (_session, request) => calls.push(['scroll', request]),
+    key: async (_session, request) => calls.push(['key', request]),
+    execute: async (_session, request) => {
+      calls.push(['execute', request])
+      return { ok: true, value: 'done' }
+    },
+  })
+  const session = 'browser:session'
+  journal.record(session, 'navigate', { url: 'https://example.test/' }, true)
+  journal.record(session, 'click', { x: 3, y: 4 }, true)
+  journal.record(session, 'execute', { script: 'return 1' }, true)
+
+  await ctx.browser.replay(session, 1)
+  await ctx.browser.replay(session, 2)
+  await ctx.browser.replay(session, 3)
+
+  assert.deepEqual(calls, [
+    ['navigate', { url: 'https://example.test/' }],
+    ['click', { x: 3, y: 4 }],
+    ['execute', { script: 'return 1' }],
+  ])
+  const entries = await ctx.browser.history(session)
+  assert.deepEqual(entries.map(entry => entry.action), ['navigate', 'click', 'execute', 'replay', 'replay', 'replay'])
+  assert.deepEqual(entries.slice(-3).map(entry => [entry.params.seq, entry.params.of]), [[1, 'navigate'], [2, 'click'], [3, 'execute']])
+  assert.equal(entries.at(-1).result, 'done')
+})
+
+test('history and replay keep unknown-session and non-replayable failures explicit', async t => {
+  const ctx = new Context()
+  new BrowserRuntime(ctx)
+  t.after(() => ctx.fiber.dispose())
+  const journal = new SessionOperationJournal()
+  ctx.browser.registerBrowserProvider({
+    id: 'journal-errors',
+    available: () => true,
+    operationJournal: journal,
+    exists: session => session === 'browser:live',
+  })
+  journal.record('browser:live', 'download', { url: 'https://example.test/file' }, true)
+  await assert.rejects(ctx.browser.history('browser:closed'), { code: 'BROWSER_SESSION_UNKNOWN' })
+  await assert.rejects(ctx.browser.replay('browser:closed', 1), { code: 'BROWSER_SESSION_UNKNOWN' })
+  await assert.rejects(ctx.browser.replay('browser:live', 99), { code: 'BROWSER_HISTORY_UNKNOWN' })
+  await assert.rejects(ctx.browser.replay('browser:live', 1), { code: 'BROWSER_HISTORY_NOT_REPLAYABLE' })
+})
+

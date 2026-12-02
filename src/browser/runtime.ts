@@ -36,6 +36,7 @@ import type {
   BrowserHistoryEntry,
   BrowserNavigateRequest,
   BrowserOpenRequest,
+  BrowserOperationJournal,
   BrowserPreviewFrame,
   BrowserProvider,
   BrowserScreenshotRequest,
@@ -515,9 +516,13 @@ export class BrowserRuntime extends Service {
     return detectPageChallenge(this, session, signal)
   }
 
-  /** Return the session's chronological operation log through the provider. */
+  /** Return the session's chronological operation log from its journal authority. */
   async history(session: BrowserSessionId): Promise<readonly BrowserHistoryEntry[]> {
-    return this.resolveProvider(session).history(session)
+    const provider = this.resolveProvider(session)
+    if (provider.exists?.(session) === false) {
+      throw new BrowserError(`browser: session "${session}" is not open`, 'BROWSER_SESSION_UNKNOWN')
+    }
+    return provider.operationJournal.entries(session)
   }
 
   /**
@@ -563,9 +568,77 @@ export class BrowserRuntime extends Service {
     return [...sessions]
   }
 
-  /** Replay one recorded operation by sequence number through the provider. */
+  /**
+   * Replay one recorded operation through the semantic runtime methods, then append the replay
+   * marker to the same journal. The carrier remains responsible for executing primitives; it does
+   * not own replay policy or history interpretation.
+   */
   async replay(session: BrowserSessionId, seq: number): Promise<void> {
-    return this.resolveProvider(session).replay(session, seq)
+    const provider = this.resolveProvider(session)
+    if (provider.exists?.(session) === false) {
+      throw new BrowserError(`browser: session "${session}" is not open`, 'BROWSER_SESSION_UNKNOWN')
+    }
+    const journal = provider.operationJournal
+    const entry = journal.entries(session).find(e => e.seq === seq)
+    if (entry === undefined) {
+      throw new BrowserError(`browser: no history entry with seq ${seq}`, 'BROWSER_HISTORY_UNKNOWN')
+    }
+    switch (entry.action) {
+      case 'navigate': {
+        const url = entry.params.url
+        if (typeof url !== 'string') throw new BrowserError(`browser: history seq ${seq} navigate has no url`, 'BROWSER_HISTORY_INVALID')
+        await this.navigate(session, { url })
+        journal.record(session, 'replay', { seq, of: entry.action, url }, true)
+        return
+      }
+      case 'click': {
+        const target = entry.params.target as BrowserElementTarget | undefined
+        if (target !== undefined) {
+          await this.click(session, { target })
+          journal.record(session, 'replay', { seq, of: entry.action, target }, true)
+          return
+        }
+        const x = entry.params.x
+        const y = entry.params.y
+        if (typeof x !== 'number' || typeof y !== 'number') throw new BrowserError(`browser: history seq ${seq} click has no coordinates`, 'BROWSER_HISTORY_INVALID')
+        await this.click(session, { x, y })
+        journal.record(session, 'replay', { seq, of: entry.action, x, y }, true)
+        return
+      }
+      case 'type': {
+        const text = entry.params.text
+        if (typeof text !== 'string') throw new BrowserError(`browser: history seq ${seq} type has no text`, 'BROWSER_HISTORY_INVALID')
+        const target = entry.params.target as BrowserElementTarget | undefined
+        await this.type(session, { text, ...target !== undefined ? { target } : {} })
+        journal.record(session, 'replay', { seq, of: entry.action, text, ...target !== undefined ? { target } : {} }, true)
+        return
+      }
+      case 'scroll': {
+        await this.scroll(session, entry.params as BrowserScrollRequest)
+        journal.record(session, 'replay', { seq, of: entry.action }, true)
+        return
+      }
+      case 'key': {
+        const key = entry.params.key
+        if (typeof key !== 'string') throw new BrowserError(`browser: history seq ${seq} key has no key`, 'BROWSER_HISTORY_INVALID')
+        await this.key(session, { key })
+        journal.record(session, 'replay', { seq, of: entry.action, key }, true)
+        return
+      }
+      case 'execute': {
+        const script = entry.params.script
+        if (typeof script !== 'string') throw new BrowserError(`browser: history seq ${seq} execute has no script`, 'BROWSER_HISTORY_INVALID')
+        const recordedArgs = entry.params.args
+        const args = Array.isArray(recordedArgs)
+          ? recordedArgs.filter((a): a is string | number | boolean => typeof a === 'string' || typeof a === 'number' || typeof a === 'boolean')
+          : undefined
+        const result = await this.execute(session, { script, ...args !== undefined && args.length > 0 ? { args } : {} })
+        journal.record(session, 'replay', { seq, of: entry.action, script, ...args !== undefined && args.length > 0 ? { args } : {} }, result.ok, result.ok ? { result: String(result.value) } : { error: result.exception })
+        return
+      }
+      default:
+        throw new BrowserError(`browser: history seq ${seq} action "${entry.action}" is not replayable`, 'BROWSER_HISTORY_NOT_REPLAYABLE')
+    }
   }
 
   /** Download a URL to a local file through the provider. */

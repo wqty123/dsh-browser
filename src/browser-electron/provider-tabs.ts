@@ -39,7 +39,7 @@ export abstract class ProviderTabs extends ProviderCore {
     if (session?.label !== label) session = undefined
     const candidate: Session = session ?? {
       id: sessionWireId(browserSessionHandle(label, randomUUID())), label,
-      tabs: [], activeIndex: 0, history: [], nextSeq: 1,
+      tabs: [], activeIndex: 0,
     }
     let pages: readonly CarrierPage[]
     try {

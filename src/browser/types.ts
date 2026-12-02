@@ -680,8 +680,17 @@ export interface BrowserCarrierCapabilities {
   readonly limitations: readonly string[]
 }
 
+/** Session-scoped operation journal boundary shared by carriers and the runtime. */
+export interface BrowserOperationJournal {
+  entries(session: BrowserSessionId): readonly BrowserHistoryEntry[]
+  record(session: BrowserSessionId, action: string, params: Record<string, unknown>, ok: boolean, detail?: { result?: string; error?: string }): BrowserHistoryEntry
+  clear(session: BrowserSessionId): void
+}
+
 export interface BrowserProvider {
   readonly id: string
+  /** Session operation journal owned outside the carrier implementation. */
+  readonly operationJournal: BrowserOperationJournal
   /** Physical carrier label for diagnostics when it differs from the implementation id. */
   readonly carrierName?: string
   /** Self-reported carrier capabilities: the mechanism contract behind this execution port. */
@@ -794,8 +803,6 @@ export interface BrowserProvider {
   flushAuth(session: BrowserSessionId): Promise<readonly ExportedCookie[]>
   /** Import cookies into the session (restore login state). */
   restoreAuth(session: BrowserSessionId, cookies: readonly ExportedCookie[]): Promise<number>
-  /** Return the session's chronological operation log. */
-  history(session: BrowserSessionId): Promise<readonly BrowserHistoryEntry[]>
   /**
    * Persisted visits, newest first: what survives the browser process, so a
    * human or an Agent can find a page again after the interface was closed.
@@ -811,8 +818,6 @@ export interface BrowserProvider {
    * @param session - the session id to test.
    */
   exists?(session: BrowserSessionId): boolean
-  /** Replay one recorded operation by sequence number. */
-  replay(session: BrowserSessionId, seq: number): Promise<void>
   /** Close the session and destroy its backing surface. Idempotent. `releasePages` asks for
    *  the conversation's pages to go too — the explicit reset's "close it entirely" — instead
    *  of leaving that to the session-end setting. */

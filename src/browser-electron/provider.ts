@@ -227,7 +227,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     // session), carrying the label for the window title. Hosts without
     // groupView keep the shared-window behavior.
     this.host.groupView?.(handle, id, label)
-    this.sessions.set(id, { id, label, tabs: [{ id: tabId, handle, url: '' }], activeIndex: 0, history: [], nextSeq: 1 })
+    this.sessions.set(id, { id, label, tabs: [{ id: tabId, handle, url: '' }], activeIndex: 0 })
     return Promise.resolve(id)
   }
 
@@ -331,23 +331,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     ok: boolean,
     detail?: { result?: string; error?: string },
   ): void {
-    const entry: BrowserHistoryEntry = {
-      seq: s.nextSeq++,
-      action,
-      params,
-      ok,
-      ...detail?.result !== undefined ? { result: detail.result } : {},
-      ...detail?.error !== undefined ? { error: detail.error } : {},
-      at: Date.now(),
-    }
-    s.history.push(entry)
-    // Bound memory: keep the last 500 operations.
-    if (s.history.length > 500) s.history.splice(0, s.history.length - 500)
-  }
-
-  /** Return the session's chronological operation log (newest last). */
-  async history(session: BrowserSessionId): Promise<readonly BrowserHistoryEntry[]> {
-    return this.session(session).history
+    this.operationJournal.record(s.id, action, params, ok, detail)
   }
 
   /**
@@ -395,77 +379,6 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     return this.historyStore?.list(options) ?? []
   }
 
-  /**
-   * Replay one recorded operation by sequence number. Navigate/click/type are
-   * re-issued against the current page; execute re-runs its script. The
-   * replayed step is appended to history as a new entry.
-   * @param session - the session id.
-   * @param seq - the recorded entry's sequence number to replay.
-   */
-  async replay(session: BrowserSessionId, seq: number): Promise<void> {
-    const s = this.session(session)
-    const entry = s.history.find(e => e.seq === seq)
-    if (entry === undefined) {
-      throw new BrowserError(`browser: no history entry with seq ${seq}`, 'BROWSER_HISTORY_UNKNOWN')
-    }
-    switch (entry.action) {
-      case 'navigate': {
-        const url = entry.params.url
-        if (typeof url !== 'string') throw new BrowserError(`browser: history seq ${seq} navigate has no url`, 'BROWSER_HISTORY_INVALID')
-        await this.navigate(session, { url })
-        this.record(s, 'replay', { seq, of: entry.action, url }, true)
-        return
-      }
-      case 'click': {
-        const target = entry.params.target as BrowserElementTarget | undefined
-        if (target !== undefined) {
-          await this.click(session, { target })
-          this.record(s, 'replay', { seq, of: entry.action, target }, true)
-          return
-        }
-        const x = entry.params.x
-        const y = entry.params.y
-        if (typeof x !== 'number' || typeof y !== 'number') throw new BrowserError(`browser: history seq ${seq} click has no coordinates`, 'BROWSER_HISTORY_INVALID')
-        await this.click(session, { x, y })
-        this.record(s, 'replay', { seq, of: entry.action, x, y }, true)
-        return
-      }
-      case 'type': {
-        const text = entry.params.text
-        if (typeof text !== 'string') throw new BrowserError(`browser: history seq ${seq} type has no text`, 'BROWSER_HISTORY_INVALID')
-        const target = entry.params.target as BrowserElementTarget | undefined
-        await this.type(session, { text, ...target !== undefined ? { target } : {} })
-        this.record(s, 'replay', { seq, of: entry.action, text, ...target !== undefined ? { target } : {} }, true)
-        return
-      }
-      case 'scroll': {
-        await this.scroll(session, entry.params as BrowserScrollRequest)
-        this.record(s, 'replay', { seq, of: entry.action }, true)
-        return
-      }
-      case 'key': {
-        const key = entry.params.key
-        if (typeof key !== 'string') throw new BrowserError(`browser: history seq ${seq} key has no key`, 'BROWSER_HISTORY_INVALID')
-        await this.key(session, { key })
-        this.record(s, 'replay', { seq, of: entry.action, key }, true)
-        return
-      }
-      case 'execute': {
-        const script = entry.params.script
-        if (typeof script !== 'string') throw new BrowserError(`browser: history seq ${seq} execute has no script`, 'BROWSER_HISTORY_INVALID')
-        const recordedArgs = entry.params.args
-        const args = Array.isArray(recordedArgs)
-          ? recordedArgs.filter((a): a is string | number | boolean => typeof a === 'string' || typeof a === 'number' || typeof a === 'boolean')
-          : undefined
-        const result = await this.execute(session, { script, ...args !== undefined && args.length > 0 ? { args } : {} })
-        this.record(s, 'replay', { seq, of: entry.action, script, ...args !== undefined && args.length > 0 ? { args } : {} }, result.ok, result.ok ? { result: String(result.value) } : { error: result.exception })
-        return
-      }
-      default:
-        throw new BrowserError(`browser: history seq ${seq} action "${entry.action}" is not replayable`, 'BROWSER_HISTORY_NOT_REPLAYABLE')
-    }
-  }
-
   /** Close the session and destroy all its views. Idempotent. `releasePages` asks for the
    *  conversation's pages to go too — the explicit reset's "close it entirely" — instead of
    *  leaving that to the session-end setting. */
@@ -473,6 +386,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     const existing = this.sessions.get(session)
     if (existing !== undefined) {
       this.sessions.delete(session)
+      this.operationJournal.clear(session)
       const releasePages = options?.releasePages === true
         || this.executionSource?.live().preferences.ui.closeWithSession === true
       for (const tab of existing.tabs) this.destroyTab(tab, { keepPage: !releasePages })
