@@ -29,6 +29,7 @@ import { dirname, join } from 'node:path'
 import { dshHome } from '../host/paths.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
 import { HistoryStore } from '../host/history-store.ts'
+import { SessionOperationJournal } from '../browser/session-journal.ts'
 import { setTimeout as wait } from 'node:timers/promises'
 import { DesktopBridgeViewHost } from './desktop-bridge-host.ts'
 import { SidebarOnlyHost } from './sidebar-only-host.ts'
@@ -230,6 +231,11 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     },
   }
 
+  const createProvider = (host: ElectronBrowserViewHost): ElectronBrowserProvider => new ElectronBrowserProvider(host, {
+    ...providerConfig,
+    operationJournal: new SessionOperationJournal(),
+  })
+
   let panelOpening: Promise<{ host: DesktopBridgeViewHost; provider: ElectronBrowserProvider } | undefined> | undefined
   let panelsDisposed = false
   const retirePanel = (panel: { host: DesktopBridgeViewHost; provider: ElectronBrowserProvider }, lost = false): void => {
@@ -251,7 +257,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         const host = await DesktopBridgeViewHost.discover(sessionId, () => execution.live().preferences.ui.quiet)
         if (host === undefined) return undefined
         if (panelsDisposed) { host.dispose(); return undefined }
-        const provider = new ElectronBrowserProvider(host, providerConfig)
+        const provider = createProvider(host)
         const panel = { host, provider }
         host.onLost(() => {
           if (panelOpening === opening) panelOpening = undefined
@@ -309,7 +315,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     return host
   }
   const initialHost = requiredSidebar()
-  let unregister = ctx.browser.registerBrowserProvider(trackProvider(new ElectronBrowserProvider(initialHost, providerConfig)))
+  let unregister = ctx.browser.registerBrowserProvider(trackProvider(createProvider(initialHost)))
   let disposed = false
   let carrierChoice = 0
   /** The carrier an `adopt` installed, so a later choice can release it. */
@@ -340,7 +346,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     try {
       const restored = requiredSidebar()
       unregister()
-      unregister = ctx.browser.registerBrowserProvider(trackProvider(new ElectronBrowserProvider(restored, providerConfig)))
+      unregister = ctx.browser.registerBrowserProvider(trackProvider(createProvider(restored)))
       adoptedCarrier = restored
       reportCarrierLoss(reason)
     } catch (error) {
@@ -384,7 +390,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     const previous = adoptedCarrier
     try {
       unregister()
-      unregister = ctx.browser.registerBrowserProvider(trackProvider(new ElectronBrowserProvider(host, providerConfig)))
+      unregister = ctx.browser.registerBrowserProvider(trackProvider(createProvider(host)))
       adoptedCarrier = host
       unregisterTakeover()
       if (isPreferredCarrier(host)) {
@@ -443,7 +449,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // session down instead. Observed 2026-10-05 (crash-…-host.log, phase: running).
       try {
         const fallback = requiredSidebar()
-        unregister = ctx.browser.registerBrowserProvider(trackProvider(new ElectronBrowserProvider(fallback, providerConfig)))
+        unregister = ctx.browser.registerBrowserProvider(trackProvider(createProvider(fallback)))
         adoptedCarrier = fallback
         if (previous !== undefined && previous !== host) {
           try { previous.dispose?.() } catch { /* fallback is already serving */ }

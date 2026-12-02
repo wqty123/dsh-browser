@@ -32,7 +32,7 @@ test('operation history remains bounded during a long-lived session', async () =
   for (let index = 0; index < 520; index += 1) {
     await provider.openUrl(session, { url: `https://soak.example/${index}`, newTab: false })
   }
-  const history = await provider.history(session)
+  const history = await provider.operationJournal.entries(session)
   assert.equal(history.length <= 500, true)
   assert.equal(host.views.size <= 1, true, 'replacing the active tab does not accumulate views')
   await provider.close(session)

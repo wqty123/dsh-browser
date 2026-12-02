@@ -60,6 +60,7 @@ export type {
   BrowserGetValueResult,
   BrowserNavigateRequest,
   BrowserOpenRequest,
+  BrowserOperationJournal,
   BrowserProvider,
   BrowserScrapeField,
   BrowserScrapeRequest,

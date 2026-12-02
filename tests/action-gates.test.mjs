@@ -95,10 +95,10 @@ test('a switched-off page-script action refuses execute, and says which switch',
       () => provider.execute(session, { script: '1 + 1' }),
       /running page scripts is switched off in settings/,
     )
-    const before = (await provider.history(session)).length
+    const before = (await provider.operationJournal.entries(session)).length
     const trusted = await provider.execute(session, { script: '1 + 1', trustedInternal: true })
     assert.equal(trusted.ok, true, 'plugin-owned fixed infrastructure scripts do not depend on the arbitrary-script gate')
-    assert.equal((await provider.history(session)).length, before, 'infrastructure probes are not replayable user history')
+    assert.equal((await provider.operationJournal.entries(session)).length, before, 'infrastructure probes are not replayable user history')
   } finally {
     await provider.close(session)
   }

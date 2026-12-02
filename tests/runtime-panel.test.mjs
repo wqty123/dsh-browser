@@ -17,7 +17,11 @@ function runtimeWith(provider) {
 }
 
 function provider(id, calls) {
-  return new Proxy({ id, available: () => true, open: async label => {
+  return new Proxy({ id, available: () => true, operationJournal: {
+    entries: session => { calls.push([id, 'history', session]); return [] },
+    record: () => {},
+    clear: () => {},
+  }, open: async label => {
     calls.push([id, 'open', label])
     return 'browser:' + id
   } }, { get: (target, name) => name === 'then' ? undefined : name in target ? target[name] : (session, ...args) => {
@@ -74,8 +78,8 @@ test('all session operations dispatch to the panel provider even when the defaul
     'openUrl', 'listTabs', 'switchTab', 'closeTab', 'reset', 'navigate', 'execute', 'pageOperation',
     'waitFor', 'snapshot', 'a11y', 'reload', 'click', 'clickSequence', 'type', 'scroll',
     'back', 'forward', 'key', 'fillForm', 'setValue', 'check', 'selectOption', 'clearField',
-    'screenshot', 'capturePassive', 'detectChallenge', 'history',
-    'exists', 'replay', 'download', 'flushAuth', 'restoreAuth',
+    'screenshot', 'capturePassive', 'detectChallenge',
+    'exists', 'download', 'flushAuth', 'restoreAuth',
   ]) {
     const before = calls.length
     await runtime[method](session, {})
