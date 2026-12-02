@@ -36,6 +36,7 @@ function makePage(overrides = {}) {
     },
     getComputedStyle: () => ({ position: 'static', zIndex: '0' }),
     performance: { timeOrigin: Date.now() },
+    URL,
     location: { href: 'https://fixture.test/' },
     MutationObserver: class { observe() {} },
     PointerEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init || {}) } },
@@ -163,6 +164,51 @@ test('fetch and resource rows carry safe waterfall metadata without bodies', asy
   assert.equal(resource.protocol, 'h2')
   assert.equal(resource.encodedBytes, 800)
   assert.deepEqual({ ...resource.timing }, { dns: 2, connect: 5, tls: 4, ttfb: 21, download: 20 })
+})
+
+test('XHR relative URLs are normalized before redirect reporting', () => {
+  class XHR {
+    constructor() { this.listeners = {}; this.status = 200; this.responseURL = 'https://fixture.test/api' }
+    open(method, url) { this.opened = [method, url] }
+    addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener) }
+    removeEventListener(type, listener) { this.listeners[type] = (this.listeners[type] ?? []).filter(item => item !== listener) }
+    getResponseHeader(name) { return name === 'content-length' ? '20' : name === 'content-type' ? 'text/plain' : null }
+    send() { for (const listener of this.listeners.loadend ?? []) listener.call(this) }
+  }
+  const { page } = install({ XMLHttpRequest: XHR })
+  const xhr = new page.XMLHttpRequest()
+  xhr.open('GET', '/api')
+  xhr.send()
+  const row = page.__dshProbe.read('network', '/api', 5).at(-1)
+  assert.equal(row.finalUrl, '')
+  assert.equal(row.bytes, 20)
+
+  const redirected = new page.XMLHttpRequest()
+  redirected.open('GET', '/api')
+  redirected.responseURL = 'https://fixture.test/elsewhere'
+  redirected.send()
+  assert.equal(page.__dshProbe.read('network', '/api', 5).at(-1).finalUrl, 'https://fixture.test/elsewhere')
+})
+
+test('restricted resource timing omits unavailable phases and cache entries use encoded size', () => {
+  const { probe } = install({
+    PerformanceObserver: class {
+      constructor(callback) { this.callback = callback }
+      observe() {
+        this.callback({ getEntries: () => [
+          { name: 'https://cdn.test/restricted.js', startTime: 10, duration: 30, transferSize: 100, responseEnd: 40 },
+          { name: 'https://cdn.test/cache.js', startTime: 50, duration: 1, transferSize: 0, encodedBodySize: 700, decodedBodySize: 1400 },
+        ] })
+      }
+      disconnect() {}
+    },
+  })
+  const restricted = probe.read('network', 'restricted', 5).at(-1)
+  assert.equal(restricted.timing.ttfb, 0)
+  assert.equal(restricted.timing.download, 0)
+  const cached = probe.read('network', 'cache', 5).at(-1)
+  assert.equal(cached.bytes, 700)
+  assert.equal(cached.decodedBytes, 1400)
 })
 
 test('dialogs are answered by policy, and recorded either way', () => {
