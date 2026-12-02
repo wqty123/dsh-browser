@@ -89,6 +89,8 @@ export const es = {
   "retry": "Rever",
   "saved": "Guardado",
   "history.enabled": "Mantener el historial de navegación",
+  "audit.persist": "Conservar evidencia de auditoría de acciones",
+  "audit.persist.hint": "Guarda localmente recibos de acciones solo con metadatos tras reinicios. Nunca guarda contenido de páginas, cookies, contraseñas, texto escrito ni capturas.",
   "ui.title": "Presentación",
   "ui.autoExpandOnce": "Expandir automáticamente el panel lateral",
   "ui.closeWithSession": "Cierra el navegador cuando termine la sesión.",

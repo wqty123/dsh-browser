@@ -89,6 +89,8 @@ export const pt = {
   "retry": "Tentar novamente",
   "saved": "Salvo",
   "history.enabled": "Manter o histórico de navegação",
+  "audit.persist": "Manter evidência de auditoria de ações",
+  "audit.persist.hint": "Armazena localmente recibos de ações somente com metadados após reinicializações. Nunca armazena conteúdo de páginas, cookies, senhas, texto digitado ou capturas de tela.",
   "ui.title": "Apresentação",
   "ui.autoExpandOnce": "Expandir automaticamente o painel lateral",
   "ui.closeWithSession": "Feche o navegador quando a sessão terminar",

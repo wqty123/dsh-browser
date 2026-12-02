@@ -81,6 +81,9 @@ import {
 import { CARRIER_REFRESH_MIN_INTERVAL_MS, handleRuntimeProvision, handleRuntimeStatus, kickStatusRefresh, RUNTIME_PROVISION_ROUTE, RUNTIME_STATUS_ROUTE } from './runtime-route.ts'
 import { COMPAT_REPORT_ROUTE, handleCompatReport } from './compat-route.ts'
 import { AUDIT_ROUTE, handleAudit } from './audit-route.ts'
+import { PersistentAuditStore } from './persistent-audit.ts'
+import { browserInvocations } from '../browser/invocation.ts'
+import { browserAudit } from '../browser/audit.ts'
 import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
 import { SettingsExecutionAuthority } from '../compat/execution-authority.ts'
 import { compatibilityInventory, notifyCompatibilityFactsChanged } from '../compat/tool-runtime.ts'
@@ -175,6 +178,14 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // discarded value (a mistyped channel, most of all) is reported instead of being silently
   // replaced by the default — "my setting did nothing" and "I misspelled it" must not look alike.
   const settings = new SettingsStore(undefined, message => ctx.logger?.warn?.(message))
+  const persistentAudit = new PersistentAuditStore()
+  browserInvocations.setPersistence(receipt => {
+    const audit = settings.get().audit
+    if (!audit.persist || !browserAudit.isEnabled()) return
+    persistentAudit.updateLimits(audit)
+    persistentAudit.append(receipt)
+    persistentAudit.prune()
+  })
   const execution = new SettingsExecutionAuthority({ settings: () => settings.get(), capabilityHash: compatibilityInventory()?.cacheKey ?? 'capability-probe-unavailable' })
 
   /**
@@ -908,7 +919,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           kind: 'exact',
           path: AUDIT_ROUTE,
           auth: 'required',
-          handler: authenticated(ctx, (request, response) => handleAudit(request, response)),
+          handler: authenticated(ctx, (request, response) => handleAudit(request, response, { persistent: persistentAudit })),
         }, 'dsh-builtin-browser: browser audit'))
       })
     } catch {

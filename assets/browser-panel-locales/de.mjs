@@ -89,6 +89,8 @@ export const de = {
   "retry": "Wiederholen",
   "saved": "Gespeichert",
   "history.enabled": "Browserverlauf beibehalten",
+  "audit.persist": "Aktions-Auditnachweise behalten",
+  "audit.persist.hint": "Speichert aktionsbezogene Metadaten lokal über Neustarts hinweg. Seiteninhalte, Cookies, Passwörter, eingegebenen Text und Screenshots werden nie gespeichert.",
   "ui.title": "Präsentation",
   "ui.autoExpandOnce": "Seitenbereich automatisch erweitern",
   "ui.closeWithSession": "Schließen Sie den Browser, wenn die Sitzung endet",

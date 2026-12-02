@@ -12,8 +12,8 @@ beforeEach(() => {
   browserInvocations.clear()
 })
 
-async function call(method, body, headers = {}) {
-  const server = createServer((req, res) => handleAudit(req, res))
+async function call(method, body, headers = {}, deps) {
+  const server = createServer((req, res) => handleAudit(req, res, deps))
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   try {
@@ -81,7 +81,7 @@ test('the audit route clears retained events and rejects malformed writes and fo
   const cleared = await call('DELETE')
   assert.equal(cleared.status, 200)
   assert.equal(browserAudit.list().length, 0)
-  assert.equal(browserInvocations.list().length, 1, 'clearing audit does not destroy invocation receipts')
+  assert.equal(browserInvocations.list().length, 0, 'clearing audit evidence clears exported invocation receipts too')
 
   assert.equal((await call('POST', {})).status, 400)
   assert.equal((await call('PUT', { enabled: true })).status, 405)
@@ -95,6 +95,29 @@ test('bounded ledgers report dropped diagnostic counts', () => {
   receipts.finish(second, 'ok')
   assert.equal(receipts.droppedCount, 1)
   assert.equal(browserAudit.export(receipts.list(), receipts.droppedCount).dropped.receipts, 1)
+})
+
+test('the audit route exports durable receipts once and clears them explicitly', async () => {
+  const { mkdtempSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { PersistentAuditStore } = await import('../lib/browser-electron/persistent-audit.js')
+  const store = new PersistentAuditStore(join(mkdtempSync(join(tmpdir(), 'dsh-audit-route-')), 'audit.jsonl'))
+  const running = browserInvocations.begin({ tool: 'dsh_browser_download', owner: 'owner', session: 'session' })
+  const finished = browserInvocations.finish(running, 'ok')
+  store.append(finished)
+  const exported = await call('GET', undefined, {}, { persistent: store })
+  assert.equal(exported.status, 200)
+  assert.equal(exported.json.audit.receipts.filter(row => row.traceId === finished.traceId).length, 1, 'durable and memory copies are deduplicated')
+  assert.equal(exported.json.audit.events.filter(row => row.traceId === finished.traceId).length, 1)
+  browserInvocations.clear()
+  browserAudit.clear()
+  const durableOnly = await call('GET', undefined, {}, { persistent: store })
+  assert.equal(durableOnly.json.audit.receipts.length, 1, 'durable evidence survives process memory')
+  assert.equal(durableOnly.json.audit.events.length, 1)
+  const cleared = await call('DELETE', undefined, {}, { persistent: store })
+  assert.equal(cleared.status, 200)
+  assert.deepEqual(store.list(), [])
 })
 
 test('forwarded callers cannot disable or clear audit evidence', async () => {
