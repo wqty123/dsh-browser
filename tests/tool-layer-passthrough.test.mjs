@@ -185,11 +185,11 @@ test('dsh_browser_scrape reports required-field and type validation coverage', a
   assert.equal(complete.validation.complete, false, 'the second fixture row still has an invalid URL')
   const inherited = await tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['constructor'] }, { task: 'test' })
   assert.equal(inherited.validation.coverage.constructor.present, 0)
-  const browserComplete = fakeBrowser({ scrape: async () => ({ count: 1, items: [{ title: 'Complete' }] }) })
+  const browserComplete = fakeBrowser({ scrape: async () => ({ count: 1, items: [{ title: 'Complete', price: '12.5', inStock: 'true', url: 'https://example.com/a' }] }) })
   const completeCtx = makeContext({ browser: browserComplete })
   apply(completeCtx.ctx, { surface: 'tools' })
   await open(completeCtx.tools)
-  const clean = await completeCtx.tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['title'], validate: { title: 'string' } }, { task: 'test' })
+  const clean = await completeCtx.tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['title'], validate: { title: 'string', price: 'number', inStock: 'boolean', url: 'url' } }, { task: 'test' })
   assert.equal(clean.validation.complete, true)
   await assert.rejects(
     tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, validate: { title: 'numbre' } }, { task: 'test' }),
