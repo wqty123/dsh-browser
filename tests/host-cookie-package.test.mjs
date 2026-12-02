@@ -31,6 +31,7 @@ test('packed host and cookie jar load after extraction without plugin node_modul
       || path.replaceAll('\\', '/').startsWith(`node_modules/${dependency}/`)), `${dependency} must be bundled without esbuild`)
   }
   assert.equal(existsSync(join(pkg, 'node_modules')), false)
+  assert.equal(existsSync(join(pkg, 'lib/browser-electron/undici-runtime.js')), false, 'moved host artifacts do not ship twice')
   const license = readFileSync(join(pkg, 'lib/host/guest-cookie-jar.LICENSE.txt'), 'utf8')
   assert.match(license, /tldts-core/); assert.match(license, /Permission is hereby granted, free of charge/)
   const undiciLicense = readFileSync(join(pkg, 'lib/host/undici-runtime.LICENSE.txt'), 'utf8')

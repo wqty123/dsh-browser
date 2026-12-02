@@ -42,6 +42,10 @@ function entryOf(relative, packageName) {
 }
 
 // 1) Host side: tsc → lib/ (`rewriteRelativeImportExtensions` rewrites `./x.ts` as `./x.js`)
+// TypeScript is incremental-by-addition only: it never removes output for a source that moved.
+// Release packages include all of lib/, so every build starts from an empty artifact directory
+// rather than shipping a superseded module beside its replacement.
+rmSync(join(cwd, 'lib'), { recursive: true, force: true })
 runNode([entryOf('typescript/bin/tsc', 'typescript'), '-p', 'tsconfig.build.json'])
 runNode(['scripts/bundle-host.mjs'])
 
