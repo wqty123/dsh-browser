@@ -217,3 +217,27 @@ test('a required field in the output schema is one the tool can actually produce
   }
   assert.deepEqual(problems, [], problems.join('; '))
 })
+
+test('snapshot diff renders only changed interactive elements after the baseline', async () => {
+  let elements = [
+    { ref: 1, kind: 'button', label: 'Keep', selector: '#keep', x: 10, y: 20 },
+    { ref: 2, kind: 'link', label: 'Remove', selector: '#remove', x: 10, y: 40 },
+  ]
+  const browser = fakeBrowser({ snapshot: async () => ({ url: 'https://example.com/', title: 'Example', truncated: false, elements }) })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const exec = { task: 'test' }
+  const first = await tools.get('dsh_browser_snapshot').execute({ diff: true }, exec)
+  assert.equal(first.diff, undefined, 'the first diff snapshot is the full baseline')
+  elements = [
+    { ref: 1, kind: 'button', label: 'Keep', selector: '#keep', x: 10, y: 20 },
+    { ref: 2, kind: 'button', label: 'Added', selector: '#added', x: 10, y: 40 },
+  ]
+  const second = await tools.get('dsh_browser_snapshot').execute({ diff: true }, exec)
+  assert.match(second.diff, /\+ \[2\] button: Added \{#added\}/u)
+  assert.match(second.diff, /- link: Remove \{#remove\}/u)
+  assert.doesNotMatch(second.diff, /Keep/u, 'unchanged rows stay out of the model-facing diff')
+  const rendered = tools.get('dsh_browser_snapshot').output.render({ diff: true }, second)[0].text
+  assert.equal(rendered, second.diff)
+})

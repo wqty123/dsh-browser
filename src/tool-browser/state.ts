@@ -103,11 +103,13 @@ export interface ToolBrowserState {
   /** Active panel opens, including Web iframes that cannot be driven over CDP. */
   readonly panelUrlByTask: Map<string, string>
   pendingPanelOpens: Map<string, Promise<void>>
+  /** Last projected snapshot per task/session, used only when the caller asks for a diff. */
+  snapshotBaselines: Map<string, unknown>
 }
 
 export function createState(authority = new SessionAuthority()): ToolBrowserState {
   return {
-    authority, sessionsByTask: authority.sessions, pendingOpens: authority.pending, configRestrictedTo: undefined,
+    authority, sessionsByTask: authority.sessions, pendingOpens: authority.pending, snapshotBaselines: new Map(), configRestrictedTo: undefined,
     restrictedByTask: new Map(), panelUrlByTask: authority.panels, pendingPanelOpens: new Map(),
   }
 }
