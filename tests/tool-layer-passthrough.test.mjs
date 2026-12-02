@@ -12,6 +12,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { apply } from '../lib/tool-browser/index.js'
+import { internals, liveStates } from '../lib/tool-browser/state.js'
 
 /**
  * A context just complete enough for apply() to register its tools.
@@ -204,6 +205,11 @@ test('snapshot cost is accumulated and exposed through compact state', async () 
     winWidth: 800, winHeight: 600, selection: '', text: 'hello',
   }
   const browser = fakeBrowser({
+    snapshot: async () => ({
+      url: 'https://example.com/', title: 'Example Domain', truncated: true,
+      blank: true, note: 'nothing has opened yet',
+      elements: [{ ref: 1, kind: 'button', label: 'Probe Button', selector: '#probe-btn', x: 10, y: 20 }],
+    }),
     pageOperation: async (_session, request) => {
       if (request.operation === 'install') return { ok: true, value: '11' }
       if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify(summary) }
@@ -213,16 +219,23 @@ test('snapshot cost is accumulated and exposed through compact state', async () 
   const { ctx, tools } = makeContext({ browser })
   apply(ctx, { surface: 'tools' })
   await open(tools)
-  await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
-  await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  const first = await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  const second = await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  const firstRendered = tools.get('dsh_browser_snapshot').output.render({ diff: true }, first)[0].text
+  const secondRendered = tools.get('dsh_browser_snapshot').output.render({ diff: true }, second)[0].text
   const value = await tools.get('dsh_browser_state').execute({}, { task: 'test' })
   assert.equal(value.snapshotCost.snapshots, 2)
   assert.ok(value.snapshotCost.characters > 0)
   assert.ok(value.snapshotCost.estimatedTokens > 0)
   assert.equal(value.snapshotCost.diffSnapshots, 1)
+  assert.equal(value.snapshotCost.characters, firstRendered.length + secondRendered.length, 'measured cost matches the exact rendered output, including warnings')
+  assert.equal(first.blank, true)
+  assert.match(firstRendered, /BLANK PAGE/u)
   const rendered = tools.get('dsh_browser_state').output.render({}, value)[0].text
   assert.match(rendered, /snapshot cost: 2 observation\(s\)/u)
   assert.match(rendered, /diff output avoided/u)
+  internals.clearSession('default')
+  assert.equal([...liveStates].some(state => state.snapshotCostByTask.has('default')), false, 'ending the task session drops its snapshot counters')
 })
 
 test('network waterfall rendering adds only metadata on demand', () => {

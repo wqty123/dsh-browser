@@ -202,6 +202,9 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
             },
           },
           challenge: CHALLENGE_SCHEMA,
+          blank: { type: 'boolean' },
+          note: { type: 'string' },
+          canvas: { type: 'boolean' },
           diff: { type: 'string' },
         },
       },
@@ -230,14 +233,20 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }
       state.snapshotBaselines.set(baselineKey, projected)
       const challenge = snapshot.challenge !== undefined ? reportChallenge(snapshot.challenge, snapshot.url) : undefined
-      const fullText = formatSnapshot(projected, { coords: args.coords === true })
+      const displayed = {
+        ...projected,
+        truncated: snapshot.truncated,
+        ...snapshot.blank !== undefined ? { blank: snapshot.blank } : {},
+        ...snapshot.note !== undefined ? { note: snapshot.note } : {},
+        ...snapshot.canvas !== undefined ? { canvas: snapshot.canvas } : {},
+        ...challenge !== undefined ? { challenge } : {},
+      }
+      const fullText = formatSnapshot(displayed, { coords: args.coords === true })
       const rendered = diff !== undefined ? `${diff}${challengeBanner(challenge)}` : fullText
       snapshotCost(state, key, rendered, fullText, diff !== undefined)
       return {
-        ...projected,
-        truncated: snapshot.truncated,
+        ...displayed,
         ...diff !== undefined ? { diff } : {},
-        ...challenge !== undefined ? { challenge } : {},
       }
     },
   }))
