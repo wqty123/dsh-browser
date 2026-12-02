@@ -8,7 +8,7 @@
  */
 
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
-import { contentPage, readPageValue, scrapePage } from './page-operations.ts'
+import { a11yPage, contentPage, readPageValue, scrapePage, snapshotPage } from './page-operations.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -400,12 +400,12 @@ export class BrowserRuntime extends Service {
 
   /** Produce an AI-friendly snapshot of the session's page. */
   async snapshot(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
-    return this.resolveProvider(session).snapshot(session, signal)
+    return snapshotPage(this, session, signal)
   }
 
   /** Read the session's page accessibility tree through the selected provider. */
   async a11y(session: BrowserSessionId, request: BrowserA11yRequest, signal?: AbortSignal): Promise<BrowserA11yResult> {
-    return this.resolveProvider(session).a11y(session, request, signal)
+    return a11yPage(this, session, request, signal)
   }
 
   /** Reload the session's active tab through the selected provider. */

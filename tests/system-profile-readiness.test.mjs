@@ -10,6 +10,7 @@ import { readRuntimeStatus } from '../lib/browser-electron/runtime-status.js'
 import { createFakeBrowser } from './fixtures/fake-cdp-browser.mjs'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { apply } from '../lib/tool-browser/index.js'
+import { a11yPage, snapshotPage } from '../lib/browser/page-operations.js'
 
 function setup(t, launcher, profileError) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-profile-readiness-'))
@@ -122,7 +123,7 @@ test('registered builtin open returns a slow launch refusal, never a quarantined
   const tools = new Map()
   const browser = {
     open: label => provider.open(label), exists: id => provider.exists(id), close: id => provider.close(id),
-    openUrl: (id, request, signal) => provider.openUrl(id, request, signal), snapshot: (id, signal) => provider.snapshot(id, signal),
+    openUrl: (id, request, signal) => provider.openUrl(id, request, signal), snapshot: (id, signal) => snapshotPage(provider, id, signal),
   }
   apply({ tools: { register: tool => tools.set(tool.name, tool) }, systemPrompt: { section() {} }, effect() {},
     get: name => name === 'browser' ? browser : undefined }, { surface: 'tools' })

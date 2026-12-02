@@ -11,7 +11,7 @@ import { makeHost } from './helpers/provider-host.mjs'
 import { readTabHandle, resolveSessionHandle } from '../lib/browser/handles.js'
 import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
-import { readPageValue } from '../lib/browser/page-operations.js'
+import { a11yPage, readPageValue, snapshotPage } from '../lib/browser/page-operations.js'
 import { scrapePageOperation } from './helpers/scrape-page-operation.mjs'
 
 
@@ -389,7 +389,7 @@ test('navigation rejects an unparsed document at the deadline instead of recordi
   await assert.rejects(provider.navigate(session, { url: 'https://example.com/' }), { code: 'BROWSER_DOCUMENT_TIMEOUT' })
   const entries = await provider.history(session)
   assert.equal(entries.some(entry => entry.action === 'navigate' && entry.ok === true), false)
-  await assert.rejects(provider.snapshot(session), { code: 'BROWSER_GUEST_QUARANTINED' })
+  await assert.rejects(snapshotPage(provider, session), { code: 'BROWSER_GUEST_QUARANTINED' })
   assert.equal(host.views.size, 1, 'readiness failure does not create a replacement guest')
   await provider.close(session)
 })
@@ -596,7 +596,7 @@ test('a11y returns semantic nodes from the page', async () => {
   // Navigate first: a tab that has never navigated has no committed document, so a11y answers the
   // empty page immediately instead of running the collector (see the blank short-circuit).
   await p.openUrl(sid, { url: 'https://a.example/' })
-  const r = await p.a11y(sid, { maxNodes: 50 })
+  const r = await a11yPage(p, sid, { maxNodes: 50 })
   assert.equal(r.count, 2)
   assert.equal(r.nodes[1].role, 'textbox')
   assert.equal(r.nodes[1].value, 'alice')
@@ -850,8 +850,8 @@ test('snapshot and a11y answer a blank tab immediately instead of running a coll
   const sid = await p.open()
 
   const started = Date.now()
-  const snap = await p.snapshot(sid)
-  const a11y = await p.a11y(sid, {})
+  const snap = await snapshotPage(p, sid)
+  const a11y = await a11yPage(p, sid, {})
   const elapsed = Date.now() - started
 
   assert.equal(snap.url, '', 'the empty page is reported as empty')
@@ -876,7 +876,7 @@ test('a timed-out execution quarantines its guest without silently replacing its
   assert.equal(host.views.size, 1)
   assert.equal(host.views.values().next().value, handle)
   assert.deepEqual((await provider.listTabs(session))[0], before)
-  await assert.rejects(provider.snapshot(session), { code: 'BROWSER_GUEST_QUARANTINED' })
+  await assert.rejects(snapshotPage(provider, session), { code: 'BROWSER_GUEST_QUARANTINED' })
   await provider.reset(session)
   assert.notEqual((await provider.listTabs(session))[0].id, before.id)
   await provider.close(session)
@@ -894,7 +894,7 @@ test('a blank page reports itself as blank instead of as a page with no elements
   // The fixture's view starts at about:blank, which is exactly the reported condition: a window
   // that exists and has a document, but nothing opened in it. Before this flag the snapshot answered
   // "(no interactive elements found)" — a success value for a browser showing nothing.
-  const blank = await p.snapshot(sid)
+  const blank = await snapshotPage(p, sid)
   assert.equal(blank.blank, true, 'a view with nothing opened is blank')
   assert.deepEqual(blank.elements, [])
   // Two URLs reach this state, and both are blank: never navigated (''), and the explicit
@@ -906,7 +906,7 @@ test('a blank page reports itself as blank instead of as a page with no elements
   // A real page must NOT carry the flag: it would turn every sparse page into a refusal.
   // https, because navigation refuses non-HTTP(S) schemes by design.
   await p.navigate(sid, { url: 'https://example.com/' })
-  const real = await p.snapshot(sid)
+  const real = await snapshotPage(p, sid)
   assert.equal(real.blank, undefined, 'a real page carries no blank flag')
   await p.close(sid)
 })
@@ -937,7 +937,7 @@ test('a page drawn on a canvas reports itself as a canvas, not as empty', async 
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
   await p.navigate(sid, { url: 'https://example.com/' })
-  const fresh = await p.snapshot(sid)
+  const fresh = await snapshotPage(p, sid)
   // The fixture page has no canvas, so the flag must be absent — the detector must not fire blind.
   assert.equal(fresh.canvas, undefined, 'a page without a canvas carries no canvas flag')
   await p.close(sid)

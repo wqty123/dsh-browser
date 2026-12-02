@@ -54,6 +54,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
 
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    if (request.operation === 'snapshot') return { ok: true, value: await this.snapshotOperation(session, signal) }
+    if (request.operation === 'a11y') return { ok: true, value: await this.a11yOperation(session, request, signal) }
     if (request.operation === 'scrape' || request.operation === 'content' || request.operation === 'getValue') {
       const host: ScrapeOperationHost & ContentOperationHost & GetValueOperationHost = {
         contentMaxChars: this.contentMaxChars,

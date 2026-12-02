@@ -7,7 +7,7 @@
  * @module dsh-browser/browser/page-operations
  */
 
-import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId } from './types.ts'
+import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserA11yRequest, BrowserA11yResult } from './types.ts'
 
 /** The narrow runtime surface needed by typed fixed operations. */
 export interface PageOperationRunner {
@@ -64,4 +64,35 @@ export async function readPageValue(
     throw new Error('browser: fixed page operation getValue returned an invalid result')
   }
   return candidate as BrowserGetValueResult
+}
+
+/** Produce an AI-friendly page inventory through the fixed snapshot operation. */
+export async function snapshotPage(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  signal?: AbortSignal,
+): Promise<BrowserSnapshotResult> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'snapshot' }, signal), 'snapshot')
+  const candidate = value as Partial<BrowserSnapshotResult> | null
+  if (candidate === null || typeof candidate !== 'object'
+    || typeof candidate.url !== 'string' || !Array.isArray(candidate.elements) || typeof candidate.truncated !== 'boolean') {
+    throw new Error('browser: fixed page operation snapshot returned an invalid result')
+  }
+  return candidate as BrowserSnapshotResult
+}
+
+/** Read the accessibility projection through the fixed a11y operation. */
+export async function a11yPage(
+  browser: PageOperationRunner,
+  session: BrowserSessionId,
+  request: BrowserA11yRequest,
+  signal?: AbortSignal,
+): Promise<BrowserA11yResult> {
+  const value = operationValue(await browser.pageOperation(session, { operation: 'a11y', ...request }, signal), 'a11y')
+  const candidate = value as Partial<BrowserA11yResult> | null
+  if (candidate === null || typeof candidate !== 'object'
+    || typeof candidate.count !== 'number' || !Array.isArray(candidate.nodes) || typeof candidate.truncated !== 'boolean') {
+    throw new Error('browser: fixed page operation a11y returned an invalid result')
+  }
+  return candidate as BrowserA11yResult
 }
