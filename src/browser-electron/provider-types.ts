@@ -345,6 +345,8 @@ export interface Session {
   readonly label?: string
   readonly tabs: Tab[]
   activeIndex: number
+  /** Latest caller-declared presentation intent for this session's open. */
+  presentation?: 'visible' | 'background'
 }
 
 /** Provider config: navigation admission defaults and snapshot caps. */

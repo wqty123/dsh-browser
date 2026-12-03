@@ -38,6 +38,7 @@ import { PreferredBrowserViewHost } from './preferred-browser.ts'
 import { nativeRegistration, installExtension, registrationStatus, probeExtension } from './extension-setup.ts'
 import { registerCarrierTakeover } from '../browser/takeover-target.ts'
 import { detectBrowser, searchSummary, SystemBrowserViewHost } from './system-browser.ts'
+import { browserExecutionSurface, oneShotHeadlessCli } from './execution-scene.ts'
 import { claimEphemeralProfile, ephemeralProfileName, sweepAbandonedEphemeralProfiles } from './ephemeral-profile.ts'
 import { MissingSystemBrowserHost } from './missing-system-browser.ts'
 import { SettingsStore, settingsPath } from '../host/settings-store.ts'
@@ -487,7 +488,21 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // launches when a command actually needs a page, so merely running DSH never
   // spawns a browser window. (An earlier version launched it here, which meant a
   // browser appeared the moment the plugin loaded — reported and fixed.)
-  const channel = settings.get().browser.channel
+  const configuredChannel = settings.get().browser.channel
+  // A positively unattended execution surface has no sidebar at all. Keeping the interactive
+  // default there makes surface:"builtin" resolve to a carrier that can never exist. Automatic fallback may use
+  // an installed browser, but must not download Electron: an unrequested runtime is too large a side
+  // effect for a CLI that may never open a page, and Electron's GUI mode is not a headless carrier.
+  let webServerPresent = false
+  try { webServerPresent = (ctx as unknown as { get?: (name: string) => unknown }).get?.('webServer') !== undefined } catch { webServerPresent = false }
+  const executionSurface = browserExecutionSurface({
+    headlessCli: oneShotHeadlessCli(),
+    interactiveSurface: config.viewHost !== undefined || webServerPresent,
+  })
+  const headlessDefaultCarrier = configuredChannel === 'sidebar' && executionSurface === 'one-shot'
+  const channel = headlessDefaultCarrier
+    ? detectBrowser('chrome') !== undefined ? 'chrome' : detectBrowser('edge') !== undefined ? 'edge' : 'chrome'
+    : configuredChannel
   if (channel === 'electron') {
     const profileRoot = join(dshHome(), BROWSER_PROFILE_DIR)
     adoptLegacyProfileRoot(profileRoot)
@@ -544,7 +559,10 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // that profile goes: a stable directory keeps the user signed in across restarts
       // (the point of using their own browser), while turning persistence off gets a
       // throwaway directory that is removed when the browser is released.
-      const persist = settings.get().cookies.persist
+      // An automatic headless CLI carrier is one-shot automation state, not the person's browser
+      // profile. An ephemeral profile also keeps concurrent one-shot runs under one DSH home from
+      // serializing on the same profile lease.
+      const persist = settings.get().cookies.persist && !headlessDefaultCarrier
       const profileRoot = join(home, BROWSER_PROFILE_DIR)
       adoptLegacyProfileRoot(profileRoot)
       const profileDir = persist
@@ -555,13 +573,16 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         // so the sweep happens HERE — at the only moment that can still act on a profile
         // whose owner is gone — and before this run claims a directory of its own.
         sweepAbandonedEphemeralProfiles(profileRoot, detected.kind)
-        claimEphemeralProfile(profileDir)
       }
       // The headless mode rides along so a display-less host (systemd, container, SSH-only server)
       // still gets a working browser instead of "exited immediately after launch" — issue #32.
       ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'launched-plugin-profile'
+      // Plugin-owned automation starts hidden whenever a display exists. An explicit visible open
+      // or a human takeover can still reveal the same window; hiding it is the default, not a
+      // process-wide claim that no person is present. Without a display the launch itself is headless.
+      const quiet = () => true
       const managed = new SystemBrowserViewHost(detected, profileDir, [], !persist ? profileDir : undefined,
-        undefined, settings.get().browser.headless, () => execution.live().preferences.ui.quiet,
+        undefined, settings.get().browser.headless, quiet,
         undefined, { managed: true })
       adopt(settings.get().browser.systemProfile === 'user' ? new PreferredBrowserViewHost(channel, managed) : managed,
         `will drive the installed ${detected.kind} (${detected.path}${persist ? '' : ', ephemeral profile'})`)

@@ -12,6 +12,7 @@ import { NODE_ITEM_SCHEMA, projectElement, projectNode } from './element-fields.
 import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
 import { installProbe, probe, type ProbeRow } from './probe-client.ts'
+import { escalateHumanChallenge } from './challenge-escalation.ts'
 
 /**
  * Format a snapshot element list for the model.
@@ -220,6 +221,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const key = taskKey(exec)
       const session = await ensureSession(browser, state, key, agentOf(exec))
       const snapshot = await browser.snapshot(session, exec.signal)
+      await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       const projected = {
         url: snapshot.url,
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},

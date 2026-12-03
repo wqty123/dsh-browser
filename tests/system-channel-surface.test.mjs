@@ -118,6 +118,51 @@ test('Web dsh_browser_open with channel=chrome drives the system browser instead
   await assert.rejects(tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'panel' }, exec), /no controllable sidebar/)
 })
 
+
+test('a background open falls back to builtin only when the panel cannot host it', async t => {
+  const home = withTempHome(t, {
+    browser: { channel: 'sidebar', headless: 'auto', systemProfile: 'plugin' },
+    ui: { quiet: false, autoExpandOnce: false },
+  })
+
+  const calls = []
+  const browser = {
+    open: async label => { calls.push(['open', label]); return 'browser:background' },
+    openPanel: async () => { calls.push(['openPanel']); return undefined },
+    exists: id => id === 'browser:background',
+    close: async () => {},
+    openUrl: async (session, request) => { calls.push(['openUrl', session, request.url, request.presentation]) },
+    snapshot: async () => ({ url: 'https://example.test/', title: 'Example', elements: [], truncated: false }),
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: 8 }
+      return { ok: true, value: '{}' }
+    },
+  }
+  const tools = new Map()
+  const exec = {
+    signal: new AbortController().signal,
+    agent: { id: 'background-fallback-task', session: { header: { cwd: home } }, ctx: { effect: fn => fn() } },
+  }
+  apply({
+    tools: { register: tool => tools.set(tool.name, tool) },
+    systemPrompt: { section() {} },
+    effect() {},
+    get: name => name === 'browser' ? browser : undefined,
+  }, { surface: 'tools' })
+
+  const opened = await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', presentation: 'background' }, exec)
+  assert.equal(opened.title, 'Example')
+  assert.equal(calls.some(([name]) => name === 'openPanel'), true, 'the preferred panel is tried first')
+  assert.equal(calls.some(([name]) => name === 'open'), true, 'a hostless panel falls back to builtin')
+  assert.deepEqual(calls.find(([name]) => name === 'openUrl'), ['openUrl', 'browser:background', 'https://example.test/', 'background'])
+
+  await assert.rejects(
+    tools.get('dsh_browser_open').execute({ url: 'https://example.test/2', presentation: 'background', surface: 'panel' }, exec),
+    /no controllable sidebar/,
+    'an explicit panel request refuses instead of silently changing carrier',
+  )
+})
+
 test('readDesktopIdentity does not spam console.error on ENOENT candidate directories', t => {
   const missing = mkdtempSync(join(tmpdir(), 'dsh-not-desktop-'))
   t.after(() => rmSync(missing, { recursive: true, force: true }))

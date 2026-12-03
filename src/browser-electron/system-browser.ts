@@ -41,7 +41,7 @@ import { SystemBrowserLifecycle } from './system-browser-lifecycle.ts'
 import { writeFileNoReplace } from './file-write.ts'
 import { DOWNLOAD_JOB_CHUNK_BYTES, MAX_DOWNLOAD_BYTES, pageDownloadBase64, pageDownloadChunkBytes, pageDownloadChunkExpression, pageDownloadDiscardExpression, pageDownloadSize, pageDownloadStartExpression, pageDownloadStatusExpression, pageDownloadValue, type PageDownloadStatus } from './page-download.ts'
 
-export { detectBrowser, searchSummary } from './system-browser-detection.ts'
+export { detectBrowser, resolveLaunchMode, searchSummary } from './system-browser-detection.ts'
 export type { BrowserChannel, BrowserLauncher, DetectedBrowser, SystemBrowserLaunchDiagnostic } from './system-browser-detection.ts'
 
 export class SystemBrowserViewHost extends SystemBrowserLifecycle implements ElectronBrowserViewHost {

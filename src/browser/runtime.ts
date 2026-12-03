@@ -369,8 +369,8 @@ export class BrowserRuntime extends Service {
   }
 
   /** Switch to a tab through the selected provider. */
-  async switchTab(session: BrowserSessionId, tabId: BrowserTabWireId): Promise<void> {
-    return this.resolveProvider(session).switchTab(session, tabId)
+  async switchTab(session: BrowserSessionId, tabId: BrowserTabWireId, options?: { readonly user?: boolean }): Promise<void> {
+    return this.resolveProvider(session).switchTab(session, tabId, options)
   }
 
   /** Close one tab through the selected provider. */

@@ -105,7 +105,7 @@ export abstract class ProviderTabs extends ProviderCore {
    * @param url - the URL being opened.
    * @returns whether an existing page was taken over.
    */
-  protected async adoptMatchingPage(s: Session, url: string, target: Tab, navigation: symbol, signal?: AbortSignal): Promise<boolean> {
+  protected async adoptMatchingPage(s: Session, url: string, target: Tab, navigation: symbol, signal?: AbortSignal, user = false): Promise<boolean> {
     if (this.host.adoptPage === undefined || this.host.listPages === undefined) return false
     const wanted = this.comparableUrl(url)
     if (wanted === undefined) return false
@@ -137,7 +137,7 @@ export abstract class ProviderTabs extends ProviderCore {
     const document = await this.documentIdentity(handle, signal, () => { this.checkNavigation(tab, navigation) })
     await this.settleDocument(handle, document, signal, { frameId: document.id, loaderId: document.loaderId },
       () => { this.checkNavigation(tab, navigation) })
-    this.showActive(s, true)
+    this.showActive(s, true, user)
     return true
   }
 

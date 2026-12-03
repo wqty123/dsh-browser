@@ -158,10 +158,11 @@ export function hasDisplay(env: NodeJS.ProcessEnv = process.env): boolean {
  * as issue #32: every `dsh_browser_*` call failed, with nothing in the message pointing at the
  * display.
  *
- * `auto` therefore launches headless exactly when there is no display, which leaves desktop and
- * sidebar users with the visible window they expect. An environment override wins over the setting
- * so an operator can fix a running deployment without editing settings: `DSH_BROWSER_HEADLESS=1`
- * forces headless, `=0` forces a window.
+ * `auto` therefore launches headless when there is no display; the composition root may further
+ * resolve `auto` to headless for a positively unattended execution surface. Desktop and sidebar
+ * users keep the visible window they expect. An environment override
+ * wins over the setting so an operator can fix a running deployment without editing settings:
+ * `DSH_BROWSER_HEADLESS=1` forces headless, `=0` forces a window.
  * @param mode - the configured mode.
  * @param env - the environment to inspect; defaults to the current process.
  * @returns whether to launch headless, and a one-line reason for the log.

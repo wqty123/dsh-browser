@@ -4,6 +4,7 @@ import { readFileSync, rmSync, statSync } from 'node:fs'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { acquireProfileLease, type ProfileLease } from './profile-lease.ts'
+import { claimEphemeralProfile } from './ephemeral-profile.ts'
 import { watchForeground, type ForegroundEvent, type ForegroundWatch, type ForegroundWatcher } from './foreground-watch.ts'
 import { BrowserProcessOwnership, type ProcessOwnershipOptions } from './process-ownership.ts'
 import type { HeadlessMode } from './system-browser-types.ts'
@@ -403,6 +404,9 @@ export abstract class SystemBrowserLifecycle {
    */
   protected async start(): Promise<CdpClient> {
     const deadline = Date.now() + CARRIER_CALL_TIMEOUT_MS
+    // Claim only when a browser is actually needed: carrier selection is inert, so creating this
+    // directory at startup would leave one behind for every CLI run that never opens a page.
+    if (this.ephemeralDir !== undefined) claimEphemeralProfile(this.ephemeralDir)
     if (this.profileLease === undefined) {
       const lease = await (this.profileLeasing ??= acquireProfileLease(this.profileDir).finally(() => { this.profileLeasing = undefined }))
       if (this.disposed) { await lease.release(); throw new Error('dsh-builtin-browser: the browser host was disposed while launching') }

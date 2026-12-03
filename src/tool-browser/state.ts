@@ -20,7 +20,8 @@ export { exitCleanups, registerExitCleanup } from '../browser/session-authority.
  * Which surface an open should use.
  *
  * "panel"  - place the page in the DSH sidebar and open nothing else (the normal Web behaviour).
- * "builtin"- drive the plugin's own Electron browser or the explicitly selected installed Chrome/Edge.
+ * "builtin"- drive the plugin's own Electron browser or the explicitly selected installed Chrome/Edge,
+ * especially background automation.
  * @returns the configured surface, defaulting to "panel".
  */
 export function readSurface(): 'panel' | 'builtin' {
@@ -28,12 +29,11 @@ export function readSurface(): 'panel' | 'builtin' {
 }
 
 /**
- * Keep the built-in browser for DSH itself.
+ * Keep the surface choice explicit.
  *
- * "builtin" exists to debug DSH: a client bundle, the settings panel, the sidebar UI. Using it for an
- * ordinary site opens a window the reader did not ask for — measured as "why did you open the built-in
- * browser again". A non-loopback target therefore degrades to "panel" silently; the caller's intent does
- * not override the rule.
+ * "builtin" is the plugin-owned automation carrier: background extraction, a visible fallback when no
+ * panel exists, or debugging DSH itself. It is no longer limited to loopback debugging, because background
+ * automation is a first-class use.
  * @param surface - the requested surface.
  * @param url - the page being opened.
  * @returns the surface that will actually be used.
@@ -103,6 +103,8 @@ export interface ToolBrowserState {
   snapshotBaselines: Map<string, unknown>
   /** Rendered snapshot cost per task: measured output, not model billing. */
   snapshotCostByTask: Map<string, { snapshots: number; characters: number; estimatedTokens: number; diffSnapshots: number; diffCharacters: number; fullCharacters: number }>
+  /** The caller-declared presentation intent for each task's current browser session. */
+  presentationByTask: Map<string, 'visible' | 'background'>
 }
 
 export function createState(authority?: SessionAuthority): ToolBrowserState {
@@ -111,12 +113,13 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
     observe: event => {
       if (event.step !== 'detach' || event.key === undefined) return
       state.snapshotCostByTask.delete(event.key)
+      state.presentationByTask.delete(event.key)
       state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
     },
   })
   state = {
     authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(),
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(),
   }
   return state
 }

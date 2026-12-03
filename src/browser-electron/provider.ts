@@ -288,7 +288,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     const timeoutMs = PROVIDER_TIMEOUTS.lookup
     try {
       await withTimeout(
-        present(handle, s.label, { quiet: this.isQuiet() }),
+        present(handle, s.label, { quiet: this.isQuiet() || s.presentation === 'background' }),
         timeoutMs,
         signal,
         `browser: presenting the page view timed out after ${timeoutMs}ms`,
@@ -430,7 +430,14 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
       const tab = s.tabs[s.activeIndex]
       return tab && !tab.failure && /^https?:\/\//u.test(tab.url)
         ? [{ session: s.id, owner: s.label ?? 'default', tabId: tab.id, pageId: tab.id, url: tab.url,
-          ...reveal ? { reveal: (until?: AbortSignal) => reveal(tab.handle, until === undefined ? undefined : { until }) } : {} }] : []
+          reveal: async (until?: AbortSignal) => {
+            if (reveal !== undefined) return reveal(tab.handle, {
+              ...until === undefined ? {} : { until },
+              ...this.isQuiet() ? {} : { select: true },
+            })
+            await this.switchTab(s.id, tab.id, { user: true })
+            return true
+          } }] : []
     })
     const own = targets.filter(target => target.session !== this.referenceSession)
     return own.length > 0 ? own : targets
@@ -571,7 +578,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
    * silently desynchronising the two and failing every screenshot.
    */
   protected showActive(s: Session, select = false, user = false): void {
-    const quiet = this.isQuiet()
+    const quiet = this.isQuiet() || s.presentation === 'background'
     const active = s.tabs[s.activeIndex]
     if (active !== undefined) this.host.showView?.(active.handle, s.label, { quiet, ...select ? { select: true } : {}, ...user ? { user: true } : {} })
     if (quiet || select) return
