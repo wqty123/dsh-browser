@@ -101,7 +101,7 @@ test('a hung CDP or native text command quarantines only its guest', async t => 
 })
 
 test('an operation deadline sizes the bridge command timeout and carries a stable code', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
   const { guest } = page(73)
   guest.debugger.sendCommand = () => new Promise(() => {})
   const deadline = Date.now() + 20_000
