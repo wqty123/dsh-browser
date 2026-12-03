@@ -22,6 +22,8 @@ const MAX_OUTPUT_CHARS = 12_000
 const MAX_IMAGES = 4
 /** Concurrency-safe tool calls one cell may overlap, as DSH run_code's maxParallelSubCalls. */
 const MAX_PARALLEL_CALLS = 10
+/** Browser calls one cell may make before it must return control to the model. */
+const MAX_BROWSER_CALLS_PER_CELL = 128
 /** Calls that wait for something a later action causes: they must not hold that action back. */
 const WATCHERS: ReadonlySet<string> = new Set(['dsh_browser_wait_for_response', 'dsh_browser_wait'])
 /** Watchers that only see events after they arm: later actions wait for `exec.armed()`. */
@@ -123,7 +125,7 @@ type WorkerMessage =
  * The guide for the code surface: Browser Use 1.0's system prompt (browser_use/agent/prompt.py),
  * rewritten for JavaScript cells and the dsh helpers. It is static so the prompt prefix caches.
  */
-export const CODE_PROMPT = `Operate the built-in browser with dsh_browser_code. It runs JavaScript in a persistent REPL: top-level const/let/var, functions and classes survive calls, and the last expression is printed. Browser helpers are async: always await them. Every browser tool is also bound as await tools.dsh_browser_<name>(args), with the same arguments as the tool, resolving to its JSON value; a failed helper or tools.* call throws ToolCallError (with toolName and code). Independent read-only calls may overlap under Promise.all; actions run one at a time, in the order you issued them. Print findings as you go: when a cell hits its deadline or is cancelled, everything already printed is still returned, with the list of calls the cell made and which of them were interrupted. Batch a whole run of steps (navigate, act, wait, extract, decide) into one call instead of one call per action, and write a small helper when it earns its keep. Each task has its own session and window: the human can watch and take over, and other tasks' pages are not visible to you.
+export const CODE_PROMPT = `Operate the built-in browser with dsh_browser_code. It runs JavaScript in a persistent REPL: top-level const/let/var, functions and classes survive calls, and the last expression is printed. Browser helpers are async: always await them. Every browser tool is also bound as await tools.dsh_browser_<name>(args), with the same arguments as the tool, resolving to its JSON value; a failed helper or tools.* call throws ToolCallError (with toolName and code). Independent read-only calls may overlap under Promise.all; actions run one at a time, in the order you issued them. Print findings as you go: when a cell hits its deadline or is cancelled, everything already printed is still returned, with the list of calls the cell made and which of them were interrupted. Batch a whole run of steps (navigate, act, wait, extract, decide) into one call instead of one call per action, and write a small helper when it earns its keep. A cell may make at most 128 browser calls. After a mutating action, trusted human input or a detected challenge hard-stops browser automation in that cell; inspect the fresh page instead of catching and continuing. Each task has its own session and window: the human can watch and take over, and other tasks' pages are not visible to you.
 
 Browser helpers (pre-installed):
 - goto_url(url), new_tab(url), wait_for_load(), page_info() -> {url,title,w,h,sx,sy,pw,ph}, back(), forward(), refresh().
@@ -568,6 +570,15 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 }
               }
             }
+            const challengeStopReason = async (runContext: never): Promise<string | undefined> => {
+              const challengeTool = catalog.get('dsh_browser_challenge')
+              if (challengeTool === undefined) return undefined
+              try {
+                const report = await challengeTool.execute({} as never, runContext) as { blocked?: boolean; kind?: unknown }
+                if (report.blocked === true) return `the page is blocked by ${String(report.kind ?? 'a human-verification challenge')}; inspect or request takeover instead of continuing automation`
+              } catch { /* challenge detection is best-effort here */ }
+              return undefined
+            }
             const perform = async (id: number, name: string, toolArgs: Record<string, unknown>, armed?: () => void): Promise<void> => {
               let entry: TraceEntry | undefined
               try {
@@ -585,6 +596,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                   return
                 }
                 const target = resolve(name)
+                if (trace.length >= MAX_BROWSER_CALLS_PER_CELL) throw new Error(`cell reached the ${MAX_BROWSER_CALLS_PER_CELL} browser-call limit; return control and inspect before continuing`)
                 entry = { tool: target.name, status: 'interrupted' }
                 trace.push(entry)
                 // list_tabs never starts a browser, so reading it around an action has no side effects.
@@ -593,6 +605,13 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 const pageBefore = summarized ? await pulse?.(runContext) : undefined
                 const value = await target.execute(toolArgs as never, { ...exec, signal: controller.signal, ...armed !== undefined ? { armed } : {} } as never)
                 entry.status = 'ok'
+                if (summarized && target.name !== 'dsh_browser_request_takeover') {
+                  const guardReason = await challengeStopReason(runContext)
+                  if (guardReason !== undefined) {
+                    controller.abort(new Error(guardReason))
+                    throw new Error(guardReason)
+                  }
+                }
                 const after = summarized ? await tabsOf(resolve(LIST_TABS), runContext) : undefined
                 const pageAfter = after !== undefined ? await pulse?.(runContext) : undefined
                 const blocks = (target.output?.render?.(toolArgs as never, value as never) ?? [{ type: 'text', text: format(value) }]) as readonly Block[]
