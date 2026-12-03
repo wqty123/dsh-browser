@@ -41,6 +41,23 @@ import { SystemBrowserLifecycle } from './system-browser-lifecycle.ts'
 export { detectBrowser, searchSummary } from './system-browser-detection.ts'
 export type { BrowserChannel, BrowserLauncher, DetectedBrowser, SystemBrowserLaunchDiagnostic } from './system-browser-detection.ts'
 
+const CDP_CLOSE_GRACE_MS = 1_000
+
+function closeCdpClient(client: CdpClient): Promise<void> {
+  client.close()
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, CDP_CLOSE_GRACE_MS)
+    timer.unref?.()
+    void client.whenClosed().then(() => {
+      clearTimeout(timer)
+      resolve()
+    }, () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
 export class SystemBrowserViewHost extends SystemBrowserLifecycle implements ElectronBrowserViewHost {
   /**
    * Every page the browser holds that THIS HOST did not open.
@@ -350,7 +367,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
             && await this.ownership.verify(owner)) await client.send('Browser.close', {}, undefined, 1000)
         }
       } catch { /* An unverified endpoint is detach-only. */ }
-      finally { client.close() }
+      finally { await closeCdpClient(client) }
     })()
     const doomed = [this.child, ...this.stubborn.splice(0)].filter(
       (entry): entry is ChildProcess => entry !== undefined,
@@ -396,7 +413,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       abandon.unref?.()
       for (const child of live) child.once('exit', () => { if (remaining.size === 0) clearTimeout(abandon) })
     } else if (client !== undefined) {
-      void client.whenClosed().then(cleanup, cleanup)
+      void disconnect.then(cleanup, cleanup)
     } else {
       cleanup()
     }

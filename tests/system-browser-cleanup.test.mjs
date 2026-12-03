@@ -162,9 +162,9 @@ async function until(predicate) {
   while (!predicate()) { if (Date.now() > end) throw Error('condition timed out'); await new Promise(resolve => setTimeout(resolve, 10)) }
 }
 
-async function carrier(t, { adopted = false, managed = true, endpointPid, blanks } = {}) {
+async function carrier(t, { adopted = false, managed = true, endpointPid, blanks, browserOptions } = {}) {
   const s = setup(t)
-  const browser = createFakeBrowser({ browserName: adopted ? 'Chrome/157' : 'Fake/1', browserPid: endpointPid ?? s.child.pid, blanks })
+  const browser = createFakeBrowser({ browserName: adopted ? 'Chrome/157' : 'Fake/1', browserPid: endpointPid ?? s.child.pid, blanks, ...browserOptions })
   await browser.listen()
   t.after(() => browser.kill())
   const portFile = join(s.directory, 'DevToolsActivePort')
@@ -230,6 +230,28 @@ test('dispose stays unsettled until the owned browser process exits', async t =>
   s.child.emit('exit', 0, null)
   await disposal
   assert.equal(settled, true)
+})
+
+test('dispose stays unsettled until the CDP close handshake finishes', async t => {
+  const { s, browser, host } = await carrier(t, { browserOptions: { closeReplyDelayMs: 150 } })
+  const disposal = host.dispose()
+  let settled = false
+  void Promise.resolve(disposal).then(() => { settled = true })
+  await until(() => browser.commands.some(command => command.method === 'Browser.close'))
+  s.child.exitCode = 0
+  s.child.emit('exit', 0, null)
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(settled, false)
+  await disposal
+  assert.equal(settled, true)
+})
+
+test('dispose bounds the CDP close handshake when the endpoint never answers it', async t => {
+  const { s, host } = await carrier(t, { browserOptions: { ignoreClose: true } })
+  s.child.exitCode = 0
+  const started = Date.now()
+  await host.dispose()
+  assert.ok(Date.now() - started < 2500)
 })
 
 test('changed ownership at teardown prevents browser-wide close and force cleanup', async t => {
