@@ -63,6 +63,16 @@ JSON.stringify({ tabCount: tabs.length, url: tabs[0]?.url, form: body.form })`))
   })
 })
 
+test('semantic click waits for keyboard-driven smooth scrolling to settle', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/scroll-click'))})
+await press_key('PageDown')
+await click('Top action')
+await js('document.getElementById("chosen").textContent')`))
+  assert.equal(result.output.trim().split('\n').at(-1), 'top')
+})
+
 test('pagination: follows Next until it disappears, and a Load more feed until it is exhausted', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)

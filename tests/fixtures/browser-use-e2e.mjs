@@ -83,6 +83,16 @@ const LONG_ORDER_FORM = page('Order form', `
   <p><button type="submit">Submit order</button></p>
 </form>`)
 
+const SCROLL_CLICK = page('Scroll click', `
+<button type="button" id="top-action">Top action</button>
+<p id="chosen">none</p>
+<div style="height:3000px"></div>
+<script>
+  document.getElementById('top-action').addEventListener('click', () => {
+    document.getElementById('chosen').textContent = 'top'
+  })
+</script>`)
+
 const SHADOW = page('Shadow DOM', `
 <app-shell><p slot="note">Slotted light-DOM note</p></app-shell>
 <closed-widget></closed-widget>
@@ -238,6 +248,7 @@ export async function fixtureSite(t) {
         response.writeHead(302, { location: '/app', 'set-cookie': `session=${token}; Path=/; HttpOnly` })
         return response.end()
       }
+      case '/scroll-click': return html(SCROLL_CLICK)
       case '/shadow': return html(SHADOW)
       case '/canvas': return html(CANVAS)
       case '/hang':
