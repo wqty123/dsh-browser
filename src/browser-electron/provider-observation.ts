@@ -281,11 +281,24 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const CONTENT_NAMED = new Set(['button', 'link', 'heading', 'summary', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'treeitem', 'option', 'listitem', 'switch', 'checkbox', 'radio', 'searchbox', 'textbox'])
       const out = []
       const seen = new Set()
+      const labelMaps = new WeakMap()
       const ownText = (el) => Array.from(el.childNodes).filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent || '').join('').trim()
-      const visible = (el) => {
-        const r = el.getBoundingClientRect()
+      const labelFor = (el) => {
+        const doc = el.ownerDocument
+        let labels = labelMaps.get(doc)
+        if (labels === undefined) {
+          labels = new Map()
+          for (const label of doc.querySelectorAll('label[for]')) {
+            const target = label.getAttribute('for')
+            if (target && !labels.has(target)) labels.set(target, label)
+          }
+          labelMaps.set(doc, labels)
+        }
+        return labels.get(el.id)
+      }
+      const visible = (el, rect) => {
         const cs = getComputedStyle(el)
-        return r.width >= 4 && r.height >= 4 && cs.visibility !== 'hidden' && cs.display !== 'none'
+        return rect.w >= 4 && rect.h >= 4 && cs.visibility !== 'hidden' && cs.display !== 'none'
       }
       const roleOf = (el) => {
         const computed = el.computedRole
@@ -328,7 +341,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (aria) return aria
         const labelledby = el.getAttribute('aria-labelledby')
         if (labelledby) {
-          const ref = document.getElementById(labelledby.split(/\\s+/)[0])
+          const ref = el.ownerDocument.getElementById(labelledby.split(/\\s+/)[0])
           if (ref) {
             const t = (ref.textContent || '').trim()
             if (t) return t
@@ -342,7 +355,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           if (t) return t
         }
         if (el.id) {
-          const lbl = document.querySelector('label[for=' + JSON.stringify(el.id) + ']')
+          const lbl = labelFor(el)
           if (lbl) {
             const t = (lbl.textContent || '').trim()
             if (t) return t
@@ -403,10 +416,10 @@ export abstract class ProviderObservation extends ProviderNavigation {
           }
           const role = roleOf(el)
           if (role === 'none' || role === 'presentation' || role === 'generic') continue
-          if (!includeHidden && !visible(el)) continue
           const name = nameOf(el, role)
           if (!name && !ACTIONABLE.has(role)) continue
           const a = absRect(el, el.ownerDocument)
+          if (!includeHidden && !visible(el, a)) continue
           out.push({
             ref: out.length + 1,
             role,
