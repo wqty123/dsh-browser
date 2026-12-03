@@ -23,6 +23,7 @@ import { observationTools } from './tools-observation.ts'
 import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
 import { referenceTools } from './tools-reference.ts'
+import { browserTaskTools } from './tools-tasks.ts'
 import { createToolRuntime, ptcRuntimeActive, registerTool, type ToolProjectionEntry } from '../compat/tool-runtime.ts'
 import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
 
@@ -78,7 +79,7 @@ export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
   forms: ['dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_hover', 'dsh_browser_dialog', 'dsh_browser_click_sequence'],
   navigation: ['dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_download'],
   debug: ['dsh_browser_execute', 'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor'],
-  session: ['dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_shortcuts'],
+  session: ['dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_question', 'dsh_browser_task_answer', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_shortcuts'],
   more: [],
 }
 
@@ -329,10 +330,11 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
   }
 
+  let workerCodeTool: CatalogTool | undefined
   const scope: ToolScope = { ctx, config, state, takeovers, execution: runtime.execution, timeoutMs, maxWaitMs, maxFillFields, surface }
   const definitions = new Map([
     ...debugTools(scope), ...navigationTools(scope), ...observationTools(scope),
-    ...interactionTools(scope), ...referenceTools(scope),
+    ...interactionTools(scope), ...referenceTools(scope), ...browserTaskTools(scope, () => workerCodeTool),
   ].map(definition => [definition.name, definition] as const))
   for (const toolName of REGISTRATION_ORDER) {
     const definition = definitions.get(toolName)
@@ -366,6 +368,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       // On the code surface it is the only browser tool, so it stays even under PTC; on `core`,
       // DSH's PTC run_code already batches every tool, so the code tool steps aside.
       const tracedCodeTool = { ...code.tool, execute: traceOrchestration(CODE_TOOL, code.tool.execute.bind(code.tool)) }
+      workerCodeTool = tracedCodeTool as unknown as CatalogTool
       syncCodeTool = () => {
         const shouldRegister = projectionFor(CODE_TOOL)?.visible !== false
         if (shouldRegister && !codeToolRegistered) {
