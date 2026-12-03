@@ -82,6 +82,19 @@ export function executionSnapshotFor(exec: unknown, authority: ExecutionAuthorit
   return (exec as { executionSnapshot?: ExecutionSnapshot } | undefined)?.executionSnapshot ?? authority.live()
 }
 
+export interface BrowserFileGrant {
+  readonly id: string
+  readonly resolvedPath: string
+  readonly pathHash: string
+  readonly name: string
+  readonly size: number
+  readonly sha256: string
+  readonly mime: string
+  readonly createdAt: number
+  approvedOrigin?: string
+  uses: number
+}
+
 /** Per-apply (per-context) tool state: sessions, in-flight opens, restriction. */
 export interface ToolBrowserState {
   /** Owns task sessions and panel placement; every bind and end goes through it. */
@@ -105,6 +118,8 @@ export interface ToolBrowserState {
   snapshotCostByTask: Map<string, { snapshots: number; characters: number; estimatedTokens: number; diffSnapshots: number; diffCharacters: number; fullCharacters: number }>
   /** The caller-declared presentation intent for each task's current browser session. */
   presentationByTask: Map<string, 'visible' | 'background'>
+  /** Workspace files explicitly granted to one task for upload, keyed by opaque file id. */
+  fileGrantsByTask: Map<string, Map<string, BrowserFileGrant>>
 }
 
 export function createState(authority?: SessionAuthority): ToolBrowserState {
@@ -115,11 +130,12 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
       state.snapshotCostByTask.delete(event.key)
       state.presentationByTask.delete(event.key)
       state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
+      state.fileGrantsByTask.delete(event.key)
     },
   })
   state = {
     authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(),
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(),
   }
   return state
 }
@@ -311,7 +327,7 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_visited', 'dsh_browser_replay', 'dsh_browser_download', 'dsh_browser_session',
   'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_console',
   'dsh_browser_network', 'dsh_browser_dialog', 'dsh_browser_wait_for_response', 'dsh_browser_assert',
-  'dsh_browser_drag', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_upload',
+  'dsh_browser_drag', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_file_grant', 'dsh_browser_upload',
   'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_state', 'dsh_browser_reference_capture',
   'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_fetch_json',
 ]
