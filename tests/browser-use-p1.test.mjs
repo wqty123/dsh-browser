@@ -208,10 +208,12 @@ print(text.includes('Outer shadow heading'), text.includes('Slotted light-DOM no
 print(await find('Continue in shadow'))
 await type('#user', 'bob')
 await click('Continue in shadow')
+try { await tools.dsh_browser_hover({ target: { by: 'xpath', value: '//*[@id="status"]' } }); print('xpath-hover-ok') } catch (error) { print('xpath-hover-error: ' + error.message) }
 await js('document.getElementById("status").textContent')`))
   assert.match(result.output, /^true true$/m)
   assert.match(result.output, /Continue in shadow @ \d+,\d+/)
   assert.equal(result.output.trim().split('\n').at(-1), 'shadow user: bob')
+  assert.match(result.output, /^xpath-hover-ok$/m, 'XPath hover keeps working when traversal reaches open shadow roots')
 })
 
 test('Canvas: a screenshot is returned and a coordinate click lands as a trusted event on the drawn control', { skip, timeout: 60000 }, async t => {

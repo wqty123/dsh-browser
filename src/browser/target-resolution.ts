@@ -118,7 +118,11 @@ const __dshTargetCandidates = spec => {
     try {
       for (const root of roots) {
         const doc = root.nodeType === 9 ? root : (root.ownerDocument || document)
-        const snap = doc.evaluate(value, root, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null)
+        // XPath cannot evaluate against a DocumentFragment context node. Open shadow roots are
+        // still reached by the traversal, but their expressions run from the owning document;
+        // duplicates from overlapping roots are removed after collection.
+        const contextNode = root.nodeType === 1 ? root : doc
+        const snap = doc.evaluate(value, contextNode, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null)
         for (let i = 0; i < snap.snapshotLength; i += 1) {
           const node = snap.snapshotItem(i)
           if (node && node.nodeType === 1) els.push(node)
@@ -160,7 +164,15 @@ const __dshTargetCandidates = spec => {
       if (!els.some(chosen => el.contains(chosen))) els.push(el)
     }
   }
-  return els
+  const unique = []
+  const emitted = new Set()
+  for (const el of els) {
+    if (!emitted.has(el)) {
+      emitted.add(el)
+      unique.push(el)
+    }
+  }
+  return unique
 }
 const __dshResolveTarget = spec => {
   const els = __dshTargetCandidates(spec)
