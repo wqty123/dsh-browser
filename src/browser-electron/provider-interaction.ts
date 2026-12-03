@@ -40,15 +40,11 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
 type TargetScript = (sliceMs: number, last: boolean) => string
 
 export abstract class ProviderInteraction extends ProviderObservation {
-  private readonly agentInputMarkedAt = { mouse: 0, key: 0 }
 
   /** Mark CDP-originated input before dispatch so the page probe does not count it as human control. */
-  private markAgentInput(handle: ElectronViewHandle, kind: 'mouse' | 'key'): void {
-    const now = Date.now()
-    if (now - this.agentInputMarkedAt[kind] < 250) return
-    this.agentInputMarkedAt[kind] = now
+  private async markAgentInput(handle: ElectronViewHandle, kind: 'mouse' | 'key'): Promise<void> {
     const field = kind === 'mouse' ? 'agentMouseAt' : 'agentKeyAt'
-    void handle.sendCommand('Runtime.evaluate', {
+    await handle.sendCommand('Runtime.evaluate', {
       expression: `globalThis.__dshProbe && (globalThis.__dshProbe.${field} = Date.now())`,
     }).catch(() => {})
   }
@@ -89,6 +85,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       if (request.operation === 'content') return contentPageOperation(host, session, request, signal)
       return getValuePageOperation(host, session, request, signal)
     }
+    if (request.operation === 'pointer') return this.continuousPointer(session, request, signal)
     const script = pageOperationScript(request)
     if (request.operation === 'drag') {
       return this.dispatchPointer(session, request.from, request.to, request.steps, signal)
@@ -98,6 +95,94 @@ export abstract class ProviderInteraction extends ProviderObservation {
       return this.dispatchPointer(session, point, undefined, 1, signal)
     }
     return this.evaluatePage(session, { script }, signal)
+  }
+
+  /** Run one continuous trusted-pointer operation without falling back to synthetic page events. */
+  private async continuousPointer(
+    session: BrowserSessionId,
+    request: { readonly action: 'down' | 'move' | 'up'; readonly x?: number; readonly y?: number },
+    signal?: AbortSignal,
+  ): Promise<BrowserExecuteResult> {
+    const action = request.action
+    const x = Number(request.x)
+    const y = Number(request.y)
+    const needsPoint = action !== 'up' || request.x !== undefined || request.y !== undefined
+    if ((needsPoint && (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0)) || (request.x === undefined) !== (request.y === undefined)) {
+      throw new BrowserError('browser: pointer coordinates must be finite nonnegative viewport pixels', 'BROWSER_POINTER_INVALID')
+    }
+    if (this.executionSource?.live().preferences.vision.strategy === 'nonVisual') {
+      throw new BrowserError('browser: continuous pointer input requires the visual strategy', 'BROWSER_NON_VISUAL_COORDINATES')
+    }
+    const s = this.session(session)
+    const presented = await this.present(s, signal)
+    const held = this.heldPointers.get(session)
+    if (action === 'down' && held !== undefined) {
+      throw new BrowserError('browser: pointer is already down; move it or release it before pressing again', 'BROWSER_POINTER_STATE')
+    }
+    const requireHeld = (): NonNullable<typeof held> => {
+      if (held === undefined) throw new BrowserError('browser: pointer is not down in this session', 'BROWSER_POINTER_STATE')
+      return held
+    }
+    const handle = action === 'down' ? presented : requireHeld().handle
+    if (action !== 'down' && handle !== presented) {
+      const current = requireHeld()
+      this.heldPointers.delete(session)
+      // Release on the view that was pressed, never on the tab the human switched to.
+      void handle.sendCommand('Input.dispatchMouseEvent', {
+        type: 'mouseReleased', x: current.x, y: current.y, button: 'left', buttons: 0, clickCount: 1,
+      } satisfies CdpMouseParams).catch(() => {})
+      throw new BrowserError('browser: the active tab changed while the pointer was down; the original press was released best-effort', 'BROWSER_POINTER_STATE')
+    }
+    if (action !== 'down') {
+      const current = requireHeld()
+      const epoch = await this.pageEpochOperation(session, signal)
+      if (current.epoch !== undefined && epoch !== undefined && JSON.stringify(epoch) !== JSON.stringify(current.epoch)) {
+        this.heldPointers.delete(session)
+        void handle.sendCommand('Input.dispatchMouseEvent', {
+          type: 'mouseReleased', x: current.x, y: current.y, button: 'left', buttons: 0, clickCount: 1,
+        } satisfies CdpMouseParams).catch(() => {})
+        throw new BrowserError('browser: the document changed while the pointer was down; the original press was released best-effort', 'BROWSER_POINTER_STATE')
+      }
+    }
+    const viewport = await withTimeout(
+      handleSendEvaluate(handle, '({width:innerWidth,height:innerHeight})'),
+      PROVIDER_TIMEOUTS.interaction, signal, 'browser: pointer viewport check timed out',
+    )
+    if (!viewport.ok) throw new BrowserError('browser: could not read the pointer viewport', 'BROWSER_POINTER_INVALID')
+    const size = viewport.value as { width: number; height: number }
+    const endX = action === 'up' && request.x === undefined ? requireHeld().x : x
+    const endY = action === 'up' && request.y === undefined ? requireHeld().y : y
+    if (endX >= size.width || endY >= size.height) {
+      return { ok: true, value: JSON.stringify({ ok: false, reason: 'pointer point must be inside the current viewport' }) }
+    }
+    const send = async (params: CdpMouseParams): Promise<void> => {
+      this.markAgentInput(handle, 'mouse')
+      signal?.throwIfAborted()
+      this.assertSameView(session, handle, this.activeTab(s).handle)
+      await withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { ...params }), PROVIDER_TIMEOUTS.interaction, signal, 'browser: pointer input timed out')
+    }
+    if (action === 'down') {
+      const epoch = await this.pageEpochOperation(session, signal)
+      await send({ type: 'mouseMoved', x: endX, y: endY, buttons: 0 })
+      try {
+        await send({ type: 'mousePressed', x: endX, y: endY, button: 'left', buttons: 1, clickCount: 1 })
+      } catch (error) {
+        void handle.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: endX, y: endY, button: 'left', buttons: 0, clickCount: 1 } satisfies CdpMouseParams).catch(() => {})
+        throw error
+      }
+      this.heldPointers.set(session, { handle, x: endX, y: endY, ...epoch !== undefined ? { epoch } : {} })
+    } else if (action === 'move') {
+      const current = requireHeld()
+      await send({ type: 'mouseMoved', x: endX, y: endY, button: 'left', buttons: 1 })
+      current.x = endX
+      current.y = endY
+    } else {
+      const current = requireHeld()
+      if (endX !== current.x || endY !== current.y) await send({ type: 'mouseMoved', x: endX, y: endY, button: 'left', buttons: 1 })
+      await send({ type: 'mouseReleased', x: endX, y: endY, button: 'left', buttons: 0, clickCount: 1 })
+      this.heldPointers.delete(session)
+    }
+    return { ok: true, value: JSON.stringify({ ok: true, action, x: endX, y: endY, held: action !== 'up' }) }
   }
 
   /** Send page pointer input through CDP while preserving presentation and cancellation policy. */
@@ -127,7 +212,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       return { ok: true, value: JSON.stringify(to === undefined ? false : { ok: false, reason: 'drag points must be inside the current viewport' }) }
     }
     const send = async (params: CdpMouseParams): Promise<void> => {
-      this.markAgentInput(handle, 'mouse')
+      await this.markAgentInput(handle, 'mouse')
       signal?.throwIfAborted()
       this.assertSameView(session, handle, this.activeTab(s).handle)
       await withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { ...params }), PROVIDER_TIMEOUTS.interaction, signal, 'browser: pointer input timed out')
@@ -269,8 +354,9 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // and the dispatch would go to another — and Chromium answers success either way.
     if ('target' in request) this.assertSameView(session, locateHandle, handle)
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
-    const send = (params: Record<string, unknown>, label: string): Promise<unknown> => {
-      this.markAgentInput(handle, 'mouse')
+    const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
+      await this.markAgentInput(handle, 'mouse')
+      signal?.throwIfAborted()
       return withTimeout(
         handle.sendCommand('Input.dispatchMouseEvent', params),
         timeoutMs,
@@ -363,8 +449,9 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // 40 ms is above one frame at 30 fps, which is what keeps the page from reading two presses as a
     // double click. Faster runs were measured dropping presses outright.
     const gap = typeof request.intervalMs === 'number' && request.intervalMs >= 0 ? request.intervalMs : 40
-    const send = (params: Record<string, unknown>, label: string): Promise<unknown> => {
-      this.markAgentInput(handle, 'mouse')
+    const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
+      await this.markAgentInput(handle, 'mouse')
+      signal?.throwIfAborted()
       return withTimeout(
         handle.sendCommand('Input.dispatchMouseEvent', params),
         timeoutMs,
@@ -453,7 +540,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
       throw new BrowserError(`browser: type needs a focused text field, and ${active}; pass a target, or tap the field first`, 'BROWSER_TYPE_NO_FOCUS')
     }
     try {
-      this.markAgentInput(handle, 'key')
+      await this.markAgentInput(handle, 'key')
+      signal?.throwIfAborted()
       await withTimeout(
         handle.sendCommand('Input.insertText', { text } satisfies CdpInsertTextParams),
         timeoutMs,
@@ -489,6 +577,10 @@ export abstract class ProviderInteraction extends ProviderObservation {
       return { ok: true }
     })()`
     const timeoutMs = PROVIDER_TIMEOUTS.action
+    // Programmatic scrolling emits a trusted scroll event too; mark it as agent input before
+    // evaluation so the shared-control probe does not mistake it for a person touching the page.
+    await this.markAgentInput(tab.handle, 'mouse')
+    signal?.throwIfAborted()
     const result = await withTimeout(
       handleSendEvaluate(tab.handle, script),
       timeoutMs,
@@ -523,7 +615,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const release = (): Promise<Record<string, unknown>> =>
       handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...params })
     try {
-      this.markAgentInput(handle, 'key')
+      await this.markAgentInput(handle, 'key')
+      signal?.throwIfAborted()
       await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', ...params }), timeoutMs, signal, `browser: key press timed out after ${timeoutMs}ms`)
     } catch (error) {
       // The press may still land late; release best-effort so the key is

@@ -745,11 +745,22 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       // after the form had already been submitted and the message said nothing about it.
       let dispatched = false
       const dispatchable = new Set(['tap', 'key', 'eval'])
+      const challengeInputSteps = new Set(['tap', 'field', 'type', 'key', 'eval', 'check', 'wait_js', 'scroll'])
+      const challengeMutationSteps = new Set(['open', ...challengeInputSteps])
       const kinds: readonly string[] = DO_STEP_KINDS
       const currentUrl = async (): Promise<string | null> => {
         try { return (await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { return null }
       }
       let previousUrl = await currentUrl()
+      const challengeReason = async (when: 'before' | 'after'): Promise<string | undefined> => {
+        try {
+          const challenge = await browser.detectChallenge(session, exec.signal)
+          if (challenge.blocked !== true) return undefined
+          return `${when === 'before' ? 'the page is already blocked' : 'the step completed, then the page became blocked'} by ${String(challenge.kind ?? 'a human-verification challenge')}; inspect it or request takeover before further input`
+        } catch {
+          return undefined
+        }
+      }
 
       /** Resolve a target: a string is visible text; an object passes through. */
       const asTarget = (value: unknown): { by: 'css' | 'text' | 'xpath'; value: string; index?: number } | undefined => {
@@ -774,6 +785,15 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         const value = step[kind]
         if (Date.now() > deadline) {
           return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: `budget of ${Math.round(budget / 1000)}s exhausted`, log }
+        }
+        if (challengeInputSteps.has(kind)) {
+          const blocked = await challengeReason('before')
+          if (blocked !== undefined) {
+            return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: blocked, sideEffectMayHaveHappened: dispatched, log }
+          }
+          if (Date.now() > deadline) {
+            return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: `budget of ${Math.round(budget / 1000)}s exhausted`, log }
+          }
         }
         try {
           let detail = 'ok'
@@ -898,6 +918,12 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           const pageChanged = url !== null && previousUrl !== null ? url !== previousUrl : null
           log.push({ index: index + 1, kind, detail, done: true, pageChanged, url, reason: null })
           previousUrl = url
+          if (challengeMutationSteps.has(kind)) {
+            const blocked = await challengeReason('after')
+            if (blocked !== undefined) {
+              return { ok: false, completed: index + 1, total: steps.length, stoppedAt: index + 1, reason: blocked, sideEffectMayHaveHappened: true, log }
+            }
+          }
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error)
           const url = await currentUrl()

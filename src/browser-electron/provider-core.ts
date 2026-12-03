@@ -358,7 +358,16 @@ export abstract class ProviderCore {
   get carrierName(): string { return this.host.carrierName ?? this.id }
 
   protected readonly sessions = new Map<BrowserSessionId, Session>()
+  /** CDP pointer presses split across fixed operations, keyed by the session that owns the view. */
+  protected readonly heldPointers = new Map<BrowserSessionId, { readonly handle: ElectronViewHandle; x: number; y: number; epoch?: unknown }>()
   protected carrierLaunchError: unknown
+
+  /** A document or view replacement ends the browser's pressed-pointer state with it. */
+  protected forgetHeldPointerForHandle(handle: ElectronViewHandle): void {
+    for (const [session, held] of this.heldPointers) {
+      if (held.handle === handle) this.heldPointers.delete(session)
+    }
+  }
 
   /**
    * Tick that installs the selection bar in every live tab and collects what the

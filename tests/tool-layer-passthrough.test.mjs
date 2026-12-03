@@ -214,6 +214,7 @@ test('snapshot cost is accumulated and exposed through compact state', async () 
     winWidth: 800, winHeight: 600, selection: '', text: 'hello', humanGeneration: 2, humanKind: 'click', humanMs: 25,
   }
   const browser = fakeBrowser({
+    pageEpoch: async () => ({ frameId: 'frame-1', loaderId: 'loader-1', url: 'https://example.com/' }),
     snapshot: async () => ({
       url: 'https://example.com/', title: 'Example Domain', truncated: true,
       blank: true, note: 'nothing has opened yet',
@@ -237,6 +238,13 @@ test('snapshot cost is accumulated and exposed through compact state', async () 
   assert.ok(value.snapshotCost.characters > 0)
   assert.ok(value.snapshotCost.estimatedTokens > 0)
   assert.equal(value.snapshotCost.diffSnapshots, 1)
+  assert.equal(value.evidence.generation, 'loader-1')
+  assert.deepEqual(value.evidence.dom.counts, { inputs: 0, buttons: 1, links: 0 })
+  assert.deepEqual(value.evidence.network, { inFlight: 0, quietMs: 10 })
+  assert.deepEqual(value.evidence.humanInput, { generation: 2, changedSinceBaseline: false })
+  summary.humanGeneration = 3
+  const moved = await tools.get('dsh_browser_state').execute({}, { task: 'test' })
+  assert.equal(moved.evidence.humanInput.changedSinceBaseline, true, 'a later state observation reports human input since the baseline')
   assert.equal(value.snapshotCost.characters, firstRendered.length + secondRendered.length, 'measured cost matches the exact rendered output, including warnings')
   assert.equal(first.blank, true)
   assert.match(firstRendered, /BLANK PAGE/u)
@@ -307,6 +315,7 @@ test('snapshot diffs warn when trusted human input follows a full-snapshot basel
 test('a blank snapshot does not materialize a tab just to read input generation', async () => {
   let operations = 0
   const browser = fakeBrowser({
+    pageEpoch: async () => ({ frameId: 'frame-1', loaderId: 'loader-1', url: 'https://example.com/' }),
     snapshot: async () => ({ url: 'about:blank', title: '', truncated: false, blank: true, elements: [] }),
     pageOperation: async () => { operations += 1; return { ok: true, value: '12' } },
   })
