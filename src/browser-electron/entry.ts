@@ -38,6 +38,7 @@ import { PreferredBrowserViewHost } from './preferred-browser.ts'
 import { nativeRegistration, installExtension, registrationStatus, probeExtension } from './extension-setup.ts'
 import { registerCarrierTakeover } from '../browser/takeover-target.ts'
 import { detectBrowser, searchSummary, SystemBrowserViewHost } from './system-browser.ts'
+import { oneShotHeadlessCli } from './headless-cli.ts'
 import { claimEphemeralProfile, ephemeralProfileName, sweepAbandonedEphemeralProfiles } from './ephemeral-profile.ts'
 import { MissingSystemBrowserHost } from './missing-system-browser.ts'
 import { SettingsStore, settingsPath } from '../host/settings-store.ts'
@@ -487,7 +488,12 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // launches when a command actually needs a page, so merely running DSH never
   // spawns a browser window. (An earlier version launched it here, which meant a
   // browser appeared the moment the plugin loaded — reported and fixed.)
-  const channel = settings.get().browser.channel
+  const configuredChannel = settings.get().browser.channel
+  // A one-shot headless CLI has no sidebar surface at all. Keeping the interactive default there
+  // makes surface:"builtin" resolve to a carrier that can never exist; choose a real browser instead.
+  const channel = configuredChannel === 'sidebar' && oneShotHeadlessCli()
+    ? detectBrowser('chrome') !== undefined ? 'chrome' : detectBrowser('edge') !== undefined ? 'edge' : 'electron'
+    : configuredChannel
   if (channel === 'electron') {
     const profileRoot = join(dshHome(), BROWSER_PROFILE_DIR)
     adoptLegacyProfileRoot(profileRoot)

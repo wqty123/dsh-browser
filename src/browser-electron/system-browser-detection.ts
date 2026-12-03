@@ -35,6 +35,7 @@ import { watchForeground, type ForegroundEvent, type ForegroundWatch, type Foreg
 import { BrowserProcessOwnership, type ProcessOwnershipOptions } from './process-ownership.ts'
 // Type-only carrier vocabulary; the settings contract owns the persisted values.
 import type { HeadlessMode } from './system-browser-types.ts'
+import { oneShotHeadlessCli } from './headless-cli.ts'
 import type { BrowserChannel as SettingsBrowserChannel } from '../browser/settings.ts'
 
 /**
@@ -178,7 +179,7 @@ export function resolveLaunchMode(
   if (override === '0' || override === 'false') return { headless: false, why: 'DSH_BROWSER_HEADLESS' }
   if (mode === 'headless') return { headless: true, why: 'browser.headless = headless' }
   if (mode === 'windowed') return { headless: false, why: 'browser.headless = windowed' }
-  if (argv[2] === 'headless') return { headless: true, why: 'the one-shot headless CLI has no browser display surface' }
+  if (oneShotHeadlessCli(argv)) return { headless: true, why: 'the one-shot headless CLI has no browser display surface' }
   const display = hasDisplay(env)
   return display
     ? { headless: false, why: 'a display is available' }
