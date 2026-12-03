@@ -579,9 +579,8 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 const value = await stateTool.execute({} as never, runContext) as { summary?: { humanGeneration?: unknown; humanKind?: unknown; url?: unknown; probeStartedAt?: unknown } }
                 const generation = Number(value.summary?.humanGeneration)
                 if (!Number.isFinite(generation)) return undefined
-                const url = String(value.summary?.url ?? '')
                 const startedAt = Number(value.summary?.probeStartedAt) || 0
-                return { generation, kind: String(value.summary?.humanKind ?? 'input'), documentKey: `${url}\0${String(startedAt)}` }
+                return { generation, kind: String(value.summary?.humanKind ?? 'input'), documentKey: String(startedAt) }
               } catch { return undefined }
             }
             const guardBeforeAction = async (runContext: never): Promise<HumanSnapshot | undefined> => {
