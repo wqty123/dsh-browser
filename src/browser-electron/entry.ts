@@ -490,9 +490,12 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // browser appeared the moment the plugin loaded — reported and fixed.)
   const configuredChannel = settings.get().browser.channel
   // A one-shot headless CLI has no sidebar surface at all. Keeping the interactive default there
-  // makes surface:"builtin" resolve to a carrier that can never exist; choose a real browser instead.
-  const channel = configuredChannel === 'sidebar' && oneShotHeadlessCli()
-    ? detectBrowser('chrome') !== undefined ? 'chrome' : detectBrowser('edge') !== undefined ? 'edge' : 'electron'
+  // makes surface:"builtin" resolve to a carrier that can never exist. Automatic fallback may use
+  // an installed browser, but must not download Electron: an unrequested runtime is too large a side
+  // effect for a CLI that may never open a page, and Electron's GUI mode is not a headless carrier.
+  const headlessDefaultCarrier = configuredChannel === 'sidebar' && oneShotHeadlessCli()
+  const channel = headlessDefaultCarrier
+    ? detectBrowser('chrome') !== undefined ? 'chrome' : detectBrowser('edge') !== undefined ? 'edge' : 'chrome'
     : configuredChannel
   if (channel === 'electron') {
     const profileRoot = join(dshHome(), BROWSER_PROFILE_DIR)
@@ -550,7 +553,10 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // that profile goes: a stable directory keeps the user signed in across restarts
       // (the point of using their own browser), while turning persistence off gets a
       // throwaway directory that is removed when the browser is released.
-      const persist = settings.get().cookies.persist
+      // An automatic headless CLI carrier is one-shot automation state, not the person's browser
+      // profile. An ephemeral profile also keeps concurrent one-shot runs under one DSH home from
+      // serializing on the same profile lease.
+      const persist = settings.get().cookies.persist && !headlessDefaultCarrier
       const profileRoot = join(home, BROWSER_PROFILE_DIR)
       adoptLegacyProfileRoot(profileRoot)
       const profileDir = persist
