@@ -323,7 +323,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   let adoptedCarrier: ElectronBrowserViewHost | undefined = initialHost
   let unregisterTakeover = (): void => {}
 
-  ctx.effect(() => () => {
+  ctx.effect(() => async () => {
     disposed = true
     unregisterTakeover()
     carrierChoice += 1
@@ -333,7 +333,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     // must stop with the provider it belongs to. Retiring also silences its
     // user-action listeners, which the view host never unsubscribes.
     referenceProvider?.dispose()
-    if (adoptedCarrier !== config.viewHost) adoptedCarrier?.dispose?.()
+    if (adoptedCarrier !== config.viewHost) await adoptedCarrier?.dispose?.()
   })
 
   /**

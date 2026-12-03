@@ -218,6 +218,20 @@ test('owned endpoint is gracefully closed only after fresh identity verification
   assert.ok(methods.lastIndexOf('SystemInfo.getProcessInfo') < methods.indexOf('Browser.close'))
 })
 
+test('dispose stays unsettled until the owned browser process exits', async t => {
+  const { s, browser, host } = await carrier(t)
+  const disposal = host.dispose()
+  let settled = false
+  void Promise.resolve(disposal).then(() => { settled = true })
+  await until(() => browser.commands.some(command => command.method === 'Browser.close'))
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(settled, false)
+  s.child.exitCode = 0
+  s.child.emit('exit', 0, null)
+  await disposal
+  assert.equal(settled, true)
+})
+
 test('changed ownership at teardown prevents browser-wide close and force cleanup', async t => {
   const { s, browser, host } = await carrier(t)
   s.current = { ...s.original, created: 'recycled' }

@@ -53,6 +53,8 @@ export abstract class SystemBrowserLifecycle {
    */
   protected readonly views = new Map<string, { session: string; client: CdpClient }>()
   protected disposed = false
+  /** Shared teardown barrier, so every dispose caller observes the same bounded close. */
+  protected disposal: Promise<void> | undefined
   /**
    * The browser is started on FIRST USE, never on construction.
    *

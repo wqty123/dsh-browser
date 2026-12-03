@@ -210,8 +210,9 @@ export interface ElectronBrowserViewHost {
   /**
    * Release everything the carrier owns (a spawned browser, a socket, a child).
    * Called when the plugin stops using it, never while it is still in service.
+   * Asynchronous teardown is awaited by the owning fiber during process shutdown.
    */
-  dispose?(): void
+  dispose?(): void | Promise<void>
 }
 
 /**

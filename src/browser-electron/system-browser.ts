@@ -328,15 +328,19 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
 
   /**
    * Close the browser we launched, if we ever launched one.
+   *
+   * Teardown is awaitable and bounded: callers that own process shutdown must not finish while
+   * the CDP socket and browser child are still active handles, but a browser that refuses every
+   * close path must not keep the host alive forever either.
    */
-  dispose(): void {
+  dispose(): Promise<void> {
     this.stopForeground()
-    if (this.disposed) return
+    if (this.disposal !== undefined) return this.disposal
     this.disposed = true
     const client = this.client
     this.forgetBrowserState()
     this.client = undefined
-    const disconnect = async (): Promise<void> => {
+    const disconnect = (async (): Promise<void> => {
       if (!client) return
       const owner = this.ownedClients.get(client)
       try {
@@ -347,8 +351,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
         }
       } catch { /* An unverified endpoint is detach-only. */ }
       finally { client.close() }
-    }
-    void disconnect()
+    })()
     const doomed = [this.child, ...this.stubborn.splice(0)].filter(
       (entry): entry is ChildProcess => entry !== undefined,
     )
@@ -360,7 +363,12 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       dying.once('exit', () => { clearTimeout(timer) })
     }
     const ephemeral = this.ephemeralDir
+    let cleanupStarted = false
+    let finishCleanup!: () => void
+    const cleanupSettled = new Promise<void>(resolve => { finishCleanup = resolve })
     const cleanup = (): void => {
+      if (cleanupStarted) return
+      cleanupStarted = true
       void (async () => {
         const removeProfile = (): void => {
           if (ephemeral !== undefined && doomed.length > 0 && doomed.every(child => this.ownership.ownsDirectory(child, ephemeral) && this.ownedChildren.has(child)
@@ -370,6 +378,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
         else removeProfile()
         this.profileLease = undefined
       })().catch(error => process.stderr.write(`[dsh-browser] profile release failed: ${String(error)}\n`))
+        .finally(finishCleanup)
     }
     const live = doomed.filter(child => child.exitCode === null && child.signalCode === null)
     if (live.length > 0) {
@@ -378,11 +387,21 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
         remaining.delete(child)
         if (remaining.size === 0) cleanup()
       })
+      // A process that ignores Browser.close gets a kill after CLOSE_GRACE_MS; if even that never
+      // produces an exit event, teardown still settles so process shutdown cannot hang behind it.
+      const abandon = setTimeout(() => {
+        remaining.clear()
+        cleanup()
+      }, CLOSE_GRACE_MS + EXIT_GRACE_MS)
+      abandon.unref?.()
+      for (const child of live) child.once('exit', () => { if (remaining.size === 0) clearTimeout(abandon) })
     } else if (client !== undefined) {
-      void client.whenClosed().then(cleanup)
+      void client.whenClosed().then(cleanup, cleanup)
     } else {
       cleanup()
     }
+    this.disposal = Promise.allSettled([disconnect, cleanupSettled]).then(() => {})
+    return this.disposal
   }
 
   /**
