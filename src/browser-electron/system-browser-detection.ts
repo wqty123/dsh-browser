@@ -35,7 +35,6 @@ import { watchForeground, type ForegroundEvent, type ForegroundWatch, type Foreg
 import { BrowserProcessOwnership, type ProcessOwnershipOptions } from './process-ownership.ts'
 // Type-only carrier vocabulary; the settings contract owns the persisted values.
 import type { HeadlessMode } from './system-browser-types.ts'
-import { oneShotHeadlessCli } from './headless-cli.ts'
 import type { BrowserChannel as SettingsBrowserChannel } from '../browser/settings.ts'
 
 /**
@@ -159,27 +158,24 @@ export function hasDisplay(env: NodeJS.ProcessEnv = process.env): boolean {
  * as issue #32: every `dsh_browser_*` call failed, with nothing in the message pointing at the
  * display.
  *
- * `auto` therefore launches headless when there is no display, and also in the one-shot headless
- * CLI: that process may still inherit the desktop VM's DISPLAY, but no person is watching that
- * display. Desktop and sidebar users keep the visible window they expect. An environment override
+ * `auto` therefore launches headless when there is no display; the composition root may further
+ * resolve `auto` to headless for a positively unattended execution surface. Desktop and sidebar
+ * users keep the visible window they expect. An environment override
  * wins over the setting so an operator can fix a running deployment without editing settings:
  * `DSH_BROWSER_HEADLESS=1` forces headless, `=0` forces a window.
  * @param mode - the configured mode.
  * @param env - the environment to inspect; defaults to the current process.
- * @param argv - the process arguments to inspect; defaults to the current process.
  * @returns whether to launch headless, and a one-line reason for the log.
  */
 export function resolveLaunchMode(
   mode: HeadlessMode,
   env: NodeJS.ProcessEnv = process.env,
-  argv: readonly string[] = process.argv,
 ): { readonly headless: boolean; readonly why: string } {
   const override = env.DSH_BROWSER_HEADLESS
   if (override === '1' || override === 'true') return { headless: true, why: 'DSH_BROWSER_HEADLESS' }
   if (override === '0' || override === 'false') return { headless: false, why: 'DSH_BROWSER_HEADLESS' }
   if (mode === 'headless') return { headless: true, why: 'browser.headless = headless' }
   if (mode === 'windowed') return { headless: false, why: 'browser.headless = windowed' }
-  if (oneShotHeadlessCli(argv)) return { headless: true, why: 'the one-shot headless CLI has no browser display surface' }
   const display = hasDisplay(env)
   return display
     ? { headless: false, why: 'a display is available' }

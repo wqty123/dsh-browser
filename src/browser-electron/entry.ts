@@ -38,7 +38,7 @@ import { PreferredBrowserViewHost } from './preferred-browser.ts'
 import { nativeRegistration, installExtension, registrationStatus, probeExtension } from './extension-setup.ts'
 import { registerCarrierTakeover } from '../browser/takeover-target.ts'
 import { detectBrowser, searchSummary, SystemBrowserViewHost } from './system-browser.ts'
-import { oneShotHeadlessCli } from './headless-cli.ts'
+import { browserInteractionCapability, oneShotHeadlessCli } from './execution-scene.ts'
 import { claimEphemeralProfile, ephemeralProfileName, sweepAbandonedEphemeralProfiles } from './ephemeral-profile.ts'
 import { MissingSystemBrowserHost } from './missing-system-browser.ts'
 import { SettingsStore, settingsPath } from '../host/settings-store.ts'
@@ -489,11 +489,17 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // spawns a browser window. (An earlier version launched it here, which meant a
   // browser appeared the moment the plugin loaded — reported and fixed.)
   const configuredChannel = settings.get().browser.channel
-  // A one-shot headless CLI has no sidebar surface at all. Keeping the interactive default there
-  // makes surface:"builtin" resolve to a carrier that can never exist. Automatic fallback may use
+  // A positively unattended execution surface has no sidebar at all. Keeping the interactive
+  // default there makes surface:"builtin" resolve to a carrier that can never exist. Automatic fallback may use
   // an installed browser, but must not download Electron: an unrequested runtime is too large a side
   // effect for a CLI that may never open a page, and Electron's GUI mode is not a headless carrier.
-  const headlessDefaultCarrier = configuredChannel === 'sidebar' && oneShotHeadlessCli()
+  let webServerPresent = false
+  try { webServerPresent = (ctx as unknown as { get?: (name: string) => unknown }).get?.('webServer') !== undefined } catch { webServerPresent = false }
+  const interaction = browserInteractionCapability({
+    headlessCli: oneShotHeadlessCli(),
+    interactiveSurface: config.viewHost !== undefined || webServerPresent,
+  })
+  const headlessDefaultCarrier = configuredChannel === 'sidebar' && interaction === 'unattended'
   const channel = headlessDefaultCarrier
     ? detectBrowser('chrome') !== undefined ? 'chrome' : detectBrowser('edge') !== undefined ? 'edge' : 'chrome'
     : configuredChannel
@@ -571,8 +577,10 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // The headless mode rides along so a display-less host (systemd, container, SSH-only server)
       // still gets a working browser instead of "exited immediately after launch" — issue #32.
       ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'launched-plugin-profile'
+      const configuredHeadless = settings.get().browser.headless
+      const launchHeadless = interaction === 'unattended' && configuredHeadless === 'auto' ? 'headless' as const : configuredHeadless
       const managed = new SystemBrowserViewHost(detected, profileDir, [], !persist ? profileDir : undefined,
-        undefined, settings.get().browser.headless, () => execution.live().preferences.ui.quiet,
+        undefined, launchHeadless, () => execution.live().preferences.ui.quiet,
         undefined, { managed: true })
       adopt(settings.get().browser.systemProfile === 'user' ? new PreferredBrowserViewHost(channel, managed) : managed,
         `will drive the installed ${detected.kind} (${detected.path}${persist ? '' : ', ephemeral profile'})`)
