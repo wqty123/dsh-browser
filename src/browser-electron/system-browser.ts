@@ -39,7 +39,7 @@ import {
 } from './system-browser-detection.ts'
 import { SystemBrowserLifecycle } from './system-browser-lifecycle.ts'
 import { writeFileNoReplace } from './file-write.ts'
-import { DOWNLOAD_JOB_CHUNK_BYTES, pageDownloadBase64, pageDownloadChunkExpression, pageDownloadDiscardExpression, pageDownloadStartExpression, pageDownloadStatusExpression, pageDownloadValue, type PageDownloadStatus } from './page-download.ts'
+import { DOWNLOAD_JOB_CHUNK_BYTES, MAX_DOWNLOAD_BYTES, pageDownloadBase64, pageDownloadChunkBytes, pageDownloadChunkExpression, pageDownloadDiscardExpression, pageDownloadSize, pageDownloadStartExpression, pageDownloadStatusExpression, pageDownloadValue, type PageDownloadStatus } from './page-download.ts'
 
 export { detectBrowser, searchSummary } from './system-browser-detection.ts'
 export type { BrowserChannel, BrowserLauncher, DetectedBrowser, SystemBrowserLaunchDiagnostic } from './system-browser-detection.ts'
@@ -238,6 +238,9 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
         returnByValue: true,
       }, options)
       const id = pageDownloadValue<string>(started)
+      // The source page must already exist for every subsequent read. Passing initialize:false
+      // keeps a user-closed tab closed instead of letting the transport recreate it as a blank tab.
+      const attached = { ...options, initialize: false }
       try {
         let size = 0
         for (;;) {
@@ -246,10 +249,10 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
           const polled = await handle.sendCommand('Runtime.evaluate', {
             expression: pageDownloadStatusExpression(id),
             returnByValue: true,
-          }, options)
+          }, attached)
           const status = pageDownloadValue<PageDownloadStatus>(polled)
           if (status.status === 'ready') {
-            size = status.size
+            size = pageDownloadSize(status, MAX_DOWNLOAD_BYTES)
             break
           }
           if (status.status === 'error') throw new Error(`download failed: ${status.error || 'page download failed'}`)
@@ -259,12 +262,13 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
         const chunks: Buffer[] = []
         for (let offset = 0; offset < size; offset += DOWNLOAD_JOB_CHUNK_BYTES) {
           options?.signal?.throwIfAborted()
+          const expected = Math.min(DOWNLOAD_JOB_CHUNK_BYTES, size - offset)
           const chunk = await handle.sendCommand('Runtime.evaluate', {
             expression: pageDownloadChunkExpression(id, offset),
             awaitPromise: true,
             returnByValue: true,
-          }, options)
-          chunks.push(Buffer.from(pageDownloadBase64(chunk), 'base64'))
+          }, attached)
+          chunks.push(pageDownloadChunkBytes(chunk, expected))
         }
         writeFileNoReplace(savePath, Buffer.concat(chunks, size))
       } finally {

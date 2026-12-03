@@ -53,6 +53,17 @@ async function withDownload(run, duringFetch = () => {}) {
   }
 }
 
+test('page download validation bounds page-reported size and chunk bytes', () => {
+  const max = downloadHelpers.MAX_DOWNLOAD_BYTES
+  assert.equal(downloadHelpers.pageDownloadSize({ status: 'ready', size: 0, error: '' }), 0)
+  assert.throws(() => downloadHelpers.pageDownloadSize({ status: 'ready', size: max + 1, error: '' }), /invalid size/)
+  assert.throws(() => downloadHelpers.pageDownloadSize({ status: 'ready', size: 1.5, error: '' }), /invalid size/)
+  const encoded = Buffer.from('abc').toString('base64')
+  assert.deepEqual(downloadHelpers.pageDownloadChunkBytes({ result: { value: encoded } }, 3), Buffer.from('abc'))
+  assert.throws(() => downloadHelpers.pageDownloadChunkBytes({ result: { value: encoded } }, 2), /oversized chunk|length mismatch/)
+  assert.throws(() => downloadHelpers.pageDownloadChunkBytes({ result: { value: Buffer.from('abcd').toString('base64') } }, 3), /oversized chunk|length mismatch/)
+})
+
 test('download leaves an existing .part hard link and its outside target untouched', async () => {
   await withDownload(async ({ root, directory, provider, session }) => {
     const outside = path.join(root, 'important.txt')

@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer'
+
 /** Download cap: the body crosses CDP as base64 JSON; bound renderer and host memory. */
 export const MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024
 
@@ -145,6 +147,23 @@ export interface PageDownloadStatus {
   readonly status: 'running' | 'ready' | 'error' | 'missing'
   readonly size: number
   readonly error: string
+}
+
+/** Validate the page-reported ready size before it can determine host work or allocation. */
+export function pageDownloadSize(status: PageDownloadStatus, maxBytes = MAX_DOWNLOAD_BYTES): number {
+  if (!Number.isInteger(status.size) || status.size < 0 || status.size > maxBytes) {
+    throw new Error('download failed: page reported an invalid size')
+  }
+  return status.size
+}
+
+/** Decode one page chunk only when its encoded and decoded sizes match the bounded expectation. */
+export function pageDownloadChunkBytes(result: Record<string, unknown>, expected: number): Buffer {
+  const encoded = pageDownloadBase64(result)
+  if (encoded.length > Math.ceil(expected / 3) * 4) throw new Error('download failed: page returned an oversized chunk')
+  const bytes = Buffer.from(encoded, 'base64')
+  if (bytes.length !== expected) throw new Error('download failed: page returned a chunk length mismatch')
+  return bytes
 }
 
 /** Unwrap a Runtime.evaluate base64 download answer, preserving the page-side failure when one exists. */
