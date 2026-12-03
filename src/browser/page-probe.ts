@@ -617,7 +617,7 @@ ${TARGET_RESOLUTION_SOURCE}
       let matched = 0
       for (const word of words) if (text.includes(word)) matched += 1
       if (words.length > 0) score = Math.max(score, matched / words.length)
-      if (score > 0 && requestedKinds.length > 0 && !kindMatches(node)) score *= text.includes(query) ? 0.9 : 0.25
+      if (score > 0 && requestedKinds.length > 0) score = kindMatches(node) ? Math.min(1, score + 0.1) : score * (text.includes(query) ? 0.5 : 0.25)
       if (score <= 0) continue
       const rect = node.getBoundingClientRect()
       const offset = frameOffset(node)
@@ -633,7 +633,7 @@ ${TARGET_RESOLUTION_SOURCE}
     const top = candidates[0]
     const confidence = top ? top.score : 0
     const tied = rows.length > 1 && rows[1].score >= confidence * 0.9
-    const status = !top || confidence < 0.34 ? 'not_visible' : tied ? 'ambiguous' : 'found'
+    const status = !top || confidence < 0.4 ? 'not_visible' : tied ? 'ambiguous' : 'found'
     return { status, confidence: Math.round(confidence * 100) / 100, candidates, evidence: [String(rows.length) + ' visible candidate(s) scored'] }
   }
 
