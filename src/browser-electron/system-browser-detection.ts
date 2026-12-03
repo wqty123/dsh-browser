@@ -158,23 +158,27 @@ export function hasDisplay(env: NodeJS.ProcessEnv = process.env): boolean {
  * as issue #32: every `dsh_browser_*` call failed, with nothing in the message pointing at the
  * display.
  *
- * `auto` therefore launches headless exactly when there is no display, which leaves desktop and
- * sidebar users with the visible window they expect. An environment override wins over the setting
- * so an operator can fix a running deployment without editing settings: `DSH_BROWSER_HEADLESS=1`
- * forces headless, `=0` forces a window.
+ * `auto` therefore launches headless when there is no display, and also in the one-shot headless
+ * CLI: that process may still inherit the desktop VM's DISPLAY, but no person is watching that
+ * display. Desktop and sidebar users keep the visible window they expect. An environment override
+ * wins over the setting so an operator can fix a running deployment without editing settings:
+ * `DSH_BROWSER_HEADLESS=1` forces headless, `=0` forces a window.
  * @param mode - the configured mode.
  * @param env - the environment to inspect; defaults to the current process.
+ * @param argv - the process arguments to inspect; defaults to the current process.
  * @returns whether to launch headless, and a one-line reason for the log.
  */
 export function resolveLaunchMode(
   mode: HeadlessMode,
   env: NodeJS.ProcessEnv = process.env,
+  argv: readonly string[] = process.argv,
 ): { readonly headless: boolean; readonly why: string } {
   const override = env.DSH_BROWSER_HEADLESS
   if (override === '1' || override === 'true') return { headless: true, why: 'DSH_BROWSER_HEADLESS' }
   if (override === '0' || override === 'false') return { headless: false, why: 'DSH_BROWSER_HEADLESS' }
   if (mode === 'headless') return { headless: true, why: 'browser.headless = headless' }
   if (mode === 'windowed') return { headless: false, why: 'browser.headless = windowed' }
+  if (argv[2] === 'headless') return { headless: true, why: 'the one-shot headless CLI has no browser display surface' }
   const display = hasDisplay(env)
   return display
     ? { headless: false, why: 'a display is available' }

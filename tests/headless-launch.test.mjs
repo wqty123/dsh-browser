@@ -74,6 +74,19 @@ test('a display-less host gets headless, a display gets a window', async () => {
   assert.match(systemBrowser, /env\.WAYLAND_DISPLAY/, 'WAYLAND_DISPLAY is read')
 })
 
+test('auto treats the one-shot headless CLI as display-less even when it inherits DISPLAY', async () => {
+  const { resolveLaunchMode } = await import('../lib/browser-electron/system-browser.js')
+  const env = { DISPLAY: ':0' }
+  assert.deepEqual(resolveLaunchMode('auto', env, ['node', 'dsh', 'headless', '--json', '-']), {
+    headless: true,
+    why: 'the one-shot headless CLI has no browser display surface',
+  })
+  assert.equal(resolveLaunchMode('auto', env, ['node', 'dsh', 'web']).headless, false,
+    'an interactive surface keeps the window when a display exists')
+  assert.equal(resolveLaunchMode('windowed', env, ['node', 'dsh', 'headless']).headless, false,
+    'an explicit windowed setting still wins')
+})
+
 test('the headless launch carries the switches a server needs', async () => {
   // `--headless=new`, not the legacy flag: the new mode behaves like a windowed browser, which is
   // what every command here was measured against — including CDP input, which Chromium drops for a

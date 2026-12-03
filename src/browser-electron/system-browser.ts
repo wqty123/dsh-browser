@@ -38,7 +38,7 @@ import {
 } from './system-browser-detection.ts'
 import { SystemBrowserLifecycle } from './system-browser-lifecycle.ts'
 
-export { detectBrowser, searchSummary } from './system-browser-detection.ts'
+export { detectBrowser, resolveLaunchMode, searchSummary } from './system-browser-detection.ts'
 export type { BrowserChannel, BrowserLauncher, DetectedBrowser, SystemBrowserLaunchDiagnostic } from './system-browser-detection.ts'
 
 export class SystemBrowserViewHost extends SystemBrowserLifecycle implements ElectronBrowserViewHost {
