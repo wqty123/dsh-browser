@@ -289,6 +289,10 @@ export async function fixtureSite(t) {
         return html(AMBIGUOUS)
       case '/shadow': return html(SHADOW)
       case '/canvas': return html(CANVAS)
+      case '/report.txt': {
+        response.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"' })
+        return response.end('download fixture bytes')
+      }
       case '/hang':
         // Never answers: the request stays open until the browser gives up on it.
         state.hanging.add(response)
@@ -339,7 +343,8 @@ export async function codeBrowser(t, { approval } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-p1-')))
   const workspace = join(root, 'workspace')
   const profile = join(root, 'profile')
-  mkdirSync(workspace); mkdirSync(profile)
+  const downloadDir = join(root, 'Downloads')
+  mkdirSync(workspace); mkdirSync(profile); mkdirSync(downloadDir)
   const home = join(root, 'home')
   process.env.DSH_HOME = home
   mkdirSync(join(home, 'dsh-builtin-browser-host'), { recursive: true })
@@ -347,7 +352,7 @@ export async function codeBrowser(t, { approval } = {}) {
   // Loopback fixture pages are refused on the Web panel surface; the standalone browser is the product path here.
   declareBrowserSurface('builtin')
   const host = new SystemBrowserViewHost({ kind: 'chrome', path: chromeBinary() }, profile, [], profile, undefined, 'headless', undefined, undefined, { managed: true })
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false }, execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, actions: { ...DEFAULT_SETTINGS.actions, allowExecute: true } })) })
+  const provider = new ElectronBrowserProvider(host, { downloadDir, history: { enabled: false }, execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, actions: { ...DEFAULT_SETTINGS.actions, allowExecute: true, allowDownload: true } })) })
   const ctx = new Context()
   const runtime = new BrowserRuntime(ctx)
   runtime.registerBrowserProvider(provider)
@@ -379,5 +384,5 @@ export async function codeBrowser(t, { approval } = {}) {
     clearBrowserSurfaceDeclaration()
     rmSync(root, { recursive: true, force: true })
   })
-  return { run, tools, workspace, root, provider, agent }
+  return { run, tools, workspace, root, downloadDir, provider, agent }
 }

@@ -1,6 +1,7 @@
 import { PATH_NAMES, INSTALL_LOCATIONS } from '../../assets/browser-products.mjs'
 import { CARRIER_CALL_TIMEOUT_MS, cdpVersionUrl, CDP_DEFAULT_ATTACH_PORT, CDP_ATTACH_PROBE_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { readFileSync, rmSync, statSync } from 'node:fs'
+import { Buffer } from 'node:buffer'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { acquireProfileLease, type ProfileLease } from './profile-lease.ts'
@@ -37,6 +38,8 @@ import {
   type WindowGeometry,
 } from './system-browser-detection.ts'
 import { SystemBrowserLifecycle } from './system-browser-lifecycle.ts'
+import { writeFileNoReplace } from './file-write.ts'
+import { pageDownloadBase64, pageFetchDownloadExpression } from './page-download.ts'
 
 export { detectBrowser, searchSummary } from './system-browser-detection.ts'
 export type { BrowserChannel, BrowserLauncher, DetectedBrowser, SystemBrowserLaunchDiagnostic } from './system-browser-detection.ts'
@@ -121,7 +124,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
     // later view is an explicit additional/replacement tab and must get its own target instead.
     if (this.viewSessions.has(sessionKey)) this.freshTargetViews.add(viewId)
     else this.viewSessions.add(sessionKey)
-    return {
+    const handle: ElectronViewHandle = {
       id: viewId,
       // This is the real browser, not Electron: CDP's JPEG encoder works here, so the
       // provider may pass format and quality through instead of falling back to PNG.
@@ -228,6 +231,15 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       }
       },
     }
+    handle.download = async (url, savePath) => {
+      const result = await handle.sendCommand('Runtime.evaluate', {
+        expression: pageFetchDownloadExpression(url),
+        awaitPromise: true,
+        returnByValue: true,
+      })
+      writeFileNoReplace(savePath, Buffer.from(pageDownloadBase64(result), 'base64'))
+    }
+    return handle
   }
 
   destroyView(handle: ElectronViewHandle, _options?: { readonly keepPage?: boolean }): void {

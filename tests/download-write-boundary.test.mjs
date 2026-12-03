@@ -15,6 +15,7 @@ const end = source.indexOf('\n}', begin) + 2
 assert.ok(begin >= 0 && end > begin)
 const helperUrl = new URL('../lib/browser-electron/file-write.js', import.meta.url)
 const helpers = fs.existsSync(helperUrl) ? await import(helperUrl.href) : {}
+const downloadHelpers = await import(new URL('../lib/browser-electron/page-download.js', import.meta.url).href)
 
 async function withDownload(run, duringFetch = () => {}) {
   const root = fs.mkdtempSync(path.join(tmpdir(), 'dsh-download-boundary-'))
@@ -22,7 +23,7 @@ async function withDownload(run, duringFetch = () => {}) {
   fs.mkdirSync(directory)
   let response
   const handle = vm.runInNewContext(source.slice(begin, end) + ';handle', {
-    ...fs, ...path, ...helpers, Buffer, JSON, Number, String, Array, Error, Set, Map, process,
+    ...fs, ...path, ...helpers, ...downloadHelpers, Buffer, JSON, Number, String, Array, Error, Set, Map, process,
     MAX_DOWNLOAD_BYTES: 256 * 1024 * 1024, COMMAND_TIMEOUT_MS: 20000,
     withTimeout: promise => promise,
     windowOfView: () => ({ views: new Map([['v', {

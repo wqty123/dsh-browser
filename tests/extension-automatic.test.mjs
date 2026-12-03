@@ -171,10 +171,13 @@ test('session routing pins a live CDP session and selects a later extension for 
     onEvent: () => () => {}, dispose() {},
     request: async operation => operation.kind === 'create' ? { lease: operation.view, tabId: 1 } : { carrier: 'extension' },
   }
-  const fallback = { createView: id => ({ id, sendCommand: async () => ({ carrier: 'cdp' }) }), destroyView() {}, dispose() {} }
+  const fallbackDownloads = []
+  const fallback = { createView: id => ({ id, sendCommand: async () => ({ carrier: 'cdp' }), download: async (url, savePath) => fallbackDownloads.push({ url, savePath }) }), destroyView() {}, dispose() {} }
     const host = new PreferredBrowserViewHost('edge', fallback, client, 10); t.after(() => host.dispose())
   const first = host.createView(testTab('first'))
   assert.equal((await first.sendCommand('Runtime.evaluate', {})).carrier, 'cdp')
+  await first.download('https://example.com/report.txt', '/tmp/report.txt')
+  assert.deepEqual(fallbackDownloads, [{ url: 'https://example.com/report.txt', savePath: '/tmp/report.txt' }])
   assert.equal(host.fallbackReason, 'not-connected')
   assert.equal(host.referenceOverlayOwnerFor(testScope('first')), undefined)
   connected = true

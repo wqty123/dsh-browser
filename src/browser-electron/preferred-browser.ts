@@ -86,17 +86,27 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
   createView(id: BrowserTabWireId): ElectronViewHandle {
     if (this.mapped.has(id)) throw new Error('browser view already exists')
     const view: { handle: ElectronViewHandle; real?: Promise<{ host: ElectronBrowserViewHost; handle: ElectronViewHandle }>; ready?: { host: ElectronBrowserViewHost; handle: ElectronViewHandle }; dead: boolean } = {
-      dead: false, handle: { id, supportsCdpJpeg: true, sendCommand: async (method, params, options) => {
+      dead: false,
+      handle: {
+        id,
+        supportsCdpJpeg: true,
+        sendCommand: async (method, params, options) => (await realHandle()).sendCommand(method, params, options),
+        download: async (url, savePath) => {
+          const handle = await realHandle()
+          if (typeof handle.download !== 'function') throw new Error('dsh-builtin-browser: the selected carrier does not provide file downloads')
+          await handle.download(url, savePath)
+        },
+      },
+    }
+    const realHandle = async (): Promise<ElectronViewHandle> => {
+      if (view.dead || this.released) throw new Error('browser view was released')
+      view.real ??= this.route(sessionWireId(readTabHandle(id))).then(host => {
         if (view.dead || this.released) throw new Error('browser view was released')
-        view.real ??= this.route(sessionWireId(readTabHandle(id))).then(host => {
-          if (view.dead || this.released) throw new Error('browser view was released')
-          const real = { host, handle: host.createView(id) }
-          view.ready = real
-          return real
-        })
-        const real = await view.real
-        return real.handle.sendCommand(method, params, options)
-      } },
+        const real = { host, handle: host.createView(id) }
+        view.ready = real
+        return real
+      })
+      return (await view.real).handle
     }
     this.mapped.set(id, view)
     return view.handle

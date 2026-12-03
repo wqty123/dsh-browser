@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
@@ -61,6 +61,19 @@ JSON.stringify({ tabCount: tabs.length, url: tabs[0]?.url, form: body.form })`))
     custname: 'Bob', custtel: '555-0100', custemail: 'bob@example.test',
     size: 'large', topping: 'bacon', comments: 'Ring bell',
   })
+})
+
+test('download saves a URL through the launched system browser carrier', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run, downloadDir } = await codeBrowser(t)
+  const target = join(downloadDir, 'fixture-report.txt')
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/form'))})
+const saved = await call('download', { url: ${JSON.stringify(site.url('/report.txt'))}, savePath: ${JSON.stringify(target)} })
+JSON.stringify(saved)`))
+  const saved = JSON.parse(result.output.trim().split('\n').at(-1))
+  assert.equal(saved.path, target)
+  assert.equal(saved.bytes, 'download fixture bytes'.length)
+  assert.equal(readFileSync(target, 'utf8'), 'download fixture bytes')
 })
 
 test('semantic click waits for keyboard-driven smooth scrolling to settle', { skip, timeout: 60000 }, async t => {
