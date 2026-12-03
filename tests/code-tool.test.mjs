@@ -32,7 +32,12 @@ function mount(overrides = {}, config = {}, services = {}) {
     type: record('type', { typed: true }),
     key: record('key', { pressed: true }),
     content: record('content', { content: '# Example\nHello', truncated: false }),
-    execute: record('execute', (_session, request) => ({ ok: true, value: JSON.stringify({ script: request.script ?? request }) })),
+    execute: async (_session, request) => {
+      // Internal probe observations are not page actions; keep the action log focused on the
+      // helper under test, as a native carrier's fixed pageOperation path would.
+      if (!String(request.script ?? '').includes('__dshProbe')) calls.push(['execute', request])
+      return { ok: true, value: JSON.stringify({ script: request.script ?? request }) }
+    },
     ...overrides,
   }
   apply({
@@ -131,6 +136,51 @@ test('one code call batches open, click, type, press, read and js', async () => 
   assert.match(calls.at(-1)[1].script, /return \(1 \+ 1\)/)
   assert.match(value.output, /read # Example/)
   assert.match(value.output, /"data"/)
+})
+
+
+test('a cell stops at the browser-call limit', async () => {
+  const { run } = mount()
+  const clicks = Array.from({ length: 130 }, () => 'await click(\'Go\')').join('\n')
+  const value = await run(`await call('open', { url: 'https://example.test/', surface: 'builtin' })\n${clicks}`)
+  assert.equal(value.ok, false)
+  assert.equal(value.calls, 128)
+  assert.match(value.output, /128 browser-call limit/)
+})
+
+test('a detected challenge hard-stops browser automation after a mutation', async () => {
+  const { run } = mount({
+    detectChallenge: async () => ({ blocked: true, kind: 'captcha', reason: 'human verification', recovery: 'takeover' }),
+    listTabs: async () => [{ id: 'tab-1', url: 'https://example.test/', active: true }],
+  })
+  const value = await run(`
+    await call('open', { url: 'https://example.test/', surface: 'builtin' })
+    print('continued')
+  `)
+  assert.equal(value.ok, false)
+  assert.match(value.output, /blocked by captcha|human-verification challenge/)
+  assert.doesNotMatch(value.output, /continued/)
+})
+
+
+test('trusted human input during an action hard-stops the cell', async () => {
+  let clicks = 0
+  const { run } = mount({
+    click: async () => { clicks += 1; return { clicked: true } },
+    execute: async (_session, request) => {
+      const script = String(request.script ?? '')
+      if (script.includes('probe["summary"]')) return { ok: true, value: JSON.stringify({ humanGeneration: clicks, humanKind: 'click' }) }
+      return { ok: true, value: JSON.stringify({ script }) }
+    },
+  })
+  const value = await run(`
+    await call('open', { url: 'https://example.test/', surface: 'builtin' })
+    await click('Go')
+    print('continued')
+  `)
+  assert.equal(value.ok, false)
+  assert.match(value.output, /trusted human input changed the page/)
+  assert.doesNotMatch(value.output, /continued/)
 })
 
 test('a failing helper stops the script and keeps what was logged', async () => {
@@ -359,8 +409,9 @@ test('scroll(x, y, dy) targets the scrollable container at (x, y) and type rejec
   await run(`await call('open', { url: 'https://example.test/', surface: 'builtin' })`)
   const scrolled = await run('await scroll(120, 240, 300)')
   assert.equal(scrolled.ok, true, scrolled.output)
-  assert.match(scripts.at(-1), /elementFromPoint\(120, 240\)/)
-  assert.match(scripts.at(-1), /top: 300/)
+  const actionScripts = scripts.filter(script => !script.includes('__dshProbe'))
+  assert.match(actionScripts.at(-1), /elementFromPoint\(120, 240\)/)
+  assert.match(actionScripts.at(-1), /top: 300/)
   const badType = await run('await type({ css: "#q" })')
   assert.equal(badType.ok, false)
   assert.match(badType.output, /text must be a string when target is an object/)
@@ -379,7 +430,7 @@ test('js() treats an expression with nested returns as an expression', async () 
   await run(`await call('open', { url: 'https://example.test/', surface: 'builtin' })`)
   const value = await run('await js("[1,2].map(x => { return x * 2 })")')
   assert.equal(value.output, '[2,4]')
-  assert.match(scripts.at(-1), /return \(\[1,2\]\.map/)
+  assert.match(scripts.filter(script => !script.includes('__dshProbe')).at(-1), /return \(\[1,2\]\.map/)
 })
 
 test('a call cancelled while its REPL starts runs no browser action', async () => {
