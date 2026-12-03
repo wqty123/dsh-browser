@@ -94,3 +94,19 @@ test('worker keys inherit the controlling task action restriction', () => {
   assert.throws(() => assertAllowed(state, 'dsh_browser_type', 'owner:worker:bt0123456789ab'), /restricted/u)
 })
 
+
+test('stopping continuation collection preserves stopped rather than failure', async () => {
+  const tools = browserTaskTools(scope, () => ({ async execute(args) {
+    return args.code === 'long'
+      ? { ok: true, output: '[cell reached its 1ms soft deadline but is still running; collect it]' }
+      : { ok: false, output: 'Error: cell aborted' }
+  } }))
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]))
+  const started = await byName.dsh_browser_task_start.execute({ code: 'long' }, agent('task'))
+  await tick()
+  await byName.dsh_browser_task_stop.execute({ taskId: started.taskId }, agent('task'))
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const status = await byName.dsh_browser_task_status.execute({ taskId: started.taskId }, agent('task'))
+  assert.equal(status.status, 'stopped')
+})
+

@@ -40,8 +40,8 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
           value = await tool.execute({ code: cell } as never, execLike as never) as { output?: string; ok?: boolean }
         }
         task.output = String(value.output ?? '')
-        task.status = value.ok === false ? 'failed' : 'completed'
-        if (value.ok === false) task.error = task.output.split('\n').find(line => line.startsWith('Error:')) ?? 'worker cell failed'
+        task.status = task.stopped ? 'stopped' : value.ok === false ? 'failed' : 'completed'
+        if (!task.stopped && value.ok === false) task.error = task.output.split('\n').find(line => line.startsWith('Error:')) ?? 'worker cell failed'
       } catch (error) {
         task.status = task.stopped ? 'stopped' : 'failed'
         task.error = error instanceof Error ? error.message : String(error)
