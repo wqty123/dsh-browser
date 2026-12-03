@@ -532,7 +532,7 @@ ${TARGET_RESOLUTION_SOURCE}
     const codeish = (node) => {
       const meta = attr(node, ['name', 'id', 'autocomplete', 'placeholder', 'aria-label'])
       if (/postal|zip/.test(meta)) return false
-      return /one-time-code|otp|2fa|verification(?:[-_ ]?code)?|verify(?:[-_ ]?code)?|\u9a8c\u8bc1\u7801|\u52a8\u6001\u7801/.test(meta)
+      return /one-time-code|otp|2fa|verification(?:[-_ ]?code)?|verify(?:[-_ ]?code)?|[0-9]+[- ]?digit(?:[-_ ]?code)?|security[-_ ]?code|\u9a8c\u8bc1\u7801|\u52a8\u6001\u7801/.test(meta)
     }
     const username = inputs.filter(usernameish).map(point).filter(Boolean)
     const password = inputs.filter(node => String(node.type || '').toLowerCase() === 'password').map(point).filter(Boolean)
@@ -547,7 +547,7 @@ ${TARGET_RESOLUTION_SOURCE}
     const body = short((document.body && document.body.innerText ? document.body.innerText : '').replace(/\s+/g, ' '), 4000)
     const evidence = []
     const has = (pattern, text) => { const hit = body.match(pattern); if (hit) { evidence.push(short(hit[0], 100)); return true } return false }
-    const challenge = has(/verify you are human|human verification|unusual traffic|cloudflare.{0,40}(?:check|verification)|press and hold|complete the (?:captcha|security check)|\u673a\u5668\u4eba|\u4eba\u673a\u9a8c\u8bc1/i)
+    const challenge = has(/verify you are human|human verification|unusual traffic|cloudflare.{0,40}(?:check|verification)|press and hold.{0,40}(?:confirm|verify|human|robot)|enter the captcha|complete the (?:captcha|security check)|\u673a\u5668\u4eba|\u4eba\u673a\u9a8c\u8bc1/i)
     const locked = has(/locked|suspended|disabled account|too many attempts|\u8d26\u6237.{0,8}\u9501/i)
     const rejected = has(/incorrect password|invalid password|wrong password|password is incorrect|\u767b\u5f55\u5931\u8d25|\u5bc6\u7801\u9519\u8bef/i)
     const signedIn = has(/sign out|log out|logout|\u9000\u51fa\u767b\u5f55|\u6211\u7684\u8d26\u6237/i)

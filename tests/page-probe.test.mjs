@@ -174,6 +174,37 @@ test('loginStatus ignores CAPTCHA disclosures, account links, and postal fields'
   assert.equal(status.codeFields.length, 0)
 })
 
+test('loginStatus distinguishes password visibility text, CAPTCHA entry, and digit-code fields', () => {
+  const node = (attrs = {}, text = '') => ({
+    tagName: 'INPUT',
+    type: attrs.type,
+    innerText: text,
+    textContent: text,
+    getAttribute: name => attrs[name] ?? null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const installWith = (inputs, body) => install({
+    document: { ...makePage().document,
+      querySelector: () => null,
+      querySelectorAll(selector) {
+        if (selector === 'input, textarea') return inputs
+        if (selector === 'button, [role=button], a' || selector === 'iframe, frame') return []
+        return []
+      },
+      body: { innerText: body },
+    },
+    location: { href: 'https://login.fixture.test/signin', origin: 'https://login.fixture.test' },
+  })
+  const password = installWith([node({ type: 'password', name: 'password' })], 'Press and hold to show your password').probe.loginStatus()
+  assert.equal(password.status, 'form')
+  const captcha = installWith([], 'Enter the CAPTCHA to continue').probe.loginStatus()
+  assert.equal(captcha.status, 'challenge')
+  const sms = installWith([node({ type: 'text', name: 'code', placeholder: '6-digit code' })], 'We sent you a message').probe.loginStatus()
+  assert.equal(sms.status, 'code')
+  assert.equal(sms.codeFields.length, 1)
+})
+
 test('a probe from before the whitespace fix is disposed and replaced', () => {
   let disposed = 0
   const { probe } = install({ __dshProbe: { version: PROBE_VERSION - 1, dispose() { disposed++ } } })
