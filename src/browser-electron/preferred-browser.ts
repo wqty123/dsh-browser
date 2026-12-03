@@ -3,7 +3,7 @@ import { ExtensionBrowserViewHost } from './extension-browser.ts'
 import type { NativeBrowserClient } from '../../native-host/client.mjs'
 import type { ElectronBrowserViewHost, ElectronViewHandle, QuietRevealOptions } from './provider.ts'
 import { readTabHandle, sessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
-import type { BrowserSessionId } from '../browser/types.ts'
+import { BrowserError, type BrowserSessionId } from '../browser/types.ts'
 
 export async function extensionReady(connect: () => Promise<void>, milliseconds = EXTENSION_READY_TIMEOUT_MS): Promise<boolean> {
   const deadline = Date.now() + milliseconds
@@ -91,10 +91,10 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
         id,
         supportsCdpJpeg: true,
         sendCommand: async (method, params, options) => (await realHandle()).sendCommand(method, params, options),
-        download: async (url, savePath) => {
+        download: async (url, savePath, options) => {
           const handle = await realHandle()
-          if (typeof handle.download !== 'function') throw new Error('dsh-builtin-browser: the selected carrier does not provide file downloads')
-          await handle.download(url, savePath)
+          if (typeof handle.download !== 'function') throw new BrowserError('browser: the selected carrier does not provide file downloads', 'BROWSER_DOWNLOAD_UNSUPPORTED')
+          await handle.download(url, savePath, options)
         },
       },
     }

@@ -39,7 +39,7 @@ import {
 } from './system-browser-detection.ts'
 import { SystemBrowserLifecycle } from './system-browser-lifecycle.ts'
 import { writeFileNoReplace } from './file-write.ts'
-import { pageDownloadBase64, pageFetchDownloadExpression } from './page-download.ts'
+import { DOWNLOAD_JOB_CHUNK_BYTES, pageDownloadBase64, pageDownloadChunkExpression, pageDownloadDiscardExpression, pageDownloadStartExpression, pageDownloadStatusExpression, pageDownloadValue, type PageDownloadStatus } from './page-download.ts'
 
 export { detectBrowser, searchSummary } from './system-browser-detection.ts'
 export type { BrowserChannel, BrowserLauncher, DetectedBrowser, SystemBrowserLaunchDiagnostic } from './system-browser-detection.ts'
@@ -231,13 +231,48 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       }
       },
     }
-    handle.download = async (url, savePath) => {
-      const result = await handle.sendCommand('Runtime.evaluate', {
-        expression: pageFetchDownloadExpression(url),
-        awaitPromise: true,
+    handle.download = async (url, savePath, options) => {
+      const jobId = randomUUID()
+      const started = await handle.sendCommand('Runtime.evaluate', {
+        expression: pageDownloadStartExpression(url, jobId),
         returnByValue: true,
-      })
-      writeFileNoReplace(savePath, Buffer.from(pageDownloadBase64(result), 'base64'))
+      }, options)
+      const id = pageDownloadValue<string>(started)
+      try {
+        let size = 0
+        for (;;) {
+          options?.signal?.throwIfAborted()
+          if (options?.deadline !== undefined && Date.now() >= options.deadline) throw new Error('dsh-builtin-browser: download timed out')
+          const polled = await handle.sendCommand('Runtime.evaluate', {
+            expression: pageDownloadStatusExpression(id),
+            returnByValue: true,
+          }, options)
+          const status = pageDownloadValue<PageDownloadStatus>(polled)
+          if (status.status === 'ready') {
+            size = status.size
+            break
+          }
+          if (status.status === 'error') throw new Error(`download failed: ${status.error || 'page download failed'}`)
+          if (status.status === 'missing') throw new Error('download failed: page download job disappeared (the page may have navigated)')
+          await new Promise(resolve => setTimeout(resolve, 200))
+        }
+        const chunks: Buffer[] = []
+        for (let offset = 0; offset < size; offset += DOWNLOAD_JOB_CHUNK_BYTES) {
+          options?.signal?.throwIfAborted()
+          const chunk = await handle.sendCommand('Runtime.evaluate', {
+            expression: pageDownloadChunkExpression(id, offset),
+            awaitPromise: true,
+            returnByValue: true,
+          }, options)
+          chunks.push(Buffer.from(pageDownloadBase64(chunk), 'base64'))
+        }
+        writeFileNoReplace(savePath, Buffer.concat(chunks, size))
+      } finally {
+        void handle.sendCommand('Runtime.evaluate', {
+          expression: pageDownloadDiscardExpression(id),
+          returnByValue: true,
+        }, { ...options, initialize: false }).catch(() => {})
+      }
     }
     return handle
   }

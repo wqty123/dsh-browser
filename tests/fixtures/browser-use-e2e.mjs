@@ -196,6 +196,12 @@ function multipart(body, type) {
  * Start the fixture site. `state` records what the server observed (form posts, uploads, OAuth
  * exchanges, hanging requests) so a test can assert on effects, not only on what the page shows.
  */
+export function downloadFixtureBytes() {
+  const bytes = Buffer.alloc(4 * 1024 * 1024 + 123)
+  for (let i = 0; i < bytes.length; i += 1) bytes[i] = i % 251
+  return bytes
+}
+
 export async function fixtureSite(t) {
   const state = { forms: [], uploads: [], oauth: { approved: false, tokens: [] }, hanging: new Set() }
   const server = createServer(async (request, response) => {
@@ -292,6 +298,10 @@ export async function fixtureSite(t) {
       case '/report.txt': {
         response.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"' })
         return response.end('download fixture bytes')
+      }
+      case '/report.bin': {
+        response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="report.bin"' })
+        return response.end(downloadFixtureBytes())
       }
       case '/hang':
         // Never answers: the request stays open until the browser gives up on it.

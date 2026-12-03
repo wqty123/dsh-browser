@@ -9,7 +9,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
-import { codeBrowser, fixtureSite, ITEMS } from './fixtures/browser-use-e2e.mjs'
+import { codeBrowser, downloadFixtureBytes, fixtureSite, ITEMS } from './fixtures/browser-use-e2e.mjs'
 
 const skip = process.env.DSH_TEST_CHROME ? false : 'DSH_TEST_CHROME not set'
 const ok = result => { assert.equal(result.ok, true, result.output); return result }
@@ -63,17 +63,20 @@ JSON.stringify({ tabCount: tabs.length, url: tabs[0]?.url, form: body.form })`))
   })
 })
 
-test('download saves a URL through the launched system browser carrier', { skip, timeout: 60000 }, async t => {
+test('download saves a multi-chunk URL through the launched system browser carrier', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run, downloadDir } = await codeBrowser(t)
-  const target = join(downloadDir, 'fixture-report.txt')
+  const target = join(downloadDir, 'fixture-report.bin')
   const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/form'))})
-const saved = await call('download', { url: ${JSON.stringify(site.url('/report.txt'))}, savePath: ${JSON.stringify(target)} })
+const saved = await call('download', { url: ${JSON.stringify(site.url('/report.bin'))}, savePath: ${JSON.stringify(target)} })
 JSON.stringify(saved)`))
   const saved = JSON.parse(result.output.trim().split('\n').at(-1))
+  const expected = downloadFixtureBytes()
+  const expectedHash = createHash('sha256').update(expected).digest('hex')
   assert.equal(saved.path, target)
-  assert.equal(saved.bytes, 'download fixture bytes'.length)
-  assert.equal(readFileSync(target, 'utf8'), 'download fixture bytes')
+  assert.equal(saved.bytes, expected.length)
+  assert.equal(saved.sha256, expectedHash)
+  assert.equal(createHash('sha256').update(readFileSync(target)).digest('hex'), expectedHash)
 })
 
 test('semantic click waits for keyboard-driven smooth scrolling to settle', { skip, timeout: 60000 }, async t => {
