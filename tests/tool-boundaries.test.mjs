@@ -36,6 +36,7 @@ test('upload uses the task workspace and rejects an external junction and oversi
   const seen = []
   const browser = {
     open: async () => 'browser:boundary', exists: () => true,
+    pageEpoch: async () => ({ frameId: 'frame', loaderId: 'loader', url: 'https://fixture.test/page' }),
     pageOperation: async (_session, request) => {
       seen.push(request)
       return { ok: true, value: request.operation === 'upload' ? JSON.stringify({ ok: true, name: request.file.name, size: Buffer.from(request.file.base64, 'base64').length }) : 3 }
@@ -70,7 +71,7 @@ test('upload uses the task workspace and rejects an external junction and oversi
 })
 
 test('the working directory service takes precedence over the original session metadata', async () => {
-  const browser = { open: async () => 'browser:cwd', exists: () => true, pageOperation: async () => ({ ok: true, value: 3 }) }
+  const browser = { open: async () => 'browser:cwd', exists: () => true, pageEpoch: async () => ({ frameId: 'frame', loaderId: 'loader', url: 'https://fixture.test/page' }), pageOperation: async () => ({ ok: true, value: 3 }) }
   const { run } = await mount(browser, { directory: { ensure: async () => outside } })
   await assert.rejects(run('upload', { target: { by: 'css', value: '#file' }, path: join(workspace, 'allowed.txt') }), /outside the task workspace/)
 })

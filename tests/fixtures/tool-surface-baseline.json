@@ -35,6 +35,7 @@
       "dsh_browser_click_sequence",
       "dsh_browser_dialog",
       "dsh_browser_drag",
+      "dsh_browser_file_grant",
       "dsh_browser_get_value",
       "dsh_browser_hover",
       "dsh_browser_pointer",

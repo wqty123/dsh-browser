@@ -35,6 +35,7 @@ function mount(overrides = {}, owner = 'panel-task') {
     click: record('click'),
     type: record('type'),
     download: record('download', { path: join(home, 'download.txt') }),
+    pageEpoch: async () => ({ frameId: 'frame', loaderId: 'loader', url }),
     pageOperation: record('pageOperation', request => ({ ok: true, value: request.operation === 'upload'
       ? JSON.stringify({ ok: true, name: request.file.name, size: Buffer.from(request.file.base64, 'base64').length }) : request.operation === 'scrape' ? { count: 0, items: [] } : request.operation === 'content' ? { content: 'live content', truncated: false } : 3 })),
     execute: record('execute', () => ({ ok: true, value: { ok: true, url, title,

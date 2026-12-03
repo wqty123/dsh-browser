@@ -7,6 +7,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { effectProperties, pageFingerprint, observedEffect, effectText, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
 import { executeDownloadHandoff, planDownloadHandoff } from './download-handoff.ts'
+import { createHash, randomUUID } from 'node:crypto'
 
 /**
  * Read a target's `index`, refusing the values that cannot mean anything.
@@ -47,6 +48,65 @@ export function parseFillValue(v: string | undefined): string | number | boolean
 export function interactionTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, execution, timeoutMs, maxFillFields } = scope
   const tools: ToolDefinition[] = []
+
+  const uploadLimit = 20 * 1024 * 1024
+  const uploadMime = (resolved: string, explicit?: string): string => {
+    const guess: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.pdf': 'application/pdf', '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json', '.zip': 'application/zip' }
+    const extension = resolved.slice(resolved.lastIndexOf('.')).toLowerCase()
+    return explicit ?? guess[extension] ?? 'application/octet-stream'
+  }
+  const readUploadFile = async (path: string, exec: Parameters<ToolDefinition['execute']>[1], toolName: string, explicitMime?: string): Promise<{ resolvedPath: string; name: string; mime: string; size: number; sha256: string; bytes: Buffer }> => {
+    const { open, realpath, stat } = await import('node:fs/promises')
+    const { resolve, relative, isAbsolute, extname, basename, sep } = await import('node:path')
+    if (!isAbsolute(path)) throw new Error(`${toolName}: path must be absolute`)
+    const agent = agentOf(exec) as (ExecAgent & { session?: { header?: { cwd?: string } } }) | undefined
+    const directory = (agent?.ctx?.get?.('workingDirectory') ?? ctx.get('workingDirectory')) as { ensure(agent: unknown, signal?: AbortSignal): Promise<string> } | undefined
+    const workspacePath = directory && agent ? await directory.ensure(agent, exec.signal) : agent?.session?.header?.cwd ?? process.cwd()
+    if (!isAbsolute(workspacePath)) throw new Error(`${toolName}: the task workspace must be absolute`)
+    const workspace = await realpath(workspacePath)
+    const resolvedPath = await realpath(resolve(path))
+    const offset = relative(workspace, resolvedPath)
+    if (offset === '..' || offset.startsWith('..' + sep) || isAbsolute(offset)) throw new Error(`${toolName}: refusing to read a file outside the task workspace`)
+    const expected = await stat(resolvedPath)
+    if (!expected.isFile()) throw new Error(`${toolName}: path must name a regular file`)
+    if (expected.size > uploadLimit) throw new Error(`${toolName}: file is over the 20 MB limit`)
+    const file = await open(resolvedPath, 'r')
+    try {
+      const opened = await file.stat()
+      if (opened.dev !== expected.dev || opened.ino !== expected.ino || opened.size !== expected.size || !opened.isFile() || await realpath(resolve(path)) !== resolvedPath) throw new Error(`${toolName}: file changed while opening; retry`)
+      const chunks: Buffer[] = []
+      let length = 0
+      for await (const chunk of file.createReadStream({ autoClose: false, start: 0, end: uploadLimit, signal: exec.signal })) {
+        length += chunk.length
+        if (length > uploadLimit) throw new Error(`${toolName}: file grew over the 20 MB limit`)
+        chunks.push(chunk as Buffer)
+      }
+      const after = await file.stat()
+      if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || length !== opened.size || await realpath(resolve(path)) !== resolvedPath) throw new Error(`${toolName}: file changed while reading; retry`)
+      const bytes = Buffer.concat(chunks, length)
+      return { resolvedPath, name: basename(resolvedPath), mime: uploadMime(extname(resolvedPath), explicitMime), size: length, sha256: createHash('sha256').update(bytes).digest('hex'), bytes }
+    } finally {
+      await file.close()
+    }
+  }
+  const grantForFile = (read: { resolvedPath: string; name: string; mime: string; size: number; sha256: string }, session: string) => ({
+    id: `f${randomUUID().replace(/-/g, '').slice(0, 12)}`,
+    resolvedPath: read.resolvedPath,
+    pathHash: createHash('sha256').update(read.resolvedPath).digest('hex'),
+    name: read.name,
+    size: read.size,
+    sha256: read.sha256,
+    mime: read.mime,
+    createdAt: Date.now(),
+    session,
+    uses: 0,
+  })
+  const grantEvidence = (grant: { id: string; pathHash: string; name: string; size: number; sha256: string; approvedOrigin?: string; uses: number }) => ({
+    fileId: grant.id, pathHash: grant.pathHash, name: grant.name, size: grant.size, sha256: grant.sha256,
+    ...grant.approvedOrigin !== undefined ? { approvedOrigin: grant.approvedOrigin } : {}, uses: grant.uses,
+  })
+
+
 
   tools.push(defineTool({
     name: 'dsh_browser_execute',
@@ -745,12 +805,46 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   }))
 
   tools.push(defineTool({
-    name: 'dsh_browser_upload',
-    description: 'Put a local file into a file input on the page (attachment, avatar, import form). The path must be a file INSIDE the current workspace, and only the bytes of that one file are read. The file is rebuilt in the page as a File and attached through a DataTransfer, so a form that reads input.files and a drop handler both see it; the change event is fired for you. Oversized files are refused rather than truncated.',
+    name: 'dsh_browser_file_grant',
+    description: 'Grant one workspace file to this task for browser upload and receive an opaque file handle plus integrity evidence. Use this only when the user/task has explicitly identified the file. The handle never exposes the local path; upload re-reads the same workspace file and refuses it if bytes change. Handles are task-scoped and disappear with the browser session.',
     parameters: {
-      target: { type: 'object', required: true, additionalProperties: true, description: 'The input: {by: "css"|"text"|"xpath", value} — a text target is resolved to the element at that point and then to a nested input[type=file].' },
       path: { type: 'string', required: true, description: 'Absolute path of a file inside the workspace.' },
       mime: { type: 'string', description: 'MIME type (default guessed from the extension, else application/octet-stream).' },
+    },
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          fileId: { type: 'string', required: true }, pathHash: { type: 'string', required: true }, name: { type: 'string', required: true },
+          size: { type: 'number', required: true }, sha256: { type: 'string', required: true }, uses: { type: 'number', required: true },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: `Granted ${String(value.name)} as ${String(value.fileId)} (${String(value.size)} bytes, sha256 ${String(value.sha256).slice(0, 12)}…).` }],
+    },
+    timeoutMs,
+    isConcurrencySafe: () => false,
+    async execute(args, exec) {
+      assertAllowed(state, 'dsh_browser_file_grant', taskKey(exec))
+      const key = taskKey(exec)
+      const session = state.authority.sessionFor(key)
+      if (session === undefined) throw new Error('dsh_browser_file_grant: open the target page before granting an upload file; the handle is bound to that browser session')
+      const read = await readUploadFile(args.path, exec, 'dsh_browser_file_grant', args.mime)
+      const grant = grantForFile(read, String(session))
+      const grants = state.fileGrantsByTask.get(key) ?? new Map()
+      grants.set(grant.id, grant)
+      state.fileGrantsByTask.set(key, grants)
+      return grantEvidence(grant)
+    },
+  }))
+
+  tools.push(defineTool({
+    name: 'dsh_browser_upload',
+    description: 'Put a granted workspace file into a file input on the page. Prefer fileId from dsh_browser_file_grant; path remains accepted for compatibility and is treated as a one-task implicit grant. The file is rebuilt in the page as a File and attached through a DataTransfer, so input.files and drop handlers see it; change is fired. The result includes opaque file evidence (hash, size, origin), never the local path or file contents.',
+    parameters: {
+      target: { type: 'object', required: true, additionalProperties: true, description: 'The input: {by: "css"|"text"|"xpath", value} — a text target is resolved to the element at that point and then to a nested input[type=file].' },
+      fileId: { type: 'string', description: 'Opaque handle returned by dsh_browser_file_grant.' },
+      path: { type: 'string', description: 'Absolute path of a file inside the workspace (compatibility form; prefer fileId).' },
+      mime: { type: 'string', description: 'MIME type when using path (default guessed from the extension).' },
     },
     output: {
       schema: {
@@ -761,6 +855,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           name: { type: 'string' },
           size: { type: 'number' },
           reason: { type: 'string' },
+          file: { type: 'object', additionalProperties: true },
         },
       },
       render: (_args, value) => [{ type: 'text', text: value.ok === true ? `Attached ${String(value.name)} (${String(value.size)} bytes).` : `Upload failed: ${String(value.reason)}` }],
@@ -771,68 +866,41 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       assertAllowed(state, 'dsh_browser_upload', taskKey(exec))
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      const key = taskKey(exec)
+      const session = await ensureSession(browser, state, key, agentOf(exec))
       const target = args.target as { by?: unknown; value?: unknown; index?: unknown }
-      const by = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
+      const by: 'css' | 'xpath' | 'text' = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (typeof target?.value !== 'string' || target.value === '') throw new Error('dsh_browser_upload: target.value is required')
-      const { open, realpath, stat } = await import('node:fs/promises')
-      const { resolve, relative, isAbsolute, extname, basename, sep } = await import('node:path')
-      if (!isAbsolute(args.path)) throw new Error('dsh_browser_upload: path must be absolute')
-      const agent = agentOf(exec) as (ExecAgent & { session?: { header?: { cwd?: string } } }) | undefined
-      const directory = (agent?.ctx?.get?.('workingDirectory') ?? ctx.get('workingDirectory')) as {
-        ensure(agent: unknown, signal?: AbortSignal): Promise<string>
-      } | undefined
-      const workspacePath = directory && agent
-        ? await directory.ensure(agent, exec.signal)
-        : agent?.session?.header?.cwd ?? process.cwd()
-      if (!isAbsolute(workspacePath)) throw new Error('dsh_browser_upload: the task workspace must be absolute')
-      const workspace = await realpath(workspacePath)
-      const resolved = await realpath(resolve(args.path))
-      const offset = relative(workspace, resolved)
-      if (offset === '..' || offset.startsWith('..' + sep) || isAbsolute(offset)) {
-        throw new Error('dsh_browser_upload: refusing to read a file outside the task workspace')
+      if ((args.fileId === undefined) === (args.path === undefined)) throw new Error('dsh_browser_upload: pass exactly one of fileId or path')
+      const grants = state.fileGrantsByTask.get(key) ?? new Map()
+      state.fileGrantsByTask.set(key, grants)
+      let grant = args.fileId !== undefined ? grants.get(args.fileId) : undefined
+      if (args.fileId !== undefined && grant === undefined) throw new Error('dsh_browser_upload: unknown or expired fileId; grant the file in this task first')
+      if (grant === undefined) {
+        const direct = await readUploadFile(String(args.path), exec, 'dsh_browser_upload', args.mime)
+        grant = grantForFile(direct, String(session))
+        grants.set(grant.id, grant)
       }
-      const expected = await stat(resolved)
-      const LIMIT = 20 * 1024 * 1024
-      if (!expected.isFile()) throw new Error('dsh_browser_upload: path must name a regular file')
-      if (expected.size > LIMIT) throw new Error('dsh_browser_upload: file is over the 20 MB limit')
-      const file = await open(resolved, 'r')
-      let bytes: Buffer
-      try {
-        const opened = await file.stat()
-        if (opened.dev !== expected.dev || opened.ino !== expected.ino
-          || opened.size !== expected.size || !opened.isFile()
-          || await realpath(resolve(args.path)) !== resolved) {
-          throw new Error('dsh_browser_upload: file changed while opening; retry')
-        }
-        const chunks: Buffer[] = []
-        let length = 0
-        for await (const chunk of file.createReadStream({ autoClose: false, start: 0, end: LIMIT, signal: exec.signal })) {
-          length += chunk.length
-          if (length > LIMIT) throw new Error('dsh_browser_upload: file grew over the 20 MB limit')
-          chunks.push(chunk as Buffer)
-        }
-        const after = await file.stat()
-        if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || length !== opened.size
-          || await realpath(resolve(args.path)) !== resolved) {
-          throw new Error('dsh_browser_upload: file changed while reading; retry')
-        }
-        bytes = Buffer.concat(chunks, length)
-      } finally {
-        await file.close()
-      }
-      const guess: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.pdf': 'application/pdf', '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json', '.zip': 'application/zip' }
-      const mime = args.mime ?? guess[extname(resolved).toLowerCase()] ?? 'application/octet-stream'
+      if (grant.session !== String(session)) throw new Error('dsh_browser_upload: this file grant belongs to a replaced browser session; grant it again')
+      const read = await readUploadFile(grant.resolvedPath, exec, 'dsh_browser_upload', grant.mime)
+      if (read.sha256 !== grant.sha256 || read.size !== grant.size) throw new Error('dsh_browser_upload: the granted file changed; grant it again instead of uploading different bytes under the same handle')
+      const targetSpec = { by, value: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }
+      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      if (epoch === undefined) throw new Error('dsh_browser_upload: the carrier could not verify the exact page origin; refusing file upload')
+      const origin = new URL(epoch.url).origin
+      if (grant.approvedOrigin !== undefined && grant.approvedOrigin !== origin) throw new Error(`dsh_browser_upload: file ${grant.id} is already bound to ${grant.approvedOrigin}; grant a separate file for ${origin}`)
       await installProbe(browser, session, exec.signal)
       const text = await pageOperationValue(browser, session, {
         operation: 'upload',
-        target: { by, value: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} },
-        file: { name: basename(resolved), mime, base64: bytes.toString('base64') },
+        target: targetSpec,
+        file: { name: grant.name, mime: grant.mime, base64: read.bytes.toString('base64') },
       }, exec.signal)
       const parsed = JSON.parse(text) as { ok?: boolean; reason?: string; name?: string; size?: number }
+      if (parsed.ok === true) { grant.uses += 1; grant.approvedOrigin ??= origin }
+      const fileEvidence = { ...grantEvidence(grant), approvedInput: targetSpec.value }
       return parsed.ok === true
-        ? { ok: true, name: String(parsed.name ?? ''), size: Number(parsed.size ?? 0) }
-        : { ok: false, reason: String(parsed.reason ?? 'unknown') }
+        ? { ok: true, name: String(parsed.name ?? ''), size: Number(parsed.size ?? 0), file: fileEvidence }
+        : { ok: false, reason: String(parsed.reason ?? 'unknown'), file: fileEvidence }
     },
   }))
 
