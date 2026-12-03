@@ -118,13 +118,11 @@ function dataDirectory(argv: readonly string[]): string | undefined {
 }
 
 export class BrowserProcessOwnership {
-  private readonly records = new WeakMap<ChildProcess, { identity: ProcessIdentity; executable: string; directory: string }>()
-  private readonly executable: string
+  private readonly records = new WeakMap<ChildProcess, { identity: ProcessIdentity; directory: string }>()
   private readonly directory: string
   private readonly options: ProcessOwnershipOptions
-  constructor(executable: string, directory: string,
+  constructor(directory: string,
     options: ProcessOwnershipOptions) {
-    this.executable = executable
     this.directory = directory
     this.options = options
   }
@@ -134,14 +132,18 @@ export class BrowserProcessOwnership {
   }
 
   async capture(child: ChildProcess): Promise<void> {
-    if (!this.options.managed || !this.live(child)) return
+    if (!this.options.managed || !this.live(child) || this.records.has(child)) return
     try {
       const record = await (this.options.inspect ?? inspectProcess)(child.pid!)
       if (!record || !this.live(child) || record.pid !== child.pid || !record.created) return
       const directory = canonical(this.directory), argument = dataDirectory(record.argv)
-      if (!argument || personalProfile(directory) || canonical(argument) !== directory
-        || canonical(record.executable) !== canonical(this.executable)) return
-      this.records.set(child, { identity: record, executable: canonical(record.executable), directory })
+      // The executable is deliberately NOT part of ownership. Linux browser launchers are
+      // commonly shell shims which `exec` the real binary: the image changes while pid and
+      // birth stay exactly the same. Ownership is anchored to that immutable process identity
+      // plus the profile this host placed on the command line; requiring the launcher path to
+      // equal the post-exec binary misclassifies every shim-launched browser as borrowed.
+      if (!argument || personalProfile(directory) || canonical(argument) !== directory) return
+      this.records.set(child, { identity: record, directory })
     } catch { /* Fail closed. */ }
   }
 
@@ -152,9 +154,7 @@ export class BrowserProcessOwnership {
     try {
       const current = await (this.options.inspect ?? inspectProcess)(record.pid)
       return this.live(child) && current !== undefined && current.pid === record.pid
-        && current.created === record.created && current.executable === record.executable
-        && JSON.stringify(current.argv) === JSON.stringify(record.argv)
-        && canonical(current.executable) === captured.executable && canonical(this.executable) === captured.executable
+        && current.created === record.created
         && canonical(dataDirectory(current.argv) ?? '') === captured.directory && this.ownsDirectory(child)
     } catch { return false }
   }

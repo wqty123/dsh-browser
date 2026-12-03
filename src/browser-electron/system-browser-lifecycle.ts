@@ -167,11 +167,16 @@ export abstract class SystemBrowserLifecycle {
     this.headlessMode = headlessMode
     this.isQuiet = isQuiet
     this.profileError = profileError
-    this.ownership = new BrowserProcessOwnership(browser.path, profileDir, ownership)
+    this.ownership = new BrowserProcessOwnership(profileDir, ownership)
   }
 
   protected async stopChild(child: ChildProcess): Promise<boolean> {
     if (child.exitCode !== null || child.signalCode !== null) return true
+    if (await this.ownership.terminate(child)) return true
+    // Launcher shims are spawned as a shell and then exec the browser. The first capture can
+    // legitimately see that transient image, so ownership is re-captured at the moment teardown
+    // needs it rather than freezing the shell race into a permanent refusal.
+    await this.ownership.capture(child)
     if (await this.ownership.terminate(child)) return true
     this.lastLaunchError = 'Cleanup refused: process ownership could not be verified; browser left running.'
     if (this.launchDiagnostic) this.launchDiagnostic.cleanup = 'ownership-unverified'
@@ -682,6 +687,7 @@ export abstract class SystemBrowserLifecycle {
               // Still wanted? A dispose() during the handshake has already killed the
               // process, so publishing the client would leave a dangling connection.
               if (this.disposed || Date.now() >= deadline) { client.close(); break }
+              if (!await this.ownership.verify(child)) await this.ownership.capture(child)
               if (await this.ownership.verify(child)) {
                 try {
                   const processes = await client.send('SystemInfo.getProcessInfo', {}, undefined, 1000) as { processInfo?: { type: string; id: number }[] }
