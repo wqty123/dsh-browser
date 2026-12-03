@@ -31,7 +31,7 @@ import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 13
+export const PROBE_VERSION = 14
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -507,6 +507,69 @@ ${TARGET_RESOLUTION_SOURCE}
       text: short(String(body || '').replace(/\\s+/g, ' ').trim(), 400),
     }
   }
+
+  // Read-only login surface classification. It reports control positions and evidence, never values.
+  state.loginStatus = function () {
+    const visible = (node) => {
+      if (!node || typeof node.getBoundingClientRect !== 'function') return false
+      const rect = node.getBoundingClientRect()
+      const style = computedStyle(node)
+      return rect.width > 0 && rect.height > 0 && (!style || (style.display !== 'none' && style.visibility !== 'hidden'))
+    }
+    const point = (node) => {
+      if (!visible(node)) return null
+      const rect = node.getBoundingClientRect()
+      const offset = frameOffset(node)
+      return { x: Math.round(offset.x + rect.left + rect.width / 2), y: Math.round(offset.y + rect.top + rect.height / 2), described: describe(node) }
+    }
+    const inputs = __dshQueryAll('input, textarea').filter(visible)
+    const attr = (node, names) => names.map(name => String((node.getAttribute && node.getAttribute(name)) || '')).join(' ').toLowerCase()
+    const usernameish = (node) => {
+      const type = String(node.type || '').toLowerCase()
+      const meta = attr(node, ['name', 'id', 'autocomplete', 'placeholder', 'aria-label'])
+      return type !== 'password' && ['text', 'email', 'tel', ''].indexOf(type) !== -1 && /user|email|e-mail|phone|account|login|\u8d26\u53f7|\u90ae\u7bb1|\u624b\u673a/.test(meta)
+    }
+    const codeish = (node) => /one-time-code|otp|2fa|verification|verify|code|\u9a8c\u8bc1\u7801|\u52a8\u6001\u7801/.test(attr(node, ['name', 'id', 'autocomplete', 'placeholder', 'aria-label']))
+    const username = inputs.filter(usernameish).map(point).filter(Boolean)
+    const password = inputs.filter(node => String(node.type || '').toLowerCase() === 'password').map(point).filter(Boolean)
+    const codes = inputs.filter(codeish).map(point).filter(Boolean)
+    const providers = []
+    for (const node of __dshQueryAll('button, [role=button], a')) {
+      if (!visible(node) || providers.length >= 5) continue
+      const text = short(((node.innerText || node.textContent || '') + ' ' + attr(node, ['aria-label', 'title', 'class', 'id'])).replace(/\s+/g, ' '), 120)
+      const match = text.match(/google|apple|amazon|facebook|github|microsoft|sso|oauth/i)
+      if (match) providers.push({ provider: match[0].toLowerCase(), ...point(node), label: short((node.innerText || node.textContent || '').replace(/\s+/g, ' ').trim(), 80) })
+    }
+    const body = short((document.body && document.body.innerText ? document.body.innerText : '').replace(/\s+/g, ' '), 4000)
+    const evidence = []
+    const has = (pattern, text) => { const hit = body.match(pattern); if (hit) { evidence.push(short(hit[0], 100)); return true } return false }
+    const challenge = has(/captcha|cloudflare|verify you are human|human verification|unusual traffic|\u673a\u5668\u4eba|\u4eba\u673a\u9a8c\u8bc1/i)
+    const locked = has(/locked|suspended|disabled account|too many attempts|\u8d26\u6237.{0,8}\u9501/i)
+    const rejected = has(/incorrect password|invalid password|wrong password|password is incorrect|\u767b\u5f55\u5931\u8d25|\u5bc6\u7801\u9519\u8bef/i)
+    const signedIn = has(/sign out|log out|logout|my account|\u9000\u51fa\u767b\u5f55|\u6211\u7684\u8d26\u6237/i)
+    if (password.length > 0) evidence.push('visible password field')
+    if (username.length > 0) evidence.push('visible username field')
+    if (codes.length > 0) evidence.push('visible verification-code field')
+    if (providers.length > 0) evidence.push('visible identity-provider button')
+    const status = challenge ? 'challenge'
+      : locked ? 'locked'
+      : rejected ? 'rejected'
+      : codes.length > 0 ? 'code'
+      : password.length > 0 || username.length > 0 ? 'form'
+      : providers.length > 0 ? 'provider'
+      : signedIn ? 'authenticated'
+      : 'unknown'
+    return {
+      status,
+      usernameField: username[0] || null,
+      passwordField: password[0] || null,
+      providerButtons: providers,
+      codeFields: codes.slice(0, 5),
+      evidence: evidence.slice(0, 8),
+      exactOrigin: String(location.origin || ''),
+    }
+  }
+
   // Where a page keeps its data before it becomes DOM: embedded state, the JSON APIs it called,
   // resources it fetched before the probe existed, and endpoints it declares. Shapes only, never
   // bodies, so the answer stays around 1-2 KB.
@@ -752,7 +815,7 @@ export function pageOperationScript(request: BrowserPageOperationRequest): strin
     case 'upload': return uploadScript(request.target, request.file)
     case 'probe': {
       const methods: readonly BrowserProbeMethod[] = ['read', 'clear', 'settle', 'find', 'overlayAt', 'summary',
-        'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'networkCursor', 'dataSources']
+        'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'networkCursor', 'dataSources', 'loginStatus']
       if (!methods.includes(request.method)) throw new Error('browser: unsupported fixed page operation')
       return probeCallScript(request.method, request.args)
     }

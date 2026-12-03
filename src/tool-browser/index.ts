@@ -66,7 +66,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'dsh_browser_execute', 'dsh_browser_do', 'dsh_browser_state', 'dsh_browser_challenge',
   'dsh_browser_list_tabs', 'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_back',
   'dsh_browser_reference_capture', 'dsh_browser_reference_reveal', 'dsh_browser_reference_list',
-  'dsh_browser_request_takeover', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_help',
+  'dsh_browser_request_takeover', 'dsh_browser_login_status', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_help',
 ])
 
 /**

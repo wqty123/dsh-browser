@@ -13,6 +13,7 @@ import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
 import { installProbe, probe, type ProbeRow } from './probe-client.ts'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
+import type { JsonValue } from './download-handoff.ts'
 
 /**
  * Format a snapshot element list for the model.
@@ -598,6 +599,45 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       await installProbe(browser, session, exec.signal)
       const hits = await probe<ProbeRow[]>(browser, session, 'findText', [args.text, args.all === true], exec.signal)
       return { count: hits.length, hits }
+    },
+  }))
+
+  tools.push(defineTool({
+    name: 'dsh_browser_login_status',
+    description: 'Read the visible sign-in surface without filling, submitting, or exposing any credential value. Classifies the page as authenticated, form, provider, code, challenge, user_control, rejected, failed, locked, or unknown when evidence supports it; returns the positions/descriptions of username, password, provider, and verification-code controls plus short evidence. Use it before requesting takeover or using a saved login, not as proof by itself.',
+    parameters: {},
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          status: { type: 'string', required: true },
+          usernameField: { type: 'json' },
+          passwordField: { type: 'json' },
+          providerButtons: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true },
+          codeFields: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true },
+          evidence: { type: 'array', items: { type: 'string' }, required: true },
+          exactOrigin: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => {
+        const parts = [`login status: ${String(value.status)} at ${String(value.exactOrigin)}`]
+        if (value.passwordField) parts.push('password field visible')
+        if (value.usernameField) parts.push('username field visible')
+        if (Array.isArray(value.providerButtons) && value.providerButtons.length > 0) parts.push(`${value.providerButtons.length} provider button(s)`)
+        if (Array.isArray(value.codeFields) && value.codeFields.length > 0) parts.push(`${value.codeFields.length} verification-code field(s)`)
+        if (Array.isArray(value.evidence) && value.evidence.length > 0) parts.push(`evidence: ${value.evidence.join('; ')}`)
+        return [{ type: 'text', text: parts.join('\n') }]
+      },
+    },
+    timeoutMs,
+    isConcurrencySafe: () => true,
+    async execute(_args, exec) {
+      const browser = ctx.get('browser')
+      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
+      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      await installProbe(browser, session, exec.signal)
+      return await probe<{ status: string; codeFields: Record<string, JsonValue>[]; evidence: string[]; exactOrigin: string; providerButtons: Record<string, JsonValue>[]; usernameField?: JsonValue; passwordField?: JsonValue }>(browser, session, 'loginStatus', [], exec.signal)
     },
   }))
 

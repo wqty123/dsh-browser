@@ -108,6 +108,42 @@ test('summary and findText normalize whitespace without deleting lowercase s', (
   assert.equal(probe.summary().text, '')
 })
 
+
+test('loginStatus classifies visible sign-in controls without exposing values', () => {
+  const node = (tag, attrs = {}, text = '') => ({
+    tagName: tag,
+    type: attrs.type,
+    innerText: text,
+    textContent: text,
+    getAttribute: name => attrs[name] ?? null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const user = node('INPUT', { type: 'text', name: 'email', autocomplete: 'username' })
+  const password = node('INPUT', { type: 'password', name: 'password' })
+  const google = node('BUTTON', {}, 'Continue with Google')
+  const documentOverride = {
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'input, textarea') return [user, password]
+      if (selector === 'button, [role=button], a') return [google]
+      if (selector === 'iframe, frame') return []
+      return []
+    },
+  }
+  const { probe } = install({
+    document: { ...makePage().document, ...documentOverride, body: { innerText: 'Sign in to continue' } },
+    location: { href: 'https://login.fixture.test/signin', origin: 'https://login.fixture.test' },
+  })
+  const status = probe.loginStatus()
+  assert.equal(status.status, 'form')
+  assert.equal(status.exactOrigin, 'https://login.fixture.test')
+  assert.equal(status.usernameField.described.includes('input'), true)
+  assert.equal(status.passwordField.described.includes('input'), true)
+  assert.equal(status.providerButtons[0].provider, 'google')
+  assert.equal(JSON.stringify(status).includes('secret-password'), false)
+})
+
 test('a probe from before the whitespace fix is disposed and replaced', () => {
   let disposed = 0
   const { probe } = install({ __dshProbe: { version: PROBE_VERSION - 1, dispose() { disposed++ } } })
