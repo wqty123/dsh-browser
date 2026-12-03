@@ -267,6 +267,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
       await this.markAgentInput(handle, 'mouse')
+      signal?.throwIfAborted()
       return withTimeout(
         handle.sendCommand('Input.dispatchMouseEvent', params),
         timeoutMs,
@@ -361,6 +362,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const gap = typeof request.intervalMs === 'number' && request.intervalMs >= 0 ? request.intervalMs : 40
     const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
       await this.markAgentInput(handle, 'mouse')
+      signal?.throwIfAborted()
       return withTimeout(
         handle.sendCommand('Input.dispatchMouseEvent', params),
         timeoutMs,
@@ -450,6 +452,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     try {
       await this.markAgentInput(handle, 'key')
+      signal?.throwIfAborted()
       await withTimeout(
         handle.sendCommand('Input.insertText', { text } satisfies CdpInsertTextParams),
         timeoutMs,
@@ -488,6 +491,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // Programmatic scrolling emits a trusted scroll event too; mark it as agent input before
     // evaluation so the shared-control probe does not mistake it for a person touching the page.
     await this.markAgentInput(tab.handle, 'mouse')
+    signal?.throwIfAborted()
     const result = await withTimeout(
       handleSendEvaluate(tab.handle, script),
       timeoutMs,
@@ -523,6 +527,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...params })
     try {
       await this.markAgentInput(handle, 'key')
+      signal?.throwIfAborted()
       await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', ...params }), timeoutMs, signal, `browser: key press timed out after ${timeoutMs}ms`)
     } catch (error) {
       // The press may still land late; release best-effort so the key is
@@ -554,6 +559,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const submitFlag = request.submit === true
     const script = fillFormScript(request)
     const timeoutMs = request.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS
+    await this.markAgentInput(tab.handle, 'key')
+    signal?.throwIfAborted()
     const result = await withTimeout(
       handleSendEvaluate(tab.handle, script),
       timeoutMs,
@@ -638,6 +645,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
     let value: { ok?: boolean; pending?: boolean; error?: string } | undefined
     do {
       const { sliceMs, last } = pagePollSlice(deadline)
+      await this.markAgentInput(tab.handle, 'key')
+      signal?.throwIfAborted()
       const result = await withTimeout(
         handleSendEvaluate(tab.handle, script(sliceMs, last)),
         Math.max(sliceMs, deadline - Date.now()) + TARGET_SCRIPT_GRACE_MS,
