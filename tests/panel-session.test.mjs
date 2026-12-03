@@ -210,7 +210,7 @@ test('reopening the panel reuses the live session and registers task cleanup onl
   await run('open', { url: 'https://example.com/second', newTab: true })
   assert.equal(calls.filter(call => call.name === 'openPanel').length, 1)
   assert.deepEqual(calls.filter(call => call.name === 'openUrl').at(-1).request,
-    { url: 'https://example.com/second', newTab: true })
+    { url: 'https://example.com/second', newTab: true, presentation: 'visible' })
   assert.equal(cleanups.length, 1)
   cleanups[0]()
   await assert.rejects(run('snapshot'), /nothing is open/)

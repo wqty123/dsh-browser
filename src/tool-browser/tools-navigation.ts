@@ -141,14 +141,14 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_open',
-    description: 'Open a URL on the selected controllable surface (default: panel). Use presentation:"visible" when the human explicitly asked to see the page (default) and presentation:"background" for scraping/extraction/background automation; background selects the builtin carrier unless surface is explicit, stays out of the way, and automatically escalates a human-verification page for takeover. Success returns a live snapshot and supports subsequent browser tools on that same page. On a Web iframe host without a controllable sidebar the page is still placed for manual navigation and returns carrier "web-panel-manual"; automation tools then refuse explicitly instead of guessing. Reading tools never start another browser. newTab is optional on CDP surfaces. Never treat the bare DSH host (e.g. http://127.0.0.1:<port>/) as the target — it needs the authenticated URL printed by `dsh web`, and the bare root is refused. On a blocked page (403, access denied, bot wall), follow any CHALLENGE banner or try the site\'s JSON/API, sitemap, search results, or archives before reporting a blocker.',
+    description: 'Open a URL on the selected controllable surface (default: panel). Use presentation:"visible" when the human explicitly asked to see the page (default) and presentation:"background" for scraping/extraction/background automation; background stays out of the way on whatever carrier can host it, falls back to the builtin carrier when no panel exists, and automatically escalates a human-verification page for takeover. Success returns a live snapshot and supports subsequent browser tools on that same page. On a Web iframe host without a controllable sidebar the page is still placed for manual navigation and returns carrier "web-panel-manual"; automation tools then refuse explicitly instead of guessing. Reading tools never start another browser. newTab is optional on CDP surfaces. Never treat the bare DSH host (e.g. http://127.0.0.1:<port>/) as the target — it needs the authenticated URL printed by `dsh web`, and the bare root is refused. On a blocked page (403, access denied, bot wall), follow any CHALLENGE banner or try the site\'s JSON/API, sitemap, search results, or archives before reporting a blocker.',
     parameters: {
       url: { type: 'string', required: true, description: 'The URL to open (HTTP/HTTPS).' },
       newTab: { type: 'boolean', description: 'Open in a new tab instead of the active one.' },
       // Explicit per-call surface. "panel" (default) places the page in the DSH sidebar and opens no
       // window; "builtin" drives the plugin's own browser, which is what debugging DSH itself needs.
       surface: { type: 'string', enum: ['panel', 'builtin'], description: 'panel (default): the DSH sidebar only; builtin: the plugin browser, for background automation or debugging DSH itself.' },
-      presentation: { type: 'string', enum: ['visible', 'background'], description: 'visible (default): the page may be presented to the human, as when they explicitly ask to open a site. background: use for scraping/extraction/background automation; do not pull focus or present a window unless a later human takeover is needed. background selects the builtin carrier unless surface is explicit.' },
+      presentation: { type: 'string', enum: ['visible', 'background'], description: 'visible (default): the page may be presented to the human, as when they explicitly ask to open a site. background: use for scraping/extraction/background automation; do not pull focus or present a window unless a later human takeover is needed.' },
     },
     output: {
       schema: {
@@ -188,7 +188,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       const key = taskKey(exec)
       const presentation = (args as { presentation?: 'visible' | 'background' }).presentation ?? 'visible'
       state.presentationByTask.set(key, presentation)
-      const surface = enforceSurface(surfaceHint ?? (presentation === 'background' ? 'builtin' : readSurface()), args.url)
+      const surface = enforceSurface(surfaceHint ?? readSurface(), args.url)
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       if (surface === 'panel') {
@@ -205,6 +205,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           session = panelBound(state, key) && previous !== undefined && browser.exists(previous)
             ? previous : await browser.openPanel?.(key)
           if (session === undefined) {
+            if (presentation === 'background' && surfaceHint !== 'panel') return undefined
             assertSurfaceCanHost(surface, args.url)
             exec.signal?.throwIfAborted()
             if (webPanelManualNavigationAvailable()) {
@@ -234,7 +235,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
             )
             throw unavailable
           }
-          await browser.openUrl(session, { url: args.url, ...args.newTab === true ? { newTab: true } : {} }, exec.signal)
+          await browser.openUrl(session, { url: args.url, ...args.newTab === true ? { newTab: true } : {}, presentation }, exec.signal)
           const snapshot = await browser.snapshot(session, exec.signal)
           exec.signal?.throwIfAborted()
           rememberSession(browser, state, key, agentOf(exec), session, args.url)
@@ -269,7 +270,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         await browser.openUrl(session, {
           url: args.url,
           ...args.newTab === true ? { newTab: true } : {},
-          ...presentation !== 'background' ? { user: true } : {},
+          ...{ presentation },
         }, exec.signal)
       } catch (error) {
         // The human's browser is already running on its own profile: the launch hands the request over and
