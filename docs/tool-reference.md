@@ -147,6 +147,12 @@ Corresponding HTTP API (writes likewise require same-origin and direct loopback)
 | `dsh_browser_switch_tab` | `tabId` (required) | `{ switched }` | ✅ | Switches tabs by complete session tab handle |
 | `dsh_browser_close_tab` | `tabId` (required) | `{ closed }` | ✅ | Closes a tab; after closing the active tab, activates the next one. **Not in the read-only exemption set and is allowlist-constrained**; `tabId` is looked up only in this session (pass the complete handle returned by `list_tabs`), so stale ids do not close another task's tab |
 | `dsh_browser_reset` | – | `{ reset }` | – exempt | Closes all this task's tabs and returns to one blank tab (included in `READ_ONLY_TOOLS`: even a task restricted to empty must be able to reset, otherwise the allowlist becomes a trap) |
+| `dsh_browser_task_start` | `code` (required), `timeoutMs?` | `{ taskId, status }` | session | Starts a background browser worker cell with isolated retained session/tabs |
+| `dsh_browser_task_status` | `taskId` (required) | `{ taskId, status, output, error, question, steers }` | – exempt | Reads background worker status, output tail, question and error |
+| `dsh_browser_task_steer` | `taskId`, `code` (required), `timeoutMs?` | `{ taskId, status, steers }` | session | Queues a follow-up worker cell after the current cell |
+| `dsh_browser_task_stop` | `taskId` (required), `reason?` | `{ taskId, status, output, error, question, steers }` | session | Cancels a worker and prevents queued steers; browser tabs remain for inspection |
+| `dsh_browser_task_question` | `question` (required) | `{ answer }` | session | Worker-side blocking question gate, normally called inside worker code |
+| `dsh_browser_task_answer` | `taskId`, `answer` (required) | `{ taskId, status }` | session | Answers a worker question exposed by task_status |
 | `dsh_browser_session` | – | `{ session, tabs[] }` | – | Shows this task's browser session and tabs |
 | `dsh_browser_reset_session` | – | `{ reset }` | – exempt | Closes and rebuilds this task's browser session (recovery after crash/hang; likewise always available) |
 
