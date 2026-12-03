@@ -223,6 +223,7 @@ export async function fixtureSite(t) {
           return html(page('Upload received', `<h1>Upload received</h1><ul>${files.map(file => `<li class="file">${escape(file.filename)} (${file.data.length} bytes)</li>`).join('')}</ul>`))
         }
         return html(page('Upload', `<form method="post" action="/upload" enctype="multipart/form-data">
+          <label for="decoy">Decoy</label><input type="file" id="decoy" name="decoy">
           <label for="file">Attachment</label><input type="file" id="file" name="attachment">
           <p id="picked">nothing picked</p><button type="submit">Upload</button></form>
           <script>file.addEventListener('change', () => { picked.textContent = 'picked: ' + [...file.files].map(f => f.name + ':' + f.size).join(',') })</script>`))

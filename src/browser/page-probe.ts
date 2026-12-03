@@ -676,20 +676,21 @@ export function dragScript(
  * @returns a script value: `{ ok: true, name, size }` or `{ ok: false, reason }`.
  */
 export function uploadScript(
-  target: { readonly by: 'css' | 'text' | 'xpath'; readonly value: string },
+  target: { readonly by: 'css' | 'text' | 'xpath'; readonly value: string; readonly index?: number },
   file: { readonly name: string; readonly mime: string; readonly base64: string },
 ): string {
   const spec = JSON.stringify({ target, file })
   return `(() => {${DEEP_DOM_SOURCE}
+${TARGET_RESOLUTION_SOURCE}
     const spec = ${spec}
     const probe = globalThis[${JSON.stringify(PROBE_KEY)}]
     const where = probe ? probe.find(spec.target) : null
     let node = null
+    let resolutionError = ''
     try {
-      if (spec.target.by === 'css') node = __dshQuery(spec.target.value)
-      else if (spec.target.by === 'xpath') node = document.evaluate(spec.target.value, document, null, 9, null).singleNodeValue
-      else if (where) node = document.elementFromPoint(where.x, where.y)
-    } catch (error) { node = null }
+      node = __dshResolveTarget(spec.target)
+    } catch (error) { resolutionError = String((error && error.message) || error) }
+    if (resolutionError !== '') return JSON.stringify({ ok: false, reason: resolutionError })
     if (node && node.tagName !== 'INPUT' && node.querySelector) {
       const nested = node.querySelector('input[type=file]')
       if (nested) node = nested
