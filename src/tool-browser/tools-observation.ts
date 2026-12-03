@@ -635,11 +635,17 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       await installProbe(browser, session, exec.signal)
-      const report = await probe<{ status: string; exactOrigin: string; merchant: string; title: string; totals: string[]; cardFields: Record<string, JsonValue>[]; paymentButtons: Record<string, JsonValue>[]; checkoutButtons: Record<string, JsonValue>[]; riskSignals: string[]; evidence: string[] }>(browser, session, 'checkoutEvidence', [], exec.signal)
-      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
-      if (epoch === undefined) throw new Error('dsh_browser_checkout_evidence: the carrier could not verify the exact page origin; refusing checkout evidence')
-      const url = new URL(epoch.url)
-      return { ...report, exactOrigin: url.origin, merchant: url.hostname }
+      if (browser.pageEpoch === undefined) throw new Error('dsh_browser_checkout_evidence: the carrier could not verify the exact page origin; refusing checkout evidence')
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const before = await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+        const report = await probe<{ status: string; exactOrigin: string; merchant: string; title: string; totals: string[]; cardFields: Record<string, JsonValue>[]; paymentButtons: Record<string, JsonValue>[]; checkoutButtons: Record<string, JsonValue>[]; riskSignals: string[]; evidence: string[] }>(browser, session, 'checkoutEvidence', [], exec.signal)
+        const after = await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+        if (before !== undefined && after !== undefined && before.frameId === after.frameId && before.loaderId === after.loaderId && before.url === after.url) {
+          const url = new URL(after.url)
+          return { ...report, exactOrigin: url.origin, merchant: url.hostname }
+        }
+      }
+      throw new Error('dsh_browser_checkout_evidence: the page navigated while evidence was being read; refusing to mix merchants')
     },
   }))
 

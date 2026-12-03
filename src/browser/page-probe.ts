@@ -619,7 +619,7 @@ ${TARGET_RESOLUTION_SOURCE}
       }
       const clickable = tag === 'button' || tag === 'a' || (node.getAttribute && node.getAttribute('role') === 'button') || (tag === 'input' && ['submit','button'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1)
       if (clickable) {
-        if (/\b(?:pay|place order|complete purchase|confirm payment|buy now)\b/.test(text)) paymentButtons.push(point(node, { label: text.slice(0, 120) }))
+        if (/\\b(?:pay|place order|complete purchase|confirm payment|buy now)\\b/.test(text)) paymentButtons.push(point(node, { label: text.slice(0, 120) }))
         else if (/checkout|continue to payment|review order/.test(text)) checkoutButtons.push(point(node, { label: text.slice(0, 120) }))
       }
     }

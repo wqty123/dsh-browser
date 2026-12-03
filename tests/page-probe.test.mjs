@@ -274,6 +274,9 @@ test('checkoutEvidence distinguishes disclosures, real challenges, and payment n
   const navigation = installWith([node('BUTTON', 'Continue to payment'), node('A', 'Payment methods')], 'Shipping').checkoutEvidence()
   assert.equal(navigation.status, 'checkout')
   assert.equal(navigation.paymentButtons.length, 0)
+  const payment = installWith([node('BUTTON', 'Pay now')], 'Order total').checkoutEvidence()
+  assert.equal(payment.status, 'payment')
+  assert.equal(payment.paymentButtons.length, 1)
 })
 
 test('a probe from before the whitespace fix is disposed and replaced', () => {

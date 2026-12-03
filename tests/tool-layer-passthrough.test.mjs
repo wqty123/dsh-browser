@@ -233,6 +233,26 @@ test('checkout evidence uses the carrier-authoritative origin instead of page-co
   assert.match(rendered, /evidence: 1 payment field/u)
 })
 
+
+test('checkout evidence refuses to mix evidence across a redirect', async () => {
+  let epochs = 0
+  const browser = fakeBrowser({
+    pageEpoch: async () => ({ frameId: 'frame-1', loaderId: 'loader-1', url: `https://${epochs++ % 2 === 0 ? 'one' : 'two'}.example/pay` }),
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '15' }
+      if (request.operation === 'probe' && request.method === 'checkoutEvidence') return { ok: true, value: JSON.stringify({
+        status: 'payment', exactOrigin: 'https://one.example', merchant: 'one.example', title: 'Pay',
+        totals: [], cardFields: [], paymentButtons: [], checkoutButtons: [], riskSignals: [], evidence: [],
+      }) }
+      throw new Error('unexpected page operation')
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  await assert.rejects(tools.get('dsh_browser_checkout_evidence').execute({}, { task: 'test' }), /navigated while evidence/u)
+})
+
 test('snapshot cost is accumulated and exposed through compact state', async () => {
   const summary = {
     url: 'https://example.com/', title: 'Example Domain', readyState: 'complete', pending: 0, quietMs: 10,
