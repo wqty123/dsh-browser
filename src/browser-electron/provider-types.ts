@@ -509,6 +509,7 @@ export interface PresentOptions {
  * to fix.
  */
 export interface CommandOptions {
+  /** Absolute deadline of the operation that issued this command; carriers use it to size command waits. */
   readonly deadline?: number
   readonly signal?: AbortSignal
   /** Present the view first (default), or only use a page that is already there. */

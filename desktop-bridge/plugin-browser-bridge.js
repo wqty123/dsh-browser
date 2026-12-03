@@ -307,9 +307,11 @@ function describe(contents) {
  * attachment so a later guest with a recycled id is not mistaken for this one.
  */
 const CDP_COMMAND_TIMEOUT_MS = 15_000
+/** The operation deadline belongs to the caller; the bridge only adds time for its own error reply. */
+const CDP_COMMAND_REPLY_GRACE_MS = 1_000
 const timedOutGuests = new WeakSet()
 
-async function sendCdp(id, method, params, checkCurrent) {
+async function sendCdp(id, method, params, checkCurrent, deadline) {
   const guest = guestById(id)
   if (guest === undefined || guest.isDestroyed()) throw new Error(`guest ${id} is not available`)
   const previous = queues.get(id) ?? Promise.resolve()
@@ -320,6 +322,9 @@ async function sendCdp(id, method, params, checkCurrent) {
     if (timedOutGuests.has(current)) throw new Error(`guest ${id} has a timed-out command still running; wait for it to finish, or close and reopen its page`)
     let timer
     const running = execute()
+    const timeoutMs = Number.isFinite(deadline)
+      ? Math.max(1, deadline - Date.now() + CDP_COMMAND_REPLY_GRACE_MS)
+      : CDP_COMMAND_TIMEOUT_MS
     try {
       return await Promise.race([
         new Promise((_, reject) => {
@@ -328,8 +333,8 @@ async function sendCdp(id, method, params, checkCurrent) {
             // Refuse this page until the command settles and its effects are known.
             timedOutGuests.add(current)
             running.then(() => timedOutGuests.delete(current), () => timedOutGuests.delete(current))
-            reject(new Error(`cdp command ${method} on guest ${id} did not answer within ${CDP_COMMAND_TIMEOUT_MS}ms; the page takes commands again once it finishes, or close and reopen it`))
-          }, CDP_COMMAND_TIMEOUT_MS)
+            reject(codedError('BROWSER_CDP_TIMEOUT', `cdp command ${method} on guest ${id} did not answer within ${timeoutMs}ms; the page takes commands again once it finishes, or close and reopen it`))
+          }, timeoutMs)
           timer.unref?.()
         }),
         running,
@@ -953,7 +958,7 @@ async function dispatch(request, checkCurrent, hooks) {
       if (Date.now() >= deadline) throw codedError('BROWSER_DOCUMENT_TIMEOUT', 'sidebar initialization deadline expired')
       bindGuest(request.handle, guest)
       if (!request.attachOnly && !guestShows(guest.id, url)) {
-        navigation = await sendCdp(guest.id, 'Page.navigate', { url }, checkCurrent)
+        navigation = await sendCdp(guest.id, 'Page.navigate', { url }, checkCurrent, request.deadline)
         checkCurrent?.()
         if (navigation?.errorText) throw codedError('panel-navigation-failed', String(navigation.errorText))
       }
@@ -992,7 +997,7 @@ async function dispatch(request, checkCurrent, hooks) {
     return { ok: true, id: request.handle }
   }
   const guest = boundGuest(request.handle)
-  if (op === 'cdp') return { ok: true, result: await sendCdp(guest.id, String(request.method ?? ''), request.params, checkCurrent) }
+  if (op === 'cdp') return { ok: true, result: await sendCdp(guest.id, String(request.method ?? ''), request.params, checkCurrent, request.deadline) }
   if (op === 'download') {
     await downloadGuest(guest, request.url, request.savePath)
     return { ok: true, path: request.savePath }

@@ -329,6 +329,11 @@ export function scriptPoint(out: Record<string, unknown> | undefined): { x: numb
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined
 }
 
+/** Command options that make the operation's own deadline visible to the carrier transport. */
+export function operationCommandOptions(timeoutMs: number, signal?: AbortSignal): CommandOptions {
+  return { deadline: Date.now() + timeoutMs, ...signal === undefined ? {} : { signal } }
+}
+
 export async function handleSendEvaluate(
   handle: ElectronViewHandle,
   expression: string,
@@ -546,7 +551,7 @@ export abstract class ProviderCore {
           expression,
           returnByValue: true,
           awaitPromise: true,
-        } satisfies CdpEvaluateParams),
+        } satisfies CdpEvaluateParams, operationCommandOptions(timeoutMs, signal)),
         timeoutMs,
         signal,
         `browser: execute timed out after ${timeoutMs}ms`,

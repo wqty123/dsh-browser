@@ -8,7 +8,7 @@ import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import type { BrowserContentRequest, BrowserExecuteResult, BrowserSessionId } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
-import { withTimeout, handleSendEvaluate, type ElectronViewHandle, type Session, type Tab } from './provider-core.ts'
+import { withTimeout, handleSendEvaluate, operationCommandOptions, type ElectronViewHandle, type Session, type Tab } from './provider-core.ts'
 
 /** The narrow provider machinery content projection needs. */
 export interface ContentOperationHost {
@@ -120,7 +120,7 @@ export async function contentPageOperation(
   // withTimeout also interrupts a call already in flight.
   const timeoutMs = request.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS
   const result = await withTimeout(
-    handleSendEvaluate(tab.handle, script),
+    handleSendEvaluate(tab.handle, script, signal, operationCommandOptions(timeoutMs, signal)),
     timeoutMs,
     signal,
     `browser: content timed out after ${timeoutMs}ms`,
