@@ -589,7 +589,7 @@ ${TARGET_RESOLUTION_SOURCE}
       return rect.width > 0 && rect.height > 0 && (!style || (style.display !== 'none' && style.visibility !== 'hidden'))
     }
     const allWords = query.split(/\\s+/).filter(word => word.length > 2)
-    const generic = new Set(['button', 'input', 'field', 'link', 'control', 'select', 'box', 'form'])
+    const generic = new Set(['button', 'input', 'field', 'link', 'control', 'select', 'box'])
     const significant = allWords.filter(word => !generic.has(word))
     const words = significant.length > 0 ? significant : allWords
     const requestedKinds = allWords.filter(word => generic.has(word))
@@ -617,7 +617,7 @@ ${TARGET_RESOLUTION_SOURCE}
       let matched = 0
       for (const word of words) if (text.includes(word)) matched += 1
       if (words.length > 0) score = Math.max(score, matched / words.length)
-      if (score > 0 && requestedKinds.length > 0) score = kindMatches(node) ? Math.min(1, score + 0.1) : score * (text.includes(query) ? 0.5 : 0.25)
+      if (score > 0 && requestedKinds.length > 0 && !kindMatches(node)) score *= 0.25
       if (score <= 0) continue
       const rect = node.getBoundingClientRect()
       const offset = frameOffset(node)
