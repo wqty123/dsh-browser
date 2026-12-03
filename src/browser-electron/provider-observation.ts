@@ -273,16 +273,18 @@ export abstract class ProviderObservation extends ProviderNavigation {
     // 150 rather than 500. The cap fills on any real page, and 500 nodes measured 38,953
       // characters — 10k-13k tokens for a single call. A caller that needs more asks for it.
       const maxNodes = Math.max(10, Math.min(5000, Math.floor(request.maxNodes ?? 150)))
+    const selector = typeof request.selector === 'string' && request.selector.trim() !== '' ? request.selector : undefined
     const script = `(() => {
       const includeHidden = ${String(includeHidden)}
       const maxNodes = ${String(maxNodes)}
+      const scopeSelector = ${JSON.stringify(selector ?? '')}
       const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE'])
       const ACTIONABLE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'slider', 'spinbutton', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'switch', 'option', 'summary', 'treeitem', 'scrollbar'])
       const CONTENT_NAMED = new Set(['button', 'link', 'heading', 'summary', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'treeitem', 'option', 'listitem', 'switch', 'checkbox', 'radio', 'searchbox', 'textbox'])
       const out = []
       const seen = new Set()
       const labelMaps = new WeakMap()
-      const ownText = (el) => Array.from(el.childNodes).filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent || '').join('').trim()
+      const visibleNameText = (el) => String(el.textContent || '').replace(/\\s+/g, ' ').trim()
       const labelFor = (el) => {
         const doc = el.ownerDocument
         let labels = labelMaps.get(doc)
@@ -351,7 +353,10 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (el.hasAttribute('title')) return el.getAttribute('title')
         if (el.placeholder) return el.placeholder
         if (CONTENT_NAMED.has(role)) {
-          const t = ownText(el)
+          // Accessible names include descendant text: a button whose label lives in a span is
+          // still named by that label. Reading only direct text nodes leaves the a11y tree blank
+          // for exactly the composed buttons semantic targeting is supposed to reach.
+          const t = visibleNameText(el)
           if (t) return t
         }
         if (el.id) {
@@ -387,10 +392,15 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (pressed === 'true') st.push('pressed')
         return st
       }
-      const depthOf = (el) => {
+      const depthOf = (el, stopAt) => {
+        if (el === stopAt) return 0
         let d = 0
         let p = el.parentElement
-        while (p) { d++; p = p.parentElement }
+        while (p) {
+          d++
+          if (p === stopAt) return d
+          p = p.parentElement
+        }
         return d
       }
       const absRect = (el, doc) => {
@@ -404,42 +414,79 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         return { x, y, w: r.width, h: r.height }
       }
-      const walk = (doc, inFrame, baseDepth) => {
-        if (seen.has(doc)) return
-        seen.add(doc)
-        for (const el of doc.querySelectorAll('*')) {
+      const emitted = new Set()
+      const consider = (el, inFrame, baseDepth, stopAt) => {
+        if (out.length >= maxNodes || emitted.has(el)) return
+        if (SKIP.has(el.tagName)) return
+        const role = roleOf(el)
+        if (role === 'none' || role === 'presentation' || role === 'generic') return
+        const name = nameOf(el, role)
+        if (!name && !ACTIONABLE.has(role)) return
+        const a = absRect(el, el.ownerDocument)
+        if (!includeHidden && !visible(el, a)) return
+        emitted.add(el)
+        out.push({
+          ref: out.length + 1,
+          role,
+          name: name.slice(0, 120),
+          value: valueOf(el),
+          states: statesOf(el),
+          depth: baseDepth + depthOf(el, stopAt),
+          // Same derivation as the snapshot collector: an id or a name is what makes a node
+          // something the caller can point at without guessing at its text. The tool-layer
+          // schema declared this field before this line existed, so the schema was promising
+          // a value the tool never sent.
+          selector: el.id ? '#' + CSS.escape(el.id) : (el.name ? '[name=' + JSON.stringify(el.name) + ']' : ''),
+          tag: el.tagName.toLowerCase(),
+          x: Math.round(a.x + a.w / 2),
+          y: Math.round(a.y + a.h / 2),
+          ...inFrame ? { frame: true } : {},
+        })
+      }
+      const walkWithin = (root, inFrame, baseDepth, stopAt) => {
+        if ((root.nodeType === 9 || root.nodeType === 11)) {
+          if (seen.has(root)) return
+          seen.add(root)
+        }
+        for (const el of root.querySelectorAll('*')) {
           if (out.length >= maxNodes) return
           if (SKIP.has(el.tagName)) continue
-          if (el.shadowRoot) walk(el.shadowRoot, inFrame, baseDepth + 1)
+          if (el.shadowRoot) walkWithin(el.shadowRoot, inFrame, baseDepth + 1, stopAt)
           if (el.tagName === 'IFRAME') {
-            try { const d = el.contentDocument; if (d) walk(d, true, baseDepth + 1) } catch { /* cross-origin */ }
+            try { const d = el.contentDocument; if (d) walkWithin(d, true, baseDepth + 1, stopAt) } catch { /* cross-origin */ }
           }
-          const role = roleOf(el)
-          if (role === 'none' || role === 'presentation' || role === 'generic') continue
-          const name = nameOf(el, role)
-          if (!name && !ACTIONABLE.has(role)) continue
-          const a = absRect(el, el.ownerDocument)
-          if (!includeHidden && !visible(el, a)) continue
-          out.push({
-            ref: out.length + 1,
-            role,
-            name: name.slice(0, 120),
-            value: valueOf(el),
-            states: statesOf(el),
-            depth: baseDepth + depthOf(el),
-            // Same derivation as the snapshot collector: an id or a name is what makes a node
-            // something the caller can point at without guessing at its text. The tool-layer
-            // schema declared this field before this line existed, so the schema was promising
-            // a value the tool never sent.
-            selector: el.id ? '#' + CSS.escape(el.id) : (el.name ? '[name=' + JSON.stringify(el.name) + ']' : ''),
-            tag: el.tagName.toLowerCase(),
-            x: Math.round(a.x + a.w / 2),
-            y: Math.round(a.y + a.h / 2),
-            ...inFrame ? { frame: true } : {},
-          })
+          consider(el, inFrame, baseDepth, stopAt)
         }
       }
-      walk(document, false, 0)
+      if (scopeSelector !== '') {
+        // Validate once against the top document: a selector that cannot parse is a bad argument,
+        // not an empty tree. Collection below evaluates it inside every reachable root as well.
+        document.querySelectorAll(scopeSelector)
+        const entries = []
+        const collectRoots = (root, inFrame, baseDepth) => {
+          if (seen.has(root)) return
+          seen.add(root)
+          entries.push({ root, inFrame, baseDepth })
+          for (const el of root.querySelectorAll('*')) {
+            if (el.shadowRoot) collectRoots(el.shadowRoot, inFrame, baseDepth + 1)
+            if (el.tagName === 'IFRAME') {
+              try { const d = el.contentDocument; if (d) collectRoots(d, true, baseDepth + 1) } catch { /* cross-origin */ }
+            }
+          }
+        }
+        collectRoots(document, false, 0)
+        seen.clear()
+        const scopes = []
+        for (const entry of entries) {
+          for (const el of entry.root.querySelectorAll(scopeSelector)) scopes.push({ el, inFrame: entry.inFrame, baseDepth: entry.baseDepth })
+        }
+        for (const scope of scopes) {
+          consider(scope.el, scope.inFrame, scope.baseDepth, scope.el)
+          walkWithin(scope.el, scope.inFrame, scope.baseDepth, scope.el)
+        }
+      } else {
+        walkWithin(document, false, 0)
+      }
       return { url: location.href, title: document.title || undefined, count: out.length, nodes: out, truncated: out.length >= maxNodes }
     })()`
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS

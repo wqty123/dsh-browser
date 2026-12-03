@@ -151,6 +151,48 @@ await js('document.getElementById("who").textContent')`))
   assert.deepEqual(site.state.oauth.tokens, ['tok-1'])
 })
 
+test('semantic text targets refuse ambiguous visible duplicates, ignore hidden duplicates, and honour explicit index', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const ambiguous = ok(await run(`await goto_url(${JSON.stringify(site.url('/ambiguous'))})
+try { await click('2 months free') } catch (error) { print(error.message) }
+await js('document.getElementById("chosen").textContent')`))
+  assert.match(ambiguous.output, /ambiguous text target/)
+  assert.match(ambiguous.output, /#creator-card heading "creator"/, 'ambiguity evidence identifies the creator card')
+  assert.match(ambiguous.output, /#business-card heading "business"/, 'ambiguity evidence identifies the business card')
+  assert.equal(ambiguous.output.trim().split('\n').at(-1), 'none', 'an ambiguous click must not guess either card')
+
+  const batch = ok(await run(`const batchResult = await tools.dsh_browser_do({ steps: [{ tap: { target: { by: 'text', value: '2 months free' } } }] })
+print(batchResult.reason)
+try { await tools.dsh_browser_hover({ target: { by: 'text', value: '2 months free' } }) } catch (error) { print(error.message) }
+await js('document.getElementById("chosen").textContent')`))
+  assert.match(batch.output, /ambiguous text target/, 'dsh_browser_do must use the same target truth as dsh_browser_click')
+  assert.equal((batch.output.match(/ambiguous text target/g) || []).length, 2, 'hover must surface the same ambiguity instead of reporting a silent miss')
+  assert.equal(batch.output.trim().split('\n').at(-1), 'none')
+
+  const explicit = ok(await run(`await click({ text: '2 months free', index: 1 })
+print(await js('document.getElementById("chosen").textContent'))
+await click('Creator yearly billing')
+await js('document.getElementById("chosen").textContent')`))
+  assert.deepEqual(explicit.output.trim().split('\n').slice(-2), ['business', 'creator'],
+    'index selects the second visible duplicate, and accessible names remain clickable even when a hidden duplicate exists')
+})
+
+test('scoped accessibility reads one dynamic region without the whole-page firehose', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/ambiguous'))})
+const full = await tools.dsh_browser_a11y({ maxNodes: 500 })
+const scoped = await tools.dsh_browser_a11y({ selector: '#business-card', maxNodes: 500 })
+JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map(node => node.role + ':' + node.name), depths: scoped.nodes.map(node => node.depth) })`))
+  assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), {
+    full: 5,
+    scoped: 3,
+    names: ['heading:Business', 'button:Business yearly billing', 'button:Learn more'],
+    depths: [1, 1, 1],
+  })
+})
+
 test('Shadow DOM: read, find, type and click reach nested open shadow roots and slotted content', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)

@@ -83,6 +83,17 @@ const LONG_ORDER_FORM = page('Order form', `
   <p><button type="submit">Submit order</button></p>
 </form>`)
 
+const AMBIGUOUS = page('Ambiguous targets', `
+<section id="creator-card"><h2>Creator</h2><button data-plan="creator" aria-label="Creator yearly billing"><span>2 months free</span></button></section>
+<section id="business-card"><h2>Business</h2><button data-plan="business" aria-label="Business yearly billing"><span>2 months free</span></button><button type="button">Learn <span>more</span></button></section>
+<button data-plan="hidden" aria-label="Creator yearly billing" style="display:none"><span>2 months free</span></button>
+<p id="chosen">none</p>
+<script>
+  for (const button of document.querySelectorAll('button[data-plan]')) {
+    button.addEventListener('click', () => { document.getElementById('chosen').textContent = button.dataset.plan })
+  }
+</script>`)
+
 const SHADOW = page('Shadow DOM', `
 <app-shell><p slot="note">Slotted light-DOM note</p></app-shell>
 <closed-widget></closed-widget>
@@ -238,6 +249,8 @@ export async function fixtureSite(t) {
         response.writeHead(302, { location: '/app', 'set-cookie': `session=${token}; Path=/; HttpOnly` })
         return response.end()
       }
+      case '/ambiguous':
+        return html(AMBIGUOUS)
       case '/shadow': return html(SHADOW)
       case '/canvas': return html(CANVAS)
       case '/hang':

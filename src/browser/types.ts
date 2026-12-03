@@ -99,16 +99,16 @@ export interface BrowserKeyRequest {
 
 /**
  * How to find one element for a targeted interaction (form controls, clicks,
- * typing). `text` matches an element's own visible text — exact first, then
- * contains, deepest element preferred (so a button inside a card wins over
- * the card itself).
+ * typing). `text` matches visible text or an accessible label — exact
+ * first, then contains, deepest element preferred. Several visible logical
+ * matches are ambiguous and refused unless `index` explicitly chooses one.
  */
 export interface BrowserElementTarget {
   /** Locator kind. */
   readonly by: 'css' | 'text' | 'xpath'
   /** The CSS selector / visible text / XPath expression. */
   readonly value: string
-  /** 0-based index of the match to use. Default 0. */
+  /** 0-based index of the match to use. CSS/XPath default to 0; text needs it when ambiguous. */
   readonly index?: number
 }
 
@@ -538,7 +538,7 @@ export interface BrowserA11yNode {
   readonly value?: string
   /** ARIA/DOM states: enabled/disabled/checked/unchecked/expanded/… */
   readonly states: readonly string[]
-  /** DOM depth (within its document), for reconstructing the tree. */
+  /** Tree depth: relative to the scoped region when `selector` is used, otherwise DOM depth. */
   readonly depth: number
   /** Element tag name (lowercase). */
   readonly tag: string
@@ -557,12 +557,14 @@ export interface BrowserA11yNode {
   readonly frame?: boolean
 }
 
-/** A11y tree request: what to include and how many nodes to return. */
+/** A11y tree request: what to include, where to look, and how many nodes to return. */
 export interface BrowserA11yRequest {
   /** Include hidden elements (display:none, hidden, aria-hidden). Default false. */
   readonly includeHidden?: boolean
   /** Maximum nodes returned. Default 500; clamped to 10-5000. */
   readonly maxNodes?: number
+  /** Optional CSS selector limiting collection to matching region(s); useful on large dynamic pages. */
+  readonly selector?: string
 }
 
 /** The page's accessibility tree, flattened into a numbered node list. */
