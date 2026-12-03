@@ -826,7 +826,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const url = await currentUrl()
             const pageChanged = url !== null && previousUrl !== null ? url !== previousUrl : null
             log.push({ index: index + 1, kind, detail: hit.slice(0, 80), value: hit, done: true, pageChanged, url, reason: null })
-            previousUrl = url ?? previousUrl
+            previousUrl = url
             continue
           } else if (kind === 'eval') {
             const script = typeof value === 'string' ? value : (value as { script?: unknown })?.script
@@ -845,16 +845,20 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           const url = await currentUrl()
           const pageChanged = url !== null && previousUrl !== null ? url !== previousUrl : null
           log.push({ index: index + 1, kind, detail, done: true, pageChanged, url, reason: null })
-          previousUrl = url ?? previousUrl
+          previousUrl = url
         } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error)
+          const url = await currentUrl()
+          const pageChanged = url !== null && previousUrl !== null ? url !== previousUrl : null
+          previousUrl = url
           return {
             ok: false,
             completed: index,
             total: steps.length,
             stoppedAt: index + 1,
-            reason: error instanceof Error ? error.message : String(error),
+            reason,
             sideEffectMayHaveHappened: dispatched,
-            log: [...log, { index: index + 1, kind, detail: `failed: ${error instanceof Error ? error.message : String(error)}`, done: false, pageChanged: null, url: await currentUrl(), reason: error instanceof Error ? error.message : String(error) }],
+            log: [...log, { index: index + 1, kind, detail: `failed: ${reason}`, done: false, pageChanged, url, reason }],
           }
         }
       }
