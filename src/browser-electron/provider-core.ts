@@ -536,7 +536,7 @@ export abstract class ProviderCore {
     }
   }
 
-  protected async evaluatePage(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal, redactRequest = false): Promise<BrowserExecuteResult> {
+  protected async evaluatePage(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal, redactRequest = false, recordHistory = true): Promise<BrowserExecuteResult> {
     const s = this.session(session)
     const { handle } = this.activeTab(s)
     signal?.throwIfAborted()
@@ -577,11 +577,11 @@ export abstract class ProviderCore {
       if (result.exceptionDetails !== undefined) {
         const detail = result.exceptionDetails as { text?: string; exception?: { description?: string } }
         const exception = detail.exception?.description ?? detail.text ?? 'unknown exception'
-        this.record(s, 'execute', { script: redactRequest ? '[redacted credential fill]' : request.script }, false, { error: exception })
+        if (recordHistory) this.record(s, 'execute', { script: redactRequest ? '[redacted credential fill]' : request.script }, false, { error: exception })
         return { ok: false, exception }
       }
       const value = (result.result as { value?: unknown } | undefined)?.value ?? null
-      this.record(s, 'execute', {
+      if (recordHistory) this.record(s, 'execute', {
         script: redactRequest ? '[redacted credential fill]' : request.script,
         ...request.args !== undefined && request.args.length > 0 ? { args: request.args } : {},
       }, true, { result: typeof value === 'string' ? value.slice(0, 500) : JSON.stringify(value).slice(0, 500) })

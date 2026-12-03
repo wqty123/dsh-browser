@@ -46,7 +46,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       const point = { x: Number(request.args?.[0]), y: Number(request.args?.[1]) }
       return this.dispatchPointer(session, point, undefined, 1, signal)
     }
-    return this.evaluatePage(session, { script }, signal)
+    return this.evaluatePage(session, { script }, signal, false, false)
   }
 
   /** Send page pointer input through CDP while preserving presentation and cancellation policy. */
