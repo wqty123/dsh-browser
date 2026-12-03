@@ -279,6 +279,7 @@ test('checkoutEvidence distinguishes disclosures, real challenges, and payment n
   assert.equal(payment.paymentButtons.length, 1)
   const nativeSubmit = installWith([node('INPUT', '', { type: 'submit', value: 'Pay now' })], 'Order total').checkoutEvidence()
   assert.equal(nativeSubmit.status, 'payment')
+  assert.equal(installWith([node('BUTTON', 'Pay: $42.00')], 'Order total').checkoutEvidence().status, 'payment')
   const selection = installWith([node('BUTTON', 'Confirm', { title: 'Payment method' })], 'Shipping').checkoutEvidence()
   assert.equal(selection.paymentButtons.length, 0)
 })
