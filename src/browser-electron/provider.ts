@@ -430,7 +430,10 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
       const tab = s.tabs[s.activeIndex]
       return tab && !tab.failure && /^https?:\/\//u.test(tab.url)
         ? [{ session: s.id, owner: s.label ?? 'default', tabId: tab.id, pageId: tab.id, url: tab.url,
-          ...reveal ? { reveal: (until?: AbortSignal) => reveal(tab.handle, until === undefined ? undefined : { until }) } : {} }] : []
+          ...reveal ? { reveal: (until?: AbortSignal) => reveal(tab.handle, {
+            ...until === undefined ? {} : { until },
+            ...this.isQuiet() ? {} : { select: true },
+          }) } : {} }] : []
     })
     const own = targets.filter(target => target.session !== this.referenceSession)
     return own.length > 0 ? own : targets

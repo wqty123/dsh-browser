@@ -38,7 +38,7 @@ import { PreferredBrowserViewHost } from './preferred-browser.ts'
 import { nativeRegistration, installExtension, registrationStatus, probeExtension } from './extension-setup.ts'
 import { registerCarrierTakeover } from '../browser/takeover-target.ts'
 import { detectBrowser, searchSummary, SystemBrowserViewHost } from './system-browser.ts'
-import { browserInteractionCapability, oneShotHeadlessCli } from './execution-scene.ts'
+import { browserExecutionSurface, oneShotHeadlessCli } from './execution-scene.ts'
 import { claimEphemeralProfile, ephemeralProfileName, sweepAbandonedEphemeralProfiles } from './ephemeral-profile.ts'
 import { MissingSystemBrowserHost } from './missing-system-browser.ts'
 import { SettingsStore, settingsPath } from '../host/settings-store.ts'
@@ -495,11 +495,11 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // effect for a CLI that may never open a page, and Electron's GUI mode is not a headless carrier.
   let webServerPresent = false
   try { webServerPresent = (ctx as unknown as { get?: (name: string) => unknown }).get?.('webServer') !== undefined } catch { webServerPresent = false }
-  const interaction = browserInteractionCapability({
+  const executionSurface = browserExecutionSurface({
     headlessCli: oneShotHeadlessCli(),
     interactiveSurface: config.viewHost !== undefined || webServerPresent,
   })
-  const headlessDefaultCarrier = configuredChannel === 'sidebar' && interaction === 'unattended'
+  const headlessDefaultCarrier = configuredChannel === 'sidebar' && executionSurface === 'one-shot'
   const channel = headlessDefaultCarrier
     ? detectBrowser('chrome') !== undefined ? 'chrome' : detectBrowser('edge') !== undefined ? 'edge' : 'chrome'
     : configuredChannel
@@ -577,10 +577,12 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // The headless mode rides along so a display-less host (systemd, container, SSH-only server)
       // still gets a working browser instead of "exited immediately after launch" — issue #32.
       ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'launched-plugin-profile'
-      const configuredHeadless = settings.get().browser.headless
-      const launchHeadless = interaction === 'unattended' && configuredHeadless === 'auto' ? 'headless' as const : configuredHeadless
+      // Plugin-owned automation starts hidden whenever a display exists. An explicit visible open
+      // or a human takeover can still reveal the same window; hiding it is the default, not a
+      // process-wide claim that no person is present. Without a display the launch itself is headless.
+      const quiet = () => true
       const managed = new SystemBrowserViewHost(detected, profileDir, [], !persist ? profileDir : undefined,
-        undefined, launchHeadless, () => execution.live().preferences.ui.quiet,
+        undefined, settings.get().browser.headless, quiet,
         undefined, { managed: true })
       adopt(settings.get().browser.systemProfile === 'user' ? new PreferredBrowserViewHost(channel, managed) : managed,
         `will drive the installed ${detected.kind} (${detected.path}${persist ? '' : ', ephemeral profile'})`)

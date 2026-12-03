@@ -74,11 +74,11 @@ test('a display-less host gets headless, a display gets a window', async () => {
   assert.match(systemBrowser, /env\.WAYLAND_DISPLAY/, 'WAYLAND_DISPLAY is read')
 })
 
-test('interaction capability is classified from positive execution-surface evidence', async () => {
-  const { browserInteractionCapability } = await import('../lib/browser-electron/execution-scene.js')
-  assert.equal(browserInteractionCapability({ headlessCli: true, interactiveSurface: false }), 'unattended')
-  assert.equal(browserInteractionCapability({ headlessCli: false, interactiveSurface: true }), 'collaborative')
-  assert.equal(browserInteractionCapability({ headlessCli: false, interactiveSurface: false }), 'unknown',
+test('execution surface is classified from positive evidence', async () => {
+  const { browserExecutionSurface } = await import('../lib/browser-electron/execution-scene.js')
+  assert.equal(browserExecutionSurface({ headlessCli: true, interactiveSurface: false }), 'one-shot')
+  assert.equal(browserExecutionSurface({ headlessCli: false, interactiveSurface: true }), 'interactive')
+  assert.equal(browserExecutionSurface({ headlessCli: false, interactiveSurface: false }), 'unknown',
     'unknown evidence preserves the interactive default instead of guessing')
 })
 

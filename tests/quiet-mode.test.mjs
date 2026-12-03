@@ -540,6 +540,23 @@ test('in quiet mode an agent tab switch never asks to restore the window; a pers
   assert.deepEqual(host.seen.showView.at(-1), { quiet: true, select: true, user: true }, 'a tab click in the panel is the person selecting it')
 })
 
+
+test('a takeover reveal follows quiet mode: focus when off, presence without activation when on', async () => {
+  for (const quiet of [false, true]) {
+    const { p, host } = providerWith(quiet)
+    const seen = []
+    host.revealQuietWindow = async (_handle, options) => { seen.push(options); return true }
+    const sid = await p.open('owner')
+    const session = p.sessions.get(sid)
+    session.tabs[0].url = 'https://example.test/'
+    const [target] = p.takeoverTargets('owner')
+    assert.equal(await target.reveal(), true)
+    if (quiet) assert.equal('select' in seen[0], false, 'quiet takeover appears without taking focus')
+    else assert.equal(seen[0].select, true, 'non-quiet takeover may take focus')
+    await p.close(sid)
+  }
+})
+
 test('revealing a closed quiet tab never opens a replacement page', async t => {
   const { browser, host, view } = await quietHost(t, true, parkedBrowser())
   host.destroyView(view)

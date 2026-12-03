@@ -3,18 +3,19 @@ export function oneShotHeadlessCli(argv: readonly string[] = process.argv): bool
   return argv[2] === 'headless'
 }
 
-/** Whether the execution surface can involve a person, cannot involve one, or is not yet proven. */
-export type BrowserInteractionCapability = 'collaborative' | 'unattended' | 'unknown'
+/** What the composition can prove about the invoking surface, not whether a person exists anywhere. */
+export type BrowserExecutionSurface = 'one-shot' | 'interactive' | 'unknown'
 
 /**
- * Classify collaboration capability from positive evidence only. Unknown deliberately preserves the
- * interactive default; adding a new host fact should narrow this instead of spreading argv checks.
+ * Classify the invoking surface from positive evidence only. A one-shot process has no sidebar, but
+ * it may still run on a machine with a display a person can use later; presentation and takeover
+ * decisions must therefore remain per-page instead of being frozen into this process fact.
  */
-export function browserInteractionCapability(facts: {
+export function browserExecutionSurface(facts: {
   readonly headlessCli: boolean
   readonly interactiveSurface: boolean
-}): BrowserInteractionCapability {
-  if (facts.headlessCli) return 'unattended'
-  if (facts.interactiveSurface) return 'collaborative'
+}): BrowserExecutionSurface {
+  if (facts.headlessCli) return 'one-shot'
+  if (facts.interactiveSurface) return 'interactive'
   return 'unknown'
 }

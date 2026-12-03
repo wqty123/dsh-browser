@@ -31,8 +31,8 @@ export abstract class ProviderNavigation extends ProviderTabs {
     const transaction = this.beginNavigation(tab, signal)
     const { navigation } = transaction
     signal = transaction.signal
-    if (request.newTab !== true && await this.adoptMatchingPage(s, request.url, tab, navigation, signal)) return
-    await this.navigateTab(s, tab, request.url, navigation, signal)
+    if (request.newTab !== true && await this.adoptMatchingPage(s, request.url, tab, navigation, signal, request.user === true)) return
+    await this.navigateTab(s, tab, request.url, navigation, signal, request.user === true)
   }
 
   /** Active main-document epoch, or undefined when the view has no live acknowledged document. */
@@ -102,7 +102,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
     }
   }
 
-  private async navigateTab(s: Session, tab: Tab, url: string, navigation: symbol, signal?: AbortSignal): Promise<void> {
+  private async navigateTab(s: Session, tab: Tab, url: string, navigation: symbol, signal?: AbortSignal, user = false): Promise<void> {
     const { handle } = tab
     this.checkNavigation(tab, navigation)
     try {
@@ -163,7 +163,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
       this.checkNavigation(tab, navigation)
       this.record(s, 'navigate', { url }, true)
       this.recordVisit(s, handle)
-      this.showActive(s, true)
+      this.showActive(s, true, user)
     } catch (error) {
       const code = (error as { code?: string })?.code
       if (tab.navigation === navigation && (code === 'BROWSER_DOCUMENT_TIMEOUT' || code === 'BROWSER_DOCUMENT_UNACKNOWLEDGED')) {
