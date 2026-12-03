@@ -108,6 +108,8 @@ export class BridgeConnection {
   private nextId = 1
   /** True once this connection may only have one request in flight at a time. */
   private serialisable = false
+  /** True once the bridge has proven that it echoes request ids, so one expired request can be forgotten safely. */
+  private correlated = false
   /** True once the shell behind this connection has been reported gone. */
   private lostNotified = false
   private endpoint: BridgeEndpoint
@@ -218,18 +220,11 @@ export class BridgeConnection {
       this.queue.push(id)
       const timer = setTimeout(() => {
         const error = new Error(`dsh-builtin-browser: bridge timed out after ${timeoutMs}ms`)
-        // An unanswered request desynchronises the stream for an id-less bridge, and leaves one
-        // outstanding for one that echoes ids — either way the next call should start on a
-        // fresh socket. Only when THIS request's socket is still the live one: tearing down the
-        // REPLACEMENT because an abandoned request timed out would break whatever is using it.
-        //
-        // This test used to read `this.pending.has(id) && this.socket === socket`, with
-        // `forget(id)` on the line above it — and forget() is what removes the entry that `has`
-        // was looking for, so the condition was false every single time and the rebuild never
-        // ran. A timed-out call therefore left the desynchronised socket in place, and every
-        // later call inherited exactly the ambiguity this reset exists to clear. Deciding
-        // before forgetting is the whole fix; the `else` still drops the stale entry.
-        if (this.socket === socket) this.reset(error)
+        // An unanswered request desynchronises the stream for an id-less bridge, so that
+        // transport must be rebuilt. Once the bridge has echoed request ids, the timeout is
+        // local to this request: forgetting it is enough, and dropping the shared socket would
+        // fail unrelated operations that are still inside their own deadlines.
+        if (this.socket === socket && !this.correlated) this.reset(error)
         else this.forget(id)
         // reset() already rejected this entry through its wrapper when it ran, so this is
         // either the only rejection or a no-op that guarantees the caller settles.
@@ -295,6 +290,7 @@ export class BridgeConnection {
       newline = this.buffer.indexOf('\n')
       if (line === '') continue
       const echoed = echoOf(line)
+      if (echoed !== undefined) this.correlated = true
       const id = echoed ?? this.queue[0]
       if (id === undefined) {
         // Nothing is waiting for this answer: the peer is answering something this socket
