@@ -242,6 +242,32 @@ test('locate scores visible candidates without acting', () => {
   assert.equal(found.candidates[0].x, 60)
   assert.equal(found.candidates[0].y, 30)
   assert.equal(probe.locate('missing control', 5).status, 'not_visible')
+  const cancelOnly = install({ document: { ...makePage().document, ...documentOverride, body: { innerText: 'cart' } } }).probe.locate('export button', 5)
+  assert.equal(cancelOnly.status, 'not_visible')
+  const tie = probe.locate('checkout', 1)
+  assert.equal(tie.candidates.length, 1)
+})
+
+
+test('locate does not let generic element words or a truncated limit hide ambiguity', () => {
+  const node = text => ({
+    tagName: 'BUTTON', innerText: text, textContent: text,
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const nodes = [node('Cancel'), node('Export CSV'), node('Export PDF')]
+  const { probe } = install({ document: { ...makePage().document,
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label') return nodes
+      return []
+    },
+    body: { innerText: 'exports' },
+  } })
+  assert.equal(probe.locate('export button', 5).status, 'ambiguous')
+  assert.equal(probe.locate('export button', 1).status, 'ambiguous', 'limit truncation does not hide a tie')
+  assert.equal(probe.locate('delete button', 5).status, 'not_visible', 'the generic word button alone cannot confirm Cancel')
 })
 
 test('a probe from before the whitespace fix is disposed and replaced', () => {

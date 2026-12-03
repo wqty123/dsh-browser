@@ -588,7 +588,10 @@ ${TARGET_RESOLUTION_SOURCE}
       const style = computedStyle(node)
       return rect.width > 0 && rect.height > 0 && (!style || (style.display !== 'none' && style.visibility !== 'hidden'))
     }
-    const words = query.split(/\\s+/).filter(word => word.length > 2)
+    const allWords = query.split(/\\s+/).filter(word => word.length > 2)
+    const generic = new Set(['button', 'input', 'field', 'link', 'control', 'select', 'box', 'form'])
+    const significant = allWords.filter(word => !generic.has(word))
+    const words = significant.length > 0 ? significant : allWords
     const rows = []
     for (const node of __dshQueryAll('button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label')) {
       if (!visible(node)) continue
@@ -613,7 +616,8 @@ ${TARGET_RESOLUTION_SOURCE}
     const candidates = rows.slice(0, cap).map(row => ({ ...row, score: Math.round(row.score * 100) / 100 }))
     const top = candidates[0]
     const confidence = top ? top.score : 0
-    const status = !top || confidence < 0.34 ? 'not_visible' : candidates.length > 1 && candidates[1].score >= confidence * 0.9 ? 'ambiguous' : 'found'
+    const tied = rows.length > 1 && rows[1].score >= confidence * 0.9
+    const status = !top || confidence < 0.34 ? 'not_visible' : tied ? 'ambiguous' : 'found'
     return { status, confidence: Math.round(confidence * 100) / 100, candidates, evidence: [String(rows.length) + ' visible candidate(s) scored'] }
   }
 
@@ -862,7 +866,7 @@ export function pageOperationScript(request: BrowserPageOperationRequest): strin
     case 'upload': return uploadScript(request.target, request.file)
     case 'probe': {
       const methods: readonly BrowserProbeMethod[] = ['read', 'clear', 'settle', 'find', 'overlayAt', 'summary',
-        'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'networkCursor', 'dataSources', 'loginStatus']
+        'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'networkCursor', 'dataSources', 'loginStatus', 'locate']
       if (!methods.includes(request.method)) throw new Error('browser: unsupported fixed page operation')
       return probeCallScript(request.method, request.args)
     }
