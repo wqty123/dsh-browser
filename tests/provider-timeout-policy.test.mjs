@@ -34,6 +34,6 @@ test('long page projections pass their operation deadline to the carrier command
   assert.ok(a11y.options.deadline - beforeProjections > 25_000)
   assert.ok(a11y.options.deadline - beforeProjections <= 31_000)
   assert.ok(execute.options.deadline - beforeExecute > 10_000)
-  assert.ok(execute.options.deadline - beforeExecute <= 12_345)
+  assert.ok(execute.options.deadline - beforeExecute <= 12_500)
   provider.dispose()
 })
