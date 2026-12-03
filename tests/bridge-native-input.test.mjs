@@ -100,6 +100,26 @@ test('a hung CDP or native text command quarantines only its guest', async t => 
   }
 })
 
+test('an operation deadline sizes the bridge command timeout and carries a stable code', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { guest } = page(73)
+  guest.debugger.sendCommand = () => new Promise(() => {})
+  const deadline = Date.now() + 20_000
+  const stuck = sendCdp(73, 'Runtime.evaluate', { expression: 'while(1){}' }, undefined, deadline)
+  const rejected = assert.rejects(stuck, error => {
+    assert.equal(error.code, 'BROWSER_CDP_TIMEOUT')
+    assert.match(error.message, /did not answer within 21000ms/)
+    return true
+  })
+  // The command enters through its per-guest queue, so flush that microtask before
+  // advancing time; otherwise the clock is ticked before the timer exists.
+  await Promise.resolve()
+  await Promise.resolve()
+  t.mock.timers.tick(20_999)
+  t.mock.timers.tick(1)
+  await rejected
+})
+
 test('late command effects cannot overwrite a later command on the same page', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   for (const native of [false, true]) {

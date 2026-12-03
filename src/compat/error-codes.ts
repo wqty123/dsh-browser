@@ -40,6 +40,7 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_A11Y_TIMEOUT', 'a11y-timeout', 'compat.error.a11yTimeout', 'retry'),
   entry('BROWSER_AUTH_SCOPE_UNKNOWN', 'auth-scope-unknown', 'compat.error.authScopeUnknown', 'retry'),
   entry('BROWSER_CDP_ATTACH_FAILED', 'cdp-attach-failed', 'compat.error.cdpAttachFailed', 'retry'),
+  entry('BROWSER_CDP_TIMEOUT', 'cdp-timeout', 'compat.error.cdpTimeout', 'retry'),
   entry('BROWSER_CHALLENGE_DETECT_FAILED', 'challenge-detect-failed', 'compat.error.challengeDetectFailed', 'retry'),
   entry('BROWSER_CHECK_FAILED', 'check-failed', 'compat.error.checkFailed', 'retry'),
   entry('BROWSER_CLEAR_FAILED', 'clear-failed', 'compat.error.clearFailed', 'retry'),

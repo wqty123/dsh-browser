@@ -32,7 +32,7 @@ export type BridgeRequest =
   | { readonly op: 'cancelSidebar'; readonly handle: BrowserTabWireId; readonly transactionId: string }
   | { readonly op: 'adoptPage' | 'closePage' | 'showTab' | 'releaseTab'; readonly handle: BrowserTabWireId }
   | { readonly op: 'download'; readonly handle: BrowserTabWireId; readonly url: string; readonly savePath: string }
-  | { readonly op: 'cdp'; readonly handle: BrowserTabWireId; readonly method: string; readonly params?: Record<string, unknown> }
+  | { readonly op: 'cdp'; readonly handle: BrowserTabWireId; readonly method: string; readonly params?: Record<string, unknown>; readonly deadline?: number }
 
 /** Where the shell publishes its bridge endpoint. */
 export interface BridgeEndpoint {

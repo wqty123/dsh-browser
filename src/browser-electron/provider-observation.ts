@@ -3,7 +3,7 @@ import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSe
 import { BrowserError } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { challengeDetectSource } from '../browser/anti-bot.ts'
-import { PROVIDER_TIMEOUTS, TARGET_SCRIPT_GRACE_MS, delay, pagePollSlice, withTimeout, handleSendEvaluate } from './provider-core.ts'
+import { PROVIDER_TIMEOUTS, TARGET_SCRIPT_GRACE_MS, delay, pagePollSlice, withTimeout, handleSendEvaluate, operationCommandOptions } from './provider-core.ts'
 import { ProviderNavigation } from './provider-navigation.ts'
 
 /** Page-context block / human-verification detection; the classifier lives in `browser/anti-bot.ts`. */
@@ -232,7 +232,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
     let result: { ok: true; value: unknown } | { ok: false; exception: string }
     try {
       result = await withTimeout(
-        handleSendEvaluate(tab.handle, script),
+        handleSendEvaluate(tab.handle, script, signal, operationCommandOptions(timeoutMs, signal)),
         timeoutMs,
         signal,
         `browser: snapshot timed out after ${timeoutMs}ms`,
@@ -433,7 +433,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
     let result: { ok: true; value: unknown } | { ok: false; exception: string }
     try {
       result = await withTimeout(
-        handleSendEvaluate(tab.handle, script),
+        handleSendEvaluate(tab.handle, script, signal, operationCommandOptions(timeoutMs, signal)),
         timeoutMs,
         signal,
         `browser: a11y timed out after ${timeoutMs}ms`,
@@ -463,7 +463,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
     signal?.throwIfAborted()
     const timeoutMs = PROVIDER_TIMEOUTS.action
     const result = await withTimeout(
-      handleSendEvaluate(tab.handle, CHALLENGE_DETECT_EXPRESSION),
+      handleSendEvaluate(tab.handle, CHALLENGE_DETECT_EXPRESSION, signal, operationCommandOptions(timeoutMs, signal)),
       timeoutMs,
       signal,
       `browser: challenge detection timed out after ${timeoutMs}ms`,

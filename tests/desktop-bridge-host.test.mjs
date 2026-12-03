@@ -182,6 +182,45 @@ test('discovery rejects an endpoint whose listener is gone', async () => {
   assert.equal(await DesktopBridgeViewHost.discover(), undefined, 'dead endpoint -> self-host')
 })
 
+test('cdp commands carry the operation deadline to the bridge', async () => {
+  const bridge = await startFakeBridge({ tabs: 1, dead: [] })
+  withEndpoint(bridge.port)
+  let host
+  try {
+    host = await DesktopBridgeViewHost.discover()
+    const view = host.createView(testTab())
+    const deadline = Date.now() + 30_000
+    await view.sendCommand('Runtime.evaluate', { expression: '1' }, { deadline })
+    const command = bridge.requests.find(request => request.op === 'cdp')
+    assert.equal(command.deadline, deadline)
+  } finally {
+    host?.dispose()
+    await bridge.close()
+  }
+})
+
+test('a bridge command timeout is classified for provider quarantine and recovery', async () => {
+  const bridge = await startFakeBridge({
+    tabs: 1,
+    dead: [],
+    cdpAnswer: { ok: false, code: 'BROWSER_CDP_TIMEOUT', error: 'cdp command Runtime.evaluate on guest 1 did not answer within 31000ms' },
+  })
+  withEndpoint(bridge.port)
+  let host
+  try {
+    host = await DesktopBridgeViewHost.discover()
+    const view = host.createView(testTab())
+    await assert.rejects(view.sendCommand('Runtime.evaluate', { expression: 'while(1){}' }), error => {
+      assert.equal(error.name, 'TimeoutError')
+      assert.equal(error.code, 'BROWSER_CDP_TIMEOUT')
+      return true
+    })
+  } finally {
+    host?.dispose()
+    await bridge.close()
+  }
+})
+
 test('commands are forwarded to the sidebar guest', async () => {
   const bridge = await startFakeBridge({ tabs: 1, dead: [] })
   withEndpoint(bridge.port)
