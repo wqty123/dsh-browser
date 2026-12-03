@@ -199,6 +199,23 @@ test('trusted human input during an action hard-stops the cell', async () => {
   assert.doesNotMatch(value.output, /continued/)
 })
 
+
+test('dsh_browser_do stops before later input when a step reaches a challenge', async () => {
+  let clicks = 0
+  const { tools, exec } = mount({
+    click: async () => { clicks += 1; return { clicked: true } },
+    detectChallenge: async () => ({ blocked: true, kind: 'captcha', reason: 'human verification', recovery: 'takeover' }),
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [{ open: 'https://example.test/challenge' }, { tap: 'Go' }],
+  }, exec)
+  assert.equal(value.ok, false)
+  assert.equal(value.completed, 1)
+  assert.equal(clicks, 0)
+  assert.match(value.reason, /became blocked by captcha/)
+})
+
 test('a failing helper stops the script and keeps what was logged', async () => {
   const { run } = mount({ click: async () => { throw new Error('element not found') } })
   await run(`await call('open', { url: 'https://example.test/', surface: 'builtin' })`)
