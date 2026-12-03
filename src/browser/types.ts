@@ -746,7 +746,7 @@ export interface BrowserProvider {
   /** List the session's tabs. */
   listTabs(session: BrowserSessionId): Promise<readonly BrowserTab[]>
   /** Switch to a tab by id. Unknown id -> `BROWSER_TAB_UNKNOWN`. */
-  switchTab(session: BrowserSessionId, tabId: import('./handles.ts').BrowserTabWireId): Promise<void>
+  switchTab(session: BrowserSessionId, tabId: import('./handles.ts').BrowserTabWireId, options?: { readonly user?: boolean }): Promise<void>
   /** Close one tab. Closing the active tab activates the next. */
   closeTab(session: BrowserSessionId, tabId: import('./handles.ts').BrowserTabWireId): Promise<void>
   /** Close every tab and reset the session's state. */

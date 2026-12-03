@@ -30,3 +30,25 @@ test('a background page escalates only a human-takeover challenge to its visible
     unregister()
   }
 })
+
+
+test('a hidden panel challenge escalates through the session that owns it', async () => {
+  const calls = []
+  const browser = {
+    listTabs: async session => {
+      calls.push(['listTabs', session])
+      return [{ id: 'tab-1', url: 'https://example.test/', active: true }]
+    },
+    switchTab: async (session, tab, options) => { calls.push(['switchTab', session, tab, options]) },
+  }
+  const state = createState()
+  state.presentationByTask.set('default', 'background')
+  state.authority.remember({ open: async () => 'browser:panel', exists: () => true, close: async () => {} }, 'default', undefined, 'browser:panel')
+
+  await escalateHumanChallenge(browser, state, 'default', { blocked: true, recovery: 'takeover', kind: 'recaptcha' })
+
+  assert.deepEqual(calls, [
+    ['listTabs', 'browser:panel'],
+    ['switchTab', 'browser:panel', 'tab-1', { user: true }],
+  ])
+})

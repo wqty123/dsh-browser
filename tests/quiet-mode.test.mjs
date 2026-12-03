@@ -105,7 +105,6 @@ test('quiet mode asks the carrier to present without raising', async () => {
 
 
 
-
 test('a batch navigation inherits the session background presentation', async () => {
   const { p, host } = providerWith(false)
   const sid = await p.open()
@@ -572,6 +571,21 @@ test('in quiet mode an agent tab switch never asks to restore the window; a pers
   assert.deepEqual(host.seen.showView.at(-1), { quiet: true, select: true, user: true }, 'a tab click in the panel is the person selecting it')
 })
 
+
+
+test('a carrier without a quiet-window reveal escalates by selecting the challenged tab', async () => {
+  const { p, host } = providerWith(true)
+  const sid = await p.open('owner')
+  const session = p.sessions.get(sid)
+  session.tabs[0].url = 'https://example.test/challenge'
+  host.seen.presentView.length = 0
+  host.seen.showView.length = 0
+
+  const [target] = p.takeoverTargets('owner')
+  assert.equal(await target.reveal(), true)
+
+  assert.deepEqual(host.seen.showView.at(-1), { quiet: true, select: true, user: true })
+})
 
 test('a takeover reveal follows quiet mode: focus when off, presence without activation when on', async () => {
   for (const quiet of [false, true]) {
