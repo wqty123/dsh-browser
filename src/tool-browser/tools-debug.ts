@@ -687,13 +687,17 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const autoDismiss = args.autoDismiss !== false
       const budget = Math.min(args.timeoutMs ?? timeoutMs, maxWaitMs)
       const deadline = Date.now() + budget
-      const log: Array<{ index: number; kind: string; detail: string; value?: string }> = []
+      const log: Array<{ index: number; kind: string; detail: string; value?: string; done?: boolean; pageChanged?: boolean | null; url?: string | null; reason?: string | null }> = []
       // Set once a step that can change server state has run. A failure after that point must not
       // read like a failure before it: measured on the first real benchmark run, where a batch died
       // after the form had already been submitted and the message said nothing about it.
       let dispatched = false
       const dispatchable = new Set(['tap', 'key', 'eval'])
       const kinds: readonly string[] = DO_STEP_KINDS
+      const currentUrl = async (): Promise<string | null> => {
+        try { return (await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { return null }
+      }
+      let previousUrl = await currentUrl()
 
       /** Resolve a target: a string is visible text; an object passes through. */
       const asTarget = (value: unknown): { by: 'css' | 'text' | 'xpath'; value: string } | undefined => {
@@ -819,7 +823,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
               return parsed ? raw : undefined
             }, Math.max(0, deadline - Date.now()), interval)
             if (hit === undefined) throw new Error(`timed out after ${Date.now() - started}ms waiting for the script to return a truthy value; last result: ${last.slice(0, 200)}`)
-            log.push({ index: index + 1, kind, detail: hit.slice(0, 80), value: hit })
+            const url = await currentUrl()
+            const pageChanged = url !== null && previousUrl !== null ? url !== previousUrl : null
+            log.push({ index: index + 1, kind, detail: hit.slice(0, 80), value: hit, done: true, pageChanged, url, reason: null })
+            previousUrl = url ?? previousUrl
             continue
           } else if (kind === 'eval') {
             const script = typeof value === 'string' ? value : (value as { script?: unknown })?.script
@@ -835,7 +842,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             detail = `${result.checks.length} check(s) passed`
           }
           if (dispatchable.has(kind)) dispatched = true
-          log.push({ index: index + 1, kind, detail })
+          const url = await currentUrl()
+          const pageChanged = url !== null && previousUrl !== null ? url !== previousUrl : null
+          log.push({ index: index + 1, kind, detail, done: true, pageChanged, url, reason: null })
+          previousUrl = url ?? previousUrl
         } catch (error) {
           return {
             ok: false,
@@ -844,7 +854,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             stoppedAt: index + 1,
             reason: error instanceof Error ? error.message : String(error),
             sideEffectMayHaveHappened: dispatched,
-            log: [...log, { index: index + 1, kind, detail: `failed: ${error instanceof Error ? error.message : String(error)}` }],
+            log: [...log, { index: index + 1, kind, detail: `failed: ${error instanceof Error ? error.message : String(error)}`, done: false, pageChanged: null, url: await currentUrl(), reason: error instanceof Error ? error.message : String(error) }],
           }
         }
       }
