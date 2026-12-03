@@ -489,6 +489,9 @@ export abstract class ProviderInteraction extends ProviderObservation {
       return { ok: true }
     })()`
     const timeoutMs = PROVIDER_TIMEOUTS.action
+    // Programmatic scrolling emits a trusted scroll event too; mark it as agent input before
+    // evaluation so the shared-control probe does not mistake it for a person touching the page.
+    this.markAgentInput(tab.handle, 'mouse')
     const result = await withTimeout(
       handleSendEvaluate(tab.handle, script),
       timeoutMs,
