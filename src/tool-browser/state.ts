@@ -105,6 +105,8 @@ export interface ToolBrowserState {
   snapshotCostByTask: Map<string, { snapshots: number; characters: number; estimatedTokens: number; diffSnapshots: number; diffCharacters: number; fullCharacters: number }>
   /** The caller-declared presentation intent for each task's current browser session. */
   presentationByTask: Map<string, 'visible' | 'background'>
+  /** Last trusted-human-input generation observed by dsh_browser_state for one task. */
+  humanGenerationByTask: Map<string, number>
 }
 
 export function createState(authority?: SessionAuthority): ToolBrowserState {
@@ -114,12 +116,13 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
       if (event.step !== 'detach' || event.key === undefined) return
       state.snapshotCostByTask.delete(event.key)
       state.presentationByTask.delete(event.key)
+      state.humanGenerationByTask.delete(event.key)
       state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
     },
   })
   state = {
     authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(),
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), humanGenerationByTask: new Map(),
   }
   return state
 }
