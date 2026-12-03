@@ -26,7 +26,7 @@ test('every registered tool is in the dsh_browser_ namespace, and nothing else i
   // and left the very name it was written to protect only half-checked.
   const names = [...source().matchAll(/name: '(dsh_browser_[a-z0-9_]+)'/g)].map(m => m[1])
 
-  assert.equal(names.length, 58, 'fifty-eight tools including human takeover')
+  assert.equal(names.length, 59, 'fifty-nine tools including human takeover')
   assert.equal(new Set(names).size, names.length, 'names are unique')
   assert.ok(names.includes('dsh_browser_open'))
   assert.ok(names.includes('dsh_browser_session'), 'including the one that used to collide')

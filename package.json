@@ -21,8 +21,6 @@
     "src",
     "scripts",
     "tools/accept-desktop.mjs",
-    "tools/import-password-csv.mjs",
-    "tools/password-csv.mjs",
     "desktop-bridge",
     "dsh-host-patch",
     "!dsh-host-patch/sources",
