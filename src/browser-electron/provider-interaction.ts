@@ -1,12 +1,16 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { pageOperationScript } from '../tool-browser/page-probe.ts'
+import { pageOperationScript } from '../browser/page-probe.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
+import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 import { paintCursor, type CursorAction } from './virtual-cursor.ts'
-import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
+import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserScrapeRequest, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, TARGET_SCRIPT_GRACE_MS, pagePollSlice, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
 import { ProviderObservation } from './provider-observation.ts'
 import { fillFormScript } from './fill-form-script.ts'
+import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
+import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
+import { getValuePageOperation, type GetValueOperationHost } from './provider-get-value-operation.ts'
 
 const FOCUSED_EDITABLE_SCRIPT = `(() => {
   const NON_TEXT_INPUTS = ['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']
@@ -51,6 +55,40 @@ export abstract class ProviderInteraction extends ProviderObservation {
 
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    if (request.operation === 'snapshot') return { ok: true, value: await this.snapshotOperation(session, signal) }
+    if (request.operation === 'detectChallenge') return { ok: true, value: await this.detectChallengeOperation(session, signal) }
+    if (request.operation === 'pageEpoch') return { ok: true, value: await this.pageEpochOperation(session, signal) }
+    if (request.operation === 'fillSavedLogin') return this.fillSavedLoginOperation(session, request, signal)
+    if (request.operation === 'waitFor') return { ok: true, value: await this.waitForOperation(session, request, signal) }
+    if (request.operation === 'a11y') return { ok: true, value: await this.a11yOperation(session, request, signal) }
+    if (request.operation === 'setValue') return { ok: true, value: await this.setValue(session, request, signal) }
+    if (request.operation === 'check') return { ok: true, value: await this.check(session, request, signal) }
+    if (request.operation === 'selectOption') return { ok: true, value: await this.selectOption(session, request, signal) }
+    if (request.operation === 'clearField') return { ok: true, value: await this.clearField(session, request, signal) }
+    if (request.operation === 'fillForm') return { ok: true, value: await this.fillForm(session, request, signal) }
+    if (request.operation === 'click') { await this.click(session, request, signal); return { ok: true, value: null } }
+    if (request.operation === 'clickSequence') return { ok: true, value: await this.clickSequence(session, request, signal) }
+    if (request.operation === 'type') return { ok: true, value: await this.type(session, request, signal) }
+    if (request.operation === 'scroll') { await this.scroll(session, request, signal); return { ok: true, value: null } }
+    if (request.operation === 'key') { await this.key(session, request, signal); return { ok: true, value: null } }
+    if (request.operation === 'navigate') { await this.navigate(session, request, signal); return { ok: true, value: null } }
+    if (request.operation === 'reload') { await this.reload(session, signal); return { ok: true, value: null } }
+    if (request.operation === 'back') { await this.back(session, signal); return { ok: true, value: null } }
+    if (request.operation === 'forward') { await this.forward(session, signal); return { ok: true, value: null } }
+    if (request.operation === 'scrape' || request.operation === 'content' || request.operation === 'getValue') {
+      const host: ScrapeOperationHost & ContentOperationHost & GetValueOperationHost = {
+        contentMaxChars: this.contentMaxChars,
+        session: id => this.session(id),
+        activeTab: s => this.activeTab(s),
+        interrupt: (handle, timedOut) => this.interrupt(handle, timedOut),
+        record: (s, action, params, ok, detail) => this.record(s, action, params, ok, detail),
+        buildTargetScript: (spec, timeoutMs, body) => this.buildTargetScript(spec, timeoutMs, body),
+        runTargetScript: (tab, script, timeoutMs, operationSignal, errorCode, errorLabel) => this.runTargetScript(tab, script, timeoutMs, operationSignal, errorCode, errorLabel),
+      }
+      if (request.operation === 'scrape') return scrapePageOperation(host, session, request, signal)
+      if (request.operation === 'content') return contentPageOperation(host, session, request, signal)
+      return getValuePageOperation(host, session, request, signal)
+    }
     const script = pageOperationScript(request)
     if (request.operation === 'drag') {
       return this.dispatchPointer(session, request.from, request.to, request.steps, signal)
@@ -74,7 +112,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (coordinates.some(value => !Number.isFinite(value) || value < 0)) {
       throw new BrowserError('browser: pointer coordinates must be finite nonnegative viewport pixels', 'BROWSER_POINTER_INVALID')
     }
-    if (to !== undefined && this.executionSource?.current().preferences.vision.strategy === 'nonVisual') {
+    if (to !== undefined && this.executionSource?.live().preferences.vision.strategy === 'nonVisual') {
       throw new BrowserError('browser: coordinate dragging requires the visual strategy', 'BROWSER_NON_VISUAL_COORDINATES')
     }
     const s = this.session(session)
@@ -125,7 +163,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
    * Click at viewport coordinates, or at a located element's center when a
    * `target` (css/text/xpath) is given. CDP mousePressed + mouseReleased.
    */
-  async click(
+  protected async click(
     session: BrowserSessionId,
     request: BrowserClickRequest | { readonly target: BrowserElementTarget },
     signal?: AbortSignal,
@@ -154,24 +192,52 @@ export abstract class ProviderInteraction extends ProviderObservation {
           }
           return { x: ax, y: ay, width: r.width, height: r.height }
         }
-        const before = absRect(el)
-        el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' })
-        const moved = absRect(el)
-        const needsFrame = Math.abs(moved.x - before.x) > 0.5 || Math.abs(moved.y - before.y) > 0.5
-          || before.y < 0 || before.y + before.height > innerHeight
-          || before.x < 0 || before.x + before.width > innerWidth
-        if (needsFrame) {
-          const nextFrame = () => new Promise(resolve => {
-            if (typeof requestAnimationFrame !== 'function') { setTimeout(resolve, 16); return }
-            let done = false
-            const finish = () => { if (!done) { done = true; resolve() } }
-            const timer = setTimeout(finish, 50)
-            requestAnimationFrame(() => { clearTimeout(timer); finish() })
-          })
-          await nextFrame()
-          await nextFrame()
+        const nextFrame = () => new Promise(resolve => {
+          if (typeof requestAnimationFrame !== 'function') { setTimeout(resolve, 16); return }
+          let done = false
+          const finish = () => { if (!done) { done = true; resolve() } }
+          const timer = setTimeout(finish, 50)
+          requestAnimationFrame(() => { clearTimeout(timer); finish() })
+        })
+        const position = () => ({ rect: absRect(el), x: scrollX, y: scrollY })
+        // Keyboard/PageDown scrolling is asynchronous and smooth in Chromium: the key command can
+        // already have returned while the viewport keeps moving for several frames. Coordinates read
+        // during that animation are stale by the time CDP dispatches the press. Wait until both the
+        // scroll offset and the target rect are stable for two consecutive frames, bounded so a user
+        // continuously scrolling the page cannot make every click wait forever.
+        const settledPosition = async () => {
+          let previous = position()
+          let stableFrames = 0
+          for (let frame = 0; frame < 24; frame += 1) {
+            await nextFrame()
+            const current = position()
+            const stable = Math.abs(current.rect.x - previous.rect.x) <= 0.5
+              && Math.abs(current.rect.y - previous.rect.y) <= 0.5
+              && Math.abs(current.x - previous.x) <= 0.5
+              && Math.abs(current.y - previous.y) <= 0.5
+            if (stable) {
+              stableFrames += 1
+              if (stableFrames >= 2) return current
+            } else {
+              stableFrames = 0
+            }
+            previous = current
+          }
+          return position()
         }
-        const r = absRect(el)
+        // Let an already-running key/user scroll finish before deciding where the target should
+        // be aligned. Doing scrollIntoView first is not enough: an initially visible element can
+        // be carried back out of the viewport by that older smooth scroll.
+        await settledPosition()
+        el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' })
+        const settled = await settledPosition()
+        if (!el.isConnected) {
+          return { ok: false, error: 'target was replaced while scrolling; retry the click against the current page' }
+        }
+        const r = settled.rect
+        if ((r.width <= 0 || r.height <= 0) || !Number.isFinite(r.x) || !Number.isFinite(r.y)) {
+          return { ok: false, error: 'target is not visible after scrolling; retry against the current page' }
+        }
         return { ok: true, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
       `
       const script = this.buildTargetScript(request.target, locateMs, body)
@@ -185,7 +251,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       // earlier vision pass or invented, and honouring them turns a silent
       // mis-click into a mystery. Refusing here, with a message that says what to
       // do instead, converts that into a usable instruction.
-      if (this.executionSource !== undefined && this.executionSource.current().preferences.vision.strategy === 'nonVisual') {
+      if (this.executionSource !== undefined && this.executionSource.live().preferences.vision.strategy === 'nonVisual') {
         throw new BrowserError(
           'browser: the configured non-visual strategy refuses coordinate clicks — pass a semantic target instead, e.g. target { by: "text", value: "Sign in" }, which locates the element from the DOM and clicks its centre',
           'BROWSER_NON_VISUAL_COORDINATES',
@@ -277,7 +343,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
    * @param signal - cancellation between points.
    * @returns how many points landed, and where it stopped if it did not finish.
    */
-  async clickSequence(
+  protected async clickSequence(
     session: BrowserSessionId,
     request: BrowserClickSequenceRequest,
     signal?: AbortSignal,
@@ -285,7 +351,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const s = this.session(session)
     const points = Array.isArray(request.points) ? request.points : []
     if (points.length === 0) return { clicked: 0 }
-    if (this.executionSource !== undefined && this.executionSource.current().preferences.vision.strategy === 'nonVisual') {
+    if (this.executionSource !== undefined && this.executionSource.live().preferences.vision.strategy === 'nonVisual') {
       throw new BrowserError(
         'browser: the configured non-visual strategy refuses coordinate clicks — pass a semantic target instead.',
         'BROWSER_NON_VISUAL_COORDINATES',
@@ -338,9 +404,9 @@ export abstract class ProviderInteraction extends ProviderObservation {
    * Type into the focused element, or focus a located element (css/text/xpath)
    * first and then insert the text.
    */
-  async type(
+  protected async type(
     session: BrowserSessionId,
-    request: BrowserTypeRequest | { readonly target: BrowserElementTarget },
+    request: BrowserTypeRequest,
     signal?: AbortSignal,
   ): Promise<BrowserTypeResult> {
     const s = this.session(session)
@@ -349,10 +415,11 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // goes to the handle `present` reports instead of this one.
     const locateHandle = this.activeTab(s).handle
     signal?.throwIfAborted()
-    const hasTarget = 'target' in request
+    const target = request.target
+    const hasTarget = target !== undefined
     if (hasTarget) {
       const locateMs = PROVIDER_TIMEOUTS.lookup
-      const script = this.buildTargetScript(request.target, locateMs, `
+      const script = this.buildTargetScript(target, locateMs, `
         el.focus()
         return { ok: true }
       `)
@@ -361,7 +428,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       const cursorPoint = scriptPoint(out)
       if (cursorPoint !== undefined) this.showCursor(locateTab.handle, cursorPoint.x, cursorPoint.y, 'click', 'type', true)
     }
-    const text = 'text' in request ? request.text : ''
+    const text = request.text
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     // Input.insertText goes through the Input domain: same display-surface
     // requirement as click/key. It also reports which view is active once the barrier has
@@ -403,7 +470,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */
-  async scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void> {
+  protected async scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -436,7 +503,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Press one named key (Enter/Tab/arrows/…) via CDP key events. */
-  async key(session: BrowserSessionId, request: BrowserKeyRequest, signal?: AbortSignal): Promise<void> {
+  protected async key(session: BrowserSessionId, request: BrowserKeyRequest, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
     signal?.throwIfAborted()
     const spec = KEY_SPECS[request.key]
@@ -481,7 +548,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
    * controlled inputs included) plus input/change events, handles
    * select/checkbox/radio/contenteditable, and optionally submits the form.
    */
-  async fillForm(session: BrowserSessionId, request: BrowserFillRequest, signal?: AbortSignal): Promise<BrowserFillResult> {
+  protected async fillForm(session: BrowserSessionId, request: BrowserFillRequest, signal?: AbortSignal): Promise<BrowserFillResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -520,90 +587,14 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // plain label was queried as a CSS selector.
     const resolvedSpec = { ...spec, by: spec.by ?? 'css' }
     return (sliceMs, last) => `(async () => {
+      ${DEEP_DOM_SOURCE}
+      ${TARGET_RESOLUTION_SOURCE}
       const spec = ${JSON.stringify(resolvedSpec)}
       const timeoutMs = ${String(timeoutMs)}
       const sliceMs = ${String(sliceMs)}
       const last = ${String(last)}
       const sleep = ms => new Promise(r => setTimeout(r, ms))
-      const isVisible = el => el instanceof HTMLElement && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0)
-      const ownText = el => Array.from(el.childNodes).filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent || '').join('').trim()
-      const depth = el => { let d = 0; let p = el.parentElement; while (p) { d++; p = p.parentElement } return d }
-      const match = () => {
-        const by = typeof spec.by === 'string' ? spec.by : 'css'
-        const value = String(spec.value ?? '')
-        // Named matchIndex rather than index: this whole function is one host-side template
-        // literal, so a bare name declared here can silently shadow a host binding of the
-        // same name and turn an inner reference into a type error.
-        const matchIndex = typeof spec.index === 'number' ? spec.index : 0
-        // An index that cannot address an element can never match on a later poll, exactly
-        // like a selector that fails to parse — so it must not look like a miss either. A
-        // negative index, the common "last one" shorthand, otherwise burned the caller's
-        // whole locate budget (10s) and then reported "element not found", which reads like a
-        // slow page rather than a bad argument.
-        // (No backticks in this comment: it lives inside a template literal.)
-        if (!Number.isInteger(matchIndex) || matchIndex < 0) {
-          throw new Error('target.index must be a non-negative integer, got ' + JSON.stringify(spec.index))
-        }
-        let els = []
-        // Every root this page exposes: the top document plus its shadow trees (recursively)
-        // and same-origin iframes. The snapshot and waitFor already walk all of them, so an
-        // element inside one is shown to the model and can be waited for — resolving a click or
-        // a fill used to look at the top document alone and answer "not found" for something
-        // the model had just been handed a reference to. The two must agree about what exists.
-        // (Kept in step with the collector in the snapshot script above.)
-        const allRoots = () => {
-          const roots = []
-          const seen = new Set()
-          const visit = doc => {
-            if (seen.has(doc)) return
-            seen.add(doc)
-            roots.push(doc)
-            for (const el of doc.querySelectorAll('*')) {
-              if (el.shadowRoot) visit(el.shadowRoot)
-              if (el.tagName === 'IFRAME') {
-                try { const d = el.contentDocument; if (d) visit(d) } catch { /* cross-origin */ }
-              }
-            }
-          }
-          visit(document)
-          return roots
-        }
-        const roots = allRoots()
-        if (by === 'css') {
-          // A selector that does not PARSE can never match on a later poll, so
-          // it must not look like a miss: the old "return null" kept the caller
-          // polling until the whole budget was gone, and "element not found
-          // after 10s" reads like a slow page while the real cause is a
-          // malformed selector (a label or plain text passed where one belongs).
-          // Parse on the top document first: a selector that does not PARSE must still be
-          // reported as a bad argument rather than as a miss, and that check is about syntax,
-          // not about which root holds the element.
-          try { document.querySelectorAll(value) }
-          catch (error) { throw new Error('invalid CSS selector ' + JSON.stringify(value) + ' (' + String((error && error.message) || error) + ')') }
-          for (const root of roots) els.push(...root.querySelectorAll(value))
-        } else if (by === 'xpath') {
-          try {
-            for (const root of roots) {
-              const snap = document.evaluate(value, root, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null)
-              for (let i = 0; i < snap.snapshotLength; i++) {
-                const n = snap.snapshotItem(i)
-                if (n instanceof Element) els.push(n)
-              }
-            }
-          } catch (error) { throw new Error('invalid XPath ' + JSON.stringify(value) + ' (' + String((error && error.message) || error) + ')') }
-        } else {
-          // '*' rather than 'body *': a shadow root and an iframe document have no body of
-          // their own to anchor to, and the visibility and own-text predicates below are what
-          // actually decide whether an element counts.
-          const all = roots.flatMap(root => [...root.querySelectorAll('*')])
-          const exact = all.filter(el => isVisible(el) && ownText(el) === value)
-          // Exact first, then contains; deepest element preferred (so a
-          // button inside a card wins over the card itself).
-          const pool = exact.length > 0 ? exact : all.filter(el => isVisible(el) && ownText(el).includes(value))
-          els = pool.sort((a, b) => depth(b) - depth(a))
-        }
-        return els[matchIndex] ?? null
-      }
+      const match = () => __dshResolveTarget(spec)
       const deadline = Date.now() + sliceMs
       let el = null
       for (;;) {
@@ -663,7 +654,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Set one element's value (native setter + input/change, React-friendly). */
-  async setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult> {
+  protected async setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -717,7 +708,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Check or uncheck one checkbox/radio. */
-  async check(session: BrowserSessionId, request: BrowserCheckRequest, signal?: AbortSignal): Promise<{ readonly checked: boolean }> {
+  protected async check(session: BrowserSessionId, request: BrowserCheckRequest, signal?: AbortSignal): Promise<{ readonly checked: boolean }> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -745,7 +736,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Select one option of a <select>, by value, visible text, or index. */
-  async selectOption(session: BrowserSessionId, request: BrowserSelectRequest, signal?: AbortSignal): Promise<BrowserSelectResult> {
+  protected async selectOption(session: BrowserSessionId, request: BrowserSelectRequest, signal?: AbortSignal): Promise<BrowserSelectResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -779,7 +770,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Clear one input/textarea/contenteditable (or uncheck a checkbox/radio). */
-  async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
+  protected async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -815,31 +806,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Read one element's current value (for verification). */
-  async getValue(session: BrowserSessionId, request: BrowserGetValueRequest, signal?: AbortSignal): Promise<BrowserGetValueResult> {
-    const s = this.session(session)
-    const tab = this.activeTab(s)
-    signal?.throwIfAborted()
-    const timeoutMs = request.timeoutMs ?? PROVIDER_TIMEOUTS.interaction
-    const body = `
-      const type = (el.type || '').toLowerCase()
-      if (type === 'password') return { ok: true, value: null }
-      if (type === 'checkbox' || type === 'radio') return { ok: true, value: null, checked: el.checked }
-      if (el.tagName === 'SELECT') {
-        const o = el.options[el.selectedIndex]
-        return { ok: true, value: el.value, selectedText: o ? (o.textContent || '').trim() : null }
-      }
-      const v = el.value !== undefined ? el.value : el.textContent
-      return { ok: true, value: v === undefined || v === null ? null : String(v) }
-    `
-    const script = this.buildTargetScript(request.target, timeoutMs, body)
-    const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_GET_VALUE_FAILED', 'browser: getValue')
-    this.record(s, 'getValue', { target: request.target }, true)
-    return {
-      value: out.value === null || out.value === undefined ? null : String(out.value),
-      ...out.checked !== undefined ? { checked: out.checked === true } : {},
-      ...out.selectedText !== undefined && out.selectedText !== null ? { selectedText: String(out.selectedText) } : {},
-    }
-  }
+
 
   /**
    * Show the synthetic pointer on a view, unless the user switched it off. The

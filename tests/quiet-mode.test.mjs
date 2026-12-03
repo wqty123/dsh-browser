@@ -9,7 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -101,6 +101,37 @@ test('quiet mode asks the carrier to present without raising', async () => {
 
   assert.deepEqual(host.seen.presentView.at(-1), { quiet: true }, 'input still presents, but quietly')
   assert.deepEqual(host.seen.showView.at(-1), { quiet: true }, 'the follow-up show is quiet too')
+})
+
+
+
+test('a batch navigation inherits the session background presentation', async () => {
+  const { p, host } = providerWith(false)
+  const sid = await p.open()
+  p.sessions.get(sid).presentation = 'background'
+  host.seen.presentView.length = 0
+  host.seen.showView.length = 0
+
+  p.adoptMatchingPage = async (session, _url, _tab, _navigation, _signal, user) => {
+    p.showActive(session, true, user)
+    return true
+  }
+  await p.openUrl(sid, { url: 'https://example.test/next' })
+
+  assert.deepEqual(host.seen.showView.at(-1), { quiet: true, select: true }, 'the navigation does not reveal the window')
+})
+
+test('background presentation keeps a session quiet even when quiet mode is off', async () => {
+  const { p, host } = providerWith(false)
+  const sid = await p.open()
+  p.sessions.get(sid).presentation = 'background'
+  host.seen.presentView.length = 0
+  host.seen.showView.length = 0
+
+  await p.click(sid, { x: 10, y: 20 })
+
+  assert.deepEqual(host.seen.presentView.at(-1), { quiet: true }, 'background input never raises the window')
+  assert.deepEqual(host.seen.showView.at(-1), { quiet: true }, 'the follow-up presentation stays background')
 })
 
 test('quiet mode takes a screenshot without presenting the page at all', async () => {
@@ -538,6 +569,38 @@ test('in quiet mode an agent tab switch never asks to restore the window; a pers
   host.seen.showView.length = 0
   await p.handleUserAction({ type: 'activateTab', windowId: sid, viewId: 'view1' }, true)
   assert.deepEqual(host.seen.showView.at(-1), { quiet: true, select: true, user: true }, 'a tab click in the panel is the person selecting it')
+})
+
+
+
+test('a carrier without a quiet-window reveal escalates by selecting the challenged tab', async () => {
+  const { p, host } = providerWith(true)
+  const sid = await p.open('owner')
+  const session = p.sessions.get(sid)
+  session.tabs[0].url = 'https://example.test/challenge'
+  host.seen.presentView.length = 0
+  host.seen.showView.length = 0
+
+  const [target] = p.takeoverTargets('owner')
+  assert.equal(await target.reveal(), true)
+
+  assert.deepEqual(host.seen.showView.at(-1), { quiet: true, select: true, user: true })
+})
+
+test('a takeover reveal follows quiet mode: focus when off, presence without activation when on', async () => {
+  for (const quiet of [false, true]) {
+    const { p, host } = providerWith(quiet)
+    const seen = []
+    host.revealQuietWindow = async (_handle, options) => { seen.push(options); return true }
+    const sid = await p.open('owner')
+    const session = p.sessions.get(sid)
+    session.tabs[0].url = 'https://example.test/'
+    const [target] = p.takeoverTargets('owner')
+    assert.equal(await target.reveal(), true)
+    if (quiet) assert.equal('select' in seen[0], false, 'quiet takeover appears without taking focus')
+    else assert.equal(seen[0].select, true, 'non-quiet takeover may take focus')
+    await p.close(sid)
+  }
 })
 
 test('revealing a closed quiet tab never opens a replacement page', async t => {

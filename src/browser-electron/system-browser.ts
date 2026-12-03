@@ -1,6 +1,7 @@
 import { PATH_NAMES, INSTALL_LOCATIONS } from '../../assets/browser-products.mjs'
 import { CARRIER_CALL_TIMEOUT_MS, cdpVersionUrl, CDP_DEFAULT_ATTACH_PORT, CDP_ATTACH_PROBE_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { readFileSync, rmSync, statSync } from 'node:fs'
+import { Buffer } from 'node:buffer'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { acquireProfileLease, type ProfileLease } from './profile-lease.ts'
@@ -37,9 +38,28 @@ import {
   type WindowGeometry,
 } from './system-browser-detection.ts'
 import { SystemBrowserLifecycle } from './system-browser-lifecycle.ts'
+import { writeFileNoReplace } from './file-write.ts'
+import { DOWNLOAD_JOB_CHUNK_BYTES, MAX_DOWNLOAD_BYTES, pageDownloadBase64, pageDownloadChunkBytes, pageDownloadChunkExpression, pageDownloadDiscardExpression, pageDownloadSize, pageDownloadStartExpression, pageDownloadStatusExpression, pageDownloadValue, type PageDownloadStatus } from './page-download.ts'
 
-export { detectBrowser, searchSummary } from './system-browser-detection.ts'
+export { detectBrowser, resolveLaunchMode, searchSummary } from './system-browser-detection.ts'
 export type { BrowserChannel, BrowserLauncher, DetectedBrowser, SystemBrowserLaunchDiagnostic } from './system-browser-detection.ts'
+
+const CDP_CLOSE_GRACE_MS = 1_000
+
+function closeCdpClient(client: CdpClient): Promise<void> {
+  client.close()
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, CDP_CLOSE_GRACE_MS)
+    timer.unref?.()
+    void client.whenClosed().then(() => {
+      clearTimeout(timer)
+      resolve()
+    }, () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
 
 export class SystemBrowserViewHost extends SystemBrowserLifecycle implements ElectronBrowserViewHost {
   /**
@@ -121,7 +141,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
     // later view is an explicit additional/replacement tab and must get its own target instead.
     if (this.viewSessions.has(sessionKey)) this.freshTargetViews.add(viewId)
     else this.viewSessions.add(sessionKey)
-    return {
+    const handle: ElectronViewHandle = {
       id: viewId,
       // This is the real browser, not Electron: CDP's JPEG encoder works here, so the
       // provider may pass format and quality through instead of falling back to PNG.
@@ -228,6 +248,54 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       }
       },
     }
+    handle.download = async (url, savePath, options) => {
+      const jobId = randomUUID()
+      const started = await handle.sendCommand('Runtime.evaluate', {
+        expression: pageDownloadStartExpression(url, jobId),
+        returnByValue: true,
+      }, options)
+      const id = pageDownloadValue<string>(started)
+      // The source page must already exist for every subsequent read. Passing initialize:false
+      // keeps a user-closed tab closed instead of letting the transport recreate it as a blank tab.
+      const attached = { ...options, initialize: false }
+      try {
+        let size = 0
+        for (;;) {
+          options?.signal?.throwIfAborted()
+          if (options?.deadline !== undefined && Date.now() >= options.deadline) throw new Error('dsh-builtin-browser: download timed out')
+          const polled = await handle.sendCommand('Runtime.evaluate', {
+            expression: pageDownloadStatusExpression(id),
+            returnByValue: true,
+          }, attached)
+          const status = pageDownloadValue<PageDownloadStatus>(polled)
+          if (status.status === 'ready') {
+            size = pageDownloadSize(status, MAX_DOWNLOAD_BYTES)
+            break
+          }
+          if (status.status === 'error') throw new Error(`download failed: ${status.error || 'page download failed'}`)
+          if (status.status === 'missing') throw new Error('download failed: page download job disappeared (the page may have navigated)')
+          await new Promise(resolve => setTimeout(resolve, 200))
+        }
+        const chunks: Buffer[] = []
+        for (let offset = 0; offset < size; offset += DOWNLOAD_JOB_CHUNK_BYTES) {
+          options?.signal?.throwIfAborted()
+          const expected = Math.min(DOWNLOAD_JOB_CHUNK_BYTES, size - offset)
+          const chunk = await handle.sendCommand('Runtime.evaluate', {
+            expression: pageDownloadChunkExpression(id, offset),
+            awaitPromise: true,
+            returnByValue: true,
+          }, attached)
+          chunks.push(pageDownloadChunkBytes(chunk, expected))
+        }
+        writeFileNoReplace(savePath, Buffer.concat(chunks, size))
+      } finally {
+        void handle.sendCommand('Runtime.evaluate', {
+          expression: pageDownloadDiscardExpression(id),
+          returnByValue: true,
+        }, { ...options, initialize: false }).catch(() => {})
+      }
+    }
+    return handle
   }
 
   destroyView(handle: ElectronViewHandle, _options?: { readonly keepPage?: boolean }): void {
@@ -328,15 +396,19 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
 
   /**
    * Close the browser we launched, if we ever launched one.
+   *
+   * Teardown is awaitable and bounded: callers that own process shutdown must not finish while
+   * the CDP socket and browser child are still active handles, but a browser that refuses every
+   * close path must not keep the host alive forever either.
    */
-  dispose(): void {
+  dispose(): Promise<void> {
     this.stopForeground()
-    if (this.disposed) return
+    if (this.disposal !== undefined) return this.disposal
     this.disposed = true
     const client = this.client
     this.forgetBrowserState()
     this.client = undefined
-    const disconnect = async (): Promise<void> => {
+    const disconnect = (async (): Promise<void> => {
       if (!client) return
       const owner = this.ownedClients.get(client)
       try {
@@ -346,9 +418,8 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
             && await this.ownership.verify(owner)) await client.send('Browser.close', {}, undefined, 1000)
         }
       } catch { /* An unverified endpoint is detach-only. */ }
-      finally { client.close() }
-    }
-    void disconnect()
+      finally { await closeCdpClient(client) }
+    })()
     const doomed = [this.child, ...this.stubborn.splice(0)].filter(
       (entry): entry is ChildProcess => entry !== undefined,
     )
@@ -360,7 +431,12 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       dying.once('exit', () => { clearTimeout(timer) })
     }
     const ephemeral = this.ephemeralDir
+    let cleanupStarted = false
+    let finishCleanup!: () => void
+    const cleanupSettled = new Promise<void>(resolve => { finishCleanup = resolve })
     const cleanup = (): void => {
+      if (cleanupStarted) return
+      cleanupStarted = true
       void (async () => {
         const removeProfile = (): void => {
           if (ephemeral !== undefined && doomed.length > 0 && doomed.every(child => this.ownership.ownsDirectory(child, ephemeral) && this.ownedChildren.has(child)
@@ -370,6 +446,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
         else removeProfile()
         this.profileLease = undefined
       })().catch(error => process.stderr.write(`[dsh-browser] profile release failed: ${String(error)}\n`))
+        .finally(finishCleanup)
     }
     const live = doomed.filter(child => child.exitCode === null && child.signalCode === null)
     if (live.length > 0) {
@@ -378,11 +455,21 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
         remaining.delete(child)
         if (remaining.size === 0) cleanup()
       })
+      // A process that ignores Browser.close gets a kill after CLOSE_GRACE_MS; if even that never
+      // produces an exit event, teardown still settles so process shutdown cannot hang behind it.
+      const abandon = setTimeout(() => {
+        remaining.clear()
+        cleanup()
+      }, CLOSE_GRACE_MS + EXIT_GRACE_MS)
+      abandon.unref?.()
+      for (const child of live) child.once('exit', () => { if (remaining.size === 0) clearTimeout(abandon) })
     } else if (client !== undefined) {
-      void client.whenClosed().then(cleanup)
+      void disconnect.then(cleanup, cleanup)
     } else {
       cleanup()
     }
+    this.disposal = Promise.allSettled([disconnect, cleanupSettled]).then(() => {})
+    return this.disposal
   }
 
   /**

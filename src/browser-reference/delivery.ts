@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto'
 import { referenceOwnerKey } from '../reference-owner.ts'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, openSync, readSync, closeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { dshHome } from '../browser-electron/paths.ts'
+import { dshHome } from '../host/paths.ts'
 import type { BrowserReference, BrowserReferencePart } from './types.ts'
 
 /** Where the delivery log lives, beside the reference store. */

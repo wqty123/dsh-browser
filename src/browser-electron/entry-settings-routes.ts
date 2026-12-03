@@ -5,8 +5,8 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { BROWSER_PROFILE_DIR, COOKIE_STATUS_ROUTE, CREDENTIALS_ROUTE, SETTINGS_ROUTE } from '../../assets/browser-policy.mjs'
 import { carrierSettingsKey } from './entry-support.ts'
-import type { SettingsStore } from './settings-store.ts'
-import { sameOrigin } from './settings-route.ts'
+import type { SettingsStore } from '../host/settings-store.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import {
   authenticatedRoute,
   isDirectLoopback,
@@ -14,10 +14,11 @@ import {
   type BrowserConnection,
   type BrowserHttpHandler,
   type BrowserPairingConnection,
-} from './authenticated-route.ts'
-import { writeJsonText } from './json-reply.ts'
-import { readTextBody } from './http-body.ts'
+} from '../host/authenticated-route.ts'
+import { writeJsonText } from '../host/json-reply.ts'
+import { readTextBody } from '../host/http-body.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
+import { openCredentialVault } from '../host/credential-vault.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
 
 /**
@@ -123,7 +124,7 @@ export function installSettingsRoute(
         kind: 'exact',
         path: CREDENTIALS_ROUTE,
         auth: 'required',
-        handler: authenticated(ctx, (request, response) => handleCredentialsRequest(request, response)),
+        handler: authenticated(ctx, (request, response) => handleCredentialsRequest(request, response, () => openCredentialVault(undefined, undefined, { keyProtection: settings.get().credentials.keyProtection }))),
       }, 'dsh-builtin-browser: credentials'))
       host.effect(() => host.webServer.register({
         kind: 'exact',

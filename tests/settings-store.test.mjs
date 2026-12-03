@@ -9,7 +9,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { DEFAULT_SETTINGS, SettingsStore, resolveSettings } from '../lib/browser-electron/settings-store.js'
+import { HistoryStore } from '../lib/host/history-store.js'
+import { DEFAULT_SETTINGS, SettingsStore, resolveSettings } from '../lib/host/settings-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
@@ -132,7 +133,7 @@ test('update merges, persists, and reads back', () => {
 
 test('independent processes serialize read-merge-write settings updates', async () => {
   const file = settingsFile()
-  const moduleUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '../lib/browser-electron/settings-store.js')).href
+  const moduleUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '../lib/host/settings-store.js')).href
   const child = `
     import { SettingsStore } from ${JSON.stringify(moduleUrl)}
     const [file, worker] = process.argv.slice(1)
@@ -186,7 +187,7 @@ test('the provider honours a settings switch flipped at runtime', async () => {
   let settings = { ...DEFAULT_SETTINGS, history: { ...DEFAULT_SETTINGS.history, enabled: true } }
   const history = join(mkdtempSync(join(tmpdir(), 'dsh-settings-hist-')), 'history.jsonl')
   const p = new ElectronBrowserProvider(makeHost(), {
-    history: { file: history },
+    visitedHistory: new HistoryStore(history),
     execution: executionAuthorityForSettings(() => settings),
   })
   const sid = await p.open()
@@ -215,4 +216,37 @@ test('a settings file written with a UTF-8 BOM is still honoured', () => {
   assert.equal(settings.ui.autoExpandOnce, false, 'so did the switches')
   assert.equal(settings.ui.virtualCursor, false)
   assert.equal(settings.history.enabled, DEFAULT_SETTINGS.history.enabled, 'unspecified fields keep defaults')
+})
+
+
+test('settings writes carry a schema envelope while legacy unversioned documents still read', () => {
+  const file = settingsFile()
+  const store = new SettingsStore(file)
+  store.update({ ui: { quiet: true } })
+  const written = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(written.schema, 'dsh.browser.settings/v1')
+  assert.equal(written.ui.quiet, true)
+
+  writeFileSync(file, JSON.stringify({ ui: { quiet: false }, credentials: { allowRead: true } }))
+  const legacy = new SettingsStore(file).get()
+  assert.equal(legacy.ui.quiet, false)
+  assert.equal(legacy.credentials.allowRead, true)
+})
+
+test('an unknown future settings schema fails closed instead of being reinterpreted', () => {
+  const file = settingsFile()
+  writeFileSync(file, JSON.stringify({ schema: 'dsh.browser.settings/v99', credentials: { allowRead: true }, actions: { allowExecute: true } }))
+  const settings = new SettingsStore(file).get()
+  assert.equal(settings.credentials.allowRead, false)
+  assert.equal(settings.actions.allowExecute, false)
+  assert.equal(settings.actions.allowDownload, false)
+})
+
+
+test('an unsupported settings schema is never overwritten by a later settings edit', () => {
+  const file = settingsFile()
+  const original = JSON.stringify({ schema: 'dsh.browser.settings/v99', customFutureSection: { keep: true }, credentials: { allowRead: true } }, null, 2) + '\n'
+  writeFileSync(file, original)
+  assert.throws(() => new SettingsStore(file).update({ ui: { quiet: true } }), /schema is not supported|settings could not be saved/)
+  assert.equal(readFileSync(file, 'utf8'), original)
 })

@@ -20,11 +20,12 @@
  * @module dsh-browser/browser-electron/virtual-cursor
  */
 
+import { CURSOR_ID } from '../browser/page-overlay.ts'
+
+export { CURSOR_ID }
+
 /** What the pointer is doing at the reported point. */
 export type CursorAction = 'move' | 'click'
-
-/** Element id of the overlay root, stable so repeat calls update one node. */
-export const CURSOR_ID = '__dsh_agent_cursor__'
 
 /**
  * Where the overlay was last placed, so an unchanged position is not repainted.

@@ -1,9 +1,9 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserContentRequest, BrowserContentResult, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
+import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { challengeDetectSource } from '../browser/anti-bot.ts'
-import { PROVIDER_TIMEOUTS, TARGET_SCRIPT_GRACE_MS, delay, pagePollSlice, withTimeout, handleSendEvaluate } from './provider-core.ts'
+import { PROVIDER_TIMEOUTS, TARGET_SCRIPT_GRACE_MS, delay, pagePollSlice, withTimeout, handleSendEvaluate, operationCommandOptions } from './provider-core.ts'
 import { ProviderNavigation } from './provider-navigation.ts'
 
 /** Page-context block / human-verification detection; the classifier lives in `browser/anti-bot.ts`. */
@@ -20,7 +20,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
    * in the CURRENT document, so after a navigation the old document may
    * briefly answer; pass the expected `url` to disambiguate.
    */
-  async waitFor(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult> {
+  protected async waitForOperation(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult> {
     const tab = this.activeTab(this.session(session))
     signal?.throwIfAborted()
     const timeoutMs = request.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS
@@ -81,7 +81,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
   }
 
   /** Produce an AI-friendly snapshot of the active tab. */
-  async snapshot(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
+  protected async snapshotOperation(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -232,7 +232,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
     let result: { ok: true; value: unknown } | { ok: false; exception: string }
     try {
       result = await withTimeout(
-        handleSendEvaluate(tab.handle, script),
+        handleSendEvaluate(tab.handle, script, signal, operationCommandOptions(timeoutMs, signal)),
         timeoutMs,
         signal,
         `browser: snapshot timed out after ${timeoutMs}ms`,
@@ -262,7 +262,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
    * opaque. Coordinates are top-document viewport-relative, so a node can
    * also be driven by click/type.
    */
-  async a11y(session: BrowserSessionId, request: BrowserA11yRequest, signal?: AbortSignal): Promise<BrowserA11yResult> {
+  protected async a11yOperation(session: BrowserSessionId, request: BrowserA11yRequest, signal?: AbortSignal): Promise<BrowserA11yResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -273,19 +273,34 @@ export abstract class ProviderObservation extends ProviderNavigation {
     // 150 rather than 500. The cap fills on any real page, and 500 nodes measured 38,953
       // characters — 10k-13k tokens for a single call. A caller that needs more asks for it.
       const maxNodes = Math.max(10, Math.min(5000, Math.floor(request.maxNodes ?? 150)))
+    const selector = typeof request.selector === 'string' && request.selector.trim() !== '' ? request.selector : undefined
     const script = `(() => {
       const includeHidden = ${String(includeHidden)}
       const maxNodes = ${String(maxNodes)}
+      const scopeSelector = ${JSON.stringify(selector ?? '')}
       const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE'])
       const ACTIONABLE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'slider', 'spinbutton', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'switch', 'option', 'summary', 'treeitem', 'scrollbar'])
       const CONTENT_NAMED = new Set(['button', 'link', 'heading', 'summary', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'treeitem', 'option', 'listitem', 'switch', 'checkbox', 'radio', 'searchbox', 'textbox'])
       const out = []
       const seen = new Set()
-      const ownText = (el) => Array.from(el.childNodes).filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent || '').join('').trim()
-      const visible = (el) => {
-        const r = el.getBoundingClientRect()
+      const labelMaps = new WeakMap()
+      const visibleNameText = (el) => String(el.textContent || '').replace(/\\s+/g, ' ').trim()
+      const labelFor = (el) => {
+        const doc = el.ownerDocument
+        let labels = labelMaps.get(doc)
+        if (labels === undefined) {
+          labels = new Map()
+          for (const label of doc.querySelectorAll('label[for]')) {
+            const target = label.getAttribute('for')
+            if (target && !labels.has(target)) labels.set(target, label)
+          }
+          labelMaps.set(doc, labels)
+        }
+        return labels.get(el.id)
+      }
+      const visible = (el, rect) => {
         const cs = getComputedStyle(el)
-        return r.width >= 4 && r.height >= 4 && cs.visibility !== 'hidden' && cs.display !== 'none'
+        return rect.w >= 4 && rect.h >= 4 && cs.visibility !== 'hidden' && cs.display !== 'none'
       }
       const roleOf = (el) => {
         const computed = el.computedRole
@@ -328,7 +343,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (aria) return aria
         const labelledby = el.getAttribute('aria-labelledby')
         if (labelledby) {
-          const ref = document.getElementById(labelledby.split(/\\s+/)[0])
+          const ref = el.ownerDocument.getElementById(labelledby.split(/\\s+/)[0])
           if (ref) {
             const t = (ref.textContent || '').trim()
             if (t) return t
@@ -338,11 +353,14 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (el.hasAttribute('title')) return el.getAttribute('title')
         if (el.placeholder) return el.placeholder
         if (CONTENT_NAMED.has(role)) {
-          const t = ownText(el)
+          // Accessible names include descendant text: a button whose label lives in a span is
+          // still named by that label. Reading only direct text nodes leaves the a11y tree blank
+          // for exactly the composed buttons semantic targeting is supposed to reach.
+          const t = visibleNameText(el)
           if (t) return t
         }
         if (el.id) {
-          const lbl = document.querySelector('label[for=' + JSON.stringify(el.id) + ']')
+          const lbl = labelFor(el)
           if (lbl) {
             const t = (lbl.textContent || '').trim()
             if (t) return t
@@ -374,10 +392,15 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (pressed === 'true') st.push('pressed')
         return st
       }
-      const depthOf = (el) => {
+      const depthOf = (el, stopAt) => {
+        if (el === stopAt) return 0
         let d = 0
         let p = el.parentElement
-        while (p) { d++; p = p.parentElement }
+        while (p) {
+          d++
+          if (p === stopAt) return d
+          p = p.parentElement
+        }
         return d
       }
       const absRect = (el, doc) => {
@@ -391,49 +414,86 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         return { x, y, w: r.width, h: r.height }
       }
-      const walk = (doc, inFrame, baseDepth) => {
-        if (seen.has(doc)) return
-        seen.add(doc)
-        for (const el of doc.querySelectorAll('*')) {
+      const emitted = new Set()
+      const consider = (el, inFrame, baseDepth, stopAt) => {
+        if (out.length >= maxNodes || emitted.has(el)) return
+        if (SKIP.has(el.tagName)) return
+        const role = roleOf(el)
+        if (role === 'none' || role === 'presentation' || role === 'generic') return
+        const name = nameOf(el, role)
+        if (!name && !ACTIONABLE.has(role)) return
+        const a = absRect(el, el.ownerDocument)
+        if (!includeHidden && !visible(el, a)) return
+        emitted.add(el)
+        out.push({
+          ref: out.length + 1,
+          role,
+          name: name.slice(0, 120),
+          value: valueOf(el),
+          states: statesOf(el),
+          depth: baseDepth + depthOf(el, stopAt),
+          // Same derivation as the snapshot collector: an id or a name is what makes a node
+          // something the caller can point at without guessing at its text. The tool-layer
+          // schema declared this field before this line existed, so the schema was promising
+          // a value the tool never sent.
+          selector: el.id ? '#' + CSS.escape(el.id) : (el.name ? '[name=' + JSON.stringify(el.name) + ']' : ''),
+          tag: el.tagName.toLowerCase(),
+          x: Math.round(a.x + a.w / 2),
+          y: Math.round(a.y + a.h / 2),
+          ...inFrame ? { frame: true } : {},
+        })
+      }
+      const walkWithin = (root, inFrame, baseDepth, stopAt) => {
+        if ((root.nodeType === 9 || root.nodeType === 11)) {
+          if (seen.has(root)) return
+          seen.add(root)
+        }
+        for (const el of root.querySelectorAll('*')) {
           if (out.length >= maxNodes) return
           if (SKIP.has(el.tagName)) continue
-          if (el.shadowRoot) walk(el.shadowRoot, inFrame, baseDepth + 1)
+          if (el.shadowRoot) walkWithin(el.shadowRoot, inFrame, baseDepth + 1, stopAt)
           if (el.tagName === 'IFRAME') {
-            try { const d = el.contentDocument; if (d) walk(d, true, baseDepth + 1) } catch { /* cross-origin */ }
+            try { const d = el.contentDocument; if (d) walkWithin(d, true, baseDepth + 1, stopAt) } catch { /* cross-origin */ }
           }
-          const role = roleOf(el)
-          if (role === 'none' || role === 'presentation' || role === 'generic') continue
-          if (!includeHidden && !visible(el)) continue
-          const name = nameOf(el, role)
-          if (!name && !ACTIONABLE.has(role)) continue
-          const a = absRect(el, el.ownerDocument)
-          out.push({
-            ref: out.length + 1,
-            role,
-            name: name.slice(0, 120),
-            value: valueOf(el),
-            states: statesOf(el),
-            depth: baseDepth + depthOf(el),
-            // Same derivation as the snapshot collector: an id or a name is what makes a node
-            // something the caller can point at without guessing at its text. The tool-layer
-            // schema declared this field before this line existed, so the schema was promising
-            // a value the tool never sent.
-            selector: el.id ? '#' + CSS.escape(el.id) : (el.name ? '[name=' + JSON.stringify(el.name) + ']' : ''),
-            tag: el.tagName.toLowerCase(),
-            x: Math.round(a.x + a.w / 2),
-            y: Math.round(a.y + a.h / 2),
-            ...inFrame ? { frame: true } : {},
-          })
+          consider(el, inFrame, baseDepth, stopAt)
         }
       }
-      walk(document, false, 0)
+      if (scopeSelector !== '') {
+        // Validate once against the top document: a selector that cannot parse is a bad argument,
+        // not an empty tree. Collection below evaluates it inside every reachable root as well.
+        document.querySelectorAll(scopeSelector)
+        const entries = []
+        const collectRoots = (root, inFrame, baseDepth) => {
+          if (seen.has(root)) return
+          seen.add(root)
+          entries.push({ root, inFrame, baseDepth })
+          for (const el of root.querySelectorAll('*')) {
+            if (el.shadowRoot) collectRoots(el.shadowRoot, inFrame, baseDepth + 1)
+            if (el.tagName === 'IFRAME') {
+              try { const d = el.contentDocument; if (d) collectRoots(d, true, baseDepth + 1) } catch { /* cross-origin */ }
+            }
+          }
+        }
+        collectRoots(document, false, 0)
+        seen.clear()
+        const scopes = []
+        for (const entry of entries) {
+          for (const el of entry.root.querySelectorAll(scopeSelector)) scopes.push({ el, inFrame: entry.inFrame, baseDepth: entry.baseDepth })
+        }
+        for (const scope of scopes) {
+          consider(scope.el, scope.inFrame, scope.baseDepth, scope.el)
+          walkWithin(scope.el, scope.inFrame, scope.baseDepth, scope.el)
+        }
+      } else {
+        walkWithin(document, false, 0)
+      }
       return { url: location.href, title: document.title || undefined, count: out.length, nodes: out, truncated: out.length >= maxNodes }
     })()`
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     let result: { ok: true; value: unknown } | { ok: false; exception: string }
     try {
       result = await withTimeout(
-        handleSendEvaluate(tab.handle, script),
+        handleSendEvaluate(tab.handle, script, signal, operationCommandOptions(timeoutMs, signal)),
         timeoutMs,
         signal,
         `browser: a11y timed out after ${timeoutMs}ms`,
@@ -457,13 +517,13 @@ export abstract class ProviderObservation extends ProviderNavigation {
   }
 
   /** Check whether a human-verification challenge is blocking the active tab. */
-  async detectChallenge(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserChallenge> {
+  protected async detectChallengeOperation(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserChallenge> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
     const timeoutMs = PROVIDER_TIMEOUTS.action
     const result = await withTimeout(
-      handleSendEvaluate(tab.handle, CHALLENGE_DETECT_EXPRESSION),
+      handleSendEvaluate(tab.handle, CHALLENGE_DETECT_EXPRESSION, signal, operationCommandOptions(timeoutMs, signal)),
       timeoutMs,
       signal,
       `browser: challenge detection timed out after ${timeoutMs}ms`,
@@ -482,186 +542,6 @@ export abstract class ProviderObservation extends ProviderNavigation {
     }
   }
 
-  /** Fetch page content in a requested format. */
-  async content(session: BrowserSessionId, request: BrowserContentRequest, signal?: AbortSignal): Promise<BrowserContentResult> {
-    const tab = this.activeTab(this.session(session))
-    signal?.throwIfAborted()
-    const selector = request.selector ?? ''
-    const format = request.format
-    // Per-format caps. A full HTML document is enormous, but the same limit applied to
-    // plain text is no limit at all (a whole page of text measured 25,882 characters).
-    // This bounds the common case instead of letting one call spend 25k-33k tokens.
-    //
-    // The plugin config overrides the lot when it is set — see `contentMaxChars`. The caller's
-    // own `maxChars` still outranks both: an explicit per-call bound is the most specific
-    // statement of intent there is.
-    const maxChars = request.maxChars
-      ?? this.contentMaxChars
-      ?? (format === 'html' || format === 'json' ? 50_000 : 20_000)
-    const script = `(() => {${DEEP_DOM_SOURCE}
-      const root = ${selector === '' ? 'document.body' : `__dshQuery(${JSON.stringify(selector)})`}
-      if (!root) return { ok: false, reason: 'selector not found' }
-      const fmt = ${JSON.stringify(format)}
-      // Both walkers pierce shadow roots and same-origin iframes (cross-origin
-      // iframes stay opaque — the browser forbids reading them).
-      let content = ''
-      if (fmt === 'txt') {
-        // Prefer the browser's own rendered text.
-        //
-        // Walking text nodes and joining them is not equivalent: pages that wrap
-        // every character in its own element — one-character spans for a
-        // per-character animation, which is common — produce one text node per
-        // letter, and joining those with spaces turns every word into a column of
-        // letters. The rendered text reassembles them the way a reader sees them,
-        // and it also honours visibility, so hidden text does not leak out.
-        // (No backticks in this comment: it lives inside a template literal.)
-        const rendered = typeof root.innerText === 'string' ? root.innerText : ''
-        if (rendered.trim() !== '') {
-          content = rendered
-        } else {
-          // Fallback for nodes without layout (a detached root, or a fragment):
-          // collect text directly, still piercing shadow roots and same-origin
-          // iframes, and join without inventing separators beyond what the markup
-          // already implies.
-          const parts = []
-          const textWalk = (node) => {
-            if (node.nodeType === Node.TEXT_NODE) { const t = (node.textContent || '').trim(); if (t) parts.push(t); return }
-            if (node.nodeType !== Node.ELEMENT_NODE) return
-            const tag = node.tagName.toLowerCase()
-            if (tag === 'script' || tag === 'style' || tag === 'noscript') return
-            if (tag === 'iframe') {
-              try { const d = node.contentDocument; if (d && d.body) for (const c of d.body.childNodes) textWalk(c) } catch { /* cross-origin */ }
-              return
-            }
-            if (node.shadowRoot) for (const c of node.shadowRoot.childNodes) textWalk(c)
-            for (const child of node.childNodes) textWalk(child)
-          }
-          textWalk(root)
-          content = parts.join(' ')
-        }
-      }
-      else if (fmt === 'html') content = root.outerHTML || ''
-      // A DOM element has no own enumerable properties — everything lives on the prototype
-      // chain — so JSON.stringify(root) is always "{}". That is not a structured view of
-      // the page, it is an empty object the caller will read as "no data here" and then
-      // retry with other selectors. Serialise the markup instead, which is what a caller
-      // asking for JSON of an element can actually use.
-      else if (fmt === 'json') content = JSON.stringify({ html: root.outerHTML, tag: root.tagName.toLowerCase() })
-      else {
-        // markdown: headings, paragraphs, links, lists (best-effort)
-        const parts = []
-        const walk = (node) => {
-          if (node.nodeType === Node.TEXT_NODE) { const t = (node.textContent || '').trim(); if (t) parts.push(t); return }
-          if (node.nodeType !== Node.ELEMENT_NODE) return
-          const tag = node.tagName.toLowerCase()
-          if (tag === 'script' || tag === 'style' || tag === 'noscript') return
-          if (tag === 'iframe') {
-            try { const d = node.contentDocument; if (d && d.body) for (const c of d.body.childNodes) walk(c) } catch { /* cross-origin */ }
-            return
-          }
-          if (node.shadowRoot) for (const c of node.shadowRoot.childNodes) walk(c)
-          if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') parts.push('\\n' + '#'.repeat(Number(tag[1])) + ' ' + (node.textContent || '').trim() + '\\n')
-          else if (tag === 'a') { const t = (node.textContent || '').trim(); if (t) parts.push('[' + t + '](' + (node.href || '') + ')') }
-          else if (tag === 'li') parts.push('  - ' + (node.textContent || '').trim())
-          else if (tag === 'p' || tag === 'div' || tag === 'section' || tag === 'article') { const t = (node.textContent || '').trim(); if (t) parts.push(t + '\\n') }
-          else { for (const child of node.childNodes) walk(child) }
-        }
-        walk(root)
-        // Join without a separator: each part already carries its own trailing
-        // newline, so a space join would smear headings/links into run-on text.
-        content = parts.join('')
-      }
-      const truncated = content.length > ${String(maxChars)}
-      return { ok: true, content: content.slice(0, ${String(maxChars)}), truncated }
-    })()`
-    // Honor a per-call timeout: content evaluation can hang on a heavy page,
-    // so a caller-supplied budget bounds it. Unlike a bare signal entry check,
-    // withTimeout also interrupts a call already in flight.
-    const timeoutMs = request.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS
-    const result = await withTimeout(
-      handleSendEvaluate(tab.handle, script),
-      timeoutMs,
-      signal,
-      `browser: content timed out after ${timeoutMs}ms`,
-      timedOut => { this.interrupt(tab.handle, timedOut) },
-    )
-    if (!result.ok) throw new BrowserError(`browser: content evaluation failed: ${result.exception}`, 'BROWSER_CONTENT_FAILED')
-    const value = result.value as { ok: boolean; reason?: string; content?: string; truncated?: boolean }
-    if (!value.ok) throw new BrowserError(`browser: content fetch failed: ${value.reason ?? 'unknown'}`, 'BROWSER_CONTENT_FAILED')
-    return { content: value.content ?? '', truncated: value.truncated ?? false }
-  }
 
-  /**
-   * Extract structured data from repeated DOM items (static CSS, CSP-safe —
-   * no arbitrary code runs). Waits for the item selector, then maps each item
-   * through the field selectors; `selector@attr` reads an attribute instead
-   * of text (`a@href` yields an absolute URL).
-   */
-  async scrape(session: BrowserSessionId, request: BrowserScrapeRequest, signal?: AbortSignal): Promise<BrowserScrapeResult> {
-    const s = this.session(session)
-    const tab = this.activeTab(s)
-    signal?.throwIfAborted()
-    const timeoutMs = request.timeoutMs ?? PROVIDER_TIMEOUTS.interaction
-    const script = (sliceMs: number, last: boolean): string => `(async () => {${DEEP_DOM_SOURCE}
-      const itemSel = ${JSON.stringify(request.item)}
-      const fields = ${JSON.stringify(request.fields)}
-      const sliceMs = ${String(sliceMs)}
-      const last = ${String(last)}
-      const sleep = ms => new Promise(r => setTimeout(r, ms))
-      const parseField = f => {
-        const m = /^(.*)@([A-Za-z][A-Za-z0-9_-]*)$/.exec(f.selector.trim())
-        if (m) return { base: m[1].trim(), attr: m[2] }
-        return { base: f.selector, attr: null }
-      }
-      const deadline = Date.now() + sliceMs
-      let items = []
-      for (;;) {
-        // Immediate, like match() above: an unparseable selector can never match.
-        try { items = __dshQueryAll(itemSel) }
-        catch (error) { return { ok: false, error: 'invalid CSS selector ' + JSON.stringify(itemSel) + ' (' + String((error && error.message) || error) + ')' } }
-        if (items.length > 0) break
-        if (Date.now() >= deadline) return last ? { ok: false, error: 'no elements matched: ' + itemSel } : { pending: true }
-        await sleep(100)
-      }
-      const offset = ${Math.max(0, Math.min(Math.trunc(Number(request.offset) || 0), 1000000))}
-      const limit = ${Math.max(0, Math.min(Math.trunc(Number.isFinite(Number(request.limit)) ? Number(request.limit) : 500), 500))}
-      const selected = items.slice(offset, offset + limit)
-      const out = []
-      for (const it of selected) {
-        const row = {}
-        for (const f of fields) {
-          const { base, attr } = parseField(f)
-          let el = null
-          try { el = base === '' ? it : it.querySelector(base) } catch { el = null }
-          if (!el) { row[f.name] = null; continue }
-          if (attr !== null) {
-            const v = el.getAttribute(attr)
-            row[f.name] = attr === 'href' && el.tagName === 'A' && v ? new URL(v, el.baseURI).href : v
-            continue
-          }
-          row[f.name] = (el.textContent || '').trim()
-        }
-        out.push(row)
-      }
-      return { ok: true, total: items.length, count: out.length, items: out }
-    })()`
-    const deadline = Date.now() + timeoutMs
-    let value: { ok?: boolean; pending?: boolean; error?: string; total?: number; count?: number; items?: Record<string, string | null>[] }
-    do {
-      const { sliceMs, last } = pagePollSlice(deadline)
-      const result = await withTimeout(
-        handleSendEvaluate(tab.handle, script(sliceMs, last)),
-        Math.max(sliceMs, deadline - Date.now()) + TARGET_SCRIPT_GRACE_MS,
-        signal,
-        `browser: scrape timed out after ${timeoutMs}ms`,
-        timedOut => { this.interrupt(tab.handle, timedOut) },
-      )
-      if (!result.ok) throw new BrowserError(`browser: scrape evaluation failed: ${result.exception}`, 'BROWSER_SCRAPE_FAILED')
-      value = result.value as typeof value
-    } while (value?.pending === true)
-    if (value.ok !== true) throw new BrowserError(`browser: scrape failed: ${value.error ?? 'unknown'}`, 'BROWSER_SCRAPE_FAILED')
-    const items = value.items ?? []
-    this.record(s, 'scrape', { item: request.item, fields: request.fields.map(f => f.name) }, true, { result: `${items.length} items` })
-    return { count: items.length, total: value.total ?? items.length, items }
-  }
+
 }

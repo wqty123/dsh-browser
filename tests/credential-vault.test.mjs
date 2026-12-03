@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { CredentialVault } from '../src/browser-electron/credential-vault.ts'
+import { CredentialVault } from '../src/host/credential-vault.ts'
 
 test('replacing a saved credential preserves its note unless a new note is supplied', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-credential-vault-'))

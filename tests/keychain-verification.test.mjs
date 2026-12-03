@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { verifyOperatingSystemKeychains } from '../lib/browser-electron/credential-vault.js'
+import { verifyOperatingSystemKeychains } from '../lib/host/credential-vault.js'
 import { formatKeychainReport, mergeBackendReports } from '../tools/verify-keychain-host.mjs'
 
 test('OS keychain verification reports backend availability without key material', async () => {

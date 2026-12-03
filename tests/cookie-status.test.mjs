@@ -5,8 +5,8 @@ import { once } from 'node:events'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { GuestCookieJar } from '../src/browser-electron/guest-cookie-jar.ts'
-import { peekLocalGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
+import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
+import { peekLocalGuestCookies } from '../src/host/guest-cookie-store.ts'
 import { handleCookieStatusRequest } from '../src/browser-electron/cookie-status-route.ts'
 
 async function call(jar, origin, headers = {}, inspectCarrier) {

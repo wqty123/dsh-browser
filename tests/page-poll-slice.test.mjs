@@ -12,6 +12,8 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { PAGE_POLL_SLICE_MS, TARGET_SCRIPT_GRACE_MS } from '../lib/browser-electron/provider-core.js'
+import { readPageValue } from '../lib/browser/page-operations.js'
+import { scrapePageOperation } from './helpers/scrape-page-operation.mjs'
 
 const bridgeLimit = Number(/const CDP_COMMAND_TIMEOUT_MS = ([\d_]+)/
   .exec(readFileSync(new URL('../desktop-bridge/plugin-browser-bridge.js', import.meta.url), 'utf8'))[1].replaceAll('_', ''))
@@ -67,7 +69,7 @@ test('a 15 s scrape that never matches is polled in slices that each answer insi
   const sid = await p.open()
   const started = Date.now()
   await assert.rejects(
-    () => p.scrape(sid, { item: '#content_left .no-such-result', fields: [{ name: 'title', selector: 'h3 a' }], timeoutMs: 15_000 }),
+    () => scrapePageOperation(p, sid, { item: '#content_left .no-such-result', fields: [{ name: 'title', selector: 'h3 a' }], timeoutMs: 15_000 }),
     /no elements matched: #content_left \.no-such-result/,
   )
   assert.ok(Date.now() - started >= 15_000, 'the whole caller budget is still polled')
@@ -83,7 +85,7 @@ test('a scrape whose results arrive late in a long budget still returns them', a
   const { host, held } = sidebar(now => now >= ready ? [row('DeepSeek Harness')] : [])
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
-  const result = await p.scrape(sid, { item: '.result', fields: [{ name: 'title', selector: 'h3 a' }], timeoutMs: 20_000 })
+  const result = await scrapePageOperation(p, sid, { item: '.result', fields: [{ name: 'title', selector: 'h3 a' }], timeoutMs: 20_000 })
   assert.deepEqual(JSON.parse(JSON.stringify(result.items)), [{ title: 'DeepSeek Harness' }])
   assert.ok(held.length > 1 && held.every(ms => ms <= PAGE_POLL_SLICE_MS + 100))
   await p.close(sid)
@@ -96,7 +98,7 @@ test('a target tool with a long budget locates in slices and reports the miss wi
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
   await assert.rejects(
-    () => p.getValue(sid, { target: { by: 'css', value: '#chat-textarea' }, timeoutMs: 16_000 }),
+    () => readPageValue(p, sid, { target: { by: 'css', value: '#chat-textarea' }, timeoutMs: 16_000 }),
     error => /element not found/.test(error.message) && /looked for 16000ms/.test(error.message),
   )
   assert.ok(held.length >= 5)
@@ -124,7 +126,7 @@ test('a slice queued behind other commands on the same page is not timed out bef
   }
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
-  const result = await p.scrape(sid, { item: '.result', fields: [{ name: 'title', selector: 'h3 a' }], timeoutMs: 15_000 })
+  const result = await scrapePageOperation(p, sid, { item: '.result', fields: [{ name: 'title', selector: 'h3 a' }], timeoutMs: 15_000 })
   assert.equal(result.count, 1)
   await p.close(sid)
 })

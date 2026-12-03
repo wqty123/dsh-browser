@@ -9,8 +9,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerWebGuest } from '../src/web-guest.ts'
-import { GUEST_ROUTE, guestPath, handleGuest } from '../src/browser-electron/guest-route.ts'
-import { GuestStorage } from '../src/browser-electron/guest-storage.ts'
+import { GUEST_ROUTE, guestPath, handleGuest } from '../src/host/guest-route.ts'
+import { GuestStorage } from '../src/host/guest-storage.ts'
 
 test('the root registers only the isolated endpoint, never the old DSH-origin guest route', () => {
   const routes = []

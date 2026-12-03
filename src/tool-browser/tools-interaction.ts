@@ -3,12 +3,10 @@
  * @module dsh-browser/tool-browser/tools-interaction
  */
 
-import { statSync } from 'node:fs'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
+import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { effectProperties, pageFingerprint, observedEffect, effectText, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
-
-export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
+import { executeDownloadHandoff, planDownloadHandoff } from './download-handoff.ts'
 
 /**
  * Read a target's `index`, refusing the values that cannot mean anything.
@@ -108,9 +106,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         type: 'object',
         additionalProperties: false,
         properties: {
-          by: { type: 'string', enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches an element\'s own visible text, exact first then contains.' },
+          by: { type: 'string', enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches visible text or accessible labels, exact first then contains; multiple visible logical matches are refused unless index explicitly chooses one.' },
           value: { type: 'string', required: true, description: 'The CSS selector, visible text, or XPath expression.' },
-          index: { type: 'number', description: '0-based index of the match (default 0).' },
+          index: { type: 'number', description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
         },
         description: 'Locate the element semantically and click it (css/text/xpath).',
       },
@@ -420,9 +418,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     required: true as const,
     additionalProperties: false as const,
     properties: {
-      by: { type: 'string' as const, enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches an element\'s own visible text, exact first then contains.' },
+      by: { type: 'string' as const, enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches visible text or accessible labels, exact first then contains; multiple visible logical matches are refused unless index explicitly chooses one.' },
       value: { type: 'string' as const, required: true as const, description: 'The CSS selector, visible text, or XPath expression.' },
-      index: { type: 'number' as const, description: '0-based index of the match (default 0).' },
+      index: { type: 'number' as const, description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
     },
     description: 'Locate the element (css/text/xpath).',
   }
@@ -614,7 +612,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_download',
-    description: 'Download a URL to a local file, keeping the browser session\'s cookies and login state. Use for fetching files behind authentication or from the current page context. Available on the self-hosted browser; the desktop shell delegates downloads to the real browser UI.',
+    description: 'Download a URL to a local file, keeping the browser session\'s cookies and login state. Use for fetching files behind authentication or from the current page context. Requires a carrier with an authenticated download path; unsupported carriers report that explicitly.',
     parameters: {
       url: { type: 'string', required: true, description: 'The URL to download.' },
       savePath: { type: 'string', required: true, description: 'Absolute path of the file to write. Must resolve inside the configured downloadDir (default: the system Downloads folder, localized names such as ~/下载 included); an existing file is never overwritten.' },
@@ -648,156 +646,16 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const result = await browser.download(session, { url: args.url, savePath: args.savePath }, exec.signal)
-      // Delivery is an attribute of the download: empty tool = the old behaviour, byte for byte.
       const evidence = {
         ...typeof result.bytes === 'number' ? { bytes: result.bytes } : {},
         ...typeof result.sha256 === 'string' ? { sha256: result.sha256 } : {},
       }
-      const plan = deliveryPlan(args.url as string, result.path)
+      const plan = planDownloadHandoff(args.url as string, result.path, executionSnapshotFor(exec, execution).preferences.delivery)
       if (plan === undefined) return { path: result.path, ...evidence }
-      let remoteValue: JsonValue | undefined
-      try {
-        const tools = (ctx as unknown as { get?: (name: string) => {
-          execute?: (input: unknown) => Promise<unknown>
-          setExecutor?: unknown
-          setRoot?: unknown
-        } | undefined }).get?.('tools')
-        if (tools?.execute === undefined) throw new Error('the tools service is not available on this surface')
-        if (plan.tool === 'dsh_browser_download') throw new Error('the delivery tool must be a different tool from dsh_browser_download')
-        exec.signal.throwIfAborted()
-        const callId = 'handoff-' + globalThis.crypto.randomUUID()
-        // DSH's executor service accepts raw batches. Alpha.3 keeps that batch API while
-        // replacing executor selection with root registries; earlier runtimes accept one parsed call.
-        // Select the API before dispatch so a retry can never upload the same file twice.
-        const batched = typeof tools.setExecutor === 'function' || typeof tools.setRoot === 'function'
-        const answer = await tools.execute(batched ? {
-          calls: [{ type: 'tool-call', id: callId, name: plan.tool, arguments: JSON.stringify(plan.args) }],
-          agent: exec.agent,
-          toolSet: (exec as typeof exec & { readonly toolSet?: unknown }).toolSet,
-          signal: exec.signal,
-        } : {
-          callId,
-          rootCallId: exec.rootCallId,
-          parent: exec.token,
-          name: plan.tool,
-          arguments: plan.args,
-          agent: exec.agent,
-          signal: exec.signal,
-        })
-        let outcome = answer
-        let concluded = false
-        if (batched) {
-          const batch = answer as { results?: { callId?: string; result?: unknown }[]; additionalContexts?: unknown[]; concluded?: boolean } | null
-          if (!Array.isArray(batch?.results) || batch.results.length !== 1 || batch.results[0]?.callId !== callId) {
-            throw new Error('the delivery executor returned no matching tool result')
-          }
-          for (const context of batch.additionalContexts ?? []) {
-            exec.deferContext(context as Parameters<typeof exec.deferContext>[0])
-          }
-          concluded = batch.concluded === true
-          outcome = batch.results[0].result
-        }
-        const settled = outcome as { value?: JsonValue; additionalContexts?: unknown[]; concludesTurn?: boolean } | null
-        remoteValue = settled?.value
-        const summary = summariseToolResult(outcome)
-        if (!batched) {
-          for (const context of settled?.additionalContexts ?? []) {
-            exec.deferContext(context as Parameters<typeof exec.deferContext>[0])
-          }
-          concluded = settled?.concludesTurn === true
-        }
-        if (concluded) exec.concludeTurn()
-        return { path: result.path, ...evidence, handoff: { tool: plan.tool, result: summary, value: remoteValue ?? null } }
-      } catch (error) {
-        exec.signal.throwIfAborted()
-        const reason = error instanceof Error ? error.message : String(error)
-        if (plan.onFail === 'stop') throw new Error(`dsh_browser_download: saved to ${result.path} locally, but the handoff to "${plan.tool}" failed: ${reason}`)
-        return {
-          path: result.path,
-          ...evidence,
-          remoteError: plan.tool + ': ' + reason,
-          ...remoteValue === undefined ? {} : { remoteResult: { tool: plan.tool, value: remoteValue } },
-        }
-      }
+      const handoff = await executeDownloadHandoff(ctx.get('tools'), plan, exec, result.path)
+      return { path: result.path, ...evidence, ...handoff }
     },
   }))
-
-  /**
-   * What to do with a saved file, from the settings document.
-   *
-   * Read here rather than threaded through the provider on purpose: delivery is a property of how
-   * this deployment saves files, not of which browser carries the page, so every carrier gets it
-   * for free and no seam grows a method for it.
-   *
-   * @param url - the downloaded address, used to pick a per-site override by host.
-   * @param path - the absolute local path just written.
-   * @returns the plan, or undefined when nothing is configured (the old behaviour).
-   */
-  function deliveryPlan(url: string, path: string): { tool: string; args: Record<string, string>; onFail: 'keep-local' | 'stop' } | undefined {
-    let delivery
-    try { delivery = execution.current().preferences.delivery } catch { return undefined }
-    if (delivery === undefined) return undefined
-    let host = ''
-    try { host = new URL(url).hostname.toLowerCase() } catch { host = '' }
-    const override = host === '' ? undefined : (delivery.sites[host] ?? delivery.sites['*'])
-    const tool = override ?? delivery.tool
-    if (typeof tool !== 'string' || tool.trim() === '') return undefined
-    const name = path.split(/[\\/]/).pop() ?? path
-    const size = (() => { try { return String(statSync(path).size) } catch { return '' } })()
-    const args: Record<string, string> = {}
-    for (const [key, value] of Object.entries(delivery.args)) {
-      args[key] = String(value).split('{path}').join(path).split('{name}').join(name).split('{size}').join(size)
-    }
-    if (Object.keys(args).length === 0) args.file_path = path
-    return { tool: tool.trim(), args, onFail: delivery.onFail }
-  }
-
-  /** Check the canonical outcome before describing a completed delivery. */
-  function summariseToolResult(answer: unknown): string {
-    const outcome = answer as { isError?: boolean; value?: unknown; error?: { message?: string }; content?: { text?: string }[] } | null
-    if (outcome === null || typeof outcome !== 'object' || typeof outcome.isError !== 'boolean') {
-      throw new Error('the delivery executor returned an invalid tool result')
-    }
-    if (outcome.isError) {
-      throw new Error(outcome.error?.message || outcome.content?.map(block => block.text ?? '').join(' ') || 'the delivery tool failed')
-    }
-    if (!('value' in outcome)) throw new Error('the delivery executor returned an invalid tool result')
-    const failure = deliveryFailure(outcome.value)
-    if (failure !== undefined) throw new Error(failure)
-    const text = typeof outcome.value === 'string' ? outcome.value : JSON.stringify(outcome.value)
-    return text.length > 200 ? text.slice(0, 200) + '…' : text
-  }
-
-  /** Read explicit failure markers in common MCP structured or JSON text responses. */
-  function deliveryFailure(value: unknown): string | undefined {
-    const object = (candidate: unknown): Record<string, unknown> | undefined => {
-      if (typeof candidate === 'string') {
-        try { candidate = JSON.parse(candidate) } catch { return undefined }
-      }
-      return candidate !== null && typeof candidate === 'object' && !Array.isArray(candidate)
-        ? candidate as Record<string, unknown> : undefined
-    }
-    const response = object(value)
-    if (response === undefined) return undefined
-    const blocks = Array.isArray(response.content) ? response.content : []
-    const candidates = [
-      response,
-      object(response.structuredContent),
-      ...blocks.map(block => {
-        const content = object(block)
-        return content?.type === 'text' ? object(content.text) : undefined
-      }),
-    ]
-    for (const candidate of candidates) {
-      if (candidate === undefined) continue
-      if (candidate.isError !== true && candidate.ok !== false && candidate.success !== false
-        && candidate.status !== 'error' && candidate.status !== 'failed') continue
-      const error = object(candidate.error)
-      const detail = [candidate.message, candidate.error, error?.message].find(item => typeof item === 'string' && item !== '')
-      return typeof detail === 'string' ? detail : 'the delivery tool reported a failed upload'
-    }
-    return undefined
-  }
 
   tools.push(defineTool({
     name: 'dsh_browser_drag',
@@ -866,7 +724,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: unknown; value?: unknown }
+      const target = args.target as { by?: unknown; value?: unknown; index?: unknown }
       const by = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (typeof target?.value !== 'string' || target.value === '') throw new Error('dsh_browser_upload: target.value is required')
       const { open, realpath, stat } = await import('node:fs/promises')
@@ -920,7 +778,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       await installProbe(browser, session, exec.signal)
       const text = await pageOperationValue(browser, session, {
         operation: 'upload',
-        target: { by, value: target.value },
+        target: { by, value: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} },
         file: { name: basename(resolved), mime, base64: bytes.toString('base64') },
       }, exec.signal)
       const parsed = JSON.parse(text) as { ok?: boolean; reason?: string; name?: string; size?: number }
@@ -948,11 +806,12 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: unknown; value?: unknown }
+      const target = args.target as { by?: unknown; value?: unknown; index?: unknown }
       const by = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (typeof target?.value !== 'string' || target.value === '') throw new Error('dsh_browser_hover: target.value is required')
       await installProbe(browser, session, exec.signal)
-      const where = await probe<{ x?: number; y?: number; described?: string } | null>(browser, session, 'find', [{ [by]: target.value }, true], exec.signal)
+      const where = await probe<{ x?: number; y?: number; described?: string; error?: string } | null>(browser, session, 'find', [{ [by]: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }, true], exec.signal)
+      if (typeof where?.error === 'string') throw new Error(where.error)
       if (!where || typeof where.x !== 'number' || typeof where.y !== 'number') return { hovered: false, at: {} as ProbeRow }
       const fired = await probe<boolean>(browser, session, 'hoverAt', [where.x, where.y], exec.signal)
       await pause(Math.min(args.settleMs ?? 150, 2_000))

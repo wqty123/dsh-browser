@@ -5,7 +5,7 @@ import { writeFileNoReplace } from './file-write.ts'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import type { BrowserDownloadResult, BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
-import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout } from './provider-core.ts'
+import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout, operationCommandOptions } from './provider-core.ts'
 import { ProviderInteraction } from './provider-interaction.ts'
 import { classifyCarrierCookies, inspectCookieMetadata, type CarrierCookieInspection } from './cookie-inspection.ts'
 
@@ -219,7 +219,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // and never an existing file. Screenshots use the very same one.
     const savePath = this.admitSavePath(request.savePath, 'download')
     const execution = this.executionSource
-    const policy = (execution?.live() ?? execution?.current())?.preferences.downloads ?? { allowExecutables: false, allowedExtensions: [] as readonly string[] }
+    const policy = (execution?.live())?.preferences.downloads ?? { allowExecutables: false, allowedExtensions: [] as readonly string[] }
     const extension = downloadExtension(savePath)
     if (policy.allowedExtensions.length > 0 && !policy.allowedExtensions.includes(extension)) {
       throw new BrowserError(`browser: download extension "${extension || '(none)'}" is outside the operator allowlist`, 'BROWSER_DOWNLOAD_BLOCKED')
@@ -238,11 +238,13 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // entry is cleaned up (the promise settles) and the child's eventual
     // reply is harmlessly consumed by the RPC layer.
     const timeoutMs = PROVIDER_TIMEOUTS.download
+    const cancellation = new AbortController()
     await withTimeout(
-      downloadable.download(request.url, savePath),
+      downloadable.download(request.url, savePath, operationCommandOptions(timeoutMs, cancellation.signal)),
       timeoutMs,
       signal,
       `browser: download timed out after ${timeoutMs}ms`,
+      () => cancellation.abort(),
     )
     let evidence: Pick<BrowserDownloadResult, 'bytes' | 'sha256'> = {}
     try {
@@ -329,7 +331,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // The settings panel offers "allow the agent to read cookies / export login state".
     // Until now nothing read that switch, so turning it off changed nothing at all —
     // the tool exported every cookie regardless.
-    if ((this.executionSource?.live() ?? this.executionSource?.current())?.policy.gates.credentialRead === false) {
+    if ((this.executionSource?.live())?.policy.gates.credentialRead === false) {
       throw new BrowserError('browser: reading cookies is switched off in settings (Browser → credentials)', 'BROWSER_AUTH_DISABLED')
     }
     const s = this.session(session)

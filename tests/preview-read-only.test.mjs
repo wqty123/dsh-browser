@@ -17,7 +17,7 @@ import { join } from 'node:path'
 
 import { BrowserPanelNotDisplayedError, DesktopBridgeViewHost } from '../lib/browser-electron/desktop-bridge-host.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
-import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { testTab, testScope } from './canonical-fixtures.mjs'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 

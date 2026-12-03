@@ -1,5 +1,5 @@
 import { referenceCaptureMessages, referenceCaptureErrors } from '../../assets/browser-messages.mjs'
-import { BROWSER_PROFILE_DIR, SETTINGS_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE, EXTENSION_INSTALL_ROUTE, OPEN_REQUEST_ROUTE, SURFACE_DECL_ROUTE, BRIDGE_ACTION_ROUTE } from '../../assets/browser-policy.mjs'
+import { BROWSER_PROFILE_DIR, SETTINGS_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE, EXTENSION_INSTALL_ROUTE, BRIDGE_ACTION_ROUTE } from '../../assets/browser-policy.mjs'
 /**
  * Electron browser provider plugin entry: registers the Electron-backed
  * `BrowserProvider` with `ctx.browser`. The provider needs a view host (real
@@ -20,13 +20,16 @@ import type { BrowserRuntime } from '../browser/runtime.ts'
 import { ElectronBrowserProvider } from './provider.ts'
 import { provisionElectronInBackground, provisionSnapshot, hasElectronRuntime } from './electron-provision.ts'
 import { RemoteElectronViewHost, defaultHostMainPath } from './remote-host.ts'
-import type { ElectronBrowserViewHost } from './provider.ts'
+import type { ElectronBrowserProviderConfig, ElectronBrowserViewHost } from './provider.ts'
 import type { CarrierLossReason } from '../browser/types.ts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { dshHome } from './paths.ts'
+import { dshHome } from '../host/paths.ts'
+import { openCredentialVault } from '../host/credential-vault.ts'
+import { HistoryStore } from '../host/history-store.ts'
+import { SessionOperationJournal } from '../browser/session-journal.ts'
 import { setTimeout as wait } from 'node:timers/promises'
 import { DesktopBridgeViewHost } from './desktop-bridge-host.ts'
 import { SidebarOnlyHost } from './sidebar-only-host.ts'
@@ -35,14 +38,14 @@ import { PreferredBrowserViewHost } from './preferred-browser.ts'
 import { nativeRegistration, installExtension, registrationStatus, probeExtension } from './extension-setup.ts'
 import { registerCarrierTakeover } from '../browser/takeover-target.ts'
 import { detectBrowser, searchSummary, SystemBrowserViewHost } from './system-browser.ts'
+import { browserExecutionSurface, oneShotHeadlessCli } from './execution-scene.ts'
 import { claimEphemeralProfile, ephemeralProfileName, sweepAbandonedEphemeralProfiles } from './ephemeral-profile.ts'
 import { MissingSystemBrowserHost } from './missing-system-browser.ts'
-import { SettingsStore, settingsPath } from './settings-store.ts'
-import { sameOrigin } from './settings-route.ts'
-import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from './authenticated-route.ts'
-import { getLastOpen, rememberPanelHost } from './open-slot.ts'
-import { markWebPanelManualNavigation } from '../tool-browser/state.ts'
-import { GUEST_ROUTE, handleGuest } from './guest-route.ts'
+import { SettingsStore, settingsPath } from '../host/settings-store.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
+import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from '../host/authenticated-route.ts'
+import { registerWebPanelManualNavigation } from '../host/surface-state.ts'
+import { GUEST_ROUTE, handleGuest } from '../host/guest-route.ts'
 import { resolveSessionHandle, sessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { handleBridgeStatus, handlePreviewFrame, handlePreviewSessions, BRIDGE_STATUS_ROUTE, PREVIEW_ROUTE, PREVIEW_SESSIONS_ROUTE } from './preview-route.ts'
 import { detectDesktopShell, findDesktopInstall, readBridgeStatus } from './bridge-status.ts'
@@ -57,13 +60,14 @@ import { HOST_PATCH_ROUTE, createHostPatchMaintenance, servedClientModules, serv
 import { planMaintenance } from './maintenance-orchestrator.ts'
 import { hostProfile } from '../compat/host-profile.ts'
 import { runWithManualBridgePreference } from './bridge-auto.ts'
-import { replyJson, writeJsonText } from './json-reply.ts'
-import { readJsonBody, readTextBody } from './http-body.ts'
+import { replyJson, writeJsonText } from '../host/json-reply.ts'
+import { readJsonBody, readTextBody } from '../host/http-body.ts'
 import { readRuntimeStatus } from './runtime-status.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
 
 import { installReferenceRoutes } from './entry-reference-routes.ts'
+import { installSurfaceCoordinationRoutes } from './entry-surface-routes.ts'
 import { createPanelReferenceService } from './entry-reference-service.ts'
 import { watchCarrierSettingsFile } from './entry-settings-watch.ts'
 import { installReferenceCapture } from './entry-reference-capture.ts'
@@ -85,10 +89,12 @@ import { PersistentAuditStore } from './persistent-audit.ts'
 import { browserInvocations } from '../browser/invocation.ts'
 import { browserAudit } from '../browser/audit.ts'
 import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
+import { registerCompatibilityHostProbes } from '../compat/host-probes.ts'
+import { electronCompatibilityHostProbes } from './compatibility-probes.ts'
 import { SettingsExecutionAuthority } from '../compat/execution-authority.ts'
 import { compatibilityInventory, notifyCompatibilityFactsChanged } from '../compat/tool-runtime.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
-import { createShortcutStore, type ShortcutSettings } from './startpage-shortcuts.ts'
+import { createShortcutStore, type ShortcutSettings } from '../host/startpage-shortcuts.ts'
 import { createReferenceService, setReferenceCaptureActionHandler } from '../browser-reference/service.ts'
 import { WEB_SOURCE_ROUTE } from '../reference-source.ts'
 import { createDeliveryQueue, resolveReferenceOwner, type DeliveryQueue } from '../browser-reference/delivery.ts'
@@ -108,7 +114,7 @@ import {
   REFERENCE_ASSET_ROUTE,
   CLIENT_VERSION_ROUTE,
   REFERENCE_STATUS_ROUTE,
-} from './reference-route.ts'
+} from '../browser-reference/reference-route.ts'
 
 /** Where the Web sidebar asks "what was just opened?". */
 
@@ -156,6 +162,10 @@ export const Config: z<Config> = z.object({
 
 /** Register the Electron browser provider with `ctx.browser`. */
 export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config): void {
+  // Composition wiring: compat owns the probe questions, this Electron line owns the machine
+  // implementations. Tool and report code never import those implementation modules directly.
+  ctx.effect(() => registerCompatibilityHostProbes(electronCompatibilityHostProbes()), 'dsh-builtin-browser: compatibility host probes')
+  notifyCompatibilityFactsChanged()
   if (runningTauriRuntime() !== undefined) {
     try { publishTauriDesktopMain() } catch (error) { ctx.logger?.warn?.(`dsh-builtin-browser: cannot name the sidebar bridge to DSH Tauri: ${String(error)}`) }
   }
@@ -205,7 +215,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     referenceProvider = provider
     return provider
   }
-  const providerConfig = {
+  const visitedHistory = new HistoryStore()
+  ctx.browser.registerVisitedHistory(visitedHistory)
+  const providerConfig: ElectronBrowserProviderConfig = {
     // The conversation this process serves: the sidebar reference entry finds its
     // page through this id (see `adoptSidebarPageForReference`).
     referenceLabel: () => readSessionId(ctx),
@@ -214,7 +226,17 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     snapshotMaxElements: config.snapshotMaxElements,
     contentMaxChars: config.contentMaxChars,
     execution,
+    visitedHistory,
+    credentialReader: async (credentialId, origin, keyProtection) => {
+      const vault = await openCredentialVault(undefined, undefined, { keyProtection })
+      return await vault.use(credentialId, origin)
+    },
   }
+
+  const createProvider = (host: ElectronBrowserViewHost): ElectronBrowserProvider => new ElectronBrowserProvider(host, {
+    ...providerConfig,
+    operationJournal: new SessionOperationJournal(),
+  })
 
   let panelOpening: Promise<{ host: DesktopBridgeViewHost; provider: ElectronBrowserProvider } | undefined> | undefined
   let panelsDisposed = false
@@ -237,7 +259,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         const host = await DesktopBridgeViewHost.discover(sessionId, () => execution.live().preferences.ui.quiet)
         if (host === undefined) return undefined
         if (panelsDisposed) { host.dispose(); return undefined }
-        const provider = new ElectronBrowserProvider(host, providerConfig)
+        const provider = createProvider(host)
         const panel = { host, provider }
         host.onLost(() => {
           if (panelOpening === opening) panelOpening = undefined
@@ -295,14 +317,14 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     return host
   }
   const initialHost = requiredSidebar()
-  let unregister = ctx.browser.registerBrowserProvider(trackProvider(new ElectronBrowserProvider(initialHost, providerConfig)))
+  let unregister = ctx.browser.registerBrowserProvider(trackProvider(createProvider(initialHost)))
   let disposed = false
   let carrierChoice = 0
   /** The carrier an `adopt` installed, so a later choice can release it. */
   let adoptedCarrier: ElectronBrowserViewHost | undefined = initialHost
   let unregisterTakeover = (): void => {}
 
-  ctx.effect(() => () => {
+  ctx.effect(() => async () => {
     disposed = true
     unregisterTakeover()
     carrierChoice += 1
@@ -312,7 +334,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     // must stop with the provider it belongs to. Retiring also silences its
     // user-action listeners, which the view host never unsubscribes.
     referenceProvider?.dispose()
-    if (adoptedCarrier !== config.viewHost) adoptedCarrier?.dispose?.()
+    if (adoptedCarrier !== config.viewHost) await adoptedCarrier?.dispose?.()
   })
 
   /**
@@ -326,7 +348,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     try {
       const restored = requiredSidebar()
       unregister()
-      unregister = ctx.browser.registerBrowserProvider(trackProvider(new ElectronBrowserProvider(restored, providerConfig)))
+      unregister = ctx.browser.registerBrowserProvider(trackProvider(createProvider(restored)))
       adoptedCarrier = restored
       reportCarrierLoss(reason)
     } catch (error) {
@@ -370,7 +392,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     const previous = adoptedCarrier
     try {
       unregister()
-      unregister = ctx.browser.registerBrowserProvider(trackProvider(new ElectronBrowserProvider(host, providerConfig)))
+      unregister = ctx.browser.registerBrowserProvider(trackProvider(createProvider(host)))
       adoptedCarrier = host
       unregisterTakeover()
       if (isPreferredCarrier(host)) {
@@ -429,7 +451,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // session down instead. Observed 2026-10-05 (crash-…-host.log, phase: running).
       try {
         const fallback = requiredSidebar()
-        unregister = ctx.browser.registerBrowserProvider(trackProvider(new ElectronBrowserProvider(fallback, providerConfig)))
+        unregister = ctx.browser.registerBrowserProvider(trackProvider(createProvider(fallback)))
         adoptedCarrier = fallback
         if (previous !== undefined && previous !== host) {
           try { previous.dispose?.() } catch { /* fallback is already serving */ }
@@ -466,7 +488,21 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // launches when a command actually needs a page, so merely running DSH never
   // spawns a browser window. (An earlier version launched it here, which meant a
   // browser appeared the moment the plugin loaded — reported and fixed.)
-  const channel = settings.get().browser.channel
+  const configuredChannel = settings.get().browser.channel
+  // A positively unattended execution surface has no sidebar at all. Keeping the interactive
+  // default there makes surface:"builtin" resolve to a carrier that can never exist. Automatic fallback may use
+  // an installed browser, but must not download Electron: an unrequested runtime is too large a side
+  // effect for a CLI that may never open a page, and Electron's GUI mode is not a headless carrier.
+  let webServerPresent = false
+  try { webServerPresent = (ctx as unknown as { get?: (name: string) => unknown }).get?.('webServer') !== undefined } catch { webServerPresent = false }
+  const executionSurface = browserExecutionSurface({
+    headlessCli: oneShotHeadlessCli(),
+    interactiveSurface: config.viewHost !== undefined || webServerPresent,
+  })
+  const headlessDefaultCarrier = configuredChannel === 'sidebar' && executionSurface === 'one-shot'
+  const channel = headlessDefaultCarrier
+    ? detectBrowser('chrome') !== undefined ? 'chrome' : detectBrowser('edge') !== undefined ? 'edge' : 'chrome'
+    : configuredChannel
   if (channel === 'electron') {
     const profileRoot = join(dshHome(), BROWSER_PROFILE_DIR)
     adoptLegacyProfileRoot(profileRoot)
@@ -523,7 +559,10 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // that profile goes: a stable directory keeps the user signed in across restarts
       // (the point of using their own browser), while turning persistence off gets a
       // throwaway directory that is removed when the browser is released.
-      const persist = settings.get().cookies.persist
+      // An automatic headless CLI carrier is one-shot automation state, not the person's browser
+      // profile. An ephemeral profile also keeps concurrent one-shot runs under one DSH home from
+      // serializing on the same profile lease.
+      const persist = settings.get().cookies.persist && !headlessDefaultCarrier
       const profileRoot = join(home, BROWSER_PROFILE_DIR)
       adoptLegacyProfileRoot(profileRoot)
       const profileDir = persist
@@ -534,13 +573,16 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         // so the sweep happens HERE — at the only moment that can still act on a profile
         // whose owner is gone — and before this run claims a directory of its own.
         sweepAbandonedEphemeralProfiles(profileRoot, detected.kind)
-        claimEphemeralProfile(profileDir)
       }
       // The headless mode rides along so a display-less host (systemd, container, SSH-only server)
       // still gets a working browser instead of "exited immediately after launch" — issue #32.
       ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'launched-plugin-profile'
+      // Plugin-owned automation starts hidden whenever a display exists. An explicit visible open
+      // or a human takeover can still reveal the same window; hiding it is the default, not a
+      // process-wide claim that no person is present. Without a display the launch itself is headless.
+      const quiet = () => true
       const managed = new SystemBrowserViewHost(detected, profileDir, [], !persist ? profileDir : undefined,
-        undefined, settings.get().browser.headless, () => execution.live().preferences.ui.quiet,
+        undefined, settings.get().browser.headless, quiet,
         undefined, { managed: true })
       adopt(settings.get().browser.systemProfile === 'user' ? new PreferredBrowserViewHost(channel, managed) : managed,
         `will drive the installed ${detected.kind} (${detected.path}${persist ? '' : ', ephemeral profile'})`)
@@ -570,7 +612,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     if (typeof injectPreview !== 'function') return
     try {
       injectPreview(['webServer', 'browser'], (host) => {
-        markWebPanelManualNavigation(process.versions.electron === undefined)
+        if (process.versions.electron === undefined) {
+          host.effect(() => registerWebPanelManualNavigation())
+        }
         const browser = (ctx as unknown as { browser?: PreviewBrowser }).browser
         if (browser === undefined) return
         host.effect(() => host.webServer.register({
@@ -581,56 +625,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         }, 'dsh-builtin-browser: live view frame'))
         // The Web sidebar's iframe has no handle into a cross-origin guest, so the guest is served
   // through this prefix instead: same origin, readable, injectable. See guest-route.ts.
-  // The client is the authority on which surface exists in THIS shell: it either has a sidebar or not.
-  // Reading settings.json from the host was unreliable (a module instance can hold a stale home), and it
-  // needed a restart to take effect. A declaration rides recomposition instead.
-  host.effect(() => host.webServer.register({
-    kind: 'exact',
-    path: SURFACE_DECL_ROUTE,
-    auth: 'required',
-    handler: authenticated(ctx, (request, response) => {
-      readJsonBody(request).then((body) => {
-        const surface = body !== null && typeof body === 'object' && (body as { surface?: unknown }).surface
-        if (surface === 'panel' || surface === 'builtin') {
-          (globalThis as unknown as Record<string, unknown>).__dshBrowserSurface = surface
-        }
-        replyJson(response, 200, { ok: true })
-      }).catch(() => { replyJson(response, 200, { ok: false }) })
-    }),
-  }, 'dsh-builtin-browser: surface declaration'))
-  // One slot the Web sidebar polls: it cannot be told through a bridge, so it asks.
-  host.effect(() => host.webServer.register({
-    kind: 'exact',
-    path: OPEN_REQUEST_ROUTE,
-    auth: 'required',
-    handler: authenticated(ctx, (request, response) => {
-      // This record **must not be consumed by the first client that polls it**: one process can contain multiple
-      // DSH windows/tabs (one for a person and another for automation). If the first asker cleared it, another
-      // window would never see the open, appearing as “the tool says it opened but nothing opened here”. So do
-      // not clear it here; expire only by time. Each client remembers “already handled” in its own sessionStorage,
-      // avoiding both replay and stealing.
-      if ((request.method ?? 'GET').toUpperCase() === 'POST') {
-        request.resume()
-        request.on('end', () => { replyJson(response, 200, { ok: true, cleared: false }) })
-        return
-      }
-      const owner = new URLSearchParams((request.url ?? '').split('?')[1] ?? '').get('session') ?? undefined
-      rememberPanelHost(request.headers.host, owner)
-      const last = getLastOpen()
-      const fresh = last !== undefined && Date.now() - last.at <= OPEN_REQUEST_TTL_MS ? last : undefined
-      const selectedChannel = settings.get().browser.channel
-      const usesExternalBrowser = isPreferredCarrier(adoptedCarrier)
-        || adoptedCarrier instanceof SystemBrowserViewHost
-        || adoptedCarrier instanceof MissingSystemBrowserHost
-        || adoptedCarrier instanceof RemoteElectronViewHost
-        || selectedChannel === 'chrome'
-        || selectedChannel === 'edge'
-        || selectedChannel === 'electron'
-      const explicitPanel = fresh?.surface === 'panel'
-      const surface = explicitPanel ? 'panel' : usesExternalBrowser ? 'builtin' : readSurfaceForRoute()
-      replyJson(response, 200, { ok: true, surface, open: usesExternalBrowser && !explicitPanel ? null : fresh ?? null })
-    }),
-  }, 'dsh-builtin-browser: open request slot'))
+  installSurfaceCoordinationRoutes(host, ctx, { settings, adoptedCarrier: () => adoptedCarrier })
   // The guest proxy is registered by the root line (see src/web-guest.ts): on web the Electron line can be disabled.
   // The list the panel needs before it can build a frame URL at all: session ids only.
         host.effect(() => host.webServer.register({

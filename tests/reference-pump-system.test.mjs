@@ -214,7 +214,6 @@ for (const emitDestroyed of [true, false]) {
       { managed: true },
     )
     const provider = new ElectronBrowserProvider(host, {
-      history: { enabled: false },
       referenceLabel: () => 'agent-105',
     })
     provider.stopReferenceEntryPump()
@@ -285,7 +284,7 @@ test('stale CDP session on a still-alive target reattaches to the original page 
     undefined,
     { managed: true },
   )
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, {})
   provider.stopReferenceEntryPump()
   t.after(async () => {
     provider.dispose()
@@ -343,7 +342,6 @@ test('reference pump does not relaunch a browser after the user kills its proces
     { managed: true },
   )
   const provider = new ElectronBrowserProvider(host, {
-    history: { enabled: false },
     referenceLabel: () => 'agent-105',
   })
   provider.stopReferenceEntryPump()

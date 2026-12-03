@@ -13,7 +13,7 @@ import { launchMaintenanceBroker, type MaintenanceBrokerOptions, type Maintenanc
 import { runMaintenanceLifecycle, type MaintenanceState } from './maintenance-lifecycle.ts'
 import { defaultInstallerPath, runBridgeAction, waitForRestartedBridge, type BridgeActionResult, type HostPatchResult } from './bridge-install.ts'
 import { desktopLayout, desktopPaths, readAsarFile, readDesktopIdentity } from './desktop-identity.ts'
-import { dshHome } from './paths.ts'
+import { dshHome } from '../host/paths.ts'
 import { encodePowerShellScript, windowsPowerShellPath } from './windows-system.ts'
 import { renameMaintenanceFile } from '../../desktop-bridge/maintenance-files.mjs'
 import { isDesktopExecutable } from '../../desktop-bridge/desktop-processes.mjs'

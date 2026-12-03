@@ -7,8 +7,7 @@ import { withTimeoutShared } from './timing.ts'
 /** CDP protocol version attached to every view's debugger. */
 export const CDP_VERSION = '1.3'
 
-/** Download cap: the body is shipped base64 as one JSON line; bound the memory. */
-export const MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024
+export { MAX_DOWNLOAD_BYTES } from './page-download.ts'
 
 /** Toolbar height in CSS px: nav row + tab strip. Page views sit below it. */
 export const TOOLBAR_HEIGHT = 64

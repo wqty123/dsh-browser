@@ -4,8 +4,8 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { loadGuestCookies, localGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
-import { GuestCookieJar } from '../src/browser-electron/guest-cookie-jar.ts'
+import { loadGuestCookies, localGuestCookies } from '../src/host/guest-cookie-store.ts'
+import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
 
 function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'guest-cookie-store-'))
@@ -15,7 +15,7 @@ function fixture(t) {
 
 test('persistent and session cookies survive a real process restart without logging values', t => {
   const directory = fixture(t)
-  const module = new URL('../lib/browser-electron/guest-cookie-store.js', import.meta.url).href
+  const module = new URL('../lib/host/guest-cookie-store.js', import.meta.url).href
   const run = body => {
     const result = spawnSync(process.execPath, ['--input-type=module', '-e',
       `import assert from 'node:assert/strict'; import { localGuestCookies } from ${JSON.stringify(module)};
@@ -97,7 +97,7 @@ test('cookie mutation preparation fails closed and empty batches do not refresh 
 
 test('independent processes merge concurrent additions and deletions instead of overwriting the jar', async t => {
   const directory = fixture(t), ready = fixture(t)
-  const module = new URL('../lib/browser-electron/guest-cookie-store.js', import.meta.url).href
+  const module = new URL('../lib/host/guest-cookie-store.js', import.meta.url).href
   const seed = loadGuestCookies(directory)
   seed.setCookies(new URL('https://site.example/'), ['DELETE_ME=original; Path=/', 'UPDATE_ME=original; Path=/'])
   const child = `
@@ -156,7 +156,7 @@ test('a stale instance cannot overwrite a peer-protected HttpOnly or Secure cook
 
 test('an explicit rewrite of the old value beats a peer deletion in lock order', async t => {
   const directory = fixture(t), ready = fixture(t)
-  const module = new URL('../lib/browser-electron/guest-cookie-store.js', import.meta.url).href
+  const module = new URL('../lib/host/guest-cookie-store.js', import.meta.url).href
   const seed = loadGuestCookies(directory)
   seed.setCookies(new URL('https://site.example/'), ['REWRITE=old; Path=/'])
   const child = `

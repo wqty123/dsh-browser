@@ -6,8 +6,8 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { CredentialVault } from '../lib/browser-electron/credential-vault.js'
-import { acquireSharedFileLock } from '../lib/browser-electron/shared-file-lock.js'
+import { CredentialVault } from '../lib/host/credential-vault.js'
+import { acquireSharedFileLock } from '../lib/host/shared-file-lock.js'
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -32,7 +32,7 @@ test('independent processes serialize vault mutations without losing entries', a
   const file = join(directory, 'vault.json')
   const keyFile = join(directory, 'vault.key')
   await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
-  const moduleUrl = pathToFileURL(join(packageRoot, 'lib/browser-electron/credential-vault.js')).href
+  const moduleUrl = pathToFileURL(join(packageRoot, 'lib/host/credential-vault.js')).href
   const child = `
     import { CredentialVault } from ${JSON.stringify(moduleUrl)}
     const [file, keyFile, worker] = process.argv.slice(1)

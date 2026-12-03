@@ -172,10 +172,51 @@ export function snapshotText(value) {
   return `${format(JSON.parse(JSON.stringify(value)), '')}\n`
 }
 
-/** Compact feature x fixture status table, for reviewing matrix changes at a glance. */
-export function compatMatrix(rows) {
-  return Object.fromEntries(rows.map(({ name, report }) => [
-    name,
-    Object.fromEntries(report.decisions.map(decision => [decision.feature, `${decision.status}:${decision.reasonCode}`])),
-  ]))
+function decisionMap(report) {
+  return Object.fromEntries(report.decisions.map(decision => [decision.feature, `${decision.status}:${decision.reasonCode}`]))
+}
+
+function carrierStatusMap(report) {
+  const out = {}
+  for (const [carrier, capabilities] of Object.entries(report.inventory.carriers)) {
+    for (const [capability, value] of Object.entries(capabilities)) out[`${carrier}.${capability}`] = value.status
+  }
+  return out
+}
+
+function changedOnly(current, baseline) {
+  return Object.fromEntries(Object.entries(current).filter(([key, value]) => baseline[key] !== value))
+}
+
+/**
+ * Compact evidence for fixture variations. The baseline keeps one complete report snapshot; every
+ * other fixture records its explicit input, normalized host/protocol/policy facts, and only the
+ * decision/carrier statuses that differ from that baseline. This keeps the evidence reviewable
+ * without copying the same 40k-character report shape for every coordinate in the matrix.
+ */
+export function variantEvidence(rows) {
+  const baseline = rows.find(row => row.name === 'official-supported.full')
+  if (baseline === undefined) throw new Error('compat fixture baseline is missing')
+  const baselineDecisions = decisionMap(baseline.report)
+  const baselineCarriers = carrierStatusMap(baseline.report)
+  return {
+    schema: 'dsh.browser.compat-variant-matrix/v1',
+    baseline: baseline.name,
+    fixtures: Object.fromEntries(rows.filter(row => row !== baseline).map(({ name, entry, report }) => [name, {
+      input: {
+        shell: entry.shell,
+        scope: entry.scope,
+        system: entry.system ?? 'standard',
+        settings: entry.settings ?? 'defaults',
+        ...entry.web !== undefined ? { web: entry.web } : {},
+        ...entry.webPanelPresent !== undefined ? { webPanelPresent: entry.webPanelPresent } : {},
+      },
+      host: report.host,
+      protocols: report.inventory.protocols,
+      policy: report.policy,
+      summary: report.summary,
+      decisionChanges: changedOnly(decisionMap(report), baselineDecisions),
+      carrierStatusChanges: changedOnly(carrierStatusMap(report), baselineCarriers),
+    }])),
+  }
 }

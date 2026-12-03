@@ -5,8 +5,8 @@ import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadGuestCookies } from '../src/browser-electron/guest-cookie-store.ts'
-import { guestPath, handleGuest } from '../src/browser-electron/guest-route.ts'
+import { loadGuestCookies } from '../src/host/guest-cookie-store.ts'
+import { guestPath, handleGuest } from '../src/host/guest-route.ts'
 
 test('live expandtesting login GET succeeds through the proxy before and after reloading the persisted jar', {
   skip: process.env.DSH_TEST_LIVE_LOGIN !== '1' && 'set DSH_TEST_LIVE_LOGIN=1 to contact the live login site', timeout: 60000,

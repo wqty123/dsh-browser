@@ -3,15 +3,16 @@
  * @module dsh-browser/tool-browser/tools-navigation
  */
 
-import { panelHostsForOwner, setLastOpen } from '../browser-electron/open-slot.ts'
-import { guestTargetAllowed } from '../browser-electron/guest-route.ts'
+import { panelHostsForOwner, setLastOpen } from '../host/open-slot.ts'
+import { guestTargetAllowed } from '../host/guest-route.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeReport } from './block-recovery.ts'
-import { createShortcutStore, type ShortcutSettings } from '../browser-electron/startpage-shortcuts.ts'
+import { createShortcutStore, type ShortcutSettings } from '../host/startpage-shortcuts.ts'
 import type { BrowserSessionId } from '../browser/types.ts'
 import { resolveTabHandle, scopedTabs, sessionWireId, tabWireId } from '../browser/handles.ts'
 import { ELEMENT_ITEM_SCHEMA, projectElement } from './element-fields.ts'
-import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, webPanelManualNavigationAvailable, type ToolScope, type ToolDefinition } from './state.ts'
+import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, webPanelManualNavigationAvailable, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
+import { escalateHumanChallenge } from './challenge-escalation.ts'
 import { formatSnapshot } from './tools-observation.ts'
 import { blockRetryDelayMs } from '../browser/anti-bot.ts'
 import { referenceOwnerKey } from '../reference-owner.ts'
@@ -140,13 +141,14 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_open',
-    description: 'Open a URL on the selected controllable surface (default: panel). Success returns a live snapshot and supports subsequent browser tools on that same page. On a Web iframe host without a controllable sidebar the page is still placed for manual navigation and returns carrier "web-panel-manual"; automation tools then refuse explicitly instead of guessing. Reading tools never start another browser. newTab is optional on CDP surfaces. Never treat the bare DSH host (e.g. http://127.0.0.1:<port>/) as the target — it needs the authenticated URL printed by `dsh web`, and the bare root is refused. On a blocked page (403, access denied, bot wall), follow any CHALLENGE banner or try the site\'s JSON/API, sitemap, search results, or archives before reporting a blocker.',
+    description: 'Open a URL on the selected controllable surface (default: panel). Use presentation:"visible" when the human explicitly asked to see the page (default) and presentation:"background" for scraping/extraction/background automation; background stays out of the way on whatever carrier can host it, falls back to the builtin carrier when no panel exists, and automatically escalates a human-verification page for takeover. Success returns a live snapshot and supports subsequent browser tools on that same page. On a Web iframe host without a controllable sidebar the page is still placed for manual navigation and returns carrier "web-panel-manual"; automation tools then refuse explicitly instead of guessing. Reading tools never start another browser. newTab is optional on CDP surfaces. Never treat the bare DSH host (e.g. http://127.0.0.1:<port>/) as the target — it needs the authenticated URL printed by `dsh web`, and the bare root is refused. On a blocked page (403, access denied, bot wall), follow any CHALLENGE banner or try the site\'s JSON/API, sitemap, search results, or archives before reporting a blocker.',
     parameters: {
       url: { type: 'string', required: true, description: 'The URL to open (HTTP/HTTPS).' },
       newTab: { type: 'boolean', description: 'Open in a new tab instead of the active one.' },
       // Explicit per-call surface. "panel" (default) places the page in the DSH sidebar and opens no
       // window; "builtin" drives the plugin's own browser, which is what debugging DSH itself needs.
-      surface: { type: 'string', enum: ['panel', 'builtin'], description: 'panel (default): the DSH sidebar only; builtin: the plugin browser, for debugging DSH itself.' },
+      surface: { type: 'string', enum: ['panel', 'builtin'], description: 'panel (default): the DSH sidebar only; builtin: the plugin browser, for background automation or debugging DSH itself.' },
+      presentation: { type: 'string', enum: ['visible', 'background'], description: 'visible (default): the page may be presented to the human, as when they explicitly ask to open a site. background: use for scraping/extraction/background automation; do not pull focus or present a window unless a later human takeover is needed.' },
     },
     output: {
       schema: {
@@ -183,24 +185,27 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       // built-in browser AND the sidebar at once"). `browser.surface` decides: "panel" (default on Web)
       // places the page in the sidebar and opens no window; "builtin" is the debugging surface.
       const surfaceHint = (args as { surface?: 'panel' | 'builtin' }).surface
+      const key = taskKey(exec)
+      const presentation = (args as { presentation?: 'visible' | 'background' }).presentation ?? 'visible'
+      state.presentationByTask.set(key, presentation)
       const surface = enforceSurface(surfaceHint ?? readSurface(), args.url)
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const key = taskKey(exec)
       if (surface === 'panel') {
         const preceding = state.pendingPanelOpens.get(key)
         let previous: BrowserSessionId | undefined
         let session: BrowserSessionId | undefined
         const opening = (async () => {
           await preceding
-          await state.pendingOpens.get(key)
-          previous = state.sessionsByTask.get(key)
+          await state.authority.pendingOpenFor(key)
+          previous = state.authority.sessionFor(key)
           const target = new URL(args.url)
           if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new Error('dsh_browser_open: panel requires an HTTP/HTTPS URL')
           exec.signal?.throwIfAborted()
           session = panelBound(state, key) && previous !== undefined && browser.exists(previous)
             ? previous : await browser.openPanel?.(key)
           if (session === undefined) {
+            if (presentation === 'background' && surfaceHint !== 'panel') return undefined
             assertSurfaceCanHost(surface, args.url)
             exec.signal?.throwIfAborted()
             if (webPanelManualNavigationAvailable()) {
@@ -230,7 +235,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
             )
             throw unavailable
           }
-          await browser.openUrl(session, { url: args.url, ...args.newTab === true ? { newTab: true } : {} }, exec.signal)
+          await browser.openUrl(session, { url: args.url, ...args.newTab === true ? { newTab: true } : {}, presentation }, exec.signal)
           const snapshot = await browser.snapshot(session, exec.signal)
           exec.signal?.throwIfAborted()
           rememberSession(browser, state, key, agentOf(exec), session, args.url)
@@ -256,15 +261,16 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         }
       }
       await state.pendingPanelOpens.get(key)
-      await state.pendingOpens.get(key)
+      await state.authority.pendingOpenFor(key)
       if (panelBound(state, key)) await state.authority.release(browser, key, 'switch-surface')
-      const existing = state.sessionsByTask.get(key)
+      const existing = state.authority.sessionFor(key)
       const fresh = args.newTab !== true && (existing === undefined || !browser.exists(existing))
       let session = await ensureSession(browser, state, key, agentOf(exec), true)
       try {
         await browser.openUrl(session, {
           url: args.url,
           ...args.newTab === true ? { newTab: true } : {},
+          ...{ presentation },
         }, exec.signal)
       } catch (error) {
         // The human's browser is already running on its own profile: the launch hands the request over and
@@ -276,7 +282,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       }
       // Hand the page to the Web sidebar as well, except when the user explicitly selected an
       // installed Chrome/Edge channel (issue #106: do not double-open the page in the sidebar).
-      const selectedChannel = scope.execution.current().policy.browser.channel
+      const selectedChannel = executionSnapshotFor(exec, scope.execution).policy.browser.channel
       if (selectedChannel !== 'chrome' && selectedChannel !== 'edge') {
         try { setLastOpen(args.url, Date.now()) } catch { /* best effort */ }
       }
@@ -319,6 +325,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         await browser.navigate(session, { url: args.url }, exec.signal)
         snapshot = await browser.snapshot(session, exec.signal)
       }
+      await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       return {
         url: snapshot.url,
         carrier: String((globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier ?? 'bundled'),

@@ -9,8 +9,10 @@ import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { tabIn } from './canonical-fixtures.mjs'
 import { makeHost } from './helpers/provider-host.mjs'
 import { readTabHandle, resolveSessionHandle } from '../lib/browser/handles.js'
-import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
+import { a11yPage, readPageValue, snapshotPage, waitForPage } from '../lib/browser/page-operations.js'
+import { scrapePageOperation } from './helpers/scrape-page-operation.mjs'
 
 
 test('source binding retains the exact adopted page and destroys only the unused placeholder', async () => {
@@ -165,11 +167,11 @@ test('waitFor returns ready when conditions met and a verdict on timeout', async
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
   host.page.wait = { urlOk: true, loadedOk: true, foundOk: true }
-  const ok = await p.waitFor(sid, { url: 'https://a.example/' })
+  const ok = await waitForPage(p, sid, { url: 'https://a.example/' })
   assert.equal(ok.ready, true)
 
   host.page.wait = { urlOk: false, loadedOk: true, foundOk: true }
-  const miss = await p.waitFor(sid, { url: 'https://a.example/', timeoutMs: 100 })
+  const miss = await waitForPage(p, sid, { url: 'https://a.example/', timeoutMs: 100 })
   assert.equal(miss.ready, false)
   assert.match(miss.reason, /url/)
   await p.close(sid)
@@ -279,7 +281,7 @@ test('waitFor URL check is same-origin, not a bare prefix', async () => {
     if (method === 'Runtime.evaluate') { lastExpr = params.expression || ''; return { result: { value: { urlOk: true, loadedOk: true, foundOk: true } } } }
     return {}
   }
-  await p.waitFor(sid, { url: 'https://a.example/path' })
+  await waitForPage(p, sid, { url: 'https://a.example/path' })
   assert.ok(lastExpr.includes('want.origin === got.origin'), 'URL match must be scoped to the same origin')
   assert.ok(lastExpr.includes('href === wantUrl'), 'exact match must still be accepted')
   await p.close(sid)
@@ -306,7 +308,7 @@ test('scroll records history and rejects a missing selector', async () => {
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
   await p.scroll(sid, { toBottom: true })
-  const h = await p.history(sid)
+  const h = await p.operationJournal.entries(sid)
   assert.equal(h.at(-1).action, 'scroll')
   assert.equal(h.at(-1).ok, true)
   await p.close(sid)
@@ -351,7 +353,7 @@ test('user actions from the host UI route into the session model', async () => {
 
   // back at the history start is a successful no-op, recorded in history.
   host.userAction({ type: 'back', windowId: sid })
-  await waitFor(async () => (await p.history(sid)).at(-1).action === 'back')
+  await waitFor(async () => (await p.operationJournal.entries(sid)).at(-1).action === 'back')
 
   // Actions for a gone session are ignored, not errors.
   host.userAction({ type: 'navigate', windowId: 'browser:nope', url: 'https://x.example/' })
@@ -385,9 +387,9 @@ test('navigation rejects an unparsed document at the deadline instead of recordi
   const provider = new ElectronBrowserProvider(host)
   const session = await provider.open()
   await assert.rejects(provider.navigate(session, { url: 'https://example.com/' }), { code: 'BROWSER_DOCUMENT_TIMEOUT' })
-  const entries = await provider.history(session)
+  const entries = await provider.operationJournal.entries(session)
   assert.equal(entries.some(entry => entry.action === 'navigate' && entry.ok === true), false)
-  await assert.rejects(provider.snapshot(session), { code: 'BROWSER_GUEST_QUARANTINED' })
+  await assert.rejects(snapshotPage(provider, session), { code: 'BROWSER_GUEST_QUARANTINED' })
   assert.equal(host.views.size, 1, 'readiness failure does not create a replacement guest')
   await provider.close(session)
 })
@@ -420,7 +422,7 @@ test('same-document navigation uses the acknowledged existing loader rather than
     return send(method, params)
   }
   await provider.navigate(session, { url: 'https://example.com/#quote' })
-  assert.equal((await provider.history(session)).at(-1).ok, true)
+  assert.equal((await provider.operationJournal.entries(session)).at(-1).ok, true)
   await provider.close(session)
 })
 
@@ -442,7 +444,7 @@ test('cancellation during readiness is not recorded as a successful navigation',
   const provider = new ElectronBrowserProvider(host)
   const session = await provider.open()
   await assert.rejects(provider.navigate(session, { url: 'https://example.com/' }, controller.signal), error => error === reason)
-  assert.equal((await provider.history(session)).some(entry => entry.action === 'navigate' && entry.ok), false)
+  assert.equal((await provider.operationJournal.entries(session)).some(entry => entry.action === 'navigate' && entry.ok), false)
   await provider.navigate(session, { url: 'https://example.com/retry' })
   await provider.close(session)
 })
@@ -480,7 +482,7 @@ test('an older readiness operation cannot acknowledge a newer navigation', async
   await provider.navigate(session, { url: 'https://example.com/newer' })
   await refused
   release()
-  assert.equal((await provider.history(session)).filter(entry => entry.action === 'navigate' && entry.ok).length, 1)
+  assert.equal((await provider.operationJournal.entries(session)).filter(entry => entry.action === 'navigate' && entry.ok).length, 1)
   await provider.close(session)
 })
 
@@ -540,7 +542,7 @@ for (const explicitError of [false, true]) test(`history and reload recover from
     return handle
   }
   const p = new ElectronBrowserProvider(host, {
-    history: { enabled: false }, execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, quiet: true } })),
+    execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, quiet: true } })),
   })
   try {
     const sid = await p.open()
@@ -568,7 +570,7 @@ test('reload issues Page.reload and records history', async () => {
   const sid = await p.open()
   await p.reload(sid)
   assert.equal(host.events.reload, 1)
-  assert.equal((await p.history(sid)).at(-1).action, 'reload')
+  assert.equal((await p.operationJournal.entries(sid)).at(-1).action, 'reload')
   await p.close(sid)
 })
 
@@ -594,7 +596,7 @@ test('a11y returns semantic nodes from the page', async () => {
   // Navigate first: a tab that has never navigated has no committed document, so a11y answers the
   // empty page immediately instead of running the collector (see the blank short-circuit).
   await p.openUrl(sid, { url: 'https://a.example/' })
-  const r = await p.a11y(sid, { maxNodes: 50 })
+  const r = await a11yPage(p, sid, { maxNodes: 50 })
   assert.equal(r.count, 2)
   assert.equal(r.nodes[1].role, 'textbox')
   assert.equal(r.nodes[1].value, 'alice')
@@ -625,7 +627,7 @@ test('form ops setValue/check/select/clear/getValue use the located element', as
   assert.equal(sel.value, 'cn')
   assert.equal(sel.text, 'China')
   await p.clearField(sid, { target: { by: 'css', value: '#user' } })
-  const gv = await p.getValue(sid, { target: { by: 'css', value: '#user' } })
+  const gv = await readPageValue(p, sid, { target: { by: 'css', value: '#user' } })
   assert.equal(gv.value, 'cn')
   await p.close(sid)
 })
@@ -645,13 +647,13 @@ test('click/type with a target locate in-page first', async () => {
   const sid = await p.open()
   await p.click(sid, { target: { by: 'css', value: '#go' } })
   assert.ok(located, 'click located the element in-page')
-  assert.deepEqual((await p.history(sid)).at(-1).params, { target: { by: 'css', value: '#go' } })
+  assert.deepEqual((await p.operationJournal.entries(sid)).at(-1).params, { target: { by: 'css', value: '#go' } })
   await p.type(sid, { text: 'hi', target: { by: 'css', value: '#in' } })
   assert.ok(focused, 'type focused the element first')
   // Regression: typing with a target must NOT drop the text (it used to send
   // an empty insert when a target was present).
   assert.equal(host.events.insertText, 'hi', 'type with target still inserts the text')
-  assert.deepEqual((await p.history(sid)).at(-1).params, { text: 'hi', target: { by: 'css', value: '#in' } })
+  assert.deepEqual((await p.operationJournal.entries(sid)).at(-1).params, { text: 'hi', target: { by: 'css', value: '#in' } })
   await p.close(sid)
 })
 
@@ -692,7 +694,7 @@ test('scrape extracts items through static CSS fields', async () => {
   })
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
-  const r = await p.scrape(sid, {
+  const r = await scrapePageOperation(p, sid, {
     item: 'div.card',
     fields: [{ name: 'title', selector: 'h3' }, { name: 'url', selector: 'a@href' }],
     offset: 1,
@@ -705,7 +707,7 @@ test('scrape extracts items through static CSS fields', async () => {
   assert.match(lastExpr, /a@href/)
   assert.match(lastExpr, /const offset = 1/)
   assert.match(lastExpr, /const limit = 1/)
-  await p.scrape(sid, { item: 'div.card', fields: [{ name: 'title', selector: 'h3' }], limit: 0 })
+  await scrapePageOperation(p, sid, { item: 'div.card', fields: [{ name: 'title', selector: 'h3' }], limit: 0 })
   assert.match(lastExpr, /const limit = 0/, 'limit zero stays zero so a caller can count matches without rows')
   await p.close(sid)
 })
@@ -848,8 +850,8 @@ test('snapshot and a11y answer a blank tab immediately instead of running a coll
   const sid = await p.open()
 
   const started = Date.now()
-  const snap = await p.snapshot(sid)
-  const a11y = await p.a11y(sid, {})
+  const snap = await snapshotPage(p, sid)
+  const a11y = await a11yPage(p, sid, {})
   const elapsed = Date.now() - started
 
   assert.equal(snap.url, '', 'the empty page is reported as empty')
@@ -874,7 +876,7 @@ test('a timed-out execution quarantines its guest without silently replacing its
   assert.equal(host.views.size, 1)
   assert.equal(host.views.values().next().value, handle)
   assert.deepEqual((await provider.listTabs(session))[0], before)
-  await assert.rejects(provider.snapshot(session), { code: 'BROWSER_GUEST_QUARANTINED' })
+  await assert.rejects(snapshotPage(provider, session), { code: 'BROWSER_GUEST_QUARANTINED' })
   await provider.reset(session)
   assert.notEqual((await provider.listTabs(session))[0].id, before.id)
   await provider.close(session)
@@ -892,7 +894,7 @@ test('a blank page reports itself as blank instead of as a page with no elements
   // The fixture's view starts at about:blank, which is exactly the reported condition: a window
   // that exists and has a document, but nothing opened in it. Before this flag the snapshot answered
   // "(no interactive elements found)" — a success value for a browser showing nothing.
-  const blank = await p.snapshot(sid)
+  const blank = await snapshotPage(p, sid)
   assert.equal(blank.blank, true, 'a view with nothing opened is blank')
   assert.deepEqual(blank.elements, [])
   // Two URLs reach this state, and both are blank: never navigated (''), and the explicit
@@ -904,7 +906,7 @@ test('a blank page reports itself as blank instead of as a page with no elements
   // A real page must NOT carry the flag: it would turn every sparse page into a refusal.
   // https, because navigation refuses non-HTTP(S) schemes by design.
   await p.navigate(sid, { url: 'https://example.com/' })
-  const real = await p.snapshot(sid)
+  const real = await snapshotPage(p, sid)
   assert.equal(real.blank, undefined, 'a real page carries no blank flag')
   await p.close(sid)
 })
@@ -935,7 +937,7 @@ test('a page drawn on a canvas reports itself as a canvas, not as empty', async 
   const p = new ElectronBrowserProvider(host)
   const sid = await p.open()
   await p.navigate(sid, { url: 'https://example.com/' })
-  const fresh = await p.snapshot(sid)
+  const fresh = await snapshotPage(p, sid)
   // The fixture page has no canvas, so the flag must be absent — the detector must not fire blind.
   assert.equal(fresh.canvas, undefined, 'a page without a canvas carries no canvas flag')
   await p.close(sid)

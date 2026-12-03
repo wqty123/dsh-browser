@@ -1,6 +1,4 @@
-import { AsyncLocalStorage } from 'node:async_hooks'
-
-import type { BrowserSettings } from '../browser-electron/settings-store.ts'
+import type { BrowserSettings } from '../browser/settings.ts'
 import type { ExecutionSnapshot } from './contracts.ts'
 import { compileExecutionSnapshot } from './execution.ts'
 import { factHash } from './fact-utils.ts'
@@ -9,14 +7,7 @@ import { compileRuntimePreferencesSnapshot } from './runtime-preferences.ts'
 import { gatesFromSettings, type SettingsFacts } from './settings-facts.ts'
 
 export interface ExecutionAuthority {
-  current(): ExecutionSnapshot
   live(): ExecutionSnapshot
-}
-
-const activeExecution = new AsyncLocalStorage<ExecutionSnapshot>()
-
-export function runWithExecutionSnapshot<T>(snapshot: ExecutionSnapshot, run: () => T): T {
-  return activeExecution.run(snapshot, run)
 }
 
 export interface ExecutionAuthorityInput {
@@ -43,10 +34,6 @@ export class SettingsExecutionAuthority implements ExecutionAuthority {
 
   constructor(input: ExecutionAuthorityInput) {
     this.input = input
-  }
-
-  current(): ExecutionSnapshot {
-    return activeExecution.getStore() ?? this.live()
   }
 
   live(): ExecutionSnapshot {

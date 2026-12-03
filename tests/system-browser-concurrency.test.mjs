@@ -21,7 +21,7 @@ test('closing an unmaterialized blank tab does not launch a browser', async () =
     views.push(view)
     return view
   }
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, {})
   try {
     const session = await provider.open('blank-owner')
     await provider.closeTab(session, views[0].id)
@@ -41,7 +41,7 @@ test('different tasks concurrently claim different browser targets', async () =>
   await browser.listen()
   writeFileSync(join(folder, 'DevToolsActivePort'), String(browser.port) + '\n')
   const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'never-spawned' }, folder)
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, {})
   try {
     await host.listPages()
     const a = await provider.open('task-A')
@@ -108,7 +108,7 @@ test('a refused attach does not block the next task or permanently claim the bla
 test("takeover offers the agent's own tab before a page the reference scanner adopted for the same conversation", () => {
   const folder = mkdtempSync(join(tmpdir(), 'dsh-takeover-reference-'))
   const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'unused' }, folder, [], undefined, () => { throw new Error('unexpected launch') })
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, {})
   const session = (id, tab) => ({ id, label: 'owner', tabs: [{ id: tab, url: `https://${tab}.test/` }], activeIndex: 0, history: [], nextSeq: 1 })
   try {
     provider.sessions.set('agent', session('agent', 'agent-tab'))
@@ -133,7 +133,7 @@ for (const browserName of ['Chrome/156', 'HeadlessChrome/156']) {
     const views = []
     const createView = host.createView.bind(host)
     host.createView = identity => { const view = createView(identity); views.push(view); return view }
-    const provider = new ElectronBrowserProvider(host, { history: { enabled: false } })
+    const provider = new ElectronBrowserProvider(host, {})
     try {
       const session = await provider.open('owner')
       await provider.execute(session, { script: '1' })

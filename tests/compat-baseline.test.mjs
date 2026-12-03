@@ -8,7 +8,7 @@ import { settingsFactsFromRaw } from '../lib/compat/settings-facts.js'
 import { browserErrorTaxonomy } from '../lib/tool-browser/errors.js'
 import { diagnosticTail } from '../lib/browser-electron/system-browser-detection.js'
 import { epochUrl, samePageEpoch } from '../lib/browser/invocation.js'
-import { CredentialVault } from '../lib/browser-electron/credential-vault.js'
+import { CredentialVault } from '../lib/host/credential-vault.js'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 

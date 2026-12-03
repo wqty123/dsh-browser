@@ -4,8 +4,8 @@ import { Agent, createServer, request } from 'node:http'
 import { once } from 'node:events'
 import { connect } from 'node:net'
 import { promises as dns } from 'node:dns'
-import { GuestCookieJar } from '../src/browser-electron/guest-cookie-jar.ts'
-import { guestPath, handleGuest } from '../src/browser-electron/guest-route.ts'
+import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
+import { guestPath, handleGuest } from '../src/host/guest-route.ts'
 
 test('opaque-origin bidder POST and OPTIONS have valid HTTP/1 framing without upstream h2/h3 hints or HTTPS redirects', async t => {
   const originalFetch = globalThis.fetch, originalLookup = dns.lookup

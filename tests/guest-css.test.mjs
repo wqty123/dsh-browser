@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rewriteCss } from '../src/browser-electron/guest-css.ts'
-import { guestPath, rewriteDocument } from '../src/browser-electron/guest-route.ts'
+import { rewriteCss } from '../src/host/guest-css.ts'
+import { guestPath, rewriteDocument } from '../src/host/guest-route.ts'
 
 const base = new URL('https://ordinary.example/styles/site.css')
 const proxy = raw => {

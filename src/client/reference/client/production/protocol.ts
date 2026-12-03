@@ -7,7 +7,7 @@ import { REFERENCE_REVEAL_ROUTE, REFERENCE_EXPORT_ROUTE, REFERENCE_IMPORT_ROUTE,
  * self-contained and compilable without the plugin checkout. Field names, the
  * flattened `/deliveries` record and the frozen `snapshot` come from
  * `dsh-browser/browser-reference/types.ts`, `delivery.ts` and
- * `browser-electron/reference-route.ts`. Every content-bearing field is kept
+ * `browser-reference/reference-route.ts`. Every content-bearing field is kept
  * verbatim so a unit test can assert on the captured text, table cells and
  * image bytes rather than on a call count.
  *

@@ -1,5 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
-import { SettingsStore, settingsPath } from '../browser-electron/settings-store.ts'
+import { settingsPath } from '../browser/settings.ts'
+import { SettingsStore } from '../host/settings-store.ts'
+import { declaredBrowserSurface } from '../host/surface-state.ts'
 import { compileCapabilityInventory } from './capability-inventory.ts'
 import type { CapabilityInventory } from './contracts.ts'
 import { collectCompatibilityFacts } from './collect-facts.ts'
@@ -41,7 +43,7 @@ export interface ToolRuntime {
 }
 
 export function readToolSurface(): 'panel' | 'builtin' {
-  const declared = (globalThis as unknown as Record<string, unknown>).__dshBrowserSurface
+  const declared = declaredBrowserSurface()
   if (declared === 'builtin') return 'builtin'
   try {
     const raw = readFileSync(settingsPath(), 'utf8').replace(/^\uFEFF/u, '')
@@ -60,14 +62,25 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
   const fallbackCapabilityHash = 'registration-projection-unavailable'
   let capabilityHash = fallbackCapabilityHash
   let initialPolicyRevision: string | undefined
-  let projection: ReadonlyMap<string, ToolProjectionEntry> = new Map()
-  let authEverUseful = true
+  const probelessProjection = (): ReadonlyMap<string, ToolProjectionEntry> => new Map(toolNames.map(tool => [tool, Object.freeze({
+    tool,
+    visible: false,
+    status: 'unknown' as const,
+    features: Object.freeze([]),
+    reasonCodes: Object.freeze(['compatibility-inventory-unavailable']),
+  })]))
+  // Without host facts there is no evidence for exposing any tool. Unknown stays honest, but the
+  // projection is closed rather than optimistically visible.
+  let projection: ReadonlyMap<string, ToolProjectionEntry> = probelessProjection()
+  let authEverUseful = false
   let inventorySnapshot: CapabilityInventory | undefined
   let inventoryCollected = false
   const currentInventory = (): CapabilityInventory | undefined => {
     if (!inventoryCollected) {
       inventorySnapshot = compatibilityInventory()
-      inventoryCollected = true
+      // Missing composition probes are a startup ordering state, not a permanent host fact:
+      // cache only a successful inventory so a later facts-changed notification can recover.
+      inventoryCollected = inventorySnapshot !== undefined
     }
     return inventorySnapshot
   }
@@ -89,7 +102,7 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
     capabilityHash: () => capabilityHash,
   })
   try {
-    const gates = execution.current().policy.gates
+    const gates = execution.live().policy.gates
     authEverUseful = gates.credentialRead || gates.credentialWrite
   } catch { }
   const signature = () => JSON.stringify({
@@ -102,7 +115,7 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
     ...initialPolicyRevision === undefined ? {} : { initialPolicyRevision },
     get authEverUseful() { return authEverUseful },
     policyRevision: () => {
-      try { return execution.current().policy.revision } catch { return initialPolicyRevision }
+      try { return execution.live().policy.revision } catch { return initialPolicyRevision }
     },
     projectionFor: name => projection.get(name),
     refresh,

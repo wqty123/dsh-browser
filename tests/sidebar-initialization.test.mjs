@@ -82,7 +82,7 @@ test('first navigation uses one URL initialization and its probe never initializ
   const losses = []
   bridge.host.onLost(reason => { losses.push(reason); setImmediate(() => bridge.host.dispose()) })
   try {
-    const provider = new ElectronBrowserProvider(bridge.host, { history: { enabled: false } })
+    const provider = new ElectronBrowserProvider(bridge.host, {})
     const session = await provider.open('session-issue47')
     await provider.openUrl(session, { url: 'https://example.com/' })
     const initialization = bridge.requests.filter(request => request.op === 'ensureSidebar')

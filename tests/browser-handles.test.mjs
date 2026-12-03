@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { browserSessionHandle, resolveTabHandle, scopedTabs, sessionWireId, tabWireId } from '../lib/browser/handles.js'

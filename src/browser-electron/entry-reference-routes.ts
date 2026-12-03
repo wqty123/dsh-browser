@@ -21,10 +21,10 @@ import {
   REFERENCE_LIST_ROUTE,
   REFERENCE_REVEAL_ROUTE,
   REFERENCE_STATUS_ROUTE,
-} from './reference-route.ts'
+} from '../browser-reference/reference-route.ts'
 import { authenticated } from './entry-settings-routes.ts'
 import type { WebServerHost } from './entry-settings-routes.ts'
-import { replyJson } from './json-reply.ts'
+import { replyJson } from '../host/json-reply.ts'
 
 /**
  * Expose browser-reference capture, listing and reveal on the host's web server.

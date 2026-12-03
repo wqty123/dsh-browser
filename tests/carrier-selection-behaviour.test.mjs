@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { apply } from '../lib/browser-electron/entry.js'
-import { SettingsStore, DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { SettingsStore, DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { DesktopBridgeViewHost } from '../lib/browser-electron/desktop-bridge-host.js'
 import { SystemBrowserViewHost } from '../lib/browser-electron/system-browser.js'
 import { ExtensionBrowserViewHost } from '../lib/browser-electron/extension-browser.js'
@@ -60,6 +60,8 @@ function harness(t, channel, discover = () => new Promise(() => {})) {
     browser: { registerPanelProvider(factory) {
       panelFactory = factory
       return () => { panelFactory = undefined }
+    }, registerVisitedHistory() {
+      return () => {}
     }, registerBrowserProvider(provider) {
       if (failRegistration) { failRegistration = false; throw new Error('registration failed') }
       current = provider.host

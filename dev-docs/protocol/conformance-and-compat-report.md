@@ -118,6 +118,10 @@ Pass `redact: false` only for local debugging when raw paths are intentionally n
 - `CapabilityInventory.cacheKey` (`carrierFactsCacheKey`) hashes semantic inputs (`host` metadata/patch, `protocols`, `webPanel.present`, and binary `detected`/`cdp` booleans), excluding timestamps and prose details.
 - `PolicySnapshot.revision` hashes `{ settingsHash, capabilityHash, gates, browser }`. Any change to a settings gate, browser preference, or capability inventory invalidates the revision.
 
+### Fixture Evidence Shape
+
+Compatibility fixture evidence is intentionally compressed. `official-supported.full.json` is the one complete report exemplar; `variants.json` records every other fixture's explicit input, normalized host/protocol/policy facts, summary, and only the decision/carrier statuses that differ from that baseline. This keeps one full schema witness without copying the same report into every matrix coordinate. Consumers that need the complete decision row expand the baseline row with a fixture's `decisionChanges`.
+
 ## 5. Error Taxonomy Reference
 
 Stable error codes relevant to protocol implementers (`src/compat/error-codes.ts`, `src/bridge-compatibility.ts`):
@@ -152,7 +156,6 @@ Community shell authors can verify their integration against the repository's ex
        kind: 'third-party-shell',
        patchable: false,
        reason: 'community shell fixture',
-       recommendedCarrier: 'chrome',
        version: '0.1.0',
      },
      scope: myShellWindowFixture,

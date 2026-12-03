@@ -60,6 +60,7 @@ export type {
   BrowserGetValueResult,
   BrowserNavigateRequest,
   BrowserOpenRequest,
+  BrowserOperationJournal,
   BrowserProvider,
   BrowserScrapeField,
   BrowserScrapeRequest,
@@ -75,6 +76,7 @@ export type {
   BrowserSnapshotResult,
   BrowserTab,
   BrowserTypeRequest,
+  BrowserVisitedHistoryReader,
   ExportedCookie,
 } from './browser/types.ts'
 export { BrowserRuntime } from './browser/runtime.ts'

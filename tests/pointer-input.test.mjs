@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
-import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 /** Record native browser input separately from fixed viewport inspection. */
@@ -31,7 +31,7 @@ async function recordingProvider(onMouse = async () => {}) {
   }
   const provider = new ElectronBrowserProvider(host, {
     execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, quiet: true } })),
-    history: { enabled: false },
+
   })
   const session = await provider.open('pointer-input-regression')
   return {

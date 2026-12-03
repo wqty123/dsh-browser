@@ -12,8 +12,8 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const builtModule = resolve(root, 'lib/browser-electron/credential-vault.js')
-const moduleUrl = pathToFileURL(existsSync(builtModule) ? builtModule : resolve(root, 'src/browser-electron/credential-vault.ts')).href
+const builtModule = resolve(root, 'lib/host/credential-vault.js')
+const moduleUrl = pathToFileURL(existsSync(builtModule) ? builtModule : resolve(root, 'src/host/credential-vault.ts')).href
 
 export function mergeBackendReports(nodeReport, electronReport) {
   const backends = [...nodeReport.backends.filter(entry => entry.backend !== 'electron-safe-storage' && entry.backend !== 'macos-keychain')]

@@ -3,7 +3,7 @@
  * parser/writer; this module only makes gates, evidence, and a stable input hash explicit.
  */
 import { readFileSync } from 'node:fs'
-import { resolveSettings, settingsPath, type BrowserSettings } from '../browser-electron/settings-store.ts'
+import { resolveSettings, settingsPath, settingsSchemaSupported, type BrowserSettings } from '../browser/settings.ts'
 import type { EvidenceRef, PolicySnapshot } from './contracts.ts'
 import { evidence, factHash } from './fact-utils.ts'
 
@@ -40,13 +40,16 @@ export function gatesFromSettings(settings: BrowserSettings): PolicySnapshot['ga
  */
 export function settingsFactsFromRaw(raw: unknown, at?: string): SettingsFacts {
   const warnings: string[] = []
-  const settings = resolveSettings(raw, message => { warnings.push(message) })
-  const malformed = malformedSections(raw)
+  const unsupportedSchema = !settingsSchemaSupported(raw)
+  const settings = resolveSettings(unsupportedSchema ? null : raw, message => { warnings.push(message) })
+  const malformed = unsupportedSchema ? ['schema'] : malformedSections(raw)
   const gates = gatesFromSettings(settings)
   const details: EvidenceRef[] = [
     evidence('settings', malformed.length === 0 ? 'verified' : 'inferred', malformed.length === 0
       ? 'settings document parsed'
-      : `unreadable settings section(s): ${malformed.join(', ')}; capability gates fail closed`, at),
+      : unsupportedSchema
+        ? 'unsupported settings schema; capability gates fail closed'
+        : `unreadable settings section(s): ${malformed.join(', ')}; capability gates fail closed`, at),
   ]
   for (const warning of warnings) details.push(evidence('settings-parse-warning', 'inferred', warning, at))
   return {

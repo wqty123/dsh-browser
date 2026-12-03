@@ -64,12 +64,9 @@ export function registerExitCleanup(cleanup: () => void): void {
 
 /** Ownership and lifetime of task browser sessions for one plugin apply. */
 export class SessionAuthority {
-  /** Task key -> its session. */
-  readonly sessions = new Map<string, BrowserSessionId>()
-  /** Task key -> in-flight first open, shared by concurrent callers. */
-  readonly pending = new Map<string, Promise<BrowserSessionId>>()
-  /** Task key -> the URL placed in the DSH sidebar panel. */
-  readonly panels = new Map<string, string>()
+  readonly #sessions = new Map<string, BrowserSessionId>()
+  readonly #pending = new Map<string, Promise<BrowserSessionId>>()
+  readonly #panels = new Map<string, string>()
   private readonly owners = new Map<BrowserSessionId, string>()
   private readonly closing = new Map<BrowserSessionId, Promise<void>>()
   private readonly retired = new Set<BrowserSessionId>()
@@ -78,6 +75,26 @@ export class SessionAuthority {
 
   constructor(options: SessionAuthorityOptions = {}) {
     this.observe = options.observe
+  }
+
+  /** The session currently mapped to a task, without checking whether the carrier still has it. */
+  sessionFor(key: string): BrowserSessionId | undefined {
+    return this.#sessions.get(key)
+  }
+
+  /** The shared in-flight first open for a task, when one exists. */
+  pendingOpenFor(key: string): Promise<BrowserSessionId> | undefined {
+    return this.#pending.get(key)
+  }
+
+  /** The URL currently placed in the task's sidebar panel. */
+  panelFor(key: string): string | undefined {
+    return this.#panels.get(key)
+  }
+
+  /** A copy of current task/session mappings for diagnostics and test hooks. */
+  sessionEntries(): readonly (readonly [string, BrowserSessionId])[] {
+    return [...this.#sessions.entries()]
   }
 
   /** The task key that owns a session, if any. */
@@ -91,7 +108,7 @@ export class SessionAuthority {
    */
   assertOwned(key: string, session: BrowserSessionId): void {
     const owner = this.owners.get(session)
-    if (this.sessions.get(key) !== session || (owner !== undefined && owner !== key)) {
+    if (this.#sessions.get(key) !== session || (owner !== undefined && owner !== key)) {
       throw new BrowserError(`browser: session is not owned by task "${key}"`, 'BROWSER_SESSION_OWNER_MISMATCH')
     }
   }
@@ -104,7 +121,7 @@ export class SessionAuthority {
 
   /** The task's session if it is still live; a dead one is detached and never returned. */
   live(carrier: SessionCarrier, key: string): BrowserSessionId | undefined {
-    const session = this.sessions.get(key)
+    const session = this.#sessions.get(key)
     if (session === undefined) return undefined
     // The human closing a browser window ends that session, so a cached id can be stale.
     if (carrier.exists(session)) return session
@@ -120,10 +137,10 @@ export class SessionAuthority {
   async ensure(carrier: SessionCarrier, key: string, owner: SessionOwnerScope | undefined, admit?: () => void): Promise<BrowserSessionId> {
     const existing = this.live(carrier, key)
     if (existing !== undefined) return existing
-    const pending = this.pending.get(key)
+    const pending = this.#pending.get(key)
     if (pending !== undefined) return pending
     admit?.()
-    const settle = (): void => { if (this.pending.get(key) === opening) this.pending.delete(key) }
+    const settle = (): void => { if (this.#pending.get(key) === opening) this.#pending.delete(key) }
     // The task key rides along as the session label so the window title shows which task's page
     // is currently visible to the human.
     const opening: Promise<BrowserSessionId> = carrier.open(key).then(
@@ -139,7 +156,7 @@ export class SessionAuthority {
       },
       error => { settle(); throw error },
     )
-    this.pending.set(key, opening)
+    this.#pending.set(key, opening)
     return opening
   }
 
@@ -152,27 +169,27 @@ export class SessionAuthority {
    */
   remember(carrier: SessionCarrier, key: string, owner: SessionOwnerScope | undefined, session: BrowserSessionId | undefined, panelUrl?: string): void {
     if (session !== undefined) this.assertClaimable(key, session)
-    const previous = this.sessions.get(key)
-    const previousPanelUrl = this.panels.get(key)
+    const previous = this.#sessions.get(key)
+    const previousPanelUrl = this.#panels.get(key)
     const placed = panelUrl !== undefined
     if (session === undefined) this.unbind(key)
     else this.bind(key, session)
-    if (placed) this.panels.set(key, panelUrl)
-    else this.panels.delete(key)
+    if (placed) this.#panels.set(key, panelUrl)
+    else this.#panels.delete(key)
     if (previous === session && (previousPanelUrl !== undefined) === placed) return
     const cleanup = (): void => {
-      if (this.sessions.get(key) !== session || this.panels.has(key) !== placed) return
+      if (this.#sessions.get(key) !== session || this.#panels.has(key) !== placed) return
       void this.release(carrier, key, 'dispose').catch(() => {})
     }
     try {
       if (owner !== undefined) owner.effect(() => cleanup)
       else if (key === 'default' && session !== undefined) this.closeAtExit(carrier, session)
     } catch (error) {
-      if (this.sessions.get(key) === session && this.panels.has(key) === placed) {
+      if (this.#sessions.get(key) === session && this.#panels.has(key) === placed) {
         void this.release(carrier, key, 'open-failed').catch(() => {})
       }
       if (previous !== undefined) this.bind(key, previous)
-      if (previousPanelUrl !== undefined) this.panels.set(key, previousPanelUrl)
+      if (previousPanelUrl !== undefined) this.#panels.set(key, previousPanelUrl)
       throw error
     }
     if (previous !== undefined && previous !== session) void this.close(carrier, previous, 'replaced').catch(() => {})
@@ -191,7 +208,7 @@ export class SessionAuthority {
   async discard(carrier: SessionCarrier, key: string, session: BrowserSessionId, reason: SessionEndReason): Promise<void> {
     const owner = this.owners.get(session)
     if (owner !== undefined && owner !== key) return
-    if (this.sessions.get(key) === session) return this.release(carrier, key, reason)
+    if (this.#sessions.get(key) === session) return this.release(carrier, key, reason)
     return this.close(carrier, session, reason)
   }
 
@@ -229,7 +246,7 @@ export class SessionAuthority {
 
   private detach(key: string, reason: SessionEndReason, placement: boolean): BrowserSessionId | undefined {
     const session = this.unbind(key)
-    if (placement) this.panels.delete(key)
+    if (placement) this.#panels.delete(key)
     if (session !== undefined) this.emit({ step: 'detach', reason, session, key })
     return session
   }
@@ -243,17 +260,17 @@ export class SessionAuthority {
 
   private bind(key: string, session: BrowserSessionId): void {
     this.assertClaimable(key, session)
-    const previous = this.sessions.get(key)
+    const previous = this.#sessions.get(key)
     if (previous !== undefined && previous !== session && this.owners.get(previous) === key) this.owners.delete(previous)
-    this.sessions.set(key, session)
+    this.#sessions.set(key, session)
     this.owners.set(session, key)
     this.retired.delete(session)
   }
 
   private unbind(key: string): BrowserSessionId | undefined {
-    const session = this.sessions.get(key)
+    const session = this.#sessions.get(key)
     if (session === undefined) return undefined
-    this.sessions.delete(key)
+    this.#sessions.delete(key)
     if (this.owners.get(session) === key) this.owners.delete(session)
     return session
   }

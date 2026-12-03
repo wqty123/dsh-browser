@@ -16,8 +16,8 @@ import { URL_PARSE_BASE } from '../../assets/browser-policy.mjs'
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { BrowserError } from '../browser/types.ts'
-import { replyJson } from './json-reply.ts'
-import { sameOrigin } from './settings-route.ts'
+import { replyJson } from '../host/json-reply.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import { detectDesktopShell, readBridgeStatus } from './bridge-status.ts'
 import type { MainExtensionStatus } from './profile-extension.ts'
 

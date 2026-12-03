@@ -67,7 +67,7 @@ export type {
 import { createHash, randomUUID } from 'node:crypto'
 import { referenceOwnerKey } from '../reference-owner.ts'
 import { webReferenceSources, type WebReferenceSources } from './web-sources.ts'
-import { fetchGuestResource } from '../browser-electron/guest-route.ts'
+import { fetchGuestResource } from '../host/guest-route.ts'
 import { sameReferenceDocument as samePage } from '../reference-page.ts'
 import { isReferenceText, normalizeReferenceText, MAX_REFERENCE_TEXT, referenceTextContent, renderReferenceText } from '../reference-text.ts'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'

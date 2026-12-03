@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -9,6 +10,7 @@ import { readRuntimeStatus } from '../lib/browser-electron/runtime-status.js'
 import { createFakeBrowser } from './fixtures/fake-cdp-browser.mjs'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { apply } from '../lib/tool-browser/index.js'
+import { a11yPage, snapshotPage } from '../lib/browser/page-operations.js'
 
 function setup(t, launcher, profileError) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-profile-readiness-'))
@@ -116,12 +118,12 @@ test('registered builtin open returns a slow launch refusal, never a quarantined
     timers.push(setTimeout(() => stderr.emit('data', 'DevTools remote debugging requires a non-default data directory.'), 3200))
     return child
   })
-  const provider = new ElectronBrowserProvider(h.host, { history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(h.host, {})
   t.after(() => provider.dispose())
   const tools = new Map()
   const browser = {
     open: label => provider.open(label), exists: id => provider.exists(id), close: id => provider.close(id),
-    openUrl: (id, request, signal) => provider.openUrl(id, request, signal), snapshot: (id, signal) => provider.snapshot(id, signal),
+    openUrl: (id, request, signal) => provider.openUrl(id, request, signal), snapshot: (id, signal) => snapshotPage(provider, id, signal),
   }
   apply({ tools: { register: tool => tools.set(tool.name, tool) }, systemPrompt: { section() {} }, effect() {},
     get: name => name === 'browser' ? browser : undefined }, { surface: 'tools' })
@@ -151,7 +153,7 @@ for (const [name, launcher, expected, exitCode] of [
 ]) {
   test(`provider navigation preserves ${name} and bounded launch diagnostics`, async t => {
     const h = setup(t, launcher)
-    const provider = new ElectronBrowserProvider(h.host, { history: { enabled: false } })
+    const provider = new ElectronBrowserProvider(h.host, {})
     t.after(() => provider.dispose())
     const session = await provider.open('launch-owner')
     await assert.rejects(provider.navigate(session, { url: 'https://example.test/' }), error => {

@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -9,8 +10,8 @@ const home = mkdtempSync(join(tmpdir(), 'dsh-panel-session-'))
 process.env.DSH_HOME = home
 after(() => rmSync(home, { recursive: true, force: true }))
 const { apply } = await import('../lib/tool-browser/index.js')
-const { getLastOpen, clearLastOpen, rememberPanelHost, clearPanelHosts } = await import('../lib/browser-electron/open-slot.js')
-const { markWebPanelManualNavigation } = await import('../lib/tool-browser/state.js')
+const { getLastOpen, clearLastOpen, rememberPanelHost, clearPanelHosts } = await import('../lib/host/open-slot.js')
+const { registerWebPanelManualNavigation } = await import('../lib/host/surface-state.js')
 
 function mount(overrides = {}, owner = 'panel-task') {
   const calls = []
@@ -35,7 +36,7 @@ function mount(overrides = {}, owner = 'panel-task') {
     type: record('type'),
     download: record('download', { path: join(home, 'download.txt') }),
     pageOperation: record('pageOperation', request => ({ ok: true, value: request.operation === 'upload'
-      ? JSON.stringify({ ok: true, name: request.file.name, size: Buffer.from(request.file.base64, 'base64').length }) : 3 })),
+      ? JSON.stringify({ ok: true, name: request.file.name, size: Buffer.from(request.file.base64, 'base64').length }) : request.operation === 'scrape' ? { count: 0, items: [] } : request.operation === 'content' ? { content: 'live content', truncated: false } : 3 })),
     execute: record('execute', () => ({ ok: true, value: { ok: true, url, title,
       events: [{ kind: 'text', exact: 'Selected words', prefix: 'Before ', suffix: ' after' }] } })),
     ...overrides,
@@ -209,7 +210,7 @@ test('reopening the panel reuses the live session and registers task cleanup onl
   await run('open', { url: 'https://example.com/second', newTab: true })
   assert.equal(calls.filter(call => call.name === 'openPanel').length, 1)
   assert.deepEqual(calls.filter(call => call.name === 'openUrl').at(-1).request,
-    { url: 'https://example.com/second', newTab: true })
+    { url: 'https://example.com/second', newTab: true, presentation: 'visible' })
   assert.equal(cleanups.length, 1)
   cleanups[0]()
   await assert.rejects(run('snapshot'), /nothing is open/)
@@ -247,21 +248,21 @@ test('concurrent explicit panel opens serialize navigation and share one live se
 
 
 test('a Web iframe manual open refuses the connected DSH host name', async () => {
-  markWebPanelManualNavigation(true)
+  const unregisterManualPanel = registerWebPanelManualNavigation()
   rememberPanelHost('example.com:3080', 'panel-task')
   try {
     const { run, calls } = mount({ openPanel: async () => undefined })
     await assert.rejects(run('open', { url: 'https://example.com/', surface: 'panel' }), /guest proxy cannot safely load/)
     assert.deepEqual(calls, [], 'the connected DSH host is neither placed nor reported as opened')
   } finally {
-    markWebPanelManualNavigation(false)
+    unregisterManualPanel()
     clearLastOpen()
     clearPanelHosts()
   }
 })
 
 test('a Web iframe manual open refuses a DNS alias of the connected DSH host', async () => {
-  markWebPanelManualNavigation(true)
+  const unregisterManualPanel = registerWebPanelManualNavigation()
   rememberPanelHost('dsh-public.example:3080', 'panel-task')
   const originalLookup = dns.lookup
   dns.lookup = async hostname => [{ address: '93.184.216.34', family: 4 }]
@@ -270,14 +271,14 @@ test('a Web iframe manual open refuses a DNS alias of the connected DSH host', a
     await assert.rejects(run('open', { url: 'https://alias.example/', surface: 'panel' }), /guest proxy cannot safely load/)
   } finally {
     dns.lookup = originalLookup
-    markWebPanelManualNavigation(false)
+    unregisterManualPanel()
     clearLastOpen()
     clearPanelHosts()
   }
 })
 
 test('a Web iframe manual open checks every active window host for one conversation', async () => {
-  markWebPanelManualNavigation(true)
+  const unregisterManualPanel = registerWebPanelManualNavigation()
   rememberPanelHost('dsh-one.example:3080', 'panel-task')
   rememberPanelHost('dsh-two.example:3080', 'panel-task')
   const originalLookup = dns.lookup
@@ -289,14 +290,14 @@ test('a Web iframe manual open checks every active window host for one conversat
     await assert.rejects(run('open', { url: 'https://alias.example/', surface: 'panel' }), /guest proxy cannot safely load/)
   } finally {
     dns.lookup = originalLookup
-    markWebPanelManualNavigation(false)
+    unregisterManualPanel()
     clearLastOpen()
     clearPanelHosts()
   }
 })
 
 test('a Web iframe manual open refuses a target the guest proxy would reject', async () => {
-  markWebPanelManualNavigation(true)
+  const unregisterManualPanel = registerWebPanelManualNavigation()
   clearLastOpen()
   try {
     const { run, calls } = mount({ openPanel: async () => undefined })
@@ -304,13 +305,13 @@ test('a Web iframe manual open refuses a target the guest proxy would reject', a
     assert.equal(getLastOpen(), undefined)
     assert.deepEqual(calls, [], 'the refused target is neither placed nor reported as opened')
   } finally {
-    markWebPanelManualNavigation(false)
+    unregisterManualPanel()
     clearLastOpen()
   }
 })
 
 test('a Web iframe panel degrades to manual navigation without claiming automation', async () => {
-  markWebPanelManualNavigation(true)
+  const unregisterManualPanel = registerWebPanelManualNavigation()
   try {
     const { run, calls } = mount({ openPanel: async () => undefined })
     const opened = await run('open', { url: 'https://example.com/', surface: 'panel' })
@@ -324,7 +325,7 @@ test('a Web iframe panel degrades to manual navigation without claiming automati
     await assert.rejects(run('screenshot'), /surface: "builtin"|CDP-backed/)
     assert.deepEqual(calls, [])
   } finally {
-    markWebPanelManualNavigation(false)
+    unregisterManualPanel()
     clearLastOpen()
   }
 })

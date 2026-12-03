@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, symlink, unlink, truncate } from 'node:fs/promises'
@@ -5,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import vm from 'node:vm'
 import { apply } from '../lib/tool-browser/index.js'
-import { pageOperationScript } from '../lib/tool-browser/page-probe.js'
+import { pageOperationScript } from '../lib/browser/page-probe.js'
 
 const root = await mkdtemp(join(tmpdir(), 'dsh-tool-boundaries-'))
 process.env.DSH_HOME = root

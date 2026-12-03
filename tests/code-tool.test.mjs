@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // dsh_browser_code is the model's whole browser surface: one script batches many actions, and
 // every helper goes through the same registered tool (gates, sessions, rendering) as before.
 import { test, after } from 'node:test'
@@ -15,6 +16,7 @@ mkdirSync(join(executeHome, 'dsh-builtin-browser-host'), { recursive: true })
 writeFileSync(join(executeHome, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
 
 function mount(overrides = {}, config = {}, services = {}) {
+  const { content: contentOverride, ...browserOverrides } = overrides
   const tools = new Map()
   const options = new Map()
   const calls = []
@@ -31,14 +33,10 @@ function mount(overrides = {}, config = {}, services = {}) {
     click: record('click', { clicked: true }),
     type: record('type', { typed: true }),
     key: record('key', { pressed: true }),
-    content: record('content', { content: '# Example\nHello', truncated: false }),
-    execute: async (_session, request) => {
-      // Internal probe observations are not page actions; keep the action log focused on the
-      // helper under test, as a native carrier's fixed pageOperation path would.
-      if (!String(request.script ?? '').includes('__dshProbe')) calls.push(['execute', request])
-      return { ok: true, value: JSON.stringify({ script: request.script ?? request }) }
-    },
-    ...overrides,
+    content: contentOverride ?? record('content', { content: '# Example\nHello', truncated: false }),
+    execute: record('execute', (_session, request) => ({ ok: true, value: JSON.stringify({ script: request.script ?? request }) })),
+    pageOperation: async (_session, request) => ({ ok: true, value: request.operation === 'probe' && request.method === 'summary' ? JSON.stringify({}) : '1' }),
+    ...browserOverrides,
   }
   apply({
     tools: { ...services.tools, register: (tool, opts) => { tools.set(tool.name, tool); if (opts) options.set(tool.name, opts) } },
@@ -167,11 +165,7 @@ test('trusted human input during an action hard-stops the cell', async () => {
   let clicks = 0
   const { run } = mount({
     click: async () => { clicks += 1; return { clicked: true } },
-    execute: async (_session, request) => {
-      const script = String(request.script ?? '')
-      if (script.includes('probe["summary"]')) return { ok: true, value: JSON.stringify({ humanGeneration: clicks, humanKind: 'click' }) }
-      return { ok: true, value: JSON.stringify({ script }) }
-    },
+    pageOperation: async (_session, request) => ({ ok: true, value: request.operation === 'probe' && request.method === 'summary' ? JSON.stringify({ humanGeneration: clicks, humanKind: 'click' }) : '1' }),
   })
   const value = await run(`
     await call('open', { url: 'https://example.test/', surface: 'builtin' })

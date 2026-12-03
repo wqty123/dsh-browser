@@ -10,7 +10,7 @@ import { SETTINGS_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE, REFERENCE_LIST_
 const chrome = process.env.DSH_TEST_CHROME
 const visualTest = chrome === undefined ? test.skip : test
 
-const { DEFAULT_SETTINGS } = await import('../lib/browser-electron/settings-store.js')
+const { DEFAULT_SETTINGS } = await import('../lib/host/settings-store.js')
 const localeMessages = Object.fromEntries(await Promise.all(['zh', 'en', 'ja', 'es', 'fr', 'de', 'ru', 'pt'].map(async locale => [locale, (await import(`../assets/browser-panel-locales/${locale}.mjs`))[locale]])))
 const requireFixture = createRequire(import.meta.url)
 const { rolldown } = await import(pathToFileURL(createRequire(requireFixture.resolve('tsdown')).resolve('rolldown')).href)

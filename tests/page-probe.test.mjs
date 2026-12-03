@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 
-import { dragScript, PROBE_INSTALL_SCRIPT, PROBE_VERSION, probeCallScript, pageOperationScript } from '../lib/tool-browser/page-probe.js'
+import { dragScript, PROBE_INSTALL_SCRIPT, PROBE_VERSION, probeCallScript, pageOperationScript } from '../lib/browser/page-probe.js'
 
 /** A page just complete enough for the probe: no real DOM, but the same entry points. */
 function makePage(overrides = {}) {
@@ -17,6 +17,8 @@ function makePage(overrides = {}) {
   const element = {
     tagName: 'DIV',
     innerText: 'Agree and continue',
+    textContent: 'Agree and continue',
+    childNodes: [{ nodeType: 3, textContent: 'Agree and continue' }],
     getAttribute: () => null,
     getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
     dispatchEvent: event => { dispatched.push(event.type); return true },
@@ -31,7 +33,7 @@ function makePage(overrides = {}) {
       body: { innerText: 'hello world' },
       elementFromPoint: () => element,
       querySelector: () => null,
-      querySelectorAll: () => [element],
+      querySelectorAll: selector => selector === '#missing' ? [] : [element],
       evaluate: () => ({ singleNodeValue: null }),
       _listeners: {},
       addEventListener(type, listener) { (this._listeners[type] ??= []).push(listener) },
@@ -214,6 +216,13 @@ test('XHR relative URLs are normalized before redirect reporting', () => {
   redirected.responseURL = 'https://fixture.test/elsewhere'
   redirected.send()
   assert.equal(page.__dshProbe.read('network', '/api', 5).at(-1).finalUrl, 'https://fixture.test/elsewhere')
+
+  page.document.baseURI = 'https://fixture.test/app/'
+  const direct = new page.XMLHttpRequest()
+  direct.open('GET', 'api')
+  direct.responseURL = 'https://fixture.test/app/api'
+  direct.send()
+  assert.equal(page.__dshProbe.read('network', 'api', 5).at(-1).finalUrl, '', 'document base resolution is not a redirect')
 })
 
 test('restricted resource timing omits unavailable phases and cache entries use encoded size', () => {

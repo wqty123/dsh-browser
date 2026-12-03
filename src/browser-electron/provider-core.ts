@@ -1,14 +1,12 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { openCredentialVault } from './credential-vault.ts'
-import { fillLoginScript } from './fill-login-script.ts'
 import type { RawCaptureResult } from '../browser-reference/page-script.ts'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { HistoryStore } from './history-store.ts'
 import type { ExecutionAuthority } from '../compat/execution-authority.ts'
 import type { DocumentIdentity } from './document-readiness.ts'
-import type { BrowserExecuteRequest, BrowserExecuteResult, BrowserHistoryEntry, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
+import type { BrowserExecuteRequest, BrowserExecuteResult, BrowserHistoryEntry, BrowserOperationJournal, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
+import { SessionOperationJournal } from '../browser/session-journal.ts'
 import { BrowserError } from '../browser/types.ts'
 import type { BrowserTabWireId } from '../browser/handles.ts'
 import type { CarrierPage, CarrierLossReason } from '../browser/types.ts'
@@ -331,6 +329,11 @@ export function scriptPoint(out: Record<string, unknown> | undefined): { x: numb
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined
 }
 
+/** Command options that make the operation's own deadline visible to the carrier transport. */
+export function operationCommandOptions(timeoutMs: number, signal?: AbortSignal): CommandOptions {
+  return { deadline: Date.now() + timeoutMs, ...signal === undefined ? {} : { signal } }
+}
+
 export async function handleSendEvaluate(
   handle: ElectronViewHandle,
   expression: string,
@@ -397,11 +400,14 @@ export abstract class ProviderCore {
   protected readonly contentMaxChars: number | undefined
   protected readonly downloadDir: string | undefined
 
+  /** Session operation journal: the one authority for operation entries and sequence numbers. */
+  readonly operationJournal: BrowserOperationJournal
+
   /**
-   * Persistent browsing history, or `undefined` when the user turned it off.
+   * Persistent browsing history injected by the composition root, or `undefined` in a bare test carrier.
    * Sessions come and go; this record outlives all of them.
    */
-  protected readonly historyStore: HistoryStore | undefined
+  protected readonly historyStore: ElectronBrowserProviderConfig['visitedHistory']
 
   /** Live execution-policy source; absent when nothing owns a settings document. */
   protected readonly executionSource: ExecutionAuthority | undefined
@@ -423,14 +429,8 @@ export abstract class ProviderCore {
     // Chinese desktop (`~/下载`) works without configuring `downloadDir`.
     this.downloadDir = config.downloadDir ?? defaultDownloadDir()
     this.executionSource = config.execution
-    // Browsing history follows the browser profile's persistence rules (close
-    // the interface, lose nothing), and can be switched off from settings.
-    this.historyStore = config.history?.enabled === false
-      ? undefined
-      : new HistoryStore(config.history?.file, {
-        ...config.history?.maxEntries !== undefined ? { maxEntries: config.history.maxEntries } : {},
-        ...config.history?.maxAgeDays !== undefined ? { maxAgeDays: config.history.maxAgeDays } : {},
-      })
+    this.operationJournal = config.operationJournal ?? new SessionOperationJournal()
+    this.historyStore = config.visitedHistory
     // Route toolbar (host UI) actions into the session model: the human and
     // the agent then always drive the same tabs, history, and navigation.
     this.host.onUserAction?.(action => { if (!this.disposed) void this.handleUserAction(action) })
@@ -520,21 +520,6 @@ export abstract class ProviderCore {
     return this.evaluatePage(session, request, signal)
   }
 
-  /** Fill one vault credential without returning its password through the provider seam. */
-  async fillSavedLogin(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult> {
-    if (request.expectedEpoch !== undefined) {
-      const epochReader = (this as unknown as { pageEpoch?: (session: BrowserSessionId, signal?: AbortSignal) => Promise<unknown> }).pageEpoch
-      const currentEpoch = await epochReader?.call(this, session, signal)
-      if (currentEpoch === undefined || JSON.stringify(currentEpoch) !== JSON.stringify(request.expectedEpoch)) return { ok: false, exception: 'approved document changed or is unavailable' }
-    }
-    const vault = await openCredentialVault()
-    const credential = await vault.use(request.credentialId, request.origin)
-    try {
-      return await this.evaluatePage(session, { script: fillLoginScript(credential.username, credential.password, request.origin), args: [] }, signal, true)
-    } finally {
-      credential.password = ''
-    }
-  }
 
   protected async evaluatePage(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal, redactRequest = false): Promise<BrowserExecuteResult> {
     const s = this.session(session)
@@ -566,7 +551,7 @@ export abstract class ProviderCore {
           expression,
           returnByValue: true,
           awaitPromise: true,
-        } satisfies CdpEvaluateParams),
+        } satisfies CdpEvaluateParams, operationCommandOptions(timeoutMs, signal)),
         timeoutMs,
         signal,
         `browser: execute timed out after ${timeoutMs}ms`,
@@ -618,7 +603,7 @@ export abstract class ProviderCore {
    * @throws BrowserError when that switch is off.
    */
   protected assertActionAllowed(action: 'execute' | 'download' | 'credentialWrite'): void {
-    const gates = (this.executionSource?.live() ?? this.executionSource?.current())?.policy.gates
+    const gates = (this.executionSource?.live())?.policy.gates
     if (gates === undefined) return
     if (action === 'execute' && !gates.execute) {
       throw new BrowserError('browser: running page scripts is switched off in settings (Browser → actions)', 'BROWSER_EXECUTE_DISABLED')

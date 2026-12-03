@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 
 import type { BridgeStatus } from './bridge-status.ts'
 import type { BrowserChannel } from './system-browser.ts'
-import { writeFileAtomic } from './settings-store.ts'
+import { writeFileAtomic } from '../host/atomic-file.ts'
 
 /** What the last automatic attempt was, and for which desktop build. */
 export interface AutoInstallMarker {
