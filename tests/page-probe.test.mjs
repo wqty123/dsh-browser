@@ -289,7 +289,32 @@ test('locate uses the requested control type to break ties', () => {
   } })
   const found = probe.locate('search button', 5)
   assert.equal(found.status, 'found')
-  assert.equal(found.candidates.length, 1)
+  assert.equal(found.candidates[0].described.includes('Search'), true)
+})
+
+
+test('locate type words prefer controls without erasing exact non-control labels', () => {
+  const node = (tag, text, attrs = {}) => ({
+    tagName: tag, innerText: text, textContent: text,
+    getAttribute: name => attrs[name] ?? (name === 'type' && tag === 'INPUT' ? 'text' : null),
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const installWith = nodes => install({ document: { ...makePage().document,
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label') return nodes
+      return []
+    },
+    body: { innerText: 'x' },
+  } }).probe
+  const contact = installWith([node('H2', 'Contact Form'), node('INPUT', 'Contact name')]).locate('contact form', 5)
+  assert.equal(contact.status, 'found')
+  assert.equal(contact.candidates[0].score >= contact.candidates.at(-1).score, true)
+  const image = installWith([node('INPUT', 'Search', { type: 'image', 'aria-label': 'Search' })]).locate('search button', 5)
+  assert.equal(image.status, 'found')
+  const combo = installWith([node('SELECT', 'Country')]).locate('country combo box', 5)
+  assert.equal(combo.status, 'found')
 })
 
 test('a probe from before the whitespace fix is disposed and replaced', () => {

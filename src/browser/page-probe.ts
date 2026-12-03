@@ -596,7 +596,7 @@ ${TARGET_RESOLUTION_SOURCE}
     const kindOf = (node) => {
       const tag = String(node.tagName || '').toLowerCase()
       const role = String((node.getAttribute && node.getAttribute('role')) || '').toLowerCase()
-      if (tag === 'button' || role === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1)) return 'button'
+      if (tag === 'button' || role === 'button' || (tag === 'input' && ['button', 'submit', 'reset', 'image'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1)) return 'button'
       if (tag === 'a' || role === 'link') return 'link'
       if (tag === 'select') return 'select'
       if (tag === 'textarea' || tag === 'input' || String(node.isContentEditable) === 'true') return 'input'
@@ -605,11 +605,11 @@ ${TARGET_RESOLUTION_SOURCE}
     const kindMatches = (node) => {
       if (requestedKinds.length === 0) return true
       const kind = kindOf(node)
-      return requestedKinds.some(word => word === kind || (word === 'field' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'control' && kind !== '') || (word === 'box' && kind === 'input') || (word === 'form' && kind === 'input'))
+      return requestedKinds.some(word => word === kind || (word === 'field' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'control' && kind !== '') || (word === 'box' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'form' && kind === 'input'))
     }
     const rows = []
     for (const node of __dshQueryAll('button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label')) {
-      if (!visible(node) || !kindMatches(node)) continue
+      if (!visible(node)) continue
       const attrs = ['name','id','aria-label','title','placeholder','type','role'].map(name => String((node.getAttribute && node.getAttribute(name)) || '')).join(' ')
       const text = String((node.innerText || node.textContent || '') + ' ' + attrs + ' ' + describe(node)).replace(/\\s+/g, ' ').trim().toLowerCase()
       if (!text) continue
@@ -617,6 +617,7 @@ ${TARGET_RESOLUTION_SOURCE}
       let matched = 0
       for (const word of words) if (text.includes(word)) matched += 1
       if (words.length > 0) score = Math.max(score, matched / words.length)
+      if (score > 0 && requestedKinds.length > 0) score = kindMatches(node) ? Math.min(1, score + 0.25) : score * 0.4
       if (score <= 0) continue
       const rect = node.getBoundingClientRect()
       const offset = frameOffset(node)
