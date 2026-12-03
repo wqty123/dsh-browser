@@ -589,7 +589,7 @@ ${TARGET_RESOLUTION_SOURCE}
       return rect.width > 0 && rect.height > 0 && (!style || (style.display !== 'none' && style.visibility !== 'hidden'))
     }
     const allWords = query.split(/\\s+/).filter(word => word.length > 2)
-    const generic = new Set(['button', 'input', 'field', 'link', 'control', 'select', 'box'])
+    const generic = new Set(['button', 'input', 'field', 'link', 'control', 'select', 'box', 'combo'])
     const significant = allWords.filter(word => !generic.has(word))
     const words = significant.length > 0 ? significant : allWords
     const requestedKinds = allWords.filter(word => generic.has(word))
@@ -605,7 +605,7 @@ ${TARGET_RESOLUTION_SOURCE}
     const kindMatches = (node) => {
       if (requestedKinds.length === 0) return true
       const kind = kindOf(node)
-      return requestedKinds.some(word => word === kind || (word === 'field' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'control' && kind !== '') || (word === 'box' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'form' && kind === 'input'))
+      return requestedKinds.some(word => word === kind || (word === 'field' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'control' && kind !== '') || (word === 'box' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'combo' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'form' && kind === 'input'))
     }
     const rows = []
     for (const node of __dshQueryAll('button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label')) {
