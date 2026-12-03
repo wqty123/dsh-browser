@@ -270,6 +270,28 @@ test('locate does not let generic element words or a truncated limit hide ambigu
   assert.equal(probe.locate('delete button', 5).status, 'not_visible', 'the generic word button alone cannot confirm Cancel')
 })
 
+
+test('locate uses the requested control type to break ties', () => {
+  const node = (tag, text) => ({
+    tagName: tag, innerText: text, textContent: text,
+    getAttribute: name => name === 'type' && tag === 'INPUT' ? 'text' : null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const nodes = [node('INPUT', 'Search'), node('BUTTON', 'Search')]
+  const { probe } = install({ document: { ...makePage().document,
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label') return nodes
+      return []
+    },
+    body: { innerText: 'search' },
+  } })
+  const found = probe.locate('search button', 5)
+  assert.equal(found.status, 'found')
+  assert.equal(found.candidates.length, 1)
+})
+
 test('a probe from before the whitespace fix is disposed and replaced', () => {
   let disposed = 0
   const { probe } = install({ __dshProbe: { version: PROBE_VERSION - 1, dispose() { disposed++ } } })

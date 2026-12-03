@@ -592,9 +592,24 @@ ${TARGET_RESOLUTION_SOURCE}
     const generic = new Set(['button', 'input', 'field', 'link', 'control', 'select', 'box', 'form'])
     const significant = allWords.filter(word => !generic.has(word))
     const words = significant.length > 0 ? significant : allWords
+    const requestedKinds = allWords.filter(word => generic.has(word))
+    const kindOf = (node) => {
+      const tag = String(node.tagName || '').toLowerCase()
+      const role = String((node.getAttribute && node.getAttribute('role')) || '').toLowerCase()
+      if (tag === 'button' || role === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1)) return 'button'
+      if (tag === 'a' || role === 'link') return 'link'
+      if (tag === 'select') return 'select'
+      if (tag === 'textarea' || tag === 'input' || String(node.isContentEditable) === 'true') return 'input'
+      return 'control'
+    }
+    const kindMatches = (node) => {
+      if (requestedKinds.length === 0) return true
+      const kind = kindOf(node)
+      return requestedKinds.some(word => word === kind || (word === 'field' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'control' && kind !== '') || (word === 'box' && kind === 'input') || (word === 'form' && kind === 'input'))
+    }
     const rows = []
     for (const node of __dshQueryAll('button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label')) {
-      if (!visible(node)) continue
+      if (!visible(node) || !kindMatches(node)) continue
       const attrs = ['name','id','aria-label','title','placeholder','type','role'].map(name => String((node.getAttribute && node.getAttribute(name)) || '')).join(' ')
       const text = String((node.innerText || node.textContent || '') + ' ' + attrs + ' ' + describe(node)).replace(/\\s+/g, ' ').trim().toLowerCase()
       if (!text) continue
