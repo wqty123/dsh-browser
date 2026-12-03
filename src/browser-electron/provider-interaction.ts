@@ -192,24 +192,52 @@ export abstract class ProviderInteraction extends ProviderObservation {
           }
           return { x: ax, y: ay, width: r.width, height: r.height }
         }
-        const before = absRect(el)
-        el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' })
-        const moved = absRect(el)
-        const needsFrame = Math.abs(moved.x - before.x) > 0.5 || Math.abs(moved.y - before.y) > 0.5
-          || before.y < 0 || before.y + before.height > innerHeight
-          || before.x < 0 || before.x + before.width > innerWidth
-        if (needsFrame) {
-          const nextFrame = () => new Promise(resolve => {
-            if (typeof requestAnimationFrame !== 'function') { setTimeout(resolve, 16); return }
-            let done = false
-            const finish = () => { if (!done) { done = true; resolve() } }
-            const timer = setTimeout(finish, 50)
-            requestAnimationFrame(() => { clearTimeout(timer); finish() })
-          })
-          await nextFrame()
-          await nextFrame()
+        const nextFrame = () => new Promise(resolve => {
+          if (typeof requestAnimationFrame !== 'function') { setTimeout(resolve, 16); return }
+          let done = false
+          const finish = () => { if (!done) { done = true; resolve() } }
+          const timer = setTimeout(finish, 50)
+          requestAnimationFrame(() => { clearTimeout(timer); finish() })
+        })
+        const position = () => ({ rect: absRect(el), x: scrollX, y: scrollY })
+        // Keyboard/PageDown scrolling is asynchronous and smooth in Chromium: the key command can
+        // already have returned while the viewport keeps moving for several frames. Coordinates read
+        // during that animation are stale by the time CDP dispatches the press. Wait until both the
+        // scroll offset and the target rect are stable for two consecutive frames, bounded so a user
+        // continuously scrolling the page cannot make every click wait forever.
+        const settledPosition = async () => {
+          let previous = position()
+          let stableFrames = 0
+          for (let frame = 0; frame < 24; frame += 1) {
+            await nextFrame()
+            const current = position()
+            const stable = Math.abs(current.rect.x - previous.rect.x) <= 0.5
+              && Math.abs(current.rect.y - previous.rect.y) <= 0.5
+              && Math.abs(current.x - previous.x) <= 0.5
+              && Math.abs(current.y - previous.y) <= 0.5
+            if (stable) {
+              stableFrames += 1
+              if (stableFrames >= 2) return current
+            } else {
+              stableFrames = 0
+            }
+            previous = current
+          }
+          return position()
         }
-        const r = absRect(el)
+        // Let an already-running key/user scroll finish before deciding where the target should
+        // be aligned. Doing scrollIntoView first is not enough: an initially visible element can
+        // be carried back out of the viewport by that older smooth scroll.
+        await settledPosition()
+        el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' })
+        const settled = await settledPosition()
+        if (!el.isConnected) {
+          return { ok: false, error: 'target was replaced while scrolling; retry the click against the current page' }
+        }
+        const r = settled.rect
+        if ((r.width <= 0 || r.height <= 0) || !Number.isFinite(r.x) || !Number.isFinite(r.y)) {
+          return { ok: false, error: 'target is not visible after scrolling; retry against the current page' }
+        }
         return { ok: true, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
       `
       const script = this.buildTargetScript(request.target, locateMs, body)

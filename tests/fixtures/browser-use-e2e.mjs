@@ -83,6 +83,34 @@ const LONG_ORDER_FORM = page('Order form', `
   <p><button type="submit">Submit order</button></p>
 </form>`)
 
+const SCROLL_CLICK = page('Scroll click', `
+<button type="button" id="top-action">Top action</button>
+<p id="chosen">none</p>
+<div style="height:3000px"></div>
+<script>
+  document.getElementById('top-action').addEventListener('click', () => {
+    document.getElementById('chosen').textContent = 'top'
+  })
+</script>`)
+
+const REPLACE_ON_SCROLL = page('Replace on scroll', `
+<button type="button" id="decoy" style="position:fixed;left:0;top:0">Decoy</button>
+<button type="button" id="top-action">Top action</button>
+<p id="chosen">none</p>
+<div style="height:3000px"></div>
+<script>
+  document.getElementById('decoy').addEventListener('click', () => {
+    document.getElementById('chosen').textContent = 'decoy'
+  })
+  const action = document.getElementById('top-action')
+  action.scrollIntoView = function (options) {
+    const replacement = this.cloneNode(true)
+    replacement.addEventListener('click', () => { document.getElementById('chosen').textContent = 'top' })
+    this.replaceWith(replacement)
+    Element.prototype.scrollIntoView.call(this, options)
+  }
+</script>`)
+
 const AMBIGUOUS = page('Ambiguous targets', `
 <section id="creator-card"><h2>Creator</h2><button data-plan="creator" aria-label="Creator yearly billing"><span>2 months free</span></button></section>
 <section id="business-card"><h2>Business</h2><button data-plan="business" aria-label="Business yearly billing"><span>2 months free</span></button><button type="button" data-plan="learn" aria-label="Open documentation">Learn <span>more</span></button></section>
@@ -255,6 +283,8 @@ export async function fixtureSite(t) {
         response.writeHead(302, { location: '/app', 'set-cookie': `session=${token}; Path=/; HttpOnly` })
         return response.end()
       }
+      case '/scroll-click': return html(SCROLL_CLICK)
+      case '/replace-on-scroll': return html(REPLACE_ON_SCROLL)
       case '/ambiguous':
         return html(AMBIGUOUS)
       case '/shadow': return html(SHADOW)
