@@ -617,7 +617,7 @@ ${TARGET_RESOLUTION_SOURCE}
       let matched = 0
       for (const word of words) if (text.includes(word)) matched += 1
       if (words.length > 0) score = Math.max(score, matched / words.length)
-      if (score > 0 && requestedKinds.length > 0) score = kindMatches(node) ? Math.min(1, score + 0.25) : score * 0.4
+      if (score > 0 && requestedKinds.length > 0 && !kindMatches(node)) score *= text.includes(query) ? 0.9 : 0.25
       if (score <= 0) continue
       const rect = node.getBoundingClientRect()
       const offset = frameOffset(node)
