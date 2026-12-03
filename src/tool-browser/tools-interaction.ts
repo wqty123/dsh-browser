@@ -89,7 +89,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       await file.close()
     }
   }
-  const grantForFile = (read: { resolvedPath: string; name: string; mime: string; size: number; sha256: string }) => ({
+  const grantForFile = (read: { resolvedPath: string; name: string; mime: string; size: number; sha256: string }, session: string) => ({
     id: `f${randomUUID().replace(/-/g, '').slice(0, 12)}`,
     resolvedPath: read.resolvedPath,
     pathHash: createHash('sha256').update(read.resolvedPath).digest('hex'),
@@ -98,6 +98,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     sha256: read.sha256,
     mime: read.mime,
     createdAt: Date.now(),
+    session,
     uses: 0,
   })
   const grantEvidence = (grant: { id: string; pathHash: string; name: string; size: number; sha256: string; approvedOrigin?: string; uses: number }) => ({
@@ -775,9 +776,11 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => false,
     async execute(args, exec) {
       assertAllowed(state, 'dsh_browser_file_grant', taskKey(exec))
-      const read = await readUploadFile(args.path, exec, 'dsh_browser_file_grant', args.mime)
-      const grant = grantForFile(read)
       const key = taskKey(exec)
+      const session = state.authority.sessionFor(key)
+      if (session === undefined) throw new Error('dsh_browser_file_grant: open the target page before granting an upload file; the handle is bound to that browser session')
+      const read = await readUploadFile(args.path, exec, 'dsh_browser_file_grant', args.mime)
+      const grant = grantForFile(read, String(session))
       const grants = state.fileGrantsByTask.get(key) ?? new Map()
       grants.set(grant.id, grant)
       state.fileGrantsByTask.set(key, grants)
@@ -826,16 +829,17 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       if (args.fileId !== undefined && grant === undefined) throw new Error('dsh_browser_upload: unknown or expired fileId; grant the file in this task first')
       if (grant === undefined) {
         const direct = await readUploadFile(String(args.path), exec, 'dsh_browser_upload', args.mime)
-        grant = grantForFile(direct)
+        grant = grantForFile(direct, String(session))
         grants.set(grant.id, grant)
       }
+      if (grant.session !== String(session)) throw new Error('dsh_browser_upload: this file grant belongs to a replaced browser session; grant it again')
       const read = await readUploadFile(grant.resolvedPath, exec, 'dsh_browser_upload', grant.mime)
       if (read.sha256 !== grant.sha256 || read.size !== grant.size) throw new Error('dsh_browser_upload: the granted file changed; grant it again instead of uploading different bytes under the same handle')
       const targetSpec = { by, value: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }
-      const pageUrl = (await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '')
-      const origin = new URL(pageUrl).origin
+      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      if (epoch === undefined) throw new Error('dsh_browser_upload: the carrier could not verify the exact page origin; refusing file upload')
+      const origin = new URL(epoch.url).origin
       if (grant.approvedOrigin !== undefined && grant.approvedOrigin !== origin) throw new Error(`dsh_browser_upload: file ${grant.id} is already bound to ${grant.approvedOrigin}; grant a separate file for ${origin}`)
-      grant.approvedOrigin ??= origin
       await installProbe(browser, session, exec.signal)
       const text = await pageOperationValue(browser, session, {
         operation: 'upload',
@@ -843,7 +847,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         file: { name: grant.name, mime: grant.mime, base64: read.bytes.toString('base64') },
       }, exec.signal)
       const parsed = JSON.parse(text) as { ok?: boolean; reason?: string; name?: string; size?: number }
-      if (parsed.ok === true) grant.uses += 1
+      if (parsed.ok === true) { grant.uses += 1; grant.approvedOrigin ??= origin }
       const fileEvidence = { ...grantEvidence(grant), approvedInput: targetSpec.value }
       return parsed.ok === true
         ? { ok: true, name: String(parsed.name ?? ''), size: Number(parsed.size ?? 0), file: fileEvidence }

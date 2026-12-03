@@ -91,6 +91,7 @@ export interface BrowserFileGrant {
   readonly sha256: string
   readonly mime: string
   readonly createdAt: number
+  readonly session: string
   approvedOrigin?: string
   uses: number
 }
