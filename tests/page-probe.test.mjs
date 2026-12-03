@@ -144,6 +144,36 @@ test('loginStatus classifies visible sign-in controls without exposing values', 
   assert.equal(JSON.stringify(status).includes('secret-password'), false)
 })
 
+
+test('loginStatus ignores CAPTCHA disclosures, account links, and postal fields', () => {
+  const node = (tag, attrs = {}, text = '') => ({
+    tagName: tag,
+    type: attrs.type,
+    innerText: text,
+    textContent: text,
+    getAttribute: name => attrs[name] ?? null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const postal = node('INPUT', { type: 'text', name: 'postalCode', autocomplete: 'postal-code' })
+  const documentOverride = {
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'input, textarea') return [postal]
+      if (selector === 'button, [role=button], a') return []
+      if (selector === 'iframe, frame') return []
+      return []
+    },
+  }
+  const { probe } = install({
+    document: { ...makePage().document, ...documentOverride, body: { innerText: 'My account. Protected by reCAPTCHA. Shipping address' } },
+    location: { href: 'https://shop.fixture.test/checkout', origin: 'https://shop.fixture.test' },
+  })
+  const status = probe.loginStatus()
+  assert.equal(status.status, 'unknown')
+  assert.equal(status.codeFields.length, 0)
+})
+
 test('a probe from before the whitespace fix is disposed and replaced', () => {
   let disposed = 0
   const { probe } = install({ __dshProbe: { version: PROBE_VERSION - 1, dispose() { disposed++ } } })
