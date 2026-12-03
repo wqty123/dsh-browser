@@ -271,6 +271,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     parameters: {
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
       maxNodes: { type: 'number', description: 'Maximum nodes (default 150, range 10-5000).' },
+      selector: { type: 'string', description: 'CSS selector limiting the tree to matching region(s). Use this on large dynamic pages instead of reading the whole firehose.' },
       coords: { type: 'boolean', description: 'Include each element\'s viewport coordinates. Off by default: a semantic target needs no coordinates, and they are pure noise unless a vision pass is going to click a pixel position.' },
     },
     output: {
@@ -330,6 +331,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
+        ...typeof args.selector === 'string' && args.selector !== '' ? { selector: args.selector } : {},
       }, exec.signal)
       return {
         url: result.url,

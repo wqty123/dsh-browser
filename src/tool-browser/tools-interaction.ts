@@ -106,9 +106,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         type: 'object',
         additionalProperties: false,
         properties: {
-          by: { type: 'string', enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches an element\'s own visible text, exact first then contains.' },
+          by: { type: 'string', enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches visible text or accessible labels, exact first then contains; multiple visible logical matches are refused unless index explicitly chooses one.' },
           value: { type: 'string', required: true, description: 'The CSS selector, visible text, or XPath expression.' },
-          index: { type: 'number', description: '0-based index of the match (default 0).' },
+          index: { type: 'number', description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
         },
         description: 'Locate the element semantically and click it (css/text/xpath).',
       },
@@ -418,9 +418,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     required: true as const,
     additionalProperties: false as const,
     properties: {
-      by: { type: 'string' as const, enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches an element\'s own visible text, exact first then contains.' },
+      by: { type: 'string' as const, enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches visible text or accessible labels, exact first then contains; multiple visible logical matches are refused unless index explicitly chooses one.' },
       value: { type: 'string' as const, required: true as const, description: 'The CSS selector, visible text, or XPath expression.' },
-      index: { type: 'number' as const, description: '0-based index of the match (default 0).' },
+      index: { type: 'number' as const, description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
     },
     description: 'Locate the element (css/text/xpath).',
   }
@@ -724,7 +724,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: unknown; value?: unknown }
+      const target = args.target as { by?: unknown; value?: unknown; index?: unknown }
       const by = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (typeof target?.value !== 'string' || target.value === '') throw new Error('dsh_browser_upload: target.value is required')
       const { open, realpath, stat } = await import('node:fs/promises')
@@ -778,7 +778,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       await installProbe(browser, session, exec.signal)
       const text = await pageOperationValue(browser, session, {
         operation: 'upload',
-        target: { by, value: target.value },
+        target: { by, value: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} },
         file: { name: basename(resolved), mime, base64: bytes.toString('base64') },
       }, exec.signal)
       const parsed = JSON.parse(text) as { ok?: boolean; reason?: string; name?: string; size?: number }
@@ -806,11 +806,12 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: unknown; value?: unknown }
+      const target = args.target as { by?: unknown; value?: unknown; index?: unknown }
       const by = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (typeof target?.value !== 'string' || target.value === '') throw new Error('dsh_browser_hover: target.value is required')
       await installProbe(browser, session, exec.signal)
-      const where = await probe<{ x?: number; y?: number; described?: string } | null>(browser, session, 'find', [{ [by]: target.value }, true], exec.signal)
+      const where = await probe<{ x?: number; y?: number; described?: string; error?: string } | null>(browser, session, 'find', [{ [by]: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }, true], exec.signal)
+      if (typeof where?.error === 'string') throw new Error(where.error)
       if (!where || typeof where.x !== 'number' || typeof where.y !== 'number') return { hovered: false, at: {} as ProbeRow }
       const fired = await probe<boolean>(browser, session, 'hoverAt', [where.x, where.y], exec.signal)
       await pause(Math.min(args.settleMs ?? 150, 2_000))

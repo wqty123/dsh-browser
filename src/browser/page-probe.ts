@@ -28,9 +28,10 @@
 
 import type { BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
+import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 12
+export const PROBE_VERSION = 13
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -42,6 +43,7 @@ const PROBE_KEY = '__dshProbe'
  * a page may be older than the harness.
  */
 export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
+${TARGET_RESOLUTION_SOURCE}
   const frameOffset = (node) => {
     let x = 0, y = 0
     let doc = node && node.ownerDocument
@@ -279,19 +281,14 @@ export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
 
   state.find = function (target, scroll) {
     if (!target) return null
+    const spec = target.css !== undefined ? { by: 'css', value: String(target.css) }
+      : target.xpath !== undefined ? { by: 'xpath', value: String(target.xpath) }
+      : target.text !== undefined ? { by: 'text', value: String(target.text) }
+      : null
+    if (spec === null) return null
+    if (target.index !== undefined) spec.index = target.index
     let node = null
-    try {
-      if (target.css) node = __dshQuery(String(target.css))
-      else if (target.xpath) node = document.evaluate(String(target.xpath), document, null, 9, null).singleNodeValue
-      else if (target.text) {
-        const wanted = String(target.text).trim().toLowerCase()
-        const nodes = __dshQueryAll('button, a, [role=button], input, label, [role=tab], [role=option], [role=link]')
-        for (let i = 0; i < nodes.length; i += 1) {
-          const value = ((nodes[i].innerText || nodes[i].getAttribute('aria-label') || nodes[i].value || '') + '').trim().toLowerCase()
-          if (value && value.indexOf(wanted) !== -1) { node = nodes[i]; break }
-        }
-      }
-    } catch (error) { return null }
+    try { node = __dshResolveTarget(spec) } catch (error) { return { error: String((error && error.message) || error) } }
     if (!node) return null
     if (scroll === true && typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
     const rect = node.getBoundingClientRect()
@@ -679,20 +676,21 @@ export function dragScript(
  * @returns a script value: `{ ok: true, name, size }` or `{ ok: false, reason }`.
  */
 export function uploadScript(
-  target: { readonly by: 'css' | 'text' | 'xpath'; readonly value: string },
+  target: { readonly by: 'css' | 'text' | 'xpath'; readonly value: string; readonly index?: number },
   file: { readonly name: string; readonly mime: string; readonly base64: string },
 ): string {
   const spec = JSON.stringify({ target, file })
   return `(() => {${DEEP_DOM_SOURCE}
+${TARGET_RESOLUTION_SOURCE}
     const spec = ${spec}
     const probe = globalThis[${JSON.stringify(PROBE_KEY)}]
     const where = probe ? probe.find(spec.target) : null
     let node = null
+    let resolutionError = ''
     try {
-      if (spec.target.by === 'css') node = __dshQuery(spec.target.value)
-      else if (spec.target.by === 'xpath') node = document.evaluate(spec.target.value, document, null, 9, null).singleNodeValue
-      else if (where) node = document.elementFromPoint(where.x, where.y)
-    } catch (error) { node = null }
+      node = __dshResolveTarget(spec.target)
+    } catch (error) { resolutionError = String((error && error.message) || error) }
+    if (resolutionError !== '') return JSON.stringify({ ok: false, reason: resolutionError })
     if (node && node.tagName !== 'INPUT' && node.querySelector) {
       const nested = node.querySelector('input[type=file]')
       if (nested) node = nested

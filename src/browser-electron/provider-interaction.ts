@@ -1,6 +1,7 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { pageOperationScript } from '../browser/page-probe.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
+import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 import { paintCursor, type CursorAction } from './virtual-cursor.ts'
 import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserScrapeRequest, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
@@ -586,90 +587,14 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // plain label was queried as a CSS selector.
     const resolvedSpec = { ...spec, by: spec.by ?? 'css' }
     return (sliceMs, last) => `(async () => {
+      ${DEEP_DOM_SOURCE}
+      ${TARGET_RESOLUTION_SOURCE}
       const spec = ${JSON.stringify(resolvedSpec)}
       const timeoutMs = ${String(timeoutMs)}
       const sliceMs = ${String(sliceMs)}
       const last = ${String(last)}
       const sleep = ms => new Promise(r => setTimeout(r, ms))
-      const isVisible = el => el instanceof HTMLElement && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0)
-      const ownText = el => Array.from(el.childNodes).filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent || '').join('').trim()
-      const depth = el => { let d = 0; let p = el.parentElement; while (p) { d++; p = p.parentElement } return d }
-      const match = () => {
-        const by = typeof spec.by === 'string' ? spec.by : 'css'
-        const value = String(spec.value ?? '')
-        // Named matchIndex rather than index: this whole function is one host-side template
-        // literal, so a bare name declared here can silently shadow a host binding of the
-        // same name and turn an inner reference into a type error.
-        const matchIndex = typeof spec.index === 'number' ? spec.index : 0
-        // An index that cannot address an element can never match on a later poll, exactly
-        // like a selector that fails to parse — so it must not look like a miss either. A
-        // negative index, the common "last one" shorthand, otherwise burned the caller's
-        // whole locate budget (10s) and then reported "element not found", which reads like a
-        // slow page rather than a bad argument.
-        // (No backticks in this comment: it lives inside a template literal.)
-        if (!Number.isInteger(matchIndex) || matchIndex < 0) {
-          throw new Error('target.index must be a non-negative integer, got ' + JSON.stringify(spec.index))
-        }
-        let els = []
-        // Every root this page exposes: the top document plus its shadow trees (recursively)
-        // and same-origin iframes. The snapshot and waitFor already walk all of them, so an
-        // element inside one is shown to the model and can be waited for — resolving a click or
-        // a fill used to look at the top document alone and answer "not found" for something
-        // the model had just been handed a reference to. The two must agree about what exists.
-        // (Kept in step with the collector in the snapshot script above.)
-        const allRoots = () => {
-          const roots = []
-          const seen = new Set()
-          const visit = doc => {
-            if (seen.has(doc)) return
-            seen.add(doc)
-            roots.push(doc)
-            for (const el of doc.querySelectorAll('*')) {
-              if (el.shadowRoot) visit(el.shadowRoot)
-              if (el.tagName === 'IFRAME') {
-                try { const d = el.contentDocument; if (d) visit(d) } catch { /* cross-origin */ }
-              }
-            }
-          }
-          visit(document)
-          return roots
-        }
-        const roots = allRoots()
-        if (by === 'css') {
-          // A selector that does not PARSE can never match on a later poll, so
-          // it must not look like a miss: the old "return null" kept the caller
-          // polling until the whole budget was gone, and "element not found
-          // after 10s" reads like a slow page while the real cause is a
-          // malformed selector (a label or plain text passed where one belongs).
-          // Parse on the top document first: a selector that does not PARSE must still be
-          // reported as a bad argument rather than as a miss, and that check is about syntax,
-          // not about which root holds the element.
-          try { document.querySelectorAll(value) }
-          catch (error) { throw new Error('invalid CSS selector ' + JSON.stringify(value) + ' (' + String((error && error.message) || error) + ')') }
-          for (const root of roots) els.push(...root.querySelectorAll(value))
-        } else if (by === 'xpath') {
-          try {
-            for (const root of roots) {
-              const snap = document.evaluate(value, root, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null)
-              for (let i = 0; i < snap.snapshotLength; i++) {
-                const n = snap.snapshotItem(i)
-                if (n instanceof Element) els.push(n)
-              }
-            }
-          } catch (error) { throw new Error('invalid XPath ' + JSON.stringify(value) + ' (' + String((error && error.message) || error) + ')') }
-        } else {
-          // '*' rather than 'body *': a shadow root and an iframe document have no body of
-          // their own to anchor to, and the visibility and own-text predicates below are what
-          // actually decide whether an element counts.
-          const all = roots.flatMap(root => [...root.querySelectorAll('*')])
-          const exact = all.filter(el => isVisible(el) && ownText(el) === value)
-          // Exact first, then contains; deepest element preferred (so a
-          // button inside a card wins over the card itself).
-          const pool = exact.length > 0 ? exact : all.filter(el => isVisible(el) && ownText(el).includes(value))
-          els = pool.sort((a, b) => depth(b) - depth(a))
-        }
-        return els[matchIndex] ?? null
-      }
+      const match = () => __dshResolveTarget(spec)
       const deadline = Date.now() + sliceMs
       let el = null
       for (;;) {
