@@ -567,7 +567,6 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         // so the sweep happens HERE — at the only moment that can still act on a profile
         // whose owner is gone — and before this run claims a directory of its own.
         sweepAbandonedEphemeralProfiles(profileRoot, detected.kind)
-        claimEphemeralProfile(profileDir)
       }
       // The headless mode rides along so a display-less host (systemd, container, SSH-only server)
       // still gets a working browser instead of "exited immediately after launch" — issue #32.
