@@ -203,6 +203,14 @@ test('loginStatus distinguishes password visibility text, CAPTCHA entry, and dig
   const sms = installWith([node({ type: 'text', name: 'code', placeholder: '6-digit code' })], 'We sent you a message').probe.loginStatus()
   assert.equal(sms.status, 'code')
   assert.equal(sms.codeFields.length, 1)
+  const card = installWith([node({ type: 'text', name: 'securityCode', autocomplete: 'cc-csc', placeholder: 'Security code' })], 'Sign out. Card payment').probe.loginStatus()
+  assert.equal(card.status, 'authenticated')
+  assert.equal(card.codeFields.length, 0)
+  const digitPassword = installWith([node({ type: 'password', name: 'password', placeholder: '8-digit password' })], 'Sign in').probe.loginStatus()
+  assert.equal(digitPassword.status, 'form')
+  assert.equal(digitPassword.codeFields.length, 0)
+  const perimeter = installWith([], 'Press and Hold').probe.loginStatus()
+  assert.equal(perimeter.status, 'challenge')
 })
 
 test('a probe from before the whitespace fix is disposed and replaced', () => {
