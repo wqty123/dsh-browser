@@ -22,11 +22,11 @@ function setup(t) {
     argv: [process.execPath, `--user-data-dir=${directory}`] }
   let current = original
   const options = { managed: true, inspect: async () => current }
-  const ownership = new BrowserProcessOwnership(process.execPath, directory, options)
+  const ownership = new BrowserProcessOwnership(directory, options)
   return { directory, child, original, options, ownership, get killed() { return killed }, set current(value) { current = value } }
 }
 
-test('verified child requires matching PID, birth, executable and exact profile before termination', async t => {
+test('verified child requires matching PID, birth and exact profile before termination', async t => {
   const s = setup(t)
   await s.ownership.capture(s.child)
   assert.equal(await s.ownership.verify(s.child), true)
@@ -38,7 +38,6 @@ test('verified child requires matching PID, birth, executable and exact profile 
 for (const [name, change] of [
   ['reused PID', value => ({ ...value, created: 'birth-2' })],
   ['wrong PID', value => ({ ...value, pid: value.pid + 1 })],
-  ['different executable', value => ({ ...value, executable: '/not-the-browser' })],
   ['different profile', value => ({ ...value, argv: [process.execPath, '--user-data-dir=/personal'] })],
   ['similar profile prefix', value => ({ ...value, argv: [process.execPath, value.argv[1] + '-other'] })],
   ['duplicate profile switches', value => ({ ...value, argv: [...value.argv, value.argv[1]] })],
@@ -57,10 +56,10 @@ test('missing identity at spawn, personal mode and inspection errors grant no ow
   await s.ownership.capture(s.child)
   s.current = s.original
   assert.equal(await s.ownership.terminate(s.child), false)
-  const personal = new BrowserProcessOwnership(process.execPath, s.directory, { ...s.options, managed: false })
+  const personal = new BrowserProcessOwnership(s.directory, { ...s.options, managed: false })
   await personal.capture(s.child)
   assert.equal(await personal.terminate(s.child), false)
-  const denied = new BrowserProcessOwnership(process.execPath, s.directory, { managed: true, inspect: async () => { throw Error('denied') } })
+  const denied = new BrowserProcessOwnership(s.directory, { managed: true, inspect: async () => { throw Error('denied') } })
   await denied.capture(s.child)
   assert.equal(await denied.terminate(s.child), false)
   assert.equal(s.killed, 0)
@@ -86,7 +85,7 @@ test('default personal profile is never a managed cleanup target', async t => {
   const personal = windows ? join(s.directory, 'Microsoft', 'Edge', 'User Data') : join(s.directory, 'microsoft-edge')
   mkdirSync(personal, { recursive: true })
   s.current = { ...s.original, argv: [process.execPath, `--user-data-dir=${personal}`] }
-  const ownership = new BrowserProcessOwnership(process.execPath, personal, s.options)
+  const ownership = new BrowserProcessOwnership(personal, s.options)
   await ownership.capture(s.child)
   assert.equal(await ownership.terminate(s.child), false)
   assert.equal(s.killed, 0)
@@ -107,7 +106,7 @@ test('real OS inspection identifies and terminates only a separately spawned tes
   assert.equal(identity.executable.toLowerCase(), reported.executable.toLowerCase())
   assert.deepEqual(identity.argv, reported.argv)
   assert.ok(identity.created)
-  const ownership = new BrowserProcessOwnership(process.execPath, s.directory, { managed: true })
+  const ownership = new BrowserProcessOwnership(s.directory, { managed: true })
   await ownership.capture(child)
   assert.equal(await ownership.verify(child), true)
   const exited = once(child, 'exit')
@@ -162,9 +161,9 @@ async function until(predicate) {
   while (!predicate()) { if (Date.now() > end) throw Error('condition timed out'); await new Promise(resolve => setTimeout(resolve, 10)) }
 }
 
-async function carrier(t, { adopted = false, managed = true, endpointPid, blanks } = {}) {
+async function carrier(t, { adopted = false, managed = true, endpointPid, blanks, browserOptions, beforeLaunch } = {}) {
   const s = setup(t)
-  const browser = createFakeBrowser({ browserName: adopted ? 'Chrome/157' : 'Fake/1', browserPid: endpointPid ?? s.child.pid, blanks })
+  const browser = createFakeBrowser({ browserName: adopted ? 'Chrome/157' : 'Fake/1', browserPid: endpointPid ?? s.child.pid, blanks, ...browserOptions })
   await browser.listen()
   t.after(() => browser.kill())
   const portFile = join(s.directory, 'DevToolsActivePort')
@@ -172,6 +171,7 @@ async function carrier(t, { adopted = false, managed = true, endpointPid, blanks
   const host = new SystemBrowserViewHost({ kind: 'edge', path: process.execPath }, s.directory, [], undefined,
     () => { writeFileSync(portFile, `${browser.port}\n`); return s.child }, 'auto', () => false, undefined, { ...s.options, managed })
   t.after(() => { s.child.exitCode = 0; host.dispose() })
+  beforeLaunch?.(s)
   const scope = sessionWireId({ owner: 'task-a', session: 'main' })
   const id = tabWireId({ owner: 'task-a', session: 'main', tab: 'view' })
   const view = host.createView(id)
@@ -216,6 +216,62 @@ test('owned endpoint is gracefully closed only after fresh identity verification
   await until(() => browser.commands.some(command => command.method === 'Browser.close'))
   const methods = browser.commands.map(command => command.method)
   assert.ok(methods.lastIndexOf('SystemInfo.getProcessInfo') < methods.indexOf('Browser.close'))
+})
+
+test('dispose stays unsettled until the owned browser process exits', async t => {
+  const { s, browser, host } = await carrier(t)
+  const disposal = host.dispose()
+  let settled = false
+  void Promise.resolve(disposal).then(() => { settled = true })
+  await until(() => browser.commands.some(command => command.method === 'Browser.close'))
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(settled, false)
+  s.child.exitCode = 0
+  s.child.emit('exit', 0, null)
+  await disposal
+  assert.equal(settled, true)
+})
+
+test('dispose stays unsettled until the CDP close handshake finishes', async t => {
+  const { s, browser, host } = await carrier(t, { browserOptions: { closeReplyDelayMs: 150 } })
+  const disposal = host.dispose()
+  let settled = false
+  void Promise.resolve(disposal).then(() => { settled = true })
+  await until(() => browser.commands.some(command => command.method === 'Browser.close'))
+  s.child.exitCode = 0
+  s.child.emit('exit', 0, null)
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(settled, false)
+  await disposal
+  assert.equal(settled, true)
+})
+
+test('dispose bounds the CDP close handshake when the endpoint never answers it', async t => {
+  const { s, host } = await carrier(t, { browserOptions: { ignoreClose: true } })
+  s.child.exitCode = 0
+  const started = Date.now()
+  await host.dispose()
+  assert.ok(Date.now() - started < 2500)
+})
+
+test('launcher scripts that exec the browser are captured after the image replacement', async t => {
+  let state
+  const { browser, host } = await carrier(t, {
+    beforeLaunch(s) {
+      state = s
+      s.current = { ...s.original, executable: '/usr/bin/dash', argv: ['/bin/sh', 'google-chrome', `--user-data-dir=${s.directory}`] }
+    },
+    browserOptions: {
+      respond(message) {
+        if (message.method === 'Target.setDiscoverTargets') {
+          state.current = { ...state.original, executable: '/opt/browser/chrome', argv: ['/opt/browser/chrome', '--disable-infobars', `--user-data-dir=${state.directory}`] }
+        }
+        return undefined
+      },
+    },
+  })
+  host.dispose()
+  await until(() => browser.commands.some(command => command.method === 'Browser.close'))
 })
 
 test('changed ownership at teardown prevents browser-wide close and force cleanup', async t => {

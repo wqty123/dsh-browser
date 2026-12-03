@@ -157,10 +157,15 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
     try { await (await this.routes.get(scope))?.retireSession?.(scope) }
     finally { this.routes.delete(scope); this.decisions.delete(scope) }
   }
-  dispose() {
-    if (this.released) return
+  private disposal: Promise<void> | undefined
+
+  dispose(): Promise<void> {
+    if (this.disposal !== undefined) return this.disposal
     this.released = true
     for (const view of [...this.mapped.values()]) this.destroyView(view.handle)
-    this.extension.dispose(); this.fallback.dispose?.()
+    this.disposal = (async () => {
+      try { this.extension.dispose() } finally { await this.fallback.dispose?.() }
+    })()
+    return this.disposal
   }
 }
