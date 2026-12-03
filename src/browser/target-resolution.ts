@@ -36,7 +36,7 @@ const __dshTargetLabelText = el => {
   const labelledby = el.getAttribute && el.getAttribute('aria-labelledby')
   if (labelledby) {
     const parts = []
-    for (const id of labelledby.split(/\s+/)) {
+    for (const id of labelledby.split(/\\s+/)) {
       const ref = el.ownerDocument && typeof el.ownerDocument.getElementById === 'function' ? el.ownerDocument.getElementById(id) : null
       if (ref) parts.push(ref.textContent || '')
     }
