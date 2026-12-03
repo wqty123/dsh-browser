@@ -13,7 +13,7 @@ import { READ_ONLY_TOOLS } from '../lib/tool-browser/index.js'
 /** Every browser tool this plugin registers. */
 const REGISTERED = [
   'dsh_browser_a11y', 'dsh_browser_assert', 'dsh_browser_auth', 'dsh_browser_back', 'dsh_browser_challenge',
-  'dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_click', 'dsh_browser_close_tab',
+  'dsh_browser_check', 'dsh_browser_checkout_evidence', 'dsh_browser_clear', 'dsh_browser_click', 'dsh_browser_close_tab',
   'dsh_browser_console', 'dsh_browser_content', 'dsh_browser_data_sources', 'dsh_browser_dialog', 'dsh_browser_do',
   'dsh_browser_doctor', 'dsh_browser_download', 'dsh_browser_drag', 'dsh_browser_execute',
   'dsh_browser_fetch_json', 'dsh_browser_fill', 'dsh_browser_find', 'dsh_browser_forward', 'dsh_browser_get_value',

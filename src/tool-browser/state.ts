@@ -162,7 +162,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   // Observation added in 0.5.7: console lines, network responses, an assertion, a self-check and the
   // help index. All five only read (the probe's buffers belong to the page, not to the task), so an
   // allow-list must not blind a task that restricted itself.
-  'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_wait_for_response', 'dsh_browser_login_status',
+  'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_wait_for_response', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence',
   'dsh_browser_assert', 'dsh_browser_doctor', 'dsh_browser_help',
   // Reading the page's own digest and searching its text: observation like the rest.
   'dsh_browser_find', 'dsh_browser_state', 'dsh_browser_task_status',
@@ -333,7 +333,7 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_console',
   'dsh_browser_network', 'dsh_browser_dialog', 'dsh_browser_wait_for_response', 'dsh_browser_assert',
   'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_file_grant', 'dsh_browser_upload',
-  'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_state', 'dsh_browser_task_status', 'dsh_browser_login_status', 'dsh_browser_reference_capture',
+  'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_state', 'dsh_browser_task_status', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence', 'dsh_browser_reference_capture',
   'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_fetch_json',
   'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_question', 'dsh_browser_task_answer',
 ]

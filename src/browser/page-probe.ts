@@ -31,7 +31,7 @@ import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 14
+export const PROBE_VERSION = 15
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -576,6 +576,91 @@ ${TARGET_RESOLUTION_SOURCE}
     }
   }
 
+  state.checkoutEvidence = function () {
+    const bodyText = String(document.body && document.body.innerText || '').replace(/\\s+/g, ' ').trim()
+    const lower = bodyText.toLowerCase()
+    const challengeText = /verify you are human|human verification|checking your browser|complete the (?:captcha|security check)|enter the captcha|press and hold/.test(lower)
+    let challengeWidget = false
+    try { challengeWidget = document.querySelector('.g-recaptcha, [data-sitekey], iframe[src*=captcha], iframe[src*=challenge]') !== null } catch (error) { challengeWidget = false }
+    const challenge = challengeText || challengeWidget
+    const rows = []
+    const visible = (node) => {
+      if (!node || typeof node.getBoundingClientRect !== 'function') return false
+      const rect = node.getBoundingClientRect()
+      const style = computedStyle(node)
+      return rect.width > 0 && rect.height > 0 && (!style || (style.display !== 'none' && style.visibility !== 'hidden'))
+    }
+    const point = (node, extra) => {
+      const rect = node.getBoundingClientRect()
+      const offset = frameOffset(node)
+      return Object.assign({
+        x: Math.round(offset.x + rect.left + rect.width / 2),
+        y: Math.round(offset.y + rect.top + rect.height / 2),
+        width: Math.round(rect.width), height: Math.round(rect.height),
+        described: describe(node),
+      }, extra || {})
+    }
+    const metaOf = (node) => ['name','id','aria-label','title','placeholder','type','autocomplete','class'].map(name => String((node.getAttribute && node.getAttribute(name)) || '')).join(' ').toLowerCase()
+    const cardFields = []
+    const paymentButtons = []
+    const checkoutButtons = []
+    for (const node of __dshQueryAll('input, textarea, select, button, [role=button], a')) {
+      if (!visible(node)) continue
+      const tag = String(node.tagName || '').toLowerCase()
+      const meta = metaOf(node)
+      const text = String((node.innerText || node.textContent || '') + ' ' + meta).replace(/\\s+/g, ' ').trim().toLowerCase()
+      if (tag === 'input' || tag === 'textarea') {
+        let kind = ''
+        if (meta.indexOf('cc-number') !== -1 || text.indexOf('card number') !== -1) kind = 'number'
+        else if (meta.indexOf('cc-exp') !== -1 || text.indexOf('expiration') !== -1 || text.indexOf('expiry') !== -1 || text.indexOf('mm/yy') !== -1) kind = 'expiry'
+        else if (meta.indexOf('cc-csc') !== -1 || text.indexOf('security code') !== -1 || text.indexOf('cvc') !== -1 || text.indexOf('cvv') !== -1) kind = 'cvc'
+        else if (meta.indexOf('cc-name') !== -1 || text.indexOf('name on card') !== -1 || text.indexOf('cardholder') !== -1) kind = 'name'
+        if (kind !== '') cardFields.push(point(node, { kind }))
+      }
+      const clickable = tag === 'button' || tag === 'a' || (node.getAttribute && node.getAttribute('role') === 'button') || (tag === 'input' && ['submit','button'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1)
+      if (clickable) {
+        const actionParts = [String(node.innerText || node.textContent || ''), String((node.getAttribute && node.getAttribute('aria-label')) || ''), String((node.getAttribute && node.getAttribute('title')) || ''), (tag === 'input' && ['submit','button'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1 ? String((node.getAttribute && node.getAttribute('value')) || '') : '')].map(part => part.replace(/\\s+/g, ' ').trim().toLowerCase()).filter(part => part !== '')
+        const paymentLabel = actionParts.find(part => part === 'pay' || part.indexOf('pay ') === 0 || part.indexOf('pay:') === 0 || /(?:^|[^a-z0-9_-])(?:place order|complete purchase|confirm payment|buy now)(?=[^a-z0-9_-]|$)/.test(part))
+        const checkoutLabel = actionParts.find(part => /checkout|continue to payment|review order/.test(part))
+        if (paymentLabel !== undefined) paymentButtons.push(point(node, { label: paymentLabel.slice(0, 120) }))
+        else if (checkoutLabel !== undefined) checkoutButtons.push(point(node, { label: checkoutLabel.slice(0, 120) }))
+      }
+    }
+    const totals = []
+    const segments = String(document.body && document.body.innerText || '').split(/\\n|\\r|;/)
+    for (const raw of segments) {
+      const line = String(raw).replace(/\\s+/g, ' ').trim()
+      const lineLower = line.toLowerCase()
+      if ((lineLower.indexOf('total') !== -1 || lineLower.indexOf('amount due') !== -1) && /[$¥€£]/.test(line) && line.length <= 160) totals.push(line)
+      if (totals.length >= 5) break
+    }
+    const riskSignals = []
+    if (cardFields.length > 0 && /^http:/i.test(String(location.href || ''))) riskSignals.push('payment fields on a non-HTTPS page')
+    if (challenge) riskSignals.push('human-verification language visible')
+    const status = challenge ? 'challenge'
+      : cardFields.length > 0 || paymentButtons.length > 0 ? 'payment'
+      : checkoutButtons.length > 0 || totals.length > 0 || lower.indexOf('checkout') !== -1 ? 'checkout'
+      : 'not_checkout'
+    const evidence = []
+    if (totals.length > 0) evidence.push(totals.length + ' total line(s)')
+    if (cardFields.length > 0) evidence.push(cardFields.length + ' payment field(s)')
+    if (paymentButtons.length > 0) evidence.push(paymentButtons.length + ' payment button(s)')
+    if (checkoutButtons.length > 0) evidence.push(checkoutButtons.length + ' checkout button(s)')
+    if (evidence.length === 0) evidence.push('no visible checkout evidence')
+    return {
+      status,
+      exactOrigin: String(location.origin || ''),
+      merchant: String(location.hostname || ''),
+      title: String(document.title || ''),
+      totals: totals,
+      cardFields: cardFields.slice(0, 8),
+      paymentButtons: paymentButtons.slice(0, 5),
+      checkoutButtons: checkoutButtons.slice(0, 5),
+      riskSignals: riskSignals,
+      evidence: evidence.slice(0, 8),
+    }
+  }
+
   // Where a page keeps its data before it becomes DOM: embedded state, the JSON APIs it called,
   // resources it fetched before the probe existed, and endpoints it declares. Shapes only, never
   // bodies, so the answer stays around 1-2 KB.
@@ -821,7 +906,7 @@ export function pageOperationScript(request: BrowserPageOperationRequest): strin
     case 'upload': return uploadScript(request.target, request.file)
     case 'probe': {
       const methods: readonly BrowserProbeMethod[] = ['read', 'clear', 'settle', 'find', 'overlayAt', 'summary',
-        'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'networkCursor', 'dataSources', 'loginStatus']
+        'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'networkCursor', 'dataSources', 'loginStatus', 'checkoutEvidence']
       if (!methods.includes(request.method)) throw new Error('browser: unsupported fixed page operation')
       return probeCallScript(request.method, request.args)
     }

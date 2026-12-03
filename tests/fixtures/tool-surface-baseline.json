@@ -31,6 +31,7 @@
   "groups": {
     "forms": [
       "dsh_browser_check",
+      "dsh_browser_checkout_evidence",
       "dsh_browser_clear",
       "dsh_browser_click_sequence",
       "dsh_browser_dialog",
