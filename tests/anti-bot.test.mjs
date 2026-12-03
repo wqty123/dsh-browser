@@ -13,6 +13,7 @@ test('human verifications go to the human, never to a retry', () => {
     [{ frames: 'https://newassets.hcaptcha.com/captcha/v1/abc' }, 'hcaptcha'],
     [{ widgets: ['turnstile'] }, 'turnstile'],
     [{ text: 'Press & Hold to confirm you are a human' }, 'perimeterx'],
+    [{ text: 'Activate and hold the button to confirm that you’re human.' }, 'perimeterx'],
     [{ text: '请向右滑动滑块完成验证' }, 'slider'],
     [{ text: '百度安全验证 请完成下方验证后继续操作' }, 'baidu-verify'],
     [{ title: 'Verify you are human', text: '' }, 'human-check'],
