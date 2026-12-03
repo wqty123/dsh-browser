@@ -682,8 +682,8 @@ export type CarrierLossReason = 'shell-exited' | 'panel-unusable'
   readonly url: string
   /** Open in a new tab (parallel). Default false (reuse the active tab). */
   readonly newTab?: boolean
-  /** True only when the person explicitly asked to see this page; automation remains quiet otherwise. */
-  readonly user?: boolean
+  /** Caller-declared presentation intent; undefined preserves the legacy visible behavior. */
+  readonly presentation?: 'visible' | 'background'
 }
 
 /**

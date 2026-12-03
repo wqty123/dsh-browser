@@ -103,6 +103,20 @@ test('quiet mode asks the carrier to present without raising', async () => {
   assert.deepEqual(host.seen.showView.at(-1), { quiet: true }, 'the follow-up show is quiet too')
 })
 
+
+test('background presentation keeps a session quiet even when quiet mode is off', async () => {
+  const { p, host } = providerWith(false)
+  const sid = await p.open()
+  p.sessions.get(sid).presentation = 'background'
+  host.seen.presentView.length = 0
+  host.seen.showView.length = 0
+
+  await p.click(sid, { x: 10, y: 20 })
+
+  assert.deepEqual(host.seen.presentView.at(-1), { quiet: true }, 'background input never raises the window')
+  assert.deepEqual(host.seen.showView.at(-1), { quiet: true }, 'the follow-up presentation stays background')
+})
+
 test('quiet mode takes a screenshot without presenting the page at all', async () => {
   const { p, host } = providerWith(true)
   const sid = await p.open()

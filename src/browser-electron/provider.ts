@@ -288,7 +288,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     const timeoutMs = PROVIDER_TIMEOUTS.lookup
     try {
       await withTimeout(
-        present(handle, s.label, { quiet: this.isQuiet() }),
+        present(handle, s.label, { quiet: this.isQuiet() || s.presentation === 'background' }),
         timeoutMs,
         signal,
         `browser: presenting the page view timed out after ${timeoutMs}ms`,
@@ -574,7 +574,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
    * silently desynchronising the two and failing every screenshot.
    */
   protected showActive(s: Session, select = false, user = false): void {
-    const quiet = this.isQuiet()
+    const quiet = this.isQuiet() || s.presentation === 'background'
     const active = s.tabs[s.activeIndex]
     if (active !== undefined) this.host.showView?.(active.handle, s.label, { quiet, ...select ? { select: true } : {}, ...user ? { user: true } : {} })
     if (quiet || select) return
