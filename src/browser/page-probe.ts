@@ -117,7 +117,7 @@ ${TARGET_RESOLUTION_SOURCE}
     // button emits a trusted click. Suppress only the cascade shape, not a person's text edit.
     const mouseCascade = mouseMs < 300 && (type === 'input' || type === 'change') && (toggleType === 'checkbox' || toggleType === 'radio')
     const keyCascade = keyMs < 300 && type === 'click'
-    if ((mouseEvent && mouseMs < (type === 'scroll' ? 1500 : 300)) || (keyEvent && keyMs < 300) || mouseCascade || keyCascade) return
+    if ((type === 'scroll' && (mouseMs < 300 || keyMs < 1500)) || (mouseEvent && type !== 'scroll' && mouseMs < 300) || (keyEvent && keyMs < 300) || mouseCascade || keyCascade) return
     state.human.generation += 1
     state.human.kind = String(event.type || 'input')
     state.human.at = Date.now()
