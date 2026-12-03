@@ -58,7 +58,7 @@ const SIGNATURES: readonly Signature[] = [
   { kind: 'hcaptcha', recovery: 'takeover', reason: 'hCaptcha verification', widget: 'hcaptcha', frames: 'hcaptcha\\.com/captcha' },
   { kind: 'recaptcha', recovery: 'takeover', reason: 'Google reCAPTCHA verification', widget: 'recaptcha', frames: 'recaptcha/(?:api2|enterprise)/bframe' },
   { kind: 'turnstile', recovery: 'takeover', reason: 'Cloudflare Turnstile verification', widget: 'turnstile', frames: 'challenges\\.cloudflare\\.com/cdn-cgi/challenge-platform/.*turnstile' },
-  { kind: 'perimeterx', recovery: 'takeover', reason: 'PerimeterX "Press & Hold" verification', text: 'press (?:&|and) hold|activate (?:&|and) hold|px-captcha', widget: 'perimeterx' },
+  { kind: 'perimeterx', recovery: 'takeover', reason: 'PerimeterX "Press & Hold" verification', text: 'press (?:&|and) hold|activate (?:&|and) hold the button to confirm|px-captcha', widget: 'perimeterx' },
   { kind: 'datadome', recovery: 'takeover', reason: 'DataDome verification', frames: 'captcha-delivery\\.com|geo\\.captcha-delivery' },
   { kind: 'slider', recovery: 'takeover', reason: 'Slider / puzzle verification', text: '\u6ed1\u52a8.{0,8}(?:\u9a8c\u8bc1|\u6ed1\u5757|\u62fc\u56fe)|\u62d6\u52a8.{0,12}(?:\u6ed1\u5757|\u62fc\u56fe)|slide to verify|drag the slider|geetest', widget: 'slider' },
   { kind: 'google-sorry', recovery: 'environment', reason: 'Google "unusual traffic from your computer network" block', text: 'unusual traffic from your computer network|our systems have detected unusual traffic' },

@@ -43,6 +43,7 @@ test('ordinary pages are not blocks, even when they mention the words', () => {
   assert.equal(classifyBlock({ status: 200, title: 'Sign in', text: 'Email Password Sign in', frames: 'https://www.google.com/recaptcha/api2/anchor?size=invisible' }).blocked, false)
   assert.equal(classifyBlock({ status: 404, text: 'Not found. '.repeat(10) }).blocked, false)
   assert.equal(classifyBlock({ status: 200, title: '商品', text: '左右滑动查看更多商品，拖动图片调整顺序' }).blocked, false)
+  assert.equal(classifyBlock({ status: 200, title: 'Hardware manual', text: 'Activate and hold the button for two seconds to pair the device.' }).blocked, false)
   assert.equal(classifyBlock({ status: 403, text: 'Members only. '.repeat(60) }).blocked, false)
 })
 
