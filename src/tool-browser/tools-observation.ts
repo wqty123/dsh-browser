@@ -642,6 +642,33 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
   }))
 
   tools.push(defineTool({
+    name: 'dsh_browser_locate',
+    description: 'Read-only semantic element location. Describe a visible control or text carrier in natural language; returns status, confidence and candidate coordinates/descriptions without clicking or changing the page. Use it to evaluate whether a visual/semantic fallback is viable; ambiguous or not_visible means do not act.',
+    parameters: {
+      description: { type: 'string', required: true, description: 'Visible description of the element to locate.' },
+      limit: { type: 'number', description: 'Maximum candidates to return (default 5, capped at 10).' },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: {
+        status: { type: 'string', required: true }, confidence: { type: 'number', required: true },
+        candidates: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true },
+        evidence: { type: 'array', items: { type: 'string' }, required: true },
+      } },
+      render: (_args, value) => [{ type: 'text', text: `${String(value.status)} (${String(value.confidence)}): ${String((value.candidates as unknown[]).length)} candidate(s)` }],
+    },
+    timeoutMs,
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      assertAllowed(state, 'dsh_browser_locate', taskKey(exec))
+      const browser = ctx.get('browser')
+      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
+      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      await installProbe(browser, session, exec.signal)
+      return await probe(browser, session, 'locate', [args.description, args.limit ?? 5], exec.signal)
+    },
+  }))
+
+  tools.push(defineTool({
     name: 'dsh_browser_state',
     description: 'One compact answer to "what is on screen": URL, title, load state, requests still in flight and how long the page has been quiet, plus the counts of inputs/buttons/links, scroll position, the viewport size and device pixel ratio, current selection and the first 400 characters of visible text. Use it before a full snapshot when you only need to know where you are, and after an action to see whether the page moved at all.',
     parameters: {},

@@ -443,7 +443,7 @@ export type BrowserPageOperationRequest =
 
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
 export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary'
-  | 'findText' | 'hoverAt' | 'setDialogPolicy' | 'dialogStatus' | 'networkCursor' | 'dataSources' | 'loginStatus'
+  | 'findText' | 'hoverAt' | 'setDialogPolicy' | 'dialogStatus' | 'networkCursor' | 'dataSources' | 'loginStatus' | 'locate'
 
 /**
  * Result of an execute. Mirrors CDP `Runtime.evaluate` semantics: either a

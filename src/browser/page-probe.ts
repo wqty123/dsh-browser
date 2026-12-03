@@ -31,7 +31,7 @@ import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 14
+export const PROBE_VERSION = 15
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -574,6 +574,47 @@ ${TARGET_RESOLUTION_SOURCE}
       evidence: evidence.slice(0, 8),
       exactOrigin: String(location.origin || ''),
     }
+  }
+
+
+  // Read-only semantic locate. It scores visible controls/text carriers and never clicks.
+  state.locate = function (description, limit) {
+    const query = String(description || '').trim().toLowerCase()
+    if (!query) return { status: 'not_visible', confidence: 0, candidates: [], evidence: ['empty description'] }
+    const cap = Math.max(1, Math.min(10, Number(limit) || 5))
+    const visible = (node) => {
+      if (!node || typeof node.getBoundingClientRect !== 'function') return false
+      const rect = node.getBoundingClientRect()
+      const style = computedStyle(node)
+      return rect.width > 0 && rect.height > 0 && (!style || (style.display !== 'none' && style.visibility !== 'hidden'))
+    }
+    const words = query.split(/\\s+/).filter(word => word.length > 2)
+    const rows = []
+    for (const node of __dshQueryAll('button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label')) {
+      if (!visible(node)) continue
+      const attrs = ['name','id','aria-label','title','placeholder','type','role'].map(name => String((node.getAttribute && node.getAttribute(name)) || '')).join(' ')
+      const text = String((node.innerText || node.textContent || '') + ' ' + attrs + ' ' + describe(node)).replace(/\\s+/g, ' ').trim().toLowerCase()
+      if (!text) continue
+      let score = text.includes(query) ? 1 : 0
+      let matched = 0
+      for (const word of words) if (text.includes(word)) matched += 1
+      if (words.length > 0) score = Math.max(score, matched / words.length)
+      if (score <= 0) continue
+      const rect = node.getBoundingClientRect()
+      const offset = frameOffset(node)
+      rows.push({
+        x: Math.round(offset.x + rect.left + rect.width / 2),
+        y: Math.round(offset.y + rect.top + rect.height / 2),
+        width: Math.round(rect.width), height: Math.round(rect.height),
+        described: describe(node), score,
+      })
+    }
+    rows.sort((a, b) => b.score - a.score)
+    const candidates = rows.slice(0, cap).map(row => ({ ...row, score: Math.round(row.score * 100) / 100 }))
+    const top = candidates[0]
+    const confidence = top ? top.score : 0
+    const status = !top || confidence < 0.34 ? 'not_visible' : candidates.length > 1 && candidates[1].score >= confidence * 0.9 ? 'ambiguous' : 'found'
+    return { status, confidence: Math.round(confidence * 100) / 100, candidates, evidence: [String(rows.length) + ' visible candidate(s) scored'] }
   }
 
   // Where a page keeps its data before it becomes DOM: embedded state, the JSON APIs it called,

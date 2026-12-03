@@ -219,6 +219,31 @@ test('loginStatus distinguishes password visibility text, CAPTCHA entry, and dig
   assert.equal(mixed.status, 'challenge')
 })
 
+
+test('locate scores visible candidates without acting', () => {
+  const node = (text, attrs = {}) => ({
+    tagName: 'BUTTON', innerText: text, textContent: text,
+    getAttribute: name => attrs[name] ?? null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const checkout = node('Continue to checkout')
+  const documentOverride = {
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label') return [checkout]
+      if (selector === 'iframe, frame') return []
+      return []
+    },
+  }
+  const { probe } = install({ document: { ...makePage().document, ...documentOverride, body: { innerText: 'cart' } } })
+  const found = probe.locate('checkout button', 5)
+  assert.equal(found.status, 'found')
+  assert.equal(found.candidates[0].x, 60)
+  assert.equal(found.candidates[0].y, 30)
+  assert.equal(probe.locate('missing control', 5).status, 'not_visible')
+})
+
 test('a probe from before the whitespace fix is disposed and replaced', () => {
   let disposed = 0
   const { probe } = install({ __dshProbe: { version: PROBE_VERSION - 1, dispose() { disposed++ } } })
