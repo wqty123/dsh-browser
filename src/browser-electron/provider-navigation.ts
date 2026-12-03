@@ -32,8 +32,8 @@ export abstract class ProviderNavigation extends ProviderTabs {
     const transaction = this.beginNavigation(tab, signal)
     const { navigation } = transaction
     signal = transaction.signal
-    if (request.newTab !== true && await this.adoptMatchingPage(s, request.url, tab, navigation, signal, request.presentation !== 'background')) return
-    await this.navigateTab(s, tab, request.url, navigation, signal, request.presentation !== 'background')
+    if (request.newTab !== true && await this.adoptMatchingPage(s, request.url, tab, navigation, signal, s.presentation !== 'background')) return
+    await this.navigateTab(s, tab, request.url, navigation, signal, s.presentation !== 'background')
   }
 
   /** Active main-document epoch, or undefined when the view has no live acknowledged document. */

@@ -104,6 +104,24 @@ test('quiet mode asks the carrier to present without raising', async () => {
 })
 
 
+
+
+test('a batch navigation inherits the session background presentation', async () => {
+  const { p, host } = providerWith(false)
+  const sid = await p.open()
+  p.sessions.get(sid).presentation = 'background'
+  host.seen.presentView.length = 0
+  host.seen.showView.length = 0
+
+  p.adoptMatchingPage = async (session, _url, _tab, _navigation, _signal, user) => {
+    p.showActive(session, true, user)
+    return true
+  }
+  await p.openUrl(sid, { url: 'https://example.test/next' })
+
+  assert.deepEqual(host.seen.showView.at(-1), { quiet: true, select: true }, 'the navigation does not reveal the window')
+})
+
 test('background presentation keeps a session quiet even when quiet mode is off', async () => {
   const { p, host } = providerWith(false)
   const sid = await p.open()
