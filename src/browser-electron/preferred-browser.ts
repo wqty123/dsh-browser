@@ -1,7 +1,7 @@
 import { EXTENSION_READY_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { ExtensionBrowserViewHost } from './extension-browser.ts'
 import type { NativeBrowserClient } from '../../native-host/client.mjs'
-import type { ElectronBrowserViewHost, ElectronViewHandle, QuietRevealOptions } from './provider.ts'
+import type { ElectronBrowserViewHost, ElectronViewHandle, PresentOptions, QuietRevealOptions } from './provider.ts'
 import { readTabHandle, sessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import type { BrowserSessionId } from '../browser/types.ts'
 
@@ -57,6 +57,23 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
     const view = this.mapped.get(handle.id)
     if (view === undefined || view.dead || view.ready === undefined) return false
     return view.ready.host.viewMaterialized?.(view.ready.handle) ?? true
+  }
+
+
+  showView(handle: ElectronViewHandle, label?: string, options?: PresentOptions): void {
+    const view = this.mapped.get(handle.id)
+    if (view?.real === undefined) return
+    void view.real.then(real => {
+      if (!view.dead && !this.released) real.host.showView?.(real.handle, label, options)
+    }).catch(() => {})
+  }
+
+  async presentView(handle: ElectronViewHandle, label?: string, options?: PresentOptions): Promise<void> {
+    const view = this.mapped.get(handle.id)
+    if (view?.real === undefined) throw new Error('browser view is not materialized')
+    const real = await view.real
+    if (view.dead || this.released) throw new Error('browser view was released')
+    await real.host.presentView?.(real.handle, label, options)
   }
 
   async revealQuietWindow(handle: ElectronViewHandle, options?: QuietRevealOptions): Promise<boolean> {
