@@ -73,6 +73,16 @@ await js('document.getElementById("chosen").textContent')`))
   assert.equal(result.output.trim().split('\n').at(-1), 'top')
 })
 
+test('semantic click refuses a target replaced during scrolling instead of clicking stale coordinates', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/replace-on-scroll'))})
+try { await click('Top action') } catch (error) { print('replaceGuarded=' + error.message) }
+await js('document.getElementById("chosen").textContent')`))
+  assert.match(result.output, /replaceGuarded=browser: click failed: target was replaced while scrolling/, 'a detached target is an explicit retryable error')
+  assert.equal(result.output.trim().split('\n').at(-1), 'none', 'the stale zero-sized rectangle must not click the decoy at 0,0')
+})
+
 test('pagination: follows Next until it disappears, and a Load more feed until it is exhausted', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)

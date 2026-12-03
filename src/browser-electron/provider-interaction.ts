@@ -229,7 +229,14 @@ export abstract class ProviderInteraction extends ProviderObservation {
         // be carried back out of the viewport by that older smooth scroll.
         await settledPosition()
         el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' })
-        const r = (await settledPosition()).rect
+        const settled = await settledPosition()
+        if (!el.isConnected) {
+          return { ok: false, error: 'target was replaced while scrolling; retry the click against the current page' }
+        }
+        const r = settled.rect
+        if ((r.width <= 0 || r.height <= 0) || !Number.isFinite(r.x) || !Number.isFinite(r.y)) {
+          return { ok: false, error: 'target is not visible after scrolling; retry against the current page' }
+        }
         return { ok: true, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
       `
       const script = this.buildTargetScript(request.target, locateMs, body)

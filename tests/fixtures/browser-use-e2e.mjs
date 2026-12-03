@@ -93,6 +93,24 @@ const SCROLL_CLICK = page('Scroll click', `
   })
 </script>`)
 
+const REPLACE_ON_SCROLL = page('Replace on scroll', `
+<button type="button" id="decoy" style="position:fixed;left:0;top:0">Decoy</button>
+<button type="button" id="top-action">Top action</button>
+<p id="chosen">none</p>
+<div style="height:3000px"></div>
+<script>
+  document.getElementById('decoy').addEventListener('click', () => {
+    document.getElementById('chosen').textContent = 'decoy'
+  })
+  const action = document.getElementById('top-action')
+  action.scrollIntoView = function (options) {
+    const replacement = this.cloneNode(true)
+    replacement.addEventListener('click', () => { document.getElementById('chosen').textContent = 'top' })
+    this.replaceWith(replacement)
+    Element.prototype.scrollIntoView.call(this, options)
+  }
+</script>`)
+
 const SHADOW = page('Shadow DOM', `
 <app-shell><p slot="note">Slotted light-DOM note</p></app-shell>
 <closed-widget></closed-widget>
@@ -249,6 +267,7 @@ export async function fixtureSite(t) {
         return response.end()
       }
       case '/scroll-click': return html(SCROLL_CLICK)
+      case '/replace-on-scroll': return html(REPLACE_ON_SCROLL)
       case '/shadow': return html(SHADOW)
       case '/canvas': return html(CANVAS)
       case '/hang':
