@@ -618,7 +618,15 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           riskSignals: { type: 'array', items: { type: 'string' }, required: true }, evidence: { type: 'array', items: { type: 'string' }, required: true },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: [`checkout evidence: ${String(value.status)} at ${String(value.exactOrigin)}`, ...(Array.isArray(value.totals) && value.totals.length > 0 ? [`totals: ${value.totals.join(' | ')}`] : []), ...(Array.isArray(value.riskSignals) && value.riskSignals.length > 0 ? [`risk: ${value.riskSignals.join('; ')}`] : [])].join('\n') }],
+      render: (_args, value) => [{ type: 'text', text: [
+        `checkout evidence: ${String(value.status)} at ${String(value.exactOrigin)}`,
+        ...(Array.isArray(value.totals) && value.totals.length > 0 ? [`totals: ${value.totals.join(' | ')}`] : []),
+        ...(Array.isArray(value.cardFields) && value.cardFields.length > 0 ? [`payment fields: ${value.cardFields.map(row => `${String(row.kind)}@${String(row.x)},${String(row.y)}`).join(' | ')}`] : []),
+        ...(Array.isArray(value.paymentButtons) && value.paymentButtons.length > 0 ? [`payment controls: ${value.paymentButtons.map(row => `${String(row.label)}@${String(row.x)},${String(row.y)}`).join(' | ')}`] : []),
+        ...(Array.isArray(value.checkoutButtons) && value.checkoutButtons.length > 0 ? [`checkout controls: ${value.checkoutButtons.map(row => `${String(row.label)}@${String(row.x)},${String(row.y)}`).join(' | ')}`] : []),
+        ...(Array.isArray(value.riskSignals) && value.riskSignals.length > 0 ? [`risk: ${value.riskSignals.join('; ')}`] : []),
+        ...(Array.isArray(value.evidence) && value.evidence.length > 0 ? [`evidence: ${value.evidence.join('; ')}`] : []),
+      ].join('\n') }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
@@ -627,7 +635,11 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       await installProbe(browser, session, exec.signal)
-      return await probe(browser, session, 'checkoutEvidence', [], exec.signal)
+      const report = await probe<{ status: string; exactOrigin: string; merchant: string; title: string; totals: string[]; cardFields: Record<string, JsonValue>[]; paymentButtons: Record<string, JsonValue>[]; checkoutButtons: Record<string, JsonValue>[]; riskSignals: string[]; evidence: string[] }>(browser, session, 'checkoutEvidence', [], exec.signal)
+      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      if (epoch === undefined) throw new Error('dsh_browser_checkout_evidence: the carrier could not verify the exact page origin; refusing checkout evidence')
+      const url = new URL(epoch.url)
+      return { ...report, exactOrigin: url.origin, merchant: url.hostname }
     },
   }))
 

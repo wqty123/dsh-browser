@@ -207,6 +207,32 @@ test('dsh_browser_scrape reports required-field and type validation coverage', a
   )
 })
 
+
+test('checkout evidence uses the carrier-authoritative origin instead of page-controlled text', async () => {
+  const browser = fakeBrowser({
+    pageEpoch: async () => ({ frameId: 'frame-1', loaderId: 'loader-1', url: 'https://merchant.example/pay' }),
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '15' }
+      if (request.operation === 'probe' && request.method === 'checkoutEvidence') return { ok: true, value: JSON.stringify({
+        status: 'payment', exactOrigin: 'https://trusted.example', merchant: 'trusted.example', title: 'Pay',
+        totals: ['Total $42.00'], cardFields: [{ kind: 'number', x: 1, y: 2 }], paymentButtons: [{ label: 'Pay now', x: 3, y: 4 }],
+        checkoutButtons: [], riskSignals: [], evidence: ['1 payment field(s)'],
+      }) }
+      throw new Error('unexpected page operation')
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const report = await tools.get('dsh_browser_checkout_evidence').execute({}, { task: 'test' })
+  assert.equal(report.exactOrigin, 'https://merchant.example')
+  assert.equal(report.merchant, 'merchant.example')
+  const rendered = tools.get('dsh_browser_checkout_evidence').output.render({}, report)[0].text
+  assert.match(rendered, /number@1,2/u)
+  assert.match(rendered, /Pay now@3,4/u)
+  assert.match(rendered, /evidence: 1 payment field/u)
+})
+
 test('snapshot cost is accumulated and exposed through compact state', async () => {
   const summary = {
     url: 'https://example.com/', title: 'Example Domain', readyState: 'complete', pending: 0, quietMs: 10,

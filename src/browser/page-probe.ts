@@ -579,7 +579,10 @@ ${TARGET_RESOLUTION_SOURCE}
   state.checkoutEvidence = function () {
     const bodyText = String(document.body && document.body.innerText || '').replace(/\\s+/g, ' ').trim()
     const lower = bodyText.toLowerCase()
-    const challenge = lower.indexOf('captcha') !== -1 || lower.indexOf('verify you are human') !== -1 || lower.indexOf('press and hold') !== -1
+    const challengeText = /verify you are human|human verification|checking your browser|complete the (?:captcha|security check)|enter the captcha|press and hold/.test(lower)
+    let challengeWidget = false
+    try { challengeWidget = document.querySelector('.g-recaptcha, [data-sitekey], iframe[src*=captcha], iframe[src*=challenge]') !== null } catch (error) { challengeWidget = false }
+    const challenge = challengeText || challengeWidget
     const rows = []
     const visible = (node) => {
       if (!node || typeof node.getBoundingClientRect !== 'function') return false
@@ -597,7 +600,7 @@ ${TARGET_RESOLUTION_SOURCE}
         described: describe(node),
       }, extra || {})
     }
-    const metaOf = (node) => ['name','id','aria-label','title','placeholder','type','autocomplete'].map(name => String((node.getAttribute && node.getAttribute(name)) || '')).join(' ').toLowerCase()
+    const metaOf = (node) => ['name','id','aria-label','title','placeholder','type','autocomplete','class'].map(name => String((node.getAttribute && node.getAttribute(name)) || '')).join(' ').toLowerCase()
     const cardFields = []
     const paymentButtons = []
     const checkoutButtons = []
@@ -616,7 +619,7 @@ ${TARGET_RESOLUTION_SOURCE}
       }
       const clickable = tag === 'button' || tag === 'a' || (node.getAttribute && node.getAttribute('role') === 'button') || (tag === 'input' && ['submit','button'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1)
       if (clickable) {
-        if (/pay|place order|complete purchase|confirm payment|buy now/.test(text)) paymentButtons.push(point(node, { label: text.slice(0, 120) }))
+        if (/\b(?:pay|place order|complete purchase|confirm payment|buy now)\b/.test(text)) paymentButtons.push(point(node, { label: text.slice(0, 120) }))
         else if (/checkout|continue to payment|review order/.test(text)) checkoutButtons.push(point(node, { label: text.slice(0, 120) }))
       }
     }

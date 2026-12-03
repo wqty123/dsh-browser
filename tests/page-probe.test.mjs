@@ -253,6 +253,29 @@ test('checkoutEvidence classifies payment surfaces without exposing field values
   assert.equal(JSON.stringify(report).includes('123'), false)
 })
 
+
+test('checkoutEvidence distinguishes disclosures, real challenges, and payment navigation', () => {
+  const node = (tag, text, attrs = {}) => ({
+    tagName: tag, innerText: text, textContent: text,
+    getAttribute: name => attrs[name] ?? null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const installWith = (nodes, body, widget = null) => install({ document: { ...makePage().document,
+    querySelector: selector => selector.includes('g-recaptcha') ? widget : null,
+    querySelectorAll(selector) {
+      if (selector === 'input, textarea, select, button, [role=button], a') return nodes
+      return []
+    },
+    body: { innerText: body }, title: 'Checkout',
+  }, location: { href: 'https://shop.fixture.test/pay', origin: 'https://shop.fixture.test', hostname: 'shop.fixture.test' } }).probe
+  assert.equal(installWith([], 'Protected by reCAPTCHA. Card payment').checkoutEvidence().status, 'not_checkout')
+  assert.equal(installWith([], 'Security check', {}).checkoutEvidence().status, 'challenge')
+  const navigation = installWith([node('BUTTON', 'Continue to payment'), node('A', 'Payment methods')], 'Shipping').checkoutEvidence()
+  assert.equal(navigation.status, 'checkout')
+  assert.equal(navigation.paymentButtons.length, 0)
+})
+
 test('a probe from before the whitespace fix is disposed and replaced', () => {
   let disposed = 0
   const { probe } = install({ __dshProbe: { version: PROBE_VERSION - 1, dispose() { disposed++ } } })
