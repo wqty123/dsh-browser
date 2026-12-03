@@ -619,9 +619,11 @@ ${TARGET_RESOLUTION_SOURCE}
       }
       const clickable = tag === 'button' || tag === 'a' || (node.getAttribute && node.getAttribute('role') === 'button') || (tag === 'input' && ['submit','button'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1)
       if (clickable) {
-        const actionText = [String(node.innerText || node.textContent || ''), String((node.getAttribute && node.getAttribute('aria-label')) || ''), String((node.getAttribute && node.getAttribute('title')) || '')].join(' ').replace(/\\s+/g, ' ').trim().toLowerCase()
-        if (/\\b(?:pay|place order|complete purchase|confirm payment|buy now)\\b/.test(actionText)) paymentButtons.push(point(node, { label: actionText.slice(0, 120) }))
-        else if (/checkout|continue to payment|review order/.test(actionText)) checkoutButtons.push(point(node, { label: actionText.slice(0, 120) }))
+        const actionParts = [String(node.innerText || node.textContent || ''), String((node.getAttribute && node.getAttribute('aria-label')) || ''), String((node.getAttribute && node.getAttribute('title')) || ''), String((node.getAttribute && node.getAttribute('value')) || '')].map(part => part.replace(/\\s+/g, ' ').trim().toLowerCase()).filter(part => part !== '')
+        const paymentLabel = actionParts.find(part => /\\b(?:pay|place order|complete purchase|confirm payment|buy now)\\b/.test(part))
+        const checkoutLabel = actionParts.find(part => /checkout|continue to payment|review order/.test(part))
+        if (paymentLabel !== undefined) paymentButtons.push(point(node, { label: paymentLabel.slice(0, 120) }))
+        else if (checkoutLabel !== undefined) checkoutButtons.push(point(node, { label: checkoutLabel.slice(0, 120) }))
       }
     }
     const totals = []
