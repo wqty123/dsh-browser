@@ -90,6 +90,8 @@ const AMBIGUOUS = page('Ambiguous targets', `
 <span id="save-first" style="display:none">Save</span> <span id="save-second" style="display:none">draft</span><button type="button" data-plan="labelledby" aria-labelledby="save-first save-second">Compose</button>
 <button type="button" data-plan="save-button">Save</button><input type="button" data-plan="save-input" value="Save">
 <button type="button" data-plan="hidden-extra">Hidden <span style="display:none">extra</span></button><button type="button" data-plan="real-extra">Hidden extra</button>
+<button type="button" data-plan="hidden-aria" aria-label="Submit draft">Submit <span style="display:none">draft</span></button><button type="button" data-plan="contains-submit-draft">Submit draft now</button>
+<button type="button" data-plan="split-caption">Hidden <span style="display:none">noise</span>caption</button><button type="button" data-plan="longer-caption">Hidden caption now</button>
 <p id="chosen">none</p>
 <script>
   for (const button of document.querySelectorAll('[data-plan]')) {

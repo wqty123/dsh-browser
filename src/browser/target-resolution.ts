@@ -59,26 +59,14 @@ const __dshTargetVisibleText = el => {
     // Button-like inputs display their value even though they have no descendant text.
     if (tag === 'input' && ['button', 'submit', 'reset'].includes(String(el.type || '').toLowerCase())) return el.value || ''
     // Descendant text is part of a control's visible label ("Click <span>now</span>" is
-    // "Click now"). Limiting that aggregation to interactive-looking elements avoids the
-    // quadratic cost of asking every wrapper div for its whole subtree text on large pages.
-    return el.textContent || ''
+    // "Click now"). innerText is the browser's rendered-text projection: textContent would
+    // include display:none descendants and let hidden copy impersonate another control.
+    return typeof el.innerText === 'string' ? el.innerText : (el.textContent || '')
   }
   // Generic spans/divs contribute only their direct text. Their interactive ancestor (when one
   // exists) already carries the composed visible label, and the deepest text node is the right
   // coordinate target for a plain fragment.
   return __dshTargetOwnText(el)
-}
-const __dshTargetRenderedVisibleText = el => {
-  const tag = typeof el.tagName === 'string' ? el.tagName.toLowerCase() : ''
-  if (tag === 'input' && ['button', 'submit', 'reset'].includes(String(el.type || '').toLowerCase())) return el.value || ''
-  const role = el.getAttribute && el.getAttribute('role')
-  const interactive = ['a', 'button', 'input', 'label', 'option', 'select', 'summary', 'textarea'].includes(tag)
-    || (typeof role === 'string' && __dshTargetCompositeRoles.has(role))
-    || (typeof el.tabIndex === 'number' && el.tabIndex >= 0)
-  // textContent includes display:none descendants. innerText is the browser's rendered-text
-  // projection, so hidden helper/copy inside a control cannot impersonate another control's label.
-  if (interactive && typeof el.innerText === 'string') return el.innerText
-  return __dshTargetVisibleText(el)
 }
 const __dshTargetText = el => {
   const visible = __dshTargetVisibleText(el)
@@ -152,24 +140,18 @@ const __dshTargetCandidates = spec => {
         const visibleText = __dshTargetNorm(__dshTargetVisibleText(el))
         if (visibleText !== '') entries.push({ el, text: visibleText, channel: 'visible' })
         const labelText = __dshTargetNorm(__dshTargetLabelText(el))
-        if (labelText !== '' && labelText !== visibleText) entries.push({ el, text: labelText, channel: 'label' })
+        if (labelText !== '') entries.push({ el, text: labelText, channel: 'label' })
       }
     }
-    // Cheap text filtering happens before layout-dependent visibility. On a large dynamic
-    // page only the handful of plausible labels pay for getBoundingClientRect/computedStyle,
-    // not every element in the document. Visible text wins over aria metadata at the same
+    // Text filtering happens before the additional visibility check: only plausible labels pay
+    // for getBoundingClientRect/computedStyle. innerText is still the visible-text authority;
+    // textContent is cheaper but false because it includes hidden descendants. Visible text wins
+    // over aria metadata at the same
     // exact/contains level: a user typing the label they see must not be redirected to a
     // different control merely because that control has a broader aria-label.
-    const pick = (channel, exact) => {
-      const coarse = entries.filter(entry => entry.channel === channel
-        && (exact ? entry.text === wanted : entry.text.includes(wanted)))
-      return coarse.filter(entry => {
-        // Hidden descendant text can make the cheap raw projection a false positive. Only the
-        // few coarse matches pay for the rendered projection; non-matching page text never does.
-        const text = channel === 'visible' ? __dshTargetNorm(__dshTargetRenderedVisibleText(entry.el)) : entry.text
-        return (exact ? text === wanted : text.includes(wanted)) && __dshTargetVisible(entry.el)
-      })
-    }
+    const pick = (channel, exact) => entries.filter(entry => entry.channel === channel
+      && (exact ? entry.text === wanted : entry.text.includes(wanted))
+      && __dshTargetVisible(entry.el))
     const exactVisible = pick('visible', true)
     const exactPool = exactVisible.length > 0 ? exactVisible : pick('label', true)
     const containsVisible = exactPool.length > 0 ? [] : pick('visible', false)
