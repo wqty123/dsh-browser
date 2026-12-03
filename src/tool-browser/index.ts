@@ -344,7 +344,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   let unregisterCodeTool = (): void => {}
   let codeToolRegistered = false
   let syncCodeTool = (): void => {}
-  if (surface !== 'tools') {
+  {
     try {
       // Reads the page the action left behind without starting a session or installing the probe.
       const pulse = async (exec: never): Promise<PagePulse | undefined> => {
@@ -370,7 +370,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       const tracedCodeTool = { ...code.tool, execute: traceOrchestration(CODE_TOOL, code.tool.execute.bind(code.tool)) }
       workerCodeTool = tracedCodeTool as unknown as CatalogTool
       syncCodeTool = () => {
-        const shouldRegister = projectionFor(CODE_TOOL)?.visible !== false
+        const shouldRegister = surface !== 'tools' && projectionFor(CODE_TOOL)?.visible !== false
         if (shouldRegister && !codeToolRegistered) {
           try {
             const dispose = registerTool(ctx.tools, tracedCodeTool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)

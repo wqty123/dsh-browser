@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { browserTaskTools } from '../lib/tool-browser/tools-tasks.js'
+import { assertAllowed, createState } from '../lib/tool-browser/state.js'
 
 const scope = { ctx: { effect() {} }, timeoutMs: 1000 }
 const agent = id => ({ agent: { id } })
@@ -54,3 +55,42 @@ test('browser task worker exposes and answers a worker-side question', async () 
   assert.equal(done.status, 'completed')
   assert.equal(done.output, 'answered work')
 })
+
+test('browser task worker keeps ownership, fails honestly without a runner, and rejects outside questions', async () => {
+  const tools = browserTaskTools(scope, () => undefined)
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]))
+  const started = await byName.dsh_browser_task_start.execute({ code: 'one' }, agent('owner'))
+  await tick()
+  const failed = await byName.dsh_browser_task_status.execute({ taskId: started.taskId }, agent('owner'))
+  assert.equal(failed.status, 'failed')
+  assert.match(failed.error, /unavailable/u)
+  await assert.rejects(byName.dsh_browser_task_status.execute({ taskId: started.taskId }, agent('other')), /unknown browser task/u)
+  await assert.rejects(byName.dsh_browser_task_steer.execute({ taskId: started.taskId, code: 'x' }, agent('other')), /unknown browser task/u)
+  await assert.rejects(byName.dsh_browser_task_stop.execute({ taskId: started.taskId }, agent('other')), /unknown browser task/u)
+  await assert.rejects(byName.dsh_browser_task_question.execute({ question: 'outside' }, agent('owner')), /inside a browser worker/u)
+})
+
+test('browser task worker collects soft-deadline continuations before completion', async () => {
+  const calls = []
+  const tools = browserTaskTools(scope, () => ({ async execute(args) {
+    calls.push(args.code)
+    return calls.length === 1
+      ? { ok: true, output: '[cell reached its 1ms soft deadline but is still running; collect it]' }
+      : { ok: true, output: 'final output' }
+  } }))
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]))
+  const started = await byName.dsh_browser_task_start.execute({ code: 'long' }, agent('task'))
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const status = await byName.dsh_browser_task_status.execute({ taskId: started.taskId }, agent('task'))
+  assert.equal(status.status, 'completed')
+  assert.equal(status.output, 'final output')
+  assert.deepEqual(calls, ['long', ''], 'the worker collects the continuing cell before reporting completion')
+})
+
+test('worker keys inherit the controlling task action restriction', () => {
+  const state = createState()
+  state.restrictedByTask.set('owner', ['dsh_browser_click'])
+  assertAllowed(state, 'dsh_browser_click', 'owner:worker:bt0123456789ab')
+  assert.throws(() => assertAllowed(state, 'dsh_browser_type', 'owner:worker:bt0123456789ab'), /restricted/u)
+})
+

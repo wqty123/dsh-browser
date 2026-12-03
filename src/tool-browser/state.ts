@@ -201,7 +201,8 @@ export function assertAllowed(state: ToolBrowserState, toolName: string, task: s
   if (config !== undefined && !config.includes(toolName)) {
     throw new Error(`browser action "${toolName}" is restricted by the plugin configuration (allow-list: ${config.join(', ')})`)
   }
-  const allowed = state.restrictedByTask.get(task)
+  const workerOwner = task.match(/^(.+):worker:bt[0-9a-f]{12}$/)?.[1]
+  const allowed = state.restrictedByTask.get(workerOwner ?? task)
   if (allowed === undefined || allowed.includes(toolName)) return
   throw new Error(`browser action "${toolName}" is restricted (allow-list: ${allowed.join(', ')})`)
 }
