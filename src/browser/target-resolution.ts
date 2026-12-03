@@ -68,6 +68,18 @@ const __dshTargetVisibleText = el => {
   // coordinate target for a plain fragment.
   return __dshTargetOwnText(el)
 }
+const __dshTargetRenderedVisibleText = el => {
+  const tag = typeof el.tagName === 'string' ? el.tagName.toLowerCase() : ''
+  if (tag === 'input' && ['button', 'submit', 'reset'].includes(String(el.type || '').toLowerCase())) return el.value || ''
+  const role = el.getAttribute && el.getAttribute('role')
+  const interactive = ['a', 'button', 'input', 'label', 'option', 'select', 'summary', 'textarea'].includes(tag)
+    || (typeof role === 'string' && __dshTargetCompositeRoles.has(role))
+    || (typeof el.tabIndex === 'number' && el.tabIndex >= 0)
+  // textContent includes display:none descendants. innerText is the browser's rendered-text
+  // projection, so hidden helper/copy inside a control cannot impersonate another control's label.
+  if (interactive && typeof el.innerText === 'string') return el.innerText
+  return __dshTargetVisibleText(el)
+}
 const __dshTargetText = el => {
   const visible = __dshTargetVisibleText(el)
   return visible.trim() !== '' ? visible : __dshTargetLabelText(el)
@@ -148,9 +160,16 @@ const __dshTargetCandidates = spec => {
     // not every element in the document. Visible text wins over aria metadata at the same
     // exact/contains level: a user typing the label they see must not be redirected to a
     // different control merely because that control has a broader aria-label.
-    const pick = (channel, exact) => entries.filter(entry => entry.channel === channel
-      && (exact ? entry.text === wanted : entry.text.includes(wanted))
-      && __dshTargetVisible(entry.el))
+    const pick = (channel, exact) => {
+      const coarse = entries.filter(entry => entry.channel === channel
+        && (exact ? entry.text === wanted : entry.text.includes(wanted)))
+      return coarse.filter(entry => {
+        // Hidden descendant text can make the cheap raw projection a false positive. Only the
+        // few coarse matches pay for the rendered projection; non-matching page text never does.
+        const text = channel === 'visible' ? __dshTargetNorm(__dshTargetRenderedVisibleText(entry.el)) : entry.text
+        return (exact ? text === wanted : text.includes(wanted)) && __dshTargetVisible(entry.el)
+      })
+    }
     const exactVisible = pick('visible', true)
     const exactPool = exactVisible.length > 0 ? exactVisible : pick('label', true)
     const containsVisible = exactPool.length > 0 ? [] : pick('visible', false)

@@ -183,10 +183,15 @@ print(await js('document.getElementById("chosen").textContent'))
 await click('Save draft')
 print(await js('document.getElementById("chosen").textContent'))
 try { await click('Save') } catch (error) { print('saveGuarded=' + error.message) }
+print('afterSave=' + await js('document.getElementById("chosen").textContent'))
+await click('Hidden extra')
+print('hiddenExtra=' + await js('document.getElementById("chosen").textContent'))
 await js('document.getElementById("chosen").textContent')`))
-  assert.deepEqual(explicit.output.trim().split('\n').filter(line => ['business', 'creator', 'learn', 'labelledby'].includes(line)), ['business', 'creator', 'learn', 'learn', 'labelledby', 'labelledby'],
+  assert.deepEqual(explicit.output.trim().split('\n').filter(line => ['business', 'creator', 'learn', 'labelledby'].includes(line)), ['business', 'creator', 'learn', 'learn', 'labelledby'],
     'index selects the second visible duplicate, visible text is not masked by aria-label, and referenced accessible names remain clickable')
   assert.match(explicit.output, /saveGuarded=browser: click failed: ambiguous text target "Save": 2 visible matches/, 'a visible button input and a visible button are both counted')
+  assert.match(explicit.output, /^afterSave=labelledby$/m, 'the refused duplicate save click changes nothing')
+  assert.match(explicit.output, /^hiddenExtra=real-extra$/m, 'hidden descendant text does not impersonate the visible caption')
 })
 
 test('scoped accessibility reads one dynamic region without the whole-page firehose', { skip, timeout: 60000 }, async t => {
@@ -197,7 +202,7 @@ const full = await tools.dsh_browser_a11y({ maxNodes: 500 })
 const scoped = await tools.dsh_browser_a11y({ selector: '#business-card', maxNodes: 500 })
 JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map(node => node.role + ':' + node.name), depths: scoped.nodes.map(node => node.depth) })`))
   assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), {
-    full: 8,
+    full: 10,
     scoped: 3,
     names: ['heading:Business', 'button:Business yearly billing', 'button:Open documentation'],
     depths: [1, 1, 1],

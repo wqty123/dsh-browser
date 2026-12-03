@@ -89,6 +89,7 @@ const AMBIGUOUS = page('Ambiguous targets', `
 <button data-plan="hidden" aria-label="Creator yearly billing" style="display:none"><span>2 months free</span></button>
 <span id="save-first" style="display:none">Save</span> <span id="save-second" style="display:none">draft</span><button type="button" data-plan="labelledby" aria-labelledby="save-first save-second">Compose</button>
 <button type="button" data-plan="save-button">Save</button><input type="button" data-plan="save-input" value="Save">
+<button type="button" data-plan="hidden-extra">Hidden <span style="display:none">extra</span></button><button type="button" data-plan="real-extra">Hidden extra</button>
 <p id="chosen">none</p>
 <script>
   for (const button of document.querySelectorAll('[data-plan]')) {
