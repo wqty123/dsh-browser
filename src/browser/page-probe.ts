@@ -619,8 +619,8 @@ ${TARGET_RESOLUTION_SOURCE}
       }
       const clickable = tag === 'button' || tag === 'a' || (node.getAttribute && node.getAttribute('role') === 'button') || (tag === 'input' && ['submit','button'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1)
       if (clickable) {
-        const actionParts = [String(node.innerText || node.textContent || ''), String((node.getAttribute && node.getAttribute('aria-label')) || ''), String((node.getAttribute && node.getAttribute('title')) || ''), String((node.getAttribute && node.getAttribute('value')) || '')].map(part => part.replace(/\\s+/g, ' ').trim().toLowerCase()).filter(part => part !== '')
-        const paymentLabel = actionParts.find(part => /\\b(?:pay|place order|complete purchase|confirm payment|buy now)\\b/.test(part))
+        const actionParts = [String(node.innerText || node.textContent || ''), String((node.getAttribute && node.getAttribute('aria-label')) || ''), String((node.getAttribute && node.getAttribute('title')) || ''), (tag === 'input' && ['submit','button'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1 ? String((node.getAttribute && node.getAttribute('value')) || '') : '')].map(part => part.replace(/\\s+/g, ' ').trim().toLowerCase()).filter(part => part !== '')
+        const paymentLabel = actionParts.find(part => /(?:^|\\s)(?:pay|place order|complete purchase|confirm payment|buy now)(?:\\s|$)/.test(part))
         const checkoutLabel = actionParts.find(part => /checkout|continue to payment|review order/.test(part))
         if (paymentLabel !== undefined) paymentButtons.push(point(node, { label: paymentLabel.slice(0, 120) }))
         else if (checkoutLabel !== undefined) checkoutButtons.push(point(node, { label: checkoutLabel.slice(0, 120) }))

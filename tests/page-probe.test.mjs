@@ -271,7 +271,7 @@ test('checkoutEvidence distinguishes disclosures, real challenges, and payment n
   }, location: { href: 'https://shop.fixture.test/pay', origin: 'https://shop.fixture.test', hostname: 'shop.fixture.test' } }).probe
   assert.equal(installWith([], 'Protected by reCAPTCHA. Card payment').checkoutEvidence().status, 'not_checkout')
   assert.equal(installWith([], 'Security check', {}).checkoutEvidence().status, 'challenge')
-  const navigation = installWith([node('BUTTON', 'Continue to payment', { id: 'continue-to-pay' }), node('A', 'Payment methods')], 'Shipping').checkoutEvidence()
+  const navigation = installWith([node('BUTTON', 'Continue to payment', { id: 'continue-to-pay', value: 'continue-to-pay' }), node('A', 'Payment methods')], 'Shipping').checkoutEvidence()
   assert.equal(navigation.status, 'checkout')
   assert.equal(navigation.paymentButtons.length, 0)
   const payment = installWith([node('BUTTON', 'Pay now')], 'Order total').checkoutEvidence()
