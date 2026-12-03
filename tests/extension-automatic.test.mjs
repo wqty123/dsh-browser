@@ -171,10 +171,13 @@ test('session routing pins a live CDP session and selects a later extension for 
     onEvent: () => () => {}, dispose() {},
     request: async operation => operation.kind === 'create' ? { lease: operation.view, tabId: 1 } : { carrier: 'extension' },
   }
-  const fallback = { createView: id => ({ id, sendCommand: async () => ({ carrier: 'cdp' }) }), destroyView() {}, dispose() {} }
+  const fallbackDownloads = []
+  const fallback = { createView: id => ({ id, sendCommand: async () => ({ carrier: 'cdp' }), download: async (url, savePath) => fallbackDownloads.push({ url, savePath }) }), destroyView() {}, dispose() {} }
     const host = new PreferredBrowserViewHost('edge', fallback, client, 10); t.after(() => host.dispose())
   const first = host.createView(testTab('first'))
   assert.equal((await first.sendCommand('Runtime.evaluate', {})).carrier, 'cdp')
+  await first.download('https://example.com/report.txt', '/tmp/report.txt')
+  assert.deepEqual(fallbackDownloads, [{ url: 'https://example.com/report.txt', savePath: '/tmp/report.txt' }])
   assert.equal(host.fallbackReason, 'not-connected')
   assert.equal(host.referenceOverlayOwnerFor(testScope('first')), undefined)
   connected = true
@@ -186,6 +189,19 @@ test('session routing pins a live CDP session and selects a later extension for 
   assert.equal(host.activeCarrier(), 'extension')
   assert.equal(host.fallbackReason, undefined)
   assert.equal(host.referenceOverlayOwnerFor(testScope('second')), 'client')
+})
+
+test('preferred download preserves the unsupported-carrier taxonomy when extension backing lacks downloads', async t => {
+  const client = {
+    status: () => ({ connected: false, state: 'not-connected', browser: 'edge', epoch: 'epoch', detail: 'test' }),
+    connect: async () => { throw Error('not connected') },
+    onEvent: () => () => {}, dispose() {},
+    request: async () => ({ carrier: 'extension' }),
+  }
+  const fallback = { createView: id => ({ id, sendCommand: async () => ({}) }), destroyView() {}, dispose() {} }
+  const host = new PreferredBrowserViewHost('edge', fallback, client, 10); t.after(() => host.dispose())
+  const view = host.createView(testTab('unsupported-download'))
+  await assert.rejects(view.download('https://example.com/report.txt', '/tmp/report.txt'), error => error?.code === 'BROWSER_DOWNLOAD_UNSUPPORTED')
 })
 
 test('worker auto-connects at boot, install and startup without opening Options; pause is respected', async () => {

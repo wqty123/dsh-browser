@@ -5,7 +5,7 @@ import { writeFileNoReplace } from './file-write.ts'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import type { BrowserDownloadResult, BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
-import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout } from './provider-core.ts'
+import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout, operationCommandOptions } from './provider-core.ts'
 import { ProviderInteraction } from './provider-interaction.ts'
 import { classifyCarrierCookies, inspectCookieMetadata, type CarrierCookieInspection } from './cookie-inspection.ts'
 
@@ -238,11 +238,13 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // entry is cleaned up (the promise settles) and the child's eventual
     // reply is harmlessly consumed by the RPC layer.
     const timeoutMs = PROVIDER_TIMEOUTS.download
+    const cancellation = new AbortController()
     await withTimeout(
-      downloadable.download(request.url, savePath),
+      downloadable.download(request.url, savePath, operationCommandOptions(timeoutMs, cancellation.signal)),
       timeoutMs,
       signal,
       `browser: download timed out after ${timeoutMs}ms`,
+      () => cancellation.abort(),
     )
     let evidence: Pick<BrowserDownloadResult, 'bytes' | 'sha256'> = {}
     try {

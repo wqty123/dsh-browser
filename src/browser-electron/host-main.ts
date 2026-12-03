@@ -4,7 +4,6 @@ import {
   COMMAND_TIMEOUT_MS,
   FOCUS_SETTLE_MS,
   layoutWindow,
-  MAX_DOWNLOAD_BYTES,
   normalizeUrl,
   primeRenderer,
   reply,
@@ -71,6 +70,7 @@ import { createInterface } from 'node:readline'
 import { createConnection } from 'node:net'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { writeFileNoReplace } from './file-write.ts'
+import { pageDownloadBase64, pageFetchDownloadExpression } from './page-download.ts'
 import { electronRuntimeDiagnosticLines } from './runtime-diagnostics.ts'
 import { createRpcLineReader } from './rpc-input.ts'
 import { tmpdir } from 'node:os'
@@ -467,51 +467,14 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
           // before checking the limit (a huge URL would otherwise OOM the
           // renderer). The declared Content-Length short-circuits large files
           // before any body is read.
-          expression: `(async () => {
-            const r = await fetch(${JSON.stringify(url)}, { credentials: 'include' })
-            if (!r.ok) throw new Error('HTTP ' + r.status)
-            const declared = Number(r.headers.get('content-length') || 0)
-            if (declared > ${String(MAX_DOWNLOAD_BYTES)}) throw new Error('download too large (limit ' + ${String(MAX_DOWNLOAD_BYTES)} + ' bytes, declared ' + declared + ')')
-            if (!r.body || typeof r.body.getReader !== 'function') {
-              const b = await r.arrayBuffer()
-              const bytes = new Uint8Array(b)
-              if (bytes.length > ${String(MAX_DOWNLOAD_BYTES)}) throw new Error('download too large (limit ' + ${String(MAX_DOWNLOAD_BYTES)} + ' bytes, got ' + bytes.length + ')')
-              let bin = ''
-              for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
-              return btoa(bin)
-            }
-            const reader = r.body.getReader()
-            const chunks = []
-            let total = 0
-            for (;;) {
-              const { done, value } = await reader.read()
-              if (done) break
-              total += value.length
-              if (total > ${String(MAX_DOWNLOAD_BYTES)}) {
-                await reader.cancel()
-                throw new Error('download too large (limit ' + ${String(MAX_DOWNLOAD_BYTES)} + ' bytes, got ' + total + ')')
-              }
-              chunks.push(value)
-            }
-            const bytes = new Uint8Array(total)
-            let off = 0
-            for (const c of chunks) { bytes.set(c, off); off += c.length }
-            let bin = ''
-            for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
-            return btoa(bin)
-          })()`,
+          expression: pageFetchDownloadExpression(url),
           awaitPromise: true,
           returnByValue: true,
           }) as Promise<{ result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } }>,
           COMMAND_TIMEOUT_MS,
           'download evaluate',
         )
-        const value = (result as { result?: { value?: unknown } }).result?.value
-        if (typeof value !== 'string') {
-          const detail = (result as { exceptionDetails?: { exception?: { description?: string } } }).exceptionDetails
-          throw new Error(`download failed: ${detail?.exception?.description ?? 'no data'}`)
-        }
-        writeFileNoReplace(savePath, Buffer.from(value, 'base64'))
+        writeFileNoReplace(savePath, Buffer.from(pageDownloadBase64(result as Record<string, unknown>), 'base64'))
         reply(msg.id, { ok: true, result: { path: savePath } })
         return
       }
