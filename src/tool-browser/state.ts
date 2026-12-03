@@ -105,6 +105,8 @@ export interface ToolBrowserState {
   snapshotCostByTask: Map<string, { snapshots: number; characters: number; estimatedTokens: number; diffSnapshots: number; diffCharacters: number; fullCharacters: number }>
   /** The caller-declared presentation intent for each task's current browser session. */
   presentationByTask: Map<string, 'visible' | 'background'>
+  /** Last trusted-human-input generation observed by dsh_browser_state for one task. */
+  humanGenerationByTask: Map<string, number>
 }
 
 export function createState(authority?: SessionAuthority): ToolBrowserState {
@@ -114,12 +116,13 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
       if (event.step !== 'detach' || event.key === undefined) return
       state.snapshotCostByTask.delete(event.key)
       state.presentationByTask.delete(event.key)
+      state.humanGenerationByTask.delete(event.key)
       state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
     },
   })
   state = {
     authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(),
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), humanGenerationByTask: new Map(),
   }
   return state
 }
@@ -311,8 +314,16 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_visited', 'dsh_browser_replay', 'dsh_browser_download', 'dsh_browser_session',
   'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_console',
   'dsh_browser_network', 'dsh_browser_dialog', 'dsh_browser_wait_for_response', 'dsh_browser_assert',
+<<<<<<< HEAD
   'dsh_browser_drag', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_upload',
   'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_state', 'dsh_browser_login_status', 'dsh_browser_reference_capture',
+||||||| 8332e18
+  'dsh_browser_drag', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_upload',
+  'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_state', 'dsh_browser_reference_capture',
+=======
+  'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_upload',
+  'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_state', 'dsh_browser_reference_capture',
+>>>>>>> origin/master
   'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_fetch_json',
 ]
 

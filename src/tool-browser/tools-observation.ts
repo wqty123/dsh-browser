@@ -651,6 +651,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         additionalProperties: false,
         properties: {
           summary: { type: 'object', additionalProperties: true, required: true },
+          evidence: { type: 'object', additionalProperties: true, required: true },
           snapshotCost: { type: 'object', additionalProperties: true },
         },
       },
@@ -681,8 +682,28 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, key, agentOf(exec))
       await installProbe(browser, session, exec.signal)
       const summary = await probe<ProbeRow>(browser, session, 'summary', [], exec.signal)
+      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      const humanGeneration = Number(summary.humanGeneration ?? 0)
+      const previousHumanGeneration = state.humanGenerationByTask.get(key)
+      state.humanGenerationByTask.set(key, humanGeneration)
+      const evidence = {
+        url: String(summary.url ?? ''),
+        title: String(summary.title ?? ''),
+        generation: epoch?.loaderId ?? null,
+        dom: {
+          refs: { inputs: Number(summary.inputs ?? 0), buttons: Number(summary.buttons ?? 0), links: Number(summary.links ?? 0) },
+          counts: { inputs: Number(summary.inputs ?? 0), buttons: Number(summary.buttons ?? 0), links: Number(summary.links ?? 0) },
+        },
+        visual: { width: Number(summary.vpWidth ?? 0), height: Number(summary.vpHeight ?? 0), dpr: Number(summary.dpr ?? 1) },
+        network: { inFlight: Number(summary.pending ?? 0), quietMs: Number(summary.quietMs ?? 0) },
+        humanInput: {
+          generation: humanGeneration,
+          changedSinceBaseline: previousHumanGeneration !== undefined && previousHumanGeneration !== humanGeneration,
+        },
+        evidenceRefs: [],
+      }
       const cost = state.snapshotCostByTask.get(key)
-      return { summary, ...cost !== undefined ? { snapshotCost: { ...cost } } : {} }
+      return { summary, evidence, ...cost !== undefined ? { snapshotCost: { ...cost } } : {} }
     },
   }))
 

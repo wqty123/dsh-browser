@@ -697,6 +697,54 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   }))
 
   tools.push(defineTool({
+    name: 'dsh_browser_pointer',
+    description: 'Control the trusted browser pointer as a continuous gesture: down presses and holds the primary button at a viewport point, move drags it while held, and up releases it. Coordinates are CSS pixels from the top-left of the current viewport. Use only for canvas or custom controls that need explicit press/move/release sequencing; prefer click for ordinary clicks and drag for one-shot gestures. If a navigation or tab switch ends the gesture, the next move/up fails instead of retargeting another page.',
+    parameters: {
+      action: { type: 'string', required: true, enum: ['down', 'move', 'up'], description: 'Pointer phase: press/hold, drag while held, or release.' },
+      x: { type: 'number', description: 'Viewport x in CSS pixels. Required for down/move; optional for up (defaults to the held position).' },
+      y: { type: 'number', description: 'Viewport y in CSS pixels. Required for down/move; optional for up (defaults to the held position).' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ok: { type: 'boolean', required: true },
+          action: { type: 'string' },
+          x: { type: 'number' },
+          y: { type: 'number' },
+          held: { type: 'boolean' },
+          reason: { type: 'string' },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: value.ok === true ? `Pointer ${String(value.action)} at ${String(value.x)},${String(value.y)}; held=${String(value.held)}.` : `Pointer failed: ${String(value.reason ?? 'unknown')}` }],
+    },
+    timeoutMs,
+    isConcurrencySafe: () => false,
+    async execute(args, exec) {
+      assertAllowed(state, 'dsh_browser_pointer', taskKey(exec))
+      const browser = ctx.get('browser')
+      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
+      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      const text = await pageOperationValue(browser, session, {
+        operation: 'pointer',
+        action: args.action,
+        ...args.x !== undefined ? { x: args.x } : {},
+        ...args.y !== undefined ? { y: args.y } : {},
+      }, exec.signal)
+      const parsed = JSON.parse(text) as { ok?: boolean; action?: string; x?: number; y?: number; held?: boolean; reason?: string }
+      return {
+        ok: parsed.ok === true,
+        ...parsed.action !== undefined ? { action: parsed.action } : {},
+        ...typeof parsed.x === 'number' ? { x: parsed.x } : {},
+        ...typeof parsed.y === 'number' ? { y: parsed.y } : {},
+        ...typeof parsed.held === 'boolean' ? { held: parsed.held } : {},
+        ...parsed.reason !== undefined ? { reason: parsed.reason } : {},
+      }
+    },
+  }))
+
+  tools.push(defineTool({
     name: 'dsh_browser_upload',
     description: 'Put a local file into a file input on the page (attachment, avatar, import form). The path must be a file INSIDE the current workspace, and only the bytes of that one file are read. The file is rebuilt in the page as a File and attached through a DataTransfer, so a form that reads input.files and a drop handler both see it; the change event is fired for you. Oversized files are refused rather than truncated.',
     parameters: {

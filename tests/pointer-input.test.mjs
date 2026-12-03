@@ -9,6 +9,7 @@ import { executionAuthorityForSettings } from '../lib/compat/execution-authority
 async function recordingProvider(onMouse = async () => {}) {
   const commands = []
   const presentations = []
+  let loaderId = 'document-1'
   const view = {
     id: 'pointer-view',
     async sendCommand(method, params) {
@@ -20,6 +21,7 @@ async function recordingProvider(onMouse = async () => {}) {
         return { result: { value: { width: 500, height: 400 } } }
       }
       if (method === 'Input.dispatchMouseEvent') await onMouse(params)
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame-1', loaderId, url: 'https://example.test/' } } }
       return {}
     },
   }
@@ -37,6 +39,7 @@ async function recordingProvider(onMouse = async () => {}) {
   return {
     provider, session, commands, presentations,
     mouse: () => commands.filter(command => command.method === 'Input.dispatchMouseEvent').map(command => command.params),
+    navigateDocument: () => { loaderId = 'document-2' },
   }
 }
 
@@ -114,6 +117,54 @@ test('out-of-viewport drag reports failure without pressing the mouse', async ()
   })
   assert.equal(JSON.parse(result.value).ok, false)
   assert.deepEqual(check.mouse(), [])
+})
+
+
+test('continuous pointer down/move/up keeps one trusted press across operations', async () => {
+  const check = await recordingProvider()
+  const down = await check.provider.pageOperation(check.session, { operation: 'pointer', action: 'down', x: 10, y: 20 })
+  const move = await check.provider.pageOperation(check.session, { operation: 'pointer', action: 'move', x: 60, y: 80 })
+  const up = await check.provider.pageOperation(check.session, { operation: 'pointer', action: 'up' })
+  for (const result of [down, move, up]) assert.equal(JSON.parse(result.value).ok, true)
+  assert.equal(JSON.parse(down.value).held, true)
+  assert.equal(JSON.parse(move.value).held, true)
+  assert.equal(JSON.parse(up.value).held, false)
+  assert.deepEqual(check.mouse(), [
+    { type: 'mouseMoved', x: 10, y: 20, buttons: 0 },
+    { type: 'mousePressed', x: 10, y: 20, button: 'left', buttons: 1, clickCount: 1 },
+    { type: 'mouseMoved', x: 60, y: 80, button: 'left', buttons: 1 },
+    { type: 'mouseReleased', x: 60, y: 80, button: 'left', buttons: 0, clickCount: 1 },
+  ])
+})
+
+test('continuous pointer enforces gesture state before sending input', async () => {
+  const check = await recordingProvider()
+  await assert.rejects(
+    check.provider.pageOperation(check.session, { operation: 'pointer', action: 'move', x: 10, y: 20 }),
+    error => error.code === 'BROWSER_POINTER_STATE',
+  )
+  assert.deepEqual(check.mouse(), [])
+  await check.provider.pageOperation(check.session, { operation: 'pointer', action: 'down', x: 10, y: 20 })
+  await assert.rejects(
+    check.provider.pageOperation(check.session, { operation: 'pointer', action: 'down', x: 30, y: 40 }),
+    error => error.code === 'BROWSER_POINTER_STATE',
+  )
+  assert.deepEqual(check.mouse().map(event => event.type), ['mouseMoved', 'mousePressed'])
+  await check.provider.pageOperation(check.session, { operation: 'pointer', action: 'up' })
+})
+
+
+test('a document change invalidates a held pointer before the next move', async () => {
+  const check = await recordingProvider()
+  await check.provider.pageOperation(check.session, { operation: 'pointer', action: 'down', x: 10, y: 20 })
+  check.navigateDocument()
+  await assert.rejects(
+    check.provider.pageOperation(check.session, { operation: 'pointer', action: 'move', x: 30, y: 40 }),
+    error => error.code === 'BROWSER_POINTER_STATE' && /document changed/.test(error.message),
+  )
+  assert.deepEqual(check.mouse().at(-1), {
+    type: 'mouseReleased', x: 10, y: 20, button: 'left', buttons: 0, clickCount: 1,
+  })
 })
 
 test('click settles cursor paint before mouseMoved/mousePressed/mouseReleased and waits for scroll frames', async () => {

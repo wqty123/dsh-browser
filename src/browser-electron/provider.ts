@@ -377,6 +377,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     const existing = this.sessions.get(session)
     if (existing !== undefined) {
       this.sessions.delete(session)
+      this.heldPointers.delete(session)
       this.operationJournal.clear(session)
       const releasePages = options?.releasePages === true
         || this.executionSource?.live().preferences.ui.closeWithSession === true
