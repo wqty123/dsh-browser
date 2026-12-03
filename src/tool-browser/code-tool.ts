@@ -570,38 +570,10 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 }
               }
             }
-            type HumanSnapshot = { generation: number; kind: string; documentKey: string }
-            let humanBaseline: HumanSnapshot | undefined
-            const readHumanGeneration = async (runContext: never): Promise<HumanSnapshot | undefined> => {
-              const stateTool = catalog.get('dsh_browser_state')
-              if (stateTool === undefined) return undefined
-              try {
-                const value = await stateTool.execute({} as never, runContext) as { summary?: { humanGeneration?: unknown; humanKind?: unknown; url?: unknown; probeStartedAt?: unknown } }
-                const generation = Number(value.summary?.humanGeneration)
-                if (!Number.isFinite(generation)) return undefined
-                const startedAt = Number(value.summary?.probeStartedAt) || 0
-                return { generation, kind: String(value.summary?.humanKind ?? 'input'), documentKey: String(startedAt) }
-              } catch { return undefined }
-            }
-            const guardBeforeAction = async (runContext: never): Promise<HumanSnapshot | undefined> => {
-              const current = await readHumanGeneration(runContext)
-              if (current !== undefined && humanBaseline !== undefined && current.documentKey === humanBaseline.documentKey && current.generation !== humanBaseline.generation) {
-                const reason = `trusted human input changed the page before the next automated action (${current.kind}); inspect the fresh page before continuing automation`
-                controller.abort(new Error(reason))
-                throw new Error(reason)
-              }
-              return current
-            }
-            const guardAfterAction = async (runContext: never, before: HumanSnapshot | undefined): Promise<string | undefined> => {
-              const current = await readHumanGeneration(runContext)
-              if (current !== undefined) {
-                if (before !== undefined && current.documentKey === before.documentKey && current.generation !== before.generation) {
-                  return `trusted human input changed the page during this cell (${current.kind}); inspect the fresh page before continuing automation`
-                }
-                humanBaseline = current
-              }
+            const challengeStopReason = async (runContext: never): Promise<string | undefined> => {
               const challengeTool = catalog.get('dsh_browser_challenge')
-              if (challengeTool !== undefined) try {
+              if (challengeTool === undefined) return undefined
+              try {
                 const report = await challengeTool.execute({} as never, runContext) as { blocked?: boolean; kind?: unknown }
                 if (report.blocked === true) return `the page is blocked by ${String(report.kind ?? 'a human-verification challenge')}; inspect or request takeover instead of continuing automation`
               } catch { /* challenge detection is best-effort here */ }
@@ -631,11 +603,10 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 const summarized = !concurrencySafe(name, toolArgs) && !WATCHERS.has(target.name) && catalog.has(LIST_TABS)
                 const before = summarized ? await tabsOf(resolve(LIST_TABS), runContext) : undefined
                 const pageBefore = summarized ? await pulse?.(runContext) : undefined
-                const humanBefore = summarized && target.name !== 'dsh_browser_request_takeover' ? await guardBeforeAction(runContext) : undefined
                 const value = await target.execute(toolArgs as never, { ...exec, signal: controller.signal, ...armed !== undefined ? { armed } : {} } as never)
                 entry.status = 'ok'
                 if (summarized && target.name !== 'dsh_browser_request_takeover') {
-                  const guardReason = await guardAfterAction(runContext, humanBefore)
+                  const guardReason = await challengeStopReason(runContext)
                   if (guardReason !== undefined) {
                     controller.abort(new Error(guardReason))
                     throw new Error(guardReason)

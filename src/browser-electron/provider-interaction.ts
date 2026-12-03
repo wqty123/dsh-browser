@@ -559,8 +559,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const submitFlag = request.submit === true
     const script = fillFormScript(request)
     const timeoutMs = request.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS
-    await this.markAgentInput(tab.handle, 'key')
-    signal?.throwIfAborted()
     const result = await withTimeout(
       handleSendEvaluate(tab.handle, script),
       timeoutMs,
@@ -645,8 +643,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     let value: { ok?: boolean; pending?: boolean; error?: string } | undefined
     do {
       const { sliceMs, last } = pagePollSlice(deadline)
-      await this.markAgentInput(tab.handle, 'key')
-      signal?.throwIfAborted()
       const result = await withTimeout(
         handleSendEvaluate(tab.handle, script(sliceMs, last)),
         Math.max(sliceMs, deadline - Date.now()) + TARGET_SCRIPT_GRACE_MS,

@@ -183,23 +183,6 @@ test('a document change resets the human-input baseline instead of comparing pro
   assert.match(value.output, /continued/)
 })
 
-test('trusted human input during an action hard-stops the cell', async () => {
-  let clicks = 0
-  const { run } = mount({
-    click: async () => { clicks += 1; return { clicked: true } },
-    pageOperation: async (_session, request) => ({ ok: true, value: request.operation === 'probe' && request.method === 'summary' ? JSON.stringify({ humanGeneration: clicks, humanKind: 'click' }) : '1' }),
-  })
-  const value = await run(`
-    await call('open', { url: 'https://example.test/', surface: 'builtin' })
-    await click('Go')
-    print('continued')
-  `)
-  assert.equal(value.ok, false)
-  assert.match(value.output, /trusted human input changed the page/)
-  assert.doesNotMatch(value.output, /continued/)
-})
-
-
 test('dsh_browser_do stops before later input when a step reaches a challenge', async () => {
   let clicks = 0
   const { tools, exec } = mount({
@@ -216,24 +199,6 @@ test('dsh_browser_do stops before later input when a step reaches a challenge', 
   assert.match(value.reason, /became blocked by captcha/)
 })
 
-
-test('trusted input before an SPA route change still hard-stops the same probe', async () => {
-  let clicks = 0
-  const { run } = mount({
-    click: async () => { clicks += 1; return { clicked: true } },
-    pageOperation: async (_session, request) => ({ ok: true, value: request.operation === 'probe' && request.method === 'summary'
-      ? JSON.stringify({ url: clicks === 0 ? 'https://example.test/a' : 'https://example.test/b', probeStartedAt: 42, humanGeneration: clicks, humanKind: 'click' })
-      : '1' }),
-  })
-  const value = await run(`
-    await call('open', { url: 'https://example.test/a', surface: 'builtin' })
-    await click('Go')
-    print('continued')
-  `)
-  assert.equal(value.ok, false)
-  assert.match(value.output, /trusted human input changed the page/)
-  assert.doesNotMatch(value.output, /continued/)
-})
 
 test('dsh_browser_do stops when the challenge probe consumes the remaining batch budget', async () => {
   let clicks = 0
