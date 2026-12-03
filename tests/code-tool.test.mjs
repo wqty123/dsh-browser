@@ -216,6 +216,55 @@ test('dsh_browser_do stops before later input when a step reaches a challenge', 
   assert.match(value.reason, /became blocked by captcha/)
 })
 
+
+test('trusted input before an SPA route change still hard-stops the same probe', async () => {
+  let clicks = 0
+  const { run } = mount({
+    click: async () => { clicks += 1; return { clicked: true } },
+    pageOperation: async (_session, request) => ({ ok: true, value: request.operation === 'probe' && request.method === 'summary'
+      ? JSON.stringify({ url: clicks === 0 ? 'https://example.test/a' : 'https://example.test/b', probeStartedAt: 42, humanGeneration: clicks, humanKind: 'click' })
+      : '1' }),
+  })
+  const value = await run(`
+    await call('open', { url: 'https://example.test/a', surface: 'builtin' })
+    await click('Go')
+    print('continued')
+  `)
+  assert.equal(value.ok, false)
+  assert.match(value.output, /trusted human input changed the page/)
+  assert.doesNotMatch(value.output, /continued/)
+})
+
+test('dsh_browser_do stops when the challenge probe consumes the remaining batch budget', async () => {
+  let clicks = 0
+  const { tools, exec } = mount({
+    click: async () => { clicks += 1; return { clicked: true } },
+    detectChallenge: async () => { await new Promise(done => setTimeout(done, 30)); return { blocked: false } },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({ steps: [{ tap: 'Go' }], timeoutMs: 10 }, exec)
+  assert.equal(value.ok, false)
+  assert.equal(clicks, 0)
+  assert.match(value.reason, /budget .* exhausted/)
+})
+
+test('dsh_browser_do does not run wait_js or scroll on a challenged page', async () => {
+  let scripts = 0
+  let scrolls = 0
+  const { tools, exec } = mount({
+    execute: async () => { scripts += 1; return { ok: true, value: 'true' } },
+    scroll: async () => { scrolls += 1 },
+    detectChallenge: async () => ({ blocked: true, kind: 'captcha', reason: 'human verification', recovery: 'takeover' }),
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const scripted = await tools.get('dsh_browser_do').execute({ steps: [{ wait_js: 'true' }] }, exec)
+  const scrolled = await tools.get('dsh_browser_do').execute({ steps: [{ scroll: 100 }] }, exec)
+  assert.equal(scripted.ok, false)
+  assert.equal(scrolled.ok, false)
+  assert.equal(scripts, 0)
+  assert.equal(scrolls, 0)
+})
+
 test('a failing helper stops the script and keeps what was logged', async () => {
   const { run } = mount({ click: async () => { throw new Error('element not found') } })
   await run(`await call('open', { url: 'https://example.test/', surface: 'builtin' })`)

@@ -745,7 +745,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       // after the form had already been submitted and the message said nothing about it.
       let dispatched = false
       const dispatchable = new Set(['tap', 'key', 'eval'])
-      const challengeInputSteps = new Set(['tap', 'field', 'type', 'key', 'eval', 'check'])
+      const challengeInputSteps = new Set(['tap', 'field', 'type', 'key', 'eval', 'check', 'wait_js', 'scroll'])
       const challengeMutationSteps = new Set(['open', ...challengeInputSteps])
       const kinds: readonly string[] = DO_STEP_KINDS
       const currentUrl = async (): Promise<string | null> => {
@@ -790,6 +790,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           const blocked = await challengeReason('before')
           if (blocked !== undefined) {
             return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: blocked, sideEffectMayHaveHappened: dispatched, log }
+          }
+          if (Date.now() > deadline) {
+            return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: `budget of ${Math.round(budget / 1000)}s exhausted`, log }
           }
         }
         try {
