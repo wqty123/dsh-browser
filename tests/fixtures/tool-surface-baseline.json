@@ -39,6 +39,7 @@
       "dsh_browser_drag",
       "dsh_browser_get_value",
       "dsh_browser_hover",
+      "dsh_browser_pointer",
       "dsh_browser_set_value",
       "dsh_browser_upload"
     ],

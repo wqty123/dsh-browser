@@ -353,6 +353,7 @@ export abstract class ProviderTabs extends ProviderCore {
 
   protected destroyTab(tab: Tab, options?: { readonly keepPage?: boolean }): void {
     tab.navigationAbort?.abort(new BrowserError('browser: the navigation guest was closed', 'BROWSER_GUEST_CLOSED'))
+    this.forgetHeldPointerForHandle(tab.handle)
     this.host.destroyView(tab.handle, options)
   }
 

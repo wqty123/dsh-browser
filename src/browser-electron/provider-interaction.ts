@@ -85,6 +85,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       if (request.operation === 'content') return contentPageOperation(host, session, request, signal)
       return getValuePageOperation(host, session, request, signal)
     }
+    if (request.operation === 'pointer') return this.continuousPointer(session, request, signal)
     const script = pageOperationScript(request)
     if (request.operation === 'drag') {
       return this.dispatchPointer(session, request.from, request.to, request.steps, signal)
@@ -94,6 +95,94 @@ export abstract class ProviderInteraction extends ProviderObservation {
       return this.dispatchPointer(session, point, undefined, 1, signal)
     }
     return this.evaluatePage(session, { script }, signal)
+  }
+
+  /** Run one continuous trusted-pointer operation without falling back to synthetic page events. */
+  private async continuousPointer(
+    session: BrowserSessionId,
+    request: { readonly action: 'down' | 'move' | 'up'; readonly x?: number; readonly y?: number },
+    signal?: AbortSignal,
+  ): Promise<BrowserExecuteResult> {
+    const action = request.action
+    const x = Number(request.x)
+    const y = Number(request.y)
+    const needsPoint = action !== 'up' || request.x !== undefined || request.y !== undefined
+    if ((needsPoint && (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0)) || (request.x === undefined) !== (request.y === undefined)) {
+      throw new BrowserError('browser: pointer coordinates must be finite nonnegative viewport pixels', 'BROWSER_POINTER_INVALID')
+    }
+    if (this.executionSource?.live().preferences.vision.strategy === 'nonVisual') {
+      throw new BrowserError('browser: continuous pointer input requires the visual strategy', 'BROWSER_NON_VISUAL_COORDINATES')
+    }
+    const s = this.session(session)
+    const presented = await this.present(s, signal)
+    const held = this.heldPointers.get(session)
+    if (action === 'down' && held !== undefined) {
+      throw new BrowserError('browser: pointer is already down; move it or release it before pressing again', 'BROWSER_POINTER_STATE')
+    }
+    const requireHeld = (): NonNullable<typeof held> => {
+      if (held === undefined) throw new BrowserError('browser: pointer is not down in this session', 'BROWSER_POINTER_STATE')
+      return held
+    }
+    const handle = action === 'down' ? presented : requireHeld().handle
+    if (action !== 'down' && handle !== presented) {
+      const current = requireHeld()
+      this.heldPointers.delete(session)
+      // Release on the view that was pressed, never on the tab the human switched to.
+      void handle.sendCommand('Input.dispatchMouseEvent', {
+        type: 'mouseReleased', x: current.x, y: current.y, button: 'left', buttons: 0, clickCount: 1,
+      } satisfies CdpMouseParams).catch(() => {})
+      throw new BrowserError('browser: the active tab changed while the pointer was down; the original press was released best-effort', 'BROWSER_POINTER_STATE')
+    }
+    if (action !== 'down') {
+      const current = requireHeld()
+      const epoch = await this.pageEpochOperation(session, signal)
+      if (current.epoch !== undefined && epoch !== undefined && JSON.stringify(epoch) !== JSON.stringify(current.epoch)) {
+        this.heldPointers.delete(session)
+        void handle.sendCommand('Input.dispatchMouseEvent', {
+          type: 'mouseReleased', x: current.x, y: current.y, button: 'left', buttons: 0, clickCount: 1,
+        } satisfies CdpMouseParams).catch(() => {})
+        throw new BrowserError('browser: the document changed while the pointer was down; the original press was released best-effort', 'BROWSER_POINTER_STATE')
+      }
+    }
+    const viewport = await withTimeout(
+      handleSendEvaluate(handle, '({width:innerWidth,height:innerHeight})'),
+      PROVIDER_TIMEOUTS.interaction, signal, 'browser: pointer viewport check timed out',
+    )
+    if (!viewport.ok) throw new BrowserError('browser: could not read the pointer viewport', 'BROWSER_POINTER_INVALID')
+    const size = viewport.value as { width: number; height: number }
+    const endX = action === 'up' && request.x === undefined ? requireHeld().x : x
+    const endY = action === 'up' && request.y === undefined ? requireHeld().y : y
+    if (endX >= size.width || endY >= size.height) {
+      return { ok: true, value: JSON.stringify({ ok: false, reason: 'pointer point must be inside the current viewport' }) }
+    }
+    const send = async (params: CdpMouseParams): Promise<void> => {
+      this.markAgentInput(handle, 'mouse')
+      signal?.throwIfAborted()
+      this.assertSameView(session, handle, this.activeTab(s).handle)
+      await withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { ...params }), PROVIDER_TIMEOUTS.interaction, signal, 'browser: pointer input timed out')
+    }
+    if (action === 'down') {
+      const epoch = await this.pageEpochOperation(session, signal)
+      await send({ type: 'mouseMoved', x: endX, y: endY, buttons: 0 })
+      try {
+        await send({ type: 'mousePressed', x: endX, y: endY, button: 'left', buttons: 1, clickCount: 1 })
+      } catch (error) {
+        void handle.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: endX, y: endY, button: 'left', buttons: 0, clickCount: 1 } satisfies CdpMouseParams).catch(() => {})
+        throw error
+      }
+      this.heldPointers.set(session, { handle, x: endX, y: endY, ...epoch !== undefined ? { epoch } : {} })
+    } else if (action === 'move') {
+      const current = requireHeld()
+      await send({ type: 'mouseMoved', x: endX, y: endY, button: 'left', buttons: 1 })
+      current.x = endX
+      current.y = endY
+    } else {
+      const current = requireHeld()
+      if (endX !== current.x || endY !== current.y) await send({ type: 'mouseMoved', x: endX, y: endY, button: 'left', buttons: 1 })
+      await send({ type: 'mouseReleased', x: endX, y: endY, button: 'left', buttons: 0, clickCount: 1 })
+      this.heldPointers.delete(session)
+    }
+    return { ok: true, value: JSON.stringify({ ok: true, action, x: endX, y: endY, held: action !== 'up' }) }
   }
 
   /** Send page pointer input through CDP while preserving presentation and cancellation policy. */
