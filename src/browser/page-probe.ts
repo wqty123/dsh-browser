@@ -619,8 +619,9 @@ ${TARGET_RESOLUTION_SOURCE}
       }
       const clickable = tag === 'button' || tag === 'a' || (node.getAttribute && node.getAttribute('role') === 'button') || (tag === 'input' && ['submit','button'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1)
       if (clickable) {
-        if (/\\b(?:pay|place order|complete purchase|confirm payment|buy now)\\b/.test(text)) paymentButtons.push(point(node, { label: text.slice(0, 120) }))
-        else if (/checkout|continue to payment|review order/.test(text)) checkoutButtons.push(point(node, { label: text.slice(0, 120) }))
+        const actionText = [String(node.innerText || node.textContent || ''), String((node.getAttribute && node.getAttribute('aria-label')) || ''), String((node.getAttribute && node.getAttribute('title')) || '')].join(' ').replace(/\\s+/g, ' ').trim().toLowerCase()
+        if (/\\b(?:pay|place order|complete purchase|confirm payment|buy now)\\b/.test(actionText)) paymentButtons.push(point(node, { label: actionText.slice(0, 120) }))
+        else if (/checkout|continue to payment|review order/.test(actionText)) checkoutButtons.push(point(node, { label: actionText.slice(0, 120) }))
       }
     }
     const totals = []
