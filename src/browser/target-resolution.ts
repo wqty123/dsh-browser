@@ -56,6 +56,8 @@ const __dshTargetVisibleText = el => {
     || (typeof role === 'string' && __dshTargetCompositeRoles.has(role))
     || (typeof el.tabIndex === 'number' && el.tabIndex >= 0)
   if (interactive) {
+    // Button-like inputs display their value even though they have no descendant text.
+    if (tag === 'input' && ['button', 'submit', 'reset'].includes(String(el.type || '').toLowerCase())) return el.value || ''
     // Descendant text is part of a control's visible label ("Click <span>now</span>" is
     // "Click now"). Limiting that aggregation to interactive-looking elements avoids the
     // quadratic cost of asking every wrapper div for its whole subtree text on large pages.

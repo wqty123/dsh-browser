@@ -181,9 +181,12 @@ print(await js('document.getElementById("chosen").textContent'))
 await click('Open documentation')
 print(await js('document.getElementById("chosen").textContent'))
 await click('Save draft')
+print(await js('document.getElementById("chosen").textContent'))
+try { await click('Save') } catch (error) { print('saveGuarded=' + error.message) }
 await js('document.getElementById("chosen").textContent')`))
-  assert.deepEqual(explicit.output.trim().split('\n').slice(-5), ['business', 'creator', 'learn', 'learn', 'labelledby'],
+  assert.deepEqual(explicit.output.trim().split('\n').filter(line => ['business', 'creator', 'learn', 'labelledby'].includes(line)), ['business', 'creator', 'learn', 'learn', 'labelledby', 'labelledby'],
     'index selects the second visible duplicate, visible text is not masked by aria-label, and referenced accessible names remain clickable')
+  assert.match(explicit.output, /saveGuarded=browser: click failed: ambiguous text target "Save": 2 visible matches/, 'a visible button input and a visible button are both counted')
 })
 
 test('scoped accessibility reads one dynamic region without the whole-page firehose', { skip, timeout: 60000 }, async t => {
@@ -194,7 +197,7 @@ const full = await tools.dsh_browser_a11y({ maxNodes: 500 })
 const scoped = await tools.dsh_browser_a11y({ selector: '#business-card', maxNodes: 500 })
 JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map(node => node.role + ':' + node.name), depths: scoped.nodes.map(node => node.depth) })`))
   assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), {
-    full: 6,
+    full: 8,
     scoped: 3,
     names: ['heading:Business', 'button:Business yearly billing', 'button:Open documentation'],
     depths: [1, 1, 1],
