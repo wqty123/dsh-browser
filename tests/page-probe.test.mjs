@@ -211,6 +211,12 @@ test('loginStatus distinguishes password visibility text, CAPTCHA entry, and dig
   assert.equal(digitPassword.codeFields.length, 0)
   const perimeter = installWith([], 'Press and Hold').probe.loginStatus()
   assert.equal(perimeter.status, 'challenge')
+  const explicitOtp = installWith([node({ type: 'text', name: 'securityCode', autocomplete: 'one-time-code', placeholder: 'Security code' })], 'Verify').probe.loginStatus()
+  assert.equal(explicitOtp.status, 'code')
+  const viewPassword = installWith([node({ type: 'password', name: 'password' })], 'Press and hold to view your password').probe.loginStatus()
+  assert.equal(viewPassword.status, 'form')
+  const mixed = installWith([node({ type: 'password', name: 'password' })], 'Press and hold to show your password. Press and hold to verify').probe.loginStatus()
+  assert.equal(mixed.status, 'challenge')
 })
 
 test('a probe from before the whitespace fix is disposed and replaced', () => {
