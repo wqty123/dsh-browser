@@ -83,6 +83,22 @@ const LONG_ORDER_FORM = page('Order form', `
   <p><button type="submit">Submit order</button></p>
 </form>`)
 
+const AMBIGUOUS = page('Ambiguous targets', `
+<section id="creator-card"><h2>Creator</h2><button data-plan="creator" aria-label="Creator yearly billing"><span>2 months free</span></button></section>
+<section id="business-card"><h2>Business</h2><button data-plan="business" aria-label="Business yearly billing"><span>2 months free</span></button><button type="button" data-plan="learn" aria-label="Open documentation">Learn <span>more</span></button></section>
+<button data-plan="hidden" aria-label="Creator yearly billing" style="display:none"><span>2 months free</span></button>
+<span id="save-first" style="display:none">Save</span> <span id="save-second" style="display:none">draft</span><button type="button" data-plan="labelledby" aria-labelledby="save-first save-second">Compose</button>
+<button type="button" data-plan="save-button">Save</button><input type="button" data-plan="save-input" value="Save">
+<button type="button" data-plan="hidden-extra">Hidden <span style="display:none">extra</span></button><button type="button" data-plan="real-extra">Hidden extra</button>
+<button type="button" data-plan="hidden-aria" aria-label="Submit draft">Submit <span style="display:none">draft</span></button><button type="button" data-plan="contains-submit-draft">Submit draft now</button>
+<button type="button" data-plan="split-caption">Hidden <span style="display:none">noise</span>caption</button><button type="button" data-plan="longer-caption">Hidden caption now</button>
+<p id="chosen">none</p>
+<script>
+  for (const button of document.querySelectorAll('[data-plan]')) {
+    button.addEventListener('click', () => { document.getElementById('chosen').textContent = button.dataset.plan })
+  }
+</script>`)
+
 const SHADOW = page('Shadow DOM', `
 <app-shell><p slot="note">Slotted light-DOM note</p></app-shell>
 <closed-widget></closed-widget>
@@ -212,6 +228,7 @@ export async function fixtureSite(t) {
           return html(page('Upload received', `<h1>Upload received</h1><ul>${files.map(file => `<li class="file">${escape(file.filename)} (${file.data.length} bytes)</li>`).join('')}</ul>`))
         }
         return html(page('Upload', `<form method="post" action="/upload" enctype="multipart/form-data">
+          <label for="decoy">Decoy</label><input type="file" id="decoy" name="decoy">
           <label for="file">Attachment</label><input type="file" id="file" name="attachment">
           <p id="picked">nothing picked</p><button type="submit">Upload</button></form>
           <script>file.addEventListener('change', () => { picked.textContent = 'picked: ' + [...file.files].map(f => f.name + ':' + f.size).join(',') })</script>`))
@@ -238,6 +255,8 @@ export async function fixtureSite(t) {
         response.writeHead(302, { location: '/app', 'set-cookie': `session=${token}; Path=/; HttpOnly` })
         return response.end()
       }
+      case '/ambiguous':
+        return html(AMBIGUOUS)
       case '/shadow': return html(SHADOW)
       case '/canvas': return html(CANVAS)
       case '/hang':

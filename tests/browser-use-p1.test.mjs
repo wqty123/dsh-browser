@@ -102,12 +102,14 @@ test('file upload: a workspace file reaches the server byte for byte; a file out
   t.after(() => rmSync(outside, { force: true }))
   const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/upload'))})
 try { await upload_file('#file', ${JSON.stringify(outside)}) } catch (error) { print('refused: ' + error.message) }
-await upload_file('#file', ${JSON.stringify(path)})
+const uploaded = await tools.dsh_browser_upload({ target: { by: 'css', value: 'input[type=file]', index: 1 }, path: ${JSON.stringify(path)} })
+print('uploaded=' + JSON.stringify(uploaded))
 print(await js('document.getElementById("picked").textContent'))
 await click('Upload')
 await wait_for_element('.file')
 await js('document.querySelector(".file").textContent')`))
   assert.match(result.output, /refused: .*outside the task workspace/)
+  assert.match(result.output, /uploaded=\{.*"ok":true/, 'the indexed upload itself succeeds')
   assert.match(result.output, new RegExp(`picked: report\\.csv:${content.length}`))
   assert.deepEqual(site.state.uploads, [{ field: 'attachment', filename: 'report.csv', size: content.length, sha256: createHash('sha256').update(content).digest('hex') }])
 })
@@ -151,6 +153,68 @@ await js('document.getElementById("who").textContent')`))
   assert.deepEqual(site.state.oauth.tokens, ['tok-1'])
 })
 
+test('semantic text targets refuse ambiguous visible duplicates, ignore hidden duplicates, and honour explicit index', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const ambiguous = ok(await run(`await goto_url(${JSON.stringify(site.url('/ambiguous'))})
+try { await click('2 months free') } catch (error) { print(error.message) }
+await js('document.getElementById("chosen").textContent')`))
+  assert.match(ambiguous.output, /ambiguous text target/)
+  assert.match(ambiguous.output, /#creator-card heading "creator"/, 'ambiguity evidence identifies the creator card')
+  assert.match(ambiguous.output, /#business-card heading "business"/, 'ambiguity evidence identifies the business card')
+  assert.equal(ambiguous.output.trim().split('\n').at(-1), 'none', 'an ambiguous click must not guess either card')
+
+  const batch = ok(await run(`const batchResult = await tools.dsh_browser_do({ steps: [{ tap: { target: { by: 'text', value: '2 months free' } } }] })
+print(batchResult.reason)
+try { await tools.dsh_browser_hover({ target: { by: 'text', value: '2 months free' } }) } catch (error) { print(error.message) }
+await js('document.getElementById("chosen").textContent')`))
+  assert.match(batch.output, /ambiguous text target/, 'dsh_browser_do must use the same target truth as dsh_browser_click')
+  assert.equal((batch.output.match(/ambiguous text target/g) || []).length, 2, 'hover must surface the same ambiguity instead of reporting a silent miss')
+  assert.equal(batch.output.trim().split('\n').at(-1), 'none')
+
+  const explicit = ok(await run(`await click({ text: '2 months free', index: 1 })
+print(await js('document.getElementById("chosen").textContent'))
+await click('Creator yearly billing')
+print(await js('document.getElementById("chosen").textContent'))
+await click('Learn more')
+print(await js('document.getElementById("chosen").textContent'))
+await click('Open documentation')
+print(await js('document.getElementById("chosen").textContent'))
+await click('Save draft')
+print(await js('document.getElementById("chosen").textContent'))
+try { await click('Save') } catch (error) { print('saveGuarded=' + error.message) }
+print('afterSave=' + await js('document.getElementById("chosen").textContent'))
+await click('Hidden extra')
+print('hiddenExtra=' + await js('document.getElementById("chosen").textContent'))
+await click('Submit draft')
+print('submitDraft=' + await js('document.getElementById("chosen").textContent'))
+await click('Hidden caption')
+print('hiddenCaption=' + await js('document.getElementById("chosen").textContent'))
+await js('document.getElementById("chosen").textContent')`))
+  assert.deepEqual(explicit.output.trim().split('\n').filter(line => ['business', 'creator', 'learn', 'labelledby'].includes(line)), ['business', 'creator', 'learn', 'learn', 'labelledby'],
+    'index selects the second visible duplicate, visible text is not masked by aria-label, and referenced accessible names remain clickable')
+  assert.match(explicit.output, /saveGuarded=browser: click failed: ambiguous text target "Save": 2 visible matches/, 'a visible button input and a visible button are both counted')
+  assert.match(explicit.output, /^afterSave=labelledby$/m, 'the refused duplicate save click changes nothing')
+  assert.match(explicit.output, /^hiddenExtra=real-extra$/m, 'hidden descendant text does not impersonate the visible caption')
+  assert.match(explicit.output, /^submitDraft=hidden-aria$/m, 'an accessible label hidden-text raw duplicate remains exactly targetable')
+  assert.match(explicit.output, /^hiddenCaption=split-caption$/m, 'hidden interstitial text does not demote an exact visible caption to contains')
+})
+
+test('scoped accessibility reads one dynamic region without the whole-page firehose', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/ambiguous'))})
+const full = await tools.dsh_browser_a11y({ maxNodes: 500 })
+const scoped = await tools.dsh_browser_a11y({ selector: '#business-card', maxNodes: 500 })
+JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map(node => node.role + ':' + node.name), depths: scoped.nodes.map(node => node.depth) })`))
+  assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), {
+    full: 14,
+    scoped: 3,
+    names: ['heading:Business', 'button:Business yearly billing', 'button:Open documentation'],
+    depths: [1, 1, 1],
+  })
+})
+
 test('Shadow DOM: read, find, type and click reach nested open shadow roots and slotted content', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)
@@ -160,10 +224,12 @@ print(text.includes('Outer shadow heading'), text.includes('Slotted light-DOM no
 print(await find('Continue in shadow'))
 await type('#user', 'bob')
 await click('Continue in shadow')
+try { await tools.dsh_browser_hover({ target: { by: 'xpath', value: '//*[@id="status"]' } }); print('xpath-hover-ok') } catch (error) { print('xpath-hover-error: ' + error.message) }
 await js('document.getElementById("status").textContent')`))
   assert.match(result.output, /^true true$/m)
   assert.match(result.output, /Continue in shadow @ \d+,\d+/)
   assert.equal(result.output.trim().split('\n').at(-1), 'shadow user: bob')
+  assert.match(result.output, /^xpath-hover-ok$/m, 'XPath hover keeps working when traversal reaches open shadow roots')
 })
 
 test('Canvas: a screenshot is returned and a coordinate click lands as a trusted event on the drawn control', { skip, timeout: 60000 }, async t => {

@@ -17,6 +17,8 @@ function makePage(overrides = {}) {
   const element = {
     tagName: 'DIV',
     innerText: 'Agree and continue',
+    textContent: 'Agree and continue',
+    childNodes: [{ nodeType: 3, textContent: 'Agree and continue' }],
     getAttribute: () => null,
     getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
     dispatchEvent: event => { dispatched.push(event.type); return true },
@@ -31,7 +33,7 @@ function makePage(overrides = {}) {
       body: { innerText: 'hello world' },
       elementFromPoint: () => element,
       querySelector: () => null,
-      querySelectorAll: () => [element],
+      querySelectorAll: selector => selector === '#missing' ? [] : [element],
       evaluate: () => ({ singleNodeValue: null }),
       _listeners: {},
       addEventListener(type, listener) { (this._listeners[type] ??= []).push(listener) },

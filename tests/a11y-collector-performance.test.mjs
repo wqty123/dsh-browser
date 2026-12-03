@@ -11,10 +11,10 @@ test('a11y collection indexes labels once and measures only inclusion candidates
     'no per-element label query: that made collection quadratic in the number of ids')
 
   const collector = source.indexOf('const maxNodes = ${String(maxNodes)}')
-  const loop = source.indexOf('for (const el of doc.querySelectorAll', collector)
+  const loop = source.indexOf('const consider =', collector)
   const name = source.indexOf('const name = nameOf(el, role)', loop)
   const rect = source.indexOf('const a = absRect(el, el.ownerDocument)', loop)
-  const visibility = source.indexOf('if (!includeHidden && !visible(el, a)) continue', loop)
+  const visibility = source.indexOf('if (!includeHidden && !visible(el, a)) return', loop)
   assert.ok(collector !== -1 && loop !== -1 && name !== -1 && rect !== -1 && visibility !== -1)
   assert.ok(name < rect && rect < visibility, 'cheap semantic filtering runs before layout measurement, and layout is measured once')
 })
