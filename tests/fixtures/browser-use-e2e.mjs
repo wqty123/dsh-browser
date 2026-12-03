@@ -85,7 +85,7 @@ const LONG_ORDER_FORM = page('Order form', `
 
 const AMBIGUOUS = page('Ambiguous targets', `
 <section id="creator-card"><h2>Creator</h2><button data-plan="creator" aria-label="Creator yearly billing"><span>2 months free</span></button></section>
-<section id="business-card"><h2>Business</h2><button data-plan="business" aria-label="Business yearly billing"><span>2 months free</span></button><button type="button">Learn <span>more</span></button></section>
+<section id="business-card"><h2>Business</h2><button data-plan="business" aria-label="Business yearly billing"><span>2 months free</span></button><button type="button" data-plan="learn" aria-label="Open documentation">Learn <span>more</span></button></section>
 <button data-plan="hidden" aria-label="Creator yearly billing" style="display:none"><span>2 months free</span></button>
 <p id="chosen">none</p>
 <script>

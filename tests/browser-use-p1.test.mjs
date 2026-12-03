@@ -175,9 +175,13 @@ await js('document.getElementById("chosen").textContent')`))
   const explicit = ok(await run(`await click({ text: '2 months free', index: 1 })
 print(await js('document.getElementById("chosen").textContent'))
 await click('Creator yearly billing')
+print(await js('document.getElementById("chosen").textContent'))
+await click('Learn more')
+print(await js('document.getElementById("chosen").textContent'))
+await click('Open documentation')
 await js('document.getElementById("chosen").textContent')`))
-  assert.deepEqual(explicit.output.trim().split('\n').slice(-2), ['business', 'creator'],
-    'index selects the second visible duplicate, and accessible names remain clickable even when a hidden duplicate exists')
+  assert.deepEqual(explicit.output.trim().split('\n').slice(-4), ['business', 'creator', 'learn', 'learn'],
+    'index selects the second visible duplicate, visible text is not masked by aria-label, and accessible names remain clickable')
 })
 
 test('scoped accessibility reads one dynamic region without the whole-page firehose', { skip, timeout: 60000 }, async t => {
@@ -190,7 +194,7 @@ JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map
   assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), {
     full: 5,
     scoped: 3,
-    names: ['heading:Business', 'button:Business yearly billing', 'button:Learn more'],
+    names: ['heading:Business', 'button:Business yearly billing', 'button:Open documentation'],
     depths: [1, 1, 1],
   })
 })

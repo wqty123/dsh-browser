@@ -30,13 +30,13 @@ const __dshTargetOwnText = el => {
   for (const node of el.childNodes || []) if (node.nodeType === 3) parts.push(node.textContent || '')
   return parts.join(' ')
 }
-const __dshTargetText = el => {
+const __dshTargetLabelText = el => {
   const aria = el.getAttribute && el.getAttribute('aria-label')
   if (aria && aria.trim() !== '') return aria
   const labelledby = el.getAttribute && el.getAttribute('aria-labelledby')
   if (labelledby) {
     const parts = []
-    for (const id of labelledby.split(/\\s+/)) {
+    for (const id of labelledby.split(/\s+/)) {
       const ref = el.ownerDocument && typeof el.ownerDocument.getElementById === 'function' ? el.ownerDocument.getElementById(id) : null
       if (ref) parts.push(ref.textContent || '')
     }
@@ -47,20 +47,28 @@ const __dshTargetText = el => {
   if (typeof el.placeholder === 'string' && el.placeholder !== '') return el.placeholder
   const tag = typeof el.tagName === 'string' ? el.tagName.toLowerCase() : ''
   if (tag === 'input' && ['button', 'submit', 'reset'].includes(String(el.type || '').toLowerCase())) return el.value || ''
+  return ''
+}
+const __dshTargetVisibleText = el => {
+  const tag = typeof el.tagName === 'string' ? el.tagName.toLowerCase() : ''
   const role = el.getAttribute && el.getAttribute('role')
   const interactive = ['a', 'button', 'input', 'label', 'option', 'select', 'summary', 'textarea'].includes(tag)
     || (typeof role === 'string' && __dshTargetCompositeRoles.has(role))
     || (typeof el.tabIndex === 'number' && el.tabIndex >= 0)
   if (interactive) {
-    // Descendant text is part of a control's accessible name ("Click <span>now</span>" is
+    // Descendant text is part of a control's visible label ("Click <span>now</span>" is
     // "Click now"). Limiting that aggregation to interactive-looking elements avoids the
     // quadratic cost of asking every wrapper div for its whole subtree text on large pages.
     return el.textContent || ''
   }
   // Generic spans/divs contribute only their direct text. Their interactive ancestor (when one
-  // exists) already carries the composed accessible name, and the deepest text node is the right
+  // exists) already carries the composed visible label, and the deepest text node is the right
   // coordinate target for a plain fragment.
   return __dshTargetOwnText(el)
+}
+const __dshTargetText = el => {
+  const visible = __dshTargetVisibleText(el)
+  return visible.trim() !== '' ? visible : __dshTargetLabelText(el)
 }
 const __dshTargetParent = node => {
   if (node.parentElement) return node.parentElement
@@ -123,17 +131,26 @@ const __dshTargetCandidates = spec => {
     for (const root of roots) {
       for (const el of root.querySelectorAll('*')) {
         if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(el.tagName)) continue
-        const text = __dshTargetNorm(__dshTargetText(el))
-        if (text !== '') entries.push({ el, text })
+        const visibleText = __dshTargetNorm(__dshTargetVisibleText(el))
+        if (visibleText !== '') entries.push({ el, text: visibleText, channel: 'visible' })
+        const labelText = __dshTargetNorm(__dshTargetLabelText(el))
+        if (labelText !== '' && labelText !== visibleText) entries.push({ el, text: labelText, channel: 'label' })
       }
     }
     // Cheap text filtering happens before layout-dependent visibility. On a large dynamic
     // page only the handful of plausible labels pay for getBoundingClientRect/computedStyle,
-    // not every element in the document.
-    const visibleExact = entries.filter(entry => entry.text === wanted && __dshTargetVisible(entry.el))
-    const pool = visibleExact.length > 0
-      ? visibleExact
-      : entries.filter(entry => entry.text.includes(wanted) && __dshTargetVisible(entry.el))
+    // not every element in the document. Visible text wins over aria metadata at the same
+    // exact/contains level: a user typing the label they see must not be redirected to a
+    // different control merely because that control has a broader aria-label.
+    const pick = (channel, exact) => entries.filter(entry => entry.channel === channel
+      && (exact ? entry.text === wanted : entry.text.includes(wanted))
+      && __dshTargetVisible(entry.el))
+    const exactVisible = pick('visible', true)
+    const exactPool = exactVisible.length > 0 ? exactVisible : pick('label', true)
+    const containsVisible = exactPool.length > 0 ? [] : pick('visible', false)
+    const pool = exactPool.length > 0
+      ? exactPool
+      : (containsVisible.length > 0 ? containsVisible : pick('label', false))
     const sorted = pool.sort((a, b) => __dshTargetDepth(b.el) - __dshTargetDepth(a.el))
     els = []
     for (const entry of sorted) {
