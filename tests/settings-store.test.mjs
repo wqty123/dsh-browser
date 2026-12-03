@@ -3,10 +3,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { dirname } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { DEFAULT_SETTINGS, SettingsStore, resolveSettings } from '../lib/browser-electron/settings-store.js'
+import { HistoryStore } from '../lib/host/history-store.js'
+import { DEFAULT_SETTINGS, SettingsStore, resolveSettings } from '../lib/host/settings-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
@@ -71,6 +75,14 @@ test('a missing file resolves to the documented defaults', () => {
   assert.equal(store.get().bridge.autoInstall, false, 'bridge maintenance is explicit by default')
 })
 
+test('persistent audit is opt-in and malformed sections cannot enable it', () => {
+  assert.equal(resolveSettings({}).audit.persist, false)
+  assert.equal(resolveSettings({ audit: { persist: true } }).audit.persist, true)
+  assert.equal(resolveSettings({ audit: false }).audit.persist, false)
+  assert.equal(resolveSettings({ audit: { persist: 'true' } }).audit.persist, false)
+  assert.equal(resolveSettings({ audit: { persist: true, maxEntries: 25, maxAgeDays: 7 } }).audit.maxEntries, 25)
+})
+
 test('bridge automatic-install compatibility defaults remain off', () => {
   for (const raw of [undefined, {}, { bridge: {} }, { bridge: { autoInstall: 'true' } }]) {
     assert.equal(resolveSettings(raw).bridge.autoInstall, false)
@@ -117,6 +129,36 @@ test('update merges, persists, and reads back', () => {
   assert.equal(onDisk.history.enabled, false)
 })
 
+
+
+test('independent processes serialize read-merge-write settings updates', async () => {
+  const file = settingsFile()
+  const moduleUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '../lib/host/settings-store.js')).href
+  const child = `
+    import { SettingsStore } from ${JSON.stringify(moduleUrl)}
+    const [file, worker] = process.argv.slice(1)
+    new SettingsStore(file).update(worker === '0'
+      ? { history: { enabled: false } }
+      : worker === '1'
+        ? { ui: { autoExpandOnce: false } }
+        : worker === '2'
+          ? { cookies: { persist: false } }
+          : { vision: { strategy: 'nonVisual' } })
+  `
+  await Promise.all(Array.from({ length: 4 }, (_, worker) => new Promise((resolve, reject) => {
+    const spawned = spawn(process.execPath, ['--input-type=module', '-e', child, file, String(worker)], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    spawned.stderr.on('data', chunk => { stderr += chunk })
+    spawned.on('error', reject)
+    spawned.on('close', code => code === 0 ? resolve() : reject(new Error(stderr)))
+  })))
+  const merged = new SettingsStore(file).get()
+  assert.equal(merged.history.enabled, false)
+  assert.equal(merged.ui.autoExpandOnce, false)
+  assert.equal(merged.cookies.persist, false)
+  assert.equal(merged.vision.strategy, 'nonVisual')
+})
+
 test('a malformed file refuses the capability gates instead of failing or defaulting', () => {
   // The behaviour changed on purpose. A file that exists and cannot be parsed used to resolve to
   // DEFAULT_SETTINGS, which meant a torn write (a TerminateProcess during the save) or one stray
@@ -145,7 +187,7 @@ test('the provider honours a settings switch flipped at runtime', async () => {
   let settings = { ...DEFAULT_SETTINGS, history: { ...DEFAULT_SETTINGS.history, enabled: true } }
   const history = join(mkdtempSync(join(tmpdir(), 'dsh-settings-hist-')), 'history.jsonl')
   const p = new ElectronBrowserProvider(makeHost(), {
-    history: { file: history },
+    visitedHistory: new HistoryStore(history),
     execution: executionAuthorityForSettings(() => settings),
   })
   const sid = await p.open()
@@ -174,4 +216,37 @@ test('a settings file written with a UTF-8 BOM is still honoured', () => {
   assert.equal(settings.ui.autoExpandOnce, false, 'so did the switches')
   assert.equal(settings.ui.virtualCursor, false)
   assert.equal(settings.history.enabled, DEFAULT_SETTINGS.history.enabled, 'unspecified fields keep defaults')
+})
+
+
+test('settings writes carry a schema envelope while legacy unversioned documents still read', () => {
+  const file = settingsFile()
+  const store = new SettingsStore(file)
+  store.update({ ui: { quiet: true } })
+  const written = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(written.schema, 'dsh.browser.settings/v1')
+  assert.equal(written.ui.quiet, true)
+
+  writeFileSync(file, JSON.stringify({ ui: { quiet: false }, credentials: { allowRead: true } }))
+  const legacy = new SettingsStore(file).get()
+  assert.equal(legacy.ui.quiet, false)
+  assert.equal(legacy.credentials.allowRead, true)
+})
+
+test('an unknown future settings schema fails closed instead of being reinterpreted', () => {
+  const file = settingsFile()
+  writeFileSync(file, JSON.stringify({ schema: 'dsh.browser.settings/v99', credentials: { allowRead: true }, actions: { allowExecute: true } }))
+  const settings = new SettingsStore(file).get()
+  assert.equal(settings.credentials.allowRead, false)
+  assert.equal(settings.actions.allowExecute, false)
+  assert.equal(settings.actions.allowDownload, false)
+})
+
+
+test('an unsupported settings schema is never overwritten by a later settings edit', () => {
+  const file = settingsFile()
+  const original = JSON.stringify({ schema: 'dsh.browser.settings/v99', customFutureSection: { keep: true }, credentials: { allowRead: true } }, null, 2) + '\n'
+  writeFileSync(file, original)
+  assert.throws(() => new SettingsStore(file).update({ ui: { quiet: true } }), /schema is not supported|settings could not be saved/)
+  assert.equal(readFileSync(file, 'utf8'), original)
 })

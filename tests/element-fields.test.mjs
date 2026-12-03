@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // The field table, the schemas and the projections must agree — checked for every tool.
 //
 // WHY THIS FILE EXISTS

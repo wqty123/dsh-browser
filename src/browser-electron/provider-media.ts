@@ -1,10 +1,11 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createReadStream, lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import { writeFileNoReplace } from './file-write.ts'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
-import type { BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
+import type { BrowserDownloadResult, BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
-import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout } from './provider-core.ts'
+import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout, operationCommandOptions } from './provider-core.ts'
 import { ProviderInteraction } from './provider-interaction.ts'
 import { classifyCarrierCookies, inspectCookieMetadata, type CarrierCookieInspection } from './cookie-inspection.ts'
 
@@ -25,6 +26,29 @@ function entryExists(path: string): boolean {
     return true
   } catch {
     return false
+  }
+}
+
+export async function downloadEvidence(path: string, signal?: AbortSignal): Promise<Pick<BrowserDownloadResult, 'bytes' | 'sha256'>> {
+  signal?.throwIfAborted()
+  const hash = createHash('sha256')
+  let bytes = 0
+  const stream = createReadStream(path)
+  const abort = (): void => {
+    const reason = signal?.reason instanceof Error ? signal.reason : new Error('browser: download cancelled')
+    stream.destroy(reason)
+  }
+  signal?.addEventListener('abort', abort, { once: true })
+  try {
+    for await (const chunk of stream) {
+      signal?.throwIfAborted()
+      bytes += chunk.length
+      hash.update(chunk)
+    }
+    signal?.throwIfAborted()
+    return { bytes, sha256: hash.digest('hex') }
+  } finally {
+    signal?.removeEventListener('abort', abort)
   }
 }
 
@@ -74,6 +98,17 @@ const PREVIEW_QUALITY = 70
 const PREVIEW_MAX_WIDTH = 1280
 
 const PREVIEW_MAX_HEIGHT = 720
+
+const EXECUTABLE_EXTENSIONS = new Set([
+  'appimage', 'bat', 'cmd', 'com', 'cpl', 'deb', 'dmg', 'exe', 'hta', 'jar', 'js', 'msi',
+  'pkg', 'ps1', 'rpm', 'scr', 'sh', 'vb', 'vbe', 'vbs', 'wsf', 'wsh',
+])
+
+function downloadExtension(path: string): string {
+  const name = path.split(/[\\/]/).pop() ?? ''
+  const match = /\.([A-Za-z0-9][A-Za-z0-9+-]{0,15})$/.exec(name)
+  return match?.[1]?.toLowerCase() ?? ''
+}
 
 export abstract class ProviderMedia extends ProviderInteraction {
   /**
@@ -161,7 +196,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
    * @param signal - optional cancellation.
    * @returns the path the file was written to.
    */
-  async download(session: BrowserSessionId, request: { readonly url: string; readonly savePath: string }, signal?: AbortSignal): Promise<{ readonly path: string }> {
+  async download(session: BrowserSessionId, request: { readonly url: string; readonly savePath: string }, signal?: AbortSignal): Promise<BrowserDownloadResult> {
     // Before admission, and before the session is even resolved: a switched-off action is
     // not a path problem, and the caller should hear the real reason.
     this.assertActionAllowed('download')
@@ -183,6 +218,15 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // savePath admission: the shared gate — absolute, inside `downloadDir`,
     // and never an existing file. Screenshots use the very same one.
     const savePath = this.admitSavePath(request.savePath, 'download')
+    const execution = this.executionSource
+    const policy = (execution?.live())?.preferences.downloads ?? { allowExecutables: false, allowedExtensions: [] as readonly string[] }
+    const extension = downloadExtension(savePath)
+    if (policy.allowedExtensions.length > 0 && !policy.allowedExtensions.includes(extension)) {
+      throw new BrowserError(`browser: download extension "${extension || '(none)'}" is outside the operator allowlist`, 'BROWSER_DOWNLOAD_BLOCKED')
+    }
+    if (policy.allowExecutables !== true && EXECUTABLE_EXTENSIONS.has(extension)) {
+      throw new BrowserError(`browser: refusing executable or script download extension ".${extension}" (enable executable downloads in settings)`, 'BROWSER_DOWNLOAD_BLOCKED')
+    }
     const downloadable = handle
     if (typeof downloadable.download !== 'function') {
       throw new BrowserError('browser: the selected carrier does not provide file downloads', 'BROWSER_DOWNLOAD_UNSUPPORTED')
@@ -194,14 +238,24 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // entry is cleaned up (the promise settles) and the child's eventual
     // reply is harmlessly consumed by the RPC layer.
     const timeoutMs = PROVIDER_TIMEOUTS.download
+    const cancellation = new AbortController()
     await withTimeout(
-      downloadable.download(request.url, savePath),
+      downloadable.download(request.url, savePath, operationCommandOptions(timeoutMs, cancellation.signal)),
       timeoutMs,
       signal,
       `browser: download timed out after ${timeoutMs}ms`,
+      () => cancellation.abort(),
     )
-    this.record(s, 'download', { url: request.url, savePath }, true, { result: savePath })
-    return { path: savePath }
+    let evidence: Pick<BrowserDownloadResult, 'bytes' | 'sha256'> = {}
+    try {
+      evidence = await downloadEvidence(savePath, signal)
+    } catch (error) {
+      if (signal?.aborted === true) throw error
+      // The file itself is the primary artifact. Evidence omission is explicit in the result shape;
+      // deleting an otherwise successful download because a local hash read failed would be worse.
+    }
+    this.record(s, 'download', { url: request.url, savePath }, true, { result: savePath, ...evidence })
+    return { path: savePath, ...evidence }
   }
 
   /**
@@ -277,7 +331,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // The settings panel offers "allow the agent to read cookies / export login state".
     // Until now nothing read that switch, so turning it off changed nothing at all —
     // the tool exported every cookie regardless.
-    if ((this.executionSource?.live() ?? this.executionSource?.current())?.policy.gates.credentialRead === false) {
+    if ((this.executionSource?.live())?.policy.gates.credentialRead === false) {
       throw new BrowserError('browser: reading cookies is switched off in settings (Browser → credentials)', 'BROWSER_AUTH_DISABLED')
     }
     const s = this.session(session)

@@ -230,6 +230,25 @@ function SettingsRoot() {
     h(Dropdown, { key: "select", label: t(labelKey), value, options, disabled: busy, onChange }),
   ])
   const options = (prefix, values) => values.map(value => ({ value, label: t(prefix + value) }))
+  const extensionEditor = h("div", { key: "downloads.allowedExtensions", className: "dsh-bb-row", style: styles.row }, [
+    h("span", { key: "text", style: styles.label }, [
+      h("span", { key: "label" }, t("downloads.allowedExtensions")),
+      h("span", { key: "hint", style: styles.hint }, t("downloads.allowedExtensions.hint")),
+    ]),
+    h("input", {
+      key: "input",
+      type: "text",
+      style: styles.input,
+      defaultValue: (settings.downloads?.allowedExtensions ?? []).join(", "),
+      disabled: busy,
+      "aria-label": t("downloads.allowedExtensions"),
+      onKeyDown: event => { if (event.key === "Enter") event.currentTarget.blur() },
+      onBlur: event => {
+        const allowedExtensions = [...new Set(event.currentTarget.value.split(/[\s,;]+/).map(value => value.trim().toLowerCase().replace(/^\.+/, "")).filter(Boolean))]
+        if (allowedExtensions.join(",") !== (settings.downloads?.allowedExtensions ?? []).join(",")) patch({ downloads: { allowedExtensions } })
+      },
+    }),
+  ])
   const section = (titleKey, children) => h("section", { key: titleKey, style: styles.group }, [
     h("h3", { key: "title", style: styles.groupTitle }, t(titleKey)),
     ...children,
@@ -237,6 +256,29 @@ function SettingsRoot() {
   const systemBrowser = ["chrome", "edge"].includes(settings.browser.channel)
   const pluginOwnedProfile = settings.browser.channel === "electron"
     || (systemBrowser && settings.browser.systemProfile !== "user")
+  const applyPreset = preset => {
+    if (typeof window.confirm === "function" && !window.confirm(t(`presets.${preset}.confirm`))) return
+    const developer = preset === "developer"
+    const compatible = preset === "compatible" || developer
+    patch({
+      actions: { allowExecute: developer, allowDownload: compatible, allowCredentialWrite: compatible },
+      credentials: { allowRead: compatible, agentPasswordFill: "off" },
+      remoteView: { enabled: false },
+    })
+  }
+  const presetRow = h("div", { key: "presets", className: "dsh-bb-row", style: styles.row }, [
+    h("span", { key: "text", style: styles.label }, [
+      h("span", { key: "label" }, t("presets.title")),
+      h("span", { key: "hint", style: styles.hint }, t("presets.hint")),
+    ]),
+    h("span", { key: "buttons", style: { display: "flex", gap: "6px", flexWrap: "wrap" } }, ["safe", "compatible", "developer"].map(preset => h("button", {
+      key: preset,
+      type: "button",
+      style: styles.button,
+      disabled: busy,
+      onClick: () => applyPreset(preset),
+    }, t(`presets.${preset}`)))),
+  ])
 
   return h("div", { style: styles.wrap, className: "dsh-bb-settings" }, [
     selector("browser.channel", settings.browser.channel === "bundled" || settings.browser.channel === "auto" ? "sidebar" : settings.browser.channel,
@@ -252,7 +294,8 @@ function SettingsRoot() {
       toggle("remoteView", "enabled", "remoteView.enabled", "remoteView.enabled.hint"),
     ]),
     section("actions.title", [
-      toggle("actions", "allowExecute"),
+      presetRow,
+      toggle("actions", "allowExecute", "actions.allowExecute", "actions.allowExecute.hint"),
       toggle("actions", "allowDownload"),
       toggle("credentials", "allowRead"),
       h(Toggle, {
@@ -274,6 +317,7 @@ function SettingsRoot() {
       advancedOpen && systemBrowser ? selector("browser.systemProfile", settings.browser.systemProfile ?? "plugin",
         options("browser.mode.", ["plugin", "user"]), systemProfile => patch({ browser: { systemProfile } })) : null,
       toggle("history", "enabled"),
+      toggle("audit", "persist", "audit.persist", "audit.persist.hint"),
       selector("vision.strategy", settings.vision.strategy, [
         { value: "auto", label: t("vision.auto") },
         { value: "nonVisual", label: t("vision.nonVisual") },
@@ -282,6 +326,10 @@ function SettingsRoot() {
         options("credentials.keyProtection.", ["auto", "os-required", "file-key"]),
         keyProtection => patch({ credentials: { keyProtection } }), "credentials.keyProtection.hint"),
       pluginOwnedProfile ? toggle("cookies", "persist", "browser.profile", "browser.profile.hint") : null,
+      section("downloads.title", [
+        toggle("downloads", "allowExecutables", "downloads.allowExecutables", "downloads.allowExecutables.hint"),
+        extensionEditor,
+      ]),
       systemBrowser && settings.browser.systemProfile !== "user" ? selector("browser.headless", settings.browser.headless ?? "auto",
         options("browser.headless.", ["auto", "windowed", "headless"]),
         headless => patch({ browser: { headless } }), "browser.headless.hint") : null,

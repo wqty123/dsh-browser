@@ -5,6 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { blockRetryDelayMs, challengeDetectSource, classifyBlock, fallbackRoutes, recoveryAdvice } from '../lib/browser/anti-bot.js'
+import { challengeBanner, reportChallenge } from '../lib/tool-browser/block-recovery.js'
 
 test('human verifications go to the human, never to a retry', () => {
   for (const [evidence, kind] of [
@@ -12,6 +13,7 @@ test('human verifications go to the human, never to a retry', () => {
     [{ frames: 'https://newassets.hcaptcha.com/captcha/v1/abc' }, 'hcaptcha'],
     [{ widgets: ['turnstile'] }, 'turnstile'],
     [{ text: 'Press & Hold to confirm you are a human' }, 'perimeterx'],
+    [{ text: 'Activate and hold the button to confirm that you’re human.' }, 'perimeterx'],
     [{ text: '请向右滑动滑块完成验证' }, 'slider'],
     [{ text: '百度安全验证 请完成下方验证后继续操作' }, 'baidu-verify'],
     [{ title: 'Verify you are human', text: '' }, 'human-check'],
@@ -41,6 +43,7 @@ test('ordinary pages are not blocks, even when they mention the words', () => {
   assert.equal(classifyBlock({ status: 200, title: 'Sign in', text: 'Email Password Sign in', frames: 'https://www.google.com/recaptcha/api2/anchor?size=invisible' }).blocked, false)
   assert.equal(classifyBlock({ status: 404, text: 'Not found. '.repeat(10) }).blocked, false)
   assert.equal(classifyBlock({ status: 200, title: '商品', text: '左右滑动查看更多商品，拖动图片调整顺序' }).blocked, false)
+  assert.equal(classifyBlock({ status: 200, title: 'Hardware manual', text: 'Activate and hold the button for two seconds to pair the device.' }).blocked, false)
   assert.equal(classifyBlock({ status: 403, text: 'Members only. '.repeat(60) }).blocked, false)
 })
 
@@ -69,6 +72,26 @@ test('fallback routes: the site API first, then search, then archives', () => {
   assert.match(fallbackRoutes('https://shop.example/discount/50%off')[0].url, /bing\.com.*50%25off/u)
   assert.deepEqual(fallbackRoutes('about:blank'), [])
   assert.deepEqual(fallbackRoutes('not a url'), [])
+})
+
+
+test('challenge reports and banners project every optional field without inventing one', () => {
+  assert.deepEqual(reportChallenge({ blocked: false }, 'https://example.test/'), { blocked: false })
+  const minimal = reportChallenge({ blocked: true }, 'about:blank')
+  assert.equal(minimal.blocked, true)
+  assert.equal(minimal.kind, undefined)
+  assert.equal(minimal.fallbacks, undefined)
+  assert.equal(challengeBanner(undefined), '')
+  assert.equal(challengeBanner({ blocked: false }), '')
+  assert.match(challengeBanner(minimal), /CHALLENGE \(blocked\): human-verification/u)
+  const full = reportChallenge({ blocked: true, kind: 'rate-limit', reason: 'Rate limited', recovery: 'retry', status: 429 }, 'https://www.reddit.com/r/node/comments/abc/title/', true)
+  assert.equal(full.retried, true)
+  assert.equal(full.status, 429)
+  assert.ok(Array.isArray(full.fallbacks))
+  const banner = challengeBanner(full)
+  assert.match(banner, /CHALLENGE \(rate-limit, HTTP 429\): Rate limited/u)
+  assert.match(banner, /Already retried once/u)
+  assert.match(banner, /Fallback routes:\n  - api:/u)
 })
 
 test('the page-context detector is one self-contained expression, and the retry pause is tunable', () => {

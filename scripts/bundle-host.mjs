@@ -57,9 +57,9 @@ async function writeLicenseNotices(destination, filename, manifests) {
   await writeFile(new URL(filename, destination), licenses.join('\n\n'))
 }
 
-export async function bundleHostCookies(destination = new URL('../lib/browser-electron/guest-cookie-jar.js', import.meta.url)) {
+export async function bundleHostCookies(destination = new URL('../lib/host/guest-cookie-jar.js', import.meta.url)) {
   const modules = await bundleHostModule(
-    new URL('../src/browser-electron/guest-cookie-jar.ts', import.meta.url),
+    new URL('../src/host/guest-cookie-jar.ts', import.meta.url),
     destination,
     '/*! Includes tldts and tldts-core (MIT); see guest-cookie-jar.LICENSE.txt. */',
   )
@@ -69,9 +69,9 @@ export async function bundleHostCookies(destination = new URL('../lib/browser-el
   return modules
 }
 
-export async function bundleHostUndici(destination = new URL('../lib/browser-electron/undici-runtime.js', import.meta.url)) {
+export async function bundleHostUndici(destination = new URL('../lib/host/undici-runtime.js', import.meta.url)) {
   const modules = await bundleHostModule(
-    new URL('../src/browser-electron/undici-runtime.ts', import.meta.url),
+    new URL('../src/host/undici-runtime.ts', import.meta.url),
     destination,
     '/*! Includes undici (MIT); see undici-runtime.LICENSE.txt. */',
   )

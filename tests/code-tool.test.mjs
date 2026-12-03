@@ -1,12 +1,22 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // dsh_browser_code is the model's whole browser surface: one script batches many actions, and
 // every helper goes through the same registered tool (gates, sessions, rendering) as before.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { apply } from '../lib/tool-browser/index.js'
 import { targetArgs, prepare } from '../lib/tool-browser/code-worker.js'
 
+const executeHome = mkdtempSync(join(tmpdir(), 'dsh-execute-enabled-'))
+process.env.DSH_HOME = executeHome
+mkdirSync(join(executeHome, 'dsh-builtin-browser-host'), { recursive: true })
+writeFileSync(join(executeHome, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
+
 function mount(overrides = {}, config = {}, services = {}) {
+  const { content: contentOverride, ...browserOverrides } = overrides
   const tools = new Map()
   const options = new Map()
   const calls = []
@@ -23,9 +33,9 @@ function mount(overrides = {}, config = {}, services = {}) {
     click: record('click', { clicked: true }),
     type: record('type', { typed: true }),
     key: record('key', { pressed: true }),
-    content: record('content', { content: '# Example\nHello', truncated: false }),
+    content: contentOverride ?? record('content', { content: '# Example\nHello', truncated: false }),
     execute: record('execute', (_session, request) => ({ ok: true, value: JSON.stringify({ script: request.script ?? request }) })),
-    ...overrides,
+    ...browserOverrides,
   }
   apply({
     tools: { ...services.tools, register: (tool, opts) => { tools.set(tool.name, tool); if (opts) options.set(tool.name, opts) } },

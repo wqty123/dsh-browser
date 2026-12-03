@@ -11,7 +11,7 @@ import {
   MAX_SHORTCUTS,
   ShortcutError,
   normalizeShortcut,
-} from '../lib/browser-electron/startpage-shortcuts.js'
+} from '../lib/host/startpage-shortcuts.js'
 
 /**
  * A settings double with one writable section and an injectable concurrent write.

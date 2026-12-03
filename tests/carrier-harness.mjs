@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { apply } from '../lib/browser-electron/entry.js'
-import { DEFAULT_SETTINGS, SettingsStore } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS, SettingsStore } from '../lib/host/settings-store.js'
 import { DesktopBridgeViewHost } from '../lib/browser-electron/desktop-bridge-host.js'
 import { nativeRegistration } from '../lib/browser-electron/extension-setup.js'
 
@@ -38,6 +38,7 @@ export function carrierHarness(t, { channel = 'sidebar', discover = async () => 
     get(name) { if (name === 'connection') return { authorizeIndex() { return true } } },
     browser: {
       registerPanelProvider(factory) { panelFactory = factory; return () => { panelFactory = undefined } },
+      registerVisitedHistory() { return () => {} },
       registerBrowserProvider(provider) { current = provider.host; registered.push(current); return () => {} },
     },
     effect(fn) { const dispose = fn(); if (dispose) disposers.push(dispose) },

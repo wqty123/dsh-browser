@@ -8,7 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-const { sameOrigin } = await import('../lib/browser-electron/settings-route.js')
+const { sameOrigin } = await import('../lib/host/origin-admission.js')
 
 /** A request as `sameOrigin` sees it: only the headers matter. */
 const request = (headers) => ({ headers })

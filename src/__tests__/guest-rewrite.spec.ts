@@ -7,7 +7,7 @@
  * real pages use all three and only two used to be handled.
  */
 import { describe, expect, it } from 'vitest'
-import { guestPath, rewriteDocument } from '../browser-electron/guest-route.ts'
+import { guestPath, rewriteDocument } from '../host/guest-route.ts'
 
 const base = new URL('https://example.test/dir/page.html')
 

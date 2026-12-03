@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // Browser Use P0 on the code surface: post-action summaries, wait_for_new_tab, with_tab,
 // annotated screenshots, and lookups that reach open shadow roots and same-origin iframes.
 import { test, after } from 'node:test'
@@ -9,7 +10,7 @@ import { apply } from '../lib/tool-browser/index.js'
 import { actionSummary } from '../lib/tool-browser/code-tool.js'
 import { DEEP_DOM_SOURCE } from '../src/browser/deep-dom.ts'
 import { ANNOTATE_SCRIPT, CLEAR_ANNOTATIONS_SCRIPT } from '../src/tool-browser/screenshot-annotations.ts'
-import { PROBE_INSTALL_SCRIPT, probeCallScript } from '../src/tool-browser/page-probe.ts'
+import { PROBE_INSTALL_SCRIPT, probeCallScript } from '../src/browser/page-probe.ts'
 import { chromiumPage } from './fixtures/chromium-page.mjs'
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')

@@ -7,8 +7,8 @@
  * @module dsh-browser/browser
  */
 
-import { pageOperationScript } from '../tool-browser/page-probe.ts'
 import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
+import { a11yPage, backPage, checkPageControl, clearPageField, clickPage, clickPageSequence, contentPage, forwardPage, detectPageChallenge, fillPageForm, readPageEpoch, readPageValue, navigatePage, pressPageKey, reloadPage, scrapePage, scrollPage, selectPageOption, setPageValue, snapshotPage, typePageText, waitForPage } from './page-operations.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -24,6 +24,7 @@ import type {
   BrowserContentRequest,
   BrowserContentResult,
   BrowserDownloadRequest,
+  BrowserDownloadResult,
   BrowserElementTarget,
   BrowserExecuteRequest,
   BrowserPageOperationRequest,
@@ -35,12 +36,14 @@ import type {
   BrowserHistoryEntry,
   BrowserNavigateRequest,
   BrowserOpenRequest,
+  BrowserOperationJournal,
+  BrowserVisitedHistoryReader,
   BrowserPreviewFrame,
   BrowserProvider,
-  BrowserScrapeRequest,
-  BrowserScrapeResult,
   BrowserScreenshotRequest,
   BrowserScreenshotResult,
+  BrowserScrapeRequest,
+  BrowserScrapeResult,
   BrowserSelectRequest,
   BrowserSelectResult,
   BrowserSessionId,
@@ -91,8 +94,6 @@ export type {
   BrowserWaitResult,
   BrowserScrollRequest,
   BrowserKeyRequest,
-  BrowserContentRequest,
-  BrowserContentResult,
   BrowserDownloadRequest,
   BrowserExecuteRequest,
   BrowserExecuteResult,
@@ -112,6 +113,7 @@ export type {
   BrowserTab,
   BrowserTypeRequest,
   BrowserTypeResult,
+  BrowserVisitedHistoryReader,
   ExportedCookie,
 } from './types.ts'
 
@@ -150,6 +152,7 @@ export class BrowserRuntime extends Service {
 
   private providers = new Map<string, BrowserProvider>()
   private readonly providerId: string | undefined
+  private visitedHistoryReader: BrowserVisitedHistoryReader | undefined
   private panelProvider: { create: (label?: string) => Promise<BrowserProvider | undefined> } | undefined
   private readonly panelSessions = new Map<BrowserSessionId, BrowserProvider>()
   private readonly panelPages = new Map<string, Promise<BrowserSessionId>>()
@@ -196,6 +199,19 @@ export class BrowserRuntime extends Service {
     }.bind(this), 'browser.registerProvider()')
     // ctx.effect's disposer returns Promise<void>; our disposer API is
     // synchronous fire-and-forget — discard the (always-resolved) promise.
+    return () => void dispose()
+  }
+
+  /** Register the host-owned visited-history projection; it is not a carrier capability. */
+  registerVisitedHistory(reader: BrowserVisitedHistoryReader): () => void {
+    if (this.visitedHistoryReader !== undefined) throw new BrowserError('browser: persistent visited history is already registered', 'BROWSER_DUPLICATE_VISITED_HISTORY')
+    const registration = reader
+    const dispose = this.ctx.effect(() => {
+      this.visitedHistoryReader = registration
+      return () => {
+        if (this.visitedHistoryReader === registration) this.visitedHistoryReader = undefined
+      }
+    }, 'browser.registerVisitedHistory()')
     return () => void dispose()
   }
 
@@ -262,8 +278,7 @@ export class BrowserRuntime extends Service {
 
   /** Main-document epoch for correlation, when the selected carrier can read it. */
   async pageEpoch(session: BrowserSessionId, signal?: AbortSignal): Promise<PageEpoch | undefined> {
-    const provider = this.resolveProvider(session)
-    return provider.pageEpoch?.(session, signal)
+    return readPageEpoch(this, session, signal)
   }
 
 
@@ -354,8 +369,8 @@ export class BrowserRuntime extends Service {
   }
 
   /** Switch to a tab through the selected provider. */
-  async switchTab(session: BrowserSessionId, tabId: BrowserTabWireId): Promise<void> {
-    return this.resolveProvider(session).switchTab(session, tabId)
+  async switchTab(session: BrowserSessionId, tabId: BrowserTabWireId, options?: { readonly user?: boolean }): Promise<void> {
+    return this.resolveProvider(session).switchTab(session, tabId, options)
   }
 
   /** Close one tab through the selected provider. */
@@ -370,7 +385,7 @@ export class BrowserRuntime extends Service {
 
   /** Navigate the session's page through the selected provider. */
   async navigate(session: BrowserSessionId, request: BrowserNavigateRequest, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).navigate(session, request, signal)
+    return navigatePage(this, session, request, signal)
   }
 
   /** Execute JS in the session's page context through the selected provider. */
@@ -380,112 +395,110 @@ export class BrowserRuntime extends Service {
 
   /** Broker a fixed saved-login fill through the provider; the secret never crosses this seam. */
   async fillSavedLogin(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult> {
-    const provider = this.resolveProvider(session)
-    if (provider.fillSavedLogin === undefined) throw new BrowserError('browser: carrier cannot broker saved-password fill', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
-    return provider.fillSavedLogin(session, request, signal)
+    return this.pageOperation(session, { operation: 'fillSavedLogin', ...request }, signal)
   }
 
   /** Execute one provider-owned page operation with validated operation names. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
     const provider = this.resolveProvider(session)
-    // Legacy providers retain their execute permission checks.
-    return provider.pageOperation
-      ? provider.pageOperation(session, request, signal)
-      : provider.execute(session, { script: pageOperationScript(request) }, signal)
+    if (typeof provider.pageOperation !== 'function') {
+      throw new BrowserError('browser: carrier cannot execute fixed page operations', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
+    }
+    return provider.pageOperation(session, request, signal)
   }
 
   /** Wait until the session's page is ready (and optional URL/selector match). */
   async waitFor(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult> {
-    return this.resolveProvider(session).waitFor(session, request, signal)
+    return waitForPage(this, session, request, signal)
   }
 
   /** Produce an AI-friendly snapshot of the session's page. */
   async snapshot(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
-    return this.resolveProvider(session).snapshot(session, signal)
+    return snapshotPage(this, session, signal)
   }
 
   /** Read the session's page accessibility tree through the selected provider. */
   async a11y(session: BrowserSessionId, request: BrowserA11yRequest, signal?: AbortSignal): Promise<BrowserA11yResult> {
-    return this.resolveProvider(session).a11y(session, request, signal)
+    return a11yPage(this, session, request, signal)
   }
 
   /** Reload the session's active tab through the selected provider. */
   async reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).reload(session, signal)
+    return reloadPage(this, session, signal)
   }
 
-  /** Fetch page content in a requested format. */
+  /** Fetch page content by composing the carrier's fixed content operation. */
   async content(session: BrowserSessionId, request: BrowserContentRequest, signal?: AbortSignal): Promise<BrowserContentResult> {
-    return this.resolveProvider(session).content(session, request, signal)
+    return contentPage(this, session, request, signal)
   }
 
   /** Click at viewport coordinates (or a located element) through the selected provider. */
   async click(session: BrowserSessionId, request: BrowserClickRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).click(session, request, signal)
+    return clickPage(this, session, request, signal)
   }
 
   /** Click several points in order through the selected provider. */
   async clickSequence(session: BrowserSessionId, request: BrowserClickSequenceRequest, signal?: AbortSignal): Promise<BrowserClickSequenceResult> {
-    return this.resolveProvider(session).clickSequence(session, request, signal)
+    return clickPageSequence(this, session, request, signal)
   }
   /** Type into the focused element (or a located one) through the selected provider. */
-  async type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<BrowserTypeResult> {
-    return this.resolveProvider(session).type(session, request, signal)
+  async type(session: BrowserSessionId, request: BrowserTypeRequest, signal?: AbortSignal): Promise<BrowserTypeResult> {
+    return typePageText(this, session, request, signal)
   }
 
   /** Scroll the session's page through the selected provider. */
   async scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).scroll(session, request, signal)
+    return scrollPage(this, session, request, signal)
   }
 
   /** Go back in the session's page history through the selected provider. */
   async back(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).back(session, signal)
+    return backPage(this, session, signal)
   }
 
   /** Go forward in the session's page history through the selected provider. */
   async forward(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).forward(session, signal)
+    return forwardPage(this, session, signal)
   }
 
   /** Press one named key through the selected provider. */
   async key(session: BrowserSessionId, request: BrowserKeyRequest, signal?: AbortSignal): Promise<void> {
-    return this.resolveProvider(session).key(session, request, signal)
+    return pressPageKey(this, session, request, signal)
   }
 
   /** Fill a form's fields in one batch through the selected provider. */
   async fillForm(session: BrowserSessionId, request: BrowserFillRequest, signal?: AbortSignal): Promise<BrowserFillResult> {
-    return this.resolveProvider(session).fillForm(session, request, signal)
+    return fillPageForm(this, session, request, signal)
   }
 
   /** Set one element's value through the selected provider. */
   async setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult> {
-    return this.resolveProvider(session).setValue(session, request, signal)
+    return setPageValue(this, session, request, signal)
   }
 
   /** Check or uncheck one checkbox/radio through the selected provider. */
   async check(session: BrowserSessionId, request: BrowserCheckRequest, signal?: AbortSignal): Promise<{ readonly checked: boolean }> {
-    return this.resolveProvider(session).check(session, request, signal)
+    return checkPageControl(this, session, request, signal)
   }
 
   /** Select one option of a `<select>` through the selected provider. */
   async selectOption(session: BrowserSessionId, request: BrowserSelectRequest, signal?: AbortSignal): Promise<BrowserSelectResult> {
-    return this.resolveProvider(session).selectOption(session, request, signal)
+    return selectPageOption(this, session, request, signal)
   }
 
   /** Clear one element through the selected provider. */
   async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
-    return this.resolveProvider(session).clearField(session, request, signal)
+    return clearPageField(this, session, request, signal)
   }
 
-  /** Read one element's value through the selected provider. */
+  /** Read one element's value by composing the carrier's fixed value operation. */
   async getValue(session: BrowserSessionId, request: BrowserGetValueRequest, signal?: AbortSignal): Promise<BrowserGetValueResult> {
-    return this.resolveProvider(session).getValue(session, request, signal)
+    return readPageValue(this, session, request, signal)
   }
 
-  /** Extract structured data through the selected provider. */
+  /** Extract structured data by composing the carrier's fixed scrape operation. */
   async scrape(session: BrowserSessionId, request: BrowserScrapeRequest, signal?: AbortSignal): Promise<BrowserScrapeResult> {
-    return this.resolveProvider(session).scrape(session, request, signal)
+    return scrapePage(this, session, request, signal)
   }
 
   /** Capture the current page through the selected provider. */
@@ -516,22 +529,28 @@ export class BrowserRuntime extends Service {
 
   /** Check for a human-verification challenge on the active tab. */
   async detectChallenge(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserChallenge> {
-    return this.resolveProvider(session).detectChallenge(session, signal)
+    return detectPageChallenge(this, session, signal)
   }
 
-  /** Return the session's chronological operation log through the provider. */
+  /** Return the session's chronological operation log from its journal authority. */
   async history(session: BrowserSessionId): Promise<readonly BrowserHistoryEntry[]> {
-    return this.resolveProvider(session).history(session)
+    const provider = this.resolveProvider(session)
+    if (provider.exists?.(session) === false) {
+      throw new BrowserError(`browser: session "${session}" is not open`, 'BROWSER_SESSION_UNKNOWN')
+    }
+    return provider.operationJournal.entries(session)
   }
 
   /**
    * Persisted visits, newest first — the record that outlives the browser
    * process, as opposed to {@link history}'s session-scoped operation log.
    * @param options - result cap and an optional hostname filter.
-   * @returns the retained visits (empty when history recording is disabled).
+   * @returns the retained visits (empty when recording is disabled); unavailability is explicit.
    */
   visited(options?: { readonly limit?: number; readonly domain?: string }): readonly VisitedPage[] {
-    return this.resolveProvider().visited(options)
+    const reader = this.visitedHistoryReader
+    if (reader === undefined) throw new BrowserError('browser: persistent visited history is not available on this surface', 'BROWSER_VISITED_HISTORY_UNAVAILABLE')
+    return reader.list(options)
   }
 
   /**
@@ -567,13 +586,81 @@ export class BrowserRuntime extends Service {
     return [...sessions]
   }
 
-  /** Replay one recorded operation by sequence number through the provider. */
+  /**
+   * Replay one recorded operation through the semantic runtime methods, then append the replay
+   * marker to the same journal. The carrier remains responsible for executing primitives; it does
+   * not own replay policy or history interpretation.
+   */
   async replay(session: BrowserSessionId, seq: number): Promise<void> {
-    return this.resolveProvider(session).replay(session, seq)
+    const provider = this.resolveProvider(session)
+    if (provider.exists?.(session) === false) {
+      throw new BrowserError(`browser: session "${session}" is not open`, 'BROWSER_SESSION_UNKNOWN')
+    }
+    const journal = provider.operationJournal
+    const entry = journal.entries(session).find(e => e.seq === seq)
+    if (entry === undefined) {
+      throw new BrowserError(`browser: no history entry with seq ${seq}`, 'BROWSER_HISTORY_UNKNOWN')
+    }
+    switch (entry.action) {
+      case 'navigate': {
+        const url = entry.params.url
+        if (typeof url !== 'string') throw new BrowserError(`browser: history seq ${seq} navigate has no url`, 'BROWSER_HISTORY_INVALID')
+        await this.navigate(session, { url })
+        journal.record(session, 'replay', { seq, of: entry.action, url }, true)
+        return
+      }
+      case 'click': {
+        const target = entry.params.target as BrowserElementTarget | undefined
+        if (target !== undefined) {
+          await this.click(session, { target })
+          journal.record(session, 'replay', { seq, of: entry.action, target }, true)
+          return
+        }
+        const x = entry.params.x
+        const y = entry.params.y
+        if (typeof x !== 'number' || typeof y !== 'number') throw new BrowserError(`browser: history seq ${seq} click has no coordinates`, 'BROWSER_HISTORY_INVALID')
+        await this.click(session, { x, y })
+        journal.record(session, 'replay', { seq, of: entry.action, x, y }, true)
+        return
+      }
+      case 'type': {
+        const text = entry.params.text
+        if (typeof text !== 'string') throw new BrowserError(`browser: history seq ${seq} type has no text`, 'BROWSER_HISTORY_INVALID')
+        const target = entry.params.target as BrowserElementTarget | undefined
+        await this.type(session, { text, ...target !== undefined ? { target } : {} })
+        journal.record(session, 'replay', { seq, of: entry.action, text, ...target !== undefined ? { target } : {} }, true)
+        return
+      }
+      case 'scroll': {
+        await this.scroll(session, entry.params as BrowserScrollRequest)
+        journal.record(session, 'replay', { seq, of: entry.action }, true)
+        return
+      }
+      case 'key': {
+        const key = entry.params.key
+        if (typeof key !== 'string') throw new BrowserError(`browser: history seq ${seq} key has no key`, 'BROWSER_HISTORY_INVALID')
+        await this.key(session, { key })
+        journal.record(session, 'replay', { seq, of: entry.action, key }, true)
+        return
+      }
+      case 'execute': {
+        const script = entry.params.script
+        if (typeof script !== 'string') throw new BrowserError(`browser: history seq ${seq} execute has no script`, 'BROWSER_HISTORY_INVALID')
+        const recordedArgs = entry.params.args
+        const args = Array.isArray(recordedArgs)
+          ? recordedArgs.filter((a): a is string | number | boolean => typeof a === 'string' || typeof a === 'number' || typeof a === 'boolean')
+          : undefined
+        const result = await this.execute(session, { script, ...args !== undefined && args.length > 0 ? { args } : {} })
+        journal.record(session, 'replay', { seq, of: entry.action, script, ...args !== undefined && args.length > 0 ? { args } : {} }, result.ok, result.ok ? { result: String(result.value) } : { error: result.exception })
+        return
+      }
+      default:
+        throw new BrowserError(`browser: history seq ${seq} action "${entry.action}" is not replayable`, 'BROWSER_HISTORY_NOT_REPLAYABLE')
+    }
   }
 
   /** Download a URL to a local file through the provider. */
-  async download(session: BrowserSessionId, request: BrowserDownloadRequest, signal?: AbortSignal): Promise<{ readonly path: string }> {
+  async download(session: BrowserSessionId, request: BrowserDownloadRequest, signal?: AbortSignal): Promise<BrowserDownloadResult> {
     return this.resolveProvider(session).download(session, request, signal)
   }
 

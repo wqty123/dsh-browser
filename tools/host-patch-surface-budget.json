@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "totals": {
+    "targets": 10,
+    "edits": 95,
+    "anchorBytes": 49046,
+    "replacementBytes": 257679,
+    "netAddedBytes": 208646
+  },
+  "specs": {
+    "rc3.json": { "targets": 3, "edits": 28, "anchorBytes": 18999, "replacementBytes": 85974, "netAddedBytes": 66975 },
+    "rc5.json": { "targets": 3, "edits": 28, "anchorBytes": 18999, "replacementBytes": 85974, "netAddedBytes": 66975 },
+    "v023-alpha3.json": { "targets": 3, "edits": 33, "anchorBytes": 10690, "replacementBytes": 77199, "netAddedBytes": 66509 },
+    "tauri.json": { "targets": 1, "edits": 6, "anchorBytes": 358, "replacementBytes": 8532, "netAddedBytes": 8187 }
+  }
+}

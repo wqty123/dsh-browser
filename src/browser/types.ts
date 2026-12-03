@@ -22,7 +22,6 @@ export type BrowserSessionId = import('./handles.ts').BrowserSessionWireId
  * operation every provider shares; the seam deliberately keeps the request
  * minimal so a provider swap never changes how the model asks.
  */
-import type { PageEpoch } from './invocation.ts'
 
 export interface BrowserNavigateRequest {
   /**
@@ -74,6 +73,8 @@ export interface BrowserClickSequenceResult {
 export interface BrowserTypeRequest {
   /** The text to insert. */
   readonly text: string
+  /** Optional element to focus before inserting. */
+  readonly target?: BrowserElementTarget
 }
 
 /** Scroll the page: by pixel deltas, to an element, or to top/bottom. */
@@ -98,16 +99,16 @@ export interface BrowserKeyRequest {
 
 /**
  * How to find one element for a targeted interaction (form controls, clicks,
- * typing). `text` matches an element's own visible text — exact first, then
- * contains, deepest element preferred (so a button inside a card wins over
- * the card itself).
+ * typing). `text` matches visible text or an accessible label — exact
+ * first, then contains, deepest element preferred. Several visible logical
+ * matches are ambiguous and refused unless `index` explicitly chooses one.
  */
 export interface BrowserElementTarget {
   /** Locator kind. */
   readonly by: 'css' | 'text' | 'xpath'
   /** The CSS selector / visible text / XPath expression. */
   readonly value: string
-  /** 0-based index of the match to use. Default 0. */
+  /** 0-based index of the match to use. CSS/XPath default to 0; text needs it when ambiguous. */
   readonly index?: number
 }
 
@@ -214,12 +215,18 @@ export interface BrowserScrapeRequest {
   readonly fields: readonly BrowserScrapeField[]
   /** Wait budget for the item selector to appear. Default 5000. */
   readonly timeoutMs?: number
+  /** Number of matching containers to skip before extracting. Default 0. */
+  readonly offset?: number
+  /** Maximum containers to extract in this call. Default all remaining, capped at 500. */
+  readonly limit?: number
 }
 
 /** Structured extraction result. */
 export interface BrowserScrapeResult {
-  /** Number of items extracted. */
+  /** Number of items extracted in this window. */
   readonly count: number
+  /** Number of item containers that matched before offset/limit. */
+  readonly total?: number
   /** One object per item; missing fields are null. */
   readonly items: readonly Record<string, string | null>[]
 }
@@ -352,6 +359,16 @@ export interface BrowserDownloadRequest {
   readonly savePath: string
 }
 
+/** Non-secret evidence about the file a download committed. */
+export interface BrowserDownloadResult {
+  /** The admitted local path. */
+  readonly path: string
+  /** Bytes read from the committed file while hashing it. */
+  readonly bytes?: number
+  /** SHA-256 digest of those bytes, lowercase hex. */
+  readonly sha256?: string
+}
+
 /** A serializable cookie, exported from or imported into the browser session. */
 export interface ExportedCookie {
   /** Cookie URL (scheme + domain + path), as accepted by cookies.set. */
@@ -378,6 +395,12 @@ export interface BrowserExecuteRequest {
   readonly args?: readonly unknown[]
   /** Evaluation budget in ms; a wedged page rejects with a timeout. Default 30000. */
   readonly timeoutMs?: number
+  /**
+   * Plugin-owned fixed infrastructure script. Tool handlers must never forward caller-controlled
+   * script text with this marker; it exists so probes, annotations, and reference capture do not
+   * depend on the operator's arbitrary-script permission.
+   */
+  readonly trustedInternal?: boolean
 }
 
 /**
@@ -390,9 +413,32 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'text'; readonly text: string }
   | { readonly operation: 'url' }
   | { readonly operation: 'pulse' }
+  | { readonly operation: 'snapshot' }
+  | { readonly operation: 'detectChallenge' }
+  | { readonly operation: 'pageEpoch' }
+  | { readonly operation: 'fillSavedLogin'; readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }
+  | ({ readonly operation: 'waitFor' } & BrowserWaitRequest)
+  | ({ readonly operation: 'a11y' } & BrowserA11yRequest)
   | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string } }
   | { readonly operation: 'drag'; readonly from: { x: number; y: number }; readonly to: { x: number; y: number }; readonly steps: number }
   | { readonly operation: 'upload'; readonly target: { by: 'css' | 'text' | 'xpath'; value: string }; readonly file: { name: string; mime: string; base64: string } }
+  | ({ readonly operation: 'scrape' } & BrowserScrapeRequest)
+  | ({ readonly operation: 'content' } & BrowserContentRequest)
+  | ({ readonly operation: 'getValue' } & BrowserGetValueRequest)
+  | ({ readonly operation: 'setValue' } & BrowserSetValueRequest)
+  | ({ readonly operation: 'check' } & BrowserCheckRequest)
+  | ({ readonly operation: 'selectOption' } & BrowserSelectRequest)
+  | ({ readonly operation: 'clearField' } & BrowserClearRequest)
+  | ({ readonly operation: 'fillForm' } & BrowserFillRequest)
+  | ({ readonly operation: 'click' } & (BrowserClickRequest | { readonly target: BrowserElementTarget }))
+  | ({ readonly operation: 'clickSequence' } & BrowserClickSequenceRequest)
+  | ({ readonly operation: 'type' } & BrowserTypeRequest)
+  | ({ readonly operation: 'scroll' } & BrowserScrollRequest)
+  | ({ readonly operation: 'key' } & BrowserKeyRequest)
+  | ({ readonly operation: 'navigate' } & BrowserNavigateRequest)
+  | { readonly operation: 'reload' }
+  | { readonly operation: 'back' }
+  | { readonly operation: 'forward' }
 
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
 export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary'
@@ -492,7 +538,7 @@ export interface BrowserA11yNode {
   readonly value?: string
   /** ARIA/DOM states: enabled/disabled/checked/unchecked/expanded/… */
   readonly states: readonly string[]
-  /** DOM depth (within its document), for reconstructing the tree. */
+  /** Tree depth: relative to the scoped region when `selector` is used, otherwise DOM depth. */
   readonly depth: number
   /** Element tag name (lowercase). */
   readonly tag: string
@@ -511,12 +557,14 @@ export interface BrowserA11yNode {
   readonly frame?: boolean
 }
 
-/** A11y tree request: what to include and how many nodes to return. */
+/** A11y tree request: what to include, where to look, and how many nodes to return. */
 export interface BrowserA11yRequest {
   /** Include hidden elements (display:none, hidden, aria-hidden). Default false. */
   readonly includeHidden?: boolean
   /** Maximum nodes returned. Default 500; clamped to 10-5000. */
   readonly maxNodes?: number
+  /** Optional CSS selector limiting collection to matching region(s); useful on large dynamic pages. */
+  readonly selector?: string
 }
 
 /** The page's accessibility tree, flattened into a numbered node list. */
@@ -634,6 +682,8 @@ export type CarrierLossReason = 'shell-exited' | 'panel-unusable'
   readonly url: string
   /** Open in a new tab (parallel). Default false (reuse the active tab). */
   readonly newTab?: boolean
+  /** Caller-declared presentation intent; undefined preserves the legacy visible behavior. */
+  readonly presentation?: 'visible' | 'background'
 }
 
 /**
@@ -650,12 +700,26 @@ export interface BrowserCarrierCapabilities {
   readonly limitations: readonly string[]
 }
 
+/** Session-scoped operation journal boundary shared by carriers and the runtime. */
+export interface BrowserOperationJournal {
+  entries(session: BrowserSessionId): readonly BrowserHistoryEntry[]
+  record(session: BrowserSessionId, action: string, params: Record<string, unknown>, ok: boolean, detail?: { result?: string; error?: string }): BrowserHistoryEntry
+  clear(session: BrowserSessionId): void
+}
+
+/** Read-side projection of the host-owned persistent visited-page history. */
+export interface BrowserVisitedHistoryReader {
+  list(options?: { readonly limit?: number; readonly domain?: string; readonly query?: string; readonly session?: string }): readonly VisitedPage[]
+}
+
 export interface BrowserProvider {
   readonly id: string
+  /** Session operation journal owned outside the carrier implementation. */
+  readonly operationJournal: BrowserOperationJournal
   /** Physical carrier label for diagnostics when it differs from the implementation id. */
   readonly carrierName?: string
-  /** Self-reported carrier capabilities. Optional during the CarrierPort migration. */
-  readonly capabilities?: BrowserCarrierCapabilities
+  /** Self-reported carrier capabilities: the mechanism contract behind this execution port. */
+  readonly capabilities: BrowserCarrierCapabilities
   /** Cheap local usability check; must not make network calls. */
   available(): boolean
   /**
@@ -682,78 +746,15 @@ export interface BrowserProvider {
   /** List the session's tabs. */
   listTabs(session: BrowserSessionId): Promise<readonly BrowserTab[]>
   /** Switch to a tab by id. Unknown id -> `BROWSER_TAB_UNKNOWN`. */
-  switchTab(session: BrowserSessionId, tabId: import('./handles.ts').BrowserTabWireId): Promise<void>
+  switchTab(session: BrowserSessionId, tabId: import('./handles.ts').BrowserTabWireId, options?: { readonly user?: boolean }): Promise<void>
   /** Close one tab. Closing the active tab activates the next. */
   closeTab(session: BrowserSessionId, tabId: import('./handles.ts').BrowserTabWireId): Promise<void>
   /** Close every tab and reset the session's state. */
   reset(session: BrowserSessionId): Promise<void>
-  /** Navigate the active tab. Honor `signal` for cancellation. */
-  navigate(session: BrowserSessionId, request: BrowserNavigateRequest, signal?: AbortSignal): Promise<void>
   /** Execute JS in the active tab's page context. */
   execute(session: BrowserSessionId, request: BrowserExecuteRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
-  /** Fill one vault credential by id without exposing its password through the browser seam. */
-  fillSavedLogin?(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult>
-
-  /** Read the active main-document epoch without starting or recreating a page, when the carrier exposes one. */
-  pageEpoch?(session: BrowserSessionId, signal?: AbortSignal): Promise<PageEpoch | undefined>
-
   /** Execute one fixed browser operation without granting arbitrary page scripting. */
-  pageOperation?(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
-  /** Wait until the page is ready (and optional URL/selector match). Honor `signal` for cancellation. */
-  waitFor(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult>
-  /** Produce an AI-friendly snapshot of the active tab. */
-  snapshot(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult>
-  /** Read the active tab's accessibility tree (semantic, interactive nodes). */
-  a11y(session: BrowserSessionId, request: BrowserA11yRequest, signal?: AbortSignal): Promise<BrowserA11yResult>
-  /** Reload the active tab. Honor `signal` for cancellation. */
-  reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
-  /** Check whether a human-verification challenge is blocking the active tab. */
-  detectChallenge(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserChallenge>
-  /** Fetch page content in a requested format. */
-  content(session: BrowserSessionId, request: BrowserContentRequest, signal?: AbortSignal): Promise<BrowserContentResult>
-  /**
-   * Click at viewport coordinates, or at a located element's center when the
-   * request carries a `target`. Honor `signal` for cancellation.
-   */
-  click(session: BrowserSessionId, request: BrowserClickRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<void>
-  /**
-   * Click several points in order, in one round trip.
-   *
-   * Exists because a canvas page accepts only genuine input: one click per call meant two calls
-   * per cell on a 9x9 board. Stops at the first point that fails rather than pressing through a
-   * page that has moved under it, and reports how far it got.
-   * @param session - the session to click in.
-   * @param request - the points and the interval between them.
-   * @param signal - cancellation between points.
-   */
-  clickSequence(session: BrowserSessionId, request: BrowserClickSequenceRequest, signal?: AbortSignal): Promise<BrowserClickSequenceResult>
-  /**
-   * Type into the focused element, or focus a located element first when the
-   * request carries a `target`. Honor `signal` for cancellation.
-   */
-  type(session: BrowserSessionId, request: BrowserTypeRequest | { readonly target: BrowserElementTarget }, signal?: AbortSignal): Promise<BrowserTypeResult>
-  /** Set one element's value (native setter + input/change events). */
-  setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult>
-  /** Check or uncheck one checkbox/radio. */
-  check(session: BrowserSessionId, request: BrowserCheckRequest, signal?: AbortSignal): Promise<{ readonly checked: boolean }>
-  /** Select one option of a `<select>`. */
-  selectOption(session: BrowserSessionId, request: BrowserSelectRequest, signal?: AbortSignal): Promise<BrowserSelectResult>
-  /** Clear one input/textarea/contenteditable (or uncheck). */
-  clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }>
-  /** Read one element's current value (for verification). */
-  getValue(session: BrowserSessionId, request: BrowserGetValueRequest, signal?: AbortSignal): Promise<BrowserGetValueResult>
-  /** Extract structured data from repeated DOM items (static CSS, CSP-safe). */
-  scrape(session: BrowserSessionId, request: BrowserScrapeRequest, signal?: AbortSignal): Promise<BrowserScrapeResult>
-  /** Scroll the active tab. Honor `signal` for cancellation. */
-  scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void>
-  /** Go back in the active tab's history. Honor `signal` for cancellation. */
-  back(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
-  /** Go forward in the active tab's history. Honor `signal` for cancellation. */
-  forward(session: BrowserSessionId, signal?: AbortSignal): Promise<void>
-  /** Press one named key (Enter/Tab/arrows/…). Honor `signal` for cancellation. */
-  key(session: BrowserSessionId, request: BrowserKeyRequest, signal?: AbortSignal): Promise<void>
-  /** Fill a form's fields in one batch. Honor `signal` for cancellation. */
-  fillForm(session: BrowserSessionId, request: BrowserFillRequest, signal?: AbortSignal): Promise<BrowserFillResult>
+  pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult>
   /** Capture the current page. Honor `signal` for cancellation. */
   screenshot(session: BrowserSessionId, request?: BrowserScreenshotRequest, signal?: AbortSignal): Promise<BrowserScreenshotResult>
   /**
@@ -779,20 +780,11 @@ export interface BrowserProvider {
    */
   watchableSessions?(): readonly BrowserSessionId[]
   /** Download a URL to a local file. Honor `signal` for cancellation. */
-  download(session: BrowserSessionId, request: BrowserDownloadRequest, signal?: AbortSignal): Promise<{ readonly path: string }>
+  download(session: BrowserSessionId, request: BrowserDownloadRequest, signal?: AbortSignal): Promise<BrowserDownloadResult>
   /** Export the session's cookies (login state). */
   flushAuth(session: BrowserSessionId): Promise<readonly ExportedCookie[]>
   /** Import cookies into the session (restore login state). */
   restoreAuth(session: BrowserSessionId, cookies: readonly ExportedCookie[]): Promise<number>
-  /** Return the session's chronological operation log. */
-  history(session: BrowserSessionId): Promise<readonly BrowserHistoryEntry[]>
-  /**
-   * Persisted visits, newest first: what survives the browser process, so a
-   * human or an Agent can find a page again after the interface was closed.
-   * @param options - result cap and an optional hostname filter.
-   * @returns the retained visits (empty when history is disabled).
-   */
-  visited(options?: { readonly limit?: number; readonly domain?: string }): readonly VisitedPage[]
   /**
    * Optional: whether a session is still live. A session can end outside the
    * tool layer — the human closed the browser window — so a cached id must be
@@ -801,8 +793,6 @@ export interface BrowserProvider {
    * @param session - the session id to test.
    */
   exists?(session: BrowserSessionId): boolean
-  /** Replay one recorded operation by sequence number. */
-  replay(session: BrowserSessionId, seq: number): Promise<void>
   /** Close the session and destroy its backing surface. Idempotent. `releasePages` asks for
    *  the conversation's pages to go too — the explicit reset's "close it entirely" — instead
    *  of leaving that to the session-end setting. */

@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
@@ -11,7 +12,7 @@ import { BrowserRuntime } from '../lib/browser/runtime.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { DesktopBridgeViewHost } from '../lib/browser-electron/desktop-bridge-host.js'
 import { BridgeConnection } from '../lib/browser-electron/bridge-connection.js'
-import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { apply } from '../lib/tool-browser/index.js'
 import { readTabHandle, resolveSessionHandle, tabWireId } from '../lib/browser/handles.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
@@ -87,7 +88,7 @@ test('registered tools retain canonical identity through runtime, provider, host
   await once(server, 'listening')
   const host = await DesktopBridgeViewHost.discover('session-a')
   assert.ok(host)
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false },
+  const provider = new ElectronBrowserProvider(host, {
     execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, closeWithSession: true } })),
   })
   const ctx = new Context()

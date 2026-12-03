@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { BrowserTakeovers } from './takeover.ts'
 import type { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ExecutionAuthority } from '../compat/execution-authority.ts'
+import type { ExecutionSnapshot } from '../compat/contracts.ts'
 import { readToolSurface } from '../compat/tool-runtime.ts'
 import { assertCapability, CDP_CARRIER_CAPABILITIES, WEB_PANEL_CAPABILITIES, type BrowserSessionId, type CarrierCapabilities } from '../browser/types.ts'
 import { MAX_FILL_FIELDS, TOOL_WAIT_MIN_MS, TOOL_WAIT_RESERVE_MS } from '../../assets/browser-policy.mjs'
@@ -19,7 +20,8 @@ export { exitCleanups, registerExitCleanup } from '../browser/session-authority.
  * Which surface an open should use.
  *
  * "panel"  - place the page in the DSH sidebar and open nothing else (the normal Web behaviour).
- * "builtin"- drive the plugin's own Electron browser or the explicitly selected installed Chrome/Edge.
+ * "builtin"- drive the plugin's own Electron browser or the explicitly selected installed Chrome/Edge,
+ * especially background automation.
  * @returns the configured surface, defaulting to "panel".
  */
 export function readSurface(): 'panel' | 'builtin' {
@@ -27,12 +29,11 @@ export function readSurface(): 'panel' | 'builtin' {
 }
 
 /**
- * Keep the built-in browser for DSH itself.
+ * Keep the surface choice explicit.
  *
- * "builtin" exists to debug DSH: a client bundle, the settings panel, the sidebar UI. Using it for an
- * ordinary site opens a window the reader did not ask for — measured as "why did you open the built-in
- * browser again". A non-loopback target therefore degrades to "panel" silently; the caller's intent does
- * not override the rule.
+ * "builtin" is the plugin-owned automation carrier: background extraction, a visible fallback when no
+ * panel exists, or debugging DSH itself. It is no longer limited to loopback debugging, because background
+ * automation is a first-class use.
  * @param surface - the requested surface.
  * @param url - the page being opened.
  * @returns the surface that will actually be used.
@@ -68,26 +69,23 @@ export function assertSurfaceCanHost(surface: 'panel' | 'builtin', url: string):
 
 
 /** Whether this process is the Web host whose sidebar can manually display proxied pages. */
-export function webPanelManualNavigationAvailable(): boolean {
-  return (globalThis as unknown as Record<string, unknown>).__dshBrowserWebPanelManual === true
+export { webPanelManualNavigationAvailable } from '../host/surface-state.ts'
+
+
+/** Attach the execution snapshot captured at the start of one tool invocation. */
+export function withExecutionSnapshot<Exec>(exec: Exec, snapshot: ExecutionSnapshot): Exec & { readonly executionSnapshot: ExecutionSnapshot } {
+  return { ...(exec as object), executionSnapshot: snapshot } as Exec & { readonly executionSnapshot: ExecutionSnapshot }
 }
 
-/**
- * Remember the manual Web panel mode when no controllable sidebar exists.
- * Set by the plugin entry only for the Web host; tests may flip it around a case.
- */
-export function markWebPanelManualNavigation(available: boolean): void {
-  (globalThis as unknown as Record<string, unknown>).__dshBrowserWebPanelManual = available
+/** The immutable policy/preferences snapshot for this invocation; live only when no invocation captured one. */
+export function executionSnapshotFor(exec: unknown, authority: ExecutionAuthority): ExecutionSnapshot {
+  return (exec as { executionSnapshot?: ExecutionSnapshot } | undefined)?.executionSnapshot ?? authority.live()
 }
 
 /** Per-apply (per-context) tool state: sessions, in-flight opens, restriction. */
 export interface ToolBrowserState {
-  /** Owns task sessions: the maps below are its own, every bind and end goes through it. */
+  /** Owns task sessions and panel placement; every bind and end goes through it. */
   readonly authority: SessionAuthority
-  /** Per-task browser sessions, keyed by the calling DSH session id. */
-  readonly sessionsByTask: Map<string, BrowserSessionId>
-  /** In-flight first-open per task key, so concurrent first calls share one session. */
-  readonly pendingOpens: Map<string, Promise<BrowserSessionId>>
   /**
    * Action restriction per task, plus one from the plugin's own configuration.
    *
@@ -100,16 +98,30 @@ export interface ToolBrowserState {
    */
   configRestrictedTo: readonly string[] | undefined
   restrictedByTask: Map<string, readonly string[]>
-  /** Active panel opens, including Web iframes that cannot be driven over CDP. */
-  readonly panelUrlByTask: Map<string, string>
   pendingPanelOpens: Map<string, Promise<void>>
+  /** Last projected snapshot per task/session, used only when the caller asks for a diff. */
+  snapshotBaselines: Map<string, unknown>
+  /** Rendered snapshot cost per task: measured output, not model billing. */
+  snapshotCostByTask: Map<string, { snapshots: number; characters: number; estimatedTokens: number; diffSnapshots: number; diffCharacters: number; fullCharacters: number }>
+  /** The caller-declared presentation intent for each task's current browser session. */
+  presentationByTask: Map<string, 'visible' | 'background'>
 }
 
-export function createState(authority = new SessionAuthority()): ToolBrowserState {
-  return {
-    authority, sessionsByTask: authority.sessions, pendingOpens: authority.pending, configRestrictedTo: undefined,
-    restrictedByTask: new Map(), panelUrlByTask: authority.panels, pendingPanelOpens: new Map(),
+export function createState(authority?: SessionAuthority): ToolBrowserState {
+  let state!: ToolBrowserState
+  const ownedAuthority = authority ?? new SessionAuthority({
+    observe: event => {
+      if (event.step !== 'detach' || event.key === undefined) return
+      state.snapshotCostByTask.delete(event.key)
+      state.presentationByTask.delete(event.key)
+      state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
+    },
+  })
+  state = {
+    authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(),
   }
+  return state
 }
 
 /** Every live state, for the test hook (introspection only, never shared). */
@@ -197,7 +209,7 @@ export function taskKey(exec: { agent?: { id?: string } } | undefined): string {
 
 /** Whether this task's page was placed in the DSH sidebar panel rather than a plugin-owned window. */
 export function panelBound(state: ToolBrowserState, key: string): boolean {
-  return state.panelUrlByTask.has(key)
+  return state.authority.panelFor(key) !== undefined
 }
 
 /**
@@ -205,7 +217,7 @@ export function panelBound(state: ToolBrowserState, key: string): boolean {
  * iframe panel: it can only be navigated. Everything else is a CDP-backed page.
  */
 export function carrierCapabilities(browser: NonNullable<Context['browser']>, state: ToolBrowserState, key: string): CarrierCapabilities {
-  const session = state.sessionsByTask.get(key)
+  const session = state.authority.sessionFor(key)
   return panelBound(state, key) && (session === undefined || !browser.exists(session)) ? WEB_PANEL_CAPABILITIES : CDP_CARRIER_CAPABILITIES
 }
 
@@ -310,7 +322,7 @@ export const internals = {
   get sessions(): ReadonlyMap<string, BrowserSessionId> {
     const merged = new Map<string, BrowserSessionId>()
     for (const state of liveStates) {
-      for (const [key, session] of state.sessionsByTask) merged.set(key, session)
+      for (const [key, session] of state.authority.sessionEntries()) merged.set(key, session)
     }
     return merged
   },

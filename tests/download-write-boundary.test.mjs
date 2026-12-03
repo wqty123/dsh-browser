@@ -4,7 +4,9 @@ import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import vm from 'node:vm'
+import { createHash } from 'node:crypto'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
+import { downloadEvidence } from '../lib/browser-electron/provider-media.js'
 import { tabIn } from './canonical-fixtures.mjs'
 
 const source = fs.readFileSync(new URL('../lib/browser-electron/host-main.js', import.meta.url), 'utf8')
@@ -13,6 +15,7 @@ const end = source.indexOf('\n}', begin) + 2
 assert.ok(begin >= 0 && end > begin)
 const helperUrl = new URL('../lib/browser-electron/file-write.js', import.meta.url)
 const helpers = fs.existsSync(helperUrl) ? await import(helperUrl.href) : {}
+const downloadHelpers = await import(new URL('../lib/browser-electron/page-download.js', import.meta.url).href)
 
 async function withDownload(run, duringFetch = () => {}) {
   const root = fs.mkdtempSync(path.join(tmpdir(), 'dsh-download-boundary-'))
@@ -20,7 +23,7 @@ async function withDownload(run, duringFetch = () => {}) {
   fs.mkdirSync(directory)
   let response
   const handle = vm.runInNewContext(source.slice(begin, end) + ';handle', {
-    ...fs, ...path, ...helpers, Buffer, JSON, Number, String, Array, Error, Set, Map, process,
+    ...fs, ...path, ...helpers, ...downloadHelpers, Buffer, JSON, Number, String, Array, Error, Set, Map, process,
     MAX_DOWNLOAD_BYTES: 256 * 1024 * 1024, COMMAND_TIMEOUT_MS: 20000,
     withTimeout: promise => promise,
     windowOfView: () => ({ views: new Map([['v', {
@@ -41,7 +44,7 @@ async function withDownload(run, duringFetch = () => {}) {
     } },
     destroyView() {},
   }
-  const provider = new ElectronBrowserProvider(host, { downloadDir: directory, history: { enabled: false } })
+  const provider = new ElectronBrowserProvider(host, { downloadDir: directory, })
   const session = await provider.open('audit-download')
   try { await run({ root, directory, provider, session }) }
   finally {
@@ -50,17 +53,45 @@ async function withDownload(run, duringFetch = () => {}) {
   }
 }
 
+test('page download validation bounds page-reported size and chunk bytes', () => {
+  const max = downloadHelpers.MAX_DOWNLOAD_BYTES
+  assert.equal(downloadHelpers.pageDownloadSize({ status: 'ready', size: 0, error: '' }), 0)
+  assert.throws(() => downloadHelpers.pageDownloadSize({ status: 'ready', size: max + 1, error: '' }), /invalid size/)
+  assert.throws(() => downloadHelpers.pageDownloadSize({ status: 'ready', size: 1.5, error: '' }), /invalid size/)
+  const encoded = Buffer.from('abc').toString('base64')
+  assert.deepEqual(downloadHelpers.pageDownloadChunkBytes({ result: { value: encoded } }, 3), Buffer.from('abc'))
+  assert.throws(() => downloadHelpers.pageDownloadChunkBytes({ result: { value: encoded } }, 2), /oversized chunk|length mismatch/)
+  assert.throws(() => downloadHelpers.pageDownloadChunkBytes({ result: { value: Buffer.from('abcd').toString('base64') } }, 3), /oversized chunk|length mismatch/)
+})
+
 test('download leaves an existing .part hard link and its outside target untouched', async () => {
   await withDownload(async ({ root, directory, provider, session }) => {
     const outside = path.join(root, 'important.txt')
     const target = path.join(directory, 'report.txt')
     fs.writeFileSync(outside, 'keep outside data')
     fs.linkSync(outside, target + '.part')
-    await provider.download(session, { url: 'https://example.com/file', savePath: target })
+    const downloaded = await provider.download(session, { url: 'https://example.com/file', savePath: target })
+    const bytes = Buffer.from('downloaded bytes')
+    assert.equal(downloaded.bytes, bytes.length)
+    assert.equal(downloaded.sha256, createHash('sha256').update(bytes).digest('hex'))
     assert.equal(fs.readFileSync(outside, 'utf8'), 'keep outside data')
     assert.equal(fs.readFileSync(target + '.part', 'utf8'), 'keep outside data')
     assert.equal(fs.readFileSync(target, 'utf8'), 'downloaded bytes')
   })
+})
+
+test('download evidence honors cancellation instead of reporting a cancelled completion', async () => {
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'dsh-download-evidence-'))
+  const target = path.join(root, 'file.bin')
+  fs.writeFileSync(target, Buffer.alloc(1024, 7))
+  try {
+    const controller = new AbortController()
+    controller.abort(new Error('turn stopped'))
+    await assert.rejects(downloadEvidence(target, controller.signal), /turn stopped/)
+    const completed = await downloadEvidence(target)
+    assert.equal(completed.bytes, 1024)
+    assert.equal(completed.sha256, createHash('sha256').update(Buffer.alloc(1024, 7)).digest('hex'))
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 
 test('download refuses a final file created while the network request was pending', async () => {
@@ -79,7 +110,7 @@ test('provider passes the calling task to carrier page listing and closing', asy
     destroyView() {},
     async listPages(owner) { calls.push(['list', owner]); return [{ id: tabIn(owner, 'page:extra'), url: 'https://example.com/' }] },
     async closePage(id, owner) { calls.push(['close', id, owner]) },
-  }, { history: { enabled: false } })
+  }, {})
   const session = await provider.open('session-audit')
   try {
     await provider.listTabs(session)

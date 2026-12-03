@@ -17,11 +17,29 @@ function runtimeWith(provider) {
 }
 
 function provider(id, calls) {
-  return new Proxy({ id, available: () => true, open: async label => {
+  return new Proxy({ id, available: () => true, operationJournal: {
+    entries: session => { calls.push([id, 'history', session]); return [] },
+    record: () => {},
+    clear: () => {},
+  }, open: async label => {
     calls.push([id, 'open', label])
     return 'browser:' + id
   } }, { get: (target, name) => name === 'then' ? undefined : name in target ? target[name] : (session, ...args) => {
     calls.push([id, name, session, ...args])
+    if (name === 'pageOperation') {
+      const operation = args[0]?.operation
+      if (operation === 'snapshot') return { ok: true, value: { url: 'https://example.test/', elements: [], truncated: false } }
+      if (operation === 'a11y') return { ok: true, value: { url: 'https://example.test/', count: 0, nodes: [], truncated: false } }
+      if (operation === 'waitFor') return { ok: true, value: { ready: true, reason: 'condition met' } }
+      if (operation === 'detectChallenge') return { ok: true, value: { blocked: false } }
+      if (operation === 'setValue') return { ok: true, value: { method: 'input', value: 'x' } }
+      if (operation === 'check') return { ok: true, value: { checked: true } }
+      if (operation === 'selectOption') return { ok: true, value: { value: 'v', text: 't' } }
+      if (operation === 'clearField') return { ok: true, value: { cleared: true } }
+      if (operation === 'fillForm') return { ok: true, value: { fields: [], submitted: false } }
+      if (operation === 'clickSequence') return { ok: true, value: { clicked: 0 } }
+      return { ok: true, value: null }
+    }
     return name === 'exists' ? true : id
   } })
 }
@@ -64,15 +82,16 @@ test('all session operations dispatch to the panel provider even when the defaul
   runtime.providers = new Map([['replacement', provider('replacement', calls)]])
   for (const method of [
     'openUrl', 'listTabs', 'switchTab', 'closeTab', 'reset', 'navigate', 'execute', 'pageOperation',
-    'waitFor', 'snapshot', 'a11y', 'reload', 'content', 'click', 'clickSequence', 'type', 'scroll',
+    'waitFor', 'snapshot', 'a11y', 'reload', 'click', 'clickSequence', 'type', 'scroll',
     'back', 'forward', 'key', 'fillForm', 'setValue', 'check', 'selectOption', 'clearField',
-    'getValue', 'scrape', 'screenshot', 'capturePassive', 'detectChallenge', 'history',
-    'exists', 'replay', 'download', 'flushAuth', 'restoreAuth',
+    'screenshot', 'capturePassive', 'detectChallenge',
+    'exists', 'download', 'flushAuth', 'restoreAuth',
   ]) {
     const before = calls.length
     await runtime[method](session, {})
     assert.equal(calls.length, before + 1, method)
-    assert.deepEqual(calls.at(-1).slice(0, 3), ['sidebar', method, session], method)
+    const dispatched = ['snapshot', 'a11y', 'waitFor', 'detectChallenge', 'fillForm', 'setValue', 'check', 'selectOption', 'clearField', 'click', 'clickSequence', 'type', 'scroll', 'key', 'navigate', 'reload', 'back', 'forward'].includes(method) ? 'pageOperation' : method
+    assert.deepEqual(calls.at(-1).slice(0, 3), ['sidebar', dispatched, session], method)
   }
   await runtime.close(session)
   assert.deepEqual(calls.at(-1).slice(0, 3), ['sidebar', 'close', session])
@@ -94,7 +113,8 @@ test('a panel session does not require any default provider', async () => {
   const runtime = runtimeWith()
   runtime.registerPanelProvider(async () => provider('sidebar', calls))
   const session = await runtime.openPanel('task')
-  assert.equal(await runtime.a11y(session, {}), 'sidebar')
+  assert.deepEqual(await runtime.a11y(session, {}), { url: 'https://example.test/', count: 0, nodes: [], truncated: false })
+  assert.deepEqual(calls.at(-1).slice(0, 3), ['sidebar', 'pageOperation', session])
   assert.throws(() => runtime.exists('unknown-session'), /no browser provider/)
 })
 

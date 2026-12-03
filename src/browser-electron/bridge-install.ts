@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BridgeConnection } from './bridge-connection.ts'
-import { bridgeEndpointPath } from './paths.ts'
+import { bridgeEndpointPath } from '../host/paths.ts'
 import { extensionHomeId, type InstalledExtension } from './profile-extension.ts'
 
 /** What the panel may ask for. */

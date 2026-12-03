@@ -116,13 +116,13 @@ export const CLEAR_ANNOTATIONS_SCRIPT = `(() => { const el = document.getElement
 type Browser = NonNullable<Context['browser']>
 
 export async function drawAnnotations(browser: Browser, session: BrowserSessionId, signal?: AbortSignal): Promise<readonly ScreenshotAnnotation[]> {
-  const result = await browser.execute(session, { script: ANNOTATE_SCRIPT }, signal)
+  const result = await browser.execute(session, { script: ANNOTATE_SCRIPT, trustedInternal: true }, signal)
   if (!result.ok) throw new Error(`browser: could not annotate the page (${result.exception})`)
   return Array.isArray(result.value) ? result.value as ScreenshotAnnotation[] : []
 }
 
 export async function clearAnnotations(browser: Browser, session: BrowserSessionId): Promise<void> {
-  try { await browser.execute(session, { script: CLEAR_ANNOTATIONS_SCRIPT }) } catch { /* the page navigated away; nothing to clear */ }
+  try { await browser.execute(session, { script: CLEAR_ANNOTATIONS_SCRIPT, trustedInternal: true }) } catch { /* the page navigated away; nothing to clear */ }
 }
 
 /** Text lines naming each numbered element. */

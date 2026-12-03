@@ -1,14 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { CredentialVault, openCredentialVault } from '../lib/browser-electron/credential-vault.js'
+import { dirname, join } from 'node:path'
+import { CredentialVault, openCredentialVault } from '../lib/host/credential-vault.js'
 
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-keychain-'))
   return { file: join(dir, 'credential-vault.json'), keyFile: join(dir, 'credential-vault.key') }
+}
+
+function corruptBase64(text) {
+  return `${text.startsWith('A') ? 'B' : 'A'}${text.slice(1)}`
 }
 
 test('file-key vault migrates by replacing only the master-key envelope', async () => {
@@ -30,6 +34,8 @@ test('file-key vault migrates by replacing only the master-key envelope', async 
       : Buffer.from(masterKey),
   })
   assert.equal(migrated.protection().backend, 'linux-secret-service')
+  assert.equal(migrated.protection().securityLevel, 'os-login')
+  assert.equal(migrated.protection().migrationRecommended, false)
   const after = JSON.parse(await readFile(file, 'utf8'))
   assert.equal(after.protector.kind, 'linux-secret-service')
   assert.equal(JSON.stringify(after.entries.find(entry => entry.id === meta.id).secret), beforeSecret)
@@ -62,6 +68,8 @@ test('explicit file-key migration keeps the newly written key usable after resta
     unprotectKey: async () => Buffer.from(masterKey),
   })
   assert.equal(migrated.protection().backend, 'file-key')
+  assert.equal(migrated.protection().securityLevel, 'file-only')
+  assert.equal(migrated.protection().migrationRecommended, true)
   assert.equal(existsSync(keyFile), true)
   const after = JSON.parse(await readFile(file, 'utf8'))
   assert.equal(JSON.stringify(after.entries.find(entry => entry.id === meta.id).secret), JSON.stringify(before.entries.find(entry => entry.id === meta.id).secret))
@@ -133,7 +141,7 @@ test('one damaged entry does not block healthy logins or keychain migration', as
   const healthy = await original.add({ origin: 'https://healthy.example', username: 'healthy', password: 'healthy-secret' })
   const document = JSON.parse(await readFile(file, 'utf8'))
   const damaged = document.entries.find(entry => entry.username === 'damaged')
-  damaged.secret.data = 'A' + damaged.secret.data.slice(1)
+  damaged.secret.data = corruptBase64(damaged.secret.data)
   const { writeFile } = await import('node:fs/promises')
   await writeFile(file, JSON.stringify(document, null, 2), { mode: 0o600 })
   const reopened = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
@@ -151,7 +159,7 @@ test('legacy all-damaged entries can be removed but cannot hide a wrong-key writ
   await original.add({ origin: 'https://legacy-damaged.example', username: 'old', password: 'old-secret' })
   const document = JSON.parse(await readFile(file, 'utf8'))
   delete document.keyFingerprint
-  document.entries[0].secret.data = 'A' + document.entries[0].secret.data.slice(1)
+  document.entries[0].secret.data = corruptBase64(document.entries[0].secret.data)
   const { writeFile } = await import('node:fs/promises')
   await writeFile(file, JSON.stringify(document, null, 2), { mode: 0o600 })
   const recovered = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
@@ -170,7 +178,7 @@ test('removing part of a legacy vault with an unverified key does not fingerprin
   const originalKey = await readFile(keyFile, 'utf8')
   const document = JSON.parse(await readFile(file, 'utf8'))
   delete document.keyFingerprint
-  document.entries[0].secret.data = 'A' + document.entries[0].secret.data.slice(1)
+  document.entries[0].secret.data = corruptBase64(document.entries[0].secret.data)
   const { writeFile } = await import('node:fs/promises')
   await writeFile(file, JSON.stringify(document, null, 2), { mode: 0o600 })
   await writeFile(keyFile, Buffer.alloc(32, 9).toString('base64'), { mode: 0o600 })
@@ -221,4 +229,21 @@ test('os-required never silently falls back and file-key preference does not mig
   })
   assert.equal(unchanged.protection().backend, 'file-key')
   assert.equal(migrationAttempts, 0)
+})
+
+test('file-key fallback exposes the OS keychain failure without exposing key material', async () => {
+  const { file, keyFile } = await fixture()
+  const vault = await CredentialVault.open(file, keyFile, {
+    protectKey: async (key, path, _preference, _overwrite, diagnostics) => {
+      diagnostics.osFailure = 'simulated OS keychain unavailable'
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+      await writeFile(path, key.toString('base64'), { mode: 0o600 })
+      return { kind: 'file-key' }
+    },
+  })
+  const protection = vault.protection()
+  assert.equal(protection.backend, 'file-key')
+  assert.equal(protection.securityLevel, 'file-only')
+  assert.equal(protection.migrationRecommended, true)
+  assert.equal(protection.reason, 'simulated OS keychain unavailable')
 })

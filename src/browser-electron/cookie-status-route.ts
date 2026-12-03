@@ -5,11 +5,11 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { URL_PARSE_BASE } from '../../assets/browser-policy.mjs'
-import { isDirectLoopback } from './authenticated-route.ts'
-import type { GuestCookieJar } from './guest-cookie-jar.ts'
-import { peekLocalGuestCookies } from './guest-cookie-store.ts'
-import { writeJsonText } from './json-reply.ts'
-import { sameOrigin } from './settings-route.ts'
+import { isDirectLoopback } from '../host/authenticated-route.ts'
+import type { GuestCookieJar } from '../host/guest-cookie-jar.ts'
+import { peekLocalGuestCookies } from '../host/guest-cookie-store.ts'
+import { writeJsonText } from '../host/json-reply.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import { assessCookieSignIn, type CarrierCookieInspection } from './cookie-inspection.ts'
 
 function reply(response: ServerResponse, status: number, body: unknown): void {

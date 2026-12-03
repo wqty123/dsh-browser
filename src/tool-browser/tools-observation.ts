@@ -12,6 +12,7 @@ import { NODE_ITEM_SCHEMA, projectElement, projectNode } from './element-fields.
 import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
 import { installProbe, probe, type ProbeRow } from './probe-client.ts'
+import { escalateHumanChallenge } from './challenge-escalation.ts'
 
 /**
  * Format a snapshot element list for the model.
@@ -40,16 +41,79 @@ export function formatSnapshot(snapshot: {
   // A blank page, a canvas page and a page with nothing interactive are three different facts, and
   // the old wording reported all of them as "no interactive elements found" — which reads as a
   // successful look. Each now says what it is and what to do next.
+  const inventory = lines.length > 0 ? lines.join('\n') : '(no interactive elements found)'
   const body = snapshot.blank === true
     ? `BLANK PAGE: ${snapshot.note ?? 'nothing has been opened in this browser'}. `
       + 'Do not drive this page — open a URL first (`dsh_browser_open`).'
     : snapshot.canvas === true
       ? `CANVAS PAGE: ${snapshot.note ?? 'this page draws its interface on a canvas'}. `
-        + 'A DOM snapshot cannot describe it; use `dsh_browser_screenshot` and coordinate clicks.'
-      : lines.length > 0 ? lines.join('\n') : '(no interactive elements found)'
+        + 'The canvas itself needs `dsh_browser_screenshot` and coordinate clicks; any DOM controls outside it remain listed below.\n'
+        + inventory
+      : inventory
   const tail = snapshot.truncated === true ? '\n(snapshot truncated)' : ''
   const banner = challengeBanner(snapshot.challenge)
   return `${header}\n\n${body}${tail}${banner}`
+}
+
+
+interface SnapshotRow {
+  readonly ref: number
+  readonly kind: string
+  readonly label: string
+  readonly x: number
+  readonly y: number
+  readonly frame?: boolean
+  readonly selector?: string
+}
+
+function snapshotIdentity(rows: readonly SnapshotRow[]): Map<string, SnapshotRow> {
+  const seen = new Map<string, number>()
+  const keyed = new Map<string, SnapshotRow>()
+  for (const row of rows) {
+    const base = row.selector !== undefined && row.selector !== ''
+      ? `selector\0${row.selector}\0${row.frame === true ? 'frame' : 'top'}`
+      : `label\0${row.kind}\0${row.label}\0${row.frame === true ? 'frame' : 'top'}`
+    const occurrence = (seen.get(base) ?? 0) + 1
+    seen.set(base, occurrence)
+    keyed.set(`${base}\0${occurrence}`, row)
+  }
+  return keyed
+}
+
+function snapshotRowLine(row: SnapshotRow, prefix: string, coords = false): string {
+  return `${prefix} [${row.ref}] ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}${coords ? ` (${row.x},${row.y})` : ''}`
+}
+
+/**
+ * Compact delta between two projected snapshots. Element refs remain fresh in `added`/`changed`;
+ * removed rows keep their old labels only because their refs no longer address anything.
+ */
+export function snapshotDiffReport(previous: { url: string; title?: string; elements: readonly SnapshotRow[] }, current: { url: string; title?: string; elements: readonly SnapshotRow[] }, options: { coords?: boolean } = {}): string {
+  const before = snapshotIdentity(previous.elements)
+  const after = snapshotIdentity(current.elements)
+  const added: SnapshotRow[] = []
+  const removed: SnapshotRow[] = []
+  const changed: Array<{ before: SnapshotRow; after: SnapshotRow }> = []
+  for (const [key, row] of after) {
+    const old = before.get(key)
+    if (old === undefined) added.push(row)
+    else if (old.kind !== row.kind || old.label !== row.label || old.frame !== row.frame || (options.coords === true && (old.x !== row.x || old.y !== row.y))) changed.push({ before: old, after: row })
+  }
+  for (const [key, row] of before) if (!after.has(key)) removed.push(row)
+  const lines = [`URL: ${current.url}${current.title !== undefined ? `\nTitle: ${current.title}` : ''}`]
+  if (previous.url !== current.url) lines.push(`navigated: ${previous.url} -> ${current.url}`)
+  const semanticChanged = changed.filter(({ before, after }) => before.kind !== after.kind || before.label !== after.label || before.frame !== after.frame)
+  const movedOnly = changed.filter(pair => !semanticChanged.includes(pair))
+  const changeLines = [
+    ...added.map(row => snapshotRowLine(row, '+', options.coords === true)),
+    ...removed.map(row => `- ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}`),
+    ...semanticChanged.map(({ before, after }) => `${snapshotRowLine(after, '~', options.coords === true)} (was ${before.kind}: ${before.label}${options.coords === true ? ` at ${before.x},${before.y}` : ''})`),
+    ...movedOnly.map(({ before, after }) => `${snapshotRowLine(after, '~', true)} (moved from ${before.x},${before.y})`),
+  ]
+  const limit = 60
+  lines.push('', changeLines.length === 0 ? '(no interactive element changes)' : changeLines.slice(0, limit).join('\n'))
+  if (changeLines.length > limit) lines.push(`(diff truncated: ${changeLines.length - limit} more changes; use a full snapshot before relying on omitted rows)`)
+  return lines.join('\n')
 }
 
 /**
@@ -57,6 +121,48 @@ export function formatSnapshot(snapshot: {
  * @param scope - the apply's context, settings and per-apply state.
  * @returns the tool definitions, for the entry to register.
  */
+
+type ScrapeValidationRule = 'string' | 'number' | 'boolean' | 'url'
+
+function validScrapeType(value: unknown, rule: ScrapeValidationRule): boolean {
+  if (rule === 'string') return typeof value === 'string'
+  if (rule === 'number') return typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)))
+  if (rule === 'boolean') return typeof value === 'boolean' || value === 'true' || value === 'false'
+  try { new URL(String(value)); return true } catch { return false }
+}
+
+function validateScrapeItems(items: readonly Record<string, unknown>[], required: readonly string[], rules: Record<string, ScrapeValidationRule>): Record<string, unknown> | undefined {
+  const names = [...new Set([...required, ...Object.keys(rules)])]
+  if (names.length === 0) return undefined
+  const errors: Array<Record<string, unknown>> = []
+  const coverage: Record<string, { present: number; missing: number }> = {}
+  for (const name of names) coverage[name] = { present: 0, missing: 0 }
+  items.forEach((item, index) => {
+    for (const name of names) {
+      const value = Object.prototype.hasOwnProperty.call(item, name) ? item[name] : undefined
+      const present = value !== undefined && value !== null && value !== ''
+      if (present) coverage[name].present++
+      else coverage[name].missing++
+      if (!present && required.includes(name)) errors.push({ index, field: name, reason: 'missing' })
+      else if (present && rules[name] !== undefined && !validScrapeType(value, rules[name])) errors.push({ index, field: name, reason: `expected-${rules[name]}` })
+    }
+  })
+  return { complete: errors.length === 0, coverage, errors: errors.slice(0, 5), ...errors.length > 5 ? { truncatedErrors: errors.length - 5 } : {} }
+}
+
+function snapshotCost(state: ToolScope['state'], key: string, rendered: string, full: string, diff: boolean): void {
+  const cost = state.snapshotCostByTask.get(key) ?? { snapshots: 0, characters: 0, estimatedTokens: 0, diffSnapshots: 0, diffCharacters: 0, fullCharacters: 0 }
+  cost.snapshots += 1
+  cost.characters += rendered.length
+  cost.estimatedTokens += Math.ceil(rendered.length / 4)
+  if (diff) {
+    cost.diffSnapshots += 1
+    cost.diffCharacters += rendered.length
+    cost.fullCharacters += full.length
+  }
+  state.snapshotCostByTask.set(key, cost)
+}
+
 export function observationTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   const tools: ToolDefinition[] = []
@@ -66,6 +172,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     description: 'Return an AI-friendly snapshot of the current shared-browser page: numbered interactive elements (inputs, buttons, links) the model can cite. This is the primary way to understand a page, and it needs no image input — every listed element can afterwards be addressed by a semantic target (dsh_browser_click, dsh_browser_type, dsh_browser_check, …) rather than by coordinates.',
     parameters: {
       coords: { type: 'boolean', description: 'Also print each element\'s viewport coordinates. Off by default; only useful when a vision pass is going to click a pixel position.' },
+      diff: { type: 'boolean', description: 'Render only changes since this task\'s previous snapshot in the same browser session. The first diff snapshot is a full baseline; later ones are compact.' },
     },
     output: {
       schema: {
@@ -98,24 +205,64 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
             },
           },
           challenge: CHALLENGE_SCHEMA,
+          blank: { type: 'boolean' },
+          note: { type: 'string' },
+          canvas: { type: 'boolean' },
+          diff: { type: 'string' },
         },
       },
-      render: (args, value) => [{ type: 'text', text: formatSnapshot(value, { coords: args.coords === true }) }],
+      render: (args, value) => [{ type: 'text', text: typeof value.diff === 'string' ? `${value.diff}${challengeBanner(value.challenge)}` : formatSnapshot(value, { coords: args.coords === true }) }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
-    async execute(_args, exec) {
+    async execute(args, exec) {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
       const session = await ensureSession(browser, state, key, agentOf(exec))
       const snapshot = await browser.snapshot(session, exec.signal)
-      return {
+      await escalateHumanChallenge(browser, state, key, snapshot.challenge)
+      const projected = {
         url: snapshot.url,
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
         elements: snapshot.elements.map(el => projectElement(el)),
+      }
+      let humanGeneration: number | undefined
+      if (snapshot.blank !== true) try {
+          await installProbe(browser, session, exec.signal)
+          const summary = await probe<{ humanGeneration?: number }>(browser, session, 'summary', [], exec.signal)
+          humanGeneration = Number(summary.humanGeneration) || 0
+      } catch {
+        // Diffing remains available on carriers that cannot install the page probe; the warning
+        // simply cannot be generated there. Snapshot observation itself must not fail for it.
+      }
+      const baselineKey = `${key}\0${String(session)}`
+      const previous = state.snapshotBaselines.get(baselineKey) as { url: string; title?: string; elements: readonly SnapshotRow[]; humanGeneration?: number } | undefined
+      let diff: string | undefined
+      if (args.diff === true && previous !== undefined) {
+        diff = snapshotDiffReport(previous, projected, { coords: args.coords === true })
+        if (previous.humanGeneration !== undefined && humanGeneration !== undefined && previous.humanGeneration !== humanGeneration) diff += '\n(human input observed since the previous snapshot; verify the current state before acting on unchanged elements)'
+      }
+      if (!state.snapshotBaselines.has(baselineKey) && state.snapshotBaselines.size >= 64) {
+        const oldest = state.snapshotBaselines.keys().next()
+        if (!oldest.done) state.snapshotBaselines.delete(oldest.value)
+      }
+      state.snapshotBaselines.set(baselineKey, { ...projected, humanGeneration })
+      const challenge = snapshot.challenge !== undefined ? reportChallenge(snapshot.challenge, snapshot.url) : undefined
+      const displayed = {
+        ...projected,
         truncated: snapshot.truncated,
-        ...snapshot.challenge !== undefined ? { challenge: reportChallenge(snapshot.challenge, snapshot.url) } : {},
+        ...snapshot.blank !== undefined ? { blank: snapshot.blank } : {},
+        ...snapshot.note !== undefined ? { note: snapshot.note } : {},
+        ...snapshot.canvas !== undefined ? { canvas: snapshot.canvas } : {},
+        ...challenge !== undefined ? { challenge } : {},
+      }
+      const fullText = formatSnapshot(displayed, { coords: args.coords === true })
+      const rendered = diff !== undefined ? `${diff}${challengeBanner(challenge)}` : fullText
+      snapshotCost(state, key, rendered, fullText, diff !== undefined)
+      return {
+        ...displayed,
+        ...diff !== undefined ? { diff } : {},
       }
     },
   }))
@@ -126,6 +273,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     parameters: {
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
       maxNodes: { type: 'number', description: 'Maximum nodes (default 150, range 10-5000).' },
+      selector: { type: 'string', description: 'CSS selector limiting the tree to matching region(s). Use this on large dynamic pages instead of reading the whole firehose.' },
       coords: { type: 'boolean', description: 'Include each element\'s viewport coordinates. Off by default: a semantic target needs no coordinates, and they are pure noise unless a vision pass is going to click a pixel position.' },
     },
     output: {
@@ -136,6 +284,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           url: { type: 'string', required: true },
           title: { type: 'string' },
           count: { type: 'number', required: true },
+          total: { type: 'number' },
           truncated: { type: 'boolean' },
           nodes: {
             type: 'array',
@@ -184,6 +333,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
+        ...typeof args.selector === 'string' && args.selector !== '' ? { selector: args.selector } : {},
       }, exec.signal)
       return {
         url: result.url,
@@ -277,6 +427,10 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         description: 'Field map: name -> selector[@attr] (e.g. {"title": "h3", "url": "a@href"}).',
       },
       timeoutMs: { type: 'number', description: 'Wait budget for the item selector in ms (default 5000).' },
+      offset: { type: 'number', description: 'Number of matching containers to skip before extracting (default 0).' },
+      limit: { type: 'number', description: 'Maximum containers to extract in this call (default/cap 500).' },
+      required: { type: 'array', items: { type: 'string' }, description: 'Field names that must be present and non-empty in every extracted item.' },
+      validate: { type: 'object', additionalProperties: true, description: 'Optional field type expectations: field -> string, number, boolean, or url. Validation reports coverage and the first errors without discarding partial extraction.' },
     },
     output: {
       schema: {
@@ -284,11 +438,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         additionalProperties: false,
         properties: {
           count: { type: 'number', required: true },
+          total: { type: 'number' },
           items: {
             type: 'array',
             required: true,
             items: { type: 'object', additionalProperties: true },
           },
+          validation: { type: 'object', additionalProperties: true },
         },
       },
       render: (_args, value) => [{
@@ -296,7 +452,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         // Compact, unlike the pretty-printed form this used to emit: two-space indentation
         // carries no information a model can use and cost 13.7% of a measured 39,559-character
         // result. The count leads so the caller can tell a short list from a capped one.
-        text: `${value.count} item(s):\n${JSON.stringify(value.items)}`,
+        text: `${value.count} item(s)${typeof value.total === 'number' && value.total !== value.count ? ` of ${value.total}` : ''}:\n${JSON.stringify(value.items)}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
       }],
     },
     timeoutMs,
@@ -311,8 +467,19 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         item: args.item,
         fields: Object.entries(fields).map(([name, selector]) => ({ name, selector })),
         ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
+        ...args.offset !== undefined ? { offset: args.offset } : {},
+        ...args.limit !== undefined ? { limit: args.limit } : {},
       }, exec.signal)
-      return { count: result.count, items: result.items.map(it => ({ ...it })) as never }
+      const items = result.items.map(it => ({ ...it })) as Record<string, unknown>[]
+      const validation = validateScrapeItems(
+        items,
+        Array.isArray(args.required) ? args.required.filter((name): name is string => typeof name === 'string') : [],
+        Object.fromEntries(Object.entries((args.validate ?? {}) as Record<string, unknown>).map(([name, rule]) => {
+          if (!['string', 'number', 'boolean', 'url'].includes(String(rule))) throw new Error(`dsh_browser_scrape: validate.${name} must be string, number, boolean, or url`)
+          return [name, rule as ScrapeValidationRule]
+        })),
+      )
+      return { count: result.count, total: result.total ?? result.count, items: items as never, ...validation !== undefined ? { validation: validation as never } : {} }
     },
   }))
 
@@ -375,7 +542,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
       await state.pendingPanelOpens.get(key)
-      const existing = state.sessionsByTask.get(key)
+      const existing = state.authority.sessionFor(key)
       assertCapability(carrierCapabilities(browser, state, key), 'screenshot',
         'Web 侧栏暂不支持截图：iframe 无法被网页静默截图 (panel surface unavailable). Use the CDP-backed DSH desktop sidebar with a connected desktop bridge for screenshots.')
       if (args.annotate === true && args.fullPage === true) throw new Error('annotate marks the viewport; drop fullPage or annotate')
@@ -442,19 +609,27 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       schema: {
         type: 'object',
         additionalProperties: false,
-        properties: { summary: { type: 'object', additionalProperties: true, required: true } },
+        properties: {
+          summary: { type: 'object', additionalProperties: true, required: true },
+          snapshotCost: { type: 'object', additionalProperties: true },
+        },
       },
       render: (_args, value) => {
         const row = value.summary as ProbeRow
-        return [{ type: 'text', text: [
+        const lines = [
           `${String(row.url)}`,
           `${String(row.title)}`,
           `${String(row.readyState)}, ${String(row.pending)} in flight, quiet ${String(row.quietMs)}ms`,
+          Number(row.humanGeneration) > 0 ? `human input generation ${String(row.humanGeneration)} (${String(row.humanKind || 'event')}, ${String(row.humanMs)}ms ago); re-read before assuming agent state` : 'no trusted human input observed',
           `${String(row.inputs)} input(s), ${String(row.buttons)} button(s), ${String(row.links)} link(s), scroll ${String(row.scrollY)}`,
           `viewport ${String(row.vpWidth)}×${String(row.vpHeight)} @${String(row.dpr)} (window ${String(row.winWidth)}×${String(row.winHeight)})`,
           row.selection ? `selection: ${String(row.selection)}` : 'no selection',
           String(row.text ?? ''),
-        ].join('\n') }]
+        ]
+        const cost = value.snapshotCost as { snapshots?: number; characters?: number; estimatedTokens?: number; diffCharacters?: number; fullCharacters?: number } | undefined
+        if (cost !== undefined) lines.push(`snapshot cost: ${String(cost.snapshots)} observation(s), ${String(cost.characters)} chars, ~${String(cost.estimatedTokens)} tokens`)
+        if (cost !== undefined && Number(cost.diffCharacters) > 0) lines.push(`diff output avoided ~${Math.max(0, Math.ceil((Number(cost.fullCharacters) - Number(cost.diffCharacters)) / 4))} tokens vs full snapshots`)
+        return [{ type: 'text', text: lines.join('\n') }]
       },
     },
     timeoutMs,
@@ -466,7 +641,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, key, agentOf(exec))
       await installProbe(browser, session, exec.signal)
       const summary = await probe<ProbeRow>(browser, session, 'summary', [], exec.signal)
-      return { summary }
+      const cost = state.snapshotCostByTask.get(key)
+      return { summary, ...cost !== undefined ? { snapshotCost: { ...cost } } : {} }
     },
   }))
 

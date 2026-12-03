@@ -1,3 +1,4 @@
+import '../helpers/register-fixture-compat-probes.mjs'
 import { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
 import { apply } from '../../src/tool-browser/index.ts'

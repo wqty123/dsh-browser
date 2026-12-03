@@ -1,11 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { BrowserTakeovers } from '../src/tool-browser/takeover.ts'
 import { TAKEOVER_ROUTE, TAKEOVER_TOOL } from '../src/takeover-protocol.ts'
 import { takeoverHost, until } from './fixtures/takeover-host.mjs'
 import { registerCarrierTakeover } from '../src/browser/takeover-target.ts'
+
+const executeHome = mkdtempSync(join(tmpdir(), 'dsh-execute-enabled-'))
+process.env.DSH_HOME = executeHome
+mkdirSync(join(executeHome, 'dsh-builtin-browser-host'), { recursive: true })
+writeFileSync(join(executeHome, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
 
 const registration = { operation: 'register', owner: 'owner', tabId: 'sidebar-tab', pageId: '42', url: 'https://example.test/challenge', active: true }
 

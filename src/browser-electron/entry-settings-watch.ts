@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import { carrierSettingsKey } from './entry-support.ts'
-import { settingsPath, type SettingsStore } from './settings-store.ts'
+import { settingsPath, type SettingsStore } from '../host/settings-store.ts'
 
 /**
  * Re-run the carrier choice when the settings FILE changes on disk.

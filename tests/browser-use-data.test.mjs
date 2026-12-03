@@ -1,16 +1,25 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // Data-first browsing on the code surface: data-source inspection, same-origin JSON fetches,
 // deterministic waits, and the title/alert half of the post-action line.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 
 import { apply } from '../lib/tool-browser/index.js'
 import { actionSummary } from '../lib/tool-browser/code-tool.js'
 import { formatDataSources } from '../lib/tool-browser/tools-debug.js'
-import { PROBE_INSTALL_SCRIPT, probeCallScript, pageOperationScript } from '../src/tool-browser/page-probe.ts'
+import { PROBE_INSTALL_SCRIPT, probeCallScript, pageOperationScript } from '../src/browser/page-probe.ts'
 import { poll } from '../src/tool-browser/probe-client.ts'
 import { chromiumPage } from './fixtures/chromium-page.mjs'
+
+const executeHome = mkdtempSync(join(tmpdir(), 'dsh-execute-enabled-'))
+process.env.DSH_HOME = executeHome
+mkdirSync(join(executeHome, 'dsh-builtin-browser-host'), { recursive: true })
+writeFileSync(join(executeHome, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
 
 function mount({ onClick } = {}) {
   const tools = new Map()

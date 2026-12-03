@@ -5,13 +5,13 @@
 
 import { type ToolRunContext, defineTool } from '@deepseek-ai/dsh-tools'
 import { TAKEOVER_TOOL, type TakeoverDecision, type TakeoverOutcome, type TakeoverSummary } from '../takeover-protocol.ts'
-import { clearLastOpen, getLastOpen } from '../browser-electron/open-slot.ts'
-import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
+import { clearLastOpen, getLastOpen } from '../host/open-slot.ts'
+import { assertAllowed, agentOf, taskKey, ensureSession, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { BrowserToolError } from './errors.ts'
 import { credentialSurrogates } from '../browser/credentials.ts'
 import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, type ProbeRow, runChecks } from './probe-client.ts'
 import { formatSnapshot } from './tools-observation.ts'
-import { openCredentialVault } from '../browser-electron/credential-vault.ts'
+import { openCredentialVault } from '../host/credential-vault.ts'
 
 /**
  * Define this module's tools for one apply.
@@ -36,6 +36,17 @@ const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { eval: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { check: { type: 'json', required: true } } },
 ] as const
+
+function evidenceUrl(value: unknown): string {
+  try {
+    const url = new URL(String(value))
+    url.username = ''
+    url.password = ''
+    url.hash = ''
+    for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
+    return url.toString()
+  } catch { return String(value) }
+}
 
 export function debugTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, takeovers, timeoutMs, maxWaitMs, execution } = scope
@@ -169,7 +180,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => false,
     async execute(_args, exec) {
       assertAllowed(state, 'dsh_browser_fill_saved_login', taskKey(exec))
-      const gates = execution.current().policy.gates
+      const gates = executionSnapshotFor(exec, execution).policy.gates
       if (!gates.agentPasswordFill) throw new BrowserToolError('browser: agent saved-password fill is switched off in settings (Browser → credentials)', 'BROWSER_CREDENTIAL_FILL_DISABLED')
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
@@ -178,7 +189,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const epochBefore = await browser.pageEpoch?.(session, exec.signal)
       const snapshot = await browser.snapshot(session, exec.signal)
       const origin = new URL(snapshot.url).origin
-      const vault = await openCredentialVault()
+      const vault = await openCredentialVault(undefined, undefined, { keyProtection: execution.live().preferences.credentials.keyProtection })
       const matches = vault.list(origin)
       if (matches.length !== 1) throw new BrowserToolError(matches.length === 0 ? 'browser: no saved login matches this exact origin' : 'browser: multiple saved logins match this origin; choose one in the browser chrome first', 'BROWSER_CREDENTIAL_FILL_AMBIGUOUS')
       const meta = matches[0]
@@ -205,7 +216,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         throw new BrowserToolError('browser: the approved document changed or cannot be verified', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
       }
       if (!execution.live().policy.gates.agentPasswordFill) throw new BrowserToolError('browser: agent saved-password fill was switched off while approval was pending', 'BROWSER_CREDENTIAL_FILL_DISABLED')
-      if (typeof browser.fillSavedLogin !== 'function') throw new BrowserToolError('browser: this carrier cannot broker saved-password fill', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
       if (Date.now() - approvedAt > 30_000) throw new BrowserToolError('browser: saved-password fill approval expired before use', 'BROWSER_CREDENTIAL_FILL_EXPIRED')
       const result = await browser.fillSavedLogin(session, { credentialId: meta.id, origin, expectedEpoch: epochBefore }, exec.signal)
       if (!result.ok) throw new BrowserToolError(`browser: saved-password fill failed: ${String(result.exception).slice(0, 200)}`, 'BROWSER_CREDENTIAL_FILL_PAGE_UNSAFE')
@@ -242,7 +252,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => false,
     async execute(args, exec) {
       assertAllowed(state, 'dsh_browser_auth', taskKey(exec))
-      const gates = execution.current().policy.gates
+      const gates = executionSnapshotFor(exec, execution).policy.gates
       if (args.action === 'flush' && !gates.credentialRead) {
         throw new BrowserToolError('browser: reading cookies is switched off in settings (Browser → credentials)', 'BROWSER_AUTH_DISABLED')
       }
@@ -323,6 +333,8 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       filter: { type: 'string', description: 'Only rows whose address contains this text.' },
       onlyFailures: { type: 'boolean', description: 'Only rows with status 0, or status >= 400.' },
       clear: { type: 'boolean', description: 'Clear the buffer before reading.' },
+      waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies are never included.' },
+      format: { type: 'string', enum: ['rows', 'har'], description: 'rows = compact text; har = HAR-like JSON evidence with timings/sizes and no response bodies.' },
     },
     output: {
       schema: {
@@ -330,10 +342,49 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         additionalProperties: false,
         properties: { entries: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true } },
       },
-      render: (_args, value) => {
+      render: (args, value) => {
         const rows = value.entries as ProbeRow[]
+        if (args.format === 'har') {
+          const entries = rows.map(row => {
+            const finalUrl = typeof row.finalUrl === 'string' && row.finalUrl !== '' ? evidenceUrl(row.finalUrl) : undefined
+            const decoded = row.decodedBytes !== undefined ? Number(row.decodedBytes) : Number(row.bytes || 0)
+            return {
+              startedDateTime: new Date(Number(row.at) || Date.now()).toISOString(),
+              time: Number(row.ms) || 0,
+              request: { method: String(row.method), url: evidenceUrl(row.url) },
+              response: {
+                status: Number(row.status) || 0,
+                ...finalUrl !== undefined ? { redirectURL: finalUrl } : {},
+                content: { size: decoded, mimeType: String(row.type || '') },
+                transferSize: row.kind === 'resource' && row.transferSize !== undefined ? Number(row.transferSize) : -1,
+                _dsh: {
+                  kind: String(row.kind || ''), protocol: String(row.protocol || ''), initiator: String(row.initiator || ''),
+                  redirected: row.redirected === true || finalUrl !== undefined,
+                  bodyIncluded: false,
+                },
+              },
+              timings: row.timing ?? {},
+            }
+          })
+          return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) }]
+        }
         if (rows.length === 0) return [{ type: 'text', text: 'No responses recorded yet.' }]
-        return [{ type: 'text', text: rows.map(row => `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
+        if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
+        return [{ type: 'text', text: rows.map(row => {
+          const parts = []
+          if (row.type !== undefined && row.type !== '') parts.push(String(row.type))
+          const bytes = Number(row.bytes || row.encodedBytes || 0)
+          if (bytes > 0) parts.push(`${bytes}B`)
+          if (row.protocol !== undefined && row.protocol !== '') parts.push(String(row.protocol))
+          if (row.initiator !== undefined && row.initiator !== '') parts.push(`init=${String(row.initiator)}`)
+          const timing = row.timing as unknown as Record<string, unknown> | undefined
+          for (const key of ['dns', 'connect', 'tls', 'ttfb', 'download']) {
+            const value = Number(timing?.[key] ?? 0)
+            if (value > 0) parts.push(`${key}=${value}ms`)
+          }
+          if (row.redirected === true || (row.finalUrl !== undefined && row.finalUrl !== '')) parts.push('redirected')
+          return `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}${parts.length > 0 ? ` [${parts.join(' ')}]` : ''}`
+        }).join('\n') }]
       },
     },
     timeoutMs,
@@ -601,7 +652,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_help',
-    description: 'Look up how to use this browser: a short topic index (locate, wait, batch, dialogs, network, verify, recovery, limits) or one topic\'s text. Use it instead of guessing when a call failed for a reason the error message explains only briefly.',
+    description: 'Look up how to use this browser: a short topic index (recipes, locate, wait, batch, dialogs, network, verify, recovery, limits) or one topic\'s text. Use it instead of guessing when a call failed for a reason the error message explains only briefly.',
     parameters: {
       topic: { type: 'string', description: 'One topic name; omit for the index.' },
     },
@@ -613,11 +664,12 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => true,
     async execute(args) {
       const topics: Record<string, string> = {
-        locate: 'Prefer dsh_browser_a11y (roles, names, states) or dsh_browser_snapshot (numbered elements), then click with {target:{by:"text"|css|xpath, value}}. Elements carry a stable CSS selector, so a click re-resolves the element instead of trusting an index that a re-render invalidates.',
+        recipes: 'Common flows: inspect = snapshot(diff after the first) or a11y -> click/type with semantic target -> wait/assert. Extract a repeated list = scrape with required/validate, then check validation coverage. Diagnose a failed submit = wait_for_response + network(waterfall when needed) + console. Login = auth/status first, exact-origin fill_saved_login only after fresh human approval; CAPTCHA/2FA = request_takeover, then re-read state. Download = download, keep its path/bytes/sha256 evidence, then call the delivery/upload tool separately. Shared control = state/diff warn on trusted human input; re-observe before acting on old refs.',
+        locate: 'Prefer dsh_browser_a11y (roles, names, states; use selector to scope large pages) or dsh_browser_snapshot (numbered elements), then click with {target:{by:"text"|css|xpath, value, index?}}. Ambiguous visible text is refused rather than guessed; use the error candidates to pass index explicitly or narrow with CSS. Elements carry a stable CSS selector when one can be derived.',
         wait: 'dsh_browser_wait waits for load + an optional URL/selector. dsh_browser_wait_for_response waits for a server answer (that is the "did it submit" wait). dsh_browser_console/network then explain what the page did.',
         batch: 'dsh_browser_do runs several steps in one call: open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
         dialogs: 'JavaScript dialogs are answered automatically (default: dismiss). dsh_browser_dialog reports them and can switch to "accept". A dialog from the browser itself (beforeunload, HTTP auth) is not covered — expect a stalled call there and reload.',
-        network: 'dsh_browser_network lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). Only fetch/XHR rows carry a real status.',
+        network: 'dsh_browser_network lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). Only fetch/XHR rows carry a real status. waterfall adds timing/size evidence; format=har returns a HAR-like JSON trace without response bodies.',
         verify: 'dsh_browser_assert asserts selector/text/url/js and returns evidence per assertion. Prefer it over reading a screenshot: "clicked" and "the form accepted it" are different claims, and a retry of an unverified submit can double it.',
         recovery: 'dsh_browser_reset_session closes this task\'s browser session without touching others. dsh_browser_refresh reloads the page. If a carrier was lost, the page context is gone: re-read the page before continuing, and never re-submit something whose result you did not verify.',
         limits: 'There is no CDP escape hatch and no network interception: the probe sees what the page sees. Downloads go through dsh_browser_download and a directory admission gate. Executing page JavaScript is a settings switch the model cannot lift.',
@@ -680,7 +732,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         const check = step.check
         return check !== null && typeof check === 'object' && typeof (check as { js?: unknown }).js === 'string'
       })
-      if (needsScript && !execution.current().policy.gates.execute) {
+      if (needsScript && !executionSnapshotFor(exec, execution).policy.gates.execute) {
         throw new BrowserToolError('browser: running page scripts is switched off in settings (Browser → actions); remove eval/wait_js/check.js steps', 'BROWSER_EXECUTE_DISABLED')
       }
       await installProbe(browser, session, exec.signal)
@@ -700,13 +752,13 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       let previousUrl = await currentUrl()
 
       /** Resolve a target: a string is visible text; an object passes through. */
-      const asTarget = (value: unknown): { by: 'css' | 'text' | 'xpath'; value: string } | undefined => {
+      const asTarget = (value: unknown): { by: 'css' | 'text' | 'xpath'; value: string; index?: number } | undefined => {
         if (typeof value === 'string' && value !== '') return { by: 'text', value }
         if (value !== null && typeof value === 'object') {
-          const raw = value as { by?: unknown; value?: unknown }
+          const raw = value as { by?: unknown; value?: unknown; index?: unknown }
           if (typeof raw.value === 'string' && raw.value !== '') {
             const by = raw.by === 'css' || raw.by === 'xpath' || raw.by === 'text' ? raw.by : 'text'
-            return { by, value: raw.value }
+            return { by, value: raw.value, ...typeof raw.index === 'number' ? { index: raw.index } : {} }
           }
         }
         return undefined
@@ -732,9 +784,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             detail = url
           } else if (kind === 'tap') {
             const target = asTarget((value as { target?: unknown })?.target ?? value)
-            if (target === undefined) throw new Error('tap needs a target (text, or {by, value})')
+            if (target === undefined) throw new Error('tap needs a target (text, or {by, value, index?})')
             if (autoDismiss) {
-              const rect = await probeLive<{ x?: number; y?: number; described?: string } | null>(browser, session, 'find', [{ [target.by]: target.value }], exec.signal)
+              const rect = await probeLive<{ x?: number; y?: number; described?: string } | null>(browser, session, 'find', [{ [target.by]: target.value, ...target.index !== undefined ? { index: target.index } : {} }], exec.signal)
               if (rect && typeof rect.x === 'number' && typeof rect.y === 'number') {
                 const cover = await probeLive<{ covers?: string | null; dismiss?: { label?: string; x?: number; y?: number } | null }>(browser, session, 'overlayAt', [rect.x, rect.y], exec.signal)
                 if (cover?.dismiss && typeof cover.dismiss.x === 'number' && typeof cover.dismiss.y === 'number') {

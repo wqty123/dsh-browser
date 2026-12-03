@@ -33,9 +33,9 @@ import { join } from 'node:path'
 import { acquireProfileLease, type ProfileLease } from './profile-lease.ts'
 import { watchForeground, type ForegroundEvent, type ForegroundWatch, type ForegroundWatcher } from './foreground-watch.ts'
 import { BrowserProcessOwnership, type ProcessOwnershipOptions } from './process-ownership.ts'
-// Type-only: settings-store imports BrowserChannel from here, so a value import would be a cycle.
-// `hasDisplay` lives here instead of there for the same reason — it is a runtime function.
+// Type-only carrier vocabulary; the settings contract owns the persisted values.
 import type { HeadlessMode } from './system-browser-types.ts'
+import type { BrowserChannel as SettingsBrowserChannel } from '../browser/settings.ts'
 
 /**
  * How long a killed browser is given to actually exit before the launch proceeds.
@@ -110,7 +110,7 @@ import type { CarrierPage } from '../browser/types.ts'
 import { readTabHandle, resolveSessionHandle, resolveTabHandle, sessionWireId, tabWireId, type BrowserSessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 
 /** Which browser the user asked for. */
-export type BrowserChannel = 'bundled' | 'electron' | 'chrome' | 'edge' | 'auto' | 'sidebar'
+export type BrowserChannel = SettingsBrowserChannel
 
 /** A resolved browser installation. */
 export interface DetectedBrowser {
@@ -137,9 +137,8 @@ export function isBrowserProduct(product: unknown): boolean {
  * Whether this process has somewhere to draw a window.
  *
  * The same test Chromium makes: with neither `DISPLAY` nor `WAYLAND_DISPLAY` set it cannot open a
- * window and exits with "could not connect to display". Declared here rather than in
- * settings-store because that module imports from this one, and a value import back would be a
- * cycle; the equivalent export there delegates to this.
+ * window and exits with "could not connect to display". Declared here because display detection is a carrier-launch fact,
+ * not part of the settings document contract.
  * @param env - the environment to inspect; defaults to the current process.
  * @returns true when a display is advertised.
  */
@@ -159,10 +158,11 @@ export function hasDisplay(env: NodeJS.ProcessEnv = process.env): boolean {
  * as issue #32: every `dsh_browser_*` call failed, with nothing in the message pointing at the
  * display.
  *
- * `auto` therefore launches headless exactly when there is no display, which leaves desktop and
- * sidebar users with the visible window they expect. An environment override wins over the setting
- * so an operator can fix a running deployment without editing settings: `DSH_BROWSER_HEADLESS=1`
- * forces headless, `=0` forces a window.
+ * `auto` therefore launches headless when there is no display; the composition root may further
+ * resolve `auto` to headless for a positively unattended execution surface. Desktop and sidebar
+ * users keep the visible window they expect. An environment override
+ * wins over the setting so an operator can fix a running deployment without editing settings:
+ * `DSH_BROWSER_HEADLESS=1` forces headless, `=0` forces a window.
  * @param mode - the configured mode.
  * @param env - the environment to inspect; defaults to the current process.
  * @returns whether to launch headless, and a one-line reason for the log.

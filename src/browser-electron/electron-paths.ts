@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { dshHome } from './paths.ts'
+import { dshHome } from '../host/paths.ts'
 import { fileURLToPath } from 'node:url'
 
 /**

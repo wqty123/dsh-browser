@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { pairedRoute } from '../lib/browser-electron/authenticated-route.js'
+import { pairedRoute } from '../lib/host/authenticated-route.js'
 import { handlePreviewFrame, handlePreviewSessions, PREVIEW_ROUTE, PREVIEW_SESSIONS_ROUTE } from '../lib/browser-electron/preview-route.js'
 
 async function serve(connection, run, getPeer) {

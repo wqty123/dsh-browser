@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
-import { DEFAULT_SETTINGS } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 /** Record native browser input separately from fixed viewport inspection. */
@@ -31,7 +31,7 @@ async function recordingProvider(onMouse = async () => {}) {
   }
   const provider = new ElectronBrowserProvider(host, {
     execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, ui: { ...DEFAULT_SETTINGS.ui, quiet: true } })),
-    history: { enabled: false },
+
   })
   const session = await provider.open('pointer-input-regression')
   return {
@@ -123,8 +123,11 @@ test('click settles cursor paint before mouseMoved/mousePressed/mouseReleased an
     if (command.method === 'Input.dispatchMouseEvent') return command.params.type
     if (command.method === 'Runtime.evaluate' && String(command.params?.expression).includes('__dsh_agent_cursor__')) return 'cursor'
     if (command.method === 'Runtime.evaluate' && String(command.params?.expression).includes('scrollIntoView')) return 'locate'
+    // Probe bookkeeping is input metadata, not page feedback; ordering matters among the
+    // locate/cursor/mouse steps themselves.
+    if (command.method === 'Runtime.evaluate' && String(command.params?.expression).includes('__dshProbe')) return undefined
     return command.method
-  })
+  }).filter(step => step !== undefined)
   assert.deepEqual(sequence, ['locate', 'cursor', 'mouseMoved', 'mousePressed', 'mouseReleased'],
     'cursor paint must settle before mouse events so it never interleaves between move and press')
   const locateExpr = String(check.commands[0].params.expression)

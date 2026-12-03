@@ -13,8 +13,20 @@ export async function chromiumPage(t) {
   const exited = once(chrome, 'exit')
   let socket
   t.after(async () => {
-    socket?.close(); chrome.kill(); await exited
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    socket?.close(); chrome.kill()
+    if (await Promise.race([exited.then(() => true), new Promise(resolve => setTimeout(resolve, 1000, false))]) !== true) {
+      chrome.kill('SIGKILL')
+      await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 1000))])
+    }
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+        break
+      } catch (error) {
+        if (attempt === 19) console.warn(`browser test profile cleanup incomplete: ${error.message}`)
+        else await new Promise(resolve => setTimeout(resolve, 100))
+      }
+    }
   })
   const endpoint = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Chromium debugging endpoint unavailable')), 10000)

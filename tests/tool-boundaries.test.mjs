@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, symlink, unlink, truncate } from 'node:fs/promises'
@@ -5,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import vm from 'node:vm'
 import { apply } from '../lib/tool-browser/index.js'
-import { pageOperationScript } from '../lib/tool-browser/page-probe.js'
+import { pageOperationScript } from '../lib/browser/page-probe.js'
 
 const root = await mkdtemp(join(tmpdir(), 'dsh-tool-boundaries-'))
 process.env.DSH_HOME = root
@@ -152,6 +153,9 @@ test('batch accepts the documented object forms and the existing shorthand', asy
     execute: async () => ({ ok: true, value: 'script result' }),
     pageOperation: async (_s, request) => ({ ok: true, value: request.operation === 'text' ? 'true' : request.operation === 'url' ? '"https://fixture.test/page"' : request.operation === 'probe' ? '{"pending":0,"quietMs":500}' : 3 }),
   }
+  const dir = join(root, 'dsh-builtin-browser-host')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
   const { run } = await mount(browser)
   calls.length = 0
   const value = await run('do', { autoDismiss: false, steps: [

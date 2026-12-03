@@ -14,10 +14,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createFakeBrowser } from './fixtures/fake-cdp-browser.mjs'
-import { DEFAULT_SETTINGS, resolveSettings } from '../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS, resolveSettings } from '../lib/host/settings-store.js'
 
 const systemBrowser = ['system-browser-detection.ts','system-browser-lifecycle.ts','system-browser.ts'].map(name => readFileSync(new URL(`../src/browser-electron/${name}`, import.meta.url), 'utf8')).join('\n')
-const settingsStore = readFileSync(new URL('../src/browser-electron/settings-store.ts', import.meta.url), 'utf8')
+const settingsContract = readFileSync(new URL('../src/browser/settings.ts', import.meta.url), 'utf8')
 const systemBrowserTypes = readFileSync(new URL('../src/browser-electron/system-browser-types.ts', import.meta.url), 'utf8')
 
 /** A child-process stub the launcher returns; the host only reads exit codes off it. */
@@ -59,18 +59,27 @@ async function capturedArgs(headlessMode, quiet = false, exited = true) {
 test('a display-less host gets headless, a display gets a window', async () => {
   // The setting exists in the manifest, defaults to auto, and `auto` is resolved from the
   // environment rather than guessed.
-  assert.match(settingsStore, /readonly headless: HeadlessMode/, 'the setting is declared')
+  assert.match(settingsContract, /readonly headless: HeadlessMode/, 'the setting is declared')
   assert.equal(DEFAULT_SETTINGS.browser.headless, 'auto', 'and defaults to auto')
   assert.equal(DEFAULT_SETTINGS.browser.channel, 'sidebar', 'external windows require explicit opt-in')
   assert.equal(resolveSettings({ browser: {} }).browser.headless, 'auto', 'missing persisted settings retain auto')
-  assert.match(systemBrowserTypes, /export type HeadlessMode = 'auto' \| 'headless' \| 'windowed'/,
+  assert.match(settingsContract, /export const HEADLESS_MODES = \['auto', 'headless', 'windowed'\]/,
     'three modes, not a boolean — a JSON document mixing strings and booleans is ambiguous')
+  assert.match(systemBrowserTypes, /SettingsHeadlessMode/, 'the carrier consumes the contract vocabulary rather than redefining it')
   // Booleans are still accepted, because "headless: true" is what a person writes first.
-  assert.match(settingsStore, /if \(value === true\) return 'headless'/, 'true maps to headless')
-  assert.match(settingsStore, /if \(value === false\) return 'windowed'/, 'false maps to windowed')
+  assert.match(settingsContract, /if \(value === true\) return 'headless'/, 'true maps to headless')
+  assert.match(settingsContract, /if \(value === false\) return 'windowed'/, 'false maps to windowed')
   // And a display-less host must actually be detected, on POSIX only.
   assert.match(systemBrowser, /env\.DISPLAY/, 'DISPLAY is read')
   assert.match(systemBrowser, /env\.WAYLAND_DISPLAY/, 'WAYLAND_DISPLAY is read')
+})
+
+test('execution surface is classified from positive evidence', async () => {
+  const { browserExecutionSurface } = await import('../lib/browser-electron/execution-scene.js')
+  assert.equal(browserExecutionSurface({ headlessCli: true, interactiveSurface: false }), 'one-shot')
+  assert.equal(browserExecutionSurface({ headlessCli: false, interactiveSurface: true }), 'interactive')
+  assert.equal(browserExecutionSurface({ headlessCli: false, interactiveSurface: false }), 'unknown',
+    'unknown evidence preserves the interactive default instead of guessing')
 })
 
 test('the headless launch carries the switches a server needs', async () => {

@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { BrowserRuntime } from '../../lib/browser/runtime.js'
 import { DesktopBridgeViewHost } from '../../lib/browser-electron/desktop-bridge-host.js'
 import { ElectronBrowserProvider } from '../../lib/browser-electron/provider.js'
-import { createReferenceRouteHandlers } from '../../lib/browser-electron/reference-route.js'
+import { createReferenceRouteHandlers } from '../../lib/browser-reference/reference-route.js'
 import { createReferenceService } from '../../lib/browser-reference/service.js'
 import { ReferenceStore, manifestHashOf } from '../../lib/browser-reference/store.js'
 

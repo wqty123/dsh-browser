@@ -14,9 +14,11 @@
         "reasonCodes": []
       },
       "dsh_browser_execute": {
-        "visible": true,
-        "status": "available",
-        "reasonCodes": []
+        "visible": false,
+        "status": "unavailable",
+        "reasonCodes": [
+          "execute-gate-off"
+        ]
       },
       "dsh_browser_auth": {
         "visible": true,
@@ -31,9 +33,11 @@
         "reasonCodes": []
       },
       "dsh_browser_execute": {
-        "visible": true,
-        "status": "available",
-        "reasonCodes": []
+        "visible": false,
+        "status": "unavailable",
+        "reasonCodes": [
+          "execute-gate-off"
+        ]
       },
       "dsh_browser_auth": {
         "visible": true,
@@ -48,9 +52,11 @@
         "reasonCodes": []
       },
       "dsh_browser_execute": {
-        "visible": true,
-        "status": "available",
-        "reasonCodes": []
+        "visible": false,
+        "status": "unavailable",
+        "reasonCodes": [
+          "execute-gate-off"
+        ]
       },
       "dsh_browser_auth": {
         "visible": true,
@@ -71,7 +77,7 @@
         "visible": false,
         "status": "unavailable",
         "reasonCodes": [
-          "carrier-capability-unavailable"
+          "execute-gate-off"
         ]
       },
       "dsh_browser_auth": {
@@ -90,10 +96,10 @@
         ]
       },
       "dsh_browser_execute": {
-        "visible": true,
-        "status": "unknown",
+        "visible": false,
+        "status": "unavailable",
         "reasonCodes": [
-          "carrier-capability-unknown"
+          "execute-gate-off"
         ]
       },
       "dsh_browser_auth": {
@@ -143,7 +149,7 @@
   },
   "settingsGates": {
     "defaults": {
-      "execute": true,
+      "execute": false,
       "download": true,
       "credentialRead": true,
       "credentialWrite": true,

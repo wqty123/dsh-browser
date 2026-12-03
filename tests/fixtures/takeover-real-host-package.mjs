@@ -1,3 +1,4 @@
+import '../helpers/register-fixture-compat-probes.mjs'
 import { createRequire } from 'node:module'
 import { readFile, writeFile, mkdir, cp, symlink } from 'node:fs/promises'
 import { join, dirname, basename } from 'node:path'

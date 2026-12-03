@@ -83,9 +83,20 @@ function createFakeBrowser(options = {}) {
       const { frames, rest } = decodeFrames(buffered)
       buffered = rest
       for (const frame of frames) {
+        if (frame.opcode === 0x8) {
+          if (options.ignoreClose !== true) {
+            const replyClose = () => {
+              socket.write(encodeFrame('', 0x8), () => socket.end())
+            }
+            if (options.closeReplyDelayMs) setTimeout(replyClose, options.closeReplyDelayMs)
+            else replyClose()
+          }
+          continue
+        }
+        if (frame.opcode !== 0x1) continue
         let message
         try {
-          message = JSON.parse(frame)
+          message = JSON.parse(frame.data)
         } catch {
           continue
         }
@@ -219,28 +230,31 @@ function decodeFrames(buffer) {
       payloadLength = Number(buffer.readBigUInt64BE(start))
       start += 8
     }
+    const opcode = buffer[offset] & 0x0f
     const mask = masked ? buffer.subarray(start, start + 4) : undefined
     if (masked) start += 4
     if (start + payloadLength > buffer.length) break
     const payload = buffer.subarray(start, start + payloadLength)
+    let data = ''
     if (mask !== undefined) {
       const unmasked = Buffer.alloc(payload.length)
       for (let i = 0; i < payload.length; i++) unmasked[i] = payload[i] ^ mask[i % 4]
-      frames.push(unmasked.toString('utf8'))
+      data = unmasked.toString('utf8')
     } else {
-      frames.push(payload.toString('utf8'))
+      data = payload.toString('utf8')
     }
+    frames.push({ opcode, data })
     offset = start + payloadLength
   }
   return { frames, rest: buffer.subarray(offset) }
 }
 
-/** Encode one unmasked text frame (the server side is not required to mask). */
-function encodeFrame(text) {
+/** Encode one unmasked frame (the server side is not required to mask). */
+function encodeFrame(text, opcode = 0x1) {
   const payload = Buffer.from(text, 'utf8')
-  if (payload.length < 126) return Buffer.concat([Buffer.from([0x81, payload.length]), payload])
+  if (payload.length < 126) return Buffer.concat([Buffer.from([0x80 | opcode, payload.length]), payload])
   const header = Buffer.alloc(4)
-  header[0] = 0x81
+  header[0] = 0x80 | opcode
   header[1] = 126
   header.writeUInt16BE(payload.length, 2)
   return Buffer.concat([header, payload])

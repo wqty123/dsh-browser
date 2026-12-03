@@ -1,9 +1,9 @@
 import { EXTENSION_READY_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { ExtensionBrowserViewHost } from './extension-browser.ts'
 import type { NativeBrowserClient } from '../../native-host/client.mjs'
-import type { ElectronBrowserViewHost, ElectronViewHandle, QuietRevealOptions } from './provider.ts'
+import type { ElectronBrowserViewHost, ElectronViewHandle, PresentOptions, QuietRevealOptions } from './provider.ts'
 import { readTabHandle, sessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
-import type { BrowserSessionId } from '../browser/types.ts'
+import { BrowserError, type BrowserSessionId } from '../browser/types.ts'
 
 export async function extensionReady(connect: () => Promise<void>, milliseconds = EXTENSION_READY_TIMEOUT_MS): Promise<boolean> {
   const deadline = Date.now() + milliseconds
@@ -59,6 +59,23 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
     return view.ready.host.viewMaterialized?.(view.ready.handle) ?? true
   }
 
+
+  showView(handle: ElectronViewHandle, label?: string, options?: PresentOptions): void {
+    const view = this.mapped.get(handle.id)
+    if (view?.real === undefined) return
+    void view.real.then(real => {
+      if (!view.dead && !this.released) real.host.showView?.(real.handle, label, options)
+    }).catch(() => {})
+  }
+
+  async presentView(handle: ElectronViewHandle, label?: string, options?: PresentOptions): Promise<void> {
+    const view = this.mapped.get(handle.id)
+    if (view?.real === undefined) throw new Error('browser view is not materialized')
+    const real = await view.real
+    if (view.dead || this.released) throw new Error('browser view was released')
+    await real.host.presentView?.(real.handle, label, options)
+  }
+
   async revealQuietWindow(handle: ElectronViewHandle, options?: QuietRevealOptions): Promise<boolean> {
     const real = await this.mapped.get(handle.id)?.real?.catch(() => undefined)
     return await real?.host.revealQuietWindow?.(real.handle, options) === true
@@ -86,17 +103,27 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
   createView(id: BrowserTabWireId): ElectronViewHandle {
     if (this.mapped.has(id)) throw new Error('browser view already exists')
     const view: { handle: ElectronViewHandle; real?: Promise<{ host: ElectronBrowserViewHost; handle: ElectronViewHandle }>; ready?: { host: ElectronBrowserViewHost; handle: ElectronViewHandle }; dead: boolean } = {
-      dead: false, handle: { id, supportsCdpJpeg: true, sendCommand: async (method, params, options) => {
+      dead: false,
+      handle: {
+        id,
+        supportsCdpJpeg: true,
+        sendCommand: async (method, params, options) => (await realHandle()).sendCommand(method, params, options),
+        download: async (url, savePath, options) => {
+          const handle = await realHandle()
+          if (typeof handle.download !== 'function') throw new BrowserError('browser: the selected carrier does not provide file downloads', 'BROWSER_DOWNLOAD_UNSUPPORTED')
+          await handle.download(url, savePath, options)
+        },
+      },
+    }
+    const realHandle = async (): Promise<ElectronViewHandle> => {
+      if (view.dead || this.released) throw new Error('browser view was released')
+      view.real ??= this.route(sessionWireId(readTabHandle(id))).then(host => {
         if (view.dead || this.released) throw new Error('browser view was released')
-        view.real ??= this.route(sessionWireId(readTabHandle(id))).then(host => {
-          if (view.dead || this.released) throw new Error('browser view was released')
-          const real = { host, handle: host.createView(id) }
-          view.ready = real
-          return real
-        })
-        const real = await view.real
-        return real.handle.sendCommand(method, params, options)
-      } },
+        const real = { host, handle: host.createView(id) }
+        view.ready = real
+        return real
+      })
+      return (await view.real).handle
     }
     this.mapped.set(id, view)
     return view.handle
@@ -130,10 +157,15 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
     try { await (await this.routes.get(scope))?.retireSession?.(scope) }
     finally { this.routes.delete(scope); this.decisions.delete(scope) }
   }
-  dispose() {
-    if (this.released) return
+  private disposal: Promise<void> | undefined
+
+  dispose(): Promise<void> {
+    if (this.disposal !== undefined) return this.disposal
     this.released = true
     for (const view of [...this.mapped.values()]) this.destroyView(view.handle)
-    this.extension.dispose(); this.fallback.dispose?.()
+    this.disposal = (async () => {
+      try { this.extension.dispose() } finally { await this.fallback.dispose?.() }
+    })()
+    return this.disposal
   }
 }

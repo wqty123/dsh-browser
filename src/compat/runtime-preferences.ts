@@ -1,4 +1,4 @@
-import type { BrowserSettings } from '../browser-electron/settings-store.ts'
+import type { BrowserSettings } from '../browser/settings.ts'
 import { RUNTIME_PREFERENCES_SCHEMA, type RuntimePreferencesSnapshot } from './contracts.ts'
 import { factHash } from './fact-utils.ts'
 
@@ -16,20 +16,27 @@ export function compileRuntimePreferencesSnapshot(settings: BrowserSettings, cre
   })
   const vision = Object.freeze({ strategy: settings.vision.strategy })
   const cookies = Object.freeze({ persist: settings.cookies.persist })
+  const credentials = Object.freeze({ keyProtection: settings.credentials.keyProtection })
   const delivery = Object.freeze({
     tool: settings.delivery.tool,
     args: Object.freeze({ ...settings.delivery.args }),
     onFail: settings.delivery.onFail,
     sites: Object.freeze({ ...settings.delivery.sites }),
   })
+  const downloads = Object.freeze({
+    allowExecutables: settings.downloads.allowExecutables,
+    allowedExtensions: Object.freeze([...settings.downloads.allowedExtensions]),
+  })
   return Object.freeze({
     schema: RUNTIME_PREFERENCES_SCHEMA,
-    revision: factHash({ history, ui, vision, cookies, delivery }),
+    revision: factHash({ history, ui, vision, cookies, credentials, delivery, downloads }),
     history,
     ui,
     vision,
     cookies,
+    credentials,
     delivery,
+    downloads,
     createdAt,
   })
 }

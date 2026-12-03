@@ -5,18 +5,20 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { BROWSER_PROFILE_DIR, COOKIE_STATUS_ROUTE, CREDENTIALS_ROUTE, SETTINGS_ROUTE } from '../../assets/browser-policy.mjs'
 import { carrierSettingsKey } from './entry-support.ts'
-import type { SettingsStore } from './settings-store.ts'
-import { sameOrigin } from './settings-route.ts'
+import type { SettingsStore } from '../host/settings-store.ts'
+import { sameOrigin } from '../host/origin-admission.ts'
 import {
   authenticatedRoute,
+  isDirectLoopback,
   pairedRoute,
   type BrowserConnection,
   type BrowserHttpHandler,
   type BrowserPairingConnection,
-} from './authenticated-route.ts'
-import { writeJsonText } from './json-reply.ts'
-import { readTextBody } from './http-body.ts'
+} from '../host/authenticated-route.ts'
+import { writeJsonText } from '../host/json-reply.ts'
+import { readTextBody } from '../host/http-body.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
+import { openCredentialVault } from '../host/credential-vault.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
 
 /**
@@ -122,7 +124,7 @@ export function installSettingsRoute(
         kind: 'exact',
         path: CREDENTIALS_ROUTE,
         auth: 'required',
-        handler: authenticated(ctx, (request, response) => handleCredentialsRequest(request, response)),
+        handler: authenticated(ctx, (request, response) => handleCredentialsRequest(request, response, () => openCredentialVault(undefined, undefined, { keyProtection: settings.get().credentials.keyProtection }))),
       }, 'dsh-builtin-browser: credentials'))
       host.effect(() => host.webServer.register({
         kind: 'exact',
@@ -173,6 +175,13 @@ export async function handleSettingsRequest(
   try {
     const text = await readTextBody(request)
     const patch: unknown = text.trim() === '' ? {} : JSON.parse(text)
+    // Retention and persistence of forensic evidence are machine-local security controls. A
+    // forwarded operator may change ordinary settings remotely, but must not erase or suppress
+    // the audit trail of the machine that actually ran the actions.
+    if (typeof patch === 'object' && patch !== null && Object.prototype.hasOwnProperty.call(patch, 'audit') && !isDirectLoopback(request)) {
+      json(403, { ok: false, error: 'audit-settings-require-local-request' })
+      return
+    }
     const before = carrierSettingsKey(settings.get())
     const updated = settings.update(patch)
     // Changed carrier settings are a request to switch carriers, not just values to store. The

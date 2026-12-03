@@ -95,6 +95,6 @@ test('the resolve scripts agree about searching every root', async () => {
   assert.match(resolveScript, /contentDocument/, 'it descends into same-origin iframes')
   // Called, not merely defined: an unused collector would satisfy a looser check while leaving
   // the resolve path on the top document.
-  assert.match(resolveScript, /const roots = allRoots\(\)/, 'it USES the collector rather than the bare document')
-  assert.match(resolveScript, /seen\.has\(doc\)/, 'the collector guards against revisiting a root')
+  assert.match(resolveScript, /const roots = __dshRoots\(\)/, 'it USES the collector rather than the bare document')
+  assert.match(resolveScript, /seen\.has\(root\)/, 'the collector guards against revisiting a root')
 })

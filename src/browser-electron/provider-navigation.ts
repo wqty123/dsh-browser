@@ -1,10 +1,10 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import { setLastOpen } from './open-slot.ts'
 import { forgetCursor } from './virtual-cursor.ts'
 import { documentReady, mainDocument, type DocumentIdentity } from './document-readiness.ts'
-import type { BrowserOpenRequest, BrowserSessionId } from '../browser/types.ts'
+import type { BrowserExecuteResult, BrowserOpenRequest, BrowserSessionId } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { epochUrl } from '../browser/invocation.ts'
+import { fillLoginScript } from './fill-login-script.ts'
 import { PROVIDER_TIMEOUTS, CDP_PAGE_NAVIGATE, delay, withTimeout, handleSendEvaluate, type ElectronViewHandle, type Tab, type Session, type CdpNavigateParams } from './provider-core.ts'
 import { ProviderTabs } from './provider-tabs.ts'
 
@@ -13,8 +13,8 @@ const SETTLE_POLL_MS = 25
 
 export abstract class ProviderNavigation extends ProviderTabs {
   async openUrl(session: BrowserSessionId, request: BrowserOpenRequest, signal?: AbortSignal): Promise<void> {
-    try { setLastOpen(request.url, Date.now()) } catch { /* best effort */ }
     const s = this.session(session)
+    if (request.presentation !== undefined) s.presentation = request.presentation
     await this.prepareCarrier(signal, s.id)
     if (request.newTab === true) {
       this.newTab(s)
@@ -32,12 +32,12 @@ export abstract class ProviderNavigation extends ProviderTabs {
     const transaction = this.beginNavigation(tab, signal)
     const { navigation } = transaction
     signal = transaction.signal
-    if (request.newTab !== true && await this.adoptMatchingPage(s, request.url, tab, navigation, signal)) return
-    await this.navigateTab(s, tab, request.url, navigation, signal)
+    if (request.newTab !== true && await this.adoptMatchingPage(s, request.url, tab, navigation, signal, s.presentation !== 'background')) return
+    await this.navigateTab(s, tab, request.url, navigation, signal, s.presentation !== 'background')
   }
 
   /** Active main-document epoch, or undefined when the view has no live acknowledged document. */
-  async pageEpoch(session: BrowserSessionId, signal?: AbortSignal): Promise<import('../browser/invocation.ts').PageEpoch | undefined> {
+  protected async pageEpochOperation(session: BrowserSessionId, signal?: AbortSignal): Promise<import('../browser/invocation.ts').PageEpoch | undefined> {
     try {
       const tab = this.activeTab(this.session(session))
       if (this.host.viewMaterialized?.(tab.handle) === false) return undefined
@@ -51,8 +51,30 @@ export abstract class ProviderNavigation extends ProviderTabs {
     }
   }
 
+  /** Fill one vault credential without returning its password through the provider seam. */
+  protected async fillSavedLoginOperation(session: BrowserSessionId, request: { readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    if (request.expectedEpoch !== undefined) {
+      const currentEpoch = await this.pageEpochOperation(session, signal)
+      if (currentEpoch === undefined || JSON.stringify(currentEpoch) !== JSON.stringify(request.expectedEpoch)) return { ok: false, exception: 'approved document changed or is unavailable' }
+    }
+    if (this.config.credentialReader === undefined) {
+      throw new BrowserError('browser: carrier has no host credential broker', 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
+    }
+    const credential = await this.config.credentialReader(
+      request.credentialId,
+      request.origin,
+      this.executionSource?.live().preferences.credentials.keyProtection ?? 'auto',
+    )
+    try {
+      return await this.evaluatePage(session, { script: fillLoginScript(credential.username, credential.password, request.origin), args: [] }, signal, true)
+    } finally {
+      credential.password = ''
+    }
+  }
+
+
   /** Navigate the active tab's view to a URL, honoring HTTP(S)-only admission. */
-  async navigate(session: BrowserSessionId, request: { readonly url: string }, signal?: AbortSignal): Promise<void> {
+  protected async navigate(session: BrowserSessionId, request: { readonly url: string }, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
     await this.prepareCarrier(signal, s.id)
     const tab = this.activeTab(s)
@@ -81,7 +103,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
     }
   }
 
-  private async navigateTab(s: Session, tab: Tab, url: string, navigation: symbol, signal?: AbortSignal): Promise<void> {
+  private async navigateTab(s: Session, tab: Tab, url: string, navigation: symbol, signal?: AbortSignal, user = false): Promise<void> {
     const { handle } = tab
     this.checkNavigation(tab, navigation)
     try {
@@ -142,7 +164,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
       this.checkNavigation(tab, navigation)
       this.record(s, 'navigate', { url }, true)
       this.recordVisit(s, handle)
-      this.showActive(s, true)
+      this.showActive(s, true, user)
     } catch (error) {
       const code = (error as { code?: string })?.code
       if (tab.navigation === navigation && (code === 'BROWSER_DOCUMENT_TIMEOUT' || code === 'BROWSER_DOCUMENT_UNACKNOWLEDGED')) {
@@ -284,17 +306,17 @@ export abstract class ProviderNavigation extends ProviderTabs {
   }
 
   /** Go back in the active tab's history. */
-  async back(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
+  protected async back(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
     return this.historyStep(session, -1, signal)
   }
 
   /** Go forward in the active tab's history. */
-  async forward(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
+  protected async forward(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
     return this.historyStep(session, 1, signal)
   }
 
   /** Reload the active tab. */
-  async reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
+  protected async reload(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     const { handle } = tab

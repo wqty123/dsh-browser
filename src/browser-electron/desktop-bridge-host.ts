@@ -2,7 +2,7 @@ import { CARRIER_CALL_TIMEOUT_MS, CARRIER_DOWNLOAD_TIMEOUT_MS, CARRIER_PROBE_TIM
 /** Drive the visible sidebar guest through canonical, bridge-bound handles. */
 import { BridgeConnection, type BridgeEndpoint } from './bridge-connection.ts'
 import { readFileSync } from 'node:fs'
-import { bridgeEndpointPath } from './paths.ts'
+import { bridgeEndpointPath } from '../host/paths.ts'
 import { randomUUID } from 'node:crypto'
 import { readTabHandle, resolveSessionHandle, resolveTabHandle, sessionWireId, tabWireId, type BrowserSessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import type { CommandOptions, ElectronBrowserViewHost, ElectronViewHandle, BrowserUserAction } from './provider.ts'
@@ -13,6 +13,8 @@ export { bridgeEndpointPath }
 
 const PANEL_NOT_DISPLAYED = 'panel-not-displayed'
 const PANEL_INITIALIZING = 'panel-initializing'
+/** Time the client leaves for the bridge's own timeout answer after the operation deadline. */
+const BRIDGE_REPLY_GRACE_MS = 2_000
 
 export class BrowserPanelNotDisplayedError extends Error {
   readonly code: string
@@ -173,8 +175,22 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
         const navigation = await this.guestFor(id, url, options, check)
         check()
         if (navigation !== undefined) return navigation
-        const answer = await this.connection.call({ op: 'cdp', handle: id, method, params })
-        if (answer.ok !== true) throw Object.assign(new Error(`dsh-builtin-browser: sidebar command failed: ${String(answer.error)}`), { code: answer.code })
+        const operationMs = options?.deadline === undefined ? CARRIER_CALL_TIMEOUT_MS : Math.max(1, options.deadline - Date.now())
+        const answer = await this.connection.call({
+          op: 'cdp',
+          handle: id,
+          method,
+          params,
+          ...options?.deadline === undefined ? {} : { deadline: options.deadline },
+        }, operationMs + BRIDGE_REPLY_GRACE_MS)
+        if (answer.ok !== true) {
+          const message = `dsh-builtin-browser: sidebar command failed: ${String(answer.error)}`
+          const error = new Error(message)
+          // Newer bridges mark command expiry as a code. The text fallback keeps an older installed
+          // bridge compatible: without it the provider sees a generic failure and skips quarantine.
+          if (answer.code === 'BROWSER_CDP_TIMEOUT' || /did not answer within \d+ms/u.test(String(answer.error ?? ''))) error.name = 'TimeoutError'
+          throw Object.assign(error, { code: answer.code })
+        }
         return (answer.result ?? {}) as Record<string, unknown>
       },
     }

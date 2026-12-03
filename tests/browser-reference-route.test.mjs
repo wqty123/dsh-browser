@@ -1,7 +1,7 @@
 // The reference HTTP surface: write boundaries, validation, and status mapping.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createReferenceRouteHandlers } from '../lib/browser-electron/reference-route.js'
+import { createReferenceRouteHandlers } from '../lib/browser-reference/reference-route.js'
 
 const SAME_ORIGIN = {
   host: '127.0.0.1:3080',

@@ -1,3 +1,5 @@
+import '../helpers/register-fixture-compat-probes.mjs'
+import { declareBrowserSurface, clearBrowserSurfaceDeclaration } from '../../lib/host/surface-state.js'
 /**
  * Real-browser E2E harness for dsh_browser_code: the production tool surface (tool-browser apply)
  * over BrowserRuntime + ElectronBrowserProvider + a headless SystemBrowserViewHost on the Chromium
@@ -5,7 +7,7 @@
  */
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +15,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { BrowserRuntime } from '../../lib/browser/runtime.js'
 import { registerCarrierTakeover } from '../../lib/browser/takeover-target.js'
 import { ElectronBrowserProvider } from '../../lib/browser-electron/provider.js'
-import { DEFAULT_SETTINGS } from '../../lib/browser-electron/settings-store.js'
+import { DEFAULT_SETTINGS } from '../../lib/host/settings-store.js'
 import { SystemBrowserViewHost } from '../../lib/browser-electron/system-browser.js'
 import { apply } from '../../lib/tool-browser/index.js'
 import { executionAuthorityForSettings } from '../../lib/compat/execution-authority.js'
@@ -80,6 +82,50 @@ const LONG_ORDER_FORM = page('Order form', `
   <p><label>Delivery instructions: <textarea name="comments"></textarea></label></p>
   <p><button type="submit">Submit order</button></p>
 </form>`)
+
+const SCROLL_CLICK = page('Scroll click', `
+<button type="button" id="top-action">Top action</button>
+<p id="chosen">none</p>
+<div style="height:3000px"></div>
+<script>
+  document.getElementById('top-action').addEventListener('click', () => {
+    document.getElementById('chosen').textContent = 'top'
+  })
+</script>`)
+
+const REPLACE_ON_SCROLL = page('Replace on scroll', `
+<button type="button" id="decoy" style="position:fixed;left:0;top:0">Decoy</button>
+<button type="button" id="top-action">Top action</button>
+<p id="chosen">none</p>
+<div style="height:3000px"></div>
+<script>
+  document.getElementById('decoy').addEventListener('click', () => {
+    document.getElementById('chosen').textContent = 'decoy'
+  })
+  const action = document.getElementById('top-action')
+  action.scrollIntoView = function (options) {
+    const replacement = this.cloneNode(true)
+    replacement.addEventListener('click', () => { document.getElementById('chosen').textContent = 'top' })
+    this.replaceWith(replacement)
+    Element.prototype.scrollIntoView.call(this, options)
+  }
+</script>`)
+
+const AMBIGUOUS = page('Ambiguous targets', `
+<section id="creator-card"><h2>Creator</h2><button data-plan="creator" aria-label="Creator yearly billing"><span>2 months free</span></button></section>
+<section id="business-card"><h2>Business</h2><button data-plan="business" aria-label="Business yearly billing"><span>2 months free</span></button><button type="button" data-plan="learn" aria-label="Open documentation">Learn <span>more</span></button></section>
+<button data-plan="hidden" aria-label="Creator yearly billing" style="display:none"><span>2 months free</span></button>
+<span id="save-first" style="display:none">Save</span> <span id="save-second" style="display:none">draft</span><button type="button" data-plan="labelledby" aria-labelledby="save-first save-second">Compose</button>
+<button type="button" data-plan="save-button">Save</button><input type="button" data-plan="save-input" value="Save">
+<button type="button" data-plan="hidden-extra">Hidden <span style="display:none">extra</span></button><button type="button" data-plan="real-extra">Hidden extra</button>
+<button type="button" data-plan="hidden-aria" aria-label="Submit draft">Submit <span style="display:none">draft</span></button><button type="button" data-plan="contains-submit-draft">Submit draft now</button>
+<button type="button" data-plan="split-caption">Hidden <span style="display:none">noise</span>caption</button><button type="button" data-plan="longer-caption">Hidden caption now</button>
+<p id="chosen">none</p>
+<script>
+  for (const button of document.querySelectorAll('[data-plan]')) {
+    button.addEventListener('click', () => { document.getElementById('chosen').textContent = button.dataset.plan })
+  }
+</script>`)
 
 const SHADOW = page('Shadow DOM', `
 <app-shell><p slot="note">Slotted light-DOM note</p></app-shell>
@@ -150,6 +196,12 @@ function multipart(body, type) {
  * Start the fixture site. `state` records what the server observed (form posts, uploads, OAuth
  * exchanges, hanging requests) so a test can assert on effects, not only on what the page shows.
  */
+export function downloadFixtureBytes() {
+  const bytes = Buffer.alloc(4 * 1024 * 1024 + 123)
+  for (let i = 0; i < bytes.length; i += 1) bytes[i] = i % 251
+  return bytes
+}
+
 export async function fixtureSite(t) {
   const state = { forms: [], uploads: [], oauth: { approved: false, tokens: [] }, hanging: new Set() }
   const server = createServer(async (request, response) => {
@@ -210,6 +262,7 @@ export async function fixtureSite(t) {
           return html(page('Upload received', `<h1>Upload received</h1><ul>${files.map(file => `<li class="file">${escape(file.filename)} (${file.data.length} bytes)</li>`).join('')}</ul>`))
         }
         return html(page('Upload', `<form method="post" action="/upload" enctype="multipart/form-data">
+          <label for="decoy">Decoy</label><input type="file" id="decoy" name="decoy">
           <label for="file">Attachment</label><input type="file" id="file" name="attachment">
           <p id="picked">nothing picked</p><button type="submit">Upload</button></form>
           <script>file.addEventListener('change', () => { picked.textContent = 'picked: ' + [...file.files].map(f => f.name + ':' + f.size).join(',') })</script>`))
@@ -236,8 +289,20 @@ export async function fixtureSite(t) {
         response.writeHead(302, { location: '/app', 'set-cookie': `session=${token}; Path=/; HttpOnly` })
         return response.end()
       }
+      case '/scroll-click': return html(SCROLL_CLICK)
+      case '/replace-on-scroll': return html(REPLACE_ON_SCROLL)
+      case '/ambiguous':
+        return html(AMBIGUOUS)
       case '/shadow': return html(SHADOW)
       case '/canvas': return html(CANVAS)
+      case '/report.txt': {
+        response.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"' })
+        return response.end('download fixture bytes')
+      }
+      case '/report.bin': {
+        response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="report.bin"' })
+        return response.end(downloadFixtureBytes())
+      }
       case '/hang':
         // Never answers: the request stays open until the browser gives up on it.
         state.hanging.add(response)
@@ -285,16 +350,19 @@ async function profileReleased(profile) {
  */
 export async function codeBrowser(t, { approval } = {}) {
   const previousHome = process.env.DSH_HOME
-  const previousSurface = globalThis.__dshBrowserSurface
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-p1-')))
   const workspace = join(root, 'workspace')
   const profile = join(root, 'profile')
-  mkdirSync(workspace); mkdirSync(profile)
-  process.env.DSH_HOME = join(root, 'home')
+  const downloadDir = join(root, 'Downloads')
+  mkdirSync(workspace); mkdirSync(profile); mkdirSync(downloadDir)
+  const home = join(root, 'home')
+  process.env.DSH_HOME = home
+  mkdirSync(join(home, 'dsh-builtin-browser-host'), { recursive: true })
+  writeFileSync(join(home, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
   // Loopback fixture pages are refused on the Web panel surface; the standalone browser is the product path here.
-  globalThis.__dshBrowserSurface = 'builtin'
+  declareBrowserSurface('builtin')
   const host = new SystemBrowserViewHost({ kind: 'chrome', path: chromeBinary() }, profile, [], profile, undefined, 'headless', undefined, undefined, { managed: true })
-  const provider = new ElectronBrowserProvider(host, { history: { enabled: false }, execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
+  const provider = new ElectronBrowserProvider(host, { downloadDir, history: { enabled: false }, execution: executionAuthorityForSettings(() => ({ ...DEFAULT_SETTINGS, actions: { ...DEFAULT_SETTINGS.actions, allowExecute: true, allowDownload: true } })) })
   const ctx = new Context()
   const runtime = new BrowserRuntime(ctx)
   runtime.registerBrowserProvider(provider)
@@ -323,9 +391,8 @@ export async function codeBrowser(t, { approval } = {}) {
     await profileReleased(profile)
     if (previousHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previousHome
-    if (previousSurface === undefined) delete globalThis.__dshBrowserSurface
-    else globalThis.__dshBrowserSurface = previousSurface
+    clearBrowserSurfaceDeclaration()
     rmSync(root, { recursive: true, force: true })
   })
-  return { run, tools, workspace, root, provider, agent }
+  return { run, tools, workspace, root, downloadDir, provider, agent }
 }

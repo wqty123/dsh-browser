@@ -42,6 +42,27 @@ function kindForTool(tool: string): AuditKind | undefined {
   return undefined
 }
 
+
+/** Project a finished receipt into the security-sensitive audit-event subset, when it belongs there. */
+export function auditEventFromReceipt(receipt: ActionReceipt): AuditEvent | undefined {
+  const kind = kindForTool(receipt.tool)
+  if (kind === undefined || receipt.outcome === 'running') return undefined
+  return {
+    schema: 'dsh.browser.audit-event/v1',
+    kind,
+    traceId: receipt.traceId,
+    tool: receipt.tool,
+    owner: receipt.owner,
+    session: receipt.session,
+    carrier: receipt.carrier,
+    policyRevision: receipt.policyRevision,
+    executionRevision: receipt.executionRevision,
+    outcome: receipt.outcome,
+    errorCode: receipt.errorCode,
+    at: receipt.finishedAt ?? new Date().toISOString(),
+  }
+}
+
 /** Bounded memory-only audit ledger. */
 export class AuditLedger {
   private readonly events: AuditEvent[] = []
@@ -54,22 +75,9 @@ export class AuditLedger {
 
   record(receipt: ActionReceipt): void {
     if (!this.enabled || receipt.outcome === 'running') return
-    const kind = kindForTool(receipt.tool)
-    if (kind === undefined) return
-    this.events.push({
-      schema: 'dsh.browser.audit-event/v1',
-      kind,
-      traceId: receipt.traceId,
-      tool: receipt.tool,
-      owner: receipt.owner,
-      session: receipt.session,
-      carrier: receipt.carrier,
-      policyRevision: receipt.policyRevision,
-      executionRevision: receipt.executionRevision,
-      outcome: receipt.outcome,
-      errorCode: receipt.errorCode,
-      at: receipt.finishedAt ?? new Date().toISOString(),
-    })
+    const event = auditEventFromReceipt(receipt)
+    if (event === undefined) return
+    this.events.push(event)
     if (this.events.length > this.capacity) {
       const count = this.events.length - this.capacity
       this.events.splice(0, count)

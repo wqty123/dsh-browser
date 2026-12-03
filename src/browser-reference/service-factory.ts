@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs'
-import { fetchGuestResource } from '../browser-electron/guest-route.ts'
+import { fetchGuestResource } from '../host/guest-route.ts'
 import { webReferenceSources } from './web-sources.ts'
 import { ReferenceStore } from './store.ts'
 import type { VisibleClip, VisibleCaptureResult } from './visible.ts'
@@ -19,6 +19,7 @@ export function createReferenceService(
     evaluate: async (sessionId, request, signal) => {
       const result = await browser.execute(sessionId, {
         script: request.script,
+        trustedInternal: true,
         ...request.args !== undefined ? { args: request.args } : {},
         ...request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {},
       }, signal)

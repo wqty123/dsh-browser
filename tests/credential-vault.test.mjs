@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { CredentialVault } from '../src/browser-electron/credential-vault.ts'
+import { CredentialVault } from '../src/host/credential-vault.ts'
 
 test('replacing a saved credential preserves its note unless a new note is supplied', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-credential-vault-'))
@@ -14,4 +14,21 @@ test('replacing a saved credential preserves its note unless a new note is suppl
   assert.equal(replaced.note, 'work account')
   const used = await vault.use(replaced.id, 'https://example.com')
   assert.equal(used.password, 'new-secret')
+})
+
+
+test('credential use requires the complete scheme, host and port origin to match', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-credential-vault-'))
+  t.after(() => { rmSync(directory, { recursive: true, force: true }) })
+  const vault = await CredentialVault.open(join(directory, 'vault.json'), join(directory, 'vault.key'))
+  const entry = await vault.add({ origin: 'https://login.example.com:8443/account/signin', username: 'user', password: 'secret' })
+  assert.equal((await vault.use(entry.id, 'https://login.example.com:8443/another/path')).password, 'secret')
+  for (const wrong of [
+    'http://login.example.com:8443/account/signin',
+    'https://sub.login.example.com:8443/account/signin',
+    'https://login.example.com/account/signin',
+    'https://login.example.com:9443/account/signin',
+  ]) {
+    await assert.rejects(vault.use(entry.id, wrong), /origin does not match/)
+  }
 })

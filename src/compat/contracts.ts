@@ -120,11 +120,18 @@ export interface RuntimePreferencesSnapshot {
   readonly cookies: {
     readonly persist: boolean
   }
+  readonly credentials: {
+    readonly keyProtection: 'auto' | 'os-required' | 'file-key'
+  }
   readonly delivery: {
     readonly tool: string
     readonly args: Readonly<Record<string, string>>
     readonly onFail: 'keep-local' | 'stop'
     readonly sites: Readonly<Record<string, string>>
+  }
+  readonly downloads: {
+    readonly allowExecutables: boolean
+    readonly allowedExtensions: readonly string[]
   }
   readonly createdAt: string
 }

@@ -1,9 +1,10 @@
-import type { BrowserHistoryEntry, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
+import type { BrowserSessionId, ExportedCookie, VisitedPage } from '../browser/types.ts'
 import type { CarrierPage, CarrierLossReason } from '../browser/types.ts'
 import type { BrowserTabWireId } from '../browser/handles.ts'
 import type { BrowserReferenceTarget } from '../browser-reference/types.ts'
 import type { RawCaptureResult } from '../browser-reference/page-script.ts'
 import type { ExecutionAuthority } from '../compat/execution-authority.ts'
+import type { KeyProtectionPreference } from '../browser/settings.ts'
 import { BrowserError } from '../browser/types.ts'
 import type { DocumentIdentity } from './document-readiness.ts'
 
@@ -209,8 +210,9 @@ export interface ElectronBrowserViewHost {
   /**
    * Release everything the carrier owns (a spawned browser, a socket, a child).
    * Called when the plugin stops using it, never while it is still in service.
+   * Asynchronous teardown is awaited by the owning fiber during process shutdown.
    */
-  dispose?(): void
+  dispose?(): void | Promise<void>
 }
 
 /**
@@ -287,7 +289,7 @@ export interface ElectronViewHandle {
    * @param url - the URL to fetch.
    * @param savePath - where to write it.
    */
-  download?(url: string, savePath: string): Promise<void>
+  download?(url: string, savePath: string, options?: CommandOptions): Promise<void>
   /**
    * Export this view's cookies. Optional; see {@link download} for why it is declared.
    * @returns the cookies, scoped to the view's own page.
@@ -344,37 +346,26 @@ export interface Session {
   readonly label?: string
   readonly tabs: Tab[]
   activeIndex: number
-  /** Chronological operation log (navigate/execute/click/type/fill/download/auth). */
-  readonly history: BrowserHistoryEntry[]
-  /** Monotonic sequence counter for history entries (survives truncation). */
-  nextSeq: number
+  /** Latest caller-declared presentation intent for this session's open. */
+  presentation?: 'visible' | 'background'
 }
 
 /** Provider config: navigation admission defaults and snapshot caps. */
 export interface ElectronBrowserProviderConfig {
   /** Allow navigation only to HTTP(S) URLs; reject anything else. Default true. */
   readonly httpOnly?: boolean
+  /** Session operation journal. Defaults to an in-memory journal scoped to this carrier instance. */
+  readonly operationJournal?: import('../browser/types.ts').BrowserOperationJournal
   /**
-   * Persistent browsing history (visited pages), independent of session
-   * lifetime. `enabled: false` keeps the browser working but records nothing;
-   * the retained limits ride along so a user's choice from the settings panel
-   * reaches the store without a second configuration path.
+   * Persistent visited-page journal injected by the composition root. The carrier appends through
+   * this narrow write port; it never opens, chooses, or projects the storage file itself.
    */
-  readonly history?: {
-    readonly enabled?: boolean
-    readonly maxEntries?: number
-    readonly maxAgeDays?: number
-    /**
-     * Explicit history file path. Default: beside the browser profile
-     * (`$DSH_HOME/dsh-builtin-browser-host/history.jsonl`).
-     */
-    readonly file?: string
+  readonly visitedHistory?: {
+    append(page: VisitedPage): void
+    updateLimits(limits: { readonly maxEntries?: number; readonly maxAgeDays?: number }): void
+    prune(): void
   }
-  /**
-   * Live settings source (the settings panel's document). When present it wins
-   * over the static `history` config, so a switch flipped in the UI takes effect
-   * without restarting DSH.
-   */
+  /** Live settings source (the settings panel's document). */
   readonly execution?: ExecutionAuthority
   /** Maximum snapshot elements before truncation. Default 60. */
   readonly snapshotMaxElements?: number
@@ -407,6 +398,15 @@ export interface ElectronBrowserProviderConfig {
    * `dsh web`), where the sidebar entry simply does not apply.
    */
   readonly referenceLabel?: string | (() => string | undefined)
+  /**
+   * Host-injected credential reader. The carrier may consume a secret inside a page-fill operation,
+   * but it must not know where credentials are stored or how their master key is protected.
+   */
+  readonly credentialReader?: (
+    credentialId: string,
+    origin: string,
+    keyProtection: KeyProtectionPreference,
+  ) => Promise<{ username: string; password: string }>
 }
 
 /**
@@ -512,6 +512,7 @@ export interface PresentOptions {
  * to fix.
  */
 export interface CommandOptions {
+  /** Absolute deadline of the operation that issued this command; carriers use it to size command waits. */
   readonly deadline?: number
   readonly signal?: AbortSignal
   /** Present the view first (default), or only use a page that is already there. */

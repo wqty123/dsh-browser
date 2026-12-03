@@ -4,6 +4,7 @@ import { hostProfile } from '../lib/compat/host-profile.js'
 import { probeHostProtocols } from '../lib/compat/protocol-probes.js'
 import { readSettingsFacts, settingsFactsFromRaw } from '../lib/compat/settings-facts.js'
 import { collectCompatibilityFacts } from '../lib/compat/collect-facts.js'
+import { compatibilityHostProbes, registerCompatibilityHostProbes } from '../lib/compat/host-probes.js'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -75,7 +76,7 @@ test('protocol probes serialize methods and modes as facts and tolerate an absen
 test('settings facts keep unreadable capability gates closed and hash the resolved document', () => {
   const defaults = settingsFactsFromRaw({})
   assert.equal(defaults.readable, true)
-  assert.equal(defaults.gates.execute, true)
+  assert.equal(defaults.gates.execute, false)
   assert.equal(defaults.gates.download, true)
   assert.equal(defaults.gates.credentialRead, true)
   assert.equal(defaults.gates.credentialWrite, true)
@@ -154,7 +155,7 @@ test('readSettingsFacts reads without repairing and fails closed for malformed J
 
   const missing = readSettingsFacts({ path: join(dir, 'missing.json') })
   assert.equal(missing.readable, true)
-  assert.equal(missing.gates.execute, true)
+  assert.equal(missing.gates.execute, false)
   assert.match(missing.evidence[0].detail, /first-run defaults/)
 })
 
@@ -236,4 +237,77 @@ test('collectCompatibilityFacts merges a declared endpoint companion without rep
   })
   assert.deepEqual(facts.protocols.sidebarCompanion, { version: 1, methods: ['nativeSlot'] })
   assert.equal(facts.protocolEvidence.some(row => row.source === 'bridge-endpoint-probe' && row.confidence === 'probed'), true)
+})
+
+
+
+test('a host override does not evaluate machine shell probes', () => {
+  const host = hostProfile({ shell: shell('tauri'), platform: 'linux', arch: 'arm64' })
+  const facts = collectCompatibilityFacts({
+    host,
+    probes: { detectShell: () => { throw new Error('host probe should not run') } },
+    scope: {},
+    settings: settingsFactsFromRaw({}, '2026-01-01T00:00:00.000Z'),
+    system: { chrome: { detected: false }, edge: { detected: false }, electron: { detected: false } },
+    at: '2026-01-01T00:00:00.000Z',
+  })
+  assert.equal(facts.host, host)
+})
+
+test('host probes are composition input and missing binary probes stay honestly unknown', () => {
+  const settings = settingsFactsFromRaw({}, '2026-01-01T00:00:00.000Z')
+  const missing = collectCompatibilityFacts({
+    at: '2026-01-01T00:00:00.000Z',
+    shell: shell('official-supported'),
+    probes: {},
+    scope: {},
+    settings,
+    env: {},
+    platform: 'linux',
+  })
+  assert.equal(missing.carriers.chrome.cdp.status, 'unknown')
+  assert.equal(missing.carriers.edge.cdp.status, 'unknown')
+  assert.equal(missing.carriers.electron.cdp.status, 'unknown')
+  assert.ok(missing.carriers.chrome.cdp.limitations.includes('not-probed'))
+  assert.throws(() => collectCompatibilityFacts({ probes: {}, scope: {}, settings }), /host probes are not registered/)
+})
+
+test('registered host probes nest by composition lifetime', t => {
+  const outerProbes = {
+    detectShell: () => shell('tauri'),
+    detectBrowser: () => undefined,
+    hasElectronRuntime: () => false,
+  }
+  const innerProbes = {
+    detectShell: () => shell('official-supported'),
+    detectBrowser: kind => kind === 'chrome' ? { path: '/fixture/chrome' } : undefined,
+    hasElectronRuntime: () => true,
+    readSidebarCompanion: () => ({ status: 'declared', methods: ['nativeSlot'], detail: 'fixture companion' }),
+  }
+  const disposeOuter = registerCompatibilityHostProbes(outerProbes)
+  const disposeInner = registerCompatibilityHostProbes(innerProbes)
+  t.after(() => { disposeInner(); disposeOuter() })
+  assert.equal(compatibilityHostProbes(), innerProbes)
+  const facts = collectCompatibilityFacts({
+    at: '2026-01-01T00:00:00.000Z',
+    settings: settingsFactsFromRaw({}, '2026-01-01T00:00:00.000Z'),
+    env: {},
+    platform: 'linux',
+  })
+  assert.equal(facts.host.kind, 'official-supported')
+  assert.equal(facts.carriers.chrome.cdp.status, 'unknown', 'executable detection alone does not prove CDP')
+  assert.equal(facts.carriers.edge.cdp.status, 'unavailable')
+  assert.equal(facts.protocols.sidebarCompanion.methods.includes('nativeSlot'), true)
+  disposeInner()
+  assert.equal(compatibilityHostProbes(), outerProbes)
+})
+
+
+test('unsupported settings schemas are unreadable facts with closed gates', () => {
+  const facts = settingsFactsFromRaw({ schema: 'dsh.browser.settings/v99', actions: { allowExecute: true, allowDownload: true }, credentials: { allowRead: true } })
+  assert.equal(facts.readable, false)
+  assert.equal(facts.gates.execute, false)
+  assert.equal(facts.gates.download, false)
+  assert.equal(facts.gates.credentialRead, false)
+  assert.match(facts.evidence[0].detail, /unsupported settings schema/)
 })

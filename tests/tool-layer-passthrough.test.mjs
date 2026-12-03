@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // Drive the registered tools for real, because nothing did.
 //
 // This file exists because of a specific escape. The provider computed a `selector` for every
@@ -12,6 +13,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { apply } from '../lib/tool-browser/index.js'
+import { internals, liveStates } from '../lib/tool-browser/state.js'
 
 /**
  * A context just complete enough for apply() to register its tools.
@@ -32,11 +34,21 @@ function makeContext(services = {}) {
   return { ctx, tools }
 }
 
+/** Present one structured-scrape result through the fixed page-operation port. */
+function scrapeCarrier(result, observe) {
+  return {
+    scrape: async (_session, request) => {
+      observe?.(request)
+      return typeof result === 'function' ? await result(request) : result
+    },
+  }
+}
 /**
  * A browser double shaped like the provider's real result, selector included.
  * @param overrides - extra or replacement members.
  * @returns the double.
  */
+
 function fakeBrowser(overrides = {}) {
   return {
     open: async () => 'session-1',
@@ -152,6 +164,170 @@ test('reference guidance distinguishes tool-only capture storage from chat capsu
   assert.match(list.output.render({}, { references: [] })[0].text, /No browser references/u)
 })
 
+test('dsh_browser_scrape reports required-field and type validation coverage', async () => {
+  const browser = fakeBrowser(scrapeCarrier({
+    count: 2,
+    items: [
+      { title: 'Complete', url: 'https://example.com/a' },
+      { title: '', url: 'not-a-url' },
+    ],
+  }))
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const result = await tools.get('dsh_browser_scrape').execute({
+    item: '.card', fields: { title: 'h2', url: 'a@href' }, required: ['title'], validate: { url: 'url' },
+  }, { task: 'test' })
+  assert.equal(result.validation.complete, false)
+  assert.deepEqual(result.validation.coverage, {
+    title: { present: 1, missing: 1 },
+    url: { present: 2, missing: 0 },
+  })
+  assert.deepEqual(result.validation.errors, [
+    { index: 1, field: 'title', reason: 'missing' },
+    { index: 1, field: 'url', reason: 'expected-url' },
+  ])
+  const rendered = tools.get('dsh_browser_scrape').output.render({}, result)[0].text
+  assert.match(rendered, /validation: incomplete/u)
+  assert.match(rendered, /"field":"title".*"reason":"missing"/u)
+  assert.match(rendered, /"field":"url".*"reason":"expected-url"/u)
+  const complete = await tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['url'], validate: { url: 'url' } }, { task: 'test' })
+  assert.equal(complete.validation.complete, false, 'the second fixture row still has an invalid URL')
+  const inherited = await tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['constructor'] }, { task: 'test' })
+  assert.equal(inherited.validation.coverage.constructor.present, 0)
+  const browserComplete = fakeBrowser(scrapeCarrier({ count: 1, items: [{ title: 'Complete', price: '12.5', inStock: 'true', url: 'https://example.com/a' }] }))
+  const completeCtx = makeContext({ browser: browserComplete })
+  apply(completeCtx.ctx, { surface: 'tools' })
+  await open(completeCtx.tools)
+  const clean = await completeCtx.tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, required: ['title'], validate: { title: 'string', price: 'number', inStock: 'boolean', url: 'url' } }, { task: 'test' })
+  assert.equal(clean.validation.complete, true)
+  await assert.rejects(
+    tools.get('dsh_browser_scrape').execute({ item: '.card', fields: {}, validate: { title: 'numbre' } }, { task: 'test' }),
+    /validate\.title must be/u,
+  )
+})
+
+test('snapshot cost is accumulated and exposed through compact state', async () => {
+  const summary = {
+    url: 'https://example.com/', title: 'Example Domain', readyState: 'complete', pending: 0, quietMs: 10,
+    inputs: 0, buttons: 1, links: 0, scrollY: 0, vpWidth: 800, vpHeight: 600, dpr: 1,
+    winWidth: 800, winHeight: 600, selection: '', text: 'hello', humanGeneration: 2, humanKind: 'click', humanMs: 25,
+  }
+  const browser = fakeBrowser({
+    snapshot: async () => ({
+      url: 'https://example.com/', title: 'Example Domain', truncated: true,
+      blank: true, note: 'nothing has opened yet',
+      elements: [{ ref: 1, kind: 'button', label: 'Probe Button', selector: '#probe-btn', x: 10, y: 20 }],
+    }),
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '11' }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify(summary) }
+      throw new Error('unexpected page operation')
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const first = await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  const second = await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  const firstRendered = tools.get('dsh_browser_snapshot').output.render({ diff: true }, first)[0].text
+  const secondRendered = tools.get('dsh_browser_snapshot').output.render({ diff: true }, second)[0].text
+  const value = await tools.get('dsh_browser_state').execute({}, { task: 'test' })
+  assert.equal(value.snapshotCost.snapshots, 2)
+  assert.ok(value.snapshotCost.characters > 0)
+  assert.ok(value.snapshotCost.estimatedTokens > 0)
+  assert.equal(value.snapshotCost.diffSnapshots, 1)
+  assert.equal(value.snapshotCost.characters, firstRendered.length + secondRendered.length, 'measured cost matches the exact rendered output, including warnings')
+  assert.equal(first.blank, true)
+  assert.match(firstRendered, /BLANK PAGE/u)
+  const rendered = tools.get('dsh_browser_state').output.render({}, value)[0].text
+  assert.match(rendered, /snapshot cost: 2 observation\(s\)/u)
+  assert.match(rendered, /diff output avoided/u)
+  assert.match(rendered, /human input generation 2 \(click, 25ms ago\)/u)
+  internals.clearSession('default')
+  assert.equal([...liveStates].some(state => state.snapshotCostByTask.has('default')), false, 'ending the task session drops its snapshot counters')
+})
+
+test('network waterfall rendering adds only metadata on demand', () => {
+  const { ctx, tools } = makeContext({ browser: fakeBrowser() })
+  apply(ctx, { surface: 'tools' })
+  const network = tools.get('dsh_browser_network')
+  const entries = [{
+    method: 'GET', status: 200, kind: 'resource', ms: 55, url: 'https://cdn.test/app.js',
+    type: 'text/javascript', bytes: 900, transferSize: 800, decodedBytes: 1000, protocol: 'h2', initiator: 'script',
+    timing: { dns: 2, connect: 5, tls: 4, ttfb: 21, download: 20 }, body: 'must never render',
+  }]
+  const plain = network.output.render({}, { entries })[0].text
+  assert.equal(plain, 'GET 200 resource 55ms https://cdn.test/app.js')
+  const detailed = network.output.render({ waterfall: true }, { entries })[0].text
+  assert.match(detailed, /text\/javascript 900B h2 init=script dns=2ms connect=5ms tls=4ms ttfb=21ms download=20ms/u)
+  assert.doesNotMatch(detailed, /must never render/u)
+  const har = network.output.render({ format: 'har' }, { entries })[0].text
+  const trace = JSON.parse(har)
+  assert.equal(trace.log.entries.length, 1)
+  assert.equal(trace.log.entries[0].response.status, 200)
+  assert.equal(trace.log.entries[0].response._dsh.bodyIncluded, false)
+  assert.equal(trace.log.entries[0].timings.ttfb, 21)
+  assert.equal(trace.log.entries[0].response.content.size, 1000)
+  assert.equal(trace.log.entries[0].response.transferSize, 800)
+  assert.doesNotMatch(har, /must never render/u)
+
+  const empty = JSON.parse(network.output.render({ format: 'har' }, { entries: [] })[0].text)
+  assert.deepEqual(empty.log.entries, [])
+  const redirected = [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'xhr', ms: 8,
+    url: 'https://example.test/start?token=secret-token#fragment', finalUrl: 'https://example.test/end?signature=secret-signature',
+    bytes: 0,
+  }]
+  const redirectTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: redirected })[0].text).log.entries[0]
+  assert.equal(redirectTrace.request.url, 'https://example.test/start?token=%5Bredacted%5D')
+  assert.equal(redirectTrace.response.redirectURL, 'https://example.test/end?signature=%5Bredacted%5D')
+  assert.equal(redirectTrace.response._dsh.redirected, true)
+  assert.equal(redirectTrace.response.transferSize, -1)
+  assert.equal(redirectTrace.response.content.size, 0)
+})
+
+test('snapshot diffs warn when trusted human input follows a full-snapshot baseline', async () => {
+  let generation = 1
+  const browser = fakeBrowser({
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '12' }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({ humanGeneration: generation++ }) }
+      throw new Error('unexpected page operation')
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  await tools.get('dsh_browser_snapshot').execute({}, { task: 'test' })
+  const second = await tools.get('dsh_browser_snapshot').execute({ diff: true }, { task: 'test' })
+  assert.match(String(second.diff), /human input observed since the previous snapshot/u)
+})
+
+test('a blank snapshot does not materialize a tab just to read input generation', async () => {
+  let operations = 0
+  const browser = fakeBrowser({
+    snapshot: async () => ({ url: 'about:blank', title: '', truncated: false, blank: true, elements: [] }),
+    pageOperation: async () => { operations += 1; return { ok: true, value: '12' } },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  await tools.get('dsh_browser_snapshot').execute({}, { task: 'test' })
+  assert.equal(operations, 0)
+})
+
+test('a canvas warning does not hide DOM controls from the snapshot', () => {
+  const { ctx, tools } = makeContext({ browser: fakeBrowser() })
+  apply(ctx, { surface: 'tools' })
+  const rendered = tools.get('dsh_browser_snapshot').output.render({}, {
+    url: 'https://example.com/', title: 'Canvas', truncated: false, canvas: true,
+    elements: [{ ref: 1, kind: 'button', label: 'Toolbar', x: 10, y: 20, selector: '#toolbar' }],
+  })[0].text
+  assert.match(rendered, /CANVAS PAGE/u)
+  assert.match(rendered, /\[1\] button: Toolbar/u)
+})
+
 test('dsh_browser_a11y hands the selector on', async () => {
   const { ctx, tools } = makeContext({ browser: fakeBrowser() })
   apply(ctx, { surface: 'tools' })
@@ -216,4 +392,47 @@ test('a required field in the output schema is one the tool can actually produce
     }
   }
   assert.deepEqual(problems, [], problems.join('; '))
+})
+
+test('snapshot diff renders only changed interactive elements after the baseline', async () => {
+  let elements = [
+    { ref: 1, kind: 'button', label: 'Keep', selector: '#keep', x: 10, y: 20 },
+    { ref: 2, kind: 'link', label: 'Remove', selector: '#remove', x: 10, y: 40 },
+  ]
+  const browser = fakeBrowser({ snapshot: async () => ({ url: 'https://example.com/', title: 'Example', truncated: false, elements }) })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const exec = { task: 'test' }
+  const first = await tools.get('dsh_browser_snapshot').execute({ diff: true }, exec)
+  assert.equal(first.diff, undefined, 'the first diff snapshot is the full baseline')
+  elements = [
+    { ref: 1, kind: 'button', label: 'Keep', selector: '#keep', x: 10, y: 20 },
+    { ref: 2, kind: 'button', label: 'Added', selector: '#added', x: 10, y: 40 },
+  ]
+  const second = await tools.get('dsh_browser_snapshot').execute({ diff: true }, exec)
+  assert.match(second.diff, /\+ \[2\] button: Added \{#added\}/u)
+  assert.match(second.diff, /- link: Remove \{#remove\}/u)
+  assert.doesNotMatch(second.diff, /Keep/u, 'unchanged rows stay out of the model-facing diff')
+  const rendered = tools.get('dsh_browser_snapshot').output.render({ diff: true }, second)[0].text
+  assert.equal(rendered, second.diff)
+  const challenged = tools.get('dsh_browser_snapshot').output.render({ diff: true }, { ...second, challenge: { blocked: true, kind: 'recaptcha', reason: 'Google reCAPTCHA verification', recovery: 'takeover', advice: 'Ask the human with dsh_browser_request_takeover.' } })[0].text
+  assert.match(challenged, /CHALLENGE \(recaptcha\).*dsh_browser_request_takeover/su)
+
+  elements = [{ ref: 1, kind: 'button', label: 'Keep', selector: '#keep', x: 30, y: 20 }]
+  const moved = await tools.get('dsh_browser_snapshot').execute({ diff: true, coords: true }, exec)
+  assert.match(moved.diff, /~ \[1\] button: Keep \{#keep\} \(30,20\) \(moved from 10,20\)/u)
+})
+
+test('dsh_browser_scrape passes extraction windows and renders their total', async () => {
+  let request
+  const browser = fakeBrowser(scrapeCarrier({ count: 1, total: 3, items: [{ title: 'A' }] }, value => { request = value }))
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const result = await tools.get('dsh_browser_scrape').execute({ item: '.card', fields: { title: 'h2' }, offset: 1, limit: 1 }, { task: 'test' })
+  assert.equal(request.offset, 1)
+  assert.equal(request.limit, 1)
+  assert.equal(result.total, 3)
+  assert.match(tools.get('dsh_browser_scrape').output.render({}, result)[0].text, /^1 item\(s\) of 3:/u)
 })

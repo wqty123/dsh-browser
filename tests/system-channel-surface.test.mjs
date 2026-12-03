@@ -1,3 +1,4 @@
+import './helpers/register-fixture-compat-probes.mjs'
 // Issue #106: when the user explicitly selects Chrome or Edge (including the default
 // plugin profile), dsh_browser_open on Web must drive that installed browser carrier rather
 // than falling back to the Web iframe panel. Also verifies that probing non-Desktop candidate
@@ -10,15 +11,15 @@ import { join } from 'node:path'
 
 import { readSurface } from '../lib/tool-browser/state.js'
 import { apply } from '../lib/tool-browser/index.js'
-import { clearLastOpen, getLastOpen } from '../lib/browser-electron/open-slot.js'
+import { clearLastOpen, getLastOpen } from '../lib/host/open-slot.js'
+import { declareBrowserSurface, clearBrowserSurfaceDeclaration } from '../lib/host/surface-state.js'
 import { readDesktopIdentity } from '../lib/browser-electron/desktop-identity.js'
 
 function withTempHome(t, settings) {
   const home = mkdtempSync(join(tmpdir(), 'dsh-issue106-'))
   const previousHome = process.env.DSH_HOME
-  const previousSurface = globalThis.__dshBrowserSurface
   process.env.DSH_HOME = home
-  delete globalThis.__dshBrowserSurface
+  clearBrowserSurfaceDeclaration()
   if (settings !== undefined) {
     mkdirSync(join(home, 'dsh-builtin-browser-host'), { recursive: true })
     writeFileSync(join(home, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify(settings))
@@ -27,8 +28,7 @@ function withTempHome(t, settings) {
     clearLastOpen()
     if (previousHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previousHome
-    if (previousSurface === undefined) delete globalThis.__dshBrowserSurface
-    else globalThis.__dshBrowserSurface = previousSurface
+    clearBrowserSurfaceDeclaration()
     rmSync(home, { recursive: true, force: true })
   })
   return home
@@ -43,9 +43,9 @@ test('readSurface resolves explicit chrome/edge/electron channels to builtin eve
   for (const channel of ['chrome', 'edge', 'electron']) {
     writeFileSync(file, JSON.stringify({ browser: { channel, systemProfile: 'plugin' } }))
     assert.equal(readSurface(), 'builtin', `${channel} defaults to builtin`)
-    globalThis.__dshBrowserSurface = 'panel'
+    declareBrowserSurface('panel')
     assert.equal(readSurface(), 'builtin', `${channel} overrides a Web panel declaration`)
-    delete globalThis.__dshBrowserSurface
+    clearBrowserSurfaceDeclaration()
   }
 
   writeFileSync(file, JSON.stringify({ browser: { channel: 'sidebar', systemProfile: 'plugin' } }))
@@ -116,6 +116,51 @@ test('Web dsh_browser_open with channel=chrome drives the system browser instead
 
   // An explicit per-call surface: 'panel' is refused when this host has no controllable sidebar.
   await assert.rejects(tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'panel' }, exec), /no controllable sidebar/)
+})
+
+
+test('a background open falls back to builtin only when the panel cannot host it', async t => {
+  const home = withTempHome(t, {
+    browser: { channel: 'sidebar', headless: 'auto', systemProfile: 'plugin' },
+    ui: { quiet: false, autoExpandOnce: false },
+  })
+
+  const calls = []
+  const browser = {
+    open: async label => { calls.push(['open', label]); return 'browser:background' },
+    openPanel: async () => { calls.push(['openPanel']); return undefined },
+    exists: id => id === 'browser:background',
+    close: async () => {},
+    openUrl: async (session, request) => { calls.push(['openUrl', session, request.url, request.presentation]) },
+    snapshot: async () => ({ url: 'https://example.test/', title: 'Example', elements: [], truncated: false }),
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: 8 }
+      return { ok: true, value: '{}' }
+    },
+  }
+  const tools = new Map()
+  const exec = {
+    signal: new AbortController().signal,
+    agent: { id: 'background-fallback-task', session: { header: { cwd: home } }, ctx: { effect: fn => fn() } },
+  }
+  apply({
+    tools: { register: tool => tools.set(tool.name, tool) },
+    systemPrompt: { section() {} },
+    effect() {},
+    get: name => name === 'browser' ? browser : undefined,
+  }, { surface: 'tools' })
+
+  const opened = await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', presentation: 'background' }, exec)
+  assert.equal(opened.title, 'Example')
+  assert.equal(calls.some(([name]) => name === 'openPanel'), true, 'the preferred panel is tried first')
+  assert.equal(calls.some(([name]) => name === 'open'), true, 'a hostless panel falls back to builtin')
+  assert.deepEqual(calls.find(([name]) => name === 'openUrl'), ['openUrl', 'browser:background', 'https://example.test/', 'background'])
+
+  await assert.rejects(
+    tools.get('dsh_browser_open').execute({ url: 'https://example.test/2', presentation: 'background', surface: 'panel' }, exec),
+    /no controllable sidebar/,
+    'an explicit panel request refuses instead of silently changing carrier',
+  )
 })
 
 test('readDesktopIdentity does not spam console.error on ENOENT candidate directories', t => {

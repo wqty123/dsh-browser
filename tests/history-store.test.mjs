@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { HistoryStore } from '../lib/browser-electron/history-store.js'
+import { HistoryStore } from '../lib/host/history-store.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 
 /** A unique history file per test, so nothing leaks between them. */
@@ -139,8 +139,9 @@ test('pruning keeps the newest entries and bounds the file', () => {
 
 test('the provider records a visit after navigation, and lists it back', async () => {
   const file = historyFile()
+  const store = new HistoryStore(file)
   const p = new ElectronBrowserProvider(makeHost({ url: 'https://example.com/page', title: 'Example Page' }), {
-    history: { file },
+    visitedHistory: store,
   })
   const sid = await p.open()
   await p.navigate(sid, { url: 'https://example.com/page' })
@@ -148,7 +149,7 @@ test('the provider records a visit after navigation, and lists it back', async (
   const recorded = await waitFor(() => readHistory(file).includes('https://example.com/page'))
   assert.ok(recorded, 'the visit reached disk')
 
-  const listed = p.visited()
+  const listed = store.list()
   assert.equal(listed.length, 1)
   assert.equal(listed[0].url, 'https://example.com/page')
   assert.equal(listed[0].title, 'Example Page')
@@ -157,14 +158,14 @@ test('the provider records a visit after navigation, and lists it back', async (
 
 test('history can be switched off entirely, and the browser keeps working', async () => {
   const file = historyFile()
-  const p = new ElectronBrowserProvider(makeHost(), { history: { enabled: false, file } })
+  const p = new ElectronBrowserProvider(makeHost())
   const sid = await p.open()
   await p.navigate(sid, { url: 'https://example.com/' })
 
   // Give the (absent) recorder a moment to prove it stays silent.
   await new Promise(resolve => setTimeout(resolve, 150))
   assert.equal(readHistory(file), '', 'nothing reached disk')
-  assert.deepEqual(p.visited(), [], 'nothing recorded while disabled')
+  assert.deepEqual(readHistory(file), '', 'nothing recorded while disabled')
   await p.close(sid)
 })
 

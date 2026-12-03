@@ -5,8 +5,8 @@ import { createServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Agent } from 'undici'
-import { fetchGuestResource, guestPath, handleGuest } from '../src/browser-electron/guest-route.ts'
-import { GuestCookieJar } from '../src/browser-electron/guest-cookie-jar.ts'
+import { fetchGuestResource, guestPath, handleGuest } from '../src/host/guest-route.ts'
+import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
 
 // The vetting lookup answers a public address; every later lookup of the name answers loopback.
 async function rebinding(t) {
