@@ -219,6 +219,40 @@ test('loginStatus distinguishes password visibility text, CAPTCHA entry, and dig
   assert.equal(mixed.status, 'challenge')
 })
 
+
+test('checkoutEvidence classifies payment surfaces without exposing field values', () => {
+  const field = (attrs, value) => ({
+    tagName: 'INPUT', type: attrs.type || 'text', value,
+    innerText: '', textContent: '',
+    getAttribute: name => attrs[name] ?? null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const button = text => ({
+    tagName: 'BUTTON', innerText: text, textContent: text,
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({ left: 10, top: 80, width: 140, height: 30 }),
+    querySelectorAll: () => [],
+  })
+  const nodes = [field({ autocomplete: 'cc-number', name: 'cardNumber' }, '4111111111111111'), field({ autocomplete: 'cc-csc', name: 'cvc' }, '123'), button('Pay now')]
+  const { probe } = install({ document: { ...makePage().document,
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'input, textarea, select, button, [role=button], a') return nodes
+      return []
+    },
+    body: { innerText: 'Order summary\nTotal $42.00' },
+    title: 'Checkout',
+  }, location: { href: 'https://shop.fixture.test/pay', origin: 'https://shop.fixture.test', hostname: 'shop.fixture.test' } })
+  const report = probe.checkoutEvidence()
+  assert.equal(report.status, 'payment')
+  assert.equal(report.cardFields.length, 2)
+  assert.equal(report.cardFields.map(row => row.kind).join(','), 'number,cvc')
+  assert.equal(report.totals[0], 'Total $42.00')
+  assert.equal(JSON.stringify(report).includes('4111111111111111'), false)
+  assert.equal(JSON.stringify(report).includes('123'), false)
+})
+
 test('a probe from before the whitespace fix is disposed and replaced', () => {
   let disposed = 0
   const { probe } = install({ __dshProbe: { version: PROBE_VERSION - 1, dispose() { disposed++ } } })

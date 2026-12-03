@@ -603,6 +603,35 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
   }))
 
   tools.push(defineTool({
+    name: 'dsh_browser_checkout_evidence',
+    description: 'Read-only checkout evidence pack. Classifies the visible page as checkout/payment/challenge/not_checkout and returns exact origin, merchant host, visible total lines, payment/checkout control positions, payment-field kinds, risk signals and evidence. It never reads field values, fills payment data, clicks, submits, or executes payment. Use it before asking a human to evaluate or explicitly authorize a transaction.',
+    parameters: {},
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          status: { type: 'string', required: true }, exactOrigin: { type: 'string', required: true }, merchant: { type: 'string', required: true }, title: { type: 'string', required: true },
+          totals: { type: 'array', items: { type: 'string' }, required: true },
+          cardFields: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true },
+          paymentButtons: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true },
+          checkoutButtons: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true },
+          riskSignals: { type: 'array', items: { type: 'string' }, required: true }, evidence: { type: 'array', items: { type: 'string' }, required: true },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: [`checkout evidence: ${String(value.status)} at ${String(value.exactOrigin)}`, ...(Array.isArray(value.totals) && value.totals.length > 0 ? [`totals: ${value.totals.join(' | ')}`] : []), ...(Array.isArray(value.riskSignals) && value.riskSignals.length > 0 ? [`risk: ${value.riskSignals.join('; ')}`] : [])].join('\n') }],
+    },
+    timeoutMs,
+    isConcurrencySafe: () => true,
+    async execute(_args, exec) {
+      const browser = ctx.get('browser')
+      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
+      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      await installProbe(browser, session, exec.signal)
+      return await probe(browser, session, 'checkoutEvidence', [], exec.signal)
+    },
+  }))
+
+  tools.push(defineTool({
     name: 'dsh_browser_login_status',
     description: 'Read the visible sign-in surface without filling, submitting, or exposing any credential value. Classifies the page as authenticated, form, provider, code, challenge, user_control, rejected, failed, locked, or unknown when evidence supports it; returns the positions/descriptions of username, password, provider, and verification-code controls plus short evidence. Use it before requesting takeover or using a saved login, not as proof by itself.',
     parameters: {},
