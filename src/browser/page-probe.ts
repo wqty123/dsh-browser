@@ -633,7 +633,7 @@ ${TARGET_RESOLUTION_SOURCE}
     const top = candidates[0]
     const confidence = top ? top.score : 0
     const tied = rows.length > 1 && rows[1].score >= confidence * 0.9
-    const status = !top || confidence < 0.4 ? 'not_visible' : tied ? 'ambiguous' : 'found'
+    const status = !top || confidence <= 0.5 ? 'not_visible' : tied ? 'ambiguous' : 'found'
     return { status, confidence: Math.round(confidence * 100) / 100, candidates, evidence: [String(rows.length) + ' visible candidate(s) scored'] }
   }
 
