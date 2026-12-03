@@ -500,6 +500,7 @@ ${TARGET_RESOLUTION_SOURCE}
       dpr: Number(globalThis.devicePixelRatio || 1),
       winWidth: Math.round(globalThis.outerWidth || 0),
       winHeight: Math.round(globalThis.outerHeight || 0),
+      probeStartedAt: Number(state.startedAt) || 0,
       humanGeneration: state.human.generation,
       humanKind: state.human.kind,
       humanMs: state.human.at > 0 ? Date.now() - state.human.at : 0,

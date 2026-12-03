@@ -161,6 +161,28 @@ test('a detected challenge hard-stops browser automation after a mutation', asyn
 })
 
 
+
+test('a document change resets the human-input baseline instead of comparing probe counters', async () => {
+  let summaries = 0
+  const { run } = mount({
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'probe' && request.method === 'summary') {
+        summaries += 1
+        return { ok: true, value: JSON.stringify(summaries === 1
+          ? { url: 'https://one.test/', probeStartedAt: 1, humanGeneration: 5 }
+          : { url: 'https://two.test/', probeStartedAt: 2, humanGeneration: 0 }) }
+      }
+      return { ok: true, value: '1' }
+    },
+  })
+  const value = await run(`
+    await call('open', { url: 'https://two.test/', surface: 'builtin' })
+    print('continued')
+  `)
+  assert.equal(value.ok, true, value.output)
+  assert.match(value.output, /continued/)
+})
+
 test('trusted human input during an action hard-stops the cell', async () => {
   let clicks = 0
   const { run } = mount({

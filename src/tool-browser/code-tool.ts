@@ -570,32 +570,36 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 }
               }
             }
-            let humanGeneration: number | undefined
-            const readHumanGeneration = async (runContext: never): Promise<{ generation: number; kind: string } | undefined> => {
+            type HumanSnapshot = { generation: number; kind: string; documentKey: string }
+            let humanBaseline: HumanSnapshot | undefined
+            const readHumanGeneration = async (runContext: never): Promise<HumanSnapshot | undefined> => {
               const stateTool = catalog.get('dsh_browser_state')
               if (stateTool === undefined) return undefined
               try {
-                const value = await stateTool.execute({} as never, runContext) as { summary?: { humanGeneration?: unknown; humanKind?: unknown } }
+                const value = await stateTool.execute({} as never, runContext) as { summary?: { humanGeneration?: unknown; humanKind?: unknown; url?: unknown; probeStartedAt?: unknown } }
                 const generation = Number(value.summary?.humanGeneration)
-                return Number.isFinite(generation) ? { generation, kind: String(value.summary?.humanKind ?? 'input') } : undefined
+                if (!Number.isFinite(generation)) return undefined
+                const url = String(value.summary?.url ?? '')
+                const startedAt = Number(value.summary?.probeStartedAt) || 0
+                return { generation, kind: String(value.summary?.humanKind ?? 'input'), documentKey: `${url}\0${String(startedAt)}` }
               } catch { return undefined }
             }
-            const guardBeforeAction = async (runContext: never): Promise<{ generation: number; kind: string } | undefined> => {
+            const guardBeforeAction = async (runContext: never): Promise<HumanSnapshot | undefined> => {
               const current = await readHumanGeneration(runContext)
-              if (current !== undefined && humanGeneration !== undefined && current.generation !== humanGeneration) {
+              if (current !== undefined && humanBaseline !== undefined && current.documentKey === humanBaseline.documentKey && current.generation !== humanBaseline.generation) {
                 const reason = `trusted human input changed the page before the next automated action (${current.kind}); inspect the fresh page before continuing automation`
                 controller.abort(new Error(reason))
                 throw new Error(reason)
               }
               return current
             }
-            const guardAfterAction = async (runContext: never, before: { generation: number; kind: string } | undefined): Promise<string | undefined> => {
+            const guardAfterAction = async (runContext: never, before: HumanSnapshot | undefined): Promise<string | undefined> => {
               const current = await readHumanGeneration(runContext)
               if (current !== undefined) {
-                if (before !== undefined && current.generation !== before.generation) {
+                if (before !== undefined && current.documentKey === before.documentKey && current.generation !== before.generation) {
                   return `trusted human input changed the page during this cell (${current.kind}); inspect the fresh page before continuing automation`
                 }
-                humanGeneration = current.generation
+                humanBaseline = current
               }
               const challengeTool = catalog.get('dsh_browser_challenge')
               if (challengeTool !== undefined) try {
