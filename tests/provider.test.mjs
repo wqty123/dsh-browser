@@ -177,6 +177,21 @@ test('waitFor returns ready when conditions met and a verdict on timeout', async
   await p.close(sid)
 })
 
+test('execute that crosses a document navigation fails with an explicit split boundary', async () => {
+  let loader = '0'
+  const host = makeHost({ command: async method => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame', loaderId: loader, url: loader === '0' ? 'https://old.example/' : 'https://new.example/' } } }
+    if (method === 'Runtime.evaluate') {
+      loader = '1'
+      return { exceptionDetails: { text: 'Inspected target navigated or closed' } }
+    }
+  } })
+  const p = new ElectronBrowserProvider(host)
+  const sid = await p.open()
+  await assert.rejects(p.execute(sid, { script: 'location.href = "https://new.example/"' }), error => error?.code === 'BROWSER_EXECUTE_NAVIGATION' && /Split the script at the navigation boundary/.test(error.message))
+  await p.close(sid)
+})
+
 test('hung execute times out and interrupts the page', async () => {
   const host = makeHost({ evaluate: () => new Promise(() => {}) })
   const p = new ElectronBrowserProvider(host)

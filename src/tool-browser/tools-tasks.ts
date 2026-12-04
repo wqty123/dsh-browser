@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { taskKey, type ToolScope, type ToolDefinition } from './state.ts'
 import type { CatalogTool } from './code-tool.ts'
+import { openBrowserTaskJournal, type BrowserTaskJournal } from './task-journal.ts'
 
 interface ActivityEntry {
   readonly [key: string]: string | number
@@ -18,6 +19,7 @@ interface WorkerTask {
   error?: string; question?: string; answer?: string; steers: number
   chain: Promise<void>; stopped: boolean; pendingCells: number; ownerExec: Record<string, unknown>; answerQuestion?: (answer: string) => void
   waiters: Set<() => void>
+  journal: BrowserTaskJournal
 }
 
 const OUTPUT_KEEP_CHARS = 20_000
@@ -37,19 +39,30 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
     outputChars: task.outputChars,
     outputTruncated: task.outputWasTruncated,
     activity: task.activity.slice(-12),
+    journalPath: task.journal.path,
+    journalDirectory: task.journal.directory,
+    journalTruncated: task.journal.truncated,
+    journalError: task.journal.error ?? null,
     error: task.error ?? null,
     question: task.question ?? null,
     steers: task.steers,
   })
-  const renderRow = (_args: never, value: ReturnType<typeof publicRow>) => [{ type: 'text' as const, text: [`task ${value.taskId}: ${value.status} (revision ${value.revision})`, value.question ? `question: ${value.question}` : '', value.error ? `error: ${value.error}` : '', value.output].filter(Boolean).join('\n') }]
+  const renderRow = (_args: never, value: ReturnType<typeof publicRow>) => [{ type: 'text' as const, text: [`task ${value.taskId}: ${value.status} (revision ${value.revision})`, `journal: ${value.journalPath}`, value.question ? `question: ${value.question}` : '', value.error ? `error: ${value.error}` : '', value.output].filter(Boolean).join('\n') }]
   const touch = (task: WorkerTask): void => {
     task.revision += 1
     const waiters = [...task.waiters]
     task.waiters.clear()
     for (const wake of waiters) wake()
   }
+  const journalEvent = (task: WorkerTask, type: string, payload: Record<string, unknown> = {}): void => {
+    if (task.journal.record(task.revision, type, payload) === 'truncated') touch(task)
+  }
+  const flushJournal = async (task: WorkerTask): Promise<void> => {
+    await task.journal.flush()
+  }
   const appendOutput = (task: WorkerTask, text: string): void => {
     if (text.trim() === '') return
+    journalEvent(task, 'output', { text })
     task.outputChars += text.length + 1
     task.output = `${task.output === '' ? '' : `${task.output}\n`}${text}`
     if (task.output.length > OUTPUT_KEEP_CHARS) {
@@ -59,6 +72,7 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
     touch(task)
   }
   const activity = (task: WorkerTask, entry: { readonly tool: string; readonly status: 'started' | 'ok' | 'error'; readonly error: string }): void => {
+    journalEvent(task, 'activity', entry)
     task.activity.push({ ...entry, at: Date.now() })
     if (task.activity.length > 32) task.activity.splice(0, task.activity.length - 32)
     touch(task)
@@ -66,6 +80,7 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
   const setStatus = (task: WorkerTask, status: WorkerTask['status']): void => {
     if (task.status !== status) {
       task.status = status
+      journalEvent(task, 'status', { status })
       touch(task)
     }
   }
@@ -152,22 +167,24 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
   const tools: ToolDefinition[] = []
   tools.push(defineTool({
     name: 'dsh_browser_task_start',
-    description: 'Start a background browser worker cell and return immediately with a task_id. The worker uses the persistent browser REPL in an isolated retained session, so variables survive steering. Use task_status to inspect streamed output and browser-call progress, task_steer to queue follow-up cells, task_stop to cancel, and task_question/task_answer for explicit human-input gates.',
+    description: 'Start a background browser worker cell and return immediately with a task_id. The worker uses the persistent browser REPL in an isolated retained session, so variables survive steering. Use task_status to inspect streamed output, browser-call progress and the durable journal path, task_steer to queue follow-up cells, task_stop to cancel, and task_question/task_answer for explicit human-input gates.',
     parameters: { code: { type: 'string', required: true, description: 'Initial dsh_browser_code JavaScript cell.' }, timeoutMs: { type: 'number', description: 'Optional cell soft deadline.' } },
-    output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true }, revision: { type: 'number', required: true } } }, render: (_args, value) => [{ type: 'text', text: `browser task ${value.taskId} started` }] },
+    output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true }, revision: { type: 'number', required: true }, journalPath: { type: 'string', required: true }, journalDirectory: { type: 'string', required: true } } }, render: (_args, value) => [{ type: 'text', text: `browser task ${value.taskId} started\njournal: ${value.journalPath}` }] },
     timeoutMs, isConcurrencySafe: () => false,
     async execute(args, exec) {
       const id = `bt${randomUUID().replace(/-/g, '').slice(0, 12)}`
       const owner = String((exec as { agent?: { id?: string } }).agent?.id ?? 'default')
-      const task: WorkerTask = { id, owner, workerKey: `${owner}:worker:${id}`, controller: new AbortController(), status: 'running', output: '', outputChars: 0, outputWasTruncated: false, activity: [], revision: 0, steers: 0, chain: Promise.resolve(), stopped: false, pendingCells: 0, ownerExec: exec as unknown as Record<string, unknown>, waiters: new Set() }
+      const journal = await openBrowserTaskJournal(scope.ctx, id, exec)
+      const task: WorkerTask = { id, owner, workerKey: `${owner}:worker:${id}`, controller: new AbortController(), status: 'running', output: '', outputChars: 0, outputWasTruncated: false, activity: [], revision: 0, steers: 0, chain: Promise.resolve(), stopped: false, pendingCells: 0, ownerExec: exec as unknown as Record<string, unknown>, waiters: new Set(), journal }
       tasks.set(id, task); byWorkerKey.set(task.workerKey, task)
+      journalEvent(task, 'start', { code: String(args.code ?? ''), timeoutMs: typeof args.timeoutMs === 'number' ? args.timeoutMs : 0 })
       touch(task)
       enqueue(task, String(args.code ?? ''), typeof args.timeoutMs === 'number' ? args.timeoutMs : undefined)
-      return { taskId: id, status: 'running', revision: task.revision }
+      return { taskId: id, status: 'running', revision: task.revision, journalPath: journal.path, journalDirectory: journal.directory }
     },
   }))
   tools.push(defineTool({
-    name: 'dsh_browser_task_status', description: 'Read a background browser task status, revision, streamed output tail, browser-call activity, question and error. Pass waitMs to wait briefly for a new revision instead of blind polling.',
+    name: 'dsh_browser_task_status', description: 'Read a background browser task status, revision, streamed output tail, durable journal path, browser-call activity, question and error. Pass waitMs to wait briefly for a new revision instead of blind polling.',
     parameters: {
       taskId: { type: 'string', required: true, description: 'Task id from dsh_browser_task_start.' },
       waitMs: { type: 'number', description: `Optional wait for a status/output/activity change in ms (max ${MAX_STATUS_WAIT_MS}).` },
@@ -178,8 +195,12 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
       const task = find(String(args.taskId ?? ''), exec as never)
       const waitMs = Math.min(Math.max(Number(args.waitMs ?? 0) || 0, 0), MAX_STATUS_WAIT_MS)
       const since = typeof args.sinceRevision === 'number' ? args.sinceRevision : task.revision
-      if (task.revision !== since || TERMINAL.has(task.status) || task.status === 'question') return publicRow(task)
+      if (task.revision !== since || TERMINAL.has(task.status) || task.status === 'question') {
+        await flushJournal(task)
+        return publicRow(task)
+      }
       await waitForChange(task, since, waitMs)
+      await flushJournal(task)
       return publicRow(task)
     },
   }))
@@ -188,13 +209,13 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
     parameters: { taskId: { type: 'string', required: true, description: 'Task id.' }, code: { type: 'string', required: true, description: 'Follow-up cell.' }, timeoutMs: { type: 'number', description: 'Optional cell soft deadline.' } },
     output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true }, steers: { type: 'number', required: true }, revision: { type: 'number', required: true } } }, render: (_args, value) => [{ type: 'text', text: `queued steer ${value.steers} for browser task ${value.taskId}` }] },
     timeoutMs, isConcurrencySafe: () => false,
-    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); if (task.stopped) throw new Error('browser task is stopped'); task.steers += 1; touch(task); enqueue(task, String(args.code ?? ''), typeof args.timeoutMs === 'number' ? args.timeoutMs : undefined); return { taskId: task.id, status: 'queued', steers: task.steers, revision: task.revision } },
+    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); if (task.stopped) throw new Error('browser task is stopped'); task.steers += 1; journalEvent(task, 'steer', { steer: task.steers, code: String(args.code ?? '') }); touch(task); enqueue(task, String(args.code ?? ''), typeof args.timeoutMs === 'number' ? args.timeoutMs : undefined); return { taskId: task.id, status: 'queued', steers: task.steers, revision: task.revision } },
   }))
   tools.push(defineTool({
     name: 'dsh_browser_task_stop', description: 'Cancel a background browser worker and prevent queued steers from running. Browser tabs are retained for inspection.',
     parameters: { taskId: { type: 'string', required: true, description: 'Task id.' }, reason: { type: 'string', description: 'Stop reason.' } },
     output: { schema: { type: 'object', additionalProperties: true }, render: renderRow as never }, timeoutMs, isConcurrencySafe: () => false,
-    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); task.stopped = true; task.error = String(args.reason ?? 'browser task stopped'); task.controller.abort(new Error(task.error)); task.answerQuestion?.(''); setStatus(task, 'stopped'); touch(task); return publicRow(task) },
+    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); task.stopped = true; task.error = String(args.reason ?? 'browser task stopped'); journalEvent(task, 'stop', { reason: task.error }); task.controller.abort(new Error(task.error)); task.answerQuestion?.(''); setStatus(task, 'stopped'); touch(task); await flushJournal(task); return publicRow(task) },
   }))
   tools.push(defineTool({
     name: 'dsh_browser_task_question', description: 'Worker-side question gate. A worker cell may call this through tools.dsh_browser_task_question; it pauses the worker until dsh_browser_task_answer supplies an answer.',
@@ -206,6 +227,7 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
       const task = byWorkerKey.get(key)
       if (task === undefined) throw new Error('dsh_browser_task_question may only be called inside a browser worker task')
       task.question = String(args.question ?? '')
+      journalEvent(task, 'question', { question: task.question })
       setStatus(task, 'question')
       return { answer: await new Promise<string>((resolve, reject) => { task.answerQuestion = resolve; task.controller.signal.addEventListener('abort', () => reject(task.controller.signal.reason), { once: true }) }) }
     },
@@ -215,7 +237,7 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
     parameters: { taskId: { type: 'string', required: true, description: 'Task id.' }, answer: { type: 'string', required: true, description: 'Answer text.' } },
     output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true }, revision: { type: 'number', required: true } } }, render: (_args, value) => [{ type: 'text', text: `answered browser task ${value.taskId}` }] },
     timeoutMs, isConcurrencySafe: () => false,
-    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); if (task.answerQuestion === undefined) throw new Error('browser task is not waiting for an answer'); task.answer = String(args.answer ?? ''); const resolve = task.answerQuestion; task.answerQuestion = undefined; task.question = undefined; touch(task); setStatus(task, 'running'); resolve(task.answer); return { taskId: task.id, status: 'running', revision: task.revision } },
+    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); if (task.answerQuestion === undefined) throw new Error('browser task is not waiting for an answer'); task.answer = String(args.answer ?? ''); const resolve = task.answerQuestion; task.answerQuestion = undefined; task.question = undefined; journalEvent(task, 'answer', { answerChars: task.answer.length }); touch(task); setStatus(task, 'running'); resolve(task.answer); return { taskId: task.id, status: 'running', revision: task.revision } },
   }))
   scope.ctx.effect(() => () => { for (const task of tasks.values()) { task.stopped = true; task.controller.abort(new Error('browser plugin disposed')); touch(task) } })
   return tools
