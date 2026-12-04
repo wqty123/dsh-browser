@@ -148,7 +148,7 @@ export async function typePageText(
   const value = operationValue(await browser.pageOperation(session, { operation: 'type', ...request }, signal), 'type')
   if (value === undefined || value === null) return {}
   const candidate = value as Partial<BrowserTypeResult> | null
-  if (candidate === null || typeof candidate !== 'object' || (candidate.sensitive !== undefined && typeof candidate.sensitive !== 'boolean')) {
+  if (candidate === null || typeof candidate !== 'object' || (candidate.sensitive !== undefined && typeof candidate.sensitive !== 'boolean') || (candidate.readbackVerified !== undefined && typeof candidate.readbackVerified !== 'boolean')) {
     throw new Error('browser: fixed page operation type returned an invalid result')
   }
   return candidate as BrowserTypeResult

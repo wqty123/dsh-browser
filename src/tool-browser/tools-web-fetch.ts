@@ -14,6 +14,7 @@ import { lookup } from 'node:dns/promises'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assertAllowed, agentOf, taskKey, type ToolScope, type ToolDefinition } from './state.ts'
+import type { JsonValue } from './download-handoff.ts'
 
 const DEFAULT_MAX_BYTES = 1_000_000
 const HARD_MAX_BYTES = 10_000_000
@@ -49,13 +50,13 @@ function privateIp(ip: string): boolean {
   return mapped === '::1' || mapped === '::' || mapped.startsWith('fc') || mapped.startsWith('fd') || mapped.startsWith('fe80:')
 }
 
-async function assertPublicHost(url: URL, allowPrivate: boolean): Promise<void> {
+async function publicAddresses(url: URL, allowPrivate: boolean): Promise<{ address: string; family: number }[]> {
   const host = url.hostname.toLowerCase()
-  if (allowPrivate) return
+  if (allowPrivate) return []
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) fail('private_network', `${host} is a local/intranet host; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
   if (isIP(host.replace(/^\[|\]$/g, '')) !== 0) {
     if (privateIp(host)) fail('private_network', `${host} is a private/local address; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
-    return
+    return [{ address: host.replace(/^\[|\]$/g, ''), family: host.includes(':') ? 6 : 4 }]
   }
   let answers
   try { answers = await lookup(host, { all: true, verbatim: true }) } catch (error) { fail('network_failed', `DNS lookup failed for ${host}: ${error instanceof Error ? error.message : String(error)}`) }
@@ -63,6 +64,7 @@ async function assertPublicHost(url: URL, allowPrivate: boolean): Promise<void> 
   for (const answer of answers) {
     if (privateIp(answer.address)) fail('private_network', `${host} resolves to private/local address ${answer.address}; refusing browser-outside fetch`)
   }
+  return answers
 }
 
 function safeHeaders(headers: Headers): Record<string, string> {
@@ -107,7 +109,28 @@ function stripTags(value: string): string {
     .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ')
 }
 
-async function workspaceFor(ctx: ToolScope['ctx'], exec: Parameters<ToolDefinition['execute']>[1]): Promise<string> {
+
+function pathParts(path: string): Array<string | number> {
+  const parts: Array<string | number> = []
+  for (const match of path.matchAll(/([^.\[\]]+)|\[(\d+)\]/g)) parts.push(match[2] !== undefined ? Number(match[2]) : String(match[1]))
+  return parts
+}
+
+export function projectJson(value: unknown, schema: Record<string, unknown>): Record<string, JsonValue> {
+  const out: Record<string, JsonValue> = {}
+  for (const [key, spec] of Object.entries(schema)) {
+    if (typeof spec !== 'string') fail('invalid_schema', `schema.${key} must be a dot/bracket JSON path string`)
+    let current: unknown = value
+    for (const part of pathParts(spec)) {
+      if (typeof part === 'number') current = Array.isArray(current) ? current[part] : undefined
+      else current = current !== null && typeof current === 'object' ? (current as Record<string, unknown>)[part] : undefined
+    }
+    out[key] = (current ?? null) as JsonValue
+  }
+  return out
+}
+
+export async function workspaceFor(ctx: ToolScope['ctx'], exec: Parameters<ToolDefinition['execute']>[1]): Promise<string> {
   const agent = agentOf(exec) as { ctx?: { get?(key: string): unknown }; session?: { header?: { cwd?: string } } } | undefined
   const directory = (agent?.ctx?.get?.('workingDirectory') ?? ctx.get('workingDirectory')) as { ensure(agent: unknown, signal?: AbortSignal): Promise<string> } | undefined
   const workspace = directory && agent ? await directory.ensure(agent, exec.signal) : agent?.session?.header?.cwd ?? process.cwd()
@@ -149,7 +172,7 @@ export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promis
   const redirectChain: string[] = []
   let response!: Response
   for (let redirects = 0; ; redirects += 1) {
-    await assertPublicHost(current, spec.allowPrivateNetwork)
+    const addresses = await publicAddresses(current, spec.allowPrivateNetwork)
     const timeout = AbortSignal.timeout(spec.timeoutMs)
     const combined = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
     try {
@@ -180,8 +203,9 @@ export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promis
   if (declared > maxBytes) fail('too_large', `content-length ${declared} exceeds maxBytes ${maxBytes}`)
   const chunks: Uint8Array[] = []
   let total = 0
-  if (response.body !== null) {
-    const reader = response.body.getReader()
+  const bodyStream = response.body
+  if (bodyStream !== null) {
+    const reader = bodyStream.getReader()
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
@@ -253,6 +277,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
       maxChars: { type: 'number', description: 'Maximum inline characters (default 20000); use output=artifact for large content.' },
       followRedirects: { type: 'boolean', description: 'Follow up to 5 redirects (default true).' },
       output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline returns text; artifact writes bytes inside the task workspace and returns a path; auto chooses artifact for binary/oversize content.' },
+      schema: { type: 'object', additionalProperties: true, description: 'Optional deterministic JSON projection: each output key maps to a dot/bracket path such as data.items[0].name. JSON responses only; missing values become null.' },
     },
     output: {
       schema: {
@@ -269,6 +294,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
           format: { type: 'string', required: true },
           text: { type: 'string' },
           artifactPath: { type: 'string' },
+          extracted: { type: 'object', additionalProperties: true },
           headers: { type: 'object', additionalProperties: true, required: true },
           sha256: { type: 'string', required: true },
           durationMs: { type: 'number', required: true },
@@ -277,6 +303,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
       render: (_args, value) => {
         const head = `${String(value.status)} ${String(value.finalUrl)} (${String(value.bytes)} bytes, ${String(value.format)}, sha256 ${String(value.sha256).slice(0, 12)})`
         if (typeof value.artifactPath === 'string') return [{ type: 'text', text: `${head}\nartifact: ${value.artifactPath}` }]
+        if (value.extracted !== undefined) return [{ type: 'text', text: `${head}\n${JSON.stringify(value.extracted)}` }]
         if (typeof value.text === 'string') return [{ type: 'text', text: `${head}\n${value.text}${value.truncated === true ? '\n(truncated; use output=artifact or raise maxChars)' : ''}` }]
         return [{ type: 'text', text: head }]
       },
@@ -301,10 +328,15 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
         output: (args.output ?? 'auto') as FetchSpec['output'],
         allowPrivateNetwork: scope.config.webFetchAllowPrivateNetwork === true,
       }, exec.signal)
+      let extracted: Record<string, JsonValue> | undefined
+      if (args.schema !== undefined) {
+        if (result.json === undefined) fail('non_json', 'schema extraction requires a JSON response; use format=json or omit schema')
+        extracted = projectJson(result.json, args.schema as Record<string, unknown>)
+      }
       const wantsArtifact = args.output === 'artifact' || (args.output !== 'inline' && result.format === 'bytes')
       if (!wantsArtifact) {
         const { bodyBytes: _bodyBytes, json: _json, ...inline } = result as typeof result & { json?: unknown }
-        return inline
+        return { ...inline, ...extracted !== undefined ? { extracted } : {} }
       }
       const workspace = await workspaceFor(ctx, exec)
       const directory = join(workspace, '.dsh-browser', 'web-fetch')
@@ -313,7 +345,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
       if (result.bodyBytes === undefined) fail('artifact_failed', 'the bounded response bytes were unavailable')
       await writeFile(artifactPath, result.bodyBytes)
       const { text: _text, json: _json, bodyBytes: _bodyBytes, ...rest } = result as typeof result & { json?: unknown }
-      return { ...rest, artifactPath }
+      return { ...rest, artifactPath, ...extracted !== undefined ? { extracted } : {} }
     },
   })]
 }

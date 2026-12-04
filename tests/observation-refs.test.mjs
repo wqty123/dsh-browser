@@ -46,3 +46,19 @@ test('a new observation replaces the previous ref generation', async () => {
   rememberObservationRefs(state, 'task', 'session', 'https://example.test/', 'a11y', [{ ref: 1, role: 'button', name: 'New', selector: '#new' }])
   assert.deepEqual(await resolveTargetRef(browserWithUrl('https://example.test/'), state, 'task', 'session', { ref: 1 }, undefined, 'test'), { by: 'css', value: '#new' })
 })
+
+
+test('tolerant ref spellings and page epochs bound one observation generation', async () => {
+  const state = createState()
+  const epoch = { frameId: 'frame-1', loaderId: 'loader-1', url: 'https://example.test/' }
+  rememberObservationRefs(state, 'task', 'session', 'https://example.test/', 'snapshot', [{ ref: 3, kind: 'button', label: 'Save', selector: '#save' }], epoch)
+  const browser = {
+    ...browserWithUrl('https://example.test/'),
+    pageEpoch: async () => epoch,
+  }
+  for (const spelling of [3, '3', 'e3', 'E3', 'ref=e3', 'ref = 3', '@3', '@e3', '[ref=3]', '[ e3 ]']) {
+    assert.deepEqual(await resolveTargetRef(browser, state, 'task', 'session', { ref: spelling }, undefined, 'test'), { by: 'css', value: '#save' }, spelling)
+  }
+  browser.pageEpoch = async () => ({ frameId: 'frame-1', loaderId: 'loader-2', url: 'https://example.test/' })
+  await assert.rejects(resolveTargetRef(browser, state, 'task', 'session', { ref: 3 }, undefined, 'test'), /stale_ref: ref 3 is not valid/)
+})

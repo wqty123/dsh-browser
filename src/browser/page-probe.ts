@@ -33,7 +33,7 @@ import { fetchScript } from './page-probe-fetch.ts'
 import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 17
+export const PROBE_VERSION = 18
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -765,6 +765,7 @@ ${TARGET_RESOLUTION_SOURCE}
       apis.push(entry)
     }
     apis.sort((a, b) => Number(b.json) - Number(a.json) || Number(DATA_URL.test(b.url)) - Number(DATA_URL.test(a.url)))
+    for (let i = 0; i < apis.length; i += 1) apis[i].endpoint = i + 1
     const known = new Set(apis.map(entry => String(entry.url).split('?')[0]))
     const resources = []
     let timings = []

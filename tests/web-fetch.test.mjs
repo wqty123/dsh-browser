@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { runWebFetch } from '../lib/tool-browser/tools-web-fetch.js'
+import { projectJson, runWebFetch } from '../lib/tool-browser/tools-web-fetch.js'
 
 async function serve(handler) {
   const server = http.createServer(handler)
@@ -89,4 +89,12 @@ test('web_fetch enforces byte and JSON contracts', async () => {
 
 test('web_fetch refuses private hosts unless explicitly allowed', async () => {
   await assert.rejects(runWebFetch({ ...spec('http://127.0.0.1:1/'), allowPrivateNetwork: false }), /web_fetch:private_network/)
+})
+
+test('web_fetch JSON projection is deterministic and missing values are null', () => {
+  assert.deepEqual(projectJson({ data: { items: [{ name: 'one' }] }, total: 1 }, {
+    first: 'data.items[0].name',
+    total: 'total',
+    missing: 'data.items[2].name',
+  }), { first: 'one', total: 1, missing: null })
 })

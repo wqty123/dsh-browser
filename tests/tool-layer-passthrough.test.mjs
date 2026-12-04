@@ -290,7 +290,7 @@ test('semantic locate forwards explicit and default limits and renders its evide
   assert.equal(explicit.status, 'found')
   assert.equal(fallback.confidence, 0.91)
   const rendered = tools.get('dsh_browser_locate').output.render({}, explicit)[0].text
-  assert.equal(rendered, 'found (0.91): 1 candidate(s)')
+  assert.equal(rendered, 'found (0.91): [1] Save button')
 })
 
 test('fixed observation probes render empty, populated, and compact evidence states', async () => {

@@ -5,6 +5,28 @@
 
 export const NETWORK_INSTRUMENTATION_SOURCE = `
   const note = (entry) => { state.lastNetworkAt = Date.now(); entry.receivedAt = state.lastNetworkAt; entry.sequence = ++state.networkSequence; cap(state.network, entry, 300) }
+  const headerSnippet = (entries) => {
+    const out = {}
+    const sensitive = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)$/i
+    const useful = /^(content-type|content-length|content-encoding|content-language|cache-control|etag|last-modified|location|www-authenticate|retry-after)$/i
+    for (const pair of entries || []) {
+      const key = String(pair[0] || ''); if (!key) continue
+      const lower = key.toLowerCase()
+      if (sensitive.test(key)) out[lower] = '[redacted]'
+      else if (useful.test(key)) out[lower] = short(pair[1], 300)
+    }
+    const text = JSON.stringify(out)
+    return text === '{}' ? '' : short(text, 1200)
+  }
+  const fetchHeaderEntries = (headers) => {
+    if (!headers) return []
+    try {
+      if (typeof headers.forEach === 'function') { const out = []; headers.forEach((value, key) => out.push([key, value])); return out }
+      if (Array.isArray(headers)) return headers
+      if (typeof headers === 'object') return Object.keys(headers).map(key => [key, headers[key]])
+    } catch (error) { return [] }
+    return []
+  }
   const nativeFetch = globalThis.fetch
   if (typeof nativeFetch === 'function') {
     replace(globalThis, 'fetch', function (input, init) {
@@ -20,7 +42,12 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
           responseType: response ? short(response.type || '', 30) : '',
           redirected: response ? response.redirected === true : false,
         }
-        if (state.networkBodyCapture && init && init.body != null) entry.requestBodySnippet = bodySnippet(init.body, 1000)
+        if (state.networkBodyCapture) {
+          const requestHeaders = headerSnippet(fetchHeaderEntries((init && init.headers) || (input && input.headers)))
+          if (requestHeaders) entry.requestHeadersSnippet = requestHeaders
+          if (response && response.headers) { const responseHeaders = headerSnippet(fetchHeaderEntries(response.headers)); if (responseHeaders) entry.responseHeadersSnippet = responseHeaders }
+          if (init && init.body != null) entry.requestBodySnippet = bodySnippet(init.body, 1000)
+        }
         note(entry); captureResponseBody(response, entry)
       }
       return nativeFetch.apply(this, arguments).then(
@@ -38,6 +65,14 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
       this.__dshNetwork = { method: String(method || 'GET').toUpperCase(), url: String(url || ''), at: Date.now() }
       return open.apply(this, arguments)
     })
+    if (typeof XHR.prototype.setRequestHeader === 'function') {
+      const setRequestHeader = XHR.prototype.setRequestHeader
+      replace(XHR.prototype, 'setRequestHeader', function (key, value) {
+        if (!this.__dshRequestHeaders) this.__dshRequestHeaders = []
+        this.__dshRequestHeaders.push([key, value])
+        return setRequestHeader.apply(this, arguments)
+      })
+    }
     replace(XHR.prototype, 'send', function () {
       const meta = this.__dshNetwork || { method: 'GET', url: '', at: Date.now() }
       if (state.networkBodyCapture && arguments.length > 0) meta.requestBodySnippet = bodySnippet(arguments[0], 1000)
@@ -57,6 +92,9 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
           })(),
         }
         if (state.networkBodyCapture) {
+          const requestHeaders = headerSnippet(this.__dshRequestHeaders)
+          if (requestHeaders) entry.requestHeadersSnippet = requestHeaders
+          try { const all = this.getAllResponseHeaders().trim().split(/[\\r\\n]+/).filter(Boolean).map(line => { const at = line.indexOf(':'); return [line.slice(0, at), line.slice(at + 1).trim()] }); const responseHeaders = headerSnippet(all); if (responseHeaders) entry.responseHeadersSnippet = responseHeaders } catch (error) { /* not readable */ }
           if (meta.requestBodySnippet) entry.requestBodySnippet = meta.requestBodySnippet
           try { entry.responseBodySnippet = bodySnippet(this.responseText || '', 4000); entry.responseBodyTruncated = String(this.responseText || '').length > 4000 } catch (error) { /* binary response */ } }
         note(entry); this.removeEventListener('loadend', done)

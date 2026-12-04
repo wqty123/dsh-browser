@@ -11,7 +11,7 @@ import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeRepor
 import { NODE_ITEM_SCHEMA, projectElement, projectNode } from './element-fields.ts'
 import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
-import { installProbe, probe, type ProbeRow } from './probe-client.ts'
+import { installProbe, probe, pageOperationValue, type ProbeRow } from './probe-client.ts'
 import { rememberObservationRefs } from './refs.ts'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
 import type { JsonValue } from './download-handoff.ts'
@@ -171,7 +171,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_snapshot',
-    description: 'Return an AI-friendly snapshot of the current shared-browser page: numbered interactive elements (inputs, buttons, links) the model can cite directly as target.ref in click/type/form tools. Use it as a compact interaction overview; prefer dsh_browser_a11y when you need page structure. It needs no image input — every listed element can afterwards be addressed by a semantic target (dsh_browser_click, dsh_browser_type, dsh_browser_check, …) rather than by coordinates.',
+    description: 'Capture a compact interaction snapshot to obtain element refs for later actions. Prefer dsh_browser_a11y for full hierarchy or element states. Pass printed refs back as target.ref; use screenshot coordinates only for visually located/canvas targets.',
     parameters: {
       coords: { type: 'boolean', description: 'Also print each element\'s viewport coordinates. Off by default; only useful when a vision pass is going to click a pixel position.' },
       diff: { type: 'boolean', description: 'Render only changes since this task\'s previous snapshot in the same browser session. The first diff snapshot is a full baseline; later ones are compact.' },
@@ -223,13 +223,14 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const key = taskKey(exec)
       const session = await ensureSession(browser, state, key, agentOf(exec))
       const snapshot = await browser.snapshot(session, exec.signal)
+      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       const projected = {
         url: snapshot.url,
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
         elements: snapshot.elements.map(el => projectElement(el)),
       }
-      rememberObservationRefs(state, key, session, projected.url, 'snapshot', projected.elements as readonly { ref: number; kind: string; label: string; selector?: string; frame?: boolean }[])
+      rememberObservationRefs(state, key, session, projected.url, 'snapshot', projected.elements as readonly { ref: number; kind: string; label: string; selector?: string; frame?: boolean }[], epoch)
       let humanGeneration: number | undefined
       if (snapshot.blank !== true) try {
           await installProbe(browser, session, exec.signal)
@@ -333,13 +334,14 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
         ...typeof args.selector === 'string' && args.selector !== '' ? { selector: args.selector } : {},
       }, exec.signal)
       const nodes = result.nodes.map(n => projectNode(n)) as never
-      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes as readonly { ref: number; role: string; name: string; selector?: string; frame?: boolean }[])
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes as readonly { ref: number; role: string; name: string; selector?: string; frame?: boolean }[], epoch)
       return {
         url: result.url,
         ...result.title !== undefined ? { title: result.title } : {},
@@ -490,7 +492,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_screenshot',
-    description: 'Screenshot the Desktop browser (PNG default, JPEG where supported). Vision-capable active models receive the image directly; non-vision or unknown models receive text metadata only. Images are downscaled to at most 1280x960 and limited to 4 MiB; retry with smaller dimensions if encoding exceeds the limit. Supports fullPage and savePath. Web iframe screenshots are unavailable. Never solve CAPTCHAs automatically; request human takeover instead.',
+    description: 'Capture a visual screenshot for visual verification or elements missing from the accessibility tree. Use snapshot/a11y refs for normal actions; screenshot coordinates are only for canvas/visual targets. PNG default, JPEG where supported; images are downscaled to at most 1280x960 and limited to 4 MiB. Web iframe screenshots are unavailable. Never solve CAPTCHAs automatically; request human takeover instead.',
     parameters: {
       fullPage: { type: 'boolean', description: 'Capture the full scrollable page instead of the viewport (default false).' },
       savePath: { type: 'string', description: 'Absolute file path to also save the image to. Must resolve inside the configured downloadDir (default: the system Downloads folder, localized names such as ~/下载 included); an existing file is never overwritten.' },
@@ -581,7 +583,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_find',
-    description: 'Find text on the page (the Ctrl+F equivalent) and get its position, so you can scroll to it or click near it without reading the whole page first. Returns up to 5 hits (all:true for up to 50), each with the surrounding snippet and the viewport point. Searches open shadow roots and same-origin iframes too; cross-origin frames stay opaque.',
+    description: 'Find text on the page and return numbered refs plus viewport evidence. Use the refs as action targets when they identify a control; use coordinates only as visual evidence, not as the default next step. Returns up to 5 hits (all:true for up to 50), each with the surrounding snippet and the viewport point. Searches open shadow roots and same-origin iframes too; cross-origin frames stay opaque.',
     parameters: {
       text: { type: 'string', required: true, description: 'Text to look for (case-insensitive).' },
       all: { type: 'boolean', description: 'Return up to 50 hits instead of 5.' },
@@ -591,7 +593,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       render: (_args, value) => {
         const hits = value.hits as ProbeRow[]
         if (hits.length === 0) return [{ type: 'text', text: 'Not found on the page.' }]
-        return [{ type: 'text', text: [`${hits.length} hit(s):`, ...hits.map((hit, index) => `  ${index + 1}. ${String(hit.text)} @ ${String(hit.x)},${String(hit.y)}`)] .join('\n') }]
+        return [{ type: 'text', text: [`${hits.length} hit(s):`, ...hits.map(hit => `  [${String(hit.ref ?? 0)}] ${String(hit.text)} @ ${String(hit.x)},${String(hit.y)}`)] .join('\n') }]
       },
     },
     timeoutMs,
@@ -602,7 +604,12 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       await installProbe(browser, session, exec.signal)
       const hits = await probe<ProbeRow[]>(browser, session, 'findText', [args.text, args.all === true], exec.signal)
-      return { count: hits.length, hits }
+      const rows = hits.map((hit, index) => ({ ...hit, ref: index + 1 }) as ProbeRow & { ref: number })
+      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      let url = epoch?.url ?? ''
+      if (url === '') try { url = String(await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { url = '' }
+      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', rows.map(row => ({ ref: Number(row.ref), kind: 'text', label: String(row.text ?? '') })), epoch)
+      return { count: rows.length, hits: rows }
     },
   }))
 
@@ -694,7 +701,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_locate',
-    description: 'Read-only semantic element location. Describe a visible control or text carrier in natural language; returns status, confidence and candidate coordinates/descriptions without clicking or changing the page. Use it to evaluate whether a visual/semantic fallback is viable; ambiguous or not_visible means do not act.',
+    description: 'Read-only semantic element location. Describe a visible control or text carrier in natural language; returns status, confidence, candidate refs and coordinates/descriptions without clicking or changing the page. Use it to evaluate whether a visual/semantic fallback is viable; ambiguous or not_visible means do not act.',
     parameters: {
       description: { type: 'string', required: true, description: 'Visible description of the element to locate.' },
       limit: { type: 'number', description: 'Maximum candidates to return (default 5, capped at 10).' },
@@ -705,7 +712,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         candidates: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true },
         evidence: { type: 'array', items: { type: 'string' }, required: true },
       } },
-      render: (_args, value) => [{ type: 'text', text: `${String(value.status)} (${String(value.confidence)}): ${String((value.candidates as unknown[]).length)} candidate(s)` }],
+      render: (_args, value) => [{ type: 'text', text: `${String(value.status)} (${String(value.confidence)}): ${(value.candidates as Array<{ref?: unknown; described?: unknown}>).map(c => `[${String(c.ref)}] ${String(c.described ?? "")}`).join("; ") || "0 candidate(s)"}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
@@ -715,7 +722,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       await installProbe(browser, session, exec.signal)
-      return await probe(browser, session, 'locate', [args.description, args.limit ?? 5], exec.signal)
+      const result = await probe<{ status?: string; confidence?: number; candidates?: ProbeRow[]; evidence?: unknown[] }>(browser, session, 'locate', [args.description, args.limit ?? 5], exec.signal)
+      const candidates = (result.candidates ?? []).map((candidate, index) => ({ ...candidate, ref: index + 1 }) as ProbeRow & { ref: number })
+      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      let url = epoch?.url ?? ''
+      if (url === '') try { url = String(await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { url = '' }
+      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', candidates.map(candidate => ({ ref: Number(candidate.ref), kind: 'control', label: String(candidate.described ?? '') })), epoch)
+      return { status: String(result.status ?? 'not_visible'), confidence: Number(result.confidence ?? 0), candidates: candidates as never, evidence: (result.evidence ?? []) as string[] }
     },
   }))
 

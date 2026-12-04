@@ -334,10 +334,13 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_network',
-    description: 'List the responses the page has received, newest last: method, status, type and address, for fetch, XHR and resource-timing entries. Use it when a page fills itself from the network and the screen does not say why, or to confirm a submit actually reached the server. onlyFailures keeps status 0 (blocked/aborted) and 4xx/5xx. Resource-timing rows carry no status (the browser never exposed it to the page) and show status 0.',
+    description: 'List the responses the page has received, newest last: method, status, type and address, for fetch, XHR and resource-timing entries. Use it when a page fills itself from the network and the screen does not say why, or to confirm a submit actually reached the server. onlyFailures keeps status 0 (blocked/aborted) and 4xx/5xx; successful static resources are hidden unless includeStatic=true. Resource-timing rows carry no status (the browser never exposed it to the page) and show status 0.',
     parameters: {
       limit: { type: 'number', description: 'How many rows, newest last (default 20, max 100).' },
-      filter: { type: 'string', description: 'Only rows whose address contains this text.' },
+      filter: { type: 'string', description: 'Only rows whose address matches this text; set regex:true to treat it as a regular expression.' },
+      regex: { type: 'boolean', description: 'Treat filter as a regular expression (default false: case-insensitive substring).' },
+      source: { type: 'string', enum: ['fetch', 'xhr', 'resource'], description: 'Only this request source kind.' },
+      includeStatic: { type: 'boolean', description: 'Include successful resource-timing rows such as scripts/images/styles (default false; fetch/XHR API rows are always shown).' },
       onlyFailures: { type: 'boolean', description: 'Only rows with status 0, or status >= 400.' },
       clear: { type: 'boolean', description: 'Clear the buffer before reading.' },
       waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies require explicit captureBodies before the request happens; use dsh_browser_network_request for one row.' },
@@ -404,17 +407,25 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       await installProbe(browser, session, exec.signal)
       if (args.captureBodies !== undefined) await probe(browser, session, 'setNetworkBodyCapture', [args.captureBodies === true], exec.signal)
       if (args.clear === true) await probe(browser, session, 'clear', ['network'], exec.signal)
-      const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', args.filter ?? '', args.limit ?? 20], exec.signal)
-      const entries = args.onlyFailures === true
-        ? rows.filter(row => Number(row.status) === 0 || Number(row.status) >= 400)
-        : rows
-      return { entries }
+      const useRegex = args.regex === true
+      let matcher: RegExp | undefined
+      if (useRegex && typeof args.filter === 'string' && args.filter !== '') {
+        try { matcher = new RegExp(args.filter, 'i') } catch (error) { throw new Error(`dsh_browser_network: invalid_regex: ${error instanceof Error ? error.message : String(error)}`) }
+      }
+      const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', useRegex ? '' : args.filter ?? '', 300], exec.signal)
+      let entries = rows
+      if (matcher !== undefined) entries = entries.filter(row => matcher.test(String(row.url ?? '')))
+      if (args.source !== undefined) entries = entries.filter(row => String(row.kind) === String(args.source))
+      if (args.includeStatic !== true) entries = entries.filter(row => String(row.kind) !== 'resource' || Number(row.status) === 0 || Number(row.status) >= 400)
+      if (args.onlyFailures === true) entries = entries.filter(row => Number(row.status) === 0 || Number(row.status) >= 400)
+      const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 100))
+      return { entries: entries.slice(Math.max(0, entries.length - limit)) }
     },
   }))
 
   tools.push(defineTool({
     name: 'dsh_browser_data_sources',
-    description: 'Find where the page keeps its data before reading the DOM: embedded state (__NEXT_DATA__, __NUXT_DATA__, window.__INITIAL_STATE__/__APOLLO_STATE__, application/json and ld+json scripts) with size, top-level keys and the largest arrays; the fetch/XHR APIs the page called (method, status, content type); data-like resources it fetched before the probe was installed; and endpoints it declares (preload as=fetch, data-api, data-endpoint). Shapes only, never bodies. Use it before scraping a list, directory, paginated or lazy-loaded data: a JSON source is usually complete where the DOM is not.',
+    description: 'Find where the page keeps its data before reading the DOM: embedded state (__NEXT_DATA__, __NUXT_DATA__, window.__INITIAL_STATE__/__APOLLO_STATE__, application/json and ld+json scripts) with size, top-level keys and the largest arrays; the fetch/XHR APIs the page called (method, status, content type); data-like resources it fetched before the probe was installed; and endpoints it declares (preload as=fetch, data-api, data-endpoint). Shapes only, never bodies; API rows carry #endpoint refs accepted by dsh_browser_fetch_json. Use it before scraping a list, directory, paginated or lazy-loaded data: a JSON source is usually complete where the DOM is not.',
     parameters: {},
     output: {
       schema: {
@@ -437,7 +448,8 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const found = await probeLive<{ url: string; embedded: ProbeRow[]; apis: ProbeRow[]; resources: ProbeRow[]; declared: ProbeRow[] }>(browser, session, 'dataSources', [], exec.signal)
-      return { url: found.url, embedded: found.embedded, apis: found.apis, resources: found.resources, declared: found.declared }
+      const redactRows = (rows: ProbeRow[]) => rows.map(row => ({ ...row, ...typeof row.url === 'string' ? { url: evidenceUrl(row.url) } : {} }))
+      return { url: evidenceUrl(found.url), embedded: found.embedded, apis: redactRows(found.apis), resources: redactRows(found.resources), declared: redactRows(found.declared) }
     },
   }))
 
@@ -936,7 +948,7 @@ const isReadMethod = (method: unknown): boolean => method === undefined || /^(GE
 export interface DataSources {
   readonly url: string
   readonly embedded: readonly { name: string; bytes: number; parsed?: boolean; keys?: readonly string[]; arrays?: readonly { path: string; length: number }[] }[]
-  readonly apis: readonly { method: string; url: string; status: number; type?: string; calls?: number }[]
+  readonly apis: readonly { method: string; url: string; status: number; type?: string; calls?: number; endpoint?: number }[]
   readonly resources: readonly { url: string; initiator?: string; bytes?: number }[]
   readonly declared: readonly { from: string; url: string }[]
 }
@@ -955,7 +967,7 @@ export function formatDataSources(found: DataSources): string {
   }
   if (found.apis.length > 0) {
     lines.push('APIs the page called:')
-    for (const row of found.apis) lines.push(`  ${row.method} ${row.status}${row.type ? ` ${row.type}` : ''}${row.calls !== undefined && row.calls > 1 ? ` ×${row.calls}` : ''} ${row.url}`)
+    for (const row of found.apis) lines.push(`  ${row.endpoint !== undefined && row.endpoint > 0 ? `[#${row.endpoint}] ` : ''}${row.method} ${row.status}${row.type ? ` ${row.type}` : ''}${row.calls !== undefined && row.calls > 1 ? ` ×${row.calls}` : ''} ${row.url}`)
   }
   if (found.resources.length > 0) {
     lines.push('Data-like resources (resource timing, includes requests before the probe):')

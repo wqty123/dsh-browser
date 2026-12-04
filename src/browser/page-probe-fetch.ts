@@ -29,7 +29,15 @@ export function fetchScript(url: string, init: { readonly method?: string; reado
       const bytes = new Uint8Array(total); let offset = 0
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
       const body = new TextDecoder().decode(bytes)
-      return JSON.stringify({ ok: response.ok, status: response.status, statusText: response.statusText, url: response.url, type: response.headers.get('content-type') || '', bytes: total, chars: body.length, truncated: false, body: body })
+      const headers = {}
+      try {
+        response.headers.forEach((value, key) => {
+          const lower = String(key).toLowerCase()
+          if (/^(set-cookie|authorization|proxy-authorization)$/i.test(lower)) headers[lower] = '[redacted]'
+          else if (/^(content-type|content-length|content-encoding|content-language|cache-control|etag|last-modified|location|retry-after)$/i.test(lower)) headers[lower] = String(value).slice(0, 300)
+        })
+      } catch (error) { /* opaque response headers stay unavailable */ }
+      return JSON.stringify({ ok: response.ok, status: response.status, statusText: response.statusText, url: response.url, type: response.headers.get('content-type') || '', bytes: total, chars: body.length, truncated: false, body: body, headers: headers })
     } catch (error) { const timeout = error && error.name === 'AbortError'
       return JSON.stringify({ errorClass: timeout ? 'timeout' : 'network_failed', error: String((error && error.message) || error), ok: false, status: 0, statusText: '', url: '', type: '', bytes: 0, chars: 0, truncated: false, body: '' })
     } finally { clearTimeout(timer) }

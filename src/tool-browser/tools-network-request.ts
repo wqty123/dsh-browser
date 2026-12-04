@@ -10,7 +10,7 @@ import type { JsonValue } from './download-handoff.ts'
 
 function compactEntry(row: ProbeRow): Record<string, JsonValue> {
   const out: Record<string, JsonValue> = {}
-  for (const key of ['sequence', 'kind', 'method', 'status', 'type', 'url', 'finalUrl', 'ms', 'bytes', 'transferSize', 'decodedBytes', 'responseType', 'redirected', 'requestBodySnippet', 'responseBodySnippet', 'responseBodyTruncated']) {
+  for (const key of ['sequence', 'kind', 'method', 'status', 'type', 'url', 'finalUrl', 'ms', 'bytes', 'transferSize', 'decodedBytes', 'responseType', 'redirected', 'requestHeadersSnippet', 'responseHeadersSnippet', 'requestBodySnippet', 'responseBodySnippet', 'responseBodyTruncated']) {
     if (row[key] !== undefined && row[key] !== '') out[key] = row[key] as JsonValue
   }
   return out
@@ -24,7 +24,7 @@ export function networkRequestTools(scope: ToolScope): ToolDefinition[] {
     description: 'Show details of one network request by the #index printed by dsh_browser_network. Omit part for a compact summary, or read only request-body or response-body. Bodies exist only when captureBodies:true was enabled before that request; they are bounded, redacted snippets, never complete payloads.',
     parameters: {
       index: { type: 'number', required: true, description: 'The # sequence number printed by dsh_browser_network.' },
-      part: { type: 'string', enum: ['summary', 'request-body', 'response-body'], description: 'Read only this part (default summary).' },
+      part: { type: 'string', enum: ['summary', 'request-headers', 'request-body', 'response-headers', 'response-body'], description: 'Read only this part (default summary).' },
     },
     output: {
       schema: {
@@ -40,6 +40,8 @@ export function networkRequestTools(scope: ToolScope): ToolDefinition[] {
         const entry = value.entry as Record<string, unknown>
         const head = `#${String(entry.sequence)} ${String(entry.method)} ${String(entry.status)} ${String(entry.kind)} ${String(entry.url)}`
         const parts = [head]
+        if (entry.requestHeadersSnippet !== undefined) parts.push(`request-headers: ${String(entry.requestHeadersSnippet)}`)
+        if (entry.responseHeadersSnippet !== undefined) parts.push(`response-headers: ${String(entry.responseHeadersSnippet)}`)
         if (entry.requestBodySnippet !== undefined) parts.push(`request-body: ${String(entry.requestBodySnippet)}`)
         if (entry.responseBodySnippet !== undefined) parts.push(`response-body: ${String(entry.responseBodySnippet)}${entry.responseBodyTruncated === true ? ' …(truncated)' : ''}`)
         if (entry.bodyEvidence === undefined && entry.requestBodySnippet === undefined && entry.responseBodySnippet === undefined) parts.push('bodies: not captured; call dsh_browser_network with captureBodies:true before the request, then retry the action')
@@ -58,6 +60,14 @@ export function networkRequestTools(scope: ToolScope): ToolDefinition[] {
       const row = rows.find(candidate => Number(candidate.sequence) === Number(args.index))
       if (row === undefined) return { found: false, reason: `no network row #${String(args.index)} in the current page buffer; run dsh_browser_network to list valid indexes` }
       const entry: Record<string, JsonValue> = compactEntry(row)
+      if (args.part === 'request-headers') {
+        const body = entry.requestHeadersSnippet
+        return { found: true, entry: body === undefined ? { sequence: entry.sequence, headerEvidence: 'request headers were not captured' } : { sequence: entry.sequence, requestHeadersSnippet: body } }
+      }
+      if (args.part === 'response-headers') {
+        const body = entry.responseHeadersSnippet
+        return { found: true, entry: body === undefined ? { sequence: entry.sequence, headerEvidence: 'response headers were not captured' } : { sequence: entry.sequence, responseHeadersSnippet: body } }
+      }
       if (args.part === 'request-body') {
         const body = entry.requestBodySnippet
         return { found: true, entry: body === undefined ? { sequence: entry.sequence, bodyEvidence: 'request body was not captured' } : { sequence: entry.sequence, requestBodySnippet: body } }

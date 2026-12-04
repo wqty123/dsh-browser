@@ -8,6 +8,7 @@
  */
 
 import type { BrowserSessionId } from '../browser/types.ts'
+import type { PageEpoch } from '../browser/invocation.ts'
 import type { ToolBrowserState } from './state.ts'
 import { pageOperationValue } from './probe-client.ts'
 
@@ -25,6 +26,8 @@ interface RefEntry {
   readonly url: string
   readonly source: 'snapshot' | 'a11y'
   readonly rows: readonly RefRow[]
+  readonly epoch?: PageEpoch
+  readonly fingerprint: string
   readonly targets: ReadonlyMap<number, { readonly by: 'css' | 'text'; readonly value: string; readonly index?: number }>
   readonly createdAt: number
 }
@@ -40,11 +43,24 @@ function norm(value: unknown): string {
 function parseRef(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value
   if (typeof value !== 'string') return undefined
-  const text = value.trim()
-  const match = /^(?:\[ref=)?(?:@)?(\d+)(?:\])?$/.exec(text) ?? /^\[(\d+)\]$/.exec(text) ?? /^ref=(\d+)$/.exec(text)
+  let text = value.trim()
+  if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1).trim()
+  const match = /^(?:ref\s*=\s*)?@?e?(\d+)$/i.exec(text)
   if (match === null) return undefined
   const ref = Number(match[1])
   return Number.isSafeInteger(ref) && ref > 0 ? ref : undefined
+}
+
+function fingerprintRows(rows: readonly RefRow[]): string {
+  // FNV-1a over semantic identity, not position/coordinates: enough to make the generation
+  // explicit in diagnostics without pretending a hash is a durable DOM handle.
+  let hash = 0x811c9dc5
+  const text = rows.map(row => `${row.ref}:${row.kind ?? row.role ?? ''}:${norm(row.label ?? row.name)}:${row.selector ?? ''}:${row.frame === true ? 'frame' : 'top'}`).join('\n')
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(16)
 }
 
 /** Remember the latest snapshot/a11y rows as the only valid ref generation for one task/session. */
@@ -55,6 +71,7 @@ export function rememberObservationRefs(
   url: string,
   source: 'snapshot' | 'a11y',
   rows: readonly RefRow[],
+  epoch?: PageEpoch,
 ): void {
   const targets = new Map<number, { by: 'css' | 'text'; value: string; index?: number }>()
   const occurrences = new Map<string, number>()
@@ -75,7 +92,7 @@ export function rememberObservationRefs(
     const oldest = state.observationRefs.keys().next()
     if (!oldest.done) state.observationRefs.delete(oldest.value)
   }
-  state.observationRefs.set(cacheKey, { url, source, rows, targets, createdAt: Date.now() })
+  state.observationRefs.set(cacheKey, { url, source, rows, ...epoch !== undefined ? { epoch } : {}, fingerprint: fingerprintRows(rows), targets, createdAt: Date.now() })
 }
 
 /**
@@ -86,7 +103,7 @@ export function rememberObservationRefs(
  * of element identity; actionability and ambiguity are enforced by the normal target resolver.
  */
 export async function resolveTargetRef(
-  browser: { pageOperation: (...args: never[]) => Promise<unknown> },
+  browser: { pageOperation: (...args: never[]) => Promise<unknown>; pageEpoch?: (...args: never[]) => Promise<PageEpoch | undefined> },
   state: ToolBrowserState,
   task: string,
   session: BrowserSessionId,
@@ -105,7 +122,7 @@ export async function resolveTargetRef(
   }
   if (target.value !== undefined || target.by !== undefined) throw new Error(`${toolName}: pass either target.ref or target.by/value, not both`)
   const ref = parseRef(target.ref)
-  if (ref === undefined) throw new Error(`${toolName}: target.ref must be a positive snapshot/a11y ref such as 3, "3", "@3" or "[ref=3]"`)
+  if (ref === undefined) throw new Error(`${toolName}: target.ref must be a positive snapshot/a11y ref such as 3, "e3", "ref=e3", "@3" or "[ref=3]"`)
   const cacheKey = keyFor(task, session)
   const entry = state.observationRefs.get(cacheKey) as RefEntry | undefined
   if (entry === undefined) throw new Error(`stale_ref: no snapshot/a11y observation exists for this browser session. Capture a fresh dsh_browser_snapshot or dsh_browser_a11y, then pass one of its refs.`)
@@ -118,6 +135,12 @@ export async function resolveTargetRef(
     const raw = await pageOperationValue(browser as never, session, { operation: 'url' }, signal)
     const current = raw.replace(/^"|"$/g, '')
     if (current !== entry.url) throw new Error(`stale_ref: the page navigated since ${entry.source} refs were captured (${entry.url} -> ${current}). Capture a fresh snapshot/a11y before acting.`)
+    if (entry.epoch !== undefined && typeof browser.pageEpoch === 'function') {
+      const epoch = await browser.pageEpoch(session as never, signal as never)
+      if (epoch !== undefined && (epoch.frameId !== entry.epoch.frameId || epoch.loaderId !== entry.epoch.loaderId)) {
+        throw new Error(`stale_ref: ref ${ref} is not valid for the current page state. Capture a new snapshot before reusing it.`)
+      }
+    }
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('stale_ref:')) throw error
     throw new Error(`stale_ref: could not verify the page for ref ${ref}; capture a fresh snapshot/a11y before acting (${error instanceof Error ? error.message : String(error)})`)
