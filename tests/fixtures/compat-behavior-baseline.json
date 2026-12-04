@@ -91,8 +91,7 @@
         "visible": true,
         "status": "unknown",
         "reasonCodes": [
-          "carrier-capability-unknown",
-          "panel-unavailable"
+          "carrier-capability-unknown"
         ]
       },
       "dsh_browser_execute": {

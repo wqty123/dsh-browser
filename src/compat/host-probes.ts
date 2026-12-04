@@ -30,6 +30,8 @@ export interface CompatibilityHostProbes {
   readonly readSidebarCompanion?: () => SidebarCompanionProbeState
   readonly detectBrowser?: (kind: 'chrome' | 'edge', env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => SystemBrowserProbeResult | undefined
   readonly hasElectronRuntime?: () => boolean
+  /** Bounded probe that the standalone Electron binary can start enough to own its embedded automation surface. */
+  readonly probeElectronAutomation?: () => boolean
 }
 
 const registrations: CompatibilityHostProbes[] = []

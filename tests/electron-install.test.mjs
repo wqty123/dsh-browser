@@ -7,6 +7,7 @@ import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const source = fileURLToPath(new URL('../scripts/install-electron.mjs', import.meta.url))
+const bootstrapSource = fileURLToPath(new URL('../scripts/electron-package-bootstrap.mjs', import.meta.url))
 
 /** Run the shipped wrapper against an isolated dependency without downloading Electron. */
 function fixture(t, installer) {
@@ -17,6 +18,7 @@ function fixture(t, installer) {
   mkdirSync(scripts, { recursive: true })
   const wrapper = join(scripts, 'install-electron.mjs')
   copyFileSync(source, wrapper)
+  copyFileSync(bootstrapSource, join(scripts, 'electron-package-bootstrap.mjs'))
   const pkg = join(root, 'external runtime', 'node_modules', 'electron')
   if (installer !== undefined) {
     mkdirSync(pkg, { recursive: true })
@@ -127,6 +129,64 @@ test('the managed bootstrap keeps the installer dependency closure', t => {
   for (const name of ['electron', '@electron/get', '@electron-internal/extract-zip', '@types/node']) {
     assert.equal(existsSync(join(modules, ...name.split('/'), 'package.json')), true, name)
   }
+})
+
+test('the managed bootstrap falls back to pnpm when npm is absent and accepts the pnpm layout', t => {
+  const { root } = fixture(t)
+  const home = join(root, 'pnpm-only home')
+  const bin = join(root, 'pnpm-only bin')
+  mkdirSync(bin, { recursive: true })
+  const pnpm = join(bin, 'mock-pnpm.mjs')
+  writeFileSync(pnpm, `
+    import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+    import { dirname, join, relative } from 'node:path'
+    const dir = process.argv[process.argv.indexOf('--dir') + 1]
+    const modules = join(dir, 'node_modules')
+    const store = join(modules, '.pnpm')
+    const electronReal = join(store, 'electron@44.10.0', 'node_modules', 'electron')
+    const dependencies = ['@electron/get', '@electron-internal/extract-zip', '@types/node']
+    mkdirSync(electronReal, { recursive: true })
+    writeFileSync(join(electronReal, 'package.json'), JSON.stringify({
+      name: 'electron', version: '44.10.0',
+      dependencies: Object.fromEntries(dependencies.map(name => [name, '1.0.0'])),
+    }))
+    writeFileSync(join(electronReal, 'install.js'), \`
+      require.resolve('@electron/get/package.json')
+      require.resolve('@electron-internal/extract-zip/package.json')
+      require.resolve('@types/node/package.json')
+      require('node:fs').writeFileSync(process.env.DSH_INSTALL_TEST_MARKER, 'pnpm closure present')
+    \`)
+    const virtual = join(store, 'electron@44.10.0', 'node_modules')
+    for (const name of dependencies) {
+      const real = join(store, name.replaceAll('/', '+') + '@1.0.0', 'node_modules', ...name.split('/'))
+      mkdirSync(real, { recursive: true })
+      writeFileSync(join(real, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
+      const link = join(virtual, ...name.split('/'))
+      mkdirSync(dirname(link), { recursive: true })
+      symlinkSync(relative(dirname(link), real), link)
+    }
+    const topLink = join(modules, 'electron')
+    symlinkSync(relative(dirname(topLink), electronReal), topLink)
+  `)
+  const marker = join(root, 'pnpm managed marker.json')
+  const wrapper = join(root, 'plugin with spaces', 'scripts', 'install-electron.mjs')
+  const env = {
+    ...process.env,
+    NODE_PATH: '',
+    ELECTRON_RUN_AS_NODE: '0',
+    DSH_HOME: home,
+    DSH_INSTALL_TEST_MARKER: marker,
+    DSH_BROWSER_PNPM: pnpm,
+    PATH: bin,
+  }
+  delete env.DSH_BROWSER_ELECTRON_PACKAGE
+  delete env.ELECTRON_SKIP_BINARY_DOWNLOAD
+  delete env.npm_config_user_agent
+  const result = spawnSync(process.execPath, [wrapper], { cwd: root, env, encoding: 'utf8', timeout: 10_000 })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(readFileSync(marker, 'utf8'), 'pnpm closure present')
+  const managed = join(home, 'dsh-builtin-browser-host', 'electron-runtime', 'node_modules')
+  assert.equal(existsSync(join(managed, 'electron', 'install.js')), true)
 })
 
 test('a different external package is rejected before executing its installer', t => {

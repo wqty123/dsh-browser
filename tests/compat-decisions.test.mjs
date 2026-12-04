@@ -101,6 +101,19 @@ test('unknown facts stay unknown and expose explicit non-automatic fallback', ()
   assert.equal(fallback.fallback?.automatic, false)
 })
 
+test('manual panel unknowns keep the unknown reason instead of the terminal panel-unavailable code', () => {
+  const { inventory, policy } = fixture({
+    shell: { kind: 'none', patchable: false },
+    scope: {},
+    system: { chrome: { detected: true }, edge: { detected: false }, electron: { detected: false } },
+    webPanelPresent: undefined,
+  })
+  const decision = compileCompatibilityDecision(BROWSER_FEATURE_MAP.get('panel.open'), inventory, policy)
+  assert.equal(decision.status, 'unknown')
+  assert.equal(decision.reasonCode, 'carrier-capability-unknown')
+  assert.notEqual(decision.reasonCode, 'panel-unavailable')
+})
+
 test('manual panel features degrade explicitly when there is no panel host', () => {
   const { inventory, policy } = fixture({ host: undefined, shell: { kind: 'none', patchable: false }, webPanelPresent: false, scope: {} })
   const decision = compileCompatibilityDecision(BROWSER_FEATURE_MAP.get('panel.open'), inventory, policy)

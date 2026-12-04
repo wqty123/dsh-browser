@@ -1,10 +1,10 @@
 /** Prepare an Electron runtime in the plugin-owned runtime directory (or an explicit external package), never the plugin dependency closure. */
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 
 import { internals, managedElectronDir } from './remote-host.ts'
+import { dependencyClosureComplete, ensureElectronWrapperPackage } from '../../scripts/electron-package-bootstrap.mjs'
 
 /** How long a background provision may run before it is abandoned. */
 export const PROVISION_TIMEOUT_MS = 180_000
@@ -145,31 +145,10 @@ function electronVersion(): string {
 }
 
 
-/** Whether the staged npm dependency closure needed by `install.js` is intact inside the managed runtime. */
-function dependencyClosureComplete(packageDir: string, runtimeDir: string, seen: ReadonlySet<string> = new Set()): boolean {
-  if (seen.has(packageDir)) return true
-  const nextSeen = new Set(seen)
-  nextSeen.add(packageDir)
-  let dependencies: unknown
-  try {
-    dependencies = (JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as { dependencies?: unknown }).dependencies
-  } catch {
-    return false
-  }
-  if (dependencies === undefined) return true
-  if (typeof dependencies !== 'object' || dependencies === null || Array.isArray(dependencies)) return false
-  for (const name of Object.keys(dependencies)) {
-    const nested = join(packageDir, 'node_modules', name)
-    const hoisted = join(runtimeDir, 'node_modules', name)
-    const dependencyDir = existsSync(join(nested, 'package.json')) ? nested : existsSync(join(hoisted, 'package.json')) ? hoisted : undefined
-    if (dependencyDir === undefined || !dependencyClosureComplete(dependencyDir, runtimeDir, nextSeen)) return false
-  }
-  return true
-}
-
 /**
- * Fetch the lightweight `electron` npm wrapper (`--ignore-scripts`, ~100 KB) into the managed runtime
- * directory so its `install.js` can subsequently download the platform binary with full mirror/proxy support.
+ * Fetch the lightweight `electron` wrapper into the managed runtime directory so its `install.js`
+ * can subsequently download the platform binary with full mirror/proxy support. The package manager
+ * is transport detail owned by the shared bootstrap: DSH Desktop may ship pnpm without npm.
  */
 async function bootstrapManagedPackage(signal?: AbortSignal): Promise<{ ok: boolean; detail?: string }> {
   if (process.env.DSH_BROWSER_ELECTRON_PACKAGE !== undefined) {
@@ -178,63 +157,15 @@ async function bootstrapManagedPackage(signal?: AbortSignal): Promise<{ ok: bool
   const runtimeDir = managedElectronDir()
   const targetPkg = join(runtimeDir, 'node_modules', 'electron')
   if (existsSync(join(targetPkg, 'install.js')) && dependencyClosureComplete(targetPkg, runtimeDir)) return { ok: true }
-  mkdirSync(runtimeDir, { recursive: true })
-  const stagingDir = join(runtimeDir, `.staging-${process.pid}-${randomUUID()}`)
-  mkdirSync(stagingDir, { recursive: true })
-  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-  const spec = `electron@${process.env.DSH_BROWSER_ELECTRON_VERSION || MANAGED_ELECTRON_VERSION}`
   try {
-    const outcome = await new Promise<{ code: number | null; detail?: string }>(resolve => {
-      const child = spawn(npm, ['install', '--no-save', '--no-package-lock', '--ignore-scripts', '--prefix', process.platform === 'win32' ? `"${stagingDir}"` : stagingDir, spec], {
-        env: { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
-        stdio: ['ignore', 'ignore', 'pipe'],
-        shell: process.platform === 'win32',
-        windowsHide: true,
-      })
-      let stderr = ''
-      child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-2048) })
-      let failure: string | undefined
-      const abort = (): void => { try { child.kill('SIGKILL') } catch {} }
-      signal?.addEventListener('abort', abort, { once: true })
-      if (signal?.aborted) abort()
-      child.once('error', error => { failure = String(error) })
-      child.once('close', code => {
-        signal?.removeEventListener('abort', abort)
-        resolve({ code, detail: failure ?? (stderr.trim() || undefined) })
-      })
+    await ensureElectronWrapperPackage({
+      runtimeDir,
+      version: process.env.DSH_BROWSER_ELECTRON_VERSION || MANAGED_ELECTRON_VERSION,
+      signal,
     })
-    if (outcome.code !== 0) {
-      return { ok: false, detail: outcome.detail ?? `npm install ${spec} exited ${String(outcome.code)}` }
-    }
-    const stagedPkg = join(stagingDir, 'node_modules', 'electron')
-    if (!existsSync(join(stagedPkg, 'install.js'))) {
-      return { ok: false, detail: `downloaded ${spec} package is missing install.js` }
-    }
-    // Keep the whole staged dependency closure, not just the electron wrapper: install.js
-    // requires @electron/get and @electron-internal/extract-zip as ordinary dependencies.
-    // Moving only `electron` and then deleting the staging directory leaves a package whose
-    // installer cannot even start (the standalone download failure behind issue #106).
-    const stagedModules = join(stagingDir, 'node_modules')
-    const modulesDir = join(runtimeDir, 'node_modules')
-    const backupDir = join(runtimeDir, `.node_modules-previous-${process.pid}-${randomUUID()}`)
-    let backedUp = false
-    try {
-      if (existsSync(modulesDir)) {
-        renameSync(modulesDir, backupDir)
-        backedUp = true
-      }
-      renameSync(stagedModules, modulesDir)
-      rmSync(backupDir, { recursive: true, force: true })
-    } catch (error) {
-      rmSync(modulesDir, { recursive: true, force: true })
-      if (backedUp && existsSync(backupDir)) renameSync(backupDir, modulesDir)
-      throw error
-    }
     return { ok: true }
   } catch (error) {
-    return { ok: false, detail: String(error) }
-  } finally {
-    rmSync(stagingDir, { recursive: true, force: true })
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) }
   }
 }
 

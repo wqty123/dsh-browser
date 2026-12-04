@@ -49,7 +49,7 @@ export interface EvidenceRef {
 
 ### Fail-Closed Rules
 
-1. **`unknown` is never `available`.** An unprobed carrier or an executable found on disk without a verified live CDP endpoint (`detected: true, cdp: undefined`) MUST remain `status: 'unknown'`.
+1. **`unknown` is never `available`.** An unprobed carrier or an executable found on disk without verified automation evidence (`detected: true, cdp: undefined`) MUST remain `status: 'unknown'`. External Chrome/Edge require a verified live CDP endpoint. The plugin-managed Electron carrier is different: the plugin itself creates the embedded debugger surface, so a bounded executable spawn probe is valid automation evidence without opening a browser window.
 2. **Policy gates win before capabilities.** If a feature's required gate (`execute`, `download`, `credentialRead`, `credentialWrite`, `remoteView`, `history`) is `false` in `PolicySnapshot`, `compileCompatibilityDecision` returns `status: 'unavailable'` with the gate's `reasonCode` even if a carrier has `cdp: 'available'`. Unreadable or malformed settings JSON fails capability gates closed (`readable: false`).
 3. **No silent fallbacks.** When a feature has a catalog `fallback` (currently `browser.navigate -> { feature: 'panel.navigate', carrier: 'webPanel', automatic: false }`), `automatic` is always `false`.
 4. **No third-party patching.** For `host.kind === 'third-party-shell'`, `host.patch` is always `{ allowed: false, surface: 'none', reasonCode: 'host-third-party-readonly' }`, and `maintenance.patch` compiles to `status: 'unavailable'`.

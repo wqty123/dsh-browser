@@ -254,6 +254,43 @@ test('a host override does not evaluate machine shell probes', () => {
   assert.equal(facts.host, host)
 })
 
+test('an electron automation probe can prove the managed automation surface without inventing Chrome/Edge facts', () => {
+  const facts = collectCompatibilityFacts({
+    at: '2026-01-01T00:00:00.000Z',
+    shell: shell('official-supported'),
+    probes: {
+      detectBrowser: () => undefined,
+      hasElectronRuntime: () => true,
+      probeElectronAutomation: () => true,
+    },
+    scope: {},
+    settings: settingsFactsFromRaw({}, '2026-01-01T00:00:00.000Z'),
+    env: {},
+    platform: 'linux',
+  })
+  assert.equal(facts.carriers.electron.cdp.status, 'available')
+  assert.equal(facts.carriers.electron.cdp.limitations.length, 0)
+  assert.equal(facts.carriers.chrome.cdp.status, 'unavailable', 'Chrome/Edge still require their own evidence')
+})
+
+test('a failed electron automation probe does not erase binary detection but cannot claim CDP', () => {
+  const facts = collectCompatibilityFacts({
+    at: '2026-01-01T00:00:00.000Z',
+    shell: shell('official-supported'),
+    probes: {
+      detectBrowser: () => undefined,
+      hasElectronRuntime: () => true,
+      probeElectronAutomation: () => false,
+    },
+    scope: {},
+    settings: settingsFactsFromRaw({}, '2026-01-01T00:00:00.000Z'),
+    env: {},
+    platform: 'linux',
+  })
+  assert.equal(facts.carriers.electron.cdp.status, 'unknown')
+  assert.ok(facts.carriers.electron.cdp.limitations.includes('cdp-not-probed'))
+})
+
 test('host probes are composition input and missing binary probes stay honestly unknown', () => {
   const settings = settingsFactsFromRaw({}, '2026-01-01T00:00:00.000Z')
   const missing = collectCompatibilityFacts({
