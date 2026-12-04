@@ -18,6 +18,9 @@ jobs:
         with:
           node-version: 24.x
           check-latest: true
+          # The static job runs only dependency-free Node scripts. setup-node's package-manager
+          # cache probe otherwise sees packageManager=pnpm before corepack has been enabled.
+          package-manager-cache: false
       - name: Hygiene ratchet
         run: node tools/check-hygiene.mjs
       - name: Lint
