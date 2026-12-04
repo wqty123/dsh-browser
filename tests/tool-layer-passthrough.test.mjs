@@ -253,6 +253,78 @@ test('checkout evidence refuses to mix evidence across a redirect', async () => 
   await assert.rejects(tools.get('dsh_browser_checkout_evidence').execute({}, { task: 'test' }), /navigated while evidence/u)
 })
 
+test('semantic locate forwards explicit and default limits and renders its evidence', async () => {
+  const seen = []
+  const browser = fakeBrowser({
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '16' }
+      if (request.operation === 'probe' && request.method === 'locate') {
+        seen.push(request.args)
+        return { ok: true, value: JSON.stringify({
+          status: 'found', confidence: 0.91,
+          candidates: [{ x: 10, y: 20, width: 80, height: 24, described: 'Save button', score: 0.91 }],
+          evidence: ['1 visible candidate(s) scored'],
+        }) }
+      }
+      throw new Error('unexpected page operation')
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const explicit = await tools.get('dsh_browser_locate').execute({ description: 'save button', limit: 2 }, { task: 'test' })
+  const fallback = await tools.get('dsh_browser_locate').execute({ description: 'save button' }, { task: 'test' })
+  assert.deepEqual(seen, [['save button', 2], ['save button', 5]])
+  assert.equal(explicit.status, 'found')
+  assert.equal(fallback.confidence, 0.91)
+  const rendered = tools.get('dsh_browser_locate').output.render({}, explicit)[0].text
+  assert.equal(rendered, 'found (0.91): 1 candidate(s)')
+})
+
+test('fixed observation probes render empty, populated, and compact evidence states', async () => {
+  const seen = []
+  const browser = fakeBrowser({
+    detectChallenge: async () => ({ blocked: true, kind: 'captcha', recovery: 'takeover' }),
+    listTabs: async () => [{ active: true, url: 'https://example.com/verify' }],
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '16' }
+      if (request.operation === 'probe' && request.method === 'findText') {
+        seen.push(request.args)
+        const hits = request.args[0] === 'missing' ? [] : [{ text: 'Save changes', x: 10, y: 20 }]
+        return { ok: true, value: JSON.stringify(hits) }
+      }
+      if (request.operation === 'probe' && request.method === 'loginStatus') return { ok: true, value: JSON.stringify({
+        status: 'form', exactOrigin: 'https://login.example',
+        usernameField: { x: 1, y: 2 }, passwordField: { x: 3, y: 4 },
+        providerButtons: [{ label: 'Continue with SSO', x: 5, y: 6 }], codeFields: [{ x: 7, y: 8 }], evidence: ['password input visible'],
+      }) }
+      throw new Error('unexpected page operation')
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+
+  const empty = await tools.get('dsh_browser_find').execute({ text: 'missing' }, { task: 'test' })
+  assert.equal(tools.get('dsh_browser_find').output.render({}, empty)[0].text, 'Not found on the page.')
+  const hit = await tools.get('dsh_browser_find').execute({ text: 'save', all: true }, { task: 'test' })
+  assert.deepEqual(seen, [['missing', false], ['save', true]])
+  assert.match(tools.get('dsh_browser_find').output.render({}, hit)[0].text, /1 hit\(s\):[\s\S]*Save changes @ 10,20/u)
+
+  const login = await tools.get('dsh_browser_login_status').execute({}, { task: 'test' })
+  const renderedLogin = tools.get('dsh_browser_login_status').output.render({}, login)[0].text
+  for (const text of ['login status: form at https://login.example', 'password field visible', 'username field visible', '1 provider button(s)', '1 verification-code field(s)', 'evidence: password input visible']) {
+    assert.ok(renderedLogin.includes(text), text)
+  }
+  const minimalLogin = tools.get('dsh_browser_login_status').output.render({}, {
+    status: 'unknown', exactOrigin: 'https://login.example', providerButtons: [], codeFields: [], evidence: [],
+  })[0].text
+  assert.equal(minimalLogin, 'login status: unknown at https://login.example')
+
+  const challenge = await tools.get('dsh_browser_challenge').execute({}, { task: 'test' })
+  assert.match(tools.get('dsh_browser_challenge').output.render({}, challenge)[0].text, /captcha/u)
+})
+
 test('snapshot cost is accumulated and exposed through compact state', async () => {
   const summary = {
     url: 'https://example.com/', title: 'Example Domain', readyState: 'complete', pending: 0, quietMs: 10,

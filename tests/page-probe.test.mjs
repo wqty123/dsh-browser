@@ -285,6 +285,100 @@ test('checkoutEvidence distinguishes disclosures, real challenges, and payment n
   assert.equal(installWith([node('A', 'How to pay?')], 'Help').checkoutEvidence().paymentButtons.length, 0)
 })
 
+test('locate scores visible candidates without acting', () => {
+  const node = (text, attrs = {}) => ({
+    tagName: 'BUTTON', innerText: text, textContent: text,
+    getAttribute: name => attrs[name] ?? null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const checkout = node('Continue to checkout')
+  const documentOverride = {
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label') return [checkout]
+      if (selector === 'iframe, frame') return []
+      return []
+    },
+  }
+  const { probe } = install({ document: { ...makePage().document, ...documentOverride, body: { innerText: 'cart' } } })
+  const found = probe.locate('checkout button', 5)
+  assert.equal(found.status, 'found')
+  assert.equal(found.candidates[0].x, 60)
+  assert.equal(found.candidates[0].y, 30)
+  assert.equal(probe.locate('missing control', 5).status, 'not_visible')
+  const cancelOnly = install({ document: { ...makePage().document, ...documentOverride, body: { innerText: 'cart' } } }).probe.locate('export button', 5)
+  assert.equal(cancelOnly.status, 'not_visible')
+  const tie = probe.locate('checkout', 1)
+  assert.equal(tie.candidates.length, 1)
+})
+
+test('locate does not let generic element words or a truncated limit hide ambiguity', () => {
+  const node = text => ({
+    tagName: 'BUTTON', innerText: text, textContent: text,
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const nodes = [node('Cancel'), node('Export CSV'), node('Export PDF')]
+  const { probe } = install({ document: { ...makePage().document,
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label') return nodes
+      return []
+    },
+    body: { innerText: 'exports' },
+  } })
+  assert.equal(probe.locate('export button', 5).status, 'ambiguous')
+  assert.equal(probe.locate('export button', 1).status, 'ambiguous', 'limit truncation does not hide a tie')
+  assert.equal(probe.locate('delete button', 5).status, 'not_visible', 'the generic word button alone cannot confirm Cancel')
+})
+
+test('locate uses the requested control type to break ties', () => {
+  const node = (tag, text) => ({
+    tagName: tag, innerText: text, textContent: text,
+    getAttribute: name => name === 'type' && tag === 'INPUT' ? 'text' : null,
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const nodes = [node('INPUT', 'Search'), node('BUTTON', 'Search')]
+  const { probe } = install({ document: { ...makePage().document,
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label') return nodes
+      return []
+    },
+    body: { innerText: 'search' },
+  } })
+  const found = probe.locate('search button', 5)
+  assert.equal(found.status, 'found')
+  assert.equal(found.candidates[0].described.includes('Search'), true)
+})
+
+test('locate type words prefer controls without erasing exact non-control labels', () => {
+  const node = (tag, text, attrs = {}) => ({
+    tagName: tag, innerText: text, textContent: text,
+    getAttribute: name => attrs[name] ?? (name === 'type' && tag === 'INPUT' ? 'text' : null),
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
+    querySelectorAll: () => [],
+  })
+  const installWith = nodes => install({ document: { ...makePage().document,
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label') return nodes
+      return []
+    },
+    body: { innerText: 'x' },
+  } }).probe
+  const contact = installWith([node('H2', 'Contact Form'), node('INPUT', 'Contact name')]).locate('contact form', 5)
+  assert.equal(contact.status, 'found')
+  assert.equal(contact.candidates[0].score >= contact.candidates.at(-1).score, true)
+  const image = installWith([node('INPUT', 'Search', { type: 'image', 'aria-label': 'Search' })]).locate('search button', 5)
+  assert.equal(image.status, 'found')
+  const combo = installWith([node('SELECT', 'Country')]).locate('country combo box', 5)
+  assert.equal(combo.status, 'found')
+})
+
 test('a probe from before the whitespace fix is disposed and replaced', () => {
   let disposed = 0
   const { probe } = install({ __dshProbe: { version: PROBE_VERSION - 1, dispose() { disposed++ } } })

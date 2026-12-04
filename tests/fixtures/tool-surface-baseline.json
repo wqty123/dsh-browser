@@ -12,6 +12,7 @@
     "dsh_browser_help",
     "dsh_browser_key",
     "dsh_browser_list_tabs",
+    "dsh_browser_locate",
     "dsh_browser_login_status",
     "dsh_browser_open",
     "dsh_browser_reference_capture",
