@@ -3,34 +3,112 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { taskKey, type ToolScope, type ToolDefinition } from './state.ts'
 import type { CatalogTool } from './code-tool.ts'
 
+interface ActivityEntry {
+  readonly [key: string]: string | number
+  readonly tool: string
+  readonly status: 'started' | 'ok' | 'error'
+  readonly error: string
+  readonly at: number
+}
+
 interface WorkerTask {
   id: string; owner: string; workerKey: string; controller: AbortController
   status: 'running'|'question'|'completed'|'failed'|'stopped'
-  output: string; error?: string; question?: string; answer?: string; steers: number
-  chain: Promise<void>; stopped: boolean; ownerExec: Record<string, unknown>; answerQuestion?: (answer: string) => void
+  output: string; outputChars: number; outputWasTruncated: boolean; activity: ActivityEntry[]; revision: number
+  error?: string; question?: string; answer?: string; steers: number
+  chain: Promise<void>; stopped: boolean; pendingCells: number; ownerExec: Record<string, unknown>; answerQuestion?: (answer: string) => void
+  waiters: Set<() => void>
 }
+
+const OUTPUT_KEEP_CHARS = 20_000
+const STATUS_OUTPUT_CHARS = 6_000
+const MAX_STATUS_WAIT_MS = 30_000
+const TERMINAL = new Set(['completed', 'failed', 'stopped'])
 
 export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogTool | undefined) {
   const { timeoutMs } = scope
   const tasks = new Map<string, WorkerTask>()
   const byWorkerKey = new Map<string, WorkerTask>()
-  const publicRow = (task: WorkerTask) => ({ taskId: task.id, status: task.status, output: task.output.slice(-4000), error: task.error ?? null, question: task.question ?? null, steers: task.steers })
-  const renderRow = (_args: never, value: ReturnType<typeof publicRow>) => [{ type: 'text' as const, text: [`task ${value.taskId}: ${value.status}`, value.question ? `question: ${value.question}` : '', value.error ? `error: ${value.error}` : '', value.output].filter(Boolean).join('\n') }]
+  const publicRow = (task: WorkerTask) => ({
+    taskId: task.id,
+    status: task.status,
+    revision: task.revision,
+    output: task.output.slice(-STATUS_OUTPUT_CHARS),
+    outputChars: task.outputChars,
+    outputTruncated: task.outputWasTruncated,
+    activity: task.activity.slice(-12),
+    error: task.error ?? null,
+    question: task.question ?? null,
+    steers: task.steers,
+  })
+  const renderRow = (_args: never, value: ReturnType<typeof publicRow>) => [{ type: 'text' as const, text: [`task ${value.taskId}: ${value.status} (revision ${value.revision})`, value.question ? `question: ${value.question}` : '', value.error ? `error: ${value.error}` : '', value.output].filter(Boolean).join('\n') }]
+  const touch = (task: WorkerTask): void => {
+    task.revision += 1
+    const waiters = [...task.waiters]
+    task.waiters.clear()
+    for (const wake of waiters) wake()
+  }
+  const appendOutput = (task: WorkerTask, text: string): void => {
+    if (text.trim() === '') return
+    task.outputChars += text.length + 1
+    task.output = `${task.output === '' ? '' : `${task.output}\n`}${text}`
+    if (task.output.length > OUTPUT_KEEP_CHARS) {
+      task.output = task.output.slice(task.output.length - OUTPUT_KEEP_CHARS)
+      task.outputWasTruncated = true
+    }
+    touch(task)
+  }
+  const activity = (task: WorkerTask, entry: { readonly tool: string; readonly status: 'started' | 'ok' | 'error'; readonly error: string }): void => {
+    task.activity.push({ ...entry, at: Date.now() })
+    if (task.activity.length > 32) task.activity.splice(0, task.activity.length - 32)
+    touch(task)
+  }
+  const setStatus = (task: WorkerTask, status: WorkerTask['status']): void => {
+    if (task.status !== status) {
+      task.status = status
+      touch(task)
+    }
+  }
   const find = (id: string, exec: never): WorkerTask => {
     const task = tasks.get(id)
     if (task === undefined || task.owner !== taskKey(exec as { agent?: { id?: string } })) throw new Error(`unknown browser task "${id}"`)
     return task
   }
+  const finishCell = (task: WorkerTask, outcome: 'completed' | 'failed' | 'stopped'): void => {
+    task.pendingCells = Math.max(0, task.pendingCells - 1)
+    const before = task.status
+    setStatus(task, task.stopped ? 'stopped' : task.pendingCells > 0 ? 'running' : outcome)
+    if (task.status === before) touch(task)
+  }
   const enqueue = (task: WorkerTask, code: string, cellTimeoutMs: number | undefined): void => {
+    task.pendingCells += 1
     task.chain = task.chain.then(async () => {
-      if (task.stopped) { task.status = 'stopped'; return }
+      if (task.stopped) { finishCell(task, 'stopped'); return }
       const tool = getCodeTool()
-      if (tool === undefined) { task.status = 'failed'; task.error = 'dsh_browser_code is unavailable on this surface'; return }
-      task.status = 'running'
-      const execLike = { ...task.ownerExec, agent: { ...(task.ownerExec.agent ?? {}), id: task.workerKey }, signal: task.controller.signal }
+      if (tool === undefined) { task.error = 'dsh_browser_code is unavailable on this surface'; finishCell(task, 'failed'); return }
+      setStatus(task, 'running')
+      let streamed = false
+      const progress = (event: { type: 'log'; text: string } | { type: 'call'; tool: string; status: 'started' | 'ok' | 'error'; error?: string }): void => {
+        if (event.type === 'log') {
+          streamed = true
+          appendOutput(task, event.text)
+        } else {
+          activity(task, { tool: event.tool, status: event.status, error: event.error ?? '' })
+        }
+      }
+      const execLike = {
+        ...task.ownerExec,
+        agent: { ...(task.ownerExec.agent ?? {}), id: task.workerKey },
+        signal: task.controller.signal,
+        browserCodeProgress: progress,
+      }
       try {
+        const executeCell = async (cell: string, timeout: number | undefined): Promise<{ output?: string; ok?: boolean }> => {
+          const cellArgs = timeout === undefined ? { code: cell } : { code: cell, timeoutMs: timeout }
+          return await tool.execute(cellArgs as never, execLike as never) as { output?: string; ok?: boolean }
+        }
         let cell = code
-        let value = await tool.execute({ code: cell, timeoutMs: cellTimeoutMs } as never, execLike as never) as { output?: string; ok?: boolean }
+        let value = await executeCell(cell, cellTimeoutMs)
         while (String(value.output ?? '').includes('soft deadline but is still running') && !task.stopped) {
           await new Promise<void>((resolve, reject) => {
             const timer = setTimeout(resolve, 100)
@@ -39,49 +117,84 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
           cell = ''
           value = await tool.execute({ code: cell } as never, execLike as never) as { output?: string; ok?: boolean }
         }
-        task.output = String(value.output ?? '')
-        task.status = task.stopped ? 'stopped' : value.ok === false ? 'failed' : 'completed'
-        if (!task.stopped && value.ok === false) task.error = task.output.split('\n').find(line => line.startsWith('Error:')) ?? 'worker cell failed'
+        const finalOutput = String(value.output ?? '')
+        if (!streamed) appendOutput(task, finalOutput)
+        else if (value.ok === false) {
+          const errorLine = finalOutput.split('\n').find(line => line.startsWith('Error:'))
+          if (errorLine !== undefined && !task.output.endsWith(errorLine)) appendOutput(task, errorLine)
+        }
+        if (!task.stopped && value.ok === false) task.error = finalOutput.split('\n').find(line => line.startsWith('Error:')) ?? 'worker cell failed'
+        finishCell(task, value.ok === false ? 'failed' : 'completed')
       } catch (error) {
-        task.status = task.stopped ? 'stopped' : 'failed'
         task.error = error instanceof Error ? error.message : String(error)
+        if (!task.stopped) appendOutput(task, `Error: ${task.error}`)
+        finishCell(task, 'failed')
       }
+    })
+  }
+  const waitForChange = async (task: WorkerTask, sinceRevision: number, waitMs: number): Promise<void> => {
+    if (waitMs <= 0 || task.revision !== sinceRevision || TERMINAL.has(task.status) || task.status === 'question') return
+    await new Promise<void>(resolve => {
+      let done = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const finish = (): void => {
+        if (done) return
+        done = true
+        if (timer !== undefined) clearTimeout(timer)
+        task.waiters.delete(finish)
+        resolve()
+      }
+      timer = setTimeout(finish, waitMs)
+      timer.unref?.()
+      task.waiters.add(finish)
     })
   }
   const tools: ToolDefinition[] = []
   tools.push(defineTool({
     name: 'dsh_browser_task_start',
-    description: 'Start a background browser worker cell and return immediately with a task_id. The worker has an isolated retained browser session/tabs under that task id. Use task_status to collect output, task_steer to queue a follow-up cell, task_stop to cancel, and task_question/task_answer for explicit human-input gates.',
+    description: 'Start a background browser worker cell and return immediately with a task_id. The worker uses the persistent browser REPL in an isolated retained session, so variables survive steering. Use task_status to inspect streamed output and browser-call progress, task_steer to queue follow-up cells, task_stop to cancel, and task_question/task_answer for explicit human-input gates.',
     parameters: { code: { type: 'string', required: true, description: 'Initial dsh_browser_code JavaScript cell.' }, timeoutMs: { type: 'number', description: 'Optional cell soft deadline.' } },
-    output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true } } }, render: (_args, value) => [{ type: 'text', text: `browser task ${value.taskId} started` }] },
+    output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true }, revision: { type: 'number', required: true } } }, render: (_args, value) => [{ type: 'text', text: `browser task ${value.taskId} started` }] },
     timeoutMs, isConcurrencySafe: () => false,
     async execute(args, exec) {
       const id = `bt${randomUUID().replace(/-/g, '').slice(0, 12)}`
       const owner = String((exec as { agent?: { id?: string } }).agent?.id ?? 'default')
-      const task: WorkerTask = { id, owner, workerKey: `${owner}:worker:${id}`, controller: new AbortController(), status: 'running', output: '', steers: 0, chain: Promise.resolve(), stopped: false, ownerExec: exec as unknown as Record<string, unknown> }
+      const task: WorkerTask = { id, owner, workerKey: `${owner}:worker:${id}`, controller: new AbortController(), status: 'running', output: '', outputChars: 0, outputWasTruncated: false, activity: [], revision: 0, steers: 0, chain: Promise.resolve(), stopped: false, pendingCells: 0, ownerExec: exec as unknown as Record<string, unknown>, waiters: new Set() }
       tasks.set(id, task); byWorkerKey.set(task.workerKey, task)
+      touch(task)
       enqueue(task, String(args.code ?? ''), typeof args.timeoutMs === 'number' ? args.timeoutMs : undefined)
-      return { taskId: id, status: 'running' }
+      return { taskId: id, status: 'running', revision: task.revision }
     },
   }))
   tools.push(defineTool({
-    name: 'dsh_browser_task_status', description: 'Read a background browser task status, question, error and retained output tail.',
-    parameters: { taskId: { type: 'string', required: true, description: 'Task id from dsh_browser_task_start.' } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: renderRow as never }, timeoutMs, isConcurrencySafe: () => true,
-    async execute(args, exec) { return publicRow(find(String(args.taskId ?? ''), exec as never)) },
+    name: 'dsh_browser_task_status', description: 'Read a background browser task status, revision, streamed output tail, browser-call activity, question and error. Pass waitMs to wait briefly for a new revision instead of blind polling.',
+    parameters: {
+      taskId: { type: 'string', required: true, description: 'Task id from dsh_browser_task_start.' },
+      waitMs: { type: 'number', description: `Optional wait for a status/output/activity change in ms (max ${MAX_STATUS_WAIT_MS}).` },
+      sinceRevision: { type: 'number', description: 'Return immediately if the task revision has already advanced beyond this value.' },
+    },
+    output: { schema: { type: 'object', additionalProperties: true }, render: renderRow as never }, timeoutMs: Math.max(timeoutMs, MAX_STATUS_WAIT_MS + 5_000), isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      const task = find(String(args.taskId ?? ''), exec as never)
+      const waitMs = Math.min(Math.max(Number(args.waitMs ?? 0) || 0, 0), MAX_STATUS_WAIT_MS)
+      const since = typeof args.sinceRevision === 'number' ? args.sinceRevision : task.revision
+      if (task.revision !== since || TERMINAL.has(task.status) || task.status === 'question') return publicRow(task)
+      await waitForChange(task, since, waitMs)
+      return publicRow(task)
+    },
   }))
   tools.push(defineTool({
-    name: 'dsh_browser_task_steer', description: 'Queue a follow-up JavaScript cell on a running background browser worker. It runs after the current cell; use stop for immediate cancellation.',
+    name: 'dsh_browser_task_steer', description: 'Queue a follow-up JavaScript cell on a running background browser worker. It runs after the current cell in the same persistent REPL; use stop for immediate cancellation.',
     parameters: { taskId: { type: 'string', required: true, description: 'Task id.' }, code: { type: 'string', required: true, description: 'Follow-up cell.' }, timeoutMs: { type: 'number', description: 'Optional cell soft deadline.' } },
-    output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true }, steers: { type: 'number', required: true } } }, render: (_args, value) => [{ type: 'text', text: `queued steer ${value.steers} for browser task ${value.taskId}` }] },
+    output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true }, steers: { type: 'number', required: true }, revision: { type: 'number', required: true } } }, render: (_args, value) => [{ type: 'text', text: `queued steer ${value.steers} for browser task ${value.taskId}` }] },
     timeoutMs, isConcurrencySafe: () => false,
-    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); if (task.stopped) throw new Error('browser task is stopped'); task.steers += 1; enqueue(task, String(args.code ?? ''), typeof args.timeoutMs === 'number' ? args.timeoutMs : undefined); return { taskId: task.id, status: 'queued', steers: task.steers } },
+    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); if (task.stopped) throw new Error('browser task is stopped'); task.steers += 1; touch(task); enqueue(task, String(args.code ?? ''), typeof args.timeoutMs === 'number' ? args.timeoutMs : undefined); return { taskId: task.id, status: 'queued', steers: task.steers, revision: task.revision } },
   }))
   tools.push(defineTool({
     name: 'dsh_browser_task_stop', description: 'Cancel a background browser worker and prevent queued steers from running. Browser tabs are retained for inspection.',
     parameters: { taskId: { type: 'string', required: true, description: 'Task id.' }, reason: { type: 'string', description: 'Stop reason.' } },
     output: { schema: { type: 'object', additionalProperties: true }, render: renderRow as never }, timeoutMs, isConcurrencySafe: () => false,
-    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); task.stopped = true; task.status = 'stopped'; task.controller.abort(new Error(String(args.reason ?? 'browser task stopped'))); task.answerQuestion?.('') ; return publicRow(task) },
+    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); task.stopped = true; task.error = String(args.reason ?? 'browser task stopped'); task.controller.abort(new Error(task.error)); task.answerQuestion?.(''); setStatus(task, 'stopped'); touch(task); return publicRow(task) },
   }))
   tools.push(defineTool({
     name: 'dsh_browser_task_question', description: 'Worker-side question gate. A worker cell may call this through tools.dsh_browser_task_question; it pauses the worker until dsh_browser_task_answer supplies an answer.',
@@ -92,17 +205,18 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
       const key = String((exec as { agent?: { id?: string } }).agent?.id ?? '')
       const task = byWorkerKey.get(key)
       if (task === undefined) throw new Error('dsh_browser_task_question may only be called inside a browser worker task')
-      task.question = String(args.question ?? ''); task.status = 'question'
+      task.question = String(args.question ?? '')
+      setStatus(task, 'question')
       return { answer: await new Promise<string>((resolve, reject) => { task.answerQuestion = resolve; task.controller.signal.addEventListener('abort', () => reject(task.controller.signal.reason), { once: true }) }) }
     },
   }))
   tools.push(defineTool({
     name: 'dsh_browser_task_answer', description: 'Answer a background browser worker question exposed by task_status.',
     parameters: { taskId: { type: 'string', required: true, description: 'Task id.' }, answer: { type: 'string', required: true, description: 'Answer text.' } },
-    output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true } } }, render: (_args, value) => [{ type: 'text', text: `answered browser task ${value.taskId}` }] },
+    output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true }, revision: { type: 'number', required: true } } }, render: (_args, value) => [{ type: 'text', text: `answered browser task ${value.taskId}` }] },
     timeoutMs, isConcurrencySafe: () => false,
-    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); if (task.answerQuestion === undefined) throw new Error('browser task is not waiting for an answer'); task.answer = String(args.answer ?? ''); const resolve = task.answerQuestion; task.answerQuestion = undefined; task.question = undefined; task.status = 'running'; resolve(task.answer); return { taskId: task.id, status: 'running' } },
+    async execute(args, exec) { const task = find(String(args.taskId ?? ''), exec as never); if (task.answerQuestion === undefined) throw new Error('browser task is not waiting for an answer'); task.answer = String(args.answer ?? ''); const resolve = task.answerQuestion; task.answerQuestion = undefined; task.question = undefined; touch(task); setStatus(task, 'running'); resolve(task.answer); return { taskId: task.id, status: 'running', revision: task.revision } },
   }))
-  scope.ctx.effect(() => () => { for (const task of tasks.values()) { task.stopped = true; task.controller.abort(new Error('browser plugin disposed')) } })
+  scope.ctx.effect(() => () => { for (const task of tasks.values()) { task.stopped = true; task.controller.abort(new Error('browser plugin disposed')); touch(task) } })
   return tools
 }

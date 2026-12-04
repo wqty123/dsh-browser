@@ -24,10 +24,20 @@ test('browser task worker runs cells asynchronously, steers, stops and retains o
   await byName.dsh_browser_task_steer.execute({ taskId: started.taskId, code: 'two' }, agent('task'))
   await tick()
   status = await byName.dsh_browser_task_status.execute({ taskId: started.taskId }, agent('task'))
-  assert.equal(status.output, 'finished two')
+  assert.equal(status.output, 'finished one\nfinished two')
+  assert.equal(status.outputTruncated, false)
   assert.deepEqual(calls.map(row => row.code), ['one', 'two'])
   const stopped = await byName.dsh_browser_task_stop.execute({ taskId: started.taskId }, agent('task'))
   assert.equal(stopped.status, 'stopped')
+})
+
+test('browser task worker omits an absent cell timeout instead of passing undefined', async () => {
+  const seen = []
+  const tools = browserTaskTools(scope, () => ({ async execute(args) { seen.push(args); return { ok: true, output: 'done' } } }))
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]))
+  await byName.dsh_browser_task_start.execute({ code: 'one' }, agent('task'))
+  await tick()
+  assert.deepEqual(Object.keys(seen[0]).sort(), ['code'])
 })
 
 test('browser task worker exposes and answers a worker-side question', async () => {
@@ -85,6 +95,60 @@ test('browser task worker collects soft-deadline continuations before completion
   assert.equal(status.status, 'completed')
   assert.equal(status.output, 'final output')
   assert.deepEqual(calls, ['long', ''], 'the worker collects the continuing cell before reporting completion')
+})
+
+test('browser task worker streams progress and waitMs wakes on completion', async () => {
+  let release
+  const tools = browserTaskTools(scope, () => ({ async execute(_args, exec) {
+    exec.browserCodeProgress({ type: 'log', text: 'partial rows: 10' })
+    exec.browserCodeProgress({ type: 'call', tool: 'dsh_browser_open', status: 'started' })
+    await new Promise(resolve => { release = resolve })
+    exec.browserCodeProgress({ type: 'call', tool: 'dsh_browser_open', status: 'ok' })
+    exec.browserCodeProgress({ type: 'log', text: 'partial rows: 20' })
+    return { ok: true, output: 'partial rows: 10\npartial rows: 20' }
+  } }))
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]))
+  const started = await byName.dsh_browser_task_start.execute({ code: 'scan' }, agent('task'))
+  for (let i = 0; i < 20; i++) {
+    const row = await byName.dsh_browser_task_status.execute({ taskId: started.taskId }, agent('task'))
+    if (row.output.includes('partial rows: 10')) break
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  const running = await byName.dsh_browser_task_status.execute({ taskId: started.taskId }, agent('task'))
+  assert.equal(running.status, 'running')
+  assert.match(running.output, /partial rows: 10/u)
+  assert.deepEqual(running.activity.map(row => `${row.tool}:${row.status}`), ['dsh_browser_open:started'])
+  const waiting = byName.dsh_browser_task_status.execute({ taskId: started.taskId, waitMs: 1000, sinceRevision: running.revision }, agent('task'))
+  release()
+  const progressed = await waiting
+  assert.equal(progressed.revision > running.revision, true)
+  assert.match(progressed.output, /partial rows: 20/u)
+  assert.deepEqual(progressed.activity.map(row => `${row.tool}:${row.status}`), ['dsh_browser_open:started', 'dsh_browser_open:ok'])
+  const done = await byName.dsh_browser_task_status.execute({ taskId: started.taskId, waitMs: 1000, sinceRevision: progressed.revision }, agent('task'))
+  assert.equal(done.status, 'completed')
+})
+
+test('a queued steer keeps the worker running instead of exposing a false completed gap', async () => {
+  const releases = new Map()
+  const tools = browserTaskTools(scope, () => ({ async execute(args) {
+    await new Promise(resolve => releases.set(args.code, resolve))
+    return { ok: true, output: `${args.code} done` }
+  } }))
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]))
+  const started = await byName.dsh_browser_task_start.execute({ code: 'one' }, agent('task'))
+  await tick()
+  assert.equal(releases.has('one'), true, 'the first cell starts')
+  await byName.dsh_browser_task_steer.execute({ taskId: started.taskId, code: 'two' }, agent('task'))
+  releases.get('one')?.()
+  await tick()
+  assert.equal(releases.has('two'), true, 'the queued steer starts after the first cell')
+  const between = await byName.dsh_browser_task_status.execute({ taskId: started.taskId }, agent('task'))
+  assert.equal(between.status, 'running')
+  const waiting = byName.dsh_browser_task_status.execute({ taskId: started.taskId, waitMs: 1000, sinceRevision: between.revision }, agent('task'))
+  releases.get('two')?.()
+  const done = await waiting
+  assert.equal(done.status, 'completed')
+  assert.match(done.output, /one done[\s\S]*two done/u)
 })
 
 test('worker keys inherit the controlling task action restriction', () => {

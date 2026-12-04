@@ -79,6 +79,17 @@ test('the code tool stays in standard mode when the PTC runtime is mounted but t
   assert.equal(mount({}, {}, { ptcRuntime: {}, tools: { selectExecutor: () => { throw new Error('unavailable') } } }).options.get('dsh_browser_code').when({ agent: {} }), true)
 })
 
+test('the code tool streams logs and browser-call progress to its internal observer', async () => {
+  const { tools, exec } = mount()
+  const events = []
+  const value = await tools.get('dsh_browser_code').execute({
+    code: 'await tools.dsh_browser_open({ url: "https://example.test/", surface: "builtin" }); print("before"); await tools.dsh_browser_content({ format: "markdown" }); print("after")',
+  }, { ...exec, browserCodeProgress: event => events.push(event) })
+  assert.equal(value.ok, true)
+  assert.deepEqual(events.filter(event => event.type === 'log').map(event => event.text), ['before', 'after'])
+  assert.deepEqual(events.filter(event => event.type === 'call' && event.tool === 'dsh_browser_content').map(event => `${event.tool}:${event.status}`), ['dsh_browser_content:started', 'dsh_browser_content:ok'])
+})
+
 test('tools.* bindings return JSON values, overlap safe reads and keep actions in order', async () => {
   let active = 0
   let peak = 0
