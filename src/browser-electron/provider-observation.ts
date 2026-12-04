@@ -242,7 +242,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       if (error instanceof Error && error.name === 'TimeoutError') {
         this.quarantine(tab.handle)
         throw new BrowserError(
-          'browser: snapshot timed out; the guest is quarantined. Close this tab or explicitly reset the session.',
+          'browser: snapshot timed out; the guest is quarantined while responsiveness is verified. Retry shortly, or close this tab or explicitly reset the session if it persists.',
           'BROWSER_SNAPSHOT_TIMEOUT',
           { cause: error },
         )
@@ -503,7 +503,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       if (error instanceof Error && error.name === 'TimeoutError') {
         this.quarantine(tab.handle)
         throw new BrowserError(
-          'browser: a11y timed out; the guest is quarantined. Close this tab or explicitly reset the session.',
+          'browser: a11y timed out; the guest is quarantined while responsiveness is verified. Retry shortly, or close this tab or explicitly reset the session if it persists.',
           'BROWSER_A11Y_TIMEOUT',
           { cause: error },
         )
