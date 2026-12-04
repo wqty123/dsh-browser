@@ -33,7 +33,8 @@
     "dsh_browser_task_stop",
     "dsh_browser_type",
     "dsh_browser_wait",
-    "dsh_browser_web_fetch"
+    "dsh_browser_web_fetch",
+    "dsh_browser_web_fetch_batch"
   ],
   "groups": {
     "forms": [

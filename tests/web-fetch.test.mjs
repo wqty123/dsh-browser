@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { projectJson, runWebFetch } from '../lib/tool-browser/tools-web-fetch.js'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { projectJson, runWebFetch, webFetchTools } from '../lib/tool-browser/tools-web-fetch.js'
 
 async function serve(handler) {
   const server = http.createServer(handler)
@@ -97,4 +100,30 @@ test('web_fetch JSON projection is deterministic and missing values are null', (
     total: 'total',
     missing: 'data.items[2].name',
   }), { first: 'one', total: 1, missing: null })
+})
+
+test('web_fetch_batch fetches independent URLs in parallel and keeps per-URL errors', async () => {
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ field: 'ok', url: req.url }))
+  })
+  const tools = new Map(webFetchTools({
+    ctx: { get: () => undefined },
+    state: { restrictedByTask: new Map(), configRestrictedTo: undefined },
+    config: { webFetchAllowPrivateNetwork: true },
+    timeoutMs: 5000,
+  }).map(tool => [tool.name, tool]))
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-batch-'))
+    const value = await tools.get('dsh_browser_web_fetch_batch').execute({
+      urls: [`${fixture.url}/api`, 'http://127.0.0.1:1/unreachable'],
+      schema: { field: 'field' },
+    }, { agent: { id: 'batch-test', session: { header: { cwd } } } })
+    assert.equal(value.count, 2)
+    assert.equal(value.okCount, 1)
+    assert.equal(value.results[0].ok, true)
+    assert.equal(value.results[0].extracted.field, 'ok')
+    assert.equal(value.results[1].ok, false)
+    assert.match(value.results[1].error, /web_fetch:/)
+  } finally { await fixture.close() }
 })

@@ -65,7 +65,7 @@ export const LOAD_TOOL = 'dsh_browser_load_tools'
 
 /** Tools the model sees from the start on the default `core` surface. */
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
-  'dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_click', 'dsh_browser_type', 'dsh_browser_web_fetch',
+  'dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_click', 'dsh_browser_type', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch',
   'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_select', 'dsh_browser_fill', 'dsh_browser_wait',
   'dsh_browser_content', 'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_scrape', 'dsh_browser_screenshot',
   'dsh_browser_do', 'dsh_browser_state', 'dsh_browser_challenge',

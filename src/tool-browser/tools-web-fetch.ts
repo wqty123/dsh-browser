@@ -137,6 +137,15 @@ export async function workspaceFor(ctx: ToolScope['ctx'], exec: Parameters<ToolD
   return workspace
 }
 
+async function writeFetchArtifact(workspace: string, result: { contentType: string; format: string; bodyBytes?: Uint8Array }): Promise<string> {
+  const directory = join(workspace, '.dsh-browser', 'web-fetch')
+  await mkdir(directory, { recursive: true })
+  const artifactPath = join(directory, randomUUID() + extensionFor(result.contentType, result.format))
+  if (result.bodyBytes === undefined) fail('artifact_failed', 'the bounded response bytes were unavailable')
+  await writeFile(artifactPath, result.bodyBytes)
+  return artifactPath
+}
+
 interface FetchSpec {
   readonly url: string
   readonly format: 'auto' | 'text' | 'markdown' | 'json' | 'bytes'
@@ -339,13 +348,81 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
         return { ...inline, ...extracted !== undefined ? { extracted } : {} }
       }
       const workspace = await workspaceFor(ctx, exec)
-      const directory = join(workspace, '.dsh-browser', 'web-fetch')
-      await mkdir(directory, { recursive: true })
-      const artifactPath = join(directory, randomUUID() + extensionFor(result.contentType, result.format))
-      if (result.bodyBytes === undefined) fail('artifact_failed', 'the bounded response bytes were unavailable')
-      await writeFile(artifactPath, result.bodyBytes)
+      const artifactPath = await writeFetchArtifact(workspace, result)
       const { text: _text, json: _json, bodyBytes: _bodyBytes, ...rest } = result as typeof result & { json?: unknown }
       return { ...rest, artifactPath, ...extracted !== undefined ? { extracted } : {} }
+    },
+  }), defineTool({
+    name: 'dsh_browser_web_fetch_batch',
+    description: 'Fetch up to 10 independent public URLs in parallel without browser cookies. Use after the URL list is known for pagination, detail pages or public APIs; one failed URL does not cancel the others. GET only, same private-network and artifact rules as dsh_browser_web_fetch. Raw artifacts are evidence inputs, not finished deliverables.',
+    parameters: {
+      urls: { type: 'array', items: { type: 'string' }, required: true, description: 'Absolute http/https URLs (1-10). Each is fetched independently; per-URL errors are returned in-place.' },
+      format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format applied to every URL (default auto).' },
+      timeoutMs: { type: 'number', description: 'Per-URL fetch timeout (default 15000, capped by tool timeout).' },
+      maxBytes: { type: 'number', description: 'Per-URL hard body limit (default 1000000, max 10000000).' },
+      maxChars: { type: 'number', description: 'Maximum inline characters per URL (default 4000); use output=artifact for large content.' },
+      followRedirects: { type: 'boolean', description: 'Follow up to 5 redirects per URL (default true).' },
+      output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline returns text; artifact writes raw source bytes inside the task workspace; auto chooses artifact for binary content.' },
+      schema: { type: 'object', additionalProperties: true, description: 'Optional deterministic JSON projection applied to every JSON response; missing values become null.' },
+    },
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          count: { type: 'number', required: true }, okCount: { type: 'number', required: true },
+          results: { type: 'array', required: true, items: { type: 'object', additionalProperties: true } },
+        },
+      },
+      render: (_args, value) => {
+        const rows = value.results as Array<Record<string, unknown>>
+        const lines = rows.map(row => row.ok === true
+          ? `ok ${String(row.status)} ${String(row.finalUrl)} (${String(row.bytes)} bytes${typeof row.artifactPath === 'string' ? `, artifact: ${row.artifactPath}` : ''})${typeof row.text === 'string' ? `\n${row.text}${row.truncated === true ? '\n(truncated; use output=artifact or raise maxChars)' : ''}` : ''}${row.extracted !== undefined ? `\n${JSON.stringify(row.extracted)}` : ''}`
+          : `error ${String(row.url)}: ${String(row.error)}`)
+        return [{ type: 'text', text: `${String(value.okCount)}/${String(value.count)} fetched\n${lines.join('\n')}` }]
+      },
+    },
+    timeoutMs,
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      assertAllowed(state, 'dsh_browser_web_fetch_batch', taskKey(exec))
+      const urls = Array.isArray(args.urls) ? args.urls.map(String).filter(url => url !== '') : []
+      if (urls.length === 0) fail('invalid_urls', 'urls must contain 1-10 absolute http/https URLs')
+      if (urls.length > 10) fail('invalid_urls', `at most 10 URLs per batch, got ${urls.length}`)
+      const results: Array<Record<string, unknown>> = Array.from({ length: urls.length }, () => ({}))
+      let cursor = 0
+      const workspace = await workspaceFor(ctx, exec)
+      const worker = async (): Promise<void> => {
+        for (;;) {
+          const index = cursor++
+          if (index >= urls.length) return
+          const url = urls[index]
+          try {
+            const result = await runWebFetch({
+              url, format: (args.format ?? 'auto') as FetchSpec['format'],
+              timeoutMs: Math.min(Number(args.timeoutMs ?? 15_000), timeoutMs),
+              maxBytes: Math.max(1, Math.min(Number(args.maxBytes ?? DEFAULT_MAX_BYTES), HARD_MAX_BYTES)),
+              maxChars: Math.max(200, Number(args.maxChars ?? 4000)),
+              followRedirects: args.followRedirects !== false,
+              output: (args.output ?? 'auto') as FetchSpec['output'],
+              allowPrivateNetwork: scope.config.webFetchAllowPrivateNetwork === true,
+            }, exec.signal)
+            let extracted: Record<string, JsonValue> | undefined
+            if (args.schema !== undefined) {
+              if (result.json === undefined) fail('non_json', 'schema extraction requires JSON responses')
+              extracted = projectJson(result.json, args.schema as Record<string, unknown>)
+            }
+            const wantsArtifact = args.output === 'artifact' || (args.output !== 'inline' && result.format === 'bytes')
+            const artifactPath = wantsArtifact ? await writeFetchArtifact(workspace, result) : undefined
+            const { json: _json, bodyBytes: _bodyBytes, ...rest } = result as typeof result & { json?: unknown }
+            results[index] = { ...rest, ...artifactPath !== undefined ? { artifactPath } : {}, ...extracted !== undefined ? { extracted } : {}, ok: true }
+          } catch (error) {
+            results[index] = { url: redactedUrl(url), ok: false, error: error instanceof Error ? error.message : String(error) }
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(4, urls.length) }, () => worker()))
+      const okCount = results.filter(row => row.ok === true).length
+      return { count: urls.length, okCount, results: results as never }
     },
   })]
 }
