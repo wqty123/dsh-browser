@@ -44,6 +44,13 @@ test('unmapped guidance tools stay visible and projection covers requested names
   assert.equal(map.get('dsh_browser_help').visible, true)
 })
 
+test('the execution engine is projected as browser automation, not as a page-script gate', () => {
+  const projected = projectTool('dsh_browser_code', [decision('browser.executionEngine', 'unavailable')])
+  assert.equal(projected.visible, false)
+  assert.deepEqual(projected.features, ['browser.executionEngine'])
+  assert.equal(projectTool('dsh_browser_code', [decision('browser.execute', 'unavailable'), decision('browser.executionEngine', 'available')]).visible, true)
+})
+
 test('operation-shaped auth and batch tools are not hidden by one of their optional operations', () => {
   assert.deepEqual(projectionFeaturesForTool('dsh_browser_auth'), [])
   assert.deepEqual(projectionFeaturesForTool('dsh_browser_do'), [])

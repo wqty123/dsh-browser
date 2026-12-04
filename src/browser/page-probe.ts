@@ -31,7 +31,7 @@ import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 15
+export const PROBE_VERSION = 16
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -661,6 +661,68 @@ ${TARGET_RESOLUTION_SOURCE}
     }
   }
 
+
+  state.locate = function (description, limit) {
+    const query = String(description || '').trim().toLowerCase()
+    if (!query) return { status: 'not_visible', confidence: 0, candidates: [], evidence: ['empty description'] }
+    const cap = Math.max(1, Math.min(10, Number(limit) || 5))
+    const visible = (node) => {
+      if (!node || typeof node.getBoundingClientRect !== 'function') return false
+      const rect = node.getBoundingClientRect()
+      const style = computedStyle(node)
+      return rect.width > 0 && rect.height > 0 && (!style || (style.display !== 'none' && style.visibility !== 'hidden'))
+    }
+    const allWords = query.split(/\\s+/).filter(word => word.length > 2)
+    const generic = new Set(['button', 'input', 'field', 'link', 'control', 'select', 'box', 'combo'])
+    const typeWords = allWords.filter(word => generic.has(word))
+    const primaryType = typeWords.find(word => ['button', 'input', 'field', 'link', 'select'].indexOf(word) !== -1)
+    const requestedKinds = primaryType === undefined ? typeWords : [primaryType]
+    const significant = allWords.filter(word => requestedKinds.indexOf(word) === -1)
+    const words = significant.length > 0 ? significant : allWords
+    const kindOf = (node) => {
+      const tag = String(node.tagName || '').toLowerCase()
+      const role = String((node.getAttribute && node.getAttribute('role')) || '').toLowerCase()
+      if (tag === 'button' || role === 'button' || (tag === 'input' && ['button', 'submit', 'reset', 'image'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1)) return 'button'
+      if (tag === 'a' || role === 'link') return 'link'
+      if (tag === 'select') return 'select'
+      if (tag === 'textarea' || tag === 'input' || String(node.isContentEditable) === 'true') return 'input'
+      return 'control'
+    }
+    const kindMatches = (node) => {
+      if (requestedKinds.length === 0) return true
+      const kind = kindOf(node)
+      return requestedKinds.some(word => word === kind || (word === 'field' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'control' && kind !== '') || (word === 'box' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'combo' && kind === 'select') || (word === 'form' && kind === 'input'))
+    }
+    const rows = []
+    for (const node of __dshQueryAll('button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label')) {
+      if (!visible(node)) continue
+      const attrs = ['name','id','aria-label','title','placeholder','type','role'].map(name => String((node.getAttribute && node.getAttribute(name)) || '')).join(' ')
+      const text = String((node.innerText || node.textContent || '') + ' ' + attrs + ' ' + describe(node)).replace(/\\s+/g, ' ').trim().toLowerCase()
+      if (!text) continue
+      let score = text.includes(query) ? 1 : 0
+      let matched = 0
+      for (const word of words) if (text.includes(word)) matched += 1
+      if (words.length > 0) score = Math.max(score, matched / words.length)
+      if (score > 0 && requestedKinds.length > 0 && !kindMatches(node)) score *= 0.25
+      if (score <= 0) continue
+      const rect = node.getBoundingClientRect()
+      const offset = frameOffset(node)
+      rows.push({
+        x: Math.round(offset.x + rect.left + rect.width / 2),
+        y: Math.round(offset.y + rect.top + rect.height / 2),
+        width: Math.round(rect.width), height: Math.round(rect.height),
+        described: describe(node), score,
+      })
+    }
+    rows.sort((a, b) => b.score - a.score)
+    const candidates = rows.slice(0, cap).map(row => ({ ...row, score: Math.round(row.score * 100) / 100 }))
+    const top = candidates[0]
+    const confidence = top ? top.score : 0
+    const tied = rows.length > 1 && rows[1].score >= confidence * 0.9
+    const status = !top || confidence <= 0.5 ? 'not_visible' : tied ? 'ambiguous' : 'found'
+    return { status, confidence: Math.round(confidence * 100) / 100, candidates, evidence: [String(rows.length) + ' visible candidate(s) scored'] }
+  }
+
   // Where a page keeps its data before it becomes DOM: embedded state, the JSON APIs it called,
   // resources it fetched before the probe existed, and endpoints it declares. Shapes only, never
   // bodies, so the answer stays around 1-2 KB.
@@ -906,7 +968,7 @@ export function pageOperationScript(request: BrowserPageOperationRequest): strin
     case 'upload': return uploadScript(request.target, request.file)
     case 'probe': {
       const methods: readonly BrowserProbeMethod[] = ['read', 'clear', 'settle', 'find', 'overlayAt', 'summary',
-        'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'networkCursor', 'dataSources', 'loginStatus', 'checkoutEvidence']
+        'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'networkCursor', 'dataSources', 'loginStatus', 'checkoutEvidence', 'locate']
       if (!methods.includes(request.method)) throw new Error('browser: unsupported fixed page operation')
       return probeCallScript(request.method, request.args)
     }

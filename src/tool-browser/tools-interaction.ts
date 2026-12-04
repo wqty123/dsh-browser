@@ -110,7 +110,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_execute',
-    description: 'Execute JavaScript in the shared-browser page context. This is the primary way to interact with page elements: focus, fill inputs (use the native value setter for framework-controlled inputs, then dispatch an input event), click buttons (element.click() or a constructed MouseEvent). Returns the evaluation result by value, or the exception text.',
+    description: 'Execute JavaScript in the shared-browser page context. This is a gated legacy/debug escape hatch, not the primary path. Prefer deterministic tools, dsh_browser_do, or dsh_browser_code helpers; use it only when no deterministic tool can express the operation. Returns the evaluation result by value, or the exception text.',
     parameters: {
       script: { type: 'string', required: true, description: 'The JavaScript expression to evaluate in the page context.' },
       args: { type: 'array', items: { type: 'string' }, description: 'Optional arguments injected into the script scope as arguments[0..n].' },
