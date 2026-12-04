@@ -1,10 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { browserTaskTools } from '../lib/tool-browser/tools-tasks.js'
+import { openBrowserTaskJournal } from '../lib/tool-browser/task-journal.js'
 import { assertAllowed, createState } from '../lib/tool-browser/state.js'
 
 const scope = { ctx: { effect() {} }, timeoutMs: 1000 }
-const agent = id => ({ agent: { id } })
+const workspace = mkdtempSync(join(tmpdir(), 'dsh-browser-task-journal-'))
+const agent = id => ({ agent: { id, session: { header: { cwd: workspace } } } })
 const tick = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
 
 test('browser task worker runs cells asynchronously, steers, stops and retains output', async () => {
@@ -26,9 +31,77 @@ test('browser task worker runs cells asynchronously, steers, stops and retains o
   status = await byName.dsh_browser_task_status.execute({ taskId: started.taskId }, agent('task'))
   assert.equal(status.output, 'finished one\nfinished two')
   assert.equal(status.outputTruncated, false)
+  assert.equal(status.journalPath, started.journalPath)
+  assert.equal(status.journalPath.startsWith(workspace), true)
+  const journal = readFileSync(status.journalPath, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(journal.filter(row => row.type === 'output').map(row => row.text), ['finished one', 'finished two'])
+  assert.equal(journal.some(row => row.type === 'status' && row.status === 'completed'), true)
+  assert.equal(journal.find(row => row.type === 'start')?.code, 'one')
+  assert.equal(journal.find(row => row.type === 'steer')?.code, 'two')
   assert.deepEqual(calls.map(row => row.code), ['one', 'two'])
   const stopped = await byName.dsh_browser_task_stop.execute({ taskId: started.taskId }, agent('task'))
   assert.equal(stopped.status, 'stopped')
+})
+
+
+test('the durable journal retains evidence after the in-memory output tail truncates', async () => {
+  const tools = browserTaskTools(scope, () => ({ async execute(_args, exec) {
+    for (let i = 0; i < 24; i++) exec.browserCodeProgress({ type: 'log', text: `row-${String(i).padStart(2, '0')}-${'x'.repeat(1000)}` })
+    return { ok: true, output: 'complete' }
+  } }))
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]))
+  const started = await byName.dsh_browser_task_start.execute({ code: 'large' }, agent('task'))
+  await tick()
+  const status = await byName.dsh_browser_task_status.execute({ taskId: started.taskId }, agent('task'))
+  assert.equal(status.status, 'completed')
+  assert.equal(status.outputTruncated, true)
+  assert.equal(status.output.includes('row-00-'), false, 'the memory tail really did evict the first evidence row')
+  assert.equal(readFileSync(status.journalPath, 'utf8').includes('row-00-'), true, 'the journal still holds that evidence')
+})
+
+
+test('the task journal caps huge output events and surfaces write failures', async () => {
+  const huge = await openBrowserTaskJournal(scope.ctx, 'huge-output', agent('task'))
+  const text = 'x'.repeat(263_000)
+  assert.equal(huge.record(1, 'output', { text }), 'written')
+  await huge.flush()
+  const event = JSON.parse(readFileSync(huge.path, 'utf8').trim())
+  assert.equal(event.eventTruncated, true)
+  assert.equal(event.text.length < text.length, true)
+
+  const capped = await openBrowserTaskJournal(scope.ctx, 'journal-cap', agent('task'))
+  let writes = 0
+  let result = 'written'
+  while (writes < 40 && result === 'written') {
+    writes += 1
+    result = capped.record(writes, 'output', { text })
+  }
+  assert.equal(result, 'truncated')
+  assert.equal(capped.record(writes + 1, 'output', { text: 'after cap' }), 'already-truncated')
+  await capped.flush()
+  const rows = readFileSync(capped.path, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(rows.at(-1)?.type, 'journal-truncated')
+  assert.equal(capped.truncated, true)
+
+  const failed = await openBrowserTaskJournal(scope.ctx, 'write-failure', agent('task'))
+  rmSync(failed.directory, { recursive: true, force: true })
+  assert.equal(failed.record(1, 'output', { text: 'lost' }), 'written')
+  await failed.flush()
+  assert.match(failed.error ?? '', /ENOENT/u)
+})
+
+
+test('the task journal refuses a workspace symlink escape', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-browser-journal-escape-'))
+  const outside = join(root, 'outside')
+  const inside = join(root, 'inside')
+  mkdirSync(outside, { recursive: true })
+  mkdirSync(inside, { recursive: true })
+  symlinkSync(outside, join(inside, '.dsh-browser'), 'dir')
+  const tools = browserTaskTools(scope, () => ({ async execute() { return { ok: true, output: 'done' } } }))
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]))
+  const exec = { agent: { id: 'task', session: { header: { cwd: inside } } } }
+  await assert.rejects(byName.dsh_browser_task_start.execute({ code: 'one' }, exec), /outside the task workspace/)
 })
 
 test('browser task worker omits an absent cell timeout instead of passing undefined', async () => {

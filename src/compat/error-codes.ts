@@ -51,6 +51,7 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_DOWNLOAD_BLOCKED', 'download-blocked', 'compat.error.downloadBlocked', 'open-settings'),
   entry('BROWSER_DUPLICATE_PROVIDER', 'duplicate-provider', 'compat.error.duplicateProvider', 'open-settings'),
   entry('BROWSER_EXECUTE_FAILED', 'execute-failed', 'compat.error.executeFailed', 'retry'),
+  entry('BROWSER_EXECUTE_NAVIGATION', 'execute-navigation-crossed', 'compat.error.executeNavigation', 'retry'),
   entry('BROWSER_EXECUTE_TIMEOUT', 'execute-timeout', 'compat.error.executeTimeout', 'retry'),
   entry('BROWSER_FILL_FAILED', 'fill-failed', 'compat.error.fillFailed', 'retry'),
   entry('BROWSER_GET_VALUE_FAILED', 'get-value-failed', 'compat.error.getValueFailed', 'retry'),

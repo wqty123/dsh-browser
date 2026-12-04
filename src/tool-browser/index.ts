@@ -24,7 +24,7 @@ import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
 import { referenceTools } from './tools-reference.ts'
 import { browserTaskTools } from './tools-tasks.ts'
-import { createToolRuntime, ptcRuntimeActive, registerTool, type ToolProjectionEntry } from '../compat/tool-runtime.ts'
+import { createToolRuntime, registerTool, type ToolProjectionEntry } from '../compat/tool-runtime.ts'
 import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
 
 export { READ_ONLY_TOOLS, internals } from './state.ts'
@@ -49,9 +49,8 @@ export interface Config {
   readonly allowedActions?: readonly string[]
   /**
    * What the model sees. "core" (default): core browser tools, dsh_browser_load_tools and
-   * dsh_browser_code (which steps aside under PTC). "code": one dsh_browser_code tool whose
-   * script calls every browser action as a helper, plus dsh_browser_request_takeover. "tools":
-   * every action as its own tool.
+   * dsh_browser_code. "code": one dsh_browser_code tool whose script calls every browser action
+   * as a helper, plus dsh_browser_request_takeover. "tools": every action as its own tool.
    */
   readonly surface?: 'core' | 'code' | 'tools'
 }
@@ -65,6 +64,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_select', 'dsh_browser_fill', 'dsh_browser_wait',
   'dsh_browser_content', 'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_scrape', 'dsh_browser_screenshot',
   'dsh_browser_do', 'dsh_browser_state', 'dsh_browser_challenge',
+  'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_answer',
   'dsh_browser_list_tabs', 'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_back',
   'dsh_browser_reference_capture', 'dsh_browser_reference_reveal', 'dsh_browser_reference_list',
   'dsh_browser_request_takeover', 'dsh_browser_login_status', 'dsh_browser_help',
@@ -79,7 +79,7 @@ export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
   forms: ['dsh_browser_checkout_evidence', 'dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_hover', 'dsh_browser_dialog', 'dsh_browser_click_sequence'],
   navigation: ['dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_download'],
   debug: ['dsh_browser_execute', 'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor'],
-  session: ['dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_question', 'dsh_browser_task_answer', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_shortcuts'],
+  session: ['dsh_browser_task_question', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_shortcuts'],
   more: [],
 }
 
@@ -88,7 +88,7 @@ export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
  * description, runtime CHALLENGE banners, and SKILL.md so unrelated conversations do not pay for
  * a long global manual or inherit cross-plugin behavior rules.
  */
-const CORE_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Batch fixed steps with dsh_browser_do, or loops/branching/parallel reads with dsh_browser_code (or run_code under PTC). For long standard-mode work, load session and use dsh_browser_task_start/status/steer. Load extra groups via dsh_browser_load_tools and follow any CHALLENGE banner.'
+const CORE_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Batch fixed steps with dsh_browser_do; use dsh_browser_code for loops/branching/parallel reads (under PTC, call it through run_code). For long work use dsh_browser_task_start/status/steer/stop. Load extra groups via dsh_browser_load_tools and follow any CHALLENGE banner.'
 
 /** Minimal static routing hint for the `tools` surface. */
 const TOOLS_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Prefer dsh_browser_a11y or dsh_browser_snapshot to locate targets, dsh_browser_fill for forms, dsh_browser_scrape for lists, dsh_browser_do for multi-step runs, and dsh_browser_assert or dsh_browser_console/network to verify; follow any CHALLENGE banner.'
@@ -365,15 +365,16 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
       }
       const code = createCodeTool(catalog, pulse)
-      // On the code surface it is the only browser tool, so it stays even under PTC; on `core`,
-      // DSH's PTC run_code already batches every tool, so the code tool steps aside.
+      // Browser batching is browser-owned in every executor. Under PTC the host may expose only
+      // run_code as transport, but this registration remains bound inside programs instead of
+      // depending on PTC's own batching semantics.
       const tracedCodeTool = { ...code.tool, execute: traceOrchestration(CODE_TOOL, code.tool.execute.bind(code.tool)) }
       workerCodeTool = tracedCodeTool as unknown as CatalogTool
       syncCodeTool = () => {
         const shouldRegister = surface !== 'tools' && projectionFor(CODE_TOOL)?.visible !== false
         if (shouldRegister && !codeToolRegistered) {
           try {
-            const dispose = registerTool(ctx.tools, tracedCodeTool, surface === 'core' ? (context?: { readonly agent?: unknown }) => !ptcRuntimeActive(ctx, context) : undefined)
+            const dispose = registerTool(ctx.tools, tracedCodeTool)
             unregisterCodeTool = typeof dispose === 'function' ? dispose as () => void : () => {}
             codeToolRegistered = true
           } catch (error) {

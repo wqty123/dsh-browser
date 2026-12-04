@@ -26,6 +26,11 @@
     "dsh_browser_snapshot",
     "dsh_browser_state",
     "dsh_browser_switch_tab",
+    "dsh_browser_task_answer",
+    "dsh_browser_task_start",
+    "dsh_browser_task_status",
+    "dsh_browser_task_steer",
+    "dsh_browser_task_stop",
     "dsh_browser_type",
     "dsh_browser_wait"
   ],
@@ -70,12 +75,7 @@
       "dsh_browser_restrict",
       "dsh_browser_session",
       "dsh_browser_shortcuts",
-      "dsh_browser_task_answer",
-      "dsh_browser_task_question",
-      "dsh_browser_task_start",
-      "dsh_browser_task_status",
-      "dsh_browser_task_steer",
-      "dsh_browser_task_stop"
+      "dsh_browser_task_question"
     ],
     "more": []
   }

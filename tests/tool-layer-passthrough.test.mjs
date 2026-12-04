@@ -149,7 +149,8 @@ test('load_tools explains gated tools instead of pretending they loaded', async 
   assert.equal(execute.reasons, 'execute-gate-off')
   assert.match(execute.hint, /allowExecute/)
   assert.equal(result.available.includes('dsh_browser_execute'), false)
-  assert.equal(result.available.includes('dsh_browser_task_start'), true)
+  assert.equal(tools.has('dsh_browser_task_start'), true)
+  assert.equal(result.available.includes('dsh_browser_auth'), true)
 })
 
 test('reference guidance distinguishes tool-only capture storage from chat capsules', () => {

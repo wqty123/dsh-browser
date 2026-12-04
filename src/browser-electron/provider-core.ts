@@ -534,6 +534,16 @@ export abstract class ProviderCore {
     const s = this.session(session)
     const { handle } = this.activeTab(s)
     signal?.throwIfAborted()
+    // Chromium reports execution-context destruction as page-evaluate evidence rather than as a
+    // stable machine code. Classify that transport fact here; do not add frame-tree round trips to
+    // every script just to infer it.
+    const contextLossPattern = /inspected target navigated|execution context.*(?:destroyed|missing)|context destroyed|frame detached|target closed/iu
+    const navigationFailure = (text: string): boolean => contextLossPattern.test(text)
+    const navigationError = (cause: unknown): BrowserError => new BrowserError(
+      'browser: execute crossed a page navigation and its JavaScript execution context was destroyed. Split the script at the navigation boundary: navigate or click first, wait with fixed browser tools, then run extraction in the new document. The script may have partially executed in the old document.',
+      'BROWSER_EXECUTE_NAVIGATION',
+      { cause },
+    )
     try {
       // Wrap the script in a Function so `return` statements are legal and
       // request.args arrive as `arguments[0..n]`. A bare script handed to CDP
@@ -573,6 +583,7 @@ export abstract class ProviderCore {
         const detail = result.exceptionDetails as { text?: string; exception?: { description?: string } }
         const exception = detail.exception?.description ?? detail.text ?? 'unknown exception'
         if (recordable) this.record(s, 'execute', { script: redactRequest ? '[redacted credential fill]' : request.script }, false, { error: exception })
+        if (navigationFailure(exception)) throw navigationError(exception)
         return { ok: false, exception }
       }
       const value = (result.result as { value?: unknown } | undefined)?.value ?? null
@@ -588,7 +599,9 @@ export abstract class ProviderCore {
       // cancellation surfaces as "execute failed: AbortError" and — if the caller's reason
       // happens to be named TimeoutError — as "timed out after 30000ms", quoting a budget
       // that belongs to the caller rather than to this call.
+      if (error instanceof BrowserError && (error as { code?: string }).code === 'BROWSER_EXECUTE_NAVIGATION') throw error
       if (signal?.aborted) throw signal.reason
+      if (navigationFailure(error instanceof Error ? error.message : String(error))) throw navigationError(error)
       if (error instanceof Error && error.name === 'TimeoutError') {
         throw new BrowserError(`browser: execute timed out after ${request.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS}ms`, 'BROWSER_EXECUTE_TIMEOUT', { cause: error })
       }
