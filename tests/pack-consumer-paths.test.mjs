@@ -4,7 +4,8 @@
 // imports it, so every native-host registration died with ERR_MODULE_NOT_FOUND on a real install.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stagePublishManifest } from '../scripts/publish-manifest.mjs'
@@ -63,6 +64,21 @@ test('release evidence records tarball digest, size, toolchain, and dependency r
     assert.equal(evidence.tarball.fileCount, 1)
     assert.equal(evidence.dependencies.dependencies.katex, '0.16.25')
     assert.equal(JSON.stringify(evidence).includes('release-bytes'), false, 'evidence contains metadata, not package contents')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('export fixup preserves the manifest files list as the package authority', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-fix-exports-'))
+  try {
+    mkdirSync(join(root, 'scripts'), { recursive: true })
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', files: ['sentinel'] }))
+    copyFileSync(new URL('../scripts/fix-exports.mjs', import.meta.url), join(root, 'scripts', 'fix-exports.mjs'))
+    const run = spawnSync(process.execPath, [join(root, 'scripts', 'fix-exports.mjs')], { encoding: 'utf8' })
+    assert.equal(run.status, 0, run.stderr || run.stdout)
+    const fixed = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    assert.deepEqual(fixed.files, ['sentinel'])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

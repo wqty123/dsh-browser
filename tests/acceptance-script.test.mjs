@@ -193,8 +193,7 @@ test('the acceptance script does not open pages when the initial inventory fails
   assert.deepEqual(requests.filter(r => ['ensureSidebar', 'cdp', 'closePage'].includes(r.op)), [])
 })
 
-test('the acceptance CLI is included in the published package and the export fixup', () => {
+test('the acceptance CLI is included in the published package', () => {
   const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
   assert.ok(JSON.parse(read('../package.json')).files.includes('tools/accept-desktop.mjs'))
-  assert.match(read('../scripts/fix-exports.mjs'), /'tools\/accept-desktop\.mjs'/)
 })
