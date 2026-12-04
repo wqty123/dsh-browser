@@ -419,7 +419,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'fillSavedLogin'; readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }
   | ({ readonly operation: 'waitFor' } & BrowserWaitRequest)
   | ({ readonly operation: 'a11y' } & BrowserA11yRequest)
-  | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string } }
+  | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string; readonly timeoutMs?: number; readonly maxBytes?: number; readonly redirect?: 'follow' | 'error' } }
   | { readonly operation: 'drag'; readonly from: { x: number; y: number }; readonly to: { x: number; y: number }; readonly steps: number }
   | { readonly operation: 'pointer'; readonly action: 'down' | 'move' | 'up'; readonly x?: number; readonly y?: number }
   | { readonly operation: 'upload'; readonly target: { by: 'css' | 'text' | 'xpath'; value: string }; readonly file: { name: string; mime: string; base64: string } }
@@ -443,7 +443,7 @@ export type BrowserPageOperationRequest =
 
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
 export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary'
-  | 'findText' | 'hoverAt' | 'setDialogPolicy' | 'dialogStatus' | 'networkCursor' | 'dataSources' | 'loginStatus' | 'checkoutEvidence' | 'locate'
+  | 'findText' | 'hoverAt' | 'setDialogPolicy' | 'dialogStatus' | 'setNetworkBodyCapture' | 'networkCursor' | 'dataSources' | 'loginStatus' | 'checkoutEvidence' | 'locate'
 
 /**
  * Result of an execute. Mirrors CDP `Runtime.evaluate` semantics: either a

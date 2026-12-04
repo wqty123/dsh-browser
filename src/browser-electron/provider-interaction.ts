@@ -542,12 +542,28 @@ export abstract class ProviderInteraction extends ProviderObservation {
     try {
       await this.markAgentInput(handle, 'key')
       signal?.throwIfAborted()
-      await withTimeout(
-        handle.sendCommand('Input.insertText', { text } satisfies CdpInsertTextParams),
-        timeoutMs,
-        signal,
-        `browser: type timed out after ${timeoutMs}ms`,
-      )
+      const characters = Array.from(text)
+      const last = characters.pop()
+      if (characters.length > 0) {
+        await withTimeout(
+          handle.sendCommand('Input.insertText', { text: characters.join('') } satisfies CdpInsertTextParams),
+          timeoutMs,
+          signal,
+          `browser: type timed out after ${timeoutMs}ms`,
+        )
+      }
+      if (last !== undefined) {
+        // The final character is real key input rather than another insertText batch. Besides
+        // being closer to browser-use's input contract, it lets autocomplete/date-picker
+        // handlers observe keydown/keyup without paying the cost of key events for every char.
+        const keyParams = { key: last, code: '', text: last, unmodifiedText: last }
+        await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: last, code: '' }), timeoutMs, signal, `browser: type keydown timed out after ${timeoutMs}ms`)
+        try {
+          await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'char', ...keyParams }), timeoutMs, signal, `browser: type character timed out after ${timeoutMs}ms`)
+        } finally {
+          void handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: last, code: '' }).catch(() => {})
+        }
+      }
     } catch (error) {
       throw new BrowserError(`browser: type failed: ${String(error)}`, 'BROWSER_TYPE_FAILED', { cause: error })
     }

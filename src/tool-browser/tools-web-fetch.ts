@@ -1,0 +1,319 @@
+/**
+ * Browser-outside public Web fetch lane.
+ *
+ * This tool deliberately does not use the page, carrier, cookies, or CDP. It exists because a
+ * same-origin page fetch and a public HTTP read are different capabilities with different trust
+ * boundaries: the former inherits site state, the latter must not.
+ * @module dsh-browser/tool-browser/tools-web-fetch
+ */
+
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { createHash, randomUUID } from 'node:crypto'
+import { isIP } from 'node:net'
+import { lookup } from 'node:dns/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { assertAllowed, agentOf, taskKey, type ToolScope, type ToolDefinition } from './state.ts'
+
+const DEFAULT_MAX_BYTES = 1_000_000
+const HARD_MAX_BYTES = 10_000_000
+const DEFAULT_MAX_CHARS = 20_000
+const REDIRECT_MAX = 5
+
+function fail(kind: string, message: string): never {
+  throw new Error(`web_fetch:${kind}: ${message}`)
+}
+
+function redactedUrl(raw: string): string {
+  try {
+    const url = new URL(raw)
+    url.username = ''
+    url.password = ''
+    url.hash = ''
+    for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
+    return url.toString()
+  } catch { return raw }
+}
+
+function privateIp(ip: string): boolean {
+  const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '')
+  const mapped = normalized.startsWith('::ffff:') ? normalized.slice(7) : normalized
+  if (/^10\./.test(mapped) || /^192\.168\./.test(mapped) || /^127\./.test(mapped) || /^169\.254\./.test(mapped) || /^0\./.test(mapped)) return true
+  const parts = mapped.split('.').map(Number)
+  if (parts.length === 4 && parts.every(part => Number.isInteger(part) && part >= 0 && part <= 255)) {
+    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true
+    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true
+    if (parts[0] >= 224) return true
+    return false
+  }
+  return mapped === '::1' || mapped === '::' || mapped.startsWith('fc') || mapped.startsWith('fd') || mapped.startsWith('fe80:')
+}
+
+async function assertPublicHost(url: URL, allowPrivate: boolean): Promise<void> {
+  const host = url.hostname.toLowerCase()
+  if (allowPrivate) return
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) fail('private_network', `${host} is a local/intranet host; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
+  if (isIP(host.replace(/^\[|\]$/g, '')) !== 0) {
+    if (privateIp(host)) fail('private_network', `${host} is a private/local address; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
+    return
+  }
+  let answers
+  try { answers = await lookup(host, { all: true, verbatim: true }) } catch (error) { fail('network_failed', `DNS lookup failed for ${host}: ${error instanceof Error ? error.message : String(error)}`) }
+  if (answers.length === 0) fail('network_failed', `DNS returned no address for ${host}`)
+  for (const answer of answers) {
+    if (privateIp(answer.address)) fail('private_network', `${host} resolves to private/local address ${answer.address}; refusing browser-outside fetch`)
+  }
+}
+
+function safeHeaders(headers: Headers): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, value] of headers) {
+    const lower = key.toLowerCase()
+    if (lower === 'set-cookie' || lower === 'authorization' || lower === 'proxy-authorization') out[key] = '[redacted]'
+    else if (['content-type', 'content-length', 'etag', 'last-modified', 'cache-control', 'content-encoding', 'content-language'].includes(lower)) out[key] = value
+  }
+  return out
+}
+
+function extensionFor(contentType: string, format: string): string {
+  if (format === 'markdown') return '.md'
+  if (contentType.includes('json')) return '.json'
+  if (contentType.includes('html')) return '.html'
+  if (contentType.startsWith('text/')) return '.txt'
+  if (contentType.includes('pdf')) return '.pdf'
+  if (contentType.includes('png')) return '.png'
+  if (contentType.includes('jpeg')) return '.jpg'
+  if (contentType.includes('zip')) return '.zip'
+  return '.bin'
+}
+
+function htmlToMarkdown(html: string): string {
+  let text = html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+  text = text.replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_all, href, label) => `[${stripTags(String(label)).trim() || href}](${href})`)
+  text = text.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_all, level, body) => `\n\n${'#'.repeat(Number(level))} ${stripTags(String(body)).trim()}\n\n`)
+  text = text.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_all, body) => `\n- ${stripTags(String(body)).trim()}`)
+  text = text.replace(/<\/(p|div|section|article|main|header|footer|table|tr|ul|ol)>/gi, '\n\n')
+  text = stripTags(text)
+  return text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+function stripTags(value: string): string {
+  return value.replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ')
+}
+
+async function workspaceFor(ctx: ToolScope['ctx'], exec: Parameters<ToolDefinition['execute']>[1]): Promise<string> {
+  const agent = agentOf(exec) as { ctx?: { get?(key: string): unknown }; session?: { header?: { cwd?: string } } } | undefined
+  const directory = (agent?.ctx?.get?.('workingDirectory') ?? ctx.get('workingDirectory')) as { ensure(agent: unknown, signal?: AbortSignal): Promise<string> } | undefined
+  const workspace = directory && agent ? await directory.ensure(agent, exec.signal) : agent?.session?.header?.cwd ?? process.cwd()
+  return workspace
+}
+
+interface FetchSpec {
+  readonly url: string
+  readonly format: 'auto' | 'text' | 'markdown' | 'json' | 'bytes'
+  readonly headers?: Record<string, string>
+  readonly timeoutMs: number
+  readonly maxBytes: number
+  readonly maxChars: number
+  readonly followRedirects: boolean
+  readonly output: 'inline' | 'artifact' | 'auto'
+  readonly allowPrivateNetwork: boolean
+}
+
+export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promise<{
+  status: number
+  finalUrl: string
+  redirected: boolean
+  redirectChain: string[]
+  contentType: string
+  bytes: number
+  truncated: boolean
+  format: string
+  text?: string
+  json?: unknown
+  headers: Record<string, string>
+  sha256: string
+  durationMs: number
+  bodyBytes?: Uint8Array
+}> {
+  const started = Date.now()
+  let current: URL
+  try { current = new URL(spec.url) } catch { fail('invalid_url', `cannot parse ${JSON.stringify(spec.url)}`) }
+  if (current.protocol !== 'https:' && current.protocol !== 'http:') fail('blocked_scheme', `only http/https URLs are allowed, got ${current.protocol}`)
+  const redirectChain: string[] = []
+  let response!: Response
+  for (let redirects = 0; ; redirects += 1) {
+    await assertPublicHost(current, spec.allowPrivateNetwork)
+    const timeout = AbortSignal.timeout(spec.timeoutMs)
+    const combined = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+    try {
+      response = await fetch(current, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: { accept: '*/*', ...spec.headers },
+        signal: combined,
+      })
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') fail('timeout', `no response within ${spec.timeoutMs}ms from ${redactedUrl(current.toString())}`)
+      fail('network_failed', `${redactedUrl(current.toString())}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    const redirected = [301, 302, 303, 307, 308].includes(response.status)
+    if (!redirected) break
+    if (!spec.followRedirects) break
+    if (redirects >= REDIRECT_MAX) fail('redirect_blocked', `more than ${REDIRECT_MAX} redirects`)
+    const location = response.headers.get('location')
+    if (location === null || location === '') fail('redirect_blocked', `${response.status} redirect without a Location header`)
+    redirectChain.push(redactedUrl(current.toString()))
+    try { current = new URL(location, current) } catch { fail('redirect_blocked', `invalid redirect Location ${JSON.stringify(location)}`) }
+    if (current.protocol !== 'https:' && current.protocol !== 'http:') fail('blocked_scheme', `redirect target scheme ${current.protocol} is not allowed`)
+  }
+
+  const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
+  const maxBytes = Math.min(spec.maxBytes, HARD_MAX_BYTES)
+  const declared = Number(response.headers.get('content-length') ?? 0)
+  if (declared > maxBytes) fail('too_large', `content-length ${declared} exceeds maxBytes ${maxBytes}`)
+  const chunks: Uint8Array[] = []
+  let total = 0
+  if (response.body !== null) {
+    const reader = response.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined)
+        fail('too_large', `body exceeds maxBytes ${maxBytes}`)
+      }
+      chunks.push(value)
+    }
+  }
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const charset = /charset=([^;]+)/i.exec(response.headers.get('content-type') ?? '')?.[1]?.trim() || 'utf-8'
+  let decoded = ''
+  try { decoded = new TextDecoder(charset).decode(bytes) } catch { decoded = new TextDecoder('utf-8').decode(bytes) }
+
+  let format = spec.format
+  if (format === 'auto') {
+    if (contentType.includes('json') || /^[\s[{]/.test(decoded.slice(0, 100))) format = 'json'
+    else if (contentType.includes('html')) format = 'markdown'
+    else if (contentType.startsWith('text/') || contentType.includes('xml') || contentType.includes('csv')) format = 'text'
+    else format = 'bytes'
+  }
+  let text: string | undefined
+  let json: unknown
+  if (format === 'json') {
+    try { json = JSON.parse(decoded) } catch { fail('non_json', `${redactedUrl(response.url || current.toString())} answered ${response.status} with ${contentType || 'no content type'}, not JSON: ${decoded.slice(0, 160)}`) }
+    text = JSON.stringify(json, null, 2)
+  } else if (format === 'markdown') {
+    text = contentType.includes('html') ? htmlToMarkdown(decoded) : decoded
+  } else if (format === 'text') {
+    text = decoded
+  }
+  const truncated = text !== undefined && text.length > spec.maxChars
+  if (truncated && text !== undefined) text = text.slice(0, spec.maxChars)
+  return {
+    status: response.status,
+    finalUrl: redactedUrl(response.url || current.toString()),
+    redirected: redirectChain.length > 0,
+    redirectChain,
+    contentType,
+    bytes: total,
+    truncated,
+    format,
+    ...text !== undefined ? { text } : {},
+    ...json !== undefined ? { json } : {},
+    headers: safeHeaders(response.headers),
+    sha256,
+    durationMs: Date.now() - started,
+    bodyBytes: bytes,
+  }
+}
+
+/** Define browser-outside Web fetch tools. */
+export function webFetchTools(scope: ToolScope): ToolDefinition[] {
+  const { ctx, state, timeoutMs } = scope
+  return [defineTool({
+    name: 'dsh_browser_web_fetch',
+    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or artifact/bytes for large or binary content. GET only; it cannot submit or mutate. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork.',
+    parameters: {
+      url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
+      format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },
+      headers: { type: 'object', additionalProperties: true, description: 'Optional public request headers as string values. Do not pass secrets unless the task explicitly requires them; receipts redact sensitive response headers.' },
+      timeoutMs: { type: 'number', description: 'Fetch timeout (default 15000, capped by tool timeout).' },
+      maxBytes: { type: 'number', description: 'Hard body limit (default 1000000, max 10000000).' },
+      maxChars: { type: 'number', description: 'Maximum inline characters (default 20000); use output=artifact for large content.' },
+      followRedirects: { type: 'boolean', description: 'Follow up to 5 redirects (default true).' },
+      output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline returns text; artifact writes bytes inside the task workspace and returns a path; auto chooses artifact for binary/oversize content.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          status: { type: 'number', required: true },
+          finalUrl: { type: 'string', required: true },
+          redirected: { type: 'boolean', required: true },
+          redirectChain: { type: 'array', items: { type: 'string' }, required: true },
+          contentType: { type: 'string', required: true },
+          bytes: { type: 'number', required: true },
+          truncated: { type: 'boolean', required: true },
+          format: { type: 'string', required: true },
+          text: { type: 'string' },
+          artifactPath: { type: 'string' },
+          headers: { type: 'object', additionalProperties: true, required: true },
+          sha256: { type: 'string', required: true },
+          durationMs: { type: 'number', required: true },
+        },
+      },
+      render: (_args, value) => {
+        const head = `${String(value.status)} ${String(value.finalUrl)} (${String(value.bytes)} bytes, ${String(value.format)}, sha256 ${String(value.sha256).slice(0, 12)})`
+        if (typeof value.artifactPath === 'string') return [{ type: 'text', text: `${head}\nartifact: ${value.artifactPath}` }]
+        if (typeof value.text === 'string') return [{ type: 'text', text: `${head}\n${value.text}${value.truncated === true ? '\n(truncated; use output=artifact or raise maxChars)' : ''}` }]
+        return [{ type: 'text', text: head }]
+      },
+    },
+    timeoutMs,
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      assertAllowed(state, 'dsh_browser_web_fetch', taskKey(exec))
+      const headers: Record<string, string> = {}
+      for (const [key, value] of Object.entries(args.headers ?? {})) {
+        if (typeof value !== 'string') fail('invalid_headers', `header ${key} must be a string`)
+        headers[key] = value
+      }
+      const result = await runWebFetch({
+        url: String(args.url),
+        format: (args.format ?? 'auto') as FetchSpec['format'],
+        ...Object.keys(headers).length > 0 ? { headers } : {},
+        timeoutMs: Math.min(Number(args.timeoutMs ?? 15_000), timeoutMs),
+        maxBytes: Math.max(1, Math.min(Number(args.maxBytes ?? DEFAULT_MAX_BYTES), HARD_MAX_BYTES)),
+        maxChars: Math.max(200, Number(args.maxChars ?? DEFAULT_MAX_CHARS)),
+        followRedirects: args.followRedirects !== false,
+        output: (args.output ?? 'auto') as FetchSpec['output'],
+        allowPrivateNetwork: scope.config.webFetchAllowPrivateNetwork === true,
+      }, exec.signal)
+      const wantsArtifact = args.output === 'artifact' || (args.output !== 'inline' && result.format === 'bytes')
+      if (!wantsArtifact) {
+        const { bodyBytes: _bodyBytes, json: _json, ...inline } = result as typeof result & { json?: unknown }
+        return inline
+      }
+      const workspace = await workspaceFor(ctx, exec)
+      const directory = join(workspace, '.dsh-browser', 'web-fetch')
+      await mkdir(directory, { recursive: true })
+      const artifactPath = join(directory, randomUUID() + extensionFor(result.contentType, result.format))
+      if (result.bodyBytes === undefined) fail('artifact_failed', 'the bounded response bytes were unavailable')
+      await writeFile(artifactPath, result.bodyBytes)
+      const { text: _text, json: _json, bodyBytes: _bodyBytes, ...rest } = result as typeof result & { json?: unknown }
+      return { ...rest, artifactPath }
+    },
+  })]
+}

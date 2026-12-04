@@ -123,6 +123,8 @@ export interface ToolBrowserState {
   fileGrantsByTask: Map<string, Map<string, BrowserFileGrant>>
   /** Last trusted-human-input generation observed by dsh_browser_state for one task. */
   humanGenerationByTask: Map<string, number>
+  /** Latest snapshot/a11y ref generation per task/session. */
+  observationRefs: Map<string, unknown>
 }
 
 export function createState(authority?: SessionAuthority): ToolBrowserState {
@@ -135,11 +137,12 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
       state.humanGenerationByTask.delete(event.key)
       state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
       state.fileGrantsByTask.delete(event.key)
+      state.observationRefs.delete(`${event.key}\0${String(event.session)}`)
     },
   })
   state = {
     authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(), humanGenerationByTask: new Map(),
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(), humanGenerationByTask: new Map(), observationRefs: new Map(),
   }
   return state
 }
@@ -162,12 +165,14 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   // Observation added in 0.5.7: console lines, network responses, an assertion, a self-check and the
   // help index. All five only read (the probe's buffers belong to the page, not to the task), so an
   // allow-list must not blind a task that restricted itself.
-  'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_wait_for_response', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence',
+  'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence',
   'dsh_browser_assert', 'dsh_browser_doctor', 'dsh_browser_help',
   // Reading the page's own digest and searching its text: observation like the rest.
   'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_state', 'dsh_browser_task_status',
   // Where the page keeps its data: shapes of what the page already holds, never a request.
   'dsh_browser_data_sources',
+  // Browser-outside public GETs: observation without page state or cookies.
+  'dsh_browser_web_fetch',
   // References read the page the human already has open and write only this plugin's own store;
   // restricting an agent's actions must not stop it from recording what it was told to read.
   'dsh_browser_reference_capture', 'dsh_browser_reference_reveal', 'dsh_browser_reference_list',
@@ -334,7 +339,7 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_network', 'dsh_browser_dialog', 'dsh_browser_wait_for_response', 'dsh_browser_assert',
   'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_file_grant', 'dsh_browser_upload',
   'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_state', 'dsh_browser_task_status', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence', 'dsh_browser_reference_capture',
-  'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_fetch_json',
+  'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_web_fetch', 'dsh_browser_fetch_json',
   'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_question', 'dsh_browser_task_answer',
 ]
 

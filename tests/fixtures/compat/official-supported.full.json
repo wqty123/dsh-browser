@@ -808,6 +808,15 @@
     },
     {
       "schema": "dsh.browser.compat/v1",
+      "feature": "browser.webFetch",
+      "status": "available",
+      "reasonCode": "carrier-capability-available",
+      "messageKey": "compat.status.available",
+      "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
+      "policyRevision": "sha256:704e6583334acb258a0eec2d8a80a61cce7ebd7a2a01d76e06bfc7355701772a"
+    },
+    {
+      "schema": "dsh.browser.compat/v1",
       "feature": "browser.screenshot",
       "status": "available",
       "reasonCode": "carrier-capability-available",
@@ -1020,6 +1029,6 @@
       "policyRevision": "sha256:704e6583334acb258a0eec2d8a80a61cce7ebd7a2a01d76e06bfc7355701772a"
     }
   ],
-  "summary": {"available":23,"degraded":0,"unavailable":2,"unknown":0},
+  "summary": {"available":24,"degraded":0,"unavailable":2,"unknown":0},
   "toolRegistration": {"mode":"dynamic-settings-watch","refresh":"settings-file-change"}
 }

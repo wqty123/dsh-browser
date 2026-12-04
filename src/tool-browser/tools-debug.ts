@@ -11,6 +11,7 @@ import { BrowserToolError } from './errors.ts'
 import { credentialSurrogates } from '../browser/credentials.ts'
 import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, type ProbeRow, runChecks } from './probe-client.ts'
 import { formatSnapshot } from './tools-observation.ts'
+import { resolveTargetRef } from './refs.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
 
 /**
@@ -35,6 +36,12 @@ const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { wait_js: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { eval: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { check: { type: 'json', required: true } } },
+  { type: 'object', additionalProperties: false, properties: {
+    action: { type: 'string', required: true, enum: ['open', 'click', 'tap', 'fill', 'set_value', 'type', 'key', 'press', 'scroll', 'sleep', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check'] },
+    target: { type: 'json' }, text: { type: 'string' }, value: { type: 'string' }, key: { type: 'string' }, url: { type: 'string' },
+    deltaY: { type: 'number' }, ms: { type: 'number' }, script: { type: 'string' }, intervalMs: { type: 'number' },
+    selector: { type: 'string' }, js: { type: 'string' },
+  } },
 ] as const
 
 function evidenceUrl(value: unknown): string {
@@ -333,8 +340,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       filter: { type: 'string', description: 'Only rows whose address contains this text.' },
       onlyFailures: { type: 'boolean', description: 'Only rows with status 0, or status >= 400.' },
       clear: { type: 'boolean', description: 'Clear the buffer before reading.' },
-      waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies are never included.' },
+      waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies require explicit captureBodies before the request happens; use dsh_browser_network_request for one row.' },
       format: { type: 'string', enum: ['rows', 'har'], description: 'rows = compact text; har = HAR-like JSON evidence with timings/sizes and no response bodies.' },
+      captureBodies: { type: 'boolean', description: 'Enable bounded/redacted body capture for FUTURE fetch/XHR requests in this page. Existing rows are not backfilled; use dsh_browser_network_request(index) after the request completes.' },
     },
     output: {
       schema: {
@@ -369,7 +377,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) }]
         }
         if (rows.length === 0) return [{ type: 'text', text: 'No responses recorded yet.' }]
-        if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
+        if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${Number(row.sequence) > 0 ? `#${String(row.sequence)} ` : ''}${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
         return [{ type: 'text', text: rows.map(row => {
           const parts = []
           if (row.type !== undefined && row.type !== '') parts.push(String(row.type))
@@ -394,6 +402,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       await installProbe(browser, session, exec.signal)
+      if (args.captureBodies !== undefined) await probe(browser, session, 'setNetworkBodyCapture', [args.captureBodies === true], exec.signal)
       if (args.clear === true) await probe(browser, session, 'clear', ['network'], exec.signal)
       const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', args.filter ?? '', args.limit ?? 20], exec.signal)
       const entries = args.onlyFailures === true
@@ -429,57 +438,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const found = await probeLive<{ url: string; embedded: ProbeRow[]; apis: ProbeRow[]; resources: ProbeRow[]; declared: ProbeRow[] }>(browser, session, 'dataSources', [], exec.signal)
       return { url: found.url, embedded: found.embedded, apis: found.apis, resources: found.resources, declared: found.declared }
-    },
-  }))
-
-  tools.push(defineTool({
-    name: 'dsh_browser_fetch_json',
-    description: 'Fetch a URL from inside the page (so it carries the site\'s same-origin cookies) and return its JSON. A non-2xx status or a body that is not JSON is an error naming the status and the start of the body. Use it to read an API found with dsh_browser_data_sources instead of paging through the DOM; GET requests may run in parallel.',
-    parameters: {
-      url: { type: 'string', required: true, description: 'Absolute, or relative to the current page.' },
-      method: { type: 'string', description: 'HTTP method (default GET).' },
-      headers: { type: 'object', additionalProperties: true, description: 'Request headers, as string values.' },
-      body: { type: 'string', description: 'Request body (e.g. JSON.stringify(payload)).' },
-      maxChars: { type: 'number', description: 'Maximum characters of the body shown (default 50000); the returned value always holds the whole body.' },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          status: { type: 'number', required: true },
-          url: { type: 'string', required: true },
-          bytes: { type: 'number', required: true },
-          body: { type: 'string', required: true },
-        },
-      },
-      render: (args, value) => {
-        const body = String(value.body)
-        const limit = args.maxChars ?? 50_000
-        const shown = body.length > limit ? `${body.slice(0, limit)}\n(body truncated at ${limit} of ${body.length} characters — raise maxChars)` : body
-        return [{ type: 'text', text: `${String(value.status)} ${String(value.url)} (${String(value.bytes)} bytes)\n${shown}` }]
-      },
-    },
-    timeoutMs,
-    isConcurrencySafe: args => isReadMethod(args.method),
-    async execute(args, exec) {
-      assertAllowed(state, 'dsh_browser_fetch_json', taskKey(exec))
-      const browser = ctx.get('browser')
-      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const headers: Record<string, string> = {}
-      for (const [key, raw] of Object.entries(args.headers ?? {})) headers[key] = String(raw)
-      const init = {
-        ...args.method !== undefined ? { method: args.method } : {},
-        ...Object.keys(headers).length > 0 ? { headers } : {},
-        ...args.body !== undefined ? { body: args.body } : {},
-      }
-      const text = await pageOperationValue(browser, session, { operation: 'fetch', url: args.url, init }, exec.signal)
-      const out = JSON.parse(text) as { ok: boolean; status: number; statusText: string; url: string; type: string; body: string }
-      const head = out.body.slice(0, 200)
-      if (!out.ok) throw new Error(`fetch_json: HTTP ${out.status}${out.statusText ? ` ${out.statusText}` : ''} from ${out.url || args.url}: ${head}`)
-      try { JSON.parse(out.body) } catch { throw new Error(`fetch_json: ${out.url || args.url} answered ${out.status} with ${out.type || 'no content type'}, not JSON: ${head}`) }
-      return { status: out.status, url: out.url || args.url, bytes: out.body.length, body: out.body }
     },
   }))
 
@@ -686,7 +644,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_do',
-    description: 'Run several steps in ONE call and report one compact result: "click search, type a query, press Enter, wait for results" is one call instead of five. Steps run in order and stop at the first that cannot proceed. Each step is an object with exactly one key: open {url} | tap {target} | field {target, text} | type {text} | key {key} | scroll {deltaY} | sleep_ms {ms} | wait_text {text} | wait_gone {text} | wait_url {url} | wait_idle {} | wait_js {script, intervalMs?} | eval {script} | check {selector|text|url|js}. A tap whose target is covered by a cookie banner or modal dismisses it first. Waits know when the page has settled and return as soon as the condition holds. A field step: {"field": {"target": {"by": "css", "value": "#username"}, "text": "tomsmith"}}. A tap step: {"tap": {"target": {"by": "css", "value": "button[type=submit]"}}}. The kind is the key, never a "type" value: "type" is the step that types text into the focused element. A cancelled or timed-out run still reports the steps that already ran. wait_js, eval and check.js are gated legacy escape hatches; prefer deterministic steps when one exists.',
+    description: 'Run several steps in ONE call and report one compact result: "click search, type a query, press Enter, wait for results" is one call instead of five. Steps run in order and stop at the first that cannot proceed. Prefer the model-friendly canonical form {action:"click", target:{ref:3}}; legacy one-key steps also work: open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check. A tap whose target is covered by a cookie banner or modal dismisses it first. Waits know when the page has settled and return as soon as the condition holds. Canonical examples: {"action":"fill","target":{"by":"css","value":"#username"},"text":"tomsmith"} and {"action":"click","target":{"ref":3}}. target.ref comes from the latest snapshot/a11y and is fail-closed when stale. Legacy examples: {"field": {"target": {"by": "css", "value": "#username"}, "text": "tomsmith"}} and {"tap": {"target": {"by": "css", "value": "button[type=submit]"}}}. A cancelled or timed-out run still reports the steps that already ran. wait_js, eval and check.js are gated legacy escape hatches; prefer deterministic steps when one exists.',
     parameters: {
       steps: { type: 'array', items: { oneOf: DO_STEP_SCHEMAS }, required: true, description: 'Steps, in order (max 40). Each step is an object whose only key is its kind.' },
       timeoutMs: { type: 'number', description: 'Budget for the whole batch (default 60000, capped by the tool timeout).' },
@@ -724,7 +682,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const steps = Array.isArray(args.steps) ? args.steps as ProbeRow[] : []
+      const steps = Array.isArray(args.steps) ? args.steps as Array<Record<string, unknown>> : []
       if (steps.length === 0) throw new Error('dsh_browser_do: "steps" must be a non-empty array')
       if (steps.length > 40) throw new Error('dsh_browser_do: at most 40 steps per call — split the work')
       const needsScript = steps.some(step => {
@@ -763,10 +721,11 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       }
 
       /** Resolve a target: a string is visible text; an object passes through. */
-      const asTarget = (value: unknown): { by: 'css' | 'text' | 'xpath'; value: string; index?: number } | undefined => {
+      const asTarget = (value: unknown): { by?: 'css' | 'text' | 'xpath'; value?: string; index?: number; ref?: unknown } | undefined => {
         if (typeof value === 'string' && value !== '') return { by: 'text', value }
         if (value !== null && typeof value === 'object') {
-          const raw = value as { by?: unknown; value?: unknown; index?: unknown }
+          const raw = value as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }
+          if (raw.ref !== undefined) return { ref: raw.ref }
           if (typeof raw.value === 'string' && raw.value !== '') {
             const by = raw.by === 'css' || raw.by === 'xpath' || raw.by === 'text' ? raw.by : 'text'
             return { by, value: raw.value, ...typeof raw.index === 'number' ? { index: raw.index } : {} }
@@ -775,8 +734,28 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         return undefined
       }
 
+      const canonicalStep = (raw: Record<string, unknown>): Record<string, unknown> => {
+        const action = typeof raw.action === 'string' ? raw.action : ''
+        if (action === '') return raw
+        const target = raw.target
+        if (action === 'open') return { open: { url: raw.url ?? raw.value } }
+        if (action === 'click' || action === 'tap') return { tap: { target } }
+        if (action === 'fill' || action === 'set_value') return { field: { target, text: raw.text ?? raw.value } }
+        if (action === 'type') return { type: { text: raw.text ?? raw.value } }
+        if (action === 'key' || action === 'press') return { key: { key: raw.key ?? raw.value } }
+        if (action === 'scroll') return { scroll: { deltaY: raw.deltaY } }
+        if (action === 'sleep') return { sleep_ms: { ms: raw.ms } }
+        if (action === 'wait_text' || action === 'wait_gone') return { [action]: { text: raw.text ?? raw.value } }
+        if (action === 'wait_url') return { wait_url: { url: raw.url ?? raw.value } }
+        if (action === 'wait_idle') return { wait_idle: {} }
+        if (action === 'wait_js') return { wait_js: { script: raw.script ?? raw.js, ...raw.intervalMs !== undefined ? { intervalMs: raw.intervalMs } : {} } }
+        if (action === 'eval') return { eval: { script: raw.script ?? raw.js } }
+        if (action === 'check') return { check: { ...raw.selector !== undefined ? { selector: raw.selector } : {}, ...raw.text !== undefined ? { text: raw.text } : {}, ...raw.url !== undefined ? { url: raw.url } : {}, ...raw.js !== undefined ? { js: raw.js } : {} } }
+        return raw
+      }
+
       for (let index = 0; index < steps.length; index += 1) {
-        const step = steps[index] ?? {}
+        const step = canonicalStep(steps[index] ?? {})
         const keys = Object.keys(step)
         if (keys.length !== 1 || !kinds.includes(keys[0] as string)) {
           return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: `step ${index + 1} must have exactly one of: ${kinds.join(', ')}`, log }
@@ -803,8 +782,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             await browser.openUrl(session, { url }, exec.signal)
             detail = url
           } else if (kind === 'tap') {
-            const target = asTarget((value as { target?: unknown })?.target ?? value)
-            if (target === undefined) throw new Error('tap needs a target (text, or {by, value, index?})')
+            const requestedTarget = asTarget((value as { target?: unknown })?.target ?? value)
+            const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
+            if (resolvedTarget === undefined) throw new Error('tap needs a target (text, {by, value, index?}, or {ref})')
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
             if (autoDismiss) {
               const rect = await probeLive<{ x?: number; y?: number; described?: string } | null>(browser, session, 'find', [{ [target.by]: target.value, ...target.index !== undefined ? { index: target.index } : {} }], exec.signal)
               if (rect && typeof rect.x === 'number' && typeof rect.y === 'number') {
@@ -824,8 +805,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             await browser.click(session, { target }, exec.signal)
           } else if (kind === 'field') {
             const spec = value as { target?: unknown; text?: unknown }
-            const target = asTarget(spec?.target)
-            if (target === undefined || typeof spec?.text !== 'string') throw new Error('field needs {target, text}')
+            const requestedTarget = asTarget(spec?.target)
+            const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
+            if (resolvedTarget === undefined || typeof spec?.text !== 'string') throw new Error('field needs {target, text}; target may use {ref}')
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
             const result = await browser.setValue(session, { target, value: spec.text }, exec.signal)
             detail = `${target.value} ← ${result?.sensitive === true ? `<${spec.text.length} characters, hidden>` : spec.text.slice(0, 40)}`
           } else if (kind === 'type') {

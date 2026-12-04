@@ -32,7 +32,8 @@
     "dsh_browser_task_steer",
     "dsh_browser_task_stop",
     "dsh_browser_type",
-    "dsh_browser_wait"
+    "dsh_browser_wait",
+    "dsh_browser_web_fetch"
   ],
   "groups": {
     "forms": [
@@ -65,6 +66,7 @@
       "dsh_browser_execute",
       "dsh_browser_fetch_json",
       "dsh_browser_network",
+      "dsh_browser_network_request",
       "dsh_browser_wait_for_response"
     ],
     "session": [

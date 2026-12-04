@@ -22,6 +22,9 @@ import { COMPAT_REPORT_ROUTE, TOOL_DEFAULT_TIMEOUT_MS } from '../../assets/brows
 import { observationTools } from './tools-observation.ts'
 import { interactionTools } from './tools-interaction.ts'
 import { debugTools } from './tools-debug.ts'
+import { webFetchTools } from './tools-web-fetch.ts'
+import { fetchJsonTools } from './tools-fetch-json.ts'
+import { networkRequestTools } from './tools-network-request.ts'
 import { referenceTools } from './tools-reference.ts'
 import { browserTaskTools } from './tools-tasks.ts'
 import { createToolRuntime, registerTool, type ToolProjectionEntry } from '../compat/tool-runtime.ts'
@@ -53,6 +56,8 @@ export interface Config {
    * as a helper, plus dsh_browser_request_takeover. "tools": every action as its own tool.
    */
   readonly surface?: 'core' | 'code' | 'tools'
+  /** Allow browser-outside web_fetch to reach private/local network addresses. Default false. */
+  readonly webFetchAllowPrivateNetwork?: boolean
 }
 
 /** Tool loaded on demand: registers a group of browser tools for the rest of the run. */
@@ -60,7 +65,7 @@ export const LOAD_TOOL = 'dsh_browser_load_tools'
 
 /** Tools the model sees from the start on the default `core` surface. */
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
-  'dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_click', 'dsh_browser_type',
+  'dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_click', 'dsh_browser_type', 'dsh_browser_web_fetch',
   'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_select', 'dsh_browser_fill', 'dsh_browser_wait',
   'dsh_browser_content', 'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_scrape', 'dsh_browser_screenshot',
   'dsh_browser_do', 'dsh_browser_state', 'dsh_browser_challenge',
@@ -78,7 +83,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
 export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
   forms: ['dsh_browser_checkout_evidence', 'dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_hover', 'dsh_browser_dialog', 'dsh_browser_click_sequence'],
   navigation: ['dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_download'],
-  debug: ['dsh_browser_execute', 'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor'],
+  debug: ['dsh_browser_execute', 'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor'],
   session: ['dsh_browser_task_question', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_shortcuts'],
   more: [],
 }
@@ -333,7 +338,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   let workerCodeTool: CatalogTool | undefined
   const scope: ToolScope = { ctx, config, state, takeovers, execution: runtime.execution, timeoutMs, maxWaitMs, maxFillFields, surface }
   const definitions = new Map([
-    ...debugTools(scope), ...navigationTools(scope), ...observationTools(scope),
+    ...debugTools(scope), ...fetchJsonTools(scope), ...webFetchTools(scope), ...networkRequestTools(scope), ...navigationTools(scope), ...observationTools(scope),
     ...interactionTools(scope), ...referenceTools(scope), ...browserTaskTools(scope, () => workerCodeTool),
   ].map(definition => [definition.name, definition] as const))
   for (const toolName of REGISTRATION_ORDER) {

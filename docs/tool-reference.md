@@ -207,3 +207,9 @@ dsh_browser_reset_session → dsh_browser_open(start again)
 ```
 dsh_browser_challenge → dsh_browser_request_takeover → verify page state after the user finishes
 ```
+
+### `dsh_browser_web_fetch`
+Browser-outside GET-only public fetch without browser cookies. Use for static pages/public APIs; supports text/markdown/json/artifact output, bounded bytes, redirects, hashes and private-network refusal. Prefer `dsh_browser_fetch_json` only when the page origin/login state is required.
+
+### `dsh_browser_network_request`
+Read one numbered network row printed by `dsh_browser_network`. Supports summary/request-body/response-body parts; bodies exist only when `captureBodies:true` was enabled before the request and are bounded/redacted snippets.

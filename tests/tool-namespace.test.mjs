@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs'
 
 const readSrc = name => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')
 // The entry registers what the tool modules define, so the toolset is the entry plus every module.
-const TOOL_SOURCES = ['index', 'tools-navigation', 'tools-observation', 'tools-interaction', 'tools-debug', 'tools-reference', 'tools-tasks']
+const TOOL_SOURCES = ['index', 'tools-navigation', 'tools-observation', 'tools-interaction', 'tools-debug', 'tools-fetch-json', 'tools-web-fetch', 'tools-network-request', 'tools-reference', 'tools-tasks']
   .map(file => `tool-browser/${file}.ts`)
 const PROVIDER_MODULES = ['browser-electron/provider.ts', 'browser-electron/provider-core.ts', 'browser-electron/provider-types.ts', 'browser-electron/provider-tabs.ts', 'browser-electron/provider-navigation.ts', 'browser-electron/provider-observation.ts', 'browser-electron/provider-interaction.ts', 'browser-electron/provider-media.ts']
 const source = () => TOOL_SOURCES.map(readSrc).join('\n')
@@ -26,7 +26,7 @@ test('every registered tool is in the dsh_browser_ namespace, and nothing else i
   // and left the very name it was written to protect only half-checked.
   const names = [...source().matchAll(/name: '(dsh_browser_[a-z0-9_]+)'/g)].map(m => m[1])
 
-  assert.equal(names.length, 67, 'sixty-seven tools including human takeover')
+  assert.equal(names.length, 69, 'sixty-nine tools including human takeover')
   assert.equal(new Set(names).size, names.length, 'names are unique')
   assert.ok(names.includes('dsh_browser_open'))
   assert.ok(names.includes('dsh_browser_session'), 'including the one that used to collide')
@@ -41,7 +41,7 @@ test('every registered tool is in the dsh_browser_ namespace, and nothing else i
   assert.deepEqual(bare, [], 'no tool may be registered under the bare namespace')
 })
 
-test('one lost name cannot take the other thirty-two with it', () => {
+test('one lost name cannot take the other tools with it', () => {
   const text = source()
   // Every call site goes through the wrapper. A single direct `ctx.tools.register(defineTool(`
   // would reintroduce the exact failure — that call throws on a duplicate, and the throw aborts

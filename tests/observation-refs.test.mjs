@@ -1,0 +1,48 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createState } from '../lib/tool-browser/state.js'
+import { rememberObservationRefs, resolveTargetRef } from '../lib/tool-browser/refs.js'
+
+function browserWithUrl(url) {
+  return {
+    pageOperation: async (_session, request) => request.operation === 'url'
+      ? { ok: true, value: JSON.stringify(url) }
+      : { ok: false, exception: 'unexpected operation' },
+  }
+}
+
+test('snapshot refs resolve back to semantic targets without model translation', async () => {
+  const state = createState()
+  rememberObservationRefs(state, 'task', 'session', 'https://example.test/', 'snapshot', [
+    { ref: 1, kind: 'button', label: 'Save', selector: '#save' },
+    { ref: 2, kind: 'button', label: 'Delete' },
+    { ref: 3, kind: 'button', label: 'Delete' },
+  ])
+  const browser = browserWithUrl('https://example.test/')
+  assert.deepEqual(await resolveTargetRef(browser, state, 'task', 'session', { ref: 1 }, undefined, 'test'), { by: 'css', value: '#save' })
+  assert.deepEqual(await resolveTargetRef(browser, state, 'task', 'session', { ref: '[3]' }, undefined, 'test'), { by: 'text', value: 'delete', index: 1 })
+})
+
+test('stale or unknown refs fail closed with recovery instructions', async () => {
+  const state = createState()
+  rememberObservationRefs(state, 'task', 'session', 'https://example.test/', 'snapshot', [{ ref: 1, kind: 'button', label: 'Save' }])
+  await assert.rejects(
+    resolveTargetRef(browserWithUrl('https://example.test/next'), state, 'task', 'session', { ref: 1 }, undefined, 'test'),
+    /stale_ref: the page navigated/,
+  )
+  await assert.rejects(
+    resolveTargetRef(browserWithUrl('https://example.test/'), state, 'task', 'session', { ref: 9 }, undefined, 'test'),
+    /stale_ref: ref 9 is not in the latest snapshot/,
+  )
+  await assert.rejects(
+    resolveTargetRef(browserWithUrl('https://example.test/'), state, 'other', 'session', { ref: 1 }, undefined, 'test'),
+    /stale_ref: no snapshot\/a11y observation/,
+  )
+})
+
+test('a new observation replaces the previous ref generation', async () => {
+  const state = createState()
+  rememberObservationRefs(state, 'task', 'session', 'https://example.test/', 'snapshot', [{ ref: 1, kind: 'button', label: 'Old' }])
+  rememberObservationRefs(state, 'task', 'session', 'https://example.test/', 'a11y', [{ ref: 1, role: 'button', name: 'New', selector: '#new' }])
+  assert.deepEqual(await resolveTargetRef(browserWithUrl('https://example.test/'), state, 'task', 'session', { ref: 1 }, undefined, 'test'), { by: 'css', value: '#new' })
+})
