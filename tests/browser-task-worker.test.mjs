@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { browserTaskTools } from '../lib/tool-browser/tools-tasks.js'
+import { openBrowserTaskJournal } from '../lib/tool-browser/task-journal.js'
 import { assertAllowed, createState } from '../lib/tool-browser/state.js'
 
 const scope = { ctx: { effect() {} }, timeoutMs: 1000 }
@@ -56,6 +57,37 @@ test('the durable journal retains evidence after the in-memory output tail trunc
   assert.equal(status.outputTruncated, true)
   assert.equal(status.output.includes('row-00-'), false, 'the memory tail really did evict the first evidence row')
   assert.equal(readFileSync(status.journalPath, 'utf8').includes('row-00-'), true, 'the journal still holds that evidence')
+})
+
+
+test('the task journal caps huge output events and surfaces write failures', async () => {
+  const huge = await openBrowserTaskJournal(scope.ctx, 'huge-output', agent('task'))
+  const text = 'x'.repeat(263_000)
+  assert.equal(huge.record(1, 'output', { text }), 'written')
+  await huge.flush()
+  const event = JSON.parse(readFileSync(huge.path, 'utf8').trim())
+  assert.equal(event.eventTruncated, true)
+  assert.equal(event.text.length < text.length, true)
+
+  const capped = await openBrowserTaskJournal(scope.ctx, 'journal-cap', agent('task'))
+  let writes = 0
+  let result = 'written'
+  while (writes < 40 && result === 'written') {
+    writes += 1
+    result = capped.record(writes, 'output', { text })
+  }
+  assert.equal(result, 'truncated')
+  assert.equal(capped.record(writes + 1, 'output', { text: 'after cap' }), 'already-truncated')
+  await capped.flush()
+  const rows = readFileSync(capped.path, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(rows.at(-1)?.type, 'journal-truncated')
+  assert.equal(capped.truncated, true)
+
+  const failed = await openBrowserTaskJournal(scope.ctx, 'write-failure', agent('task'))
+  rmSync(failed.directory, { recursive: true, force: true })
+  assert.equal(failed.record(1, 'output', { text: 'lost' }), 'written')
+  await failed.flush()
+  assert.match(failed.error ?? '', /ENOENT/u)
 })
 
 
