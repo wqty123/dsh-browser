@@ -375,6 +375,14 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
   async presentView(handle: ElectronViewHandle, _label?: string, options?: { readonly quiet?: boolean; readonly select?: boolean; readonly user?: boolean }): Promise<void> {
     if (options?.quiet === true || this.isQuiet()) {
       if (options?.user === true) await this.revealQuietWindow(handle, { select: true })
+      // Chromium delivers a synthesized press only to the active page in its window. Quiet mode
+      // still has to activate the target; otherwise only the first background page can be clicked.
+      // Unlike Page.bringToFront this does not ask for the window itself to be revealed.
+      const view = this.views.get(handle.id)
+      const targetId = view === undefined ? undefined : this.sessions.get(view.session)
+      if (view !== undefined && targetId !== undefined) {
+        try { await view.client.send('Target.activateTarget', { targetId }) } catch { /* The input command reports a dead page itself. */ }
+      }
       return
     }
     try {
