@@ -8,15 +8,42 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: static
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.x
+          check-latest: true
+          # The static job runs only dependency-free Node scripts. setup-node's package-manager
+          # cache probe otherwise sees packageManager=pnpm before corepack has been enabled.
+          package-manager-cache: false
+      - name: Hygiene ratchet
+        run: node tools/check-hygiene.mjs
+      - name: Lint
+        run: node tools/check-lint.mjs
+
+  compat:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         # The lines this plugin verifies: the oldest one the host patch supports, the line the
-        # official desktop ships, and the newest DSH prerelease.
-        dsh: ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.3']
+        # official desktop ships, and the newest DSH prerelease. Only the official-desktop line
+        # pays for the full browser suite; the boundary lines run a small real-browser smoke set.
+        include:
+          - dsh: 0.2.2-rc.3
+            browser_suite: smoke
+          - dsh: 0.2.2-rc.5
+            browser_suite: full
+          - dsh: 0.2.3-alpha.3
+            browser_suite: smoke
+    # Keep the established check names stable: branch protection and reviewer muscle memory both
+    # consume these checks. The full/smoke split is visible as steps inside the jobs.
     name: test (DSH ${{ matrix.dsh }})
     env:
       DSH_VERSION: ${{ matrix.dsh }}
@@ -51,19 +78,13 @@ jobs:
       - name: Install
         working-directory: ${{ env.WORKSPACE }}
         run: pnpm install
-      - name: Hygiene ratchet
-        working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
-        run: node tools/check-hygiene.mjs
-      - name: Lint
-        working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
-        run: node tools/check-lint.mjs
       - name: Typecheck
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
         run: node node_modules/typescript/bin/tsc -p tsconfig.build.json --noEmit
       - name: Build
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
         run: node scripts/build.mjs
-      - name: Test
+      - name: Compatibility test suite
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
         # A virtual display: `headless: auto` launches assume a desktop session, as on a user's machine.
         # These two rebuild a staged copy outside the workspace, where the build plugin cannot find
@@ -85,14 +106,27 @@ jobs:
             "${coverage_args[@]}" \
             "--test-skip-pattern=^pack includes the extension and dependency-free native host" \
             "--test-skip-pattern=^packed host and cookie jar load after extraction"
-      - name: Real-browser E2E (Browser Use P0/P1)
+      - name: Full real-browser E2E
+        if: matrix.browser_suite == 'full'
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
         # The Chrome binary itself, not the google-chrome wrapper script: the host only stops a
-        # browser whose running executable is the one it launched.
+        # browser whose running executable is the one it launched. Serialize test files here:
+        # browser startup is the resource-sensitive part, and parallel fanout made endpoint startup flaky.
         run: |
           export DSH_TEST_CHROME="$(dirname "$(readlink -f "$(command -v google-chrome)")")/chrome"
           test -x "$DSH_TEST_CHROME"
-          node tests/run.mjs tests/browser-use-p0.test.mjs tests/browser-use-p1.test.mjs tests/browser-use-antibot.test.mjs tests/browser-use-data.test.mjs tests/settings-panel-visual.test.mjs
+          node tests/run.mjs --test-concurrency=1 tests/browser-use-p0.test.mjs tests/browser-use-p1.test.mjs tests/browser-use-antibot.test.mjs tests/browser-use-data.test.mjs tests/settings-panel-visual.test.mjs
+      - name: Real-browser smoke
+        if: matrix.browser_suite == 'smoke'
+        working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
+        # Four existing end-to-end tests cover the host-integration boundary without repeating the
+        # whole behaviour matrix on every DSH line: open/fill/select/click/extract, pagination loops,
+        # workspace upload grants, and download handoff.
+        run: |
+          export DSH_TEST_CHROME="$(dirname "$(readlink -f "$(command -v google-chrome)")")/chrome"
+          test -x "$DSH_TEST_CHROME"
+          node tests/run.mjs "--test-name-pattern=^(complex form:|pagination:|file upload:|download saves)" tests/browser-use-p1.test.mjs
       - name: Pack check
+        if: matrix.browser_suite == 'full'
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
         run: node tools/check-pack.mjs
