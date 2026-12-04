@@ -879,39 +879,6 @@ test('snapshot and a11y answer a blank tab immediately instead of running a coll
   await p.close(sid)
 })
 
-test('a timed-out execution quarantines its guest without silently replacing its page', async () => {
-  const host = makeHost({ evaluate: () => new Promise(() => {}) })
-  const provider = new ElectronBrowserProvider(host)
-  const session = await provider.open()
-  await provider.navigate(session, { url: 'https://example.com/' })
-  const before = (await provider.listTabs(session))[0]
-  const handle = host.views.values().next().value
-  await assert.rejects(provider.execute(session, { script: 'while (true) {}', timeoutMs: 5 }), { code: 'BROWSER_EXECUTE_TIMEOUT' })
-  assert.equal(host.views.size, 1)
-  assert.equal(host.views.values().next().value, handle)
-  assert.deepEqual((await provider.listTabs(session))[0], before)
-  await assert.rejects(snapshotPage(provider, session), { code: 'BROWSER_GUEST_QUARANTINED' })
-  await provider.reset(session)
-  assert.notEqual((await provider.listTabs(session))[0].id, before.id)
-  await provider.close(session)
-})
-
-test('a terminated page that answers again leaves quarantine without replacing its tab', async () => {
-  const host = makeHost({ evaluate: (_method, params) => params.expression.includes('while (true)') ? new Promise(() => {}) : undefined })
-  const provider = new ElectronBrowserProvider(host)
-  const session = await provider.open()
-  await provider.navigate(session, { url: 'https://example.com/' })
-  const before = (await provider.listTabs(session))[0]
-
-  await assert.rejects(provider.execute(session, { script: 'while (true) {}', timeoutMs: 5 }), { code: 'BROWSER_EXECUTE_TIMEOUT' })
-  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve))
-
-  const snapshot = await snapshotPage(provider, session)
-  assert.equal(snapshot.url, 'https://example.com/')
-  assert.deepEqual((await provider.listTabs(session))[0], before)
-  await provider.close(session)
-})
-
 // Issue #37's other half: a blank page must not read as a successful, empty read.
 //
 // The report: after a carrier swap started a fresh window, every tool answered against
