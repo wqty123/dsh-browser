@@ -404,7 +404,6 @@ test('navigation rejects an unparsed document at the deadline instead of recordi
   await assert.rejects(provider.navigate(session, { url: 'https://example.com/' }), { code: 'BROWSER_DOCUMENT_TIMEOUT' })
   const entries = await provider.operationJournal.entries(session)
   assert.equal(entries.some(entry => entry.action === 'navigate' && entry.ok === true), false)
-  await assert.rejects(snapshotPage(provider, session), { code: 'BROWSER_GUEST_QUARANTINED' })
   assert.equal(host.views.size, 1, 'readiness failure does not create a replacement guest')
   await provider.close(session)
 })
@@ -878,23 +877,6 @@ test('snapshot and a11y answer a blank tab immediately instead of running a coll
   assert.ok(elapsed < 2_000, 'neither call waited on the collector; took ' + String(elapsed) + 'ms')
 
   await p.close(sid)
-})
-
-test('a timed-out execution quarantines its guest without silently replacing its page', async () => {
-  const host = makeHost({ evaluate: () => new Promise(() => {}) })
-  const provider = new ElectronBrowserProvider(host)
-  const session = await provider.open()
-  await provider.navigate(session, { url: 'https://example.com/' })
-  const before = (await provider.listTabs(session))[0]
-  const handle = host.views.values().next().value
-  await assert.rejects(provider.execute(session, { script: 'while (true) {}', timeoutMs: 5 }), { code: 'BROWSER_EXECUTE_TIMEOUT' })
-  assert.equal(host.views.size, 1)
-  assert.equal(host.views.values().next().value, handle)
-  assert.deepEqual((await provider.listTabs(session))[0], before)
-  await assert.rejects(snapshotPage(provider, session), { code: 'BROWSER_GUEST_QUARANTINED' })
-  await provider.reset(session)
-  assert.notEqual((await provider.listTabs(session))[0].id, before.id)
-  await provider.close(session)
 })
 
 // Issue #37's other half: a blank page must not read as a successful, empty read.

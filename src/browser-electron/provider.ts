@@ -407,8 +407,13 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     for (const session of this.sessions.values()) {
       const tab = session.tabs.find(tab => tab.handle === handle)
       if (tab === undefined || tab.failure !== undefined) continue
-      tab.failure = new BrowserError('browser: this guest stopped acknowledging operations and is quarantined; close this tab or explicitly reset the session before retrying', 'BROWSER_GUEST_QUARANTINED')
+      const failure = new BrowserError('browser: this guest stopped acknowledging operations and is quarantined while its responsiveness is verified; retry shortly, or close this tab or explicitly reset the session if it persists', 'BROWSER_GUEST_QUARANTINED')
+      tab.failure = failure
       terminatePage(handle)
+      const probe = handle.sendCommand('Runtime.evaluate', { expression: '1', returnByValue: true }, { present: false, initialize: false })
+      void withTimeout(probe, PROVIDER_TIMEOUTS.evaluation, undefined, 'browser: quarantine recovery probe timed out')
+        .then(() => { if (tab.failure === failure) tab.failure = undefined })
+        .catch(() => {})
     }
   }
 
