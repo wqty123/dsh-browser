@@ -63,7 +63,6 @@
       "dsh_browser_console",
       "dsh_browser_data_sources",
       "dsh_browser_doctor",
-      "dsh_browser_execute",
       "dsh_browser_fetch_json",
       "dsh_browser_network",
       "dsh_browser_network_request",
