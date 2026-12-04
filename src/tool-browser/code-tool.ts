@@ -452,6 +452,11 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
         const images: ImageAttachment[] = []
         const trace: TraceEntry[] = []
         const running = new Set<Promise<void>>()
+        type ProgressEvent = { readonly type: 'log'; readonly text: string } | { readonly type: 'call'; readonly tool: string; readonly status: 'started' | 'ok' | 'error'; readonly error?: string }
+        const progressSink = (exec as { browserCodeProgress?: (event: ProgressEvent) => void }).browserCodeProgress
+        const emitProgress = (event: ProgressEvent): void => {
+          try { progressSink?.(event) } catch { /* Progress observation must never change cell semantics. */ }
+        }
         let ok = true
         let started = false
         let continuing = false
@@ -558,8 +563,10 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
             timer = setTimeout(soften, budget)
             worker.onExit = reason => { forget(); settle({ ok: false, error: `the REPL worker exited: ${reason}` }) }
             worker.onMessage = message => {
-              if (message.type === 'log') lines.push(message.text)
-              else if (message.type === 'done') settle(message)
+              if (message.type === 'log') {
+                lines.push(message.text)
+                emitProgress({ type: 'log', text: message.text })
+              } else if (message.type === 'done') settle(message)
               else if (message.type === 'call') {
                 const { id, name, args: toolArgs } = message
                 if (name === '__help') void dispatch(id, name, toolArgs)
@@ -599,12 +606,14 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 if (trace.length >= MAX_BROWSER_CALLS_PER_CELL) throw new Error(`cell reached the ${MAX_BROWSER_CALLS_PER_CELL} browser-call limit; return control and inspect before continuing`)
                 entry = { tool: target.name, status: 'interrupted' }
                 trace.push(entry)
+                emitProgress({ type: 'call', tool: target.name, status: 'started' })
                 // list_tabs never starts a browser, so reading it around an action has no side effects.
                 const summarized = !concurrencySafe(name, toolArgs) && !WATCHERS.has(target.name) && catalog.has(LIST_TABS)
                 const before = summarized ? await tabsOf(resolve(LIST_TABS), runContext) : undefined
                 const pageBefore = summarized ? await pulse?.(runContext) : undefined
                 const value = await target.execute(toolArgs as never, { ...exec, signal: controller.signal, ...armed !== undefined ? { armed } : {} } as never)
                 entry.status = 'ok'
+                emitProgress({ type: 'call', tool: target.name, status: 'ok' })
                 if (summarized && target.name !== 'dsh_browser_request_takeover') {
                   const guardReason = await challengeStopReason(runContext)
                   if (guardReason !== undefined) {
@@ -623,7 +632,10 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 worker.send({ type: 'reply', id, value: structuredClone(value), text })
               } catch (error) {
                 const message = error instanceof Error ? error.message : String(error)
-                if (entry !== undefined) Object.assign(entry, { status: 'error', error: message })
+                if (entry !== undefined) {
+                  Object.assign(entry, { status: 'error', error: message })
+                  emitProgress({ type: 'call', tool: entry.tool, status: 'error', error: message })
+                }
                 const code = (error as { code?: unknown } | undefined)?.code
                 worker.send({ type: 'reply', id, error: message, ...typeof code === 'string' ? { code } : {} })
               }

@@ -141,6 +141,17 @@ test('default core and tools system prompts stay minimal while tool descriptions
   }
 })
 
+test('load_tools explains gated tools instead of pretending they loaded', async () => {
+  const { ctx, tools } = makeContext()
+  apply(ctx, { surface: 'core' })
+  const result = await tools.get('dsh_browser_load_tools').execute({ groups: ['debug', 'session'] }, { task: 'test' })
+  const execute = result.unavailable.find(row => row.name === 'dsh_browser_execute')
+  assert.equal(execute.reasons, 'execute-gate-off')
+  assert.match(execute.hint, /allowExecute/)
+  assert.equal(result.available.includes('dsh_browser_execute'), false)
+  assert.equal(result.available.includes('dsh_browser_task_start'), true)
+})
+
 test('reference guidance distinguishes tool-only capture storage from chat capsules', () => {
   const { ctx, tools } = makeContext()
   const sections = []

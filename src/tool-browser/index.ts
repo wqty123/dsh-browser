@@ -88,7 +88,7 @@ export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
  * description, runtime CHALLENGE banners, and SKILL.md so unrelated conversations do not pay for
  * a long global manual or inherit cross-plugin behavior rules.
  */
-const CORE_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Batch fixed steps with dsh_browser_do, or loops/branching/parallel reads with dsh_browser_code (or run_code under PTC); load extra groups via dsh_browser_load_tools and follow any CHALLENGE banner.'
+const CORE_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Batch fixed steps with dsh_browser_do, or loops/branching/parallel reads with dsh_browser_code (or run_code under PTC). For long standard-mode work, load session and use dsh_browser_task_start/status/steer. Load extra groups via dsh_browser_load_tools and follow any CHALLENGE banner.'
 
 /** Minimal static routing hint for the `tools` surface. */
 const TOOLS_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Prefer dsh_browser_a11y or dsh_browser_snapshot to locate targets, dsh_browser_fill for forms, dsh_browser_scrape for lists, dsh_browser_do for multi-step runs, and dsh_browser_assert or dsh_browser_console/network to verify; follow any CHALLENGE banner.'
@@ -399,7 +399,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     try {
       const loader = defineTool({
         name: LOAD_TOOL,
-        description: `Load more browser tools by group; they stay available for the rest of the run. Groups: ${Object.entries(TOOL_GROUPS).map(([group, names]) => `${group} (${group === 'more' ? 'every other browser tool' : names.map(name => name.slice('dsh_browser_'.length)).join(', ')})`).join('; ')}. dsh_browser_code can already call every tool without loading it.`,
+        description: `Load more browser tools by group; they stay available for the rest of the run. Groups: ${Object.entries(TOOL_GROUPS).map(([group, names]) => `${group} (${group === 'more' ? 'every other browser tool' : names.map(name => name.slice('dsh_browser_'.length)).join(', ')})`).join('; ')}. dsh_browser_code can call catalog actions without loading them, subject to the same compatibility and settings gates.`,
         parameters: {
           groups: { type: 'array', items: { type: 'string', enum: Object.keys(TOOL_GROUPS) }, required: true, description: 'Groups to load.' },
         },
@@ -407,8 +407,12 @@ export function apply(ctx: Context, config: Config = {}): void {
           schema: { type: 'object', additionalProperties: false, properties: {
             loaded: { type: 'array', items: { type: 'string' }, required: true },
             available: { type: 'array', items: { type: 'string' }, required: true },
+            unavailable: { type: 'array', required: true, items: { type: 'object', additionalProperties: true } },
           } },
-          render: (_args, value) => [{ type: 'text', text: value.loaded.length > 0 ? `Loaded: ${value.loaded.join(', ')}.` : `Already loaded: ${value.available.join(', ')}.` }],
+          render: (_args, value) => [{ type: 'text', text: [
+            value.loaded.length > 0 ? `Loaded: ${value.loaded.join(', ')}.` : `Already loaded: ${value.available.join(', ')}.`,
+            ...value.unavailable.map(row => `${row.name} unavailable: ${row.reasons}${row.hint === '' ? '' : ` — ${row.hint}`}`),
+          ].filter(part => part !== '').join('\n') }],
         },
         isConcurrencySafe: () => false,
         async execute(args) {
@@ -417,15 +421,30 @@ export function apply(ctx: Context, config: Config = {}): void {
           if (groups.length === 0 || unknown.length > 0) throw new BrowserToolError(`unknown tool group(s): ${unknown.join(', ') || '(none given)'}; groups are ${Object.keys(TOOL_GROUPS).join(', ')}`, 'BROWSER_UNKNOWN_TOOL_GROUP')
           const names = [...new Set(groups.flatMap(members))]
           const fresh: string[] = []
+          const unavailable: { readonly name: string; readonly reasons: string; readonly hint: string }[] = []
+          const hintFor = (reasonCodes: readonly string[]): string => {
+            if (reasonCodes.includes('execute-gate-off')) return 'Enable Browser → actions → allowExecute in settings, then retry.'
+            if (reasonCodes.includes('download-gate-off')) return 'Enable Browser → actions → allowDownload in settings, then retry.'
+            if (reasonCodes.includes('credential-read-gate-off') || reasonCodes.includes('credential-write-gate-off')) return 'Review Browser credential settings, then retry.'
+            return 'Open the browser compatibility report for host-specific recovery.'
+          }
           for (const name of names) {
             const definition = catalog.get(name)
-            if (definition === undefined || manuallyLoaded.has(name)) continue
-            manuallyLoaded.add(name)
-            if (!compatibleVisible(name)) continue
+            if (definition === undefined) continue
+            const alreadyLoaded = manuallyLoaded.has(name)
+            if (!alreadyLoaded) manuallyLoaded.add(name)
+            if (!compatibleVisible(name)) {
+              const projected = projectionFor(name)
+              const reasonCodes = projected?.reasonCodes.length === 0 ? [] : projected?.reasonCodes ?? [projected?.status ?? 'unavailable']
+              unavailable.push({ name, reasons: reasonCodes.join(', ') || 'unavailable', hint: hintFor(reasonCodes) })
+              continue
+            }
             syncCatalogTool(name)
-            if (registrations.has(name)) fresh.push(name)
+            if (registrations.has(name)) {
+              if (!alreadyLoaded) fresh.push(name)
+            } else unavailable.push({ name, reasons: 'registration-unavailable', hint: 'Another plugin may own this tool name; inspect the compatibility report.' })
           }
-          return { loaded: fresh, available: names }
+          return { loaded: [...new Set(fresh)], available: names.filter(name => registrations.has(name)), unavailable }
         },
       })
       ctx.tools.register({ ...loader, execute: traceOrchestration(LOAD_TOOL, loader.execute.bind(loader)) })
