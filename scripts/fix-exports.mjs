@@ -36,7 +36,7 @@ const publishExports = {
 
 manifest.exports = devExports
 manifest.publishConfig = { exports: publishExports }
-manifest.files = ['lib', 'src', 'scripts', 'tools/accept-desktop.mjs', 'desktop-bridge', 'dsh-host-patch', '!dsh-host-patch/sources', 'browser-extension', 'native-host', 'cordis.patch.yml', 'CHANGELOG.md', 'README.md', 'docs', 'skills', 'assets', '!src/**/__tests__']
+manifest.files = ['lib', 'src', 'scripts', 'tools/accept-desktop.mjs', 'tools/import-password-csv.mjs', 'tools/password-csv.mjs', 'desktop-bridge', 'dsh-host-patch', '!dsh-host-patch/sources', 'browser-extension', 'native-host', 'cordis.patch.yml', 'CHANGELOG.md', 'README.md', 'docs', 'skills', 'assets', '!src/**/__tests__']
 
 writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
 console.log('exports restored: dev→src (source), publish→lib + lib/client.js')

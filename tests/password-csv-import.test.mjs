@@ -58,3 +58,12 @@ test('password CSV importer dry-run reports counts only and never prints credent
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('password CSV importer remains in the published file list after export fixup', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.ok(manifest.files.includes('tools/import-password-csv.mjs'))
+  assert.ok(manifest.files.includes('tools/password-csv.mjs'))
+  const fixup = readFileSync(new URL('../scripts/fix-exports.mjs', import.meta.url), 'utf8')
+  assert.match(fixup, /'tools\/import-password-csv\.mjs'/)
+  assert.match(fixup, /'tools\/password-csv\.mjs'/)
+})
