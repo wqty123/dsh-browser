@@ -214,6 +214,24 @@ test('dsh_browser_do stops when the challenge probe consumes the remaining batch
   assert.match(value.reason, /budget .* exhausted/)
 })
 
+test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for later steps', async () => {
+  const { tools, exec, calls } = mount({
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'snapshot' }, { action: 'click', target: { ref: 1 } }],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.equal(value.log[0].kind, 'snapshot')
+  assert.match(value.log[0].detail, /\[1\] button: Go/)
+  assert.deepEqual(calls.find(([name]) => name === 'click')[1].target, { by: 'css', value: '#go' })
+})
+
 test('dsh_browser_do does not run wait_js or scroll on a challenged page', async () => {
   let scripts = 0
   let scrolls = 0
@@ -567,5 +585,8 @@ test('string targets map to text, CSS or XPath locators', () => {
   assert.deepEqual(targetArgs({ x: 5, y: 6 }), { x: 5, y: 6 })
   assert.deepEqual(targetArgs('e12'), { target: { ref: 12 } })
   assert.deepEqual(targetArgs('ref=e3'), { target: { ref: 3 } })
+  assert.deepEqual(targetArgs('@3'), { target: { ref: 3 } })
+  assert.deepEqual(targetArgs('[ref=3]'), { target: { ref: 3 } })
+  assert.deepEqual(targetArgs('[ e3 ]'), { target: { ref: 3 } })
   assert.deepEqual(targetArgs({ ref: 4 }), { target: { ref: 4 } })
 })

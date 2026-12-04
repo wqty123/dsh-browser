@@ -267,7 +267,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   return [defineTool({
     name: 'dsh_browser_web_fetch',
-    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or artifact/bytes for large or binary content. GET only; it cannot submit or mutate. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork.',
+    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or artifact/bytes for large or binary content. GET only; it cannot submit or mutate. Raw artifacts are evidence inputs, not finished deliverables. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork.',
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
       format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },
@@ -276,7 +276,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
       maxBytes: { type: 'number', description: 'Hard body limit (default 1000000, max 10000000).' },
       maxChars: { type: 'number', description: 'Maximum inline characters (default 20000); use output=artifact for large content.' },
       followRedirects: { type: 'boolean', description: 'Follow up to 5 redirects (default true).' },
-      output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline returns text; artifact writes bytes inside the task workspace and returns a path; auto chooses artifact for binary/oversize content.' },
+      output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline returns text; artifact writes raw source bytes inside the task workspace and returns a path; auto chooses artifact for binary/oversize content.' },
       schema: { type: 'object', additionalProperties: true, description: 'Optional deterministic JSON projection: each output key maps to a dot/bracket path such as data.items[0].name. JSON responses only; missing values become null.' },
     },
     output: {

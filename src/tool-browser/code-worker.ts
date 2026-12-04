@@ -76,12 +76,12 @@ function looksLikeSelector(raw: string): boolean {
 /**
  * Turn a helper target into click/type arguments. A string is visible text unless it reads as a
  * CSS selector or an XPath expression.
- * @param target - text, selector, {css|text|xpath, index}, {by, value} or {x, y}.
+ * @param target - text, selector, snapshot ref, {css|text|xpath, index}, {by, value} or {x, y}.
  */
 export function targetArgs(target: Target): Record<string, unknown> {
   if (typeof target === 'string') {
     if (target.startsWith('//') || target.startsWith('(//')) return { target: { by: 'xpath', value: target } }
-    const ref = /^(?:\[?ref\s*=\s*)?@?e(\d+)\]?$/i.exec(target.trim())
+    const ref = /^(?:\[?\s*(?:ref\s*=\s*)?@?e?(\d+)\s*\]?)$/i.exec(target.trim())
     if (ref !== null) return { target: { ref: Number(ref[1]) } }
     return { target: { by: looksLikeSelector(target) ? 'css' : 'text', value: target } }
   }
