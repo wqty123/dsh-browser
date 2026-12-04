@@ -188,3 +188,24 @@ test('a failed ensureSidebar keeps a guest another handle already holds', async 
   )
   assert.deepEqual(closedGuests, [], 'a guest a live handle names is not closed on failure')
 })
+
+test('list exposes an unclaimed panel guest through a stable closeable page handle', async () => {
+  const bound = new FakeContents(3, 'webview', 'https://bound.example/')
+  const orphan = new FakeContents(4, 'webview', 'https://orphan.example/')
+  world.contents = [shell, bound, orphan]
+  guestsByOwner = { 'session-list': [3, 4] }
+  handles.clear()
+  closedGuests.length = 0
+  bind(3, 'session-list')
+
+  const orphanHandle = tabWireId({ owner: 'session-list', session: 'browser:test', tab: 'page:4' })
+  const listed = await handle({ op: 'list', handle: sessionWire('session-list') })
+  assert.deepEqual(listed.sidebar.map(guest => guest.id), [wire('session-list'), orphanHandle])
+
+  const answer = await handle({ op: 'closePage', handle: orphanHandle })
+  assert.equal(answer.closed, 1)
+  assert.deepEqual(closedGuests, [{ owner: 'session-list', guestId: 4 }])
+  assert.equal(orphan.destroyed, true)
+  assert.equal(bound.destroyed, false)
+  assert.equal(handles.get(orphanHandle), undefined)
+})

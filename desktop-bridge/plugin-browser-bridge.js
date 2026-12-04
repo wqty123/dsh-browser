@@ -22,7 +22,7 @@
  * any user configuration.
  */
 import { createServer, connect as netConnect } from 'node:net'
-import { randomBytes, randomUUID, createHash } from 'node:crypto'
+import { randomBytes, createHash } from 'node:crypto'
 import { writeFileSync, mkdirSync, readFileSync, unlinkSync, constants } from 'node:fs'
 import { open, mkdir, unlink, link, copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -878,7 +878,7 @@ async function dispatch(request, checkCurrent, hooks) {
       for (const [key, entry] of handles) {
         if (entry.owner === scope.owner && entry.session === scope.session && entry.guest === guest) { handle = key; break }
       }
-      if (handle === undefined) handle = 'dsh-tab:v1:' + encodeURIComponent(JSON.stringify([scope.owner, scope.session, 'page:' + randomUUID()]))
+      if (handle === undefined) handle = 'dsh-tab:v1:' + encodeURIComponent(JSON.stringify([scope.owner, scope.session, 'page:' + String(id)]))
       bindGuest(handle, guest)
       sidebar.push({ ...describe(guest), id: handle })
     }
