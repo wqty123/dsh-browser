@@ -12,8 +12,17 @@
  * This module produces the consumer manifest explicitly, so both distribution routes agree.
  */
 
-/** The oldest DSH this plugin is verified against (single source for the peer range). */
+/** The oldest DSH this plugin is verified against (single source for host-line peer ranges). */
 export const HOST_PEER_RANGE = '>=0.2.2-rc.3 <0.3.0'
+
+/**
+ * Core packages whose versions do not follow the DSH release number. Rewriting these to the DSH
+ * range makes every real install permanently "above the upper bound" (issue #327).
+ */
+export const INDEPENDENT_PEER_RANGES = Object.freeze({
+  '@deepseek-ai/cordis': '>=4.1.0 <5.0.0',
+  '@deepseek-ai/schemastery': '>=3.19.0 <4.0.0',
+})
 
 /**
  * Rewrite one manifest for consumers.
@@ -29,7 +38,7 @@ export function stagePublishManifest(manifest, options = {}) {
   let rewritten = 0
   for (const [name, range] of Object.entries(peers)) {
     if (typeof range === 'string' && range.startsWith('workspace:')) {
-      peers[name] = peerRange
+      peers[name] = INDEPENDENT_PEER_RANGES[name] ?? peerRange
       rewritten += 1
     }
   }

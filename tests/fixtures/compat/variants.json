@@ -129,8 +129,8 @@
       },
       "summary": {"available":16,"degraded":0,"unavailable":2,"unknown":7},
       "decisionChanges": {
-        "panel.open": "unknown:panel-unavailable",
-        "panel.navigate": "unknown:panel-unavailable",
+        "panel.open": "unknown:carrier-capability-unknown",
+        "panel.navigate": "unknown:carrier-capability-unknown",
         "reference.manual": "unknown:carrier-capability-unknown",
         "browser.takeover": "unknown:carrier-capability-unknown",
         "sidebar.acquire": "unknown:carrier-capability-unknown",
@@ -247,8 +247,8 @@
       },
       "summary": {"available":16,"degraded":0,"unavailable":2,"unknown":7},
       "decisionChanges": {
-        "panel.open": "unknown:panel-unavailable",
-        "panel.navigate": "unknown:panel-unavailable",
+        "panel.open": "unknown:carrier-capability-unknown",
+        "panel.navigate": "unknown:carrier-capability-unknown",
         "reference.manual": "unknown:carrier-capability-unknown",
         "browser.takeover": "unknown:carrier-capability-unknown",
         "sidebar.acquire": "unknown:carrier-capability-unknown",
@@ -328,8 +328,8 @@
       },
       "summary": {"available":15,"degraded":0,"unavailable":6,"unknown":4},
       "decisionChanges": {
-        "panel.open": "unknown:panel-unavailable",
-        "panel.navigate": "unknown:panel-unavailable",
+        "panel.open": "unknown:carrier-capability-unknown",
+        "panel.navigate": "unknown:carrier-capability-unknown",
         "reference.manual": "unknown:carrier-capability-unknown",
         "browser.takeover": "unknown:carrier-capability-unknown",
         "sidebar.acquire": "unavailable:carrier-capability-unavailable",
@@ -562,8 +562,8 @@
       },
       "summary": {"available":5,"degraded":0,"unavailable":6,"unknown":14},
       "decisionChanges": {
-        "panel.open": "unknown:panel-unavailable",
-        "panel.navigate": "unknown:panel-unavailable",
+        "panel.open": "unknown:carrier-capability-unknown",
+        "panel.navigate": "unknown:carrier-capability-unknown",
         "reference.manual": "unknown:carrier-capability-unknown",
         "browser.navigate": "unknown:carrier-capability-unknown",
         "browser.observe": "unknown:carrier-capability-unknown",

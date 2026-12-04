@@ -6,14 +6,14 @@
 // registry; a hand-made tarball does not, and that is exactly the tarball this repo hands users.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { stagePublishManifest, unresolvedPeerRanges, HOST_PEER_RANGE } from '../scripts/publish-manifest.mjs'
+import { stagePublishManifest, unresolvedPeerRanges, HOST_PEER_RANGE, INDEPENDENT_PEER_RANGES } from '../scripts/publish-manifest.mjs'
 
 const devManifest = () => ({
   name: 'dsh-builtin-browser',
   version: '9.9.9',
   exports: { '.': './lib/index.js', './client': './src/client/index.ts' },
   publishConfig: { exports: { '.': './lib/index.js', './client': './lib/client.js' } },
-  peerDependencies: { '@deepseek-ai/cordis': 'workspace:^', '@deepseek-ai/dsh-tools': 'workspace:^' },
+  peerDependencies: { '@deepseek-ai/cordis': 'workspace:^', '@deepseek-ai/schemastery': 'workspace:^', '@deepseek-ai/dsh-tools': 'workspace:^' },
   devDependencies: { typescript: '1' },
   scripts: { build: 'x' },
 })
@@ -26,10 +26,12 @@ test('the staged manifest carries the publish-form exports, not the sources', ()
   assert.equal(manifest.scripts, undefined)
 })
 
-test('every workspace peer becomes a real range', () => {
+test('every workspace peer becomes the range of its own version line', () => {
   const { manifest, rewrittenPeers } = stagePublishManifest(devManifest())
-  assert.equal(rewrittenPeers, 2)
-  for (const range of Object.values(manifest.peerDependencies)) assert.equal(range, HOST_PEER_RANGE)
+  assert.equal(rewrittenPeers, 3)
+  assert.equal(manifest.peerDependencies['@deepseek-ai/cordis'], INDEPENDENT_PEER_RANGES['@deepseek-ai/cordis'])
+  assert.equal(manifest.peerDependencies['@deepseek-ai/schemastery'], INDEPENDENT_PEER_RANGES['@deepseek-ai/schemastery'])
+  assert.equal(manifest.peerDependencies['@deepseek-ai/dsh-tools'], HOST_PEER_RANGE)
   assert.deepEqual(unresolvedPeerRanges(manifest), [], 'nothing left for a consumer to choke on')
 })
 

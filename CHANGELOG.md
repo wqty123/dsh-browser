@@ -2,6 +2,27 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
+## 1.2.2 (2026-12-04) — Browser-owned batching, carrier architecture closeout, and release blockers
+
+### Release-blocking fixes
+
+- **The standalone Electron runtime no longer hard-requires npm** ([#309](https://github.com/wqty123/dsh-browser/issues/309), [#358](https://github.com/wqty123/dsh-browser/issues/358)): provisioning is owned by one shared bootstrap. It still uses npm when present, but can also use the pnpm bundled with DSH (or a system pnpm) to create the same `node_modules/electron` layout, and its dependency-closure check understands pnpm symlink/virtual-store layouts. Recovery text no longer treats missing `npx` as the only path.
+- **The compatibility report can prove Electron automation**: a bounded spawn probe can move Electron-backed `browser.*` capabilities out of permanent unknown; failed probes remain honestly unknown. Unknown `panel.*` states also no longer use the terminal `panel-unavailable` reason code.
+- **Published peer ranges use the real package version lines** ([#327](https://github.com/wqty123/dsh-browser/issues/327)): `@deepseek-ai/cordis` is published as `>=4.1.0 <5.0.0` and `@deepseek-ai/schemastery` as `>=3.19.0 <4.0.0`. Only peers that actually follow the DSH version line keep the `engines.dsh` range, removing the permanent “above the explicit upper bound” health warning on rc.5.
+
+### Major changes since 1.2.1
+
+- **Security and credential boundaries:** page-script execution is off by default and explicitly opt-in; credential vault writes are serialized across processes; fill validation, origin matching, OS keychain evidence, and local route boundaries were hardened; tool registration refreshes when settings change.
+- **Evidence-bearing tools:** compact snapshot diffs, audit receipts, structured scrape validation, network waterfall/timing, download byte/hash evidence, trusted input generations, permission presets, download type policy, keyboard accessibility, and password CSV import are now part of the tool surface.
+- **Carrier architecture closeout:** scraping, content projection, forms, input, traversal, credentials, history, document epochs, challenges, and readiness now sit behind fixed page operations / projections / the session journal instead of each carrier owning its own copy of the facts.
+- **Real interaction and lifecycle reliability:** ambiguous semantic targets are refused rather than guessed; clicks wait for scrolling to settle; system-browser downloads, current PerimeterX challenge copy, unattended-vs-interactive presentation, and bounded managed-browser teardown were fixed.
+- **Background tasks and batching:** the browser task worker supports incremental progress, revision-aware waiting, stop/steer, durable journals, and output evidence. `dsh_browser_code` is browser-owned in both standard and PTC modes; under PTC, host `run_code` is only transport. Cross-navigation scripts now fail with an explicit split-and-resume error.
+- **CI closeout:** static checks run once; the three-DSH compatibility matrix remains; full real-browser E2E runs only on rc.5 while rc.3/alpha.3 run boundary smoke tests, and pack is no longer repeated three times.
+
+### Still not claimed as fixed
+
+- The long-running renderer memory / VM-region growth in [#148](https://github.com/wqty123/dsh-browser/issues/148) and [#216](https://github.com/wqty123/dsh-browser/issues/216) still lacks a confirmed reproduction. This release contains related lifecycle mitigations, but does not claim those issues are closed.
+
 ## 1.2.1（2026-12-01）— 修复 npm 1.2.0 的宿主补丁规格 0 字节
 
 - **1.2.0 的发布包里 5 个 alpha3 宿主补丁规格是 0 字节**（`v023-alpha3-revision1/2/3/4/6.json.gz`）。`apply.mjs` 在模块加载期 `gunzipSync` 它们，抛 `Z_BUF_ERROR`，`browser-electron` 的 fiber 因此从未激活，载体整体失效，任何浏览器工具都报 `no browser provider is registered`（issue #188）。

@@ -68,7 +68,14 @@ function systemBrowserFact(
 function electronFact(probes: CompatibilityHostProbes | undefined): BinaryCarrierInput {
   if (probes?.hasElectronRuntime === undefined) return unprobed('electron host probe unavailable')
   const present = probes.hasElectronRuntime()
-  return detected(present ? 'Electron runtime present' : 'Electron runtime not present', present)
+  const automation = probes.probeElectronAutomation?.()
+  const detectedRuntime = present || automation === true
+  const detail = automation === true
+    ? 'Electron runtime spawn probe passed; embedded automation is available'
+    : automation === false
+      ? detectedRuntime ? 'Electron runtime present, but its spawn probe failed' : 'Electron runtime not present'
+      : detectedRuntime ? 'Electron runtime present; embedded automation not probed' : 'Electron runtime not present'
+  return { detected: detectedRuntime, ...automation === undefined ? {} : { cdp: automation }, detail }
 }
 
 /**

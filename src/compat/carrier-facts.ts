@@ -13,7 +13,7 @@ const VISIBLE_CAPABILITY = 'visible-controllable-carrier'
 export interface BinaryCarrierInput {
   /** Executable discovery result; undefined means not probed. */
   readonly detected?: boolean
-  /** A live CDP endpoint was verified; executable discovery alone does not prove this. */
+  /** The automation channel was verified. External browsers need a live CDP endpoint; the plugin-managed Electron carrier may prove its embedded debugger surface with a bounded spawn probe because the plugin owns how that surface is created. */
   readonly cdp?: boolean
   readonly detail?: string
 }

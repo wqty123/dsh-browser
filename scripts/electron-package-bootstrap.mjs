@@ -1,0 +1,215 @@
+/**
+ * Shared bootstrap for the standalone Electron runtime.
+ *
+ * The runtime consumer only cares about one fact: `<runtime>/node_modules/electron/install.js`
+ * exists with the dependencies Node will resolve when that script runs. npm is one way to create
+ * that layout, not part of the contract. DSH Desktop installations commonly ship Node and pnpm but
+ * no npm/npx, so this module treats the package manager as a replaceable transport.
+ */
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs'
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+
+function pathValue(env) {
+  return env.PATH ?? env.Path ?? env.path ?? ''
+}
+
+/** Whether an executable name can be found on PATH without launching it. */
+export function commandExists(command, env = process.env, platform = process.platform) {
+  if (command.includes('/') || command.includes('\\')) return existsSync(command)
+  const extensions = platform === 'win32'
+    ? String(env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)
+    : ['']
+  for (const directory of pathValue(env).split(delimiter)) {
+    if (directory === '') continue
+    if (existsSync(join(directory, command))) return true
+    for (const extension of extensions) {
+      if (extension === '' || command.toLowerCase().endsWith(extension.toLowerCase())) continue
+      if (existsSync(join(directory, command + extension))) return true
+    }
+  }
+  return false
+}
+
+function readableFile(path) {
+  try { return existsSync(path) ? path : undefined } catch { return undefined }
+}
+
+/**
+ * Locate the pnpm bundled with a DSH runtime when this process is that runtime's Node binary or
+ * the Desktop executable. The override exists for tests and for hosts whose layout is not known here.
+ */
+export function bundledPnpmScript(env = process.env, execPath = process.execPath) {
+  const override = env.DSH_BROWSER_PNPM
+  if (override !== undefined && override !== '' && isAbsolute(override) && readableFile(override)) return override
+  const executableDirectory = dirname(execPath)
+  const runtimePnpm = join('runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
+  const candidates = [
+    // Node runtime: <dependencies>/node/bin/node or <dependencies>/node/node.exe.
+    join(executableDirectory, '..', '..', 'pnpm', 'bin', 'pnpm.mjs'),
+    join(executableDirectory, '..', 'pnpm', 'bin', 'pnpm.mjs'),
+    // Desktop executable layouts: <root>/DeepSeek Harness.exe or <root>/Contents/MacOS/<app>.
+    join(executableDirectory, 'resources', runtimePnpm),
+    join(executableDirectory, '..', 'Resources', runtimePnpm),
+    join(executableDirectory, '..', 'resources', runtimePnpm),
+  ]
+  return candidates.find(path => readableFile(path))
+}
+
+/**
+ * Choose the transport that can create the wrapper layout. npm remains first because it is the
+ * historically verified path; bundled pnpm is the important fallback because it is part of the DSH
+ * runtime whose absence of npm caused the original failure.
+ */
+export function resolvePackageManager(env = process.env, execPath = process.execPath, platform = process.platform) {
+  const npm = platform === 'win32' ? 'npm.cmd' : 'npm'
+  if (commandExists(npm, env, platform)) return { label: 'npm', command: npm, args: [], shell: platform === 'win32' }
+  const bundled = bundledPnpmScript(env, execPath)
+  if (bundled !== undefined) return { label: 'DSH bundled pnpm', command: execPath, args: [bundled], shell: false, pnpm: true }
+  const pnpm = platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
+  if (commandExists(pnpm, env, platform)) return { label: 'pnpm', command: pnpm, args: [], shell: platform === 'win32', pnpm: true }
+  return undefined
+}
+
+function windowsQuote(value) {
+  return `"${String(value).replaceAll('"', '\\"')}"`
+}
+
+function installArguments(manager, stagingDir, spec, platform) {
+  if (manager.pnpm === true) {
+    const directory = platform === 'win32' && manager.shell === true ? windowsQuote(stagingDir) : stagingDir
+    return [...manager.args, 'add', spec, '--ignore-scripts', '--dir', directory, '--no-lockfile']
+  }
+  const prefix = platform === 'win32' ? windowsQuote(stagingDir) : stagingDir
+  return [...manager.args, 'install', '--no-save', '--no-package-lock', '--ignore-scripts', '--prefix', prefix, spec]
+}
+
+function spawnPackageManager(manager, argv, options) {
+  return new Promise(resolve => {
+    const child = spawn(manager.command, argv, {
+      env: { ...(options.env ?? process.env), ELECTRON_SKIP_BINARY_DOWNLOAD: '1' },
+      stdio: options.stdio ?? ['ignore', 'ignore', 'pipe'],
+      shell: manager.shell === true,
+      windowsHide: true,
+    })
+    let stderr = ''
+    child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-2048) })
+    let failure
+    const abort = () => { try { child.kill('SIGKILL') } catch {} }
+    options.signal?.addEventListener('abort', abort, { once: true })
+    if (options.signal?.aborted) abort()
+    child.once('error', error => { failure = String(error) })
+    child.once('close', (code, signal) => {
+      options.signal?.removeEventListener('abort', abort)
+      resolve({ code, signal, detail: failure ?? (stderr.trim() || undefined) })
+    })
+  })
+}
+
+/** Node module directories searched from a real package location upward. */
+function moduleParents(packageDir) {
+  const found = []
+  let current = packageDir
+  try { current = realpathSync(packageDir) } catch {}
+  for (let directory = dirname(current); directory !== dirname(directory); directory = dirname(directory)) {
+    if (basename(directory) === 'node_modules') found.push(directory)
+  }
+  return [...new Set(found)]
+}
+
+function dependencyDirectory(name, packageDir, runtimeDir) {
+  const candidates = [join(packageDir, 'node_modules', name)]
+  try {
+    const realPackage = realpathSync(packageDir)
+    candidates.push(join(realPackage, 'node_modules', name))
+    for (const parent of moduleParents(realPackage)) candidates.push(join(parent, name))
+  } catch {}
+  candidates.push(join(runtimeDir, 'node_modules', name))
+  return candidates.find(path => existsSync(join(path, 'package.json')))
+}
+
+/** Whether the dependency closure Node will resolve from `install.js` is intact. */
+export function dependencyClosureComplete(packageDir, runtimeDir, seen = new Set()) {
+  let key = packageDir
+  try { key = realpathSync(packageDir) } catch {}
+  if (seen.has(key)) return true
+  const nextSeen = new Set(seen)
+  nextSeen.add(key)
+  let dependencies
+  try {
+    dependencies = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')).dependencies
+  } catch {
+    return false
+  }
+  if (dependencies === undefined) return true
+  if (typeof dependencies !== 'object' || dependencies === null || Array.isArray(dependencies)) return false
+  for (const name of Object.keys(dependencies)) {
+    const directory = dependencyDirectory(name, packageDir, runtimeDir)
+    if (directory === undefined || !dependencyClosureComplete(directory, runtimeDir, nextSeen)) return false
+  }
+  return true
+}
+
+function moveStagedModules(stagingDir, runtimeDir) {
+  const stagedModules = join(stagingDir, 'node_modules')
+  const modulesDir = join(runtimeDir, 'node_modules')
+  const backupDir = join(runtimeDir, `.node_modules-previous-${process.pid}-${randomUUID()}`)
+  let backedUp = false
+  try {
+    if (existsSync(modulesDir)) {
+      renameSync(modulesDir, backupDir)
+      backedUp = true
+    }
+    renameSync(stagedModules, modulesDir)
+    rmSync(backupDir, { recursive: true, force: true })
+  } catch (error) {
+    rmSync(modulesDir, { recursive: true, force: true })
+    if (backedUp && existsSync(backupDir)) renameSync(backupDir, modulesDir)
+    throw error
+  }
+}
+
+/**
+ * Ensure the lightweight electron wrapper exists below `runtimeDir` and return its package path.
+ * Throws with a user-readable reason; callers own how that reason is presented.
+ */
+export async function ensureElectronWrapperPackage(options) {
+  const override = options.override
+  if (override !== undefined) {
+    if (!override || !isAbsolute(override)) {
+      throw new Error('An absolute external electron package directory is required when DSH_BROWSER_ELECTRON_PACKAGE is set.')
+    }
+    return override
+  }
+  const runtimeDir = options.runtimeDir
+  const targetPkg = join(runtimeDir, 'node_modules', 'electron')
+  if (existsSync(join(targetPkg, 'install.js')) && dependencyClosureComplete(targetPkg, runtimeDir)) return targetPkg
+  mkdirSync(runtimeDir, { recursive: true })
+  const stagingDir = join(runtimeDir, `.staging-${process.pid}-${randomUUID()}`)
+  mkdirSync(stagingDir, { recursive: true })
+  const spec = `electron@${options.version}`
+  const manager = resolvePackageManager(options.env, options.execPath, options.platform)
+  if (manager === undefined) {
+    rmSync(stagingDir, { recursive: true, force: true })
+    throw new Error(`cannot fetch ${spec}: neither npm nor a usable pnpm is available; use Settings → Browser → Readiness after installing a package manager, or set DSH_BROWSER_ELECTRON_PACKAGE`)
+  }
+  try {
+    const outcome = await spawnPackageManager(manager, installArguments(manager, stagingDir, spec, options.platform ?? process.platform), {
+      env: options.env,
+      signal: options.signal,
+      stdio: options.stdio,
+    })
+    if (outcome.code !== 0) {
+      throw new Error(`${manager.label} could not fetch ${spec} (${outcome.signal ? `signal ${outcome.signal}` : `exit ${String(outcome.code)}`})${outcome.detail ? `: ${outcome.detail}` : ''}`)
+    }
+    const stagedPkg = join(stagingDir, 'node_modules', 'electron')
+    if (!existsSync(join(stagedPkg, 'install.js'))) {
+      throw new Error(`downloaded ${spec} package is missing install.js`)
+    }
+    moveStagedModules(stagingDir, runtimeDir)
+    return targetPkg
+  } finally {
+    rmSync(stagingDir, { recursive: true, force: true })
+  }
+}

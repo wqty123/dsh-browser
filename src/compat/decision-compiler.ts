@@ -98,8 +98,10 @@ function decisionForCapabilities(feature: BrowserFeature, inventory: CapabilityI
   let userAction: string | undefined
   if (status === 'unavailable' || status === 'unknown') userAction = 'report-compatibility'
   if (feature.id.startsWith('panel.') && status !== 'available') {
-    reasonCode = 'panel-unavailable'
-    messageKey = 'compat.error.panelUnavailable'
+    if (status === 'unavailable') {
+      reasonCode = 'panel-unavailable'
+      messageKey = 'compat.error.panelUnavailable'
+    }
     userAction = systemBrowserAction()
   } else if (feature.capabilities.includes('nativeViews') && status === 'unavailable') {
     reasonCode = 'native-surface-unavailable'
