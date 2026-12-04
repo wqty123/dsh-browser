@@ -259,6 +259,13 @@ test('the REPL keeps variables across calls and prints the last expression', asy
   assert.equal(value.output, '[2,4,6]')
 })
 
+test('the REPL awaits a whole-cell async IIFE and prints its value', async () => {
+  const { run } = mount()
+  const value = await run('(async () => {\n  const answer = await Promise.resolve(42)\n  return answer\n})()')
+  assert.equal(value.ok, true, value.output)
+  assert.equal(value.output, '42')
+})
+
 test('the REPL persists destructured bindings, hoisted functions and multiline template literals', async () => {
   const { run } = mount()
   const first = await run(`

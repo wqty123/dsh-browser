@@ -489,6 +489,11 @@ export function prepare(code: string): string {
   }
 
   if (hasTopReturn) return wrap(rewritten)
+  const wholeExpression = rewritten.replace(/;\s*$/, '')
+  if (wholeExpression.trim() !== '' && !NOT_EXPRESSION.test(wholeExpression.trimStart())) {
+    const wholeCell = `return (${wholeExpression})`
+    if (compiles(wrap(wholeCell))) return wrap(wholeCell)
+  }
   const lines = rewritten.split('\n')
   const last = lines.length - 1
   const line = lines[last] ?? ''
