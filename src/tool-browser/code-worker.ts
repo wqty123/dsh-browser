@@ -704,7 +704,7 @@ function describe(error: unknown): string {
   return `${error.name === 'Error' ? '' : `${error.name}: `}${error.message}`
 }
 
-const context = createContext({ ...helpers, open: helpers.goto_url, press: helpers.press_key, tools, ToolCallError })
+const context = createContext({ ...helpers, open: helpers.goto_url, press: helpers.press_key, tools, ToolCallError, setTimeout, clearTimeout, setInterval, clearInterval })
 
 process.on('message', (message: Reply | Run) => {
   if (message.type === 'reply') {
