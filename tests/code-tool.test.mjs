@@ -266,6 +266,13 @@ test('the REPL awaits a whole-cell async IIFE and prints its value', async () =>
   assert.equal(value.output, '42')
 })
 
+test('the REPL exposes standard timer globals', async () => {
+  const { run } = mount()
+  const value = await run('(async () => {\n  const timeout = setTimeout(() => { throw new Error("must be cleared") }, 1)\n  clearTimeout(timeout)\n  const interval = setInterval(() => {}, 1000)\n  clearInterval(interval)\n  await new Promise(resolve => setTimeout(resolve, 5))\n  return "ready"\n})()')
+  assert.equal(value.ok, true, value.output)
+  assert.equal(value.output, 'ready')
+})
+
 test('the REPL persists destructured bindings, hoisted functions and multiline template literals', async () => {
   const { run } = mount()
   const first = await run(`
