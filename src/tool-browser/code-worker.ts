@@ -1,9 +1,8 @@
 /**
- * The dsh_browser_code REPL worker: one child process per task, like Browser Use 1.0's
- * repl/worker.py. It keeps one vm context alive across calls (variables and functions survive),
- * prints the last expression, and reaches the browser only by asking the parent to run a
- * registered dsh_browser_* tool. A runaway cell is stopped by killing this process; the browser
- * and the parent are never blocked by it.
+ * The dsh_browser_code worker: one child process per task. It keeps one vm context alive across
+ * calls (variables and functions survive), prints the last expression, and reaches the browser
+ * only by asking the parent to run a registered dsh_browser_* tool. A runaway cell is stopped by
+ * killing this process; the browser and the parent are never blocked by it.
  */
 import { Script, createContext, runInContext } from 'node:vm'
 import { inspect } from 'node:util'
@@ -50,16 +49,19 @@ async function ask(name: string, args: Record<string, unknown> = {}): Promise<Re
 }
 const value = async (name: string, args?: Record<string, unknown>): Promise<unknown> => (await ask(name, args)).value
 
-/** DSH run_code-style bindings: `await tools.dsh_browser_snapshot({})` resolves to the tool's JSON value. */
+/** Bindings for registered browser tools: `await tools.dsh_browser_snapshot({})` resolves to the tool's JSON value. */
+const toolNames = (process.env.DSH_BROWSER_TOOL_NAMES ?? '').split(',').map(name => name.trim()).filter(name => name !== '')
 const tools: Record<string, (args?: Record<string, unknown>) => Promise<unknown>> = new Proxy(Object.create(null), {
   get: (_target, name) => typeof name !== 'string' || name === 'then' ? undefined : (args: Record<string, unknown> = {}) => value(name, args),
+  ownKeys: () => toolNames,
+  getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
 })
 interface TabRow { readonly id: string; readonly url: string; readonly active: boolean }
 /** The task's tabs, read without a trace entry (wait_for_new_tab polls this). */
 const tabs = async (): Promise<readonly TabRow[]> => ((await value('__tabs')) as { tabs?: readonly TabRow[] }).tabs ?? []
 const text = async (name: string, args?: Record<string, unknown>): Promise<string> => (await ask(name, args)).text ?? ''
 
-export type Target = string | { css?: string; text?: string; xpath?: string; by?: string; value?: string; index?: number; x?: number; y?: number }
+export type Target = string | { css?: string; text?: string; xpath?: string; ref?: string | number; by?: string; value?: string; index?: number; x?: number; y?: number }
 
 const HTML_TAGS = new Set(['a', 'button', 'input', 'select', 'textarea', 'form', 'div', 'span', 'li', 'ul', 'ol', 'table', 'tr', 'td', 'th', 'tbody', 'thead', 'img', 'label', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'nav', 'main', 'header', 'footer', 'section', 'article', 'aside', 'option', 'summary', 'details', 'iframe', 'body', 'svg', 'dialog'])
 
@@ -79,10 +81,13 @@ function looksLikeSelector(raw: string): boolean {
 export function targetArgs(target: Target): Record<string, unknown> {
   if (typeof target === 'string') {
     if (target.startsWith('//') || target.startsWith('(//')) return { target: { by: 'xpath', value: target } }
+    const ref = /^(?:\[?ref\s*=\s*)?@?e(\d+)\]?$/i.exec(target.trim())
+    if (ref !== null) return { target: { ref: Number(ref[1]) } }
     return { target: { by: looksLikeSelector(target) ? 'css' : 'text', value: target } }
   }
   if (target === null || typeof target !== 'object') throw new Error(`invalid target ${JSON.stringify(target)}`)
   if (typeof target.x === 'number' && typeof target.y === 'number') return { x: target.x, y: target.y }
+  if (target.ref !== undefined) return { target: { ref: target.ref } }
   const index = target.index !== undefined ? { index: target.index } : {}
   if (target.css !== undefined) return { target: { by: 'css', value: target.css, ...index } }
   if (target.text !== undefined) return { target: { by: 'text', value: target.text, ...index } }
@@ -523,7 +528,7 @@ function pageScript(script: string): string {
 }
 
 const helpers = {
-  // Browser Use 1.0 / browser-harness names.
+  open_url: (url: string) => text('open', { url }),
   goto_url: (url: string) => text('open', { url }),
   new_tab: (url: string) => text('open', { url, newTab: true }),
   wait_for_load: async (timeoutMs?: number) => {
@@ -558,6 +563,8 @@ const helpers = {
       if (previous !== undefined && now.find(tab => tab.active)?.id !== previous && now.some(tab => tab.id === previous)) await text('switch_tab', { tabId: previous })
     }
   },
+  write_artifact: (path: string, contents: unknown, opts: { append?: boolean } = {}) => value('__write_artifact', { path, contents, append: opts.append === true }),
+  evaluate_page: (script: string) => js(script),
   js: (script: string) => js(script),
   click_at_xy: (x: number, y: number) => text('click', { x, y }),
   type_text: (input: string) => text('type', { text: input }),
@@ -691,19 +698,30 @@ async function doStep(label: string, step: Record<string, unknown>, timeoutMs?: 
 }
 
 async function js(script: string): Promise<unknown> {
+  if (typeof script !== 'string') {
+    throw new TypeError('evaluate_page(script) expects the page JavaScript as a string, for example evaluate_page("document.body.innerText.slice(0, 1000)"). Functions are not serializable across the browser boundary.')
+  }
   const out = await value('execute', { script: pageScript(script) }) as { ok: boolean; value?: string; exception?: string }
-  if (!out.ok) throw new Error(`js: ${out.exception ?? 'page script failed'}`)
+  if (!out.ok) throw new Error(`evaluate_page: ${out.exception ?? 'page script failed'}`)
   return out.value === undefined ? undefined : JSON.parse(out.value)
 }
 
 /** How a cell's uncaught error reads in the output: a tool failure names its tool. */
 function describe(error: unknown): string {
-  if (!(error instanceof Error)) return String(error)
-  if (error instanceof ToolCallError) return `ToolCallError (${error.toolName}): ${error.message}`
-  return `${error.name === 'Error' ? '' : `${error.name}: `}${error.message}`
+  // vm-cell errors are instances of the worker context's Error, not this module realm's Error.
+  const object = typeof error === 'object' && error !== null ? error as { name?: unknown; message?: unknown } : {}
+  const message = typeof object.message === 'string' ? object.message : String(error)
+  const name = typeof object.name === 'string' ? object.name : 'Error'
+  const head = error instanceof ToolCallError ? `ToolCallError (${error.toolName}): ${message}` : `${name === 'Error' ? '' : `${name}: `}${message}`
+  const guidance: string[] = []
+  if (/\bpage is not defined\b/.test(message)) guidance.push('This runtime has no page object. Read the page with evaluate_page("...page JavaScript...") and inspect location with page_info().')
+  if (/\bbrowser is not defined\b/.test(message)) guidance.push('This runtime has no browser object. Use the explicit helpers: open_url, new_tab, list_tabs, with_tab, evaluate_page, click, type, snapshot.')
+  if (/\bwindow is not defined\b/.test(message)) guidance.push('window exists only inside the string passed to evaluate_page; the host cell itself has no DOM window.')
+  if (/script\.replace is not a function|expects the page JavaScript as a string/.test(message)) guidance.push('evaluate_page/js expects a string. Pass evaluate_page("document.title"), not evaluate_page(() => document.title).')
+  return guidance.length === 0 ? head : `${head}\nGuidance: ${guidance.join(' ')}`
 }
 
-const context = createContext({ ...helpers, open: helpers.goto_url, press: helpers.press_key, tools, ToolCallError })
+const context = createContext({ ...helpers, open: helpers.open_url, press: helpers.press_key, tools, ToolCallError })
 
 process.on('message', (message: Reply | Run) => {
   if (message.type === 'reply') {

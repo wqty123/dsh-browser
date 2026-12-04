@@ -556,7 +556,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       }
       if (last !== undefined) {
         // The final character is real key input rather than another insertText batch. Besides
-        // being closer to browser-use's input contract, it lets autocomplete/date-picker
+        // matching real user input more closely, it lets autocomplete/date-picker
         // handlers observe keydown/keyup without paying the cost of key events for every char.
         const keyParams = { key: last, code: '', text: last, unmodifiedText: last }
         await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: last, code: '' }), timeoutMs, signal, `browser: type keydown timed out after ${timeoutMs}ms`)

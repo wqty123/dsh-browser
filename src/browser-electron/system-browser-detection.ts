@@ -2,7 +2,7 @@ import { PATH_NAMES, INSTALL_LOCATIONS } from '../../assets/browser-products.mjs
 import { CARRIER_CALL_TIMEOUT_MS, cdpVersionUrl, CDP_DEFAULT_ATTACH_PORT, CDP_ATTACH_PROBE_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 /**
  * Drive the browser the user already has (Chrome / Edge / any Chromium) instead of
- * the Electron we ship — the same approach Codex Browser Use takes.
+ * the Electron we ship while keeping the operator's everyday profile untouched.
  *
  * WHY
  * The bundled Electron is a private copy with its own profile, so it can never see

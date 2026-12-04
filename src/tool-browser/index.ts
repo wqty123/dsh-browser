@@ -93,7 +93,7 @@ export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
  * description, runtime CHALLENGE banners, and SKILL.md so unrelated conversations do not pay for
  * a long global manual or inherit cross-plugin behavior rules.
  */
-const CORE_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Batch fixed steps with dsh_browser_do; use dsh_browser_code for loops/branching/parallel reads (under PTC, call it through run_code). For long work use dsh_browser_task_start/status/steer/stop. Load extra groups via dsh_browser_load_tools and follow any CHALLENGE banner.'
+const CORE_PROMPT = 'Use dsh_browser_* tools (per-task sessions). Prefer a11y/snapshot refs -> click/type/fill/select, dsh_browser_do for batches, scrape for extraction, web_fetch for public GETs. Use dsh_browser_code only when deterministic tools cannot do it; read help topic=code first. Long work: task_start/status/steer/stop. Write artifacts early. Load extras with dsh_browser_load_tools; follow CHALLENGE banners.'
 
 /** Minimal static routing hint for the `tools` surface. */
 const TOOLS_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Prefer dsh_browser_a11y or dsh_browser_snapshot to locate targets, dsh_browser_fill for forms, dsh_browser_scrape for lists, dsh_browser_do for multi-step runs, and dsh_browser_assert or dsh_browser_console/network to verify; follow any CHALLENGE banner.'

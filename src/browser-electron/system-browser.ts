@@ -617,7 +617,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
   /**
    * Adopt the one user-content page an attached browser already has.
    *
-   * This mirrors browser-use's CDP attach semantics: when the operator pointed us at a browser
+   * When the operator pointed us at a browser
    * with exactly one real page, that page is the prepared context and a fresh blank tab would hide
    * it. Two or more content pages are ambiguous, so this returns undefined and the normal blank /
    * created target path leaves the choice to `list_tabs` instead of guessing.

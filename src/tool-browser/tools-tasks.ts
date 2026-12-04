@@ -167,8 +167,8 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
   const tools: ToolDefinition[] = []
   tools.push(defineTool({
     name: 'dsh_browser_task_start',
-    description: 'Start a background browser worker cell and return immediately with a task_id. The worker uses the persistent browser REPL in an isolated retained session, so variables survive steering. Use task_status to inspect streamed output, browser-call progress and the durable journal path, task_steer to queue follow-up cells, task_stop to cancel, and task_question/task_answer for explicit human-input gates.',
-    parameters: { code: { type: 'string', required: true, description: 'Initial dsh_browser_code JavaScript cell.' }, timeoutMs: { type: 'number', description: 'Optional cell soft deadline.' } },
+    description: 'Start a background browser worker cell and return immediately with a task_id. The worker uses a persistent host-side scripted-flow worker in an isolated retained session, so variables survive steering. It has no page/browser/window object; use the dsh_browser_code helper contract and write_artifact for deliverables. Use task_status to inspect streamed output, browser-call progress and the durable journal path, task_steer to queue follow-up cells, task_stop to cancel, and task_question/task_answer for explicit human-input gates.',
+    parameters: { code: { type: 'string', required: true, description: 'Initial host-side JavaScript cell using the dsh_browser_code helper contract.' }, timeoutMs: { type: 'number', description: 'Optional cell soft deadline.' } },
     output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true }, revision: { type: 'number', required: true }, journalPath: { type: 'string', required: true }, journalDirectory: { type: 'string', required: true } } }, render: (_args, value) => [{ type: 'text', text: `browser task ${value.taskId} started\njournal: ${value.journalPath}` }] },
     timeoutMs, isConcurrencySafe: () => false,
     async execute(args, exec) {
@@ -205,7 +205,7 @@ export function browserTaskTools(scope: ToolScope, getCodeTool: () => CatalogToo
     },
   }))
   tools.push(defineTool({
-    name: 'dsh_browser_task_steer', description: 'Queue a follow-up JavaScript cell on a running background browser worker. It runs after the current cell in the same persistent REPL; use stop for immediate cancellation.',
+    name: 'dsh_browser_task_steer', description: 'Queue a follow-up JavaScript cell on a running background browser worker. It runs after the current cell in the same persistent worker; use stop for immediate cancellation.',
     parameters: { taskId: { type: 'string', required: true, description: 'Task id.' }, code: { type: 'string', required: true, description: 'Follow-up cell.' }, timeoutMs: { type: 'number', description: 'Optional cell soft deadline.' } },
     output: { schema: { type: 'object', additionalProperties: false, properties: { taskId: { type: 'string', required: true }, status: { type: 'string', required: true }, steers: { type: 'number', required: true }, revision: { type: 'number', required: true } } }, render: (_args, value) => [{ type: 'text', text: `queued steer ${value.steers} for browser task ${value.taskId}` }] },
     timeoutMs, isConcurrencySafe: () => false,

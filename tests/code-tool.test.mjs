@@ -3,7 +3,7 @@ import './helpers/register-fixture-compat-probes.mjs'
 // every helper goes through the same registered tool (gates, sessions, rendering) as before.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -506,6 +506,40 @@ test('the REPL that replaces a hard-cancelled one keeps its variables', async ()
   assert.equal((await code.execute({ code: 'fresh' }, exec)).output, '7')
 })
 
+
+test('host-runtime mistakes return exact corrective guidance', async () => {
+  const { run } = mount()
+  const page = await run('page.evaluate(() => document.title)')
+  assert.equal(page.ok, false)
+  assert.match(page.output, /no page object/)
+  assert.match(page.output, /evaluate_page\("/)
+  const win = await run('window.location.href')
+  assert.equal(win.ok, false)
+  assert.match(win.output, /window exists only inside the string/)
+  const fn = await run('await evaluate_page(() => document.title)')
+  assert.equal(fn.ok, false)
+  assert.match(fn.output, /expects the page JavaScript as a string/)
+})
+
+test('Object.keys(tools) exposes the registered browser bindings', async () => {
+  const { run } = mount()
+  const value = await run('Object.keys(tools).filter(name => name === "dsh_browser_open").length')
+  assert.equal(value.output, '1')
+})
+
+test('write_artifact writes bounded task deliverables inside the workspace', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'dsh-artifact-workspace-'))
+  const { tools } = mount()
+  const exec = { agent: { id: 'artifact-owner', session: { header: { cwd: workspace } } } }
+  const value = await tools.get('dsh_browser_code').execute({ code: 'await write_artifact("deliverables/result.json", { rows: [1, 2] }); "done"' }, exec)
+  assert.equal(value.ok, true, value.output)
+  assert.match(readFileSync(join(workspace, 'deliverables', 'result.json'), 'utf8'), /"rows": \[/)
+  const escape = await tools.get('dsh_browser_code').execute({ code: 'await write_artifact("../outside.txt", "bad")' }, exec)
+  assert.equal(escape.ok, false)
+  assert.match(escape.output, /inside the task workspace/)
+})
+
+
 test('cells become REPL cells: declarations persist and the last expression is the value', () => {
   const vars = prepare('const a = 1\nlet b = 2\na + b')
   assert.match(vars, /var a = 1/)
@@ -531,4 +565,7 @@ test('string targets map to text, CSS or XPath locators', () => {
   assert.deepEqual(targetArgs('//a[1]'), { target: { by: 'xpath', value: '//a[1]' } })
   assert.deepEqual(targetArgs({ css: '.item', index: 2 }), { target: { by: 'css', value: '.item', index: 2 } })
   assert.deepEqual(targetArgs({ x: 5, y: 6 }), { x: 5, y: 6 })
+  assert.deepEqual(targetArgs('e12'), { target: { ref: 12 } })
+  assert.deepEqual(targetArgs('ref=e3'), { target: { ref: 3 } })
+  assert.deepEqual(targetArgs({ ref: 4 }), { target: { ref: 4 } })
 })
