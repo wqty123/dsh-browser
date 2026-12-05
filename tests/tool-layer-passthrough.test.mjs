@@ -666,6 +666,45 @@ test('click and type execute semantic and coordinate success branches', async ()
   assert.equal(focused.typed, true)
 })
 
+
+test('history and refresh actions return compact fresh refs through the shared receipt', async () => {
+  const beforeFingerprint = JSON.stringify(['https://example.com/', 'Before'])
+  const afterFingerprint = JSON.stringify(['https://example.com/', 'After'])
+  let fingerprintCalls = 0
+  const calls = []
+  const browser = fakeBrowser({
+    back: async () => { calls.push('back') },
+    forward: async () => { calls.push('forward') },
+    reload: async () => { calls.push('reload') },
+    execute: async () => {
+      fingerprintCalls += 1
+      return { ok: true, value: fingerprintCalls % 2 === 1 ? beforeFingerprint : afterFingerprint }
+    },
+    snapshot: async () => ({
+      url: 'https://example.com/', title: 'Example', truncated: false,
+      elements: [{ ref: 4, kind: 'link', label: `Next evidence ${fingerprintCalls}`, selector: '#next', x: 1, y: 2 }],
+    }),
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  const exec = { task: 'navigation-receipts' }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  let index = 0
+  for (const [tool, key, verb] of [
+    ['dsh_browser_back', 'back', 'Went back.'],
+    ['dsh_browser_forward', 'forward', 'Went forward.'],
+    ['dsh_browser_refresh', 'refreshed', 'Page reloaded.'],
+  ]) {
+    const result = await tools.get(tool).execute({}, exec)
+    assert.equal(result[key], true)
+    assert.equal(result.pageChanged, true)
+    index += 1
+    assert.deepEqual(result.state.refs, [{ ref: 4, kind: 'link', label: `Next evidence ${index * 2}`, change: index === 1 ? 'new' : 'changed', selector: '#next' }])
+    assert.match(tools.get(tool).output.render({}, result)[0].text, new RegExp(`${verb}.*refs e4 ${index === 1 ? 'new' : 'changed'} link`))
+  }
+  assert.deepEqual(calls, ['back', 'forward', 'reload'])
+})
+
 test('mutating actions return compact fresh refs and make them resolvable', async () => {
   const beforeFingerprint = JSON.stringify(['https://example.com/', 'Before'])
   const afterFingerprint = JSON.stringify(['https://example.com/', 'After'])

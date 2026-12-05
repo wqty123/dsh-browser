@@ -216,7 +216,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         }
         await browser.click(session, { x: args.x, y: args.y }, exec.signal)
       }
-      return { clicked: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'click', target: args.target ?? (typeof args.x === 'number' ? { x: args.x, y: args.y ?? 0 } : null) }) }
+      return { clicked: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'click', target: args.target ?? (typeof args.x === 'number' ? { x: args.x, y: args.y ?? 0 } : null) }, exec.signal) }
     },
   }))
 
@@ -268,7 +268,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const intervalMs = typeof args.intervalMs === 'number' ? args.intervalMs : undefined
       const before = await pageFingerprint(browser, session)
       const result = await browser.clickSequence(session, { points, ...intervalMs === undefined ? {} : { intervalMs } })
-      return { ...result, ...await interactionEffect(browser, state, exec, session, before, { action: 'click', target: points.map(point => [point.x, point.y]) }) }
+      return { ...result, ...await interactionEffect(browser, state, exec, session, before, { action: 'click', target: points.map(point => [point.x, point.y]) }, exec.signal) }
     },
   }))
 
@@ -319,10 +319,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
             ...index !== undefined ? { index } : {},
           },
         }, exec.signal)
-        return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }) }
+        return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
       }
       const typed = await browser.type(session, { text: args.text }, exec.signal)
-      return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }) }
+      return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
     },
   }))
 
@@ -355,7 +355,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...args.toTop === true ? { toTop: true } : {},
         ...args.toBottom === true ? { toBottom: true } : {},
       }, exec.signal)
-      return { scrolled: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'scroll', target: args.selector ?? (args.toTop === true ? 'top' : args.toBottom === true ? 'bottom' : { deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 }) }) }
+      return { scrolled: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'scroll', target: args.selector ?? (args.toTop === true ? 'top' : args.toBottom === true ? 'bottom' : { deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 }) }, exec.signal) }
     },
   }))
 
@@ -378,7 +378,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const before = await pageFingerprint(browser, session)
       await browser.key(session, { key: args.key }, exec.signal)
-      return { pressed: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'key', target: args.key }) }
+      return { pressed: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'key', target: args.key }, exec.signal) }
     },
   }))
 
@@ -487,7 +487,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return {
         fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {} })),
         submitted: result.submitted,
-        ...await interactionEffect(browser, state, exec, session, before, { action: 'fill', target: { fields: fields.length, submit: args.submit === true } }),
+        ...await interactionEffect(browser, state, exec, session, before, { action: 'fill', target: { fields: fields.length, submit: args.submit === true } }, exec.signal),
       }
     },
   }))
@@ -546,7 +546,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         value: parseFillValue(args.value),
       }, exec.signal)
-      return { method: result.method, value: result.value, ...await interactionEffect(browser, state, exec, session, before, { action: 'set_value', target }) }
+      return { method: result.method, value: result.value, ...await interactionEffect(browser, state, exec, session, before, { action: 'set_value', target }, exec.signal) }
     },
   }))
 
@@ -580,7 +580,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         ...args.checked !== undefined ? { checked: args.checked } : {},
       }, exec.signal)
-      return { checked: result.checked, ...await interactionEffect(browser, state, exec, session, before, { action: 'check', target }) }
+      return { checked: result.checked, ...await interactionEffect(browser, state, exec, session, before, { action: 'check', target }, exec.signal) }
     },
   }))
 
@@ -626,7 +626,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...args.optionText !== undefined ? { optionText: args.optionText } : {},
         ...args.optionIndex !== undefined ? { optionIndex: args.optionIndex } : {},
       }, exec.signal)
-      return { value: result.value, text: result.text, ...await interactionEffect(browser, state, exec, session, before, { action: 'select', target }) }
+      return { value: result.value, text: result.text, ...await interactionEffect(browser, state, exec, session, before, { action: 'select', target }, exec.signal) }
     },
   }))
 
@@ -658,7 +658,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           ...target.index !== undefined ? { index: target.index } : {},
         },
       }, exec.signal)
-      return { cleared: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'clear', target }) }
+      return { cleared: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'clear', target }, exec.signal) }
     },
   }))
 

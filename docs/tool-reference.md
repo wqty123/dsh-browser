@@ -84,7 +84,7 @@ Page probes collect console, network, and page-script dialog records; drag and h
 
 ## Page actions
 
-Mutating primitive actions (`click`, `click_sequence`, `type`, `key`, `scroll`, `fill`, `set_value`, `check`, `select`, `clear`) append a shared effect receipt: `action`, `target`, `dispatch`, `verified`, `pageChanged`, `navigated?`, `url?`, `outcome`, `next`, and sometimes `note`. `drag`, `pointer`, `upload`, and `hover` append the same effect/state fields; `pointer.action` remains its phase echo rather than the receipt action. When the page observably changed and a fresh snapshot succeeded, `state.refs` contains up to eight new/changed actionable refs; those refs are immediately valid for later action targets.
+Mutating primitive actions (`click`, `click_sequence`, `type`, `key`, `scroll`, `fill`, `set_value`, `check`, `select`, `clear`) and history/reload mutations (`back`, `forward`, `refresh`) append a shared effect receipt: `action`, `target`, `dispatch`, `verified`, `pageChanged`, `navigated?`, `url?`, `outcome`, `next`, and sometimes `note`. `drag`, `pointer`, `upload`, and `hover` append the same effect/state fields; `pointer.action` remains its phase echo rather than the receipt action. When the page observably changed and a fresh snapshot succeeded, `state.refs` contains up to eight new/changed actionable refs; those refs are immediately valid for later action targets.
 
 | Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
@@ -94,9 +94,9 @@ Mutating primitive actions (`click`, `click_sequence`, `type`, `key`, `scroll`, 
 | `dsh_browser_type` | `text` (required), `target?` | `{ typed, readbackVerified?, ...effectReceipt }` | ✅ | Types text into the focused editable element, or focuses `target` first; most characters are inserted in one batch and the final character uses key events so autocomplete/key handlers can observe them. Returns readback verification when available |
 | `dsh_browser_key` | `key` (required, enum) | `{ pressed, ...effectReceipt }` | ✅ | Presses a named key: Enter/Tab/Escape/Backspace/Delete/arrow keys/Home/End/PageUp/PageDown/Space |
 | `dsh_browser_scroll` | `deltaX?`, `deltaY?`, `selector?`, `toTop?`, `toBottom?` | `{ scrolled, ...effectReceipt }` | ✅ | Scrolls the page: pixel delta / selector target / top / bottom |
-| `dsh_browser_back` | – | `{ back }` | ✅ | Moves one step back in page history (no-op without a previous entry) |
-| `dsh_browser_forward` | – | `{ forward }` | ✅ | Moves one step forward in page history (no-op without a later entry) |
-| `dsh_browser_refresh` | – | `{ refreshed }` | ✅ | Refreshes the current page (equivalent to the browser refresh button) |
+| `dsh_browser_back` | – | `{ back, ...effectReceipt }` | ✅ | Moves one step back in page history (no-op without a previous entry) |
+| `dsh_browser_forward` | – | `{ forward, ...effectReceipt }` | ✅ | Moves one step forward in page history (no-op without a later entry) |
+| `dsh_browser_refresh` | – | `{ refreshed, ...effectReceipt }` | ✅ | Refreshes the current page (equivalent to the browser refresh button) |
 | `dsh_browser_fill` | `fields` (required array), `submit?` | `{ fields[], submitted, ...effectReceipt }` | ✅ | Batch form filling; fields match by snapshot/a11y ref, CSS selector, or `name`/`label`/`placeholder`, values support string/number/boolean; one field failure does not affect the rest; `submit: true` submits the form |
 | `dsh_browser_set_value` | `target` (required), `value` (required) | `{ method, value, ...effectReceipt }` | ✅ | Sets one control's value (located by snapshot/a11y ref or css/text/xpath); native setter + input/change works for React controlled inputs; select by value/text |
 | `dsh_browser_check` | `target` (required), `checked?` | `{ checked, ...effectReceipt }` | ✅ | Checks/unchecks checkbox or radio (located by snapshot/a11y ref or css/text/xpath) |
