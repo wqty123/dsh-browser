@@ -340,3 +340,25 @@ test('web_fetch reports ignored ranges and keeps cache keys representation-speci
     assert.equal(hits, 3, 'range, narrow representation, and wide representation are independent cache entries')
   } finally { await fixture.close() }
 })
+
+test('operator-configured static proxy carries HTTP requests and is pinned evidence', async () => {
+  const seen = []
+  const proxy = await serve((req, res) => {
+    seen.push(req.url)
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('through proxy')
+  })
+  try {
+    const out = await runWebFetch({ ...spec('http://127.0.0.1:18080/path'), proxyUrl: proxy.url })
+    assert.equal(out.status, 200)
+    assert.equal(out.text, 'through proxy')
+    assert.equal(out.proxyMode, 'operator-static-pinned')
+    assert.deepEqual(seen, ['http://127.0.0.1:18080/path'])
+  } finally { await proxy.close() }
+})
+
+test('operator-configured static proxy rejects unsafe proxy URLs', async () => {
+  await assert.rejects(runWebFetch({ ...spec('http://127.0.0.1:9/'), proxyUrl: 'socks5://proxy.example:1080' }), /web_fetch:invalid_proxy/)
+  await assert.rejects(runWebFetch({ ...spec('http://127.0.0.1:9/'), proxyUrl: 'http://user:pass@proxy.example:8080' }), /must not embed credentials/)
+  await assert.rejects(runWebFetch({ ...spec('http://127.0.0.1:9/'), proxyUrl: 'http://proxy.example:8080/path' }), /must be an origin/)
+})

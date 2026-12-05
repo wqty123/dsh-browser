@@ -72,6 +72,8 @@ export interface Config {
   readonly surface?: 'core' | 'code' | 'tools'
   /** Allow browser-outside web_fetch to reach private/local network addresses. Default false. */
   readonly webFetchAllowPrivateNetwork?: boolean
+  /** Optional operator-configured static HTTP/HTTPS egress proxy for browser-outside web_fetch. */
+  readonly webFetchProxyUrl?: string
 }
 
 /** Tool loaded on demand: registers a group of browser tools for the rest of the run. */

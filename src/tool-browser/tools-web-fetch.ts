@@ -11,7 +11,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createHash, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { lookup } from 'node:dns/promises'
-import { Agent, undiciFetch } from '../host/undici-runtime.ts'
+import { Agent, ProxyAgent, undiciFetch } from '../host/undici-runtime.ts'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assertAllowed, agentOf, taskKey, type ToolScope, type ToolDefinition } from './state.ts'
@@ -73,19 +73,45 @@ async function publicAddresses(url: URL, allowPrivate: boolean): Promise<{ addre
   return answers
 }
 
+function pinnedLookup(addresses: readonly { address: string; family: number }[]) {
+  return (_hostname: string, options: unknown, callback?: (...args: unknown[]) => void) => {
+    const done = typeof options === 'function' ? options as (...args: unknown[]) => void : callback!
+    const all = typeof options === 'object' && options !== null && (options as { all?: boolean }).all === true
+    if (all) done(null, addresses.map(record => ({ ...record })))
+    else done(null, addresses[0]?.address, addresses[0]?.family)
+  }
+}
+
+interface ProxySpec {
+  readonly url: URL
+  readonly addresses: readonly { address: string; family: number }[]
+}
+
+async function resolveProxy(value: string | undefined): Promise<ProxySpec | undefined> {
+  if (value === undefined || value === '') return undefined
+  let url: URL
+  try { url = new URL(value) } catch { fail('invalid_proxy', `webFetchProxyUrl cannot be parsed: ${JSON.stringify(value)}`) }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') fail('invalid_proxy', `webFetchProxyUrl must use http/https, got ${url.protocol}`)
+  if (url.username !== '' || url.password !== '') fail('invalid_proxy', 'webFetchProxyUrl must not embed credentials; use an unauthenticated proxy or local authenticated relay')
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') fail('invalid_proxy', 'webFetchProxyUrl must be an origin such as http://proxy.example:8080')
+  let addresses
+  try { addresses = await lookup(url.hostname, { all: true, verbatim: true }) } catch (error) { fail('network_failed', `DNS lookup failed for configured proxy ${url.hostname}: ${error instanceof Error ? error.message : String(error)}`) }
+  if (addresses.length === 0) fail('network_failed', `DNS returned no address for configured proxy ${url.hostname}`)
+  return { url, addresses }
+}
+
 /** Fetch through the DNS answers already vetted for this redirect hop, preventing rebinding between validation and connect. */
-async function fetchPinned(url: URL, init: RequestInit, addresses: readonly { address: string; family: number }[]): Promise<Response> {
+async function fetchPinned(url: URL, init: RequestInit, addresses: readonly { address: string; family: number }[], proxy?: ProxySpec): Promise<Response> {
   if (globalThis.fetch !== defaultGlobalFetch) return await globalThis.fetch(url, init)
-  const dispatcher = new Agent({
-    connect: {
-      lookup: (_hostname: string, options: unknown, callback?: (...args: unknown[]) => void) => {
-        const done = typeof options === 'function' ? options as (...args: unknown[]) => void : callback!
-        const all = typeof options === 'object' && options !== null && (options as { all?: boolean }).all === true
-        if (all) done(null, addresses.map(record => ({ ...record })))
-        else done(null, addresses[0]?.address, addresses[0]?.family)
-      },
-    } as never,
-  })
+  const dispatcher = proxy === undefined
+    ? new Agent({ connect: { lookup: pinnedLookup(addresses) } as never })
+    : new ProxyAgent({
+      uri: proxy.url.href,
+      proxyTunnel: false,
+      // Undici builds the proxy connection from proxyTls. Passing lookup there pins the configured
+      // proxy host while the trusted proxy performs the final origin resolution by design.
+      proxyTls: { lookup: pinnedLookup(proxy.addresses) } as never,
+    })
   const headers = init.headers === undefined ? undefined : Array.from(new Headers(init.headers))
   try {
     return await undiciFetch(url, {
@@ -191,6 +217,7 @@ interface FetchSpec {
   readonly cache?: 'off' | 'reuse' | 'refresh'
   readonly cacheTtlMs?: number
   readonly cacheKey?: string
+  readonly proxyUrl?: string
 }
 
 function validRange(value: string): string {
@@ -210,7 +237,7 @@ function cacheHeadersKey(headers: Record<string, string> | undefined): string {
 }
 
 function cacheKeyFor(spec: FetchSpec): string {
-  return [spec.cacheKey ?? 'global', spec.url, spec.format, cacheHeadersKey(spec.headers), spec.range ?? '', String(spec.maxBytes), String(spec.maxChars), String(spec.followRedirects), String(spec.allowPrivateNetwork)].join('\0')
+  return [spec.cacheKey ?? 'global', spec.url, spec.format, cacheHeadersKey(spec.headers), spec.range ?? '', String(spec.maxBytes), String(spec.maxChars), String(spec.followRedirects), String(spec.allowPrivateNetwork), String(spec.proxyUrl ?? '')].join('\0')
 }
 
 function cachedWebFetchResult(key: string): WebFetchCacheResult | undefined {
@@ -260,9 +287,11 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   contentRange?: string
   cached?: boolean
   cacheAgeMs?: number
+  proxyMode?: string
   bodyBytes?: Uint8Array
 }> {
   const started = Date.now()
+  const proxy = await resolveProxy(spec.proxyUrl)
   const rangeHeader = spec.range === undefined ? undefined : validRange(spec.range)
   let current: URL
   try { current = new URL(spec.url) } catch { fail('invalid_url', `cannot parse ${JSON.stringify(spec.url)}`) }
@@ -279,7 +308,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
         redirect: 'manual',
         headers: { accept: '*/*', ...spec.headers, ...rangeHeader !== undefined ? { range: rangeHeader } : {} },
         signal: combined,
-      }, pinnedAddresses)
+      }, pinnedAddresses, proxy)
     } catch (error) {
       if (error instanceof Error && error.name === 'TimeoutError') fail('timeout', `no response within ${spec.timeoutMs}ms from ${redactedUrl(current.toString())}`)
       fail('network_failed', `${redactedUrl(current.toString())}: ${error instanceof Error ? error.message : String(error)}`)
@@ -357,6 +386,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     headers: safeHeaders(response.headers),
     sha256,
     durationMs: Date.now() - started,
+    ...proxy !== undefined ? { proxyMode: 'operator-static-pinned' } : {},
     ...rangeHeader !== undefined ? { range: rangeHeader, rangeIgnored: response.status === 200 } : {},
     ...responseContentRange !== null ? { contentRange: responseContentRange } : {},
     bodyBytes: bytes,
@@ -382,7 +412,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   return [defineTool({
     name: 'dsh_browser_web_fetch',
-    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or bytes for binary content; use output=artifact for large content. GET only; it cannot submit or mutate. Optional explicit byte ranges and short-lived per-task result caching are bounded evidence controls. Raw artifacts are evidence inputs, not finished deliverables. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork. Failures use stable machine-readable BROWSER_WEB_FETCH_* error codes; batch rows also expose errorClass/errorCode.',
+    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or bytes for binary content; use output=artifact for large content. GET only; it cannot submit or mutate. Optional explicit byte ranges and short-lived per-task result caching are bounded evidence controls. Raw artifacts are evidence inputs, not finished deliverables. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork. When the operator configures webFetchProxyUrl, requests use that static HTTP/HTTPS egress proxy; its host is DNS-pinned, credentials in the URL are rejected, and the trusted proxy performs final origin name resolution. Failures use stable machine-readable BROWSER_WEB_FETCH_* error codes; batch rows also expose errorClass/errorCode.',
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
       format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },
@@ -421,6 +451,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
           contentRange: { type: 'string' },
           cached: { type: 'boolean' },
           cacheAgeMs: { type: 'number' },
+          proxyMode: { type: 'string' },
         },
       },
       render: (_args, value) => {
@@ -455,6 +486,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
         cache: (args.cache ?? 'off') as 'off' | 'reuse' | 'refresh',
         cacheTtlMs: Number(args.cacheTtlMs ?? 30_000),
         cacheKey: taskKey(exec),
+        ...typeof scope.config.webFetchProxyUrl === 'string' ? { proxyUrl: scope.config.webFetchProxyUrl } : {},
       }, exec.signal)
       let extracted: Record<string, JsonValue> | undefined
       if (args.schema !== undefined) {
@@ -531,6 +563,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
               cache: (args.cache ?? 'off') as 'off' | 'reuse' | 'refresh',
               cacheTtlMs: Number(args.cacheTtlMs ?? 30_000),
               cacheKey: taskKey(exec),
+              ...typeof scope.config.webFetchProxyUrl === 'string' ? { proxyUrl: scope.config.webFetchProxyUrl } : {},
             }, exec.signal)
             let extracted: Record<string, JsonValue> | undefined
             if (args.schema !== undefined) {
