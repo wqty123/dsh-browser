@@ -242,3 +242,23 @@ test('web_fetch inline JSON extraction accepts valid custom headers', async () =
     assert.equal(typeof value.text, 'string')
   } finally { await fixture.close() }
 })
+
+test('web_fetch_batch renderer covers artifact, text, extraction, truncation and error rows', () => {
+  const tools = new Map(webFetchTools({
+    ctx: { get: () => undefined },
+    state: { restrictedByTask: new Map(), configRestrictedTo: undefined },
+    config: {},
+    timeoutMs: 5000,
+  }).map(tool => [tool.name, tool]))
+  const render = tools.get('dsh_browser_web_fetch_batch').output.render
+  const ok = { ok: true, status: 200, finalUrl: 'https://example.test/a', bytes: 3, artifactPath: '/tmp/a', text: 'abc', truncated: true, extracted: { a: 1 } }
+  const minimal = { ok: true, status: 204, finalUrl: 'https://example.test/b', bytes: 0 }
+  const failed = { ok: false, url: 'https://example.test/c', error: 'web_fetch:network_failed' }
+  const text = render({}, { count: 3, okCount: 2, results: [ok, minimal, failed] })[0].text
+  assert.match(text, /2\/3 fetched/)
+  assert.match(text, /artifact: \/tmp\/a/)
+  assert.match(text, /truncated; use output=artifact/)
+  assert.match(text, /\{"a":1\}/)
+  assert.match(text, /ok 204 https:\/\/example\.test\/b \(0 bytes\)/)
+  assert.match(text, /error https:\/\/example\.test\/c: web_fetch:network_failed/)
+})
