@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -131,7 +131,7 @@ test('the managed bootstrap keeps the installer dependency closure', t => {
   }
 })
 
-test('the managed bootstrap falls back to pnpm when npm is absent and accepts the pnpm layout', t => {
+test('the managed bootstrap relocates pnpm links and repairs a previously moved runtime', t => {
   const { root } = fixture(t)
   const home = join(root, 'pnpm-only home')
   const bin = join(root, 'pnpm-only bin')
@@ -163,10 +163,10 @@ test('the managed bootstrap falls back to pnpm when npm is absent and accepts th
       writeFileSync(join(real, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
       const link = join(virtual, ...name.split('/'))
       mkdirSync(dirname(link), { recursive: true })
-      symlinkSync(relative(dirname(link), real), link)
+      symlinkSync(name === '@types/node' ? relative(dirname(link), real) : real, link)
     }
     const topLink = join(modules, 'electron')
-    symlinkSync(relative(dirname(topLink), electronReal), topLink)
+    symlinkSync(electronReal, topLink)
   `)
   const marker = join(root, 'pnpm managed marker.json')
   const wrapper = join(root, 'plugin with spaces', 'scripts', 'install-electron.mjs')
@@ -187,6 +187,38 @@ test('the managed bootstrap falls back to pnpm when npm is absent and accepts th
   assert.equal(readFileSync(marker, 'utf8'), 'pnpm closure present')
   const managed = join(home, 'dsh-builtin-browser-host', 'electron-runtime', 'node_modules')
   assert.equal(existsSync(join(managed, 'electron', 'install.js')), true)
+  assert.equal(readlinkSync(join(managed, 'electron')).includes('.staging-'), false)
+  const links = []
+  const collect = directory => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name)
+      if (entry.isSymbolicLink()) links.push(path)
+      else if (entry.isDirectory()) collect(path)
+    }
+  }
+  collect(managed)
+  assert.ok(links.length >= 4)
+  for (const link of links) assert.equal(existsSync(link), true, `${link} must not dangle`)
+
+  const topLink = join(managed, 'electron')
+  unlinkSync(topLink)
+  symlinkSync(join(home, 'dsh-builtin-browser-host', 'electron-runtime', '.staging-corrupted', 'node_modules', 'electron'), topLink)
+  assert.equal(existsSync(join(topLink, 'install.js')), false)
+  rmSync(marker)
+  const repair = spawnSync(process.execPath, [wrapper], { cwd: root, env, encoding: 'utf8', timeout: 10_000 })
+  assert.equal(repair.status, 0, repair.stderr)
+  assert.equal(readFileSync(marker, 'utf8'), 'pnpm closure present')
+  assert.equal(readlinkSync(topLink).includes('.staging-'), false)
+  links.length = 0
+  collect(managed)
+  for (const link of links) assert.equal(existsSync(link), true, `${link} must not dangle after repair`)
+
+  rmSync(pnpm)
+  rmSync(marker)
+  const reuse = spawnSync(process.execPath, [wrapper], { cwd: root, env, encoding: 'utf8', timeout: 10_000 })
+  assert.equal(reuse.status, 0, reuse.stderr)
+  assert.equal(readFileSync(marker, 'utf8'), 'pnpm closure present')
+  assert.equal(readdirSync(join(home, 'dsh-builtin-browser-host', 'electron-runtime')).some(name => name.startsWith('.staging-')), false)
 })
 
 test('a different external package is rejected before executing its installer', t => {
