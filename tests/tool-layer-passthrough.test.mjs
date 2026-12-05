@@ -332,6 +332,11 @@ test('fixed observation probes render empty, populated, and compact evidence sta
   assert.equal(hit.hits[0].selector, '#save')
   assert.match(hit.hits[0].context, /Account settings/)
   assert.match(tools.get('dsh_browser_find').output.render({}, hit)[0].text, /\[2\] button "Save changes"[\s\S]*@ 10,20/u)
+  const capped = await tools.get('dsh_browser_find').execute({ text: 'a', maxResults: 2, includeHidden: true }, { task: 'test' })
+  assert.equal(capped.count, 2)
+  assert.equal(capped.truncated, true)
+  assert.deepEqual(seen.at(-1), { includeHidden: true, maxNodes: 5000 })
+  assert.match(tools.get('dsh_browser_find').output.render({}, capped)[0].text, /truncated; use selector\/maxResults/)
   await assert.rejects(tools.get('dsh_browser_find').execute({}, { task: 'test' }), /exactly one of text or regex/)
   await assert.rejects(tools.get('dsh_browser_find').execute({ regex: '[' }, { task: 'test' }), /invalid regex/)
 

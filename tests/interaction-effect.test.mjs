@@ -65,3 +65,37 @@ test('interactionEffect does not swallow post-action cancellation', async () => 
   }
   await assert.rejects(interactionEffect(browser, state(), undefined, 's', beforeFingerprint, { action: 'click' }), /aborted/)
 })
+
+test('interactionEffect compares no-selector rows, kind changes, frame evidence and page epochs', async () => {
+  const st = state()
+  rememberObservationRefs(st, 'default', 's', 'https://example.com/', 'snapshot', [
+    { ref: 1, kind: 'button', label: 'Same', selector: '' },
+    { ref: 2, kind: 'button', label: 'Kinded', selector: '#kinded' },
+  ])
+  const browser = {
+    execute: async () => ({ ok: true, value: afterFingerprint }),
+    pageEpoch: async () => ({ frameId: 'f', loaderId: 'l', url: 'https://example.com/' }),
+    snapshot: async () => ({
+      url: 'https://example.com/', truncated: false,
+      elements: [
+        { ref: 1, kind: 'button', label: 'Same', selector: '', x: 1, y: 1 },
+        { ref: 2, kind: 'input', label: 'Kinded', selector: '#kinded', x: 1, y: 1, frame: true },
+      ],
+    }),
+  }
+  const result = await interactionEffect(browser, st, undefined, 's', beforeFingerprint, { action: 'click' })
+  assert.deepEqual(result.state.refs, [{ ref: 2, kind: 'input', label: 'Kinded', change: 'changed', selector: '#kinded', frame: true }])
+})
+
+test('interactionEffect tolerates missing snapshot support and pageEpoch failure', async () => {
+  const noSnapshot = { execute: async () => ({ ok: true, value: afterFingerprint }) }
+  const missing = await interactionEffect(noSnapshot, state(), undefined, 's', beforeFingerprint, { action: 'click' })
+  assert.equal(missing.state, undefined)
+  const browser = {
+    execute: async () => ({ ok: true, value: afterFingerprint }),
+    pageEpoch: async () => { throw new Error('epoch gone') },
+    snapshot: async () => ({ url: 'https://example.com/', truncated: false, elements: [] }),
+  }
+  const result = await interactionEffect(browser, state(), undefined, 's', beforeFingerprint, { action: 'click' })
+  assert.deepEqual(result.state.refs, [])
+})
