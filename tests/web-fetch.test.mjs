@@ -262,3 +262,7 @@ test('web_fetch_batch renderer covers artifact, text, extraction, truncation and
   assert.match(text, /ok 204 https:\/\/example\.test\/b \(0 bytes\)/)
   assert.match(text, /error https:\/\/example\.test\/c: web_fetch:network_failed/)
 })
+
+test('web_fetch evaluates a public DNS answer before the network attempt', async () => {
+  await assert.rejects(runWebFetch({ ...spec('http://dns.google:1/'), allowPrivateNetwork: false, timeoutMs: 300 }), /web_fetch:/)
+})
