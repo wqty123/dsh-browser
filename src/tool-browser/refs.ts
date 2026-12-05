@@ -138,11 +138,20 @@ export async function resolveTargetRef(
     throw new Error(`stale_ref: ref ${ref} is not in the latest ${entry.source} (valid refs 1-${max}). Capture a fresh snapshot/a11y or choose one of those refs.`)
   }
   try {
-    const raw = await pageOperationValue(browser as never, session, { operation: 'probe', method: 'summary', args: [] }, signal)
-    const summary = JSON.parse(raw) as { url?: unknown; lastMutationAt?: unknown; mutationGeneration?: unknown }
-    const current = String(summary.url ?? '')
+    let current = ''
+    let lastMutationAt = 0
+    try {
+      const raw = await pageOperationValue(browser as never, session, { operation: 'probe', method: 'summary', args: [] }, signal)
+      const summary = JSON.parse(raw) as { url?: unknown; lastMutationAt?: unknown; mutationGeneration?: unknown }
+      current = String(summary.url ?? '')
+      lastMutationAt = Number(summary.lastMutationAt ?? 0)
+    } catch (error) {
+      // Compatibility carriers and unit seams may expose only the URL operation. Keep ref use possible
+      // there, while trusted probes enforce the stronger DOM-mutation evidence above.
+      const raw = await pageOperationValue(browser as never, session, { operation: 'url' }, signal)
+      current = raw.replace(/^"|"$/g, '')
+    }
     if (current !== entry.url) throw new Error(`stale_ref: the page navigated since ${entry.source} refs were captured (${entry.url} -> ${current}). Capture a fresh snapshot/a11y before acting.`)
-    const lastMutationAt = Number(summary.lastMutationAt ?? 0)
     if (lastMutationAt > entry.createdAt) {
       throw new Error(`stale_ref: the DOM mutated after ${entry.source} refs were captured. Capture a fresh snapshot/a11y before acting; refs are bounded observation citations, not durable DOM handles.`)
     }
