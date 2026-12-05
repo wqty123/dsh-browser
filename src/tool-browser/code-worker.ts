@@ -624,7 +624,7 @@ const helpers = {
   },
   // Data first: what the page already holds, and its JSON APIs read with the page's own cookies.
   inspect_data_sources: () => value('data_sources'),
-  fetch_json: async (url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown } = {}): Promise<unknown> => {
+  fetch_json: async (url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown; allowMutation?: boolean; timeoutMs?: number; maxBytes?: number; maxChars?: number } = {}): Promise<unknown> => {
     const headers = { ...init.headers }
     let body = init.body
     if (body !== undefined && typeof body !== 'string') {
@@ -636,6 +636,10 @@ const helpers = {
       ...init.method !== undefined ? { method: init.method } : {},
       ...Object.keys(headers).length > 0 ? { headers } : {},
       ...body !== undefined ? { body } : {},
+      ...init.allowMutation === true ? { allowMutation: true } : {},
+      ...init.timeoutMs !== undefined ? { timeoutMs: init.timeoutMs } : {},
+      ...init.maxBytes !== undefined ? { maxBytes: init.maxBytes } : {},
+      ...init.maxChars !== undefined ? { maxChars: init.maxChars } : {},
     }) as { body: string }
     return JSON.parse(out.body)
   },

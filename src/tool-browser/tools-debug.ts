@@ -327,14 +327,18 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_network',
-    description: 'List the responses the page has received, newest last: method, status, type and address, for fetch, XHR and resource-timing entries. Use it when a page fills itself from the network and the screen does not say why, or to confirm a submit actually reached the server. onlyFailures keeps status 0 (blocked/aborted) and 4xx/5xx. Resource-timing rows carry no status (the browser never exposed it to the page) and show status 0.',
+    description: 'List the responses the page has received, newest last: method, status, type and address, for fetch, XHR and resource-timing entries. Use it when a page fills itself from the network and the screen does not say why, or to confirm a submit actually reached the server. onlyFailures keeps status 0 (blocked/aborted) and 4xx/5xx; successful static resources are hidden unless includeStatic=true. Resource-timing rows carry no status (the browser never exposed it to the page) and show status 0.',
     parameters: {
       limit: { type: 'number', description: 'How many rows, newest last (default 20, max 100).' },
-      filter: { type: 'string', description: 'Only rows whose address contains this text.' },
+      filter: { type: 'string', description: 'Only rows whose address matches this text; set regex:true to treat it as a regular expression.' },
+      regex: { type: 'boolean', description: 'Treat filter as a regular expression (default false: case-insensitive substring).' },
+      source: { type: 'string', enum: ['fetch', 'xhr', 'resource'], description: 'Only this request source kind.' },
+      includeStatic: { type: 'boolean', description: 'Include successful resource-timing rows such as scripts/images/styles (default false; fetch/XHR API rows are always shown).' },
       onlyFailures: { type: 'boolean', description: 'Only rows with status 0, or status >= 400.' },
       clear: { type: 'boolean', description: 'Clear the buffer before reading.' },
-      waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies are never included.' },
+      waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies require explicit captureBodies before the request happens; use dsh_browser_network_request for one row.' },
       format: { type: 'string', enum: ['rows', 'har'], description: 'rows = compact text; har = HAR-like JSON evidence with timings/sizes and no response bodies.' },
+      captureBodies: { type: 'boolean', description: 'Enable bounded/redacted body capture for FUTURE fetch/XHR requests in this page. Existing rows are not backfilled; use dsh_browser_network_request(index) after the request completes.' },
     },
     output: {
       schema: {
@@ -369,7 +373,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) }]
         }
         if (rows.length === 0) return [{ type: 'text', text: 'No responses recorded yet.' }]
-        if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
+        if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${Number(row.sequence) > 0 ? `#${String(row.sequence)} ` : ''}${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
         return [{ type: 'text', text: rows.map(row => {
           const parts = []
           if (row.type !== undefined && row.type !== '') parts.push(String(row.type))
@@ -394,18 +398,27 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       await installProbe(browser, session, exec.signal)
+      if (args.captureBodies !== undefined) await probe(browser, session, 'setNetworkBodyCapture', [args.captureBodies === true], exec.signal)
       if (args.clear === true) await probe(browser, session, 'clear', ['network'], exec.signal)
-      const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', args.filter ?? '', args.limit ?? 20], exec.signal)
-      const entries = args.onlyFailures === true
-        ? rows.filter(row => Number(row.status) === 0 || Number(row.status) >= 400)
-        : rows
-      return { entries }
+      const useRegex = args.regex === true
+      let matcher: RegExp | undefined
+      if (useRegex && typeof args.filter === 'string' && args.filter !== '') {
+        try { matcher = new RegExp(args.filter, 'i') } catch (error) { throw new Error(`dsh_browser_network: invalid_regex: ${error instanceof Error ? error.message : String(error)}`) }
+      }
+      const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', useRegex ? '' : args.filter ?? '', 300], exec.signal)
+      let entries = rows
+      if (matcher !== undefined) entries = entries.filter(row => matcher.test(String(row.url ?? '')))
+      if (args.source !== undefined) entries = entries.filter(row => String(row.kind) === String(args.source))
+      if (args.includeStatic !== true) entries = entries.filter(row => String(row.kind) !== 'resource' || Number(row.status) === 0 || Number(row.status) >= 400)
+      if (args.onlyFailures === true) entries = entries.filter(row => Number(row.status) === 0 || Number(row.status) >= 400)
+      const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 100))
+      return { entries: entries.slice(Math.max(0, entries.length - limit)) }
     },
   }))
 
   tools.push(defineTool({
     name: 'dsh_browser_data_sources',
-    description: 'Find where the page keeps its data before reading the DOM: embedded state (__NEXT_DATA__, __NUXT_DATA__, window.__INITIAL_STATE__/__APOLLO_STATE__, application/json and ld+json scripts) with size, top-level keys and the largest arrays; the fetch/XHR APIs the page called (method, status, content type); data-like resources it fetched before the probe was installed; and endpoints it declares (preload as=fetch, data-api, data-endpoint). Shapes only, never bodies. Use it before scraping a list, directory, paginated or lazy-loaded data: a JSON source is usually complete where the DOM is not.',
+    description: 'Find where the page keeps its data before reading the DOM: embedded state (__NEXT_DATA__, __NUXT_DATA__, window.__INITIAL_STATE__/__APOLLO_STATE__, application/json and ld+json scripts) with size, top-level keys and the largest arrays; the fetch/XHR APIs the page called (method, status, content type); data-like resources it fetched before the probe was installed; and endpoints it declares (preload as=fetch, data-api, data-endpoint). Shapes only, never bodies; API rows carry #endpoint refs accepted by dsh_browser_fetch_json. Use it before scraping a list, directory, paginated or lazy-loaded data: a JSON source is usually complete where the DOM is not.',
     parameters: {},
     output: {
       schema: {
@@ -428,58 +441,8 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const found = await probeLive<{ url: string; embedded: ProbeRow[]; apis: ProbeRow[]; resources: ProbeRow[]; declared: ProbeRow[] }>(browser, session, 'dataSources', [], exec.signal)
-      return { url: found.url, embedded: found.embedded, apis: found.apis, resources: found.resources, declared: found.declared }
-    },
-  }))
-
-  tools.push(defineTool({
-    name: 'dsh_browser_fetch_json',
-    description: 'Fetch a URL from inside the page (so it carries the site\'s same-origin cookies) and return its JSON. A non-2xx status or a body that is not JSON is an error naming the status and the start of the body. Use it to read an API found with dsh_browser_data_sources instead of paging through the DOM; GET requests may run in parallel.',
-    parameters: {
-      url: { type: 'string', required: true, description: 'Absolute, or relative to the current page.' },
-      method: { type: 'string', description: 'HTTP method (default GET).' },
-      headers: { type: 'object', additionalProperties: true, description: 'Request headers, as string values.' },
-      body: { type: 'string', description: 'Request body (e.g. JSON.stringify(payload)).' },
-      maxChars: { type: 'number', description: 'Maximum characters of the body shown (default 50000); the returned value always holds the whole body.' },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          status: { type: 'number', required: true },
-          url: { type: 'string', required: true },
-          bytes: { type: 'number', required: true },
-          body: { type: 'string', required: true },
-        },
-      },
-      render: (args, value) => {
-        const body = String(value.body)
-        const limit = args.maxChars ?? 50_000
-        const shown = body.length > limit ? `${body.slice(0, limit)}\n(body truncated at ${limit} of ${body.length} characters — raise maxChars)` : body
-        return [{ type: 'text', text: `${String(value.status)} ${String(value.url)} (${String(value.bytes)} bytes)\n${shown}` }]
-      },
-    },
-    timeoutMs,
-    isConcurrencySafe: args => isReadMethod(args.method),
-    async execute(args, exec) {
-      assertAllowed(state, 'dsh_browser_fetch_json', taskKey(exec))
-      const browser = ctx.get('browser')
-      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const headers: Record<string, string> = {}
-      for (const [key, raw] of Object.entries(args.headers ?? {})) headers[key] = String(raw)
-      const init = {
-        ...args.method !== undefined ? { method: args.method } : {},
-        ...Object.keys(headers).length > 0 ? { headers } : {},
-        ...args.body !== undefined ? { body: args.body } : {},
-      }
-      const text = await pageOperationValue(browser, session, { operation: 'fetch', url: args.url, init }, exec.signal)
-      const out = JSON.parse(text) as { ok: boolean; status: number; statusText: string; url: string; type: string; body: string }
-      const head = out.body.slice(0, 200)
-      if (!out.ok) throw new Error(`fetch_json: HTTP ${out.status}${out.statusText ? ` ${out.statusText}` : ''} from ${out.url || args.url}: ${head}`)
-      try { JSON.parse(out.body) } catch { throw new Error(`fetch_json: ${out.url || args.url} answered ${out.status} with ${out.type || 'no content type'}, not JSON: ${head}`) }
-      return { status: out.status, url: out.url || args.url, bytes: out.body.length, body: out.body }
+      const redactRows = (rows: ProbeRow[]) => rows.map(row => ({ ...row, ...typeof row.url === 'string' ? { url: evidenceUrl(row.url) } : {} }))
+      return { url: evidenceUrl(found.url), embedded: found.embedded, apis: redactRows(found.apis), resources: redactRows(found.resources), declared: redactRows(found.declared) }
     },
   }))
 
@@ -669,7 +632,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         wait: 'dsh_browser_wait waits for load + an optional URL/selector. dsh_browser_wait_for_response waits for a server answer (that is the "did it submit" wait). dsh_browser_console/network then explain what the page did.',
         batch: 'dsh_browser_do runs several steps in one call: open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
         dialogs: 'JavaScript dialogs are answered automatically (default: dismiss). dsh_browser_dialog reports them and can switch to "accept". A dialog from the browser itself (beforeunload, HTTP auth) is not covered — expect a stalled call there and reload.',
-        network: 'dsh_browser_network lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). Only fetch/XHR rows carry a real status. waterfall adds timing/size evidence; format=har returns a HAR-like JSON trace without response bodies.',
+        network: 'dsh_browser_network lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). waterfall adds timing/size evidence; format=har returns HAR-like JSON without bodies. captureBodies:true enables bounded/redacted body capture for future fetch/XHR rows; network_request reads one numbered row.',
         verify: 'dsh_browser_assert asserts selector/text/url/js and returns evidence per assertion. Prefer it over reading a screenshot: "clicked" and "the form accepted it" are different claims, and a retry of an unverified submit can double it.',
         recovery: 'dsh_browser_reset_session closes this task\'s browser session without touching others. dsh_browser_refresh reloads the page. If a carrier was lost, the page context is gone: re-read the page before continuing, and never re-submit something whose result you did not verify.',
         limits: 'There is no CDP escape hatch and no network interception: the probe sees what the page sees. Downloads go through dsh_browser_download and a directory admission gate. Executing page JavaScript is a settings switch the model cannot lift.',
