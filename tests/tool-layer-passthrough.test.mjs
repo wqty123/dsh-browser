@@ -627,3 +627,24 @@ test('targeted interaction tools fail closed on absent or malformed targets', as
   await assert.rejects(tools.get('dsh_browser_click').execute({ target: { ref: 'nope' } }, exec), /target\.ref must be/)
   await assert.rejects(tools.get('dsh_browser_click').execute({ target: { ref: 1, value: '#x' } }, exec), /not both/)
 })
+
+test('click and type execute semantic and coordinate success branches', async () => {
+  const fingerprint = JSON.stringify(['https://example.com/', 'Example'])
+  const browser = fakeBrowser({
+    click: async () => ({}),
+    type: async () => ({ readbackVerified: true }),
+    execute: async () => ({ ok: true, value: fingerprint }),
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  const exec = { task: 'interaction-success' }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  const clicked = await tools.get('dsh_browser_click').execute({ target: { by: 'text', value: 'Save', index: 1 } }, exec)
+  assert.equal(clicked.clicked, true)
+  const xy = await tools.get('dsh_browser_click').execute({ x: 4, y: 5 }, exec)
+  assert.equal(xy.clicked, true)
+  const typed = await tools.get('dsh_browser_type').execute({ text: 'abc', target: { by: 'css', value: '#field' } }, exec)
+  assert.equal(typed.readbackVerified, true)
+  const focused = await tools.get('dsh_browser_type').execute({ text: 'abc' }, exec)
+  assert.equal(focused.typed, true)
+})
