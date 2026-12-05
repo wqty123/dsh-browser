@@ -13,6 +13,7 @@ import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
 import { installProbe, probe, pageOperationValue, type ProbeRow } from './probe-client.ts'
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
+import { codedError } from './errors.ts'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
 import type { JsonValue } from './download-handoff.ts'
 
@@ -338,9 +339,9 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       let selector = typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
       if (args.ref !== undefined) {
-        if (selector !== undefined) throw new Error('dsh_browser_a11y: pass either selector or ref, not both')
+        if (selector !== undefined) throw codedError('dsh_browser_a11y:invalid_target: pass either selector or ref, not both', 'BROWSER_A11Y_INVALID_TARGET', 'invalid_target')
         const resolved = await resolveTargetRef(browser as never, state, taskKey(exec), session, { ref: args.ref }, exec.signal, 'dsh_browser_a11y')
-        if (resolved?.by !== 'css') throw new Error('dsh_browser_a11y: this ref has no selector evidence for subtree observation; use selector or capture a fresh snapshot/a11y')
+        if (resolved?.by !== 'css') throw codedError('dsh_browser_a11y:invalid_ref_root: this ref has no selector evidence for subtree observation; use selector or capture a fresh snapshot/a11y', 'BROWSER_A11Y_INVALID_REF_ROOT', 'invalid_ref_root')
         selector = resolved.value
       }
       const result = await browser.a11y(session, {
@@ -622,7 +623,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         matcher = value => value.toLowerCase().includes(needle)
       } else {
         let pattern: RegExp
-        try { pattern = new RegExp(String(args.regex), 'i') } catch (error) { throw new Error(`dsh_browser_find: invalid regex: ${error instanceof Error ? error.message : String(error)}`) }
+        try { pattern = new RegExp(String(args.regex), 'i') } catch (error) { throw codedError(`dsh_browser_find:invalid_regex: ${error instanceof Error ? error.message : String(error)}`, 'BROWSER_FIND_INVALID_REGEX', 'invalid_regex') }
         matcher = value => pattern.test(value)
       }
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))

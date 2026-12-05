@@ -338,7 +338,12 @@ test('fixed observation probes render empty, populated, and compact evidence sta
   assert.deepEqual(seen.at(-1), { includeHidden: true, maxNodes: 5000 })
   assert.match(tools.get('dsh_browser_find').output.render({}, capped)[0].text, /truncated; use selector\/maxResults/)
   await assert.rejects(tools.get('dsh_browser_find').execute({}, { task: 'test' }), /exactly one of text or regex/)
-  await assert.rejects(tools.get('dsh_browser_find').execute({ regex: '[' }, { task: 'test' }), /invalid regex/)
+  await assert.rejects(tools.get('dsh_browser_find').execute({ regex: '[' }, { task: 'test' }), error => {
+    assert.equal(error.code, 'BROWSER_FIND_INVALID_REGEX')
+    assert.equal(error.errorClass, 'invalid_regex')
+    assert.match(error.message, /invalid_regex/)
+    return true
+  })
 
   const login = await tools.get('dsh_browser_login_status').execute({}, { task: 'test' })
   const renderedLogin = tools.get('dsh_browser_login_status').output.render({}, login)[0].text
