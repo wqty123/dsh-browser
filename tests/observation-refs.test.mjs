@@ -62,3 +62,14 @@ test('tolerant ref spellings and page epochs bound one observation generation', 
   browser.pageEpoch = async () => ({ frameId: 'frame-1', loaderId: 'loader-2', url: 'https://example.test/' })
   await assert.rejects(resolveTargetRef(browser, state, 'task', 'session', { ref: 3 }, undefined, 'test'), /stale_ref: ref 3 is not valid/)
 })
+
+test('observation refs evict only the oldest generation beyond the bounded cache', async () => {
+  const state = { observationRefs: new Map() }
+  const rows = [{ ref: 1, kind: 'button', label: 'Save', selector: '#save' }]
+  for (let index = 0; index < 64; index += 1) rememberObservationRefs(state, `task-${index}`, 'session', 'https://example.test/', 'snapshot', rows)
+  assert.equal(state.observationRefs.size, 64)
+  rememberObservationRefs(state, 'task-new', 'session', 'https://example.test/', 'snapshot', rows)
+  assert.equal(state.observationRefs.size, 64)
+  assert.equal(state.observationRefs.has('task-0\0session'), false)
+  assert.equal(state.observationRefs.has('task-new\0session'), true)
+})
