@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectJson, runWebFetch, webFetchTools } from '../lib/tool-browser/tools-web-fetch.js'
@@ -125,5 +125,86 @@ test('web_fetch_batch fetches independent URLs in parallel and keeps per-URL err
     assert.equal(value.results[0].extracted.field, 'ok')
     assert.equal(value.results[1].ok, false)
     assert.match(value.results[1].error, /web_fetch:/)
+  } finally { await fixture.close() }
+})
+
+
+test('web_fetch validates URLs, redirect targets, streaming size, charset and sensitive headers', async () => {
+  await assert.rejects(runWebFetch(spec('not-a-url')), /web_fetch:invalid_url/)
+  await assert.rejects(runWebFetch(spec('ftp://example.test/file')), /web_fetch:blocked_scheme/)
+  const fixture = await serve((req, res) => {
+    if (req.url === '/no-location') {
+      res.writeHead(302)
+      res.end()
+      return
+    }
+    if (req.url === '/bad-location') {
+      res.writeHead(302, { location: 'http://[bad' })
+      res.end()
+      return
+    }
+    if (req.url === '/chunked') {
+      res.writeHead(200, { 'content-type': 'text/plain; charset=not-a-real-charset', 'set-cookie': 'session=secret' })
+      res.write('x'.repeat(8))
+      res.end('x'.repeat(8))
+      return
+    }
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('ok')
+  })
+  try {
+    await assert.rejects(runWebFetch(spec(`${fixture.url}/no-location`)), /redirect without a Location/)
+    await assert.rejects(runWebFetch(spec(`${fixture.url}/bad-location`)), /invalid redirect Location/)
+    await assert.rejects(runWebFetch({ ...spec(`${fixture.url}/chunked`), maxBytes: 9 }), /body exceeds maxBytes/)
+    const out = await runWebFetch(spec(`${fixture.url}/chunked`))
+    assert.equal(out.text, 'x'.repeat(16), 'unknown charset falls back to utf-8 decoding')
+    assert.equal(out.headers['set-cookie'], '[redacted]')
+  } finally { await fixture.close() }
+})
+
+test('web_fetch binary auto output writes a raw artifact and render paths stay bounded', async () => {
+  const bytes = Buffer.from([0, 1, 2, 3, 255])
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream' })
+    res.end(bytes)
+  })
+  const tools = new Map(webFetchTools({
+    ctx: { get: () => undefined },
+    state: { restrictedByTask: new Map(), configRestrictedTo: undefined },
+    config: { webFetchAllowPrivateNetwork: true },
+    timeoutMs: 5000,
+  }).map(tool => [tool.name, tool]))
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-artifact-'))
+    const exec = { agent: { id: 'artifact-test', session: { header: { cwd } } } }
+    const value = await tools.get('dsh_browser_web_fetch').execute({ url: fixture.url }, exec)
+    assert.equal(value.format, 'bytes')
+    assert.equal(value.artifactPath.includes('.dsh-browser'), true)
+    assert.deepEqual([...readFileSync(value.artifactPath)], [...bytes])
+    assert.match(tools.get('dsh_browser_web_fetch').output.render({}, value)[0].text, /artifact:/)
+    const inline = { ...value, artifactPath: undefined, extracted: { ok: 1 } }
+    assert.match(tools.get('dsh_browser_web_fetch').output.render({}, inline)[0].text, /"ok":1/)
+    const bare = { ...value, artifactPath: undefined, extracted: undefined, text: undefined }
+    assert.doesNotMatch(tools.get('dsh_browser_web_fetch').output.render({}, bare)[0].text, /artifact:/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch tool validates headers and schema extraction input', async () => {
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' })
+    res.end('<h1>html</h1>')
+  })
+  const tools = new Map(webFetchTools({
+    ctx: { get: () => undefined },
+    state: { restrictedByTask: new Map(), configRestrictedTo: undefined },
+    config: { webFetchAllowPrivateNetwork: true },
+    timeoutMs: 5000,
+  }).map(tool => [tool.name, tool]))
+  try {
+    const exec = { agent: { id: 'validate-test', session: { header: { cwd: process.cwd() } } } }
+    await assert.rejects(tools.get('dsh_browser_web_fetch').execute({ url: fixture.url, headers: { 'x-test': 1 } }, exec), /invalid_headers/)
+    await assert.rejects(tools.get('dsh_browser_web_fetch').execute({ url: fixture.url, schema: { title: 'title' } }, exec), /schema extraction requires a JSON response/)
+    await assert.rejects(tools.get('dsh_browser_web_fetch_batch').execute({ urls: [] }, exec), /1-10/)
+    await assert.rejects(tools.get('dsh_browser_web_fetch_batch').execute({ urls: Array.from({ length: 11 }, (_, i) => `https://example.test/${i}`) }, exec), /at most 10/)
   } finally { await fixture.close() }
 })
