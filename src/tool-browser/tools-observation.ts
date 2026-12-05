@@ -171,7 +171,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_snapshot',
-    description: 'Capture a compact interaction snapshot to obtain element refs for later actions. Prefer dsh_browser_a11y for full hierarchy or element states. Pass printed refs back as target.ref; use screenshot coordinates only for visually located/canvas targets.',
+    description: 'Capture a compact interaction snapshot to obtain element refs for later actions. Prefer dsh_browser_a11y for more complete hierarchy or element states. Pass printed refs back as target.ref; use screenshot coordinates only for visually located/canvas targets.',
     parameters: {
       coords: { type: 'boolean', description: 'Also print each element\'s viewport coordinates. Off by default; only useful when a vision pass is going to click a pixel position.' },
       diff: { type: 'boolean', description: 'Render only changes since this task\'s previous snapshot in the same browser session. The first diff snapshot is a full baseline; later ones are compact.' },
@@ -273,7 +273,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_a11y',
-    description: 'Read the accessibility tree: every interactive node with its role (button/link/textbox/checkbox/…), accessible name, value, and states (enabled/checked/expanded/…); coordinates only with coords: true. Prefer this over dsh_browser_snapshot to understand structure and find the right element; its refs can be passed directly as target.ref — roles and names say WHAT each node is, and the name is what dsh_browser_click matches when targeting by text. Penetrates same-origin iframes and shadow roots.',
+    description: 'Read a bounded accessibility tree of interactive nodes with role (button/link/textbox/checkbox/…), accessible name, value, and states (enabled/checked/expanded/…). Prefer this over dsh_browser_snapshot to understand structure and find the right element; pass returned refs directly as target.ref. Reaches same-origin iframes and open shadow roots; cross-origin frames and closed shadow roots stay opaque.',
     parameters: {
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
       maxNodes: { type: 'number', description: 'Maximum nodes (default 150, range 10-5000).' },

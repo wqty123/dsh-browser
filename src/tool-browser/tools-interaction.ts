@@ -380,7 +380,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_fill',
-    description: 'Fill form fields by intent in one batch. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the executor chooses the control-specific setter and fires input/change events so React/Vue controlled inputs update. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
+    description: 'Set multiple form fields in one batch. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the control-specific setter fires input/change events so controlled inputs update. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
     parameters: {
       fields: {
         type: 'array',
