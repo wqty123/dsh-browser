@@ -12,11 +12,16 @@ import { installProbe, probe, type ProbeRow } from './probe-client.ts'
 import type { JsonValue } from './download-handoff.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
 
-function compactEntry(row: ProbeRow): Record<string, JsonValue> {
+function compactEntry(row: ProbeRow, includeBodies = false): Record<string, JsonValue> {
   const out: Record<string, JsonValue> = {}
   for (const key of ['sequence', 'kind', 'method', 'status', 'type', 'url', 'finalUrl', 'ms', 'bytes', 'transferSize', 'decodedBytes', 'responseType', 'redirected', 'requestHeadersSnippet', 'responseHeadersSnippet', 'requestBodySnippet', 'requestBody', 'requestBodyTruncated', 'responseBodySnippet', 'responseBody', 'responseBodyTruncated']) {
     if (row[key] !== undefined && row[key] !== '') out[key] = row[key] as JsonValue
   }
+  if (!includeBodies) {
+    delete out.requestBody
+    delete out.responseBody
+  }
+  if (out.requestBody !== undefined || out.responseBody !== undefined || out.requestBodySnippet !== undefined || out.responseBodySnippet !== undefined) out.hasBodyCapture = true
   return out
 }
 
@@ -57,7 +62,7 @@ export function networkRequestTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   return [defineTool({
     name: 'dsh_browser_network_request',
-    description: 'Show details of one network request by the #index printed by dsh_browser_network. Omit part for a compact summary, or read only request-body or response-body. Bodies exist only when captureBodies:true was enabled before that request; sensitive values are redacted, inline output stays bounded, and larger captured bodies are written as workspace artifacts. Capture is bounded at 8192 request characters and 65536 response bytes with explicit truncation evidence.',
+    description: 'Show details of one network request by the #index printed by dsh_browser_network. Omit part for a compact summary, or read only request-headers, request-body, response-headers, or response-body. Bodies exist only when captureBodies:true was enabled before that request; sensitive values are redacted, inline output stays bounded, and larger captured bodies are written as workspace artifacts. Capture is bounded at 8192 request characters and 65536 response bytes with explicit truncation evidence.',
     parameters: {
       index: { type: 'number', required: true, description: 'The # sequence number printed by dsh_browser_network.' },
       part: { type: 'string', enum: ['summary', 'request-headers', 'request-body', 'response-headers', 'response-body'], description: 'Read only this part (default summary).' },
@@ -81,7 +86,7 @@ export function networkRequestTools(scope: ToolScope): ToolDefinition[] {
         if (entry.responseHeadersSnippet !== undefined) parts.push(`response-headers: ${String(entry.responseHeadersSnippet)}`)
         if (entry.requestBodySnippet !== undefined) parts.push(`request-body: ${String(entry.requestBodySnippet)}`)
         if (entry.responseBodySnippet !== undefined) parts.push(`response-body: ${String(entry.responseBodySnippet)}${entry.responseBodyTruncated === true ? ' …(truncated)' : ''}`)
-        if (entry.artifactPath !== undefined) parts.push(`artifact: ${String(entry.artifactPath)} (${String(entry.artifactBytes)} bytes${typeof entry.omittedChars === 'number' ? `, ${String(entry.omittedChars)} chars omitted inline` : ''})`)
+        if (entry.artifactPath !== undefined) parts.push(`artifact: ${String(entry.artifactPath)} (${String(entry.artifactBytes)} bytes; read windows with dsh_browser_read_artifact${typeof entry.omittedChars === 'number' ? `, ${String(entry.omittedChars)} chars omitted inline` : ''})`)
         if (entry.bodyEvidence === undefined && entry.requestBodySnippet === undefined && entry.responseBodySnippet === undefined) parts.push('bodies: not captured; call dsh_browser_network with captureBodies:true before the request, then retry the action')
         return [{ type: 'text', text: parts.join('\n') }]
       },
@@ -97,7 +102,7 @@ export function networkRequestTools(scope: ToolScope): ToolDefinition[] {
       const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', '', 300], exec.signal)
       const row = rows.find(candidate => Number(candidate.sequence) === Number(args.index))
       if (row === undefined) return { found: false, reason: `no network row #${String(args.index)} in the current page buffer; run dsh_browser_network to list valid indexes` }
-      const entry: Record<string, JsonValue> = compactEntry(row)
+      const entry: Record<string, JsonValue> = compactEntry(row, args.part === 'request-body' || args.part === 'response-body')
       if (args.part === 'request-headers') {
         const body = entry.requestHeadersSnippet
         return { found: true, entry: body === undefined ? { sequence: entry.sequence, headerEvidence: 'request headers were not captured' } : { sequence: entry.sequence, requestHeadersSnippet: body } }

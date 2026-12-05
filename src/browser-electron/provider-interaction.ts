@@ -564,14 +564,17 @@ export abstract class ProviderInteraction extends ProviderObservation {
       throw new BrowserError(`browser: type failed: ${String(error)}`, 'BROWSER_TYPE_FAILED', { cause: error })
     }
     let readbackVerified: boolean | undefined
+    let actualValue: string | undefined
     try {
       const afterFocus = await withTimeout(handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal), PROVIDER_TIMEOUTS.lookup, signal, 'browser: type readback timed out')
-      if (afterFocus.ok) readbackVerified = this.verifyTypeReadback(focused, text, afterFocus.value as { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null)
+      const readback = afterFocus.ok ? afterFocus.value as { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null : null
+      if (afterFocus.ok) readbackVerified = this.verifyTypeReadback(focused, text, readback)
+      if (readback?.sensitive !== true && typeof readback?.value === 'string') actualValue = readback.value
     } catch (error) { readbackVerified = undefined }
     // Store the full text so replay re-issues the same input; the history
     // tool truncates long values when rendering.
     this.record(s, 'type', { text, ...hasTarget ? { target: request.target } : {} }, true)
-    return { ...focused?.sensitive === true ? { sensitive: true } : {}, ...readbackVerified !== undefined ? { readbackVerified } : {} }
+    return { ...focused?.sensitive === true ? { sensitive: true } : {}, ...readbackVerified !== undefined ? { readbackVerified } : {}, ...actualValue !== undefined ? { actualValue } : {} }
   }
 
   /** Compare a bounded editable readback with the requested text without exposing password values. */

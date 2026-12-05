@@ -2,7 +2,6 @@
  * Debug and control tools: console, network, dialogs, assertions, doctor, help, batches, restriction, auth and human takeover.
  * @module dsh-browser/tool-browser/tools-debug
  */
-
 import { type ToolRunContext, defineTool } from '@deepseek-ai/dsh-tools'
 import { TAKEOVER_TOOL, type TakeoverDecision, type TakeoverOutcome, type TakeoverSummary } from '../takeover-protocol.ts'
 import { clearLastOpen, getLastOpen } from '../host/open-slot.ts'
@@ -16,13 +15,11 @@ import { formatSnapshot } from './tools-observation.ts'
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { projectElement } from './element-fields.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
-
 /**
  * Define this module's tools for one apply.
  * @param scope - the apply's context, settings and per-apply state.
  * @returns the tool definitions, for the entry to register.
  */
-
 const DO_STEP_KINDS = ['open', 'tap', 'field', 'type', 'key', 'scroll', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot']
 const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { open: { type: 'json', required: true } } },
@@ -47,7 +44,6 @@ const DO_STEP_SCHEMAS = [
     selector: { type: 'string' }, js: { type: 'string' },
   } },
 ] as const
-
 function evidenceUrl(value: unknown): string {
   try {
     const url = new URL(String(value))
@@ -58,11 +54,9 @@ function evidenceUrl(value: unknown): string {
     return url.toString()
   } catch { return String(value) }
 }
-
 export function debugTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, takeovers, timeoutMs, maxWaitMs, execution } = scope
   const tools: ToolDefinition[] = []
-
   tools.push(defineTool({
     name: 'dsh_browser_request_takeover',
     description: 'Hand the selected visible sidebar browser tab in this conversation to the human for a CAPTCHA/slider, login, 2FA or payment. Works on the Web iframe without CDP, including user-opened tabs: adopts the selected tab for this request only, without granting agent control. Never solve CAPTCHAs automatically. Requires an active turn; waits for the sidebar connection and the native card or sidebar Confirm/Skip. Repeated calls on the same tab share one request. Returns done/skipped/cancelled/unavailable plus a fresh page summary; inspect it before resuming. Never treat skipped/cancelled as success. unavailable means this host cannot reach a person at all: take the CHALLENGE banner fallback routes and report the block instead of retrying takeover or solving it yourself.',
@@ -136,7 +130,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       }).finally(() => takeoverEnded.abort())
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_restrict',
     description: 'Allow only the listed browser tools; any other dsh_browser_* call is refused. Empty list or omitted lifts it. Never blocked whatever the list says — the observing tools (snapshot/a11y/content/scrape/screenshot/get_value/wait/challenge/list_tabs/session/history/visited) and restrict/reset/reset_session — so a restriction can always be read around and undone. A SOFT guardrail against stray clicks, NOT a security boundary: you can lift it with an empty list.',
@@ -170,7 +163,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { restrictedTo: current === undefined ? [] : [...current] }
     },
   }))
-
 
   tools.push(defineTool({
     name: 'dsh_browser_fill_saved_login',
@@ -363,7 +355,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
                 _dsh: {
                   kind: String(row.kind || ''), protocol: String(row.protocol || ''), initiator: String(row.initiator || ''),
                   redirected: row.redirected === true || finalUrl !== undefined,
-                  bodyIncluded: false,
+                  bodyIncluded: row.responseBody !== undefined || row.responseBodySnippet !== undefined,
                 },
               },
               timings: row.timing ?? {},
@@ -411,7 +403,13 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (args.includeStatic !== true) entries = entries.filter(row => String(row.kind) !== 'resource' || Number(row.status) === 0 || Number(row.status) >= 400)
       if (args.onlyFailures === true) entries = entries.filter(row => Number(row.status) === 0 || Number(row.status) >= 400)
       const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 100))
-      return { entries: entries.slice(Math.max(0, entries.length - limit)) }
+      const project = (row: ProbeRow) => {
+        const projected = { ...row }, hasBodyCapture = projected.requestBody !== undefined || projected.responseBody !== undefined || projected.requestBodySnippet !== undefined || projected.responseBodySnippet !== undefined
+        delete projected.requestBody; delete projected.responseBody
+        if (hasBodyCapture) projected.hasBodyCapture = true
+        return projected
+      }
+      return { entries: entries.slice(Math.max(0, entries.length - limit)).map(project) }
     },
   }))
 
@@ -747,7 +745,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         if (action === 'open') return { open: { url: raw.url ?? raw.value } }
         if (action === 'click' || action === 'tap') return { tap: { target } }
         if (action === 'fill' || action === 'set_value') return { field: { target, text: raw.text ?? raw.value } }
-        if (action === 'type') return { type: { text: raw.text ?? raw.value } }
+        if (action === 'type') return { type: { target, text: raw.text ?? raw.value } }
         if (action === 'key' || action === 'press') return { key: { key: raw.key ?? raw.value } }
         if (action === 'scroll') return { scroll: { deltaY: raw.deltaY } }
         if (action === 'sleep') return { sleep_ms: { ms: raw.ms } }
@@ -824,10 +822,14 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const result = await browser.setValue(session, { target, value: spec.text }, exec.signal)
             detail = `${target.value} ← ${result?.sensitive === true ? `<${spec.text.length} characters, hidden>` : spec.text.slice(0, 40)}`
           } else if (kind === 'type') {
-            const text = typeof value === 'string' ? value : (value as { text?: unknown })?.text
+            const spec = value as { target?: unknown; text?: unknown }
+            const text = typeof value === 'string' ? value : spec?.text
             if (typeof text !== 'string') throw new Error('type needs a text string or {text}')
-            receiptTarget = 'active input'
-            const typed = await browser.type(session, { text }, exec.signal)
+            const requestedTarget = asTarget(spec?.target)
+            const resolvedTarget = requestedTarget === undefined ? undefined : await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
+            const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
+            receiptTarget = target ?? 'active input'
+            const typed = await browser.type(session, { text, ...target !== undefined ? { target } : {} }, exec.signal)
             detail = typed?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)
           } else if (kind === 'key') {
             const key = typeof value === 'string' ? value : (value as { key?: unknown })?.key

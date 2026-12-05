@@ -142,6 +142,8 @@ export interface BrowserTypeResult {
   readonly sensitive?: boolean
   /** Whether bounded readback evidence matched the typed text. Omitted when the field shape cannot be read. */
   readonly readbackVerified?: boolean
+  /** Read-back editable value when it is safe to expose; password values are never returned. */
+  readonly actualValue?: string
 }
 
 /** Check/uncheck one checkbox or radio. */
@@ -277,6 +279,8 @@ export interface BrowserFillFieldResult {
   readonly errorClass?: string
   /** Whether post-input readback matched the requested value; passwords compare length only. */
   readonly readbackVerified?: boolean
+  /** Read-back value or boolean state when safe to expose; password values are omitted. */
+  readonly actualValue?: string
   /** The input type or control kind that was read back, when known. */
   readonly inputType?: string
 }

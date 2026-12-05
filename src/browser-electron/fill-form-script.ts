@@ -162,13 +162,13 @@ export function fillFormScript(request: BrowserFillRequest): string {
             }
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'select', target: describe(spec), readbackVerified: el.multiple ? wantedList.every(one => [...el.options].some(o => o.selected && (o.value === one || (o.textContent || '').trim() === one))) : String(el.value ?? '') === expectedOption, inputType: 'select' })
+            out.push({ ok: true, method: 'select', target: describe(spec), readbackVerified: el.multiple ? wantedList.every(one => [...el.options].some(o => o.selected && (o.value === one || (o.textContent || '').trim() === one))) : String(el.value ?? '') === expectedOption, actualValue: String(el.value ?? ''), inputType: 'select' })
           } else if (type === 'file') {
             out.push({ ok: false, error: 'file inputs cannot be set from script; use dsh_browser_download or ask the human', target: describe(spec) })
           } else if (type === 'checkbox') {
             const want = spec.value === true || spec.value === 'true' || spec.value === 'on'
             if (el.checked !== want) el.click()
-            out.push({ ok: true, method: 'checkbox', target: describe(spec), readbackVerified: el.checked === want, inputType: 'checkbox' })
+            out.push({ ok: true, method: 'checkbox', target: describe(spec), readbackVerified: el.checked === want, actualValue: String(el.checked), inputType: 'checkbox' })
           } else if (type === 'radio') {
             const wanted = String(spec.value)
             const radio = [...(el.getRootNode().querySelectorAll ? el.getRootNode() : document).querySelectorAll('input[type="radio"][name=' + JSON.stringify(el.name || '') + ']')]
@@ -176,21 +176,21 @@ export function fillFormScript(request: BrowserFillRequest): string {
               .find(r => r.value === wanted || (r === el && (spec.value === true || spec.value === 'true')))
             if (!radio) { out.push({ ok: false, error: 'radio option not found: ' + wanted, target: describe(spec) }); continue }
             if (!radio.checked) radio.click()
-            out.push({ ok: true, method: 'radio', target: describe(spec), readbackVerified: radio.checked === true, inputType: 'radio' })
+            out.push({ ok: true, method: 'radio', target: describe(spec), readbackVerified: radio.checked === true, actualValue: String(radio.checked), inputType: 'radio' })
           } else if (el.isContentEditable) {
             el.textContent = String(spec.value)
             el.dispatchEvent(new Event('input', { bubbles: true }))
-            out.push({ ok: true, method: 'contenteditable', target: describe(spec), readbackVerified: String(el.textContent ?? '') === String(spec.value), inputType: 'contenteditable' })
+            out.push({ ok: true, method: 'contenteditable', target: describe(spec), readbackVerified: String(el.textContent ?? '') === String(spec.value), actualValue: String(el.textContent ?? ''), inputType: 'contenteditable' })
           } else if (tag === 'TEXTAREA') {
             setNative(el, HTMLTextAreaElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'textarea', target: describe(spec), readbackVerified: String(el.value ?? '') === String(spec.value), inputType: 'textarea' })
+            out.push({ ok: true, method: 'textarea', target: describe(spec), readbackVerified: String(el.value ?? '') === String(spec.value), actualValue: String(el.value ?? ''), inputType: 'textarea' })
           } else {
             setNative(el, HTMLInputElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'input', target: describe(spec), readbackVerified: type === 'password' ? String(el.value ?? '').length === String(spec.value).length : String(el.value ?? '') === String(spec.value), inputType: type || 'input' })
+            out.push({ ok: true, method: 'input', target: describe(spec), readbackVerified: type === 'password' ? String(el.value ?? '').length === String(spec.value).length : String(el.value ?? '') === String(spec.value), ...(type === 'password' ? {} : { actualValue: String(el.value ?? '') }), inputType: type || 'input' })
           }
         } catch (e) {
           out.push({ ok: false, error: String(e), target: describe(spec) })

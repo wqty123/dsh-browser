@@ -117,6 +117,15 @@ function withErrorClass<T extends BrowserToolError>(converted: T, source: unknow
   Object.defineProperty(converted, 'retryable', { value: retryable, configurable: true })
   const recovery = recoveryHint(errorClass, converted.userAction)
   if (recovery !== undefined) Object.defineProperty(converted, 'recovery', { value: recovery, configurable: true })
+  // DSH's tool/result contract persists only HarnessError name/code, while the model receives the
+  // message. Keep the object fields for programmatic callers and also expose one bounded,
+  // machine-parseable evidence suffix in the model-visible message.
+  const evidence = {
+    ...errorClass !== undefined ? { errorClass } : {},
+    retryable,
+    ...recovery !== undefined ? { recovery } : {},
+  }
+  if (!converted.message.includes('\nerrorEvidence=')) converted.message = `${converted.message}\nerrorEvidence=${JSON.stringify(evidence)}`
   return converted
 }
 
@@ -130,7 +139,7 @@ function withErrorClass<T extends BrowserToolError>(converted: T, source: unknow
  * @param signal - the call's abort signal, if any.
  */
 export function toBrowserToolError(error: unknown, signal?: AbortSignal): unknown {
-  if (error instanceof BrowserToolError) return error
+  if (error instanceof BrowserToolError) return withErrorClass(error, error)
   if (error instanceof BrowserError) {
     const code = typeof error.code === 'string' && error.code !== '' ? error.code : 'BROWSER_TOOL_FAILED'
     if (browserErrorTaxonomy(code) !== undefined) return withErrorClass(new BrowserToolError(error.message, code, { cause: error }), error)

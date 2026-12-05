@@ -342,7 +342,7 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_dialog', 'dsh_browser_wait_for_response', 'dsh_browser_assert',
   'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_file_grant', 'dsh_browser_upload',
   'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_state', 'dsh_browser_task_status', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence', 'dsh_browser_reference_capture',
-  'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_fetch_json',
+  'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_fetch_json', 'dsh_browser_read_artifact',
   'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_question', 'dsh_browser_task_answer',
 ]
 

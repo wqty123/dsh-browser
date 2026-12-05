@@ -214,6 +214,21 @@ test('dsh_browser_do stops when the challenge probe consumes the remaining batch
   assert.match(value.reason, /budget .* exhausted/)
 })
 
+
+test('dsh_browser_read_artifact reads bounded workspace windows and refuses outside paths', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'dsh-artifact-window-'))
+  mkdirSync(join(cwd, '.dsh-browser'), { recursive: true })
+  writeFileSync(join(cwd, '.dsh-browser', 'artifact.txt'), 'abcdefghijklmnopqrstuvwxyz')
+  const { tools } = mount()
+  const exec = { agent: { id: 'artifact-owner', session: { header: { cwd } } } }
+  const first = await tools.get('dsh_browser_read_artifact').execute({ path: '.dsh-browser/artifact.txt', offsetChars: 2, maxChars: 200 }, exec)
+  assert.equal(first.content, 'cdefghijklmnopqrstuvwxyz')
+  assert.equal(first.truncated, false)
+  const windowed = await tools.get('dsh_browser_read_artifact').execute({ path: '.dsh-browser/artifact.txt', offsetChars: 0, maxChars: 200 }, exec)
+  assert.equal(windowed.totalChars, 26)
+  await assert.rejects(tools.get('dsh_browser_read_artifact').execute({ path: '../outside.txt' }, exec), /path_outside_workspace/)
+})
+
 test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for later steps', async () => {
   const { tools, exec, calls } = mount({
     pageOperation: async (_session, request) => {
@@ -230,6 +245,12 @@ test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for la
   assert.equal(value.log[0].kind, 'snapshot')
   assert.match(value.log[0].detail, /\[1\] button: Go/)
   assert.deepEqual(calls.find(([name]) => name === 'click')[1].target, { by: 'css', value: '#go' })
+
+  const typed = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'snapshot' }, { action: 'type', target: { ref: 1 }, text: 'abc' }],
+  }, exec)
+  assert.equal(typed.ok, true, typed.reason)
+  assert.deepEqual(calls.find(([name]) => name === 'type')[1].target, { by: 'css', value: '#go' })
 })
 
 test('dsh_browser_do returns compact post-action refs without an explicit snapshot step', async () => {

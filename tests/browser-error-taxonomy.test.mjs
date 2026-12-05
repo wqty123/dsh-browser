@@ -48,7 +48,10 @@ test('fetch-lane coded errors keep their stable machine code through tool conver
   const converted = toBrowserToolError(original)
   assert.ok(converted instanceof BrowserToolError)
   assert.equal(converted.code, 'BROWSER_WEB_FETCH_TOO_LARGE')
-  assert.equal(converted.message, original.message)
+  assert.ok(converted.message.startsWith(`${original.message}\nerrorEvidence=`))
+  const evidence = JSON.parse(converted.message.slice(converted.message.indexOf('errorEvidence=') + 'errorEvidence='.length))
+  assert.equal(evidence.errorClass, 'too_large')
+  assert.equal(evidence.retryable, false)
   assert.equal(converted.cause, original)
 })
 

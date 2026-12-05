@@ -170,7 +170,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     name: 'dsh_browser_click',
     description: 'Click an element by ref (for example e12), selector, text, or XPath. Use refs from the latest snapshot/a11y when available; use x/y coordinates only for screenshot-derived or canvas targets. The element is located in the DOM, scrolled into view, and clicked at its centre. Provide exactly one of target or x/y.',
     parameters: {
-      selectSuggestion: { type: 'string', description: 'Optional visible autocomplete suggestion text. After typing, wait briefly and click exactly one matching option/menuitem/list item; absence or ambiguity fails closed after the text insertion.' },
       target: {
         type: 'object',
         additionalProperties: false,
@@ -180,7 +179,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           index: { type: 'number', description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
           ref: { type: 'json', description: 'Element reference printed by the latest dsh_browser_snapshot/a11y/find/locate (for example e3, ref=e3, [ref=3], or 3). Do not combine with by/value.' },
         },
-        description: 'Locate the element semantically and click it (css/text/xpath).',
+        description: 'Element to click, preferably as a ref from the latest snapshot/a11y/find/locate; css/text/xpath are explicit fallbacks.',
       },
       x: { type: 'number', description: 'Viewport x coordinate (CSS px), taken from a dsh_browser_screenshot read by a vision model. Prefer a semantic target — it works without image input.' },
       y: { type: 'number', description: 'Viewport y coordinate (CSS px), taken from the same screenshot as x.' },
@@ -278,7 +277,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_type',
-    description: 'Type text into the focused editable element, or focus a target first. Use for autocomplete, key handlers, or fields that depend on keyboard input; use fill/set_value to replace a targeted field value. Returns readback verification when available.',
+    description: 'Type text into the focused editable element, or focus a target first. Use for autocomplete, key handlers, or fields that depend on keyboard input; use fill or set_value to replace a targeted field value. Returns readback verification when available.',
     parameters: {
       text: { type: 'string', required: true, description: 'The text to insert.' },
       selectSuggestion: { type: 'string', description: 'Optional visible autocomplete suggestion text. After typing, wait briefly and click exactly one matching option/menuitem/list item; absence or ambiguity fails closed after the text insertion.' },
@@ -295,8 +294,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { typed: { type: 'boolean', required: true }, readbackVerified: { type: 'boolean' }, suggestionSelected: { type: 'string' }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: value.typed ? `Typed ${String(_args.text).length} chars.${typeof value.suggestionSelected === 'string' ? ` Selected suggestion "${String(value.suggestionSelected)}".` : ''}${value.readbackVerified === false ? ' Readback did not match; re-observe the field.' : value.readbackVerified === true ? ' Readback verified.' : ''}` + effectText(value) : 'Type failed.' }],
+      schema: { type: 'object', additionalProperties: false, properties: { typed: { type: 'boolean', required: true }, method: { type: 'string' }, readbackVerified: { type: 'boolean' }, valueMatches: { type: 'boolean' }, actualValue: { type: 'string' }, suggestionSelected: { type: 'string' }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: value.typed ? `Typed ${String(_args.text).length} chars.${typeof value.suggestionSelected === 'string' ? ` Selected suggestion "${String(value.suggestionSelected)}".` : ''}${value.readbackVerified === false ? ' Readback did not match; re-observe the field.' : value.readbackVerified === true ? ' Readback verified.' : ''}${typeof value.actualValue === 'string' ? ` actual="${String(value.actualValue).slice(0, 80)}"` : ''}` + effectText(value) : 'Type failed.' }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -325,11 +324,11 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           },
         }, exec.signal)
         const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
-        return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
+        return { typed: true, method: 'key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
       }
       const typed = await browser.type(session, { text: args.text }, exec.signal)
       const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
-      return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
+      return { typed: true, method: 'key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
     },
   }))
 
@@ -430,6 +429,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
                 error: { type: 'string' },
                 errorClass: { type: 'string', description: 'Stable field failure class such as invalid_typed_value/not_enabled/not_editable.' },
                 readbackVerified: { type: 'boolean', description: 'Whether post-input readback matched the requested value; passwords compare length only.' },
+                valueMatches: { type: 'boolean', description: 'Alias of readbackVerified for input verification receipts.' },
+                actualValue: { type: 'string', description: 'Read-back value when it is safe to expose; password values are never returned.' },
                 inputType: { type: 'string', description: 'The input type or control kind read back.' },
               },
             },
@@ -495,7 +496,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...args.submit === true ? { submit: true } : {},
       }, exec.signal)
       return {
-        fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {}, ...f.errorClass !== undefined ? { errorClass: f.errorClass } : {}, ...f.readbackVerified !== undefined ? { readbackVerified: f.readbackVerified } : {}, ...f.inputType !== undefined ? { inputType: f.inputType } : {} })),
+        fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {}, ...f.errorClass !== undefined ? { errorClass: f.errorClass } : {}, ...f.readbackVerified !== undefined ? { readbackVerified: f.readbackVerified, valueMatches: f.readbackVerified } : {}, ...typeof f.actualValue === 'string' ? { actualValue: f.actualValue } : {}, ...f.inputType !== undefined ? { inputType: f.inputType } : {} })),
         submitted: result.submitted,
         ...await interactionEffect(browser, state, exec, session, before, { action: 'fill', target: { fields: fields.length, submit: args.submit === true } }, exec.signal),
       }
@@ -533,11 +534,12 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           method: { type: 'string', required: true, description: 'How the value was applied: input/textarea/select/contenteditable.' },
           value: { type: 'string', required: true },
           readbackVerified: { type: 'boolean', description: 'Whether post-input readback matched the requested value; passwords compare length only.' },
+          valueMatches: { type: 'boolean', description: 'Alias of readbackVerified for input verification receipts.' }, actualValue: { type: 'string', description: 'Read-back value when safe to expose; passwords are never returned.' },
           inputType: { type: 'string', description: 'The input type or control kind read back.' },
           ...effectProperties,
         },
       },
-      render: (_args, value) => [{ type: 'text', text: `Set via ${value.method}.${value.readbackVerified === true ? ' Readback verified.' : value.readbackVerified === false ? ' READBACK MISMATCH; verify before relying on the value.' : ''}` + effectText(value) }],
+      render: (_args, value) => [{ type: 'text', text: `Set via ${value.method}.${value.readbackVerified === true ? ' Readback verified.' : value.readbackVerified === false ? ' READBACK MISMATCH; verify before relying on the value.' : ''}${typeof value.actualValue === 'string' ? ` actual="${String(value.actualValue).slice(0, 80)}"` : ''}` + effectText(value) }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates a field; exclusive within a task
@@ -558,7 +560,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         value: parseFillValue(args.value),
       }, exec.signal)
-      return { method: result.method, value: result.value, ...result.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified } : {}, ...result.inputType !== undefined ? { inputType: result.inputType } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'set_value', target }, exec.signal) }
+      return { method: result.method, value: result.value, ...result.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {}, ...result.sensitive !== true ? { actualValue: result.value } : {}, ...result.inputType !== undefined ? { inputType: result.inputType } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'set_value', target }, exec.signal) }
     },
   }))
 
@@ -570,7 +572,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       checked: { type: 'boolean', description: 'Desired state (default true = check).' },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { checked: { type: 'boolean', required: true }, ...effectProperties } },
+      schema: { type: 'object', additionalProperties: false, properties: { checked: { type: 'boolean', required: true }, method: { type: 'string' }, valueMatches: { type: 'boolean' }, actualValue: { type: 'string' }, ...effectProperties } },
       render: (_args, value) => [{ type: 'text', text: (value.checked ? 'Checked.' : 'Unchecked.') + effectText(value) }],
     },
     timeoutMs,
@@ -592,7 +594,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         ...args.checked !== undefined ? { checked: args.checked } : {},
       }, exec.signal)
-      return { checked: result.checked, ...await interactionEffect(browser, state, exec, session, before, { action: 'check', target }, exec.signal) }
+      return { checked: result.checked, method: 'checkbox', ...args.checked !== undefined ? { valueMatches: result.checked === args.checked } : {}, actualValue: String(result.checked), ...await interactionEffect(browser, state, exec, session, before, { action: 'check', target }, exec.signal) }
     },
   }))
 
@@ -607,12 +609,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     },
     output: {
       schema: {
-        type: 'object',
-        additionalProperties: false,
+        type: 'object', additionalProperties: false,
         properties: {
-          value: { type: 'string', required: true },
-          text: { type: 'string', required: true },
-          ...effectProperties,
+          value: { type: 'string', required: true }, text: { type: 'string', required: true }, method: { type: 'string' },
+          valueMatches: { type: 'boolean' }, actualValue: { type: 'string' }, ...effectProperties,
         },
       },
       render: (_args, value) => [{ type: 'text', text: `Selected "${value.text}".` + effectText(value) }],
@@ -638,7 +638,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...args.optionText !== undefined ? { optionText: args.optionText } : {},
         ...args.optionIndex !== undefined ? { optionIndex: args.optionIndex } : {},
       }, exec.signal)
-      return { value: result.value, text: result.text, ...await interactionEffect(browser, state, exec, session, before, { action: 'select', target }, exec.signal) }
+      return { value: result.value, text: result.text, method: 'select', valueMatches: true, actualValue: result.value, ...await interactionEffect(browser, state, exec, session, before, { action: 'select', target }, exec.signal) }
     },
   }))
 

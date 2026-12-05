@@ -97,6 +97,8 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_TOOL_FAILED', 'tool-failed', 'compat.error.toolFailed', 'retry'),
   entry('BROWSER_TYPE_SUGGESTION_NOT_FOUND', 'type-suggestion-not-found', 'compat.error.typeSuggestionNotFound', 'retry'),
   entry('BROWSER_TYPE_SUGGESTION_AMBIGUOUS', 'type-suggestion-ambiguous', 'compat.error.typeSuggestionAmbiguous', 'retry'),
+  entry('BROWSER_ARTIFACT_PATH_INVALID', 'artifact-path-invalid', 'compat.error.artifactPathInvalid'),
+  entry('BROWSER_ARTIFACT_READ_FAILED', 'artifact-read-failed', 'compat.error.artifactReadFailed', 'retry'),
 ])
 
 export const BROWSER_ERROR_CODES: ReadonlySet<string> = new Set(BROWSER_ERROR_TAXONOMY.map(item => item.code))

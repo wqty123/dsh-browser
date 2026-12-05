@@ -11,6 +11,7 @@ import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type To
 import { installProbe, pageOperationValue, probe, probeLive, type ProbeRow } from './probe-client.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
 import { codedError } from './errors.ts'
+import type { JsonValue } from './download-handoff.ts'
 
 
 function fetchJsonCode(kind: string): string {
@@ -123,11 +124,16 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
           ok: { type: 'boolean', required: true },
           status: { type: 'number', required: true },
           url: { type: 'string', required: true },
+          finalUrl: { type: 'string', required: true },
+          transport: { type: 'string', required: true },
           contentType: { type: 'string', required: true },
           bytes: { type: 'number', required: true },
           chars: { type: 'number', required: true },
           truncated: { type: 'boolean', required: true },
           body: { type: 'string', required: true },
+          bodyText: { type: 'string', required: true },
+          json: { type: 'json' },
+          errorClass: { type: 'string' },
           headers: { type: 'object', additionalProperties: true },
           artifactPath: { type: 'string' },
           artifactSha256: { type: 'string' },
@@ -135,7 +141,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
           receipt: { type: 'object', additionalProperties: true, required: true },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: `${String(value.status)} ${String(value.url)} (${String(value.bytes)} bytes, ${String(value.contentType || 'no content-type')})${typeof value.artifactPath === 'string' ? `\nartifact: ${value.artifactPath}` : ''}\n${String(value.body)}${value.truncated === true ? `\n(body truncated at ${String(value.body.length)} of ${String(value.chars)} characters — raise maxChars or narrow the API)` : ''}` }],
+      render: (_args, value) => [{ type: 'text', text: `${String(value.status)} ${String(value.url)} (${String(value.bytes)} bytes, ${String(value.contentType || 'no content-type')})${typeof value.artifactPath === 'string' ? `\nartifact: ${value.artifactPath} (read windows with dsh_browser_read_artifact)` : ''}\n${String(value.body)}${value.truncated === true ? `\n(body truncated at ${String(value.body.length)} of ${String(value.chars)} characters — raise maxChars or narrow the API)` : ''}` }],
     },
     timeoutMs,
     isConcurrencySafe: args => isReadMethod(args.method),
@@ -220,11 +226,16 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
         ok: out.ok,
         status: out.status,
         url: evidenceUrl(out.url || requestUrl),
+        finalUrl: evidenceUrl(out.url || requestUrl),
+        transport: 'ok',
         contentType: out.type,
         bytes: out.bytes,
         chars: out.chars,
         truncated,
         body: args.output === 'artifact' ? '' : body,
+        bodyText: args.output === 'artifact' ? '' : body,
+        ...parsedJson ? { json: parsedValue as JsonValue } : {},
+        ...out.ok !== true ? { errorClass: 'http_status' } : {},
         ...args.includeHeaders === true && out.headers !== undefined ? { headers: out.headers } : {},
         ...artifactPath !== undefined ? { artifactPath, artifactSha256 } : {},
         requestId,
