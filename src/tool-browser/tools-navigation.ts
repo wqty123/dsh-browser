@@ -20,6 +20,18 @@ import { effectProperties, effectText, pageFingerprint } from './probe-client.ts
 import { interactionEffect } from './interaction-effect.ts'
 
 /** Sleep, cut short by the call's cancellation. */
+
+const { url: _effectUrl, ...openEffectProperties } = effectProperties
+
+function openReceipt(url: string, dispatch: 'ok' | 'manual' = 'ok'): Record<string, unknown> {
+  return {
+    action: 'open', target: 'navigation', dispatch,
+    ...dispatch === 'ok' ? { verified: true } : {},
+    pageChanged: true, navigated: true, url,
+    outcome: 'unknown', next: 'observe',
+  }
+}
+
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted === true) { reject(signal.reason); return }
@@ -168,6 +180,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
             items: ELEMENT_ITEM_SCHEMA,
           },
           challenge: CHALLENGE_SCHEMA,
+          ...openEffectProperties,
         },
       },
       // dsh_browser_open is an overview of what just loaded, not a locator: it has no
@@ -229,7 +242,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
               exec.signal?.throwIfAborted()
               setLastOpen(args.url, Date.now(), key, 'panel')
               rememberSession(browser, state, key, agentOf(exec), undefined, args.url)
-              return { url: args.url, carrier: 'web-panel-manual', elements: [], truncated: false }
+              return { url: args.url, carrier: 'web-panel-manual', elements: [], truncated: false, ...openReceipt(args.url, 'manual') }
             }
             const unavailable = Object.assign(
               new Error('dsh-builtin-browser: this host has no controllable sidebar to place the page in; pass surface: "builtin" to open it in a browser window instead'),
@@ -247,6 +260,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
             elements: snapshot.elements.map(el => projectElement(el)),
             truncated: snapshot.truncated,
             ...snapshot.challenge !== undefined ? { challenge: reportChallenge(snapshot.challenge, snapshot.url) } : {},
+            ...openReceipt(snapshot.url),
           }
         })()
         const pending = opening.then(() => {})
@@ -280,7 +294,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         // Edge" means — it is simply not driveable, because their instance has no debugging port.
         const message = error instanceof Error ? error.message : String(error)
         if (!/exited immediately after launch \(exit code 0\)/u.test(message)) throw error
-        return { url: args.url, carrier: 'launched-user-profile', title: '', elements: [], truncated: false }
+        return { url: args.url, carrier: 'launched-user-profile', title: '', elements: [], truncated: false, ...openReceipt(args.url, 'manual') }
       }
       // Hand the page to the Web sidebar as well, except when the user explicitly selected an
       // installed Chrome/Edge channel (issue #106: do not double-open the page in the sidebar).
@@ -304,6 +318,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           title: '',
           elements: [],
           truncated: false,
+          ...openReceipt(args.url, 'manual'),
         }
       }
       // A refusal (access denied, 429, empty 403) gets exactly one more try: after a pause, and in a

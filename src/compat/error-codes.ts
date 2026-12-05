@@ -95,6 +95,8 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_WAIT_FAILED', 'wait-failed', 'compat.error.waitFailed', 'retry'),
   entry('BROWSER_TAKEOVER_PENDING', 'takeover-pending', 'compat.error.takeoverPending'),
   entry('BROWSER_TOOL_FAILED', 'tool-failed', 'compat.error.toolFailed', 'retry'),
+  entry('BROWSER_TYPE_SUGGESTION_NOT_FOUND', 'type-suggestion-not-found', 'compat.error.typeSuggestionNotFound', 'retry'),
+  entry('BROWSER_TYPE_SUGGESTION_AMBIGUOUS', 'type-suggestion-ambiguous', 'compat.error.typeSuggestionAmbiguous', 'retry'),
 ])
 
 export const BROWSER_ERROR_CODES: ReadonlySet<string> = new Set(BROWSER_ERROR_TAXONOMY.map(item => item.code))
