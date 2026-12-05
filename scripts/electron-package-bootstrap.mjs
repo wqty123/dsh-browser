@@ -8,8 +8,8 @@
  */
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs'
-import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 function pathValue(env) {
   return env.PATH ?? env.Path ?? env.path ?? ''
@@ -151,10 +151,50 @@ export function dependencyClosureComplete(packageDir, runtimeDir, seen = new Set
   return true
 }
 
+function pathInside(root, candidate) {
+  const rel = relative(root, candidate)
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+}
+
+function normalizeWindowsLinkTarget(target) {
+  if (!target.startsWith('\\\\?\\')) return target
+  if (target.slice(0, 8).toLowerCase() === '\\\\?\\unc\\') return `\\\\${target.slice(8)}`
+  return target.slice(4)
+}
+
+function collectMovedLinks(directory, oldRoot, newRoot, links = []) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name)
+    if (entry.isSymbolicLink()) {
+      const rawTarget = readlinkSync(path)
+      if (!isAbsolute(rawTarget)) continue
+      const target = resolve(normalizeWindowsLinkTarget(rawTarget))
+      if (!pathInside(oldRoot, target)) continue
+      const movedTarget = join(newRoot, relative(oldRoot, target))
+      const type = process.platform === 'win32' && statSync(target).isDirectory() ? 'junction' : undefined
+      // Windows junctions require an absolute target; POSIX links can stay location-independent.
+      const finalLinkPath = join(newRoot, relative(oldRoot, path))
+      const rewrittenTarget = process.platform === 'win32' ? movedTarget : (relative(dirname(finalLinkPath), movedTarget) || '.')
+      links.push({ path, target: rewrittenTarget, type })
+    } else if (entry.isDirectory()) {
+      collectMovedLinks(path, oldRoot, newRoot, links)
+    }
+  }
+  return links
+}
+
+function rewriteMovedLinks(directory, oldRoot, newRoot) {
+  for (const link of collectMovedLinks(directory, oldRoot, newRoot)) {
+    unlinkSync(link.path)
+    symlinkSync(link.target, link.path, link.type)
+  }
+}
+
 function moveStagedModules(stagingDir, runtimeDir) {
   const stagedModules = join(stagingDir, 'node_modules')
   const modulesDir = join(runtimeDir, 'node_modules')
   const backupDir = join(runtimeDir, `.node_modules-previous-${process.pid}-${randomUUID()}`)
+  rewriteMovedLinks(stagedModules, stagedModules, modulesDir)
   let backedUp = false
   try {
     if (existsSync(modulesDir)) {
