@@ -701,6 +701,26 @@ test('click and type execute semantic and coordinate success branches', async ()
 })
 
 
+test('the central guard stops a third unchanged repeat of the same failure', async () => {
+  let calls = 0
+  const browser = fakeBrowser({
+    click: async () => { calls += 1; throw new Error('not clickable') },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const exec = { task: 'test' }
+  const args = { target: { by: 'css', value: '#missing' } }
+  await assert.rejects(tools.get('dsh_browser_click').execute(args, exec), /not clickable/)
+  await assert.rejects(tools.get('dsh_browser_click').execute(args, exec), /not clickable/)
+  await assert.rejects(tools.get('dsh_browser_click').execute(args, exec), error => {
+    assert.equal(error.code, 'BROWSER_REPEATED_FAILURE')
+    assert.match(error.message, /repeated_failure/)
+    return true
+  })
+  assert.equal(calls, 2, 'the third unchanged call is refused before reaching the carrier')
+})
+
 test('history and refresh actions return compact fresh refs through the shared receipt', async () => {
   const beforeFingerprint = JSON.stringify(['https://example.com/', 'Before'])
   const afterFingerprint = JSON.stringify(['https://example.com/', 'After'])

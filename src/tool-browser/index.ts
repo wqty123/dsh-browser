@@ -37,6 +37,20 @@ export { READ_ONLY_TOOLS, internals } from './state.ts'
 // live host is actually running, instead of inferring it from behaviour.
 try { console.log('[tool-browser] registered, surface=' + readSurface()) } catch { /* logging only */ }
 
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.keys(value as Record<string, unknown>).sort().map(key => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'undefined'
+}
+
+function failureSignature(error: unknown): string {
+  const row = error as { code?: unknown; errorClass?: unknown; message?: unknown } | undefined
+  return `${String(row?.code ?? '')}\0${String(row?.errorClass ?? '')}\0${String(row?.message ?? error)}`
+}
+
 /** Plugin name used by loader diagnostics. */
 export const name = 'tool-browser'
 /** The tool registry, browser seam, and system-prompt registry this tool layer consumes. */
@@ -279,13 +293,31 @@ export function apply(ctx: Context, config: Config = {}): void {
               throw new BrowserToolError('Browser tab is awaiting human takeover. Agent browser actions are refused until the human confirms completion or skips the request.', 'BROWSER_TAKEOVER_PENDING')
             }
           }
+          const repeatKey = `${owner}\0${name}`
+          const argsKey = canonicalJson(args)
+          const priorFailure = state.repeatedFailuresByTaskTool.get(repeatKey)
+          if (priorFailure !== undefined && priorFailure.count >= 2 && priorFailure.signature.startsWith(argsKey + '\0')) {
+            (() => {
+              const error = new BrowserToolError(`repeated_failure: ${name} already failed twice with identical arguments and the same error. Do not retry it unchanged; re-observe the page, change the target/input, or ask the human. Previous error: ${priorFailure.message}`, 'BROWSER_REPEATED_FAILURE')
+              Object.defineProperty(error, 'errorClass', { value: 'repeated_failure', configurable: true })
+              throw error
+            })()
+          }
           try {
             const value = await execute(args, withExecutionSnapshot(exec, invocationSnapshot))
+            state.repeatedFailuresByTaskTool.delete(repeatKey)
             const failure = resultFailure(value)
             await finish(failure === undefined ? 'ok' : 'error', failure)
             return value
           } catch (error) {
             const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+            const signature = `${argsKey}\0${failureSignature(converted)}`
+            const prior = state.repeatedFailuresByTaskTool.get(repeatKey)
+            state.repeatedFailuresByTaskTool.set(repeatKey, {
+              signature,
+              count: prior?.signature === signature ? prior.count + 1 : 1,
+              message: converted instanceof Error ? converted.message : String(converted),
+            })
             await finish('error', converted)
             throw converted
           }

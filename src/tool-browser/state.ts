@@ -123,6 +123,8 @@ export interface ToolBrowserState {
   fileGrantsByTask: Map<string, Map<string, BrowserFileGrant>>
   /** Last trusted-human-input generation observed by dsh_browser_state for one task. */
   humanGenerationByTask: Map<string, number>
+  /** Last failure signature per task/tool, used to stop unchanged repeated failures after one retry. */
+  repeatedFailuresByTaskTool: Map<string, { signature: string; count: number; message: string }>
   /** Latest snapshot/a11y ref generation per task/session. */
   observationRefs: Map<string, unknown>
 }
@@ -138,11 +140,12 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
       state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
       state.fileGrantsByTask.delete(event.key)
       state.observationRefs.delete(`${event.key}\0${String(event.session)}`)
+      for (const key of [...state.repeatedFailuresByTaskTool.keys()]) if (key.startsWith(`${event.key}\0`)) state.repeatedFailuresByTaskTool.delete(key)
     },
   })
   state = {
     authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(), humanGenerationByTask: new Map(), observationRefs: new Map(),
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(), humanGenerationByTask: new Map(), observationRefs: new Map(), repeatedFailuresByTaskTool: new Map(),
   }
   return state
 }
