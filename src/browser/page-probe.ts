@@ -108,12 +108,14 @@ ${TARGET_RESOLUTION_SOURCE}
 
   const redactBody = (value) => String(value == null ? '' : value)
     .replace(/("(password|passwd|token|access_token|refresh_token|secret|authorization|cookie)"\s*:\s*")[^"]*/gi, '$1[redacted]').replace(/(bearer\s+)[a-z0-9._~+\/-]+/ig, '$1[redacted]')
-  const bodySnippet = (value, limit) => {
+  const bodyText = (value) => {
     if (value == null) return ''; if (typeof value !== 'string') {
       try { value = JSON.stringify(value) } catch (error) { value = String(value) }
     }
-    return short(redactBody(value), limit || 4000)
+    return redactBody(value)
   }
+  const bodyCapture = (value, limit) => bodyText(value).slice(0, limit || 65536)
+  const bodySnippet = (value, limit) => short(bodyText(value), limit || 4000)
   const captureResponseBody = (response, entry) => {
     if (!state.networkBodyCapture || !response || typeof response.clone !== 'function') return
     try { const copy = response.clone(); if (!copy.body || typeof copy.body.getReader !== 'function') return
@@ -127,15 +129,15 @@ ${TARGET_RESOLUTION_SOURCE}
             if (part.done) break
             total += part.value.byteLength
             chunks.push(part.value)
-            if (total > 4096) { try { await reader.cancel() } catch (error) {} break }
+            if (total > 65536) { try { await reader.cancel() } catch (error) {} break }
           }
-          const bytes = new Uint8Array(Math.min(total, 4096)); let offset = 0
+          const bytes = new Uint8Array(Math.min(total, 65536)); let offset = 0
           for (const chunk of chunks) {
             const slice = chunk.subarray(0, Math.max(0, Math.min(chunk.byteLength, bytes.byteLength - offset)))
             bytes.set(slice, offset); offset += slice.byteLength
             if (offset >= bytes.byteLength) break
           }
-          entry.responseBodySnippet = bodySnippet(new TextDecoder().decode(bytes), 4000); entry.responseBodyTruncated = total > 4096
+          const responseBody = bodyCapture(new TextDecoder().decode(bytes), 65536); entry.responseBodySnippet = bodySnippet(responseBody, 4000); entry.responseBody = responseBody; entry.responseBodyTruncated = total > 65536
         } catch (error) { /* body capture is optional evidence */ }
       })()
     } catch (error) { /* a locked/consumed response still has metadata */ } }

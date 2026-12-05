@@ -871,3 +871,36 @@ test('mutating actions return compact fresh refs and make them resolvable', asyn
   const resolved = await tools.get('dsh_browser_click').execute({ target: { ref: 'e3' } }, exec)
   assert.equal(resolved.clicked, true)
 })
+
+test('network request body details artifact the complete bounded capture', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'dsh-network-body-artifact-'))
+  const responseBody = `{"data":"${'x'.repeat(5000)}","password":"secret-value"}`
+  const row = {
+    sequence: 7, kind: 'fetch', method: 'POST', status: 200, url: 'https://example.test/api',
+    requestBodySnippet: '{"password":"[redacted]"}', requestBody: '{"password":"[redacted]"}',
+    responseBodySnippet: responseBody.slice(0, 4000), responseBody,
+    responseBodyTruncated: false,
+  }
+  const browser = fakeBrowser({
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '12' }
+      if (request.operation === 'probe' && request.method === 'read') return { ok: true, value: JSON.stringify([row]) }
+      throw new Error('unexpected page operation')
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  const exec = { agent: { id: 'network-artifact-task', session: { header: { cwd: workspace } } } }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_network_request').execute({ index: 7, part: 'response-body' }, exec)
+  assert.equal(value.found, true)
+  assert.equal(typeof value.entry.artifactPath, 'string')
+  assert.equal(value.entry.bodyCapturedChars, responseBody.length)
+  assert.equal(value.entry.omittedChars, responseBody.length - 4000)
+  assert.equal(readFileSync(value.entry.artifactPath, 'utf8'), responseBody)
+  const rendered = tools.get('dsh_browser_network_request').output.render({}, value)[0].text
+  assert.match(rendered, /artifact:/)
+  const inline = await tools.get('dsh_browser_network_request').execute({ index: 7, part: 'response-body', output: 'inline' }, exec)
+  assert.equal(inline.entry.artifactPath, undefined)
+  assert.equal(inline.entry.responseBodySnippet, responseBody.slice(0, 4000))
+})
