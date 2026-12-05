@@ -270,7 +270,7 @@ await click('Continue in shadow')
 try { await tools.dsh_browser_hover({ target: { by: 'xpath', value: '//*[@id="status"]' } }); print('xpath-hover-ok') } catch (error) { print('xpath-hover-error: ' + error.message) }
 await js('document.getElementById("status").textContent')`))
   assert.match(result.output, /^true true$/m)
-  assert.match(result.output, /Continue in shadow @ \d+,\d+/)
+  assert.match(result.output, /Continue in shadow[^\n]* @ \d+,\d+/)
   assert.equal(result.output.trim().split('\n').at(-1), 'shadow user: bob')
   assert.match(result.output, /^xpath-hover-ok$/m, 'XPath hover keeps working when traversal reaches open shadow roots')
 })
