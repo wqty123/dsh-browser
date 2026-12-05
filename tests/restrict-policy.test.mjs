@@ -18,14 +18,14 @@ const REGISTERED = [
   'dsh_browser_doctor', 'dsh_browser_download', 'dsh_browser_drag', 'dsh_browser_execute',
   'dsh_browser_fetch_json', 'dsh_browser_fill', 'dsh_browser_find', 'dsh_browser_forward', 'dsh_browser_get_value',
   'dsh_browser_help', 'dsh_browser_hover',
-  'dsh_browser_history', 'dsh_browser_key', 'dsh_browser_list_tabs', 'dsh_browser_locate', 'dsh_browser_login_status', 'dsh_browser_network',
+  'dsh_browser_history', 'dsh_browser_key', 'dsh_browser_list_tabs', 'dsh_browser_locate', 'dsh_browser_login_status', 'dsh_browser_network', 'dsh_browser_network_request',
   'dsh_browser_open', 'dsh_browser_reference_capture', 'dsh_browser_reference_list',
   'dsh_browser_reference_reveal', 'dsh_browser_refresh', 'dsh_browser_replay', 'dsh_browser_reset',
   'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_scrape', 'dsh_browser_screenshot',
   'dsh_browser_scroll', 'dsh_browser_select', 'dsh_browser_session', 'dsh_browser_task_answer', 'dsh_browser_task_question', 'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_set_value',
   'dsh_browser_snapshot', 'dsh_browser_state', 'dsh_browser_switch_tab', 'dsh_browser_type',
   'dsh_browser_upload', 'dsh_browser_visited',
-  'dsh_browser_wait', 'dsh_browser_wait_for_response',
+  'dsh_browser_wait', 'dsh_browser_wait_for_response', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch',
 ]
 
 test('the read-only set contains only tools that exist', () => {
