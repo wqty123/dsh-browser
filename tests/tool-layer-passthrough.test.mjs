@@ -144,7 +144,7 @@ test('default core and tools system prompts stay minimal while tool descriptions
 test('load_tools explains gated tools instead of pretending they loaded', async () => {
   const { ctx, tools } = makeContext()
   apply(ctx, { surface: 'core' })
-  const result = await tools.get('dsh_browser_load_tools').execute({ groups: ['debug', 'session'] }, { task: 'test' })
+  const result = await tools.get('dsh_browser_load_tools').execute({ groups: ['more', 'session'] }, { task: 'test' })
   const execute = result.unavailable.find(row => row.name === 'dsh_browser_execute')
   assert.equal(execute.reasons, 'execute-gate-off')
   assert.match(execute.hint, /allowExecute/)
@@ -290,7 +290,7 @@ test('semantic locate forwards explicit and default limits and renders its evide
   assert.equal(explicit.status, 'found')
   assert.equal(fallback.confidence, 0.91)
   const rendered = tools.get('dsh_browser_locate').output.render({}, explicit)[0].text
-  assert.equal(rendered, 'found (0.91): 1 candidate(s)')
+  assert.equal(rendered, 'found (0.91): [1] Save button')
 })
 
 test('fixed observation probes render empty, populated, and compact evidence states', async () => {

@@ -305,7 +305,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const roleOf = (el) => {
         const computed = el.computedRole
         if (typeof computed === 'string' && computed && computed !== 'none' && computed !== 'generic') return computed
-        const tag = el.tagName.toLowerCase()
+        const tag = String(el.tagName || '').toLowerCase()
         if (el instanceof HTMLAnchorElement) return el.hasAttribute('href') ? 'link' : 'generic'
         if (tag === 'button') return 'button'
         if (tag === 'textarea') return 'textbox'
@@ -324,7 +324,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (tag === 'dialog') return 'dialog'
         if (tag === 'summary') return 'button'
         if (tag === 'input') {
-          const t = el.type
+          const t = String(el.type || '').toLowerCase()
           if (t === 'checkbox') return 'checkbox'
           if (t === 'radio') return 'radio'
           if (t === 'range') return 'slider'
@@ -437,7 +437,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           // schema declared this field before this line existed, so the schema was promising
           // a value the tool never sent.
           selector: el.id ? '#' + CSS.escape(el.id) : (el.name ? '[name=' + JSON.stringify(el.name) + ']' : ''),
-          tag: el.tagName.toLowerCase(),
+          tag: String(el.tagName || '').toLowerCase(),
           x: Math.round(a.x + a.w / 2),
           y: Math.round(a.y + a.h / 2),
           ...inFrame ? { frame: true } : {},

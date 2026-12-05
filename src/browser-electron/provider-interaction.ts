@@ -29,9 +29,11 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
     break
   }
   const active = el ? el.tagName : 'nothing'
-  if (doc.designMode === 'on' || (el && el.isContentEditable)) return { editable: true, active }
-  if (el && el.tagName === 'TEXTAREA') return { editable: !el.readOnly && !el.disabled, active }
-  if (el && el.tagName === 'INPUT') return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active, ...(String(el.type || '').toLowerCase() === 'password' ? { sensitive: true } : {}) }
+  const readback = (value, sensitive) => sensitive === true ? { valueLength: String(value || '').length, sensitive: true } : { value: String(value || ''), valueLength: String(value || '').length }
+  if (doc.designMode === 'on') return { editable: true, active, ...readback(doc.body ? doc.body.innerText : '', false) }
+  if (el && el.isContentEditable) return { editable: true, active, ...readback(el.innerText || '', false) }
+  if (el && el.tagName === 'TEXTAREA') return { editable: !el.readOnly && !el.disabled, active, ...readback(el.value, false) }
+  if (el && el.tagName === 'INPUT') { const sensitive = String(el.type || '').toLowerCase() === 'password'; return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active, ...readback(el.value, sensitive), ...(sensitive ? { sensitive: true } : {}) } }
   if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active, sensitive: true }
   return { editable: false, active }
 })()`
@@ -534,7 +536,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       `browser: type focus check timed out after ${PROVIDER_TIMEOUTS.lookup}ms`,
     )
     if (!focus.ok) throw new BrowserError(`browser: type failed: ${focus.exception}`, 'BROWSER_TYPE_FAILED')
-    const focused = focus.value as { editable?: unknown; active?: unknown; sensitive?: unknown } | null
+    const focused = focus.value as { editable?: unknown; active?: unknown; sensitive?: unknown; value?: unknown; valueLength?: unknown } | null
     if (focused?.editable !== true) {
       const active = typeof focused?.active === 'string' ? `focus is on ${focused.active}` : 'nothing has focus'
       throw new BrowserError(`browser: type needs a focused text field, and ${active}; pass a target, or tap the field first`, 'BROWSER_TYPE_NO_FOCUS')
@@ -542,19 +544,55 @@ export abstract class ProviderInteraction extends ProviderObservation {
     try {
       await this.markAgentInput(handle, 'key')
       signal?.throwIfAborted()
-      await withTimeout(
-        handle.sendCommand('Input.insertText', { text } satisfies CdpInsertTextParams),
-        timeoutMs,
-        signal,
-        `browser: type timed out after ${timeoutMs}ms`,
-      )
+      const characters = Array.from(text)
+      const last = characters.pop()
+      if (characters.length > 0) {
+        await withTimeout(
+          handle.sendCommand('Input.insertText', { text: characters.join('') } satisfies CdpInsertTextParams),
+          timeoutMs,
+          signal,
+          `browser: type timed out after ${timeoutMs}ms`,
+        )
+      }
+      if (last !== undefined) {
+        // The final character is real key input rather than another insertText batch. Besides
+        // matching real user input more closely, it lets autocomplete/date-picker
+        // handlers observe keydown/keyup without paying the cost of key events for every char.
+        const keyParams = { key: last, code: '', text: last, unmodifiedText: last }
+        await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: last, code: '' }), timeoutMs, signal, `browser: type keydown timed out after ${timeoutMs}ms`)
+        try {
+          await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'char', ...keyParams }), timeoutMs, signal, `browser: type character timed out after ${timeoutMs}ms`)
+        } finally {
+          void handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: last, code: '' }).catch(() => {})
+        }
+      }
     } catch (error) {
       throw new BrowserError(`browser: type failed: ${String(error)}`, 'BROWSER_TYPE_FAILED', { cause: error })
     }
+    let readbackVerified: boolean | undefined
+    try {
+      const afterFocus = await withTimeout(handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal), PROVIDER_TIMEOUTS.lookup, signal, 'browser: type readback timed out')
+      if (afterFocus.ok) readbackVerified = this.verifyTypeReadback(focused, text, afterFocus.value as { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null)
+    } catch (error) { readbackVerified = undefined }
     // Store the full text so replay re-issues the same input; the history
     // tool truncates long values when rendering.
     this.record(s, 'type', { text, ...hasTarget ? { target: request.target } : {} }, true)
-    return { ...focused?.sensitive === true ? { sensitive: true } : {} }
+    return { ...focused?.sensitive === true ? { sensitive: true } : {}, ...readbackVerified !== undefined ? { readbackVerified } : {} }
+  }
+
+  /** Compare a bounded editable readback with the requested text without exposing password values. */
+  private verifyTypeReadback(before: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null, text: string, after: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null): boolean | undefined {
+    if (after === null || typeof after !== 'object') return undefined
+    const beforeLength = Number(before?.valueLength ?? 0)
+    const afterLength = Number(after.valueLength ?? NaN)
+    if (!Number.isFinite(afterLength)) return undefined
+    if (after.sensitive === true || before?.sensitive === true) return afterLength === beforeLength + text.length || afterLength === text.length
+    if (typeof after.value !== 'string') return undefined
+    const afterValue = after.value
+    const beforeValue = typeof before?.value === 'string' ? before.value : ''
+    if (afterValue === beforeValue && text !== '') return false
+    if (!afterValue.includes(text)) return false
+    return afterLength === beforeLength + text.length || afterValue === text || afterValue.includes(text)
   }
 
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */

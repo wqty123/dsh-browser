@@ -41,7 +41,7 @@ test('every registered tool is in the dsh_browser_ namespace, and nothing else i
   assert.deepEqual(bare, [], 'no tool may be registered under the bare namespace')
 })
 
-test('one lost name cannot take the other thirty-two with it', () => {
+test('one lost name cannot take the other tools with it', () => {
   const text = source()
   // Every call site goes through the wrapper. A single direct `ctx.tools.register(defineTool(`
   // would reintroduce the exact failure — that call throws on a duplicate, and the throw aborts

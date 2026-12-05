@@ -136,6 +136,8 @@ export interface BrowserSetValueResult {
 export interface BrowserTypeResult {
   /** True when the focused target is a password input. */
   readonly sensitive?: boolean
+  /** Whether bounded readback evidence matched the typed text. Omitted when the field shape cannot be read. */
+  readonly readbackVerified?: boolean
 }
 
 /** Check/uncheck one checkbox or radio. */

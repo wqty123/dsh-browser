@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { codeBrowser } from './fixtures/browser-use-e2e.mjs'
+import { codeBrowser } from './fixtures/scripted-flow-e2e.mjs'
 
 const skip = process.env.DSH_TEST_CHROME ? false : 'DSH_TEST_CHROME not set'
 const RETRY_MS = 400

@@ -11,6 +11,8 @@ import { BrowserToolError } from './errors.ts'
 import { credentialSurrogates } from '../browser/credentials.ts'
 import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, type ProbeRow, runChecks } from './probe-client.ts'
 import { formatSnapshot } from './tools-observation.ts'
+import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
+import { projectElement } from './element-fields.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
 
 /**
@@ -19,7 +21,7 @@ import { openCredentialVault } from '../host/credential-vault.ts'
  * @returns the tool definitions, for the entry to register.
  */
 
-const DO_STEP_KINDS = ['open', 'tap', 'field', 'type', 'key', 'scroll', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check']
+const DO_STEP_KINDS = ['open', 'tap', 'field', 'type', 'key', 'scroll', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot']
 const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { open: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { tap: { type: 'json', required: true } } },
@@ -35,6 +37,13 @@ const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { wait_js: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { eval: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { check: { type: 'json', required: true } } },
+  { type: 'object', additionalProperties: false, properties: { snapshot: { type: 'json', required: true } } },
+  { type: 'object', additionalProperties: false, properties: {
+    action: { type: 'string', required: true, enum: ['open', 'click', 'tap', 'fill', 'set_value', 'type', 'key', 'press', 'scroll', 'sleep', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot'] },
+    target: { type: 'json' }, text: { type: 'string' }, value: { type: 'string' }, key: { type: 'string' }, url: { type: 'string' },
+    deltaY: { type: 'number' }, ms: { type: 'number' }, script: { type: 'string' }, intervalMs: { type: 'number' },
+    selector: { type: 'string' }, js: { type: 'string' },
+  } },
 ] as const
 
 function evidenceUrl(value: unknown): string {
@@ -615,7 +624,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_help',
-    description: 'Look up how to use this browser: a short topic index (recipes, locate, wait, batch, dialogs, network, verify, recovery, limits) or one topic\'s text. Use it instead of guessing when a call failed for a reason the error message explains only briefly.',
+    description: 'Look up how to use this browser: a short topic index (recipes, locate, wait, batch, code, dialogs, network, verify, recovery, limits, deliver) or one topic\'s text. Use it instead of guessing when a call failed for a reason the error message explains only briefly.',
     parameters: {
       topic: { type: 'string', description: 'One topic name; omit for the index.' },
     },
@@ -628,11 +637,12 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     async execute(args) {
       const topics: Record<string, string> = {
         recipes: 'Common flows: inspect = snapshot(diff after the first) or a11y -> click/type with semantic target -> wait/assert. Extract a repeated list = scrape with required/validate, then check validation coverage. Diagnose a failed submit = wait_for_response + network(waterfall when needed) + console. Login = auth/status first, exact-origin fill_saved_login only after fresh human approval; CAPTCHA/2FA = request_takeover, then re-read state. Download = download, keep its path/bytes/sha256 evidence, then call the delivery/upload tool separately. Shared control = state/diff warn on trusted human input; re-observe before acting on old refs.',
-        locate: 'Prefer dsh_browser_a11y (roles, names, states; use selector to scope large pages) or dsh_browser_snapshot (numbered elements), then click with {target:{by:"text"|css|xpath, value, index?}}. Ambiguous visible text is refused rather than guessed; use the error candidates to pass index explicitly or narrow with CSS. Elements carry a stable CSS selector when one can be derived.',
+        locate: 'Prefer dsh_browser_a11y (roles, names, states; use selector to scope large pages) or dsh_browser_snapshot (numbered elements), then act with {target:{ref:n}} or {target:{by:"text"|css|xpath, value, index?}}. Ambiguous visible text is refused rather than guessed; use the error candidates to pass index explicitly or narrow with CSS. Elements carry a stable CSS selector when one can be derived.',
         wait: 'dsh_browser_wait waits for load + an optional URL/selector. dsh_browser_wait_for_response waits for a server answer (that is the "did it submit" wait). dsh_browser_console/network then explain what the page did.',
-        batch: 'dsh_browser_do runs several steps in one call: open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
+        batch: 'dsh_browser_do runs several steps in one call. Prefer canonical {action:"click"|"fill"|..., target:{ref:n}} steps; legacy open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check/snapshot forms also work. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
+        code: 'dsh_browser_code is an advanced host-side JavaScript worker, not a page object environment. There is no page, browser, document, window or DOM object in the host cell. Use open_url(url), evaluate_page("...page JavaScript string..."), page_info(), list_tabs(), with_tab(tabId, fn), snapshot(), click({ref:3}), type({ref:3}, "text"), wait_for_text(text), fetch_json(url). evaluate_page and wait_until take JavaScript as a string; functions are not serializable. Object.keys(tools) lists callable dsh_browser_* bindings. Use it only for loops, branching, parallel read-only evidence gathering, or repeated extraction that deterministic tools cannot express; print findings as you go and call write_artifact(path, contents) for partial artifacts early.',
         dialogs: 'JavaScript dialogs are answered automatically (default: dismiss). dsh_browser_dialog reports them and can switch to "accept". A dialog from the browser itself (beforeunload, HTTP auth) is not covered — expect a stalled call there and reload.',
-        network: 'dsh_browser_network lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). waterfall adds timing/size evidence; format=har returns HAR-like JSON without bodies. captureBodies:true enables bounded/redacted body capture for future fetch/XHR rows; network_request reads one numbered row.',
+        network: 'dsh_browser_network lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). Only fetch/XHR rows carry a real status. waterfall adds timing/size evidence; format=har returns a HAR-like JSON trace without response bodies.',
         verify: 'dsh_browser_assert asserts selector/text/url/js and returns evidence per assertion. Prefer it over reading a screenshot: "clicked" and "the form accepted it" are different claims, and a retry of an unverified submit can double it.',
         recovery: 'dsh_browser_reset_session closes this task\'s browser session without touching others. dsh_browser_refresh reloads the page. If a carrier was lost, the page context is gone: re-read the page before continuing, and never re-submit something whose result you did not verify.',
         limits: 'There is no CDP escape hatch and no network interception: the probe sees what the page sees. Downloads go through dsh_browser_download and a directory admission gate. Executing page JavaScript is a settings switch the model cannot lift.',
@@ -649,9 +659,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_do',
-    description: 'Run several steps in ONE call and report one compact result: "click search, type a query, press Enter, wait for results" is one call instead of five. Steps run in order and stop at the first that cannot proceed. Each step is an object with exactly one key: open {url} | tap {target} | field {target, text} | type {text} | key {key} | scroll {deltaY} | sleep_ms {ms} | wait_text {text} | wait_gone {text} | wait_url {url} | wait_idle {} | wait_js {script, intervalMs?} | eval {script} | check {selector|text|url|js}. A tap whose target is covered by a cookie banner or modal dismisses it first. Waits know when the page has settled and return as soon as the condition holds. A field step: {"field": {"target": {"by": "css", "value": "#username"}, "text": "tomsmith"}}. A tap step: {"tap": {"target": {"by": "css", "value": "button[type=submit]"}}}. The kind is the key, never a "type" value: "type" is the step that types text into the focused element. A cancelled or timed-out run still reports the steps that already ran. wait_js, eval and check.js are gated legacy escape hatches; prefer deterministic steps when one exists.',
+    description: 'Run several steps in ONE call and report one compact result: "click search, type a query, press Enter, wait for results" is one call instead of five. Steps run in order and stop at the first that cannot proceed. Prefer the model-friendly canonical form {action:"click", target:{ref:3}}; legacy one-key steps also work: open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check/snapshot. A tap whose target is covered by a cookie banner or modal dismisses it first. Waits know when the page has settled and return as soon as the condition holds. Canonical examples: {"action":"fill","target":{"by":"css","value":"#username"},"text":"tomsmith"} and {"action":"click","target":{"ref":3}}. target.ref comes from the latest snapshot/a11y and is fail-closed when stale. Use {action:"snapshot"} after input when the next target is unknown; it refreshes refs inside the same batch. Legacy examples: {"field": {"target": {"by": "css", "value": "#username"}, "text": "tomsmith"}} and {"tap": {"target": {"by": "css", "value": "button[type=submit]"}}}. A cancelled or timed-out run still reports the steps that already ran. wait_js, eval and check.js are gated legacy escape hatches; prefer deterministic steps when one exists.',
     parameters: {
-      steps: { type: 'array', items: { oneOf: DO_STEP_SCHEMAS }, required: true, description: 'Steps, in order (max 40). Each step is an object whose only key is its kind.' },
+      steps: { type: 'array', items: { oneOf: DO_STEP_SCHEMAS }, required: true, description: 'Steps, in order (max 40). Prefer canonical objects such as {action:"click", target:{ref:3}}; legacy one-key step objects are also accepted.' },
       timeoutMs: { type: 'number', description: 'Budget for the whole batch (default 60000, capped by the tool timeout).' },
       autoDismiss: { type: 'boolean', description: 'Clear a covering banner before a tap (default true).' },
     },
@@ -687,7 +697,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const steps = Array.isArray(args.steps) ? args.steps as ProbeRow[] : []
+      const steps = Array.isArray(args.steps) ? args.steps as Array<Record<string, unknown>> : []
       if (steps.length === 0) throw new Error('dsh_browser_do: "steps" must be a non-empty array')
       if (steps.length > 40) throw new Error('dsh_browser_do: at most 40 steps per call — split the work')
       const needsScript = steps.some(step => {
@@ -726,10 +736,11 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       }
 
       /** Resolve a target: a string is visible text; an object passes through. */
-      const asTarget = (value: unknown): { by: 'css' | 'text' | 'xpath'; value: string; index?: number } | undefined => {
+      const asTarget = (value: unknown): { by?: 'css' | 'text' | 'xpath'; value?: string; index?: number; ref?: unknown } | undefined => {
         if (typeof value === 'string' && value !== '') return { by: 'text', value }
         if (value !== null && typeof value === 'object') {
-          const raw = value as { by?: unknown; value?: unknown; index?: unknown }
+          const raw = value as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }
+          if (raw.ref !== undefined) return { ref: raw.ref }
           if (typeof raw.value === 'string' && raw.value !== '') {
             const by = raw.by === 'css' || raw.by === 'xpath' || raw.by === 'text' ? raw.by : 'text'
             return { by, value: raw.value, ...typeof raw.index === 'number' ? { index: raw.index } : {} }
@@ -738,8 +749,29 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         return undefined
       }
 
+      const canonicalStep = (raw: Record<string, unknown>): Record<string, unknown> => {
+        const action = typeof raw.action === 'string' ? raw.action : ''
+        if (action === '') return raw
+        const target = raw.target
+        if (action === 'open') return { open: { url: raw.url ?? raw.value } }
+        if (action === 'click' || action === 'tap') return { tap: { target } }
+        if (action === 'fill' || action === 'set_value') return { field: { target, text: raw.text ?? raw.value } }
+        if (action === 'type') return { type: { text: raw.text ?? raw.value } }
+        if (action === 'key' || action === 'press') return { key: { key: raw.key ?? raw.value } }
+        if (action === 'scroll') return { scroll: { deltaY: raw.deltaY } }
+        if (action === 'sleep') return { sleep_ms: { ms: raw.ms } }
+        if (action === 'wait_text' || action === 'wait_gone') return { [action]: { text: raw.text ?? raw.value } }
+        if (action === 'wait_url') return { wait_url: { url: raw.url ?? raw.value } }
+        if (action === 'wait_idle') return { wait_idle: {} }
+        if (action === 'wait_js') return { wait_js: { script: raw.script ?? raw.js, ...raw.intervalMs !== undefined ? { intervalMs: raw.intervalMs } : {} } }
+        if (action === 'eval') return { eval: { script: raw.script ?? raw.js } }
+        if (action === 'check') return { check: { ...raw.selector !== undefined ? { selector: raw.selector } : {}, ...raw.text !== undefined ? { text: raw.text } : {}, ...raw.url !== undefined ? { url: raw.url } : {}, ...raw.js !== undefined ? { js: raw.js } : {} } }
+        if (action === 'snapshot') return { snapshot: {} }
+        return raw
+      }
+
       for (let index = 0; index < steps.length; index += 1) {
-        const step = steps[index] ?? {}
+        const step = canonicalStep(steps[index] ?? {})
         const keys = Object.keys(step)
         if (keys.length !== 1 || !kinds.includes(keys[0] as string)) {
           return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: `step ${index + 1} must have exactly one of: ${kinds.join(', ')}`, log }
@@ -766,8 +798,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             await browser.openUrl(session, { url }, exec.signal)
             detail = url
           } else if (kind === 'tap') {
-            const target = asTarget((value as { target?: unknown })?.target ?? value)
-            if (target === undefined) throw new Error('tap needs a target (text, or {by, value, index?})')
+            const requestedTarget = asTarget((value as { target?: unknown })?.target ?? value)
+            const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
+            if (resolvedTarget === undefined) throw new Error('tap needs a target (text, {by, value, index?}, or {ref})')
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
             if (autoDismiss) {
               const rect = await probeLive<{ x?: number; y?: number; described?: string } | null>(browser, session, 'find', [{ [target.by]: target.value, ...target.index !== undefined ? { index: target.index } : {} }], exec.signal)
               if (rect && typeof rect.x === 'number' && typeof rect.y === 'number') {
@@ -787,8 +821,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             await browser.click(session, { target }, exec.signal)
           } else if (kind === 'field') {
             const spec = value as { target?: unknown; text?: unknown }
-            const target = asTarget(spec?.target)
-            if (target === undefined || typeof spec?.text !== 'string') throw new Error('field needs {target, text}')
+            const requestedTarget = asTarget(spec?.target)
+            const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
+            if (resolvedTarget === undefined || typeof spec?.text !== 'string') throw new Error('field needs {target, text}; target may use {ref}')
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
             const result = await browser.setValue(session, { target, value: spec.text }, exec.signal)
             detail = `${target.value} ← ${result?.sensitive === true ? `<${spec.text.length} characters, hidden>` : spec.text.slice(0, 40)}`
           } else if (kind === 'type') {
@@ -875,6 +911,13 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
               throw new Error(`check failed (${failed.join('; ')})`)
             }
             detail = `${result.checks.length} check(s) passed`
+          } else if (kind === 'snapshot') {
+            const snapshot = await browser.snapshot(session, exec.signal)
+            const projected = { url: snapshot.url, ...snapshot.title !== undefined ? { title: snapshot.title } : {}, elements: snapshot.elements.map(el => projectElement(el)) }
+            const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+            rememberObservationRefs(state, taskKey(exec), session, projected.url, 'snapshot', projected.elements as readonly { ref: number; kind: string; label: string; selector?: string; frame?: boolean }[], epoch)
+            const text = formatSnapshot({ ...projected, truncated: snapshot.truncated, ...snapshot.blank !== undefined ? { blank: snapshot.blank } : {}, ...snapshot.note !== undefined ? { note: snapshot.note } : {}, ...snapshot.canvas !== undefined ? { canvas: snapshot.canvas } : {} }, {})
+            detail = text.length <= 4000 ? text : `${text.slice(0, 4000)}\n(snapshot step truncated; call dsh_browser_snapshot for the full ref list)`
           }
           if (dispatchable.has(kind)) dispatched = true
           const url = await currentUrl()
@@ -916,7 +959,7 @@ const isReadMethod = (method: unknown): boolean => method === undefined || /^(GE
 export interface DataSources {
   readonly url: string
   readonly embedded: readonly { name: string; bytes: number; parsed?: boolean; keys?: readonly string[]; arrays?: readonly { path: string; length: number }[] }[]
-  readonly apis: readonly { method: string; url: string; status: number; type?: string; calls?: number }[]
+  readonly apis: readonly { method: string; url: string; status: number; type?: string; calls?: number; endpoint?: number }[]
   readonly resources: readonly { url: string; initiator?: string; bytes?: number }[]
   readonly declared: readonly { from: string; url: string }[]
 }
@@ -935,7 +978,7 @@ export function formatDataSources(found: DataSources): string {
   }
   if (found.apis.length > 0) {
     lines.push('APIs the page called:')
-    for (const row of found.apis) lines.push(`  ${row.method} ${row.status}${row.type ? ` ${row.type}` : ''}${row.calls !== undefined && row.calls > 1 ? ` ×${row.calls}` : ''} ${row.url}`)
+    for (const row of found.apis) lines.push(`  ${row.endpoint !== undefined && row.endpoint > 0 ? `[#${row.endpoint}] ` : ''}${row.method} ${row.status}${row.type ? ` ${row.type}` : ''}${row.calls !== undefined && row.calls > 1 ? ` ×${row.calls}` : ''} ${row.url}`)
   }
   if (found.resources.length > 0) {
     lines.push('Data-like resources (resource timing, includes requests before the probe):')

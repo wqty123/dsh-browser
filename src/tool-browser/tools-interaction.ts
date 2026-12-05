@@ -8,6 +8,7 @@ import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, executi
 import { effectProperties, pageFingerprint, observedEffect, effectText, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
 import { executeDownloadHandoff, planDownloadHandoff } from './download-handoff.ts'
 import { createHash, randomUUID } from 'node:crypto'
+import { resolveTargetRef } from './refs.ts'
 
 /**
  * Read a target's `index`, refusing the values that cannot mean anything.
@@ -160,15 +161,16 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_click',
-    description: 'Click in the shared browser. Prefer target {by: css|text|xpath, value, index?}: the element is located from the DOM, scrolled into view, and clicked at its centre — no image input needed, and the only form that works without vision. Alternatively x/y viewport coordinates, meaningful only after a vision model located the element on a dsh_browser_screenshot; refused under the non-visual strategy. Provide exactly one of target or x/y.',
+    description: 'Click an element by ref (for example e12), selector, text, or XPath. Use refs from the latest snapshot/a11y when available; use x/y coordinates only for screenshot-derived or canvas targets. The element is located in the DOM, scrolled into view, and clicked at its centre. Provide exactly one of target or x/y.',
     parameters: {
       target: {
         type: 'object',
         additionalProperties: false,
         properties: {
           by: { type: 'string', enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches visible text or accessible labels, exact first then contains; multiple visible logical matches are refused unless index explicitly chooses one.' },
-          value: { type: 'string', required: true, description: 'The CSS selector, visible text, or XPath expression.' },
+          value: { type: 'string', description: 'The CSS selector, visible text, or XPath expression. Omit when ref is passed.' },
           index: { type: 'number', description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
+          ref: { type: 'json', description: 'Element reference printed by the latest dsh_browser_snapshot/a11y/find/locate (for example e3, ref=e3, [ref=3], or 3). Do not combine with by/value.' },
         },
         description: 'Locate the element semantically and click it (css/text/xpath).',
       },
@@ -185,8 +187,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       assertAllowed(state, 'dsh_browser_click', taskKey(exec))
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: string; value?: string; index?: number } | undefined
+      const key = taskKey(exec)
+      const session = await ensureSession(browser, state, key, agentOf(exec))
+      const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown } | undefined, exec.signal, 'dsh_browser_click')
       // A target whose value is empty is a caller mistake, not a request to fall back.
       // Degrading silently sent typed text to whatever held focus — possibly a password
       // field — or dropped the semantic target in favour of coordinates.
@@ -209,7 +212,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         }
         await browser.click(session, { x: args.x, y: args.y }, exec.signal)
       }
-      return { clicked: true, ...await observedEffect(browser, session, before) }
+      return { clicked: true, ...await observedEffect(browser, session, before, { action: 'click', target: args.target ?? (typeof args.x === 'number' ? { x: args.x, y: args.y ?? 0 } : null) }) }
     },
   }))
 
@@ -261,13 +264,13 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const intervalMs = typeof args.intervalMs === 'number' ? args.intervalMs : undefined
       const before = await pageFingerprint(browser, session)
       const result = await browser.clickSequence(session, { points, ...intervalMs === undefined ? {} : { intervalMs } })
-      return { ...result, ...await observedEffect(browser, session, before) }
+      return { ...result, ...await observedEffect(browser, session, before, { action: 'click', target: points.map(point => [point.x, point.y]) }) }
     },
   }))
 
   tools.push(defineTool({
     name: 'dsh_browser_type',
-    description: 'Type text into the focused element of the shared browser, or into a located element (pass target {by: css|text|xpath, value, index?} to focus it first). Text is inserted at the focus via CDP Input.insertText. For setting whole field values (and React-controlled inputs) prefer dsh_browser_set_value; use dsh_browser_key for Enter/Tab/arrows.',
+    description: 'Type text into the focused editable element, or focus a target first. Use for autocomplete, key handlers, or fields that depend on keyboard input; use fill/set_value to replace a targeted field value. Returns readback verification when available.',
     parameters: {
       text: { type: 'string', required: true, description: 'The text to insert.' },
       target: {
@@ -275,15 +278,16 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         additionalProperties: false,
         properties: {
           by: { type: 'string', enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css).' },
-          value: { type: 'string', required: true, description: 'The CSS selector, visible text, or XPath expression.' },
+          value: { type: 'string', description: 'The CSS selector, visible text, or XPath expression. Omit when ref is passed.' },
           index: { type: 'number', description: '0-based index of the match (default 0).' },
+          ref: { type: 'json', description: 'Element reference printed by the latest dsh_browser_snapshot/a11y/find/locate (for example e3, ref=e3, [ref=3], or 3). Do not combine with by/value.' },
         },
-        description: 'Focus this element first, then type (css/text/xpath).',
+        description: 'Focus this element first, then type; locate it by snapshot/a11y ref or css/text/xpath.',
       },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { typed: { type: 'boolean', required: true }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: value.typed ? `Typed ${String(_args.text).length} chars.` + effectText(value) : 'Type failed.' }],
+      schema: { type: 'object', additionalProperties: false, properties: { typed: { type: 'boolean', required: true }, readbackVerified: { type: 'boolean' }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: value.typed ? `Typed ${String(_args.text).length} chars.${value.readbackVerified === false ? ' Readback did not match; re-observe the field.' : value.readbackVerified === true ? ' Readback verified.' : ''}` + effectText(value) : 'Type failed.' }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -291,18 +295,19 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       assertAllowed(state, 'dsh_browser_type', taskKey(exec))
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: string; value?: string; index?: number } | undefined
+      const key = taskKey(exec)
+      const session = await ensureSession(browser, state, key, agentOf(exec))
+      const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown } | undefined, exec.signal, 'dsh_browser_type')
       // A target whose value is empty is a caller mistake, not a request to fall back.
       // Degrading silently sent typed text to whatever held focus — possibly a password
       // field — or dropped the semantic target in favour of coordinates.
       if (target !== undefined && typeof target.value === 'string' && target.value === '') {
-        throw new Error('target.value is empty; pass a css selector, visible text or XPath, or omit target entirely to use x/y')
+        throw new Error('target.value is empty; pass a css selector, visible text or XPath, or omit target entirely to type into the focused editable element')
       }
       const index = targetIndex(target)
       const before = await pageFingerprint(browser, session)
       if (target !== undefined && typeof target.value === 'string' && target.value !== '') {
-        await browser.type(session, {
+        const typed = await browser.type(session, {
           text: args.text,
           target: {
             by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
@@ -310,10 +315,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
             ...index !== undefined ? { index } : {},
           },
         }, exec.signal)
-      } else {
-        await browser.type(session, { text: args.text }, exec.signal)
+        return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await observedEffect(browser, session, before, { action: 'type', target }) }
       }
-      return { typed: true, ...await observedEffect(browser, session, before) }
+      const typed = await browser.type(session, { text: args.text }, exec.signal)
+      return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await observedEffect(browser, session, before, { action: 'type', target }) }
     },
   }))
 
@@ -346,7 +351,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...args.toTop === true ? { toTop: true } : {},
         ...args.toBottom === true ? { toBottom: true } : {},
       }, exec.signal)
-      return { scrolled: true, ...await observedEffect(browser, session, before) }
+      return { scrolled: true, ...await observedEffect(browser, session, before, { action: 'scroll', target: args.selector ?? (args.toTop === true ? 'top' : args.toBottom === true ? 'bottom' : { deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 }) }) }
     },
   }))
 
@@ -369,13 +374,13 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const before = await pageFingerprint(browser, session)
       await browser.key(session, { key: args.key }, exec.signal)
-      return { pressed: true, ...await observedEffect(browser, session, before) }
+      return { pressed: true, ...await observedEffect(browser, session, before, { action: 'key', target: args.key }) }
     },
   }))
 
   tools.push(defineTool({
     name: 'dsh_browser_fill',
-    description: 'Fill a form in one batch: each field takes a CSS selector or name/label/placeholder text plus its value (boolean for checkbox/radio; option value or visible text for selects and radio groups). The native setter plus input/change events fire, so React/Vue controlled inputs update. Optionally submit the form. Prefer this over hand-written dsh_browser_execute; per-field failures are reported instead of throwing.',
+    description: 'Fill form fields by intent in one batch. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the executor chooses the control-specific setter and fires input/change events so React/Vue controlled inputs update. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
     parameters: {
       fields: {
         type: 'array',
@@ -385,6 +390,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           additionalProperties: true,
           properties: {
             selector: { type: 'string', description: 'CSS selector; when present, candidates are scoped to it.' },
+            ref: { type: 'json', description: 'Element reference printed by the latest dsh_browser_snapshot or dsh_browser_a11y.' },
             name: { type: 'string', description: 'Match by the field\'s name attribute.' },
             label: { type: 'string', description: 'Match by associated <label> text or aria-label.' },
             placeholder: { type: 'string', description: 'Match by placeholder text.' },
@@ -415,6 +421,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
             },
           },
           submitted: { type: 'boolean', required: true },
+          ...effectProperties,
         },
       },
       render: (_args, value) => [{
@@ -426,7 +433,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           const head = failed.length === 0
             ? `Filled ${fields.length}/${fields.length} fields${value.submitted ? ' and submitted the form' : ''}.`
             : `Filled ${fields.length - failed.length}/${fields.length} fields; ${failed.length} failed:`
-          return head + '\n' + lines.join('\n')
+          return head + '\n' + lines.join('\n') + effectText(value)
         })(),
       }],
     },
@@ -441,24 +448,34 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       if (requested.length > maxFillFields) {
         throw new Error(`dsh_browser_fill: ${requested.length} fields in one call exceeds the ${maxFillFields}-field limit; split it into several calls so each one can report per-field results instead of timing out as a batch`)
       }
-      const fields = requested.map((f: { selector?: string; name?: string; label?: string; placeholder?: string; kind?: string; value?: string }) => {
+      const fields: Array<{ selector?: string; name?: string; label?: string; placeholder?: string; kind?: 'text' | 'textarea' | 'checkbox' | 'radio' | 'select'; value: string | boolean | number }> = []
+      for (const f of requested as Array<{ selector?: string; name?: string; label?: string; placeholder?: string; kind?: string; value?: string; ref?: unknown }>) {
         // A missing value is a caller mistake, not a request to clear the field. Turning
         // it into '' silently unchecks a checkbox or empties a text input while the tool
         // still reports success, so it fails loudly. The schema marks value required, but
         // a call can still arrive without it.
         if (f.value === undefined) {
-          const matcher = f.selector ?? f.name ?? f.label ?? f.placeholder ?? '(no matcher)'
+          const matcher = f.selector ?? f.name ?? f.label ?? f.placeholder ?? (f.ref !== undefined ? `ref ${String(f.ref)}` : '(no matcher)')
           throw new Error(`dsh_browser_fill: field "${matcher}" has no "value"; pass one (use "false" to uncheck, or "" to clear deliberately)`)
         }
-        return {
-          ...f.selector !== undefined ? { selector: f.selector } : {},
+        let selector = f.selector
+        let label = f.label
+        if (f.ref !== undefined) {
+          const resolved = await resolveTargetRef(browser as never, state, taskKey(exec), session, { ref: f.ref }, exec.signal, 'dsh_browser_fill')
+          if (resolved?.index !== undefined) throw new Error('dsh_browser_fill: this ref resolves to a duplicate semantic target in batch fill; use dsh_browser_set_value with the same ref so the occurrence index is preserved')
+          if (resolved?.by === 'css') selector = resolved.value
+          else if (resolved !== undefined) label = resolved.value
+        }
+        fields.push({
+          ...selector !== undefined ? { selector } : {},
           ...f.name !== undefined ? { name: f.name } : {},
-          ...f.label !== undefined ? { label: f.label } : {},
+          ...label !== undefined ? { label } : {},
           ...f.placeholder !== undefined ? { placeholder: f.placeholder } : {},
           ...f.kind !== undefined ? { kind: f.kind as 'text' | 'textarea' | 'checkbox' | 'radio' | 'select' } : {},
           value: parseFillValue(f.value),
-        }
-      })
+        })
+      }
+      const before = await pageFingerprint(browser, session)
       const result = await browser.fillForm(session, {
         fields,
         ...args.submit === true ? { submit: true } : {},
@@ -466,6 +483,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return {
         fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {} })),
         submitted: result.submitted,
+        ...await observedEffect(browser, session, before, { action: 'fill', target: { fields: fields.length, submit: args.submit === true } }),
       }
     },
   }))
@@ -479,15 +497,16 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     additionalProperties: false as const,
     properties: {
       by: { type: 'string' as const, enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches visible text or accessible labels, exact first then contains; multiple visible logical matches are refused unless index explicitly chooses one.' },
-      value: { type: 'string' as const, required: true as const, description: 'The CSS selector, visible text, or XPath expression.' },
+      value: { type: 'string' as const, description: 'The CSS selector, visible text, or XPath expression. Omit when ref is passed.' },
       index: { type: 'number' as const, description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
+      ref: { type: 'json' as const, description: 'Element reference printed by the latest dsh_browser_snapshot/a11y/find/locate (for example e3, ref=e3, [ref=3], or 3). Do not combine with by/value.' },
     },
-    description: 'Locate the element (css/text/xpath).',
+    description: 'Locate the element by snapshot/a11y ref, or css/text/xpath.',
   }
 
   tools.push(defineTool({
     name: 'dsh_browser_set_value',
-    description: 'Set the value of ONE input/textarea/select/contenteditable, located by css/text/xpath. Uses the native setter plus input/change events, so React/Vue controlled inputs update correctly. For selects pass the option value or visible text. For a whole form at once prefer dsh_browser_fill.',
+    description: 'Set the value of ONE input/textarea/select/contenteditable, located by snapshot/a11y ref or css/text/xpath. Uses the native setter plus input/change events, so React/Vue controlled inputs update correctly. For selects pass the option value or visible text. For a whole form at once prefer dsh_browser_fill.',
     parameters: {
       target: targetParam,
       value: { type: 'string', required: true, description: 'The value to set (string form; numbers/booleans accepted).' },
@@ -499,9 +518,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         properties: {
           method: { type: 'string', required: true, description: 'How the value was applied: input/textarea/select/contenteditable.' },
           value: { type: 'string', required: true },
+          ...effectProperties,
         },
       },
-      render: (_args, value) => [{ type: 'text', text: `Set via ${value.method}.` }],
+      render: (_args, value) => [{ type: 'text', text: `Set via ${value.method}.` + effectText(value) }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates a field; exclusive within a task
@@ -510,7 +530,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: string; value: string; index?: number }
+      const key = taskKey(exec)
+      const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_set_value')
+      if (target === undefined) throw new Error('dsh_browser_set_value: target is required')
+      const before = await pageFingerprint(browser, session)
       const result = await browser.setValue(session, {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
@@ -519,20 +542,20 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         value: parseFillValue(args.value),
       }, exec.signal)
-      return { method: result.method, value: result.value }
+      return { method: result.method, value: result.value, ...await observedEffect(browser, session, before, { action: 'set_value', target }) }
     },
   }))
 
   tools.push(defineTool({
     name: 'dsh_browser_check',
-    description: 'Check (or uncheck, with checked=false) a checkbox or radio button, located by css/text/xpath.',
+    description: 'Check (or uncheck, with checked=false) a checkbox or radio button, located by snapshot/a11y ref or css/text/xpath.',
     parameters: {
       target: targetParam,
       checked: { type: 'boolean', description: 'Desired state (default true = check).' },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { checked: { type: 'boolean', required: true } } },
-      render: (_args, value) => [{ type: 'text', text: value.checked ? 'Checked.' : 'Unchecked.' }],
+      schema: { type: 'object', additionalProperties: false, properties: { checked: { type: 'boolean', required: true }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: (value.checked ? 'Checked.' : 'Unchecked.') + effectText(value) }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates a field; exclusive within a task
@@ -541,7 +564,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: string; value: string; index?: number }
+      const key = taskKey(exec)
+      const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_check')
+      if (target === undefined) throw new Error('dsh_browser_check: target is required')
+      const before = await pageFingerprint(browser, session)
       const result = await browser.check(session, {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
@@ -550,13 +576,13 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         ...args.checked !== undefined ? { checked: args.checked } : {},
       }, exec.signal)
-      return { checked: result.checked }
+      return { checked: result.checked, ...await observedEffect(browser, session, before, { action: 'check', target }) }
     },
   }))
 
   tools.push(defineTool({
     name: 'dsh_browser_select',
-    description: 'Select one option of a <select>, located by css/text/xpath — by option value, visible text, or 0-based index (provide exactly one).',
+    description: 'Select one option of a <select>, located by snapshot/a11y ref or css/text/xpath — by option value, visible text, or 0-based index (provide exactly one).',
     parameters: {
       target: targetParam,
       optionValue: { type: 'string', description: 'Match the option by its value attribute.' },
@@ -570,9 +596,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         properties: {
           value: { type: 'string', required: true },
           text: { type: 'string', required: true },
+          ...effectProperties,
         },
       },
-      render: (_args, value) => [{ type: 'text', text: `Selected "${value.text}".` }],
+      render: (_args, value) => [{ type: 'text', text: `Selected "${value.text}".` + effectText(value) }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates a field; exclusive within a task
@@ -581,7 +608,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: string; value: string; index?: number }
+      const key = taskKey(exec)
+      const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_select')
+      if (target === undefined) throw new Error('dsh_browser_select: target is required')
+      const before = await pageFingerprint(browser, session)
       const result = await browser.selectOption(session, {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
@@ -592,19 +622,19 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...args.optionText !== undefined ? { optionText: args.optionText } : {},
         ...args.optionIndex !== undefined ? { optionIndex: args.optionIndex } : {},
       }, exec.signal)
-      return { value: result.value, text: result.text }
+      return { value: result.value, text: result.text, ...await observedEffect(browser, session, before, { action: 'select', target }) }
     },
   }))
 
   tools.push(defineTool({
     name: 'dsh_browser_clear',
-    description: 'Clear an input/textarea/contenteditable, or uncheck a checkbox/radio, located by css/text/xpath.',
+    description: 'Clear an input/textarea/contenteditable, or uncheck a checkbox/radio, located by snapshot/a11y ref or css/text/xpath.',
     parameters: {
       target: targetParam,
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { cleared: { type: 'boolean', required: true } } },
-      render: (_args, value) => [{ type: 'text', text: value.cleared ? 'Cleared.' : 'Failed.' }],
+      schema: { type: 'object', additionalProperties: false, properties: { cleared: { type: 'boolean', required: true }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: (value.cleared ? 'Cleared.' : 'Failed.') + effectText(value) }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates a field; exclusive within a task
@@ -613,7 +643,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: string; value: string; index?: number }
+      const key = taskKey(exec)
+      const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_clear')
+      if (target === undefined) throw new Error('dsh_browser_clear: target is required')
+      const before = await pageFingerprint(browser, session)
       await browser.clearField(session, {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
@@ -621,13 +654,13 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           ...target.index !== undefined ? { index: target.index } : {},
         },
       }, exec.signal)
-      return { cleared: true }
+      return { cleared: true, ...await observedEffect(browser, session, before, { action: 'clear', target }) }
     },
   }))
 
   tools.push(defineTool({
     name: 'dsh_browser_get_value',
-    description: 'Read the current value of one input/textarea/select/contenteditable, located by css/text/xpath. Use to VERIFY that a fill worked (e.g. before submitting).',
+    description: 'Read the current value of one input/textarea/select/contenteditable, located by snapshot/a11y ref or css/text/xpath. Use to verify that a fill worked before submitting.',
     parameters: {
       target: targetParam,
     },
@@ -654,7 +687,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: string; value: string; index?: number }
+      const key = taskKey(exec)
+      const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_get_value')
+      if (target === undefined) throw new Error('dsh_browser_get_value: target is required')
       const result = await browser.getValue(session, {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
@@ -906,9 +941,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_hover',
-    description: 'Scroll an element into view and move the browser pointer to its centre. Supports CSS hover styles and JavaScript mouseover handlers. Use before reading or clicking a hover menu.',
+    description: 'Scroll an element into view by snapshot/a11y ref or css/text/xpath and move the browser pointer to its centre. Supports CSS hover styles and JavaScript mouseover handlers. Use before reading or clicking a hover menu.',
     parameters: {
-      target: { type: 'object', required: true, additionalProperties: true, description: 'The element: {by: "css"|"text"|"xpath", value}.' },
+      target: { type: 'object', required: true, additionalProperties: true, description: 'The element: {ref} from snapshot/a11y, or {by: "css"|"text"|"xpath", value}.' },
       settleMs: { type: 'number', description: 'How long to let the menu appear before returning (default 150).' },
     },
     output: {
@@ -922,9 +957,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const target = args.target as { by?: unknown; value?: unknown; index?: unknown }
+      const target = await resolveTargetRef(browser as never, state, taskKey(exec), session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_hover')
       const by = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
-      if (typeof target?.value !== 'string' || target.value === '') throw new Error('dsh_browser_hover: target.value is required')
+      if (target === undefined || typeof target.value !== 'string' || target.value === '') throw new Error('dsh_browser_hover: target.value is required unless target.ref cites a snapshot/a11y element')
       await installProbe(browser, session, exec.signal)
       const where = await probe<{ x?: number; y?: number; described?: string; error?: string } | null>(browser, session, 'find', [{ [by]: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }, true], exec.signal)
       if (typeof where?.error === 'string') throw new Error(where.error)

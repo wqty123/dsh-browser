@@ -123,6 +123,8 @@ export interface ToolBrowserState {
   fileGrantsByTask: Map<string, Map<string, BrowserFileGrant>>
   /** Last trusted-human-input generation observed by dsh_browser_state for one task. */
   humanGenerationByTask: Map<string, number>
+  /** Latest snapshot/a11y ref generation per task/session. */
+  observationRefs: Map<string, unknown>
 }
 
 export function createState(authority?: SessionAuthority): ToolBrowserState {
@@ -135,11 +137,12 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
       state.humanGenerationByTask.delete(event.key)
       state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
       state.fileGrantsByTask.delete(event.key)
+      state.observationRefs.delete(`${event.key}\0${String(event.session)}`)
     },
   })
   state = {
     authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(), humanGenerationByTask: new Map(),
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(), humanGenerationByTask: new Map(), observationRefs: new Map(),
   }
   return state
 }

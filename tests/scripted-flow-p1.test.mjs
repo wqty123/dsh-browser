@@ -1,5 +1,5 @@
 /**
- * Browser Use P1: dsh_browser_code end to end on a real headless Chromium against local fixture
+ * Scripted-flow P1: dsh_browser_code end to end on a real headless Chromium against local fixture
  * pages (complex forms, pagination, file upload, OAuth manual takeover, Shadow DOM, Canvas and
  * cell timeout/cancel). Gated on DSH_TEST_CHROME like the other real-browser suites.
  */
@@ -9,7 +9,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
-import { codeBrowser, downloadFixtureBytes, fixtureSite, ITEMS } from './fixtures/browser-use-e2e.mjs'
+import { codeBrowser, downloadFixtureBytes, fixtureSite, ITEMS } from './fixtures/scripted-flow-e2e.mjs'
 
 const skip = process.env.DSH_TEST_CHROME ? false : 'DSH_TEST_CHROME not set'
 const ok = result => { assert.equal(result.ok, true, result.output); return result }
