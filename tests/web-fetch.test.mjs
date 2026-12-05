@@ -211,8 +211,8 @@ test('web_fetch tool validates headers and schema extraction input', async () =>
     const exec = { agent: { id: 'validate-test', session: { header: { cwd: process.cwd() } } } }
     await assert.rejects(tools.get('dsh_browser_web_fetch').execute({ url: fixture.url, headers: { 'x-test': 1 } }, exec), /invalid_headers/)
     await assert.rejects(tools.get('dsh_browser_web_fetch').execute({ url: fixture.url, schema: { title: 'title' } }, exec), /schema extraction requires a JSON response/)
-    await assert.rejects(tools.get('dsh_browser_web_fetch_batch').execute({ urls: [] }, exec), /1-10/)
-    await assert.rejects(tools.get('dsh_browser_web_fetch_batch').execute({ urls: Array.from({ length: 11 }, (_, i) => `https://example.test/${i}`) }, exec), /at most 10/)
+    await assert.rejects(tools.get('dsh_browser_web_fetch_batch').execute({ urls: [] }, exec), /1-25/)
+    await assert.rejects(tools.get('dsh_browser_web_fetch_batch').execute({ urls: Array.from({ length: 26 }, (_, i) => `https://example.test/${i}`) }, exec), /at most 25/)
   } finally { await fixture.close() }
 })
 
@@ -272,4 +272,49 @@ test('web_fetch_batch renderer covers artifact, text, extraction, truncation and
 
 test('web_fetch evaluates a public DNS answer before the network attempt', async () => {
   await assert.rejects(runWebFetch({ ...spec('http://dns.google:1/'), allowPrivateNetwork: false, timeoutMs: 300 }), /web_fetch:/)
+})
+
+test('web_fetch sends explicit byte ranges and reports range evidence', async () => {
+  const fixture = await serve((req, res) => {
+    assert.equal(req.headers.range, 'bytes=2-5')
+    res.writeHead(206, { 'content-type': 'text/plain', 'content-range': 'bytes 2-5/10' })
+    res.end('cdef')
+  })
+  try {
+    const out = await runWebFetch({ ...spec(fixture.url), range: '2-5' })
+    assert.equal(out.status, 206)
+    assert.equal(out.text, 'cdef')
+    assert.equal(out.range, 'bytes=2-5')
+    assert.equal(out.rangeIgnored, false)
+    assert.equal(out.contentRange, 'bytes 2-5/10')
+    assert.equal(out.headers['content-range'], 'bytes 2-5/10')
+    await assert.rejects(runWebFetch({ ...spec(fixture.url), range: '9-2' }), error => {
+      assert.equal(error.errorClass, 'invalid_range')
+      return true
+    })
+  } finally { await fixture.close() }
+})
+
+test('web_fetch explicit per-task cache reuses and refreshes bounded GET evidence', async () => {
+  let hits = 0
+  const fixture = await serve((req, res) => {
+    hits += 1
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ hit: hits }))
+  })
+  try {
+    const base = { ...spec(fixture.url), cacheKey: 'cache-test', cacheTtlMs: 5000 }
+    const first = await runWebFetch({ ...base, cache: 'reuse' })
+    const second = await runWebFetch({ ...base, cache: 'reuse' })
+    const third = await runWebFetch({ ...base, cache: 'refresh' })
+    assert.equal(first.json.hit, 1)
+    assert.equal(second.json.hit, 1)
+    assert.equal(second.cached, true)
+    assert.equal(typeof second.cacheAgeMs, 'number')
+    assert.equal(third.json.hit, 2)
+    assert.equal(third.cached, undefined)
+    assert.equal(hits, 2)
+    const uncached = await runWebFetch({ ...base, cache: 'off' })
+    assert.equal(uncached.json.hit, 3)
+  } finally { await fixture.close() }
 })

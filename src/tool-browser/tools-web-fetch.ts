@@ -103,7 +103,7 @@ function safeHeaders(headers: Headers): Record<string, string> {
   for (const [key, value] of headers) {
     const lower = key.toLowerCase()
     if (lower === 'set-cookie' || lower === 'authorization' || lower === 'proxy-authorization') out[key] = '[redacted]'
-    else if (['content-type', 'content-length', 'etag', 'last-modified', 'cache-control', 'content-encoding', 'content-language'].includes(lower)) out[key] = value
+    else if (['content-type', 'content-length', 'etag', 'last-modified', 'cache-control', 'content-encoding', 'content-language', 'content-range'].includes(lower)) out[key] = value
   }
   return out
 }
@@ -187,9 +187,61 @@ interface FetchSpec {
   readonly followRedirects: boolean
   readonly output: 'inline' | 'artifact' | 'auto'
   readonly allowPrivateNetwork: boolean
+  readonly range?: string
+  readonly cache?: 'off' | 'reuse' | 'refresh'
+  readonly cacheTtlMs?: number
+  readonly cacheKey?: string
 }
 
-export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promise<{
+function validRange(value: string): string {
+  if (!/^(?:\d+-\d*|-\d+)$/.test(value)) fail('invalid_range', `range must use start-end or -suffix byte syntax, got ${JSON.stringify(value)}`)
+  if (!value.startsWith('-')) {
+    const [start, end] = value.split('-')
+    if (end !== '' && Number(end) < Number(start)) fail('invalid_range', `range end ${end} is before start ${start}`)
+  }
+  return `bytes=${value}`
+}
+
+type WebFetchCacheResult = Awaited<ReturnType<typeof runWebFetchUnchecked>>
+const webFetchCache = new Map<string, { expires: number; created: number; result: WebFetchCacheResult }>()
+
+function cacheHeadersKey(headers: Record<string, string> | undefined): string {
+  return JSON.stringify(Object.entries(headers ?? {}).map(([key, value]) => [key.toLowerCase(), value]).sort((a, b) => a[0].localeCompare(b[0])))
+}
+
+function cacheKeyFor(spec: FetchSpec): string {
+  return [spec.cacheKey ?? 'global', spec.url, spec.format, cacheHeadersKey(spec.headers), spec.range ?? '', String(spec.maxBytes), String(spec.maxChars), String(spec.followRedirects), String(spec.allowPrivateNetwork)].join('\0')
+}
+
+function cachedWebFetchResult(key: string): WebFetchCacheResult | undefined {
+  const hit = webFetchCache.get(key)
+  if (hit === undefined) return undefined
+  if (hit.expires <= Date.now()) { webFetchCache.delete(key); return undefined }
+  const result = hit.result
+  return {
+    ...result,
+    ...result.bodyBytes !== undefined ? { bodyBytes: new Uint8Array(result.bodyBytes) } : {},
+    durationMs: 0,
+    cached: true,
+    cacheAgeMs: Date.now() - hit.created,
+  }
+}
+
+function storeWebFetchResult(key: string, result: WebFetchCacheResult, ttlMs: number): void {
+  if (result.status < 200 || result.status >= 300 || result.bodyBytes === undefined) return
+  webFetchCache.set(key, { expires: Date.now() + ttlMs, created: Date.now(), result: { ...result, bodyBytes: new Uint8Array(result.bodyBytes) } })
+  let total = 0
+  for (const entry of webFetchCache.values()) total += entry.result.bytes
+  while ((webFetchCache.size > 32 || total > 20_000_000) && webFetchCache.size > 0) {
+    const oldest = webFetchCache.keys().next()
+    if (oldest.done) break
+    const removed = webFetchCache.get(oldest.value)
+    total -= removed?.result.bytes ?? 0
+    webFetchCache.delete(oldest.value)
+  }
+}
+
+async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Promise<{
   status: number
   finalUrl: string
   redirected: boolean
@@ -203,9 +255,15 @@ export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promis
   headers: Record<string, string>
   sha256: string
   durationMs: number
+  range?: string
+  rangeIgnored?: boolean
+  contentRange?: string
+  cached?: boolean
+  cacheAgeMs?: number
   bodyBytes?: Uint8Array
 }> {
   const started = Date.now()
+  const rangeHeader = spec.range === undefined ? undefined : validRange(spec.range)
   let current: URL
   try { current = new URL(spec.url) } catch { fail('invalid_url', `cannot parse ${JSON.stringify(spec.url)}`) }
   if (current.protocol !== 'https:' && current.protocol !== 'http:') fail('blocked_scheme', `only http/https URLs are allowed, got ${current.protocol}`)
@@ -219,7 +277,7 @@ export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promis
       response = await fetchPinned(current, {
         method: 'GET',
         redirect: 'manual',
-        headers: { accept: '*/*', ...spec.headers },
+        headers: { accept: '*/*', ...spec.headers, ...rangeHeader !== undefined ? { range: rangeHeader } : {} },
         signal: combined,
       }, pinnedAddresses)
     } catch (error) {
@@ -282,6 +340,7 @@ export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promis
   } else if (format === 'text') {
     text = decoded
   }
+  const responseContentRange = response.headers.get('content-range')
   const truncated = text !== undefined && text.length > spec.maxChars
   if (truncated && text !== undefined) text = text.slice(0, spec.maxChars)
   return {
@@ -298,8 +357,24 @@ export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promis
     headers: safeHeaders(response.headers),
     sha256,
     durationMs: Date.now() - started,
+    ...rangeHeader !== undefined ? { range: rangeHeader, rangeIgnored: response.status === 200 } : {},
+    ...responseContentRange !== null ? { contentRange: responseContentRange } : {},
     bodyBytes: bytes,
   }
+}
+
+/** Run one bounded public fetch, optionally through the explicit per-task short-lived result cache. */
+export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promise<WebFetchCacheResult> {
+  const cacheMode = spec.cache ?? 'off'
+  const key = cacheKeyFor(spec)
+  const ttlMs = Math.max(1_000, Math.min(Number(spec.cacheTtlMs ?? 30_000), 300_000))
+  if (cacheMode === 'reuse') {
+    const hit = cachedWebFetchResult(key)
+    if (hit !== undefined) return hit
+  }
+  const result = await runWebFetchUnchecked(spec, signal)
+  if (cacheMode !== 'off') storeWebFetchResult(key, result, ttlMs)
+  return result
 }
 
 /** Define browser-outside Web fetch tools. */
@@ -307,7 +382,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   return [defineTool({
     name: 'dsh_browser_web_fetch',
-    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or bytes for binary content; use output=artifact for large content. GET only; it cannot submit or mutate. Raw artifacts are evidence inputs, not finished deliverables. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork. Failures use stable machine-readable BROWSER_WEB_FETCH_* error codes; batch rows also expose errorClass/errorCode.',
+    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or bytes for binary content; use output=artifact for large content. GET only; it cannot submit or mutate. Optional explicit byte ranges and short-lived per-task result caching are bounded evidence controls. Raw artifacts are evidence inputs, not finished deliverables. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork. Failures use stable machine-readable BROWSER_WEB_FETCH_* error codes; batch rows also expose errorClass/errorCode.',
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
       format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },
@@ -318,6 +393,9 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
       followRedirects: { type: 'boolean', description: 'Follow up to 5 redirects (default true).' },
       output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline returns text; artifact writes raw source bytes inside the task workspace and returns a path; auto chooses artifact for binary/oversize content.' },
       schema: { type: 'object', additionalProperties: true, description: 'Optional deterministic JSON projection: each output key maps to a dot/bracket path such as data.items[0].name. JSON responses only; missing values become null.' },
+      range: { type: 'string', description: 'Optional byte range such as 0-1023 or -1024. Sent as an HTTP Range header; a 200 response means the server ignored it.' },
+      cache: { type: 'string', enum: ['off', 'reuse', 'refresh'], description: 'off disables plugin result caching (default); reuse returns a fresh cached response for the same request in this task; refresh bypasses and replaces it.' },
+      cacheTtlMs: { type: 'number', description: 'Cache freshness window when cache is enabled (default 30000, max 300000).' },
     },
     output: {
       schema: {
@@ -338,10 +416,16 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
           headers: { type: 'object', additionalProperties: true, required: true },
           sha256: { type: 'string', required: true },
           durationMs: { type: 'number', required: true },
+          range: { type: 'string' },
+          rangeIgnored: { type: 'boolean' },
+          contentRange: { type: 'string' },
+          cached: { type: 'boolean' },
+          cacheAgeMs: { type: 'number' },
         },
       },
       render: (_args, value) => {
-        const head = `${String(value.status)} ${String(value.finalUrl)} (${String(value.bytes)} bytes, ${String(value.format)}, sha256 ${String(value.sha256).slice(0, 12)})`
+        const evidence = `${value.cached === true ? ', cache hit' : ''}${typeof value.range === 'string' ? `, range ${String(value.range)}${value.rangeIgnored === true ? ' ignored' : ''}` : ''}`
+        const head = `${String(value.status)} ${String(value.finalUrl)} (${String(value.bytes)} bytes, ${String(value.format)}${evidence}, sha256 ${String(value.sha256).slice(0, 12)})`
         if (typeof value.artifactPath === 'string') return [{ type: 'text', text: `${head}\nartifact: ${value.artifactPath}` }]
         if (value.extracted !== undefined) return [{ type: 'text', text: `${head}\n${JSON.stringify(value.extracted)}` }]
         if (typeof value.text === 'string') return [{ type: 'text', text: `${head}\n${value.text}${value.truncated === true ? '\n(truncated; use output=artifact or raise maxChars)' : ''}` }]
@@ -367,6 +451,10 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
         followRedirects: args.followRedirects !== false,
         output: (args.output ?? 'auto') as FetchSpec['output'],
         allowPrivateNetwork: scope.config.webFetchAllowPrivateNetwork === true,
+        ...typeof args.range === 'string' ? { range: args.range } : {},
+        cache: (args.cache ?? 'off') as 'off' | 'reuse' | 'refresh',
+        cacheTtlMs: Number(args.cacheTtlMs ?? 30_000),
+        cacheKey: taskKey(exec),
       }, exec.signal)
       let extracted: Record<string, JsonValue> | undefined
       if (args.schema !== undefined) {
@@ -385,9 +473,9 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
     },
   }), defineTool({
     name: 'dsh_browser_web_fetch_batch',
-    description: 'Fetch up to 10 independent public URLs in parallel without browser cookies. Use after the URL list is known for pagination, detail pages or public APIs; one failed URL does not cancel the others. GET only, same private-network and artifact rules as dsh_browser_web_fetch. Raw artifacts are evidence inputs, not finished deliverables.',
+    description: 'Fetch up to 25 independent public URLs in parallel without browser cookies. Use after the URL list is known for pagination, detail pages or public APIs; one failed URL does not cancel the others. GET only, same private-network and artifact rules as dsh_browser_web_fetch. Raw artifacts are evidence inputs, not finished deliverables.',
     parameters: {
-      urls: { type: 'array', items: { type: 'string' }, required: true, description: 'Absolute http/https URLs (1-10). Each is fetched independently; per-URL errors are returned in-place.' },
+      urls: { type: 'array', items: { type: 'string' }, required: true, description: 'Absolute http/https URLs (1-25). Each is fetched independently; per-URL errors are returned in-place.' },
       format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format applied to every URL (default auto).' },
       timeoutMs: { type: 'number', description: 'Per-URL fetch timeout (default 15000, capped by tool timeout).' },
       maxBytes: { type: 'number', description: 'Per-URL hard body limit (default 1000000, max 10000000).' },
@@ -395,6 +483,9 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
       followRedirects: { type: 'boolean', description: 'Follow up to 5 redirects per URL (default true).' },
       output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline returns text; artifact writes raw source bytes inside the task workspace; auto chooses artifact for binary content.' },
       schema: { type: 'object', additionalProperties: true, description: 'Optional deterministic JSON projection applied to every JSON response; missing values become null.' },
+      range: { type: 'string', description: 'Optional byte range applied to every URL, such as 0-1023 or -1024.' },
+      cache: { type: 'string', enum: ['off', 'reuse', 'refresh'], description: 'Per-task result caching applied independently to every URL (default off).' },
+      cacheTtlMs: { type: 'number', description: 'Cache freshness window when cache is enabled (default 30000, max 300000).' },
     },
     output: {
       schema: {
@@ -417,8 +508,8 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
     async execute(args, exec) {
       assertAllowed(state, 'dsh_browser_web_fetch_batch', taskKey(exec))
       const urls = Array.isArray(args.urls) ? args.urls.map(String).filter(url => url !== '') : []
-      if (urls.length === 0) fail('invalid_urls', 'urls must contain 1-10 absolute http/https URLs')
-      if (urls.length > 10) fail('invalid_urls', `at most 10 URLs per batch, got ${urls.length}`)
+      if (urls.length === 0) fail('invalid_urls', 'urls must contain 1-25 absolute http/https URLs')
+      if (urls.length > 25) fail('invalid_urls', `at most 25 URLs per batch, got ${urls.length}`)
       const results: Array<Record<string, unknown>> = Array.from({ length: urls.length }, () => ({}))
       let cursor = 0
       const workspace = await workspaceFor(ctx, exec)
@@ -436,6 +527,10 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
               followRedirects: args.followRedirects !== false,
               output: (args.output ?? 'auto') as FetchSpec['output'],
               allowPrivateNetwork: scope.config.webFetchAllowPrivateNetwork === true,
+              ...typeof args.range === 'string' ? { range: args.range } : {},
+              cache: (args.cache ?? 'off') as 'off' | 'reuse' | 'refresh',
+              cacheTtlMs: Number(args.cacheTtlMs ?? 30_000),
+              cacheKey: taskKey(exec),
             }, exec.signal)
             let extracted: Record<string, JsonValue> | undefined
             if (args.schema !== undefined) {
