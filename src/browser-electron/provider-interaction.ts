@@ -9,6 +9,7 @@ import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, TARGET_SCRIPT_GRACE_MS
 import { ProviderObservation } from './provider-observation.ts'
 import { fillFormScript } from './fill-form-script.ts'
 import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
+import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
 import { getValuePageOperation, type GetValueOperationHost } from './provider-get-value-operation.ts'
@@ -257,8 +258,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     signal?: AbortSignal,
   ): Promise<void> {
     const s = this.session(session)
-    // The view the locate runs against. It can stop being the session's active view while
-    // the locate waits (see prepareTarget), so every dispatch below re-reads the live one.
+    // The locate view can change while waiting; dispatch below re-reads the live one.
     const locateHandle = this.activeTab(s).handle
     signal?.throwIfAborted()
     let x = 0
@@ -286,8 +286,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
           requestAnimationFrame(() => { clearTimeout(timer); finish() })
         })
         const position = () => ({ rect: absRect(el), x: scrollX, y: scrollY })
-        // Smooth scrolling can outlive the key command. Wait for stable scroll/target geometry,
-        // bounded so continuous user scrolling cannot block every click forever.
+        // Wait briefly for stable scroll/target geometry before clicking.
         const settledPosition = async () => {
           let previous = position()
           let stableFrames = 0
@@ -339,8 +338,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       x = Number(out.x)
       y = Number(out.y)
     } else {
-      // Non-visual mode refuses coordinates because they cannot have come from current sight;
-      // requiring a semantic target turns a silent mis-click into an actionable instruction.
+      // Non-visual mode refuses coordinate clicks; semantic targets remain actionable.
       if (this.executionSource !== undefined && this.executionSource.live().preferences.vision.strategy === 'nonVisual') {
         throw new BrowserError(
           'browser: the configured non-visual strategy refuses coordinate clicks — pass a semantic target instead, e.g. target { by: "text", value: "Sign in" }, which locates the element from the DOM and clicks its centre',
@@ -437,8 +435,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // One barrier for the whole run: cheap, and it is the view that needs a surface, not each press.
     const handle = await this.present(s, signal)
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
-    // 40 ms is above one frame at 30 fps, which is what keeps the page from reading two presses as a
-    // double click. Faster runs were measured dropping presses outright.
+    // 40 ms avoids both dropped presses and accidental double-click grouping.
     const gap = typeof request.intervalMs === 'number' && request.intervalMs >= 0 ? request.intervalMs : 40
     const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
       await this.markAgentInput(handle, 'mouse')
@@ -459,9 +456,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
         return { clicked, failedAt: index, error: `point ${index} has no finite x/y` }
       }
       try {
-        // The move is load-bearing: Chromium routes a synthesized press to the CURRENT hover target,
-        // and a view that has never received a mouse event has none — the first press would go nowhere
-        // while CDP still answered success.
+        // Move first: Chromium otherwise presses the stale/absent hover target.
         await send({ type: 'mouseMoved', x, y, buttons: 0 } satisfies CdpMouseParams, 'move')
         await send({ type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 } satisfies CdpMouseParams, 'press')
         await send({ type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 } satisfies CdpMouseParams, 'release')
@@ -498,6 +493,10 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (hasTarget) {
       const locateMs = PROVIDER_TIMEOUTS.lookup
       const script = this.buildTargetScript(target, locateMs, `
+        ${EDITABLE_RETARGET_SOURCE}
+        const retarget = retargetEditableInput(el, false)
+        if (retarget.error !== undefined) return { ok: false, error: retarget.error, errorClass: retarget.errorClass }
+        el = retarget.el
         const tag = el.tagName
         const type = (el.type || '').toLowerCase()
         const editable = el.isContentEditable === true || tag === 'TEXTAREA' || (tag === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color'].includes(type))
@@ -557,9 +556,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
         )
       }
       if (last !== undefined) {
-        // The final character is real key input rather than another insertText batch. Besides
-        // matching real user input more closely, it lets autocomplete/date-picker
-        // handlers observe keydown/keyup without paying the cost of key events for every char.
+        // The final character uses key events so autocomplete/date handlers observe real input.
         const keyParams = { key: last, code: '', text: last, unmodifiedText: last }
         await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: last, code: '' }), timeoutMs, signal, `browser: type keydown timed out after ${timeoutMs}ms`)
         try {
@@ -644,10 +641,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     const params = { key: spec.key, code: spec.code, windowsVirtualKeyCode: spec.vk, nativeVirtualKeyCode: spec.vk, ...spec.text !== undefined ? { text: spec.text } : {} }
     const timeoutMs = PROVIDER_TIMEOUTS.action
-    // Input.dispatchKeyEvent is subject to the same display-surface rule. The handle comes
-    // back from the presentation barrier rather than from a capture taken before it: this
-    // session is shared with the human, who may switch tabs while the barrier round-trips,
-    // and a key sent to the view they left is silently dropped (or lands on the new page).
+    // Key input must use the currently presented view, not a pre-switch handle.
     const handle = await this.present(s, signal)
     // Focus the SAME view the key is dispatched to; focusing the pre-switch handle would
     // grant web focus to a page that then receives nothing.
@@ -806,6 +800,10 @@ export abstract class ProviderInteraction extends ProviderObservation {
         if (setter) setter.call(el, v)
         else el.value = v
       }
+      ${EDITABLE_RETARGET_SOURCE}
+      const retarget = retargetEditableInput(el, true)
+      if (retarget.error !== undefined) return { ok: false, error: retarget.error, errorClass: retarget.errorClass }
+      el = retarget.el
       const tag = el.tagName
       const type = (el.type || '').toLowerCase()
 

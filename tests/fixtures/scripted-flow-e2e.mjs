@@ -91,6 +91,9 @@ const OVERLAY_TYPE = page('Overlay type', `
 <label for="party-date">Party date</label><input type="date" id="party-date">
 <label for="volume">Volume</label><input type="range" id="volume" min="1" max="10">
 <label for="readonly-note">Readonly note</label><input id="readonly-note" value="fixed" readonly>
+  <div id="card-wrapper"><label for="real-card">Card number</label><input id="real-card"></div>
+  <div id="decoy-wrapper"><input id="real-decoy"><input id="hidden-decoy" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0"></div>
+  <div id="multi-wrapper"><input id="first-editable"><input id="second-editable"></div>
 <div style="position:relative;height:260px" aria-hidden="false">
   <button type="button" id="covered-action" style="position:absolute;left:20px;top:200px;width:120px;height:30px">Covered action</button>
   <div id="click-cover" style="position:absolute;left:20px;top:200px;width:120px;height:30px;z-index:5;background:rgba(255,255,255,.01)"></div>

@@ -60,6 +60,21 @@ print(await fill_input('#volume', '7'))`))
   assert.match(typed.output, /Set via input\. Readback verified\./)
 })
 
+test('editable wrappers retarget deterministically while decoys and sibling inputs fail closed', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/overlay-type'))})
+await tools.dsh_browser_set_value({ target: { by: 'css', value: '#card-wrapper' }, value: '411111' })
+print('wrapper=' + await js('document.getElementById("real-card").value'))
+try { await type('#decoy-wrapper', '123') } catch (error) { print('decoy=' + error.message) }
+try { await type('#multi-wrapper', '123') } catch (error) { print('multi=' + error.message) }
+await js('document.getElementById("real-decoy").value + "/" + document.getElementById("hidden-decoy").value')`))
+  assert.match(result.output, /^wrapper=411111$/m)
+  assert.match(result.output, /decoy=.*decoy_detected:/)
+  assert.match(result.output, /multi=.*ambiguous:/)
+  assert.equal(result.output.trim().split('\n').at(-1), '/')
+})
+
 test('click and input failures expose actionability classes instead of silent mis-targeting', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)

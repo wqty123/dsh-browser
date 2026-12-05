@@ -1,5 +1,6 @@
 import type { BrowserFillRequest } from '../browser/types.ts'
 import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
+import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 
 export function fillFormScript(request: BrowserFillRequest): string {
     const specs = JSON.stringify(request.fields.map(f => ({
@@ -121,6 +122,10 @@ export function fillFormScript(request: BrowserFillRequest): string {
           // to remove.
           el = els[0]
         }
+          ${EDITABLE_RETARGET_SOURCE}
+        const retarget = retargetEditableInput(el, true)
+        if (retarget.error !== undefined) { out.push({ ok: false, error: retarget.error, errorClass: retarget.errorClass, target: describe(spec) }); continue }
+        el = retarget.el
         const tag = el.tagName
         const type = (el.type || '').toLowerCase()
 

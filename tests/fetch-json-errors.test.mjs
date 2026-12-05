@@ -45,3 +45,25 @@ test('fetch_json validation failures carry stable errorClass and HarnessError co
     return true
   })
 })
+
+test('uncertain fetch_json mutation failures include network evidence and indeterminate server state', async () => {
+  const browser = fakeBrowser()
+  browser.pageOperation = async (_session, request) => {
+    if (request.operation === 'install') return { ok: true, value: 'true' }
+    if (request.operation === 'probe' && request.method === 'read') return { ok: true, value: JSON.stringify([{ sequence: 7, method: 'POST', status: 204, url: 'https://example.com/api', at: Date.now() }]) }
+    if (request.operation === 'fetch') return { ok: true, value: JSON.stringify({ ok: false, errorClass: 'timeout', error: 'fetch timed out', status: 0, statusText: '', url: 'https://example.com/api', type: '', bytes: 0, chars: 0, truncated: false, body: '' }) }
+    return { ok: true, value: 'null' }
+  }
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  const exec = { task: 'fetch-json-timeout-evidence' }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  await assert.rejects(tools.get('dsh_browser_fetch_json').execute({ url: 'https://example.com/api', method: 'POST', allowMutation: true }, exec), error => {
+    assert.equal(error.errorClass, 'timeout')
+    assert.match(error.message, /Mutation verification: network row #7/)
+    assert.match(error.message, /status 204/)
+    assert.match(error.message, /server state is indeterminate/)
+    assert.match(error.message, /verify with an explicit read before retrying/)
+    return true
+  })
+})

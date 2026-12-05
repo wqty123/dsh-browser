@@ -63,11 +63,29 @@ const EXPLICIT_ERROR_CLASSES = [
  */
 function inferErrorClass(message: string): string | undefined {
   for (const known of EXPLICIT_ERROR_CLASSES) if (message.includes(known + ':') || message.includes(known + ' ')) return known
+  if (/target\.index|target\.value|target is required|pass a target|needs a target/iu.test(message)) return 'invalid_target'
+  if (/path must be absolute|task workspace must be absolute/iu.test(message)) return 'invalid_path'
+  if (/outside the task workspace/iu.test(message)) return 'path_outside_workspace'
+  if (/regular file/iu.test(message)) return 'invalid_file'
+  if (/over the .*limit|too long|too_many_fields/iu.test(message)) return 'too_large'
+  if (/file changed|changed while opening|changed while reading/iu.test(message)) return 'file_changed'
+  if (/already bound to/iu.test(message)) return 'file_grant_conflict'
+  if (/could not verify the exact page origin/iu.test(message)) return 'origin_unverified'
+  if (/page navigated|page changed while/iu.test(message)) return 'page_changed'
+  if (/open the target page before granting/iu.test(message)) return 'missing_session'
+  if (/requires an active agent turn/iu.test(message)) return 'takeover_unavailable'
+  if (/HTTP\/HTTPS URL/iu.test(message)) return 'invalid_url'
+  if (/must be string, number, boolean, or url/iu.test(message)) return 'invalid_validation_rule'
+  if (/drop fullPage or annotate/iu.test(message)) return 'conflicting_options'
+  if (/unknown topic/iu.test(message)) return 'unknown_topic'
+  if (/needs the opaque credentialHandle/iu.test(message)) return 'missing_credential_handle'
+  if (/not reachable|hidden, or covered/iu.test(message)) return 'covered'
+  if (/check failed/iu.test(message)) return 'assertion_failed'
   if (/timed out|timeout/iu.test(message)) return 'timeout'
   if (/service unavailable|no controllable sidebar|cannot safely load|awaiting human takeover/iu.test(message)) return 'service_unavailable'
-  if (/switched off|refusing|refused|disabled|requires an active agent turn/iu.test(message)) return 'policy_denied'
-  if (/stale|unknown or expired|changed while reading|file changed/iu.test(message)) return 'stale_input'
-  if (/invalid|missing|required|needs|must|empty|unknown|outside|over the .*limit|malformed|exactly one/iu.test(message)) return 'invalid_input'
+  if (/switched off|refusing|refused|disabled/iu.test(message)) return 'policy_denied'
+  if (/stale|unknown or expired/iu.test(message)) return 'stale_input'
+  if (/invalid|missing|required|needs|must|empty|unknown|malformed|exactly one/iu.test(message)) return 'invalid_input'
   return undefined
 }
 

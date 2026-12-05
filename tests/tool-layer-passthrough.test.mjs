@@ -417,7 +417,7 @@ test('legacy validation failures inherit broad stable errorClass at the tool bou
   apply(ctx, { surface: 'tools' })
   await open(tools)
   const error = await tools.get('dsh_browser_click').execute({ target: { by: 'css', value: '' } }, { task: 'test' }).catch(caught => caught)
-  assert.equal(error.errorClass, 'invalid_input')
+  assert.equal(error.errorClass, 'invalid_target')
   const stale = await tools.get('dsh_browser_upload').execute({ target: { by: 'css', value: 'input[type=file]' }, fileId: 'missing' }, { task: 'test' }).catch(caught => caught)
   assert.equal(stale.errorClass, 'unknown_file_grant')
 })
