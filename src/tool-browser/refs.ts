@@ -138,9 +138,14 @@ export async function resolveTargetRef(
     throw new Error(`stale_ref: ref ${ref} is not in the latest ${entry.source} (valid refs 1-${max}). Capture a fresh snapshot/a11y or choose one of those refs.`)
   }
   try {
-    const raw = await pageOperationValue(browser as never, session, { operation: 'url' }, signal)
-    const current = raw.replace(/^"|"$/g, '')
+    const raw = await pageOperationValue(browser as never, session, { operation: 'probe', method: 'summary', args: [] }, signal)
+    const summary = JSON.parse(raw) as { url?: unknown; lastMutationAt?: unknown; mutationGeneration?: unknown }
+    const current = String(summary.url ?? '')
     if (current !== entry.url) throw new Error(`stale_ref: the page navigated since ${entry.source} refs were captured (${entry.url} -> ${current}). Capture a fresh snapshot/a11y before acting.`)
+    const lastMutationAt = Number(summary.lastMutationAt ?? 0)
+    if (lastMutationAt > entry.createdAt) {
+      throw new Error(`stale_ref: the DOM mutated after ${entry.source} refs were captured. Capture a fresh snapshot/a11y before acting; refs are bounded observation citations, not durable DOM handles.`)
+    }
     if (entry.epoch !== undefined && typeof browser.pageEpoch === 'function') {
       const epoch = await browser.pageEpoch(session as never, signal as never)
       if (epoch !== undefined && (epoch.frameId !== entry.epoch.frameId || epoch.loaderId !== entry.epoch.loaderId)) {

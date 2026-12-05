@@ -85,7 +85,8 @@ ${TARGET_RESOLUTION_SOURCE}
     pending: 0,
     pendingStarts: [],
     lastNetworkAt: Date.now(),
-    lastMutationAt: Date.now(),
+    lastMutationAt: 0,
+    mutationGeneration: 0,
     human: { generation: 0, kind: '', at: 0 },
     agentMouseAt: 0,
     agentKeyAt: 0,
@@ -248,7 +249,20 @@ ${TARGET_RESOLUTION_SOURCE}
   }
 
   try {
-    const observer = new MutationObserver(() => { state.lastMutationAt = Date.now(); scanHumanDocuments() })
+    const cursorId = '__dsh_agent_cursor__'
+    const ownCursorNode = (node) => {
+      const el = node && node.nodeType === 1 ? node : node && node.parentElement
+      return el && (el.id === cursorId || (typeof el.closest === 'function' && el.closest('#' + cursorId) !== null))
+    }
+    const relevantMutation = (mutation) => {
+      if (mutation.type === 'attributes') return !ownCursorNode(mutation.target)
+      const nodes = [...(mutation.addedNodes || []), ...(mutation.removedNodes || [])]
+      return !ownCursorNode(mutation.target) && !nodes.every(ownCursorNode)
+    }
+    const observer = new MutationObserver((mutations) => {
+      if (!mutations.some(relevantMutation)) return
+      state.lastMutationAt = Date.now(); state.mutationGeneration += 1; scanHumanDocuments()
+    })
     observer.observe(document.documentElement || document, { subtree: true, childList: true, attributes: true })
     restore.push(() => observer.disconnect())
   } catch (error) { /* no observer: quiet time falls back to network only */ }
@@ -495,6 +509,8 @@ ${TARGET_RESOLUTION_SOURCE}
       winWidth: Math.round(globalThis.outerWidth || 0),
       winHeight: Math.round(globalThis.outerHeight || 0),
       probeStartedAt: Number(state.startedAt) || 0,
+      lastMutationAt: Number(state.lastMutationAt) || 0,
+      mutationGeneration: Number(state.mutationGeneration) || 0,
       humanGeneration: state.human.generation,
       humanKind: state.human.kind,
       humanMs: state.human.at > 0 ? Date.now() - state.human.at : 0,

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { createState } from '../lib/tool-browser/state.js'
 import { rememberObservationRefs, resolveTargetRef } from '../lib/tool-browser/refs.js'
 
-function browserWithUrl(url) {
+function browserWithUrl(url, mutationAt = 0) {
   return {
-    pageOperation: async (_session, request) => request.operation === 'url'
-      ? { ok: true, value: JSON.stringify(url) }
+    pageOperation: async (_session, request) => request.operation === 'probe' && request.method === 'summary'
+      ? { ok: true, value: JSON.stringify({ url, lastMutationAt: mutationAt }) }
       : { ok: false, exception: 'unexpected operation' },
   }
 }
@@ -72,4 +72,13 @@ test('observation refs evict only the oldest generation beyond the bounded cache
   assert.equal(state.observationRefs.size, 64)
   assert.equal(state.observationRefs.has('task-0\0session'), false)
   assert.equal(state.observationRefs.has('task-new\0session'), true)
+})
+
+test('refs fail closed when the DOM mutates after the observation', async () => {
+  const state = createState()
+  rememberObservationRefs(state, 'task', 'session', 'https://example.test/', 'snapshot', [{ ref: 1, kind: 'button', label: 'Save', selector: '#save' }])
+  await assert.rejects(
+    resolveTargetRef(browserWithUrl('https://example.test/', Date.now() + 10), state, 'task', 'session', { ref: 1 }, undefined, 'test'),
+    /stale_ref: the DOM mutated after snapshot refs were captured/,
+  )
 })
