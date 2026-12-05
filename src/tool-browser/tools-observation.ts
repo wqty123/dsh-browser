@@ -173,7 +173,7 @@ function snapshotCost(state: ToolScope['state'], key: string, rendered: string, 
 const OBSERVATION_ARTIFACT_CHARS = 12_000
 const OBSERVATION_INLINE_ROWS = 80
 
-async function writeObservationArtifact(ctx: ToolScope['ctx'], exec: Parameters<ToolDefinition['execute']>[1], kind: 'snapshot' | 'a11y', text: string): Promise<{ artifactPath: string; artifactSha256: string; artifactBytes: number }> {
+async function writeObservationArtifact(ctx: ToolScope['ctx'], exec: Parameters<ToolDefinition['execute']>[1], kind: 'snapshot' | 'a11y' | 'content' | 'scrape', text: string): Promise<{ artifactPath: string; artifactSha256: string; artifactBytes: number }> {
   const workspace = await workspaceFor(ctx, exec)
   const directory = join(workspace, '.dsh-browser', 'observations')
   await mkdir(directory, { recursive: true })
@@ -454,6 +454,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       format: { type: 'string', required: true, enum: ['html', 'markdown', 'txt', 'json'], description: 'Output format.' },
       selector: { type: 'string', description: 'CSS selector limiting the fetch to one region (e.g. #main).' },
       maxChars: { type: 'number', description: 'Maximum characters of returned content.' },
+      output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints the bounded content; artifact writes it inside the task workspace with a short preview; auto artifacts large content (default auto).' },
       timeoutMs: { type: 'number', description: 'Evaluation timeout in ms (default 30000).' },
     },
     output: {
@@ -463,9 +464,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         properties: {
           content: { type: 'string', required: true },
           truncated: { type: 'boolean', required: true },
+          artifactPath: { type: 'string' },
+          artifactSha256: { type: 'string' },
+          artifactBytes: { type: 'number' },
+          omittedChars: { type: 'number' },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: value.content + (value.truncated ? `\n(content truncated — narrow it with selector= or raise maxChars)` : '') }],
+      render: (_args, value) => [{ type: 'text', text: value.content + (value.truncated ? `\n(content truncated — narrow it with selector= or raise maxChars)` : '') + (typeof value.artifactPath === 'string' ? `\n(full bounded content artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes)` : '') }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
@@ -479,7 +484,16 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...args.maxChars !== undefined ? { maxChars: args.maxChars } : {},
         ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
       }, exec.signal)
-      return { content: result.content, truncated: result.truncated }
+      const useArtifact = artifactDecision(args.output, result.content.length)
+      if (!useArtifact) return { content: result.content, truncated: result.truncated }
+      const artifact = await writeObservationArtifact(ctx, exec, 'content', result.content)
+      const previewChars = 4_000
+      return {
+        content: result.content.slice(0, previewChars),
+        truncated: result.truncated,
+        ...artifact,
+        omittedChars: Math.max(0, result.content.length - previewChars),
+      }
     },
   }))
 
@@ -499,6 +513,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       limit: { type: 'number', description: 'Maximum containers to extract in this call (default/cap 500).' },
       required: { type: 'array', items: { type: 'string' }, description: 'Field names that must be present and non-empty in every extracted item.' },
       validate: { type: 'object', additionalProperties: true, description: 'Optional field type expectations: field -> string, number, boolean, or url. Validation reports coverage and the first errors without discarding partial extraction.' },
+      output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints extracted items; artifact writes full extracted JSON inside the task workspace with only leading items inline; auto artifacts large extractions (default auto).' },
     },
     output: {
       schema: {
@@ -513,6 +528,10 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
             items: { type: 'object', additionalProperties: true },
           },
           validation: { type: 'object', additionalProperties: true },
+          artifactPath: { type: 'string' },
+          artifactSha256: { type: 'string' },
+          artifactBytes: { type: 'number' },
+          omittedItems: { type: 'number' },
         },
       },
       render: (_args, value) => [{
@@ -520,7 +539,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         // Compact, unlike the pretty-printed form this used to emit: two-space indentation
         // carries no information a model can use and cost 13.7% of a measured 39,559-character
         // result. The count leads so the caller can tell a short list from a capped one.
-        text: `${value.count} item(s)${typeof value.total === 'number' && value.total !== value.count ? ` of ${value.total}` : ''}:\n${JSON.stringify(value.items)}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
+        text: `${value.count} item(s)${typeof value.total === 'number' && value.total !== value.count ? ` of ${value.total}` : ''}:\n${JSON.stringify(value.items)}${typeof value.omittedItems === 'number' && value.omittedItems > 0 ? `\n(${value.omittedItems} item(s) omitted inline)` : ''}${typeof value.artifactPath === 'string' ? `\n(full extraction artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes)` : ''}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
       }],
     },
     timeoutMs,
@@ -547,7 +566,12 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           return [name, rule as ScrapeValidationRule]
         })),
       )
-      return { count: result.count, total: result.total ?? result.count, items: items as never, ...validation !== undefined ? { validation: validation as never } : {} }
+      const base = { count: result.count, total: result.total ?? result.count, items: items as never, ...validation !== undefined ? { validation: validation as never } : {} }
+      const renderedItems = JSON.stringify(items)
+      if (!artifactDecision(args.output, renderedItems.length)) return base
+      const artifact = await writeObservationArtifact(ctx, exec, 'scrape', JSON.stringify({ count: result.count, total: result.total ?? result.count, items, validation }, null, 2))
+      const inlineItems = items.slice(0, 20)
+      return { ...base, items: inlineItems as never, ...artifact, omittedItems: Math.max(0, items.length - inlineItems.length) }
     },
   }))
 

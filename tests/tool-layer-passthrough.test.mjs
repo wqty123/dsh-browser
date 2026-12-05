@@ -422,7 +422,7 @@ test('legacy validation failures inherit broad stable errorClass at the tool bou
   assert.equal(stale.errorClass, 'unknown_file_grant')
 })
 
-test('large snapshot and a11y observations artifact full output and cap inline rows', async () => {
+test('large observations and extraction outputs artifact full content and cap inline rows', async () => {
   const workspace = mkdtempSync(join(tmpdir(), 'dsh-observation-artifact-'))
   const elements = Array.from({ length: 240 }, (_, index) => ({
     ref: index + 1,
@@ -439,6 +439,8 @@ test('large snapshot and a11y observations artifact full output and cap inline r
   const browser = fakeBrowser({
     snapshot: async () => ({ url: 'https://example.com/', title: 'Large page', truncated: false, elements }),
     a11y: async () => ({ url: 'https://example.com/', title: 'Large page', count: nodes.length, truncated: false, nodes }),
+    content: async () => ({ content: 'content row\n'.repeat(1200), truncated: false }),
+    scrape: async () => ({ count: 60, total: 60, items: Array.from({ length: 60 }, (_, index) => ({ title: `scraped item ${index + 1} ${'x'.repeat(180)}`, url: `https://example.test/${index + 1}` })) }),
   })
   const { ctx, tools } = makeContext({ browser })
   apply(ctx, { surface: 'tools' })
@@ -459,6 +461,19 @@ test('large snapshot and a11y observations artifact full output and cap inline r
   assert.equal(a11y.omittedNodes, 160)
   assert.match(readFileSync(a11y.artifactPath, 'utf8'), /\[240\] link "Observation row 240/)
   assert.match(tools.get('dsh_browser_a11y').output.render({}, a11y)[0].text, /full observation artifact:/)
+
+  const content = await tools.get('dsh_browser_content').execute({ format: 'txt' }, exec)
+  assert.equal(typeof content.artifactPath, 'string')
+  assert.equal(content.content.length, 4000)
+  assert.equal(readFileSync(content.artifactPath, 'utf8').length, 'content row\n'.repeat(1200).length)
+  assert.match(tools.get('dsh_browser_content').output.render({}, content)[0].text, /full bounded content artifact:/)
+
+  const scrape = await tools.get('dsh_browser_scrape').execute({ item: '.card', fields: { title: '.title', url: 'a@href' } }, exec)
+  assert.equal(typeof scrape.artifactPath, 'string')
+  assert.equal(scrape.items.length, 20)
+  assert.equal(scrape.omittedItems, 40)
+  assert.match(readFileSync(scrape.artifactPath, 'utf8'), /scraped item 60/)
+  assert.match(tools.get('dsh_browser_scrape').output.render({}, scrape)[0].text, /full extraction artifact:/)
 
   const inline = await tools.get('dsh_browser_snapshot').execute({ output: 'inline' }, exec)
   assert.equal(inline.artifactPath, undefined)
