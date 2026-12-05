@@ -5,10 +5,13 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
-import { effectProperties, pageFingerprint, observedEffect, effectText, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
+import { effectProperties, pageFingerprint, effectText, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
 import { executeDownloadHandoff, planDownloadHandoff } from './download-handoff.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveTargetRef } from './refs.ts'
+import { interactionEffect } from './interaction-effect.ts'
+
+const effectPropertiesWithoutAction = Object.fromEntries(Object.entries(effectProperties).filter(([key]) => key !== 'action')) as Omit<typeof effectProperties, 'action'>
 
 /**
  * Read a target's `index`, refusing the values that cannot mean anything.
@@ -29,6 +32,7 @@ export function targetIndex(target: { readonly index?: unknown } | undefined): n
   }
   return index
 }
+
 
 /** Coerce a tool-provided string value back to boolean/number only when lossless. */
 export function parseFillValue(v: string | undefined): string | number | boolean {
@@ -212,7 +216,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         }
         await browser.click(session, { x: args.x, y: args.y }, exec.signal)
       }
-      return { clicked: true, ...await observedEffect(browser, session, before, { action: 'click', target: args.target ?? (typeof args.x === 'number' ? { x: args.x, y: args.y ?? 0 } : null) }) }
+      return { clicked: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'click', target: args.target ?? (typeof args.x === 'number' ? { x: args.x, y: args.y ?? 0 } : null) }) }
     },
   }))
 
@@ -264,7 +268,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const intervalMs = typeof args.intervalMs === 'number' ? args.intervalMs : undefined
       const before = await pageFingerprint(browser, session)
       const result = await browser.clickSequence(session, { points, ...intervalMs === undefined ? {} : { intervalMs } })
-      return { ...result, ...await observedEffect(browser, session, before, { action: 'click', target: points.map(point => [point.x, point.y]) }) }
+      return { ...result, ...await interactionEffect(browser, state, exec, session, before, { action: 'click', target: points.map(point => [point.x, point.y]) }) }
     },
   }))
 
@@ -315,10 +319,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
             ...index !== undefined ? { index } : {},
           },
         }, exec.signal)
-        return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await observedEffect(browser, session, before, { action: 'type', target }) }
+        return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }) }
       }
       const typed = await browser.type(session, { text: args.text }, exec.signal)
-      return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await observedEffect(browser, session, before, { action: 'type', target }) }
+      return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }) }
     },
   }))
 
@@ -351,7 +355,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...args.toTop === true ? { toTop: true } : {},
         ...args.toBottom === true ? { toBottom: true } : {},
       }, exec.signal)
-      return { scrolled: true, ...await observedEffect(browser, session, before, { action: 'scroll', target: args.selector ?? (args.toTop === true ? 'top' : args.toBottom === true ? 'bottom' : { deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 }) }) }
+      return { scrolled: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'scroll', target: args.selector ?? (args.toTop === true ? 'top' : args.toBottom === true ? 'bottom' : { deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 }) }) }
     },
   }))
 
@@ -374,7 +378,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const before = await pageFingerprint(browser, session)
       await browser.key(session, { key: args.key }, exec.signal)
-      return { pressed: true, ...await observedEffect(browser, session, before, { action: 'key', target: args.key }) }
+      return { pressed: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'key', target: args.key }) }
     },
   }))
 
@@ -483,7 +487,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return {
         fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {} })),
         submitted: result.submitted,
-        ...await observedEffect(browser, session, before, { action: 'fill', target: { fields: fields.length, submit: args.submit === true } }),
+        ...await interactionEffect(browser, state, exec, session, before, { action: 'fill', target: { fields: fields.length, submit: args.submit === true } }),
       }
     },
   }))
@@ -542,7 +546,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         value: parseFillValue(args.value),
       }, exec.signal)
-      return { method: result.method, value: result.value, ...await observedEffect(browser, session, before, { action: 'set_value', target }) }
+      return { method: result.method, value: result.value, ...await interactionEffect(browser, state, exec, session, before, { action: 'set_value', target }) }
     },
   }))
 
@@ -576,7 +580,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         ...args.checked !== undefined ? { checked: args.checked } : {},
       }, exec.signal)
-      return { checked: result.checked, ...await observedEffect(browser, session, before, { action: 'check', target }) }
+      return { checked: result.checked, ...await interactionEffect(browser, state, exec, session, before, { action: 'check', target }) }
     },
   }))
 
@@ -622,7 +626,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...args.optionText !== undefined ? { optionText: args.optionText } : {},
         ...args.optionIndex !== undefined ? { optionIndex: args.optionIndex } : {},
       }, exec.signal)
-      return { value: result.value, text: result.text, ...await observedEffect(browser, session, before, { action: 'select', target }) }
+      return { value: result.value, text: result.text, ...await interactionEffect(browser, state, exec, session, before, { action: 'select', target }) }
     },
   }))
 
@@ -654,7 +658,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           ...target.index !== undefined ? { index: target.index } : {},
         },
       }, exec.signal)
-      return { cleared: true, ...await observedEffect(browser, session, before, { action: 'clear', target }) }
+      return { cleared: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'clear', target }) }
     },
   }))
 
@@ -769,9 +773,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         properties: {
           ok: { type: 'boolean', required: true },
           reason: { type: 'string', required: true },
+          ...effectProperties,
         },
       },
-      render: (_args, value) => [{ type: 'text', text: value.ok === true ? 'Dragged.' : `Drag failed: ${String(value.reason)}` }],
+      render: (_args, value) => [{ type: 'text', text: value.ok === true ? 'Dragged.' + effectText(value) : `Drag failed: ${String(value.reason)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // a pointer gesture; exclusive within a task
@@ -780,6 +785,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      const before = await pageFingerprint(browser, session)
       const text = await pageOperationValue(browser, session, {
         operation: 'drag',
         from: { x: args.fromX, y: args.fromY },
@@ -787,7 +793,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         steps: args.steps ?? 12,
       }, exec.signal)
       const parsed = JSON.parse(text) as { ok?: boolean; reason?: string; moved?: number }
-      return { ok: parsed.ok === true, reason: parsed.ok === true ? `moved ${String(parsed.moved)} steps` : String(parsed.reason ?? 'unknown') }
+      return { ok: parsed.ok === true, reason: parsed.ok === true ? `moved ${String(parsed.moved)} steps` : String(parsed.reason ?? 'unknown'), ...await interactionEffect(browser, state, exec, session, before, { action: 'drag', target: { from: [args.fromX, args.fromY], to: [args.toX, args.toY] } }, exec.signal) }
     },
   }))
 
@@ -805,14 +811,15 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         additionalProperties: false,
         properties: {
           ok: { type: 'boolean', required: true },
-          action: { type: 'string' },
           x: { type: 'number' },
           y: { type: 'number' },
           held: { type: 'boolean' },
           reason: { type: 'string' },
+          ...effectPropertiesWithoutAction,
+          action: { type: 'string', description: 'Pointer phase echo: down, move or up.' },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: value.ok === true ? `Pointer ${String(value.action)} at ${String(value.x)},${String(value.y)}; held=${String(value.held)}.` : `Pointer failed: ${String(value.reason ?? 'unknown')}` }],
+      render: (_args, value) => [{ type: 'text', text: value.ok === true ? `Pointer ${String(value.action)} at ${String(value.x)},${String(value.y)}; held=${String(value.held)}.` + effectText(value) : `Pointer failed: ${String(value.reason ?? 'unknown')}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -821,6 +828,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      const before = await pageFingerprint(browser, session)
       const text = await pageOperationValue(browser, session, {
         operation: 'pointer',
         action: args.action,
@@ -835,6 +843,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...typeof parsed.y === 'number' ? { y: parsed.y } : {},
         ...typeof parsed.held === 'boolean' ? { held: parsed.held } : {},
         ...parsed.reason !== undefined ? { reason: parsed.reason } : {},
+        ...await interactionEffect(browser, state, exec, session, before, { target: { phase: args.action, x: args.x ?? null, y: args.y ?? null } }, exec.signal),
       }
     },
   }))
@@ -891,9 +900,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           size: { type: 'number' },
           reason: { type: 'string' },
           file: { type: 'object', additionalProperties: true },
+          ...effectProperties,
         },
       },
-      render: (_args, value) => [{ type: 'text', text: value.ok === true ? `Attached ${String(value.name)} (${String(value.size)} bytes).` : `Upload failed: ${String(value.reason)}` }],
+      render: (_args, value) => [{ type: 'text', text: value.ok === true ? `Attached ${String(value.name)} (${String(value.size)} bytes).` + effectText(value) : `Upload failed: ${String(value.reason)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -925,6 +935,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const origin = new URL(epoch.url).origin
       if (grant.approvedOrigin !== undefined && grant.approvedOrigin !== origin) throw new Error(`dsh_browser_upload: file ${grant.id} is already bound to ${grant.approvedOrigin}; grant a separate file for ${origin}`)
       await installProbe(browser, session, exec.signal)
+      const before = await pageFingerprint(browser, session)
       const text = await pageOperationValue(browser, session, {
         operation: 'upload',
         target: targetSpec,
@@ -933,9 +944,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const parsed = JSON.parse(text) as { ok?: boolean; reason?: string; name?: string; size?: number }
       if (parsed.ok === true) { grant.uses += 1; grant.approvedOrigin ??= origin }
       const fileEvidence = { ...grantEvidence(grant), approvedInput: targetSpec.value }
+      const effect = await interactionEffect(browser, state, exec, session, before, { action: 'upload', target: targetSpec.value }, exec.signal)
       return parsed.ok === true
-        ? { ok: true, name: String(parsed.name ?? ''), size: Number(parsed.size ?? 0), file: fileEvidence }
-        : { ok: false, reason: String(parsed.reason ?? 'unknown'), file: fileEvidence }
+        ? { ok: true, name: String(parsed.name ?? ''), size: Number(parsed.size ?? 0), file: fileEvidence, ...effect }
+        : { ok: false, reason: String(parsed.reason ?? 'unknown'), file: fileEvidence, ...effect }
     },
   }))
 
@@ -947,8 +959,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       settleMs: { type: 'number', description: 'How long to let the menu appear before returning (default 150).' },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { hovered: { type: 'boolean', required: true }, at: { type: 'object', additionalProperties: true } } },
-      render: (_args, value) => [{ type: 'text', text: value.hovered === true ? 'Pointer moved over the element.' : 'No element at that target.' }],
+      schema: { type: 'object', additionalProperties: false, properties: { hovered: { type: 'boolean', required: true }, at: { type: 'object', additionalProperties: true }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: value.hovered === true ? 'Pointer moved over the element.' + effectText(value) : 'No element at that target.' }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -957,17 +969,18 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      const before = await pageFingerprint(browser, session)
       const target = await resolveTargetRef(browser as never, state, taskKey(exec), session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_hover')
       const by = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (target === undefined || typeof target.value !== 'string' || target.value === '') throw new Error('dsh_browser_hover: target.value is required unless target.ref cites a snapshot/a11y element')
       await installProbe(browser, session, exec.signal)
       const where = await probe<{ x?: number; y?: number; described?: string; error?: string } | null>(browser, session, 'find', [{ [by]: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }, true], exec.signal)
       if (typeof where?.error === 'string') throw new Error(where.error)
-      if (!where || typeof where.x !== 'number' || typeof where.y !== 'number') return { hovered: false, at: {} as ProbeRow }
+      if (!where || typeof where.x !== 'number' || typeof where.y !== 'number') return { hovered: false, at: {} as ProbeRow, ...await interactionEffect(browser, state, exec, session, before, { action: 'hover', target }, exec.signal) }
       const fired = await probe<boolean>(browser, session, 'hoverAt', [where.x, where.y], exec.signal)
       await pause(Math.min(args.settleMs ?? 150, 2_000))
       const at: ProbeRow = { x: where.x, y: where.y, described: String(where.described ?? '') }
-      return { hovered: fired === true, at }
+      return { hovered: fired === true, at, ...await interactionEffect(browser, state, exec, session, before, { action: 'hover', target }, exec.signal) }
     },
   }))
 

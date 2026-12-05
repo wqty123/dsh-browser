@@ -298,13 +298,19 @@ test('fixed observation probes render empty, populated, and compact evidence sta
   const browser = fakeBrowser({
     detectChallenge: async () => ({ blocked: true, kind: 'captcha', recovery: 'takeover' }),
     listTabs: async () => [{ active: true, url: 'https://example.com/verify' }],
+    a11y: async (_session, request) => {
+      seen.push(request)
+      return {
+        url: 'https://example.com/', title: 'Example', count: 3, truncated: false,
+        nodes: [
+          { ref: 1, role: 'form', name: 'Account settings', states: [], depth: 0, tag: 'form', x: 5, y: 5, selector: '#account' },
+          { ref: 2, role: 'button', name: 'Save changes', states: ['enabled'], depth: 1, tag: 'button', x: 10, y: 20, selector: '#save' },
+          { ref: 3, role: 'textbox', name: 'Postal code', value: '', states: ['enabled'], depth: 1, tag: 'input', x: 30, y: 40, selector: '#postal' },
+        ],
+      }
+    },
     pageOperation: async (_session, request) => {
       if (request.operation === 'install') return { ok: true, value: '16' }
-      if (request.operation === 'probe' && request.method === 'findText') {
-        seen.push(request.args)
-        const hits = request.args[0] === 'missing' ? [] : [{ text: 'Save changes', x: 10, y: 20 }]
-        return { ok: true, value: JSON.stringify(hits) }
-      }
       if (request.operation === 'probe' && request.method === 'loginStatus') return { ok: true, value: JSON.stringify({
         status: 'form', exactOrigin: 'https://login.example',
         usernameField: { x: 1, y: 2 }, passwordField: { x: 3, y: 4 },
@@ -318,10 +324,16 @@ test('fixed observation probes render empty, populated, and compact evidence sta
   await open(tools)
 
   const empty = await tools.get('dsh_browser_find').execute({ text: 'missing' }, { task: 'test' })
-  assert.equal(tools.get('dsh_browser_find').output.render({}, empty)[0].text, 'Not found on the page.')
-  const hit = await tools.get('dsh_browser_find').execute({ text: 'save', all: true }, { task: 'test' })
-  assert.deepEqual(seen, [['missing', false], ['save', true]])
-  assert.match(tools.get('dsh_browser_find').output.render({}, hit)[0].text, /1 hit\(s\):[\s\S]*Save changes @ 10,20/u)
+  assert.equal(tools.get('dsh_browser_find').output.render({}, empty)[0].text, 'No accessibility-tree match. Broaden the text/regex or inspect dsh_browser_a11y.')
+  const hit = await tools.get('dsh_browser_find').execute({ regex: '^save', maxResults: 1, selector: '#account' }, { task: 'test' })
+  assert.deepEqual(seen.at(-1), { maxNodes: 5000, selector: '#account' })
+  assert.equal(hit.count, 1)
+  assert.equal(hit.hits[0].ref, 2)
+  assert.equal(hit.hits[0].selector, '#save')
+  assert.match(hit.hits[0].context, /Account settings/)
+  assert.match(tools.get('dsh_browser_find').output.render({}, hit)[0].text, /\[2\] button "Save changes"[\s\S]*@ 10,20/u)
+  await assert.rejects(tools.get('dsh_browser_find').execute({}, { task: 'test' }), /exactly one of text or regex/)
+  await assert.rejects(tools.get('dsh_browser_find').execute({ regex: '[' }, { task: 'test' }), /invalid regex/)
 
   const login = await tools.get('dsh_browser_login_status').execute({}, { task: 'test' })
   const renderedLogin = tools.get('dsh_browser_login_status').output.render({}, login)[0].text
@@ -603,14 +615,14 @@ test('interaction renderers expose success, failure, readback, and evidence bran
   assert.equal(render('dsh_browser_get_value', {}, { checked: true }), 'checked=true')
   assert.equal(render('dsh_browser_get_value', {}, { selectedText: 'Choice' }), 'selected: Choice')
   assert.equal(render('dsh_browser_get_value', {}, {}), 'value: (none)')
-  assert.match(render('dsh_browser_drag', {}, { ok: true }), /^Dragged\.$/)
+  assert.match(render('dsh_browser_drag', {}, { ok: true, verified: true }), /^Dragged\. Visible change observed/)
   assert.match(render('dsh_browser_drag', {}, { ok: false, reason: 'blocked' }), /blocked/)
   assert.match(render('dsh_browser_pointer', {}, { ok: true, action: 'move', x: 1, y: 2, held: true }), /Pointer move at 1,2; held=true/)
   assert.match(render('dsh_browser_pointer', {}, { ok: false }), /Pointer failed: unknown/)
   assert.match(render('dsh_browser_file_grant', {}, { fileId: 'file-1', name: 'a.txt', size: 3, sha256: 'abcdef123456' }), /Granted a\.txt as file-1/)
   assert.match(render('dsh_browser_upload', {}, { ok: true, name: 'a.txt', size: 3 }), /Attached a\.txt \(3 bytes\)/)
   assert.match(render('dsh_browser_upload', {}, { ok: false, reason: 'no input' }), /no input/)
-  assert.equal(render('dsh_browser_hover', {}, { hovered: true }), 'Pointer moved over the element.')
+  assert.match(render('dsh_browser_hover', {}, { hovered: true, verified: true }), /^Pointer moved over the element\. Visible change observed/)
   assert.equal(render('dsh_browser_hover', {}, { hovered: false }), 'No element at that target.')
 })
 
@@ -647,4 +659,46 @@ test('click and type execute semantic and coordinate success branches', async ()
   assert.equal(typed.readbackVerified, true)
   const focused = await tools.get('dsh_browser_type').execute({ text: 'abc' }, exec)
   assert.equal(focused.typed, true)
+})
+
+test('mutating actions return compact fresh refs and make them resolvable', async () => {
+  const beforeFingerprint = JSON.stringify(['https://example.com/', 'Before'])
+  const afterFingerprint = JSON.stringify(['https://example.com/', 'After'])
+  let fingerprintCalls = 0
+  let postAction = false
+  const browser = fakeBrowser({
+    click: async () => ({}),
+    execute: async () => {
+      fingerprintCalls += 1
+      return { ok: true, value: fingerprintCalls === 1 ? beforeFingerprint : afterFingerprint }
+    },
+    snapshot: async () => ({
+      url: 'https://example.com/', title: 'Example', truncated: false,
+      elements: [
+        { ref: 1, kind: 'button', label: postAction ? 'Probe Button updated' : 'Probe Button', selector: '#probe-btn', x: 10, y: 20 },
+        { ref: 2, kind: 'button', label: 'Static action', selector: '#static', x: 20, y: 30 },
+        ...postAction ? [{ ref: 3, kind: 'button', label: 'Submit', selector: '#submit', x: 30, y: 40 }] : [],
+      ],
+    }),
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: '"https://example.com/"' }
+      if (request.operation === 'install') return { ok: true, value: 'true' }
+      throw new Error('unexpected operation')
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  const exec = { task: 'compact-action-state' }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  await tools.get('dsh_browser_snapshot').execute({}, exec)
+  postAction = true
+  const clicked = await tools.get('dsh_browser_click').execute({ target: { by: 'css', value: '#probe-btn' } }, exec)
+  assert.equal(clicked.pageChanged, true)
+  assert.deepEqual(clicked.state.refs, [
+    { ref: 1, kind: 'button', label: 'Probe Button updated', change: 'changed', selector: '#probe-btn' },
+    { ref: 3, kind: 'button', label: 'Submit', change: 'new', selector: '#submit' },
+  ])
+  assert.match(tools.get('dsh_browser_click').output.render({}, clicked)[0].text, /refs e1 changed button "Probe Button updated", e3 new button "Submit"/)
+  const resolved = await tools.get('dsh_browser_click').execute({ target: { ref: 'e3' } }, exec)
+  assert.equal(resolved.clicked, true)
 })

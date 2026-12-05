@@ -583,17 +583,21 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_find',
-    description: 'Find text on the page and return numbered refs plus viewport evidence. Use the refs as action targets when they identify a control; use coordinates only as visual evidence, not as the default next step. Returns up to 5 hits (all:true for up to 50), each with the surrounding snippet and the viewport point. Searches open shadow roots and same-origin iframes too; cross-origin frames stay opaque.',
+    description: 'Search the current accessibility tree by text or regular expression and return matching nodes with refs, roles, names, states and nearby context. Use the returned refs directly as action targets; coordinates are only secondary visual evidence. Prefer this over reading a whole large a11y tree when the target text or pattern is already known.',
     parameters: {
-      text: { type: 'string', required: true, description: 'Text to look for (case-insensitive).' },
-      all: { type: 'boolean', description: 'Return up to 50 hits instead of 5.' },
+      text: { type: 'string', description: 'Case-insensitive substring to find in accessible names/values. Pass exactly one of text or regex.' },
+      regex: { type: 'string', description: 'JavaScript regular-expression source matched case-insensitively against accessible names/values, for example "^zip|postal". Pass exactly one of text or regex.' },
+      maxResults: { type: 'number', description: 'Maximum matches (default 5, capped at 50).' },
+      all: { type: 'boolean', description: 'Compatibility form: return up to 50 matches when maxResults is omitted.' },
+      selector: { type: 'string', description: 'CSS selector limiting the search to matching region(s), useful on large pages.' },
+      includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true } } },
+      schema: { type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, truncated: { type: 'boolean' }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true } } },
       render: (_args, value) => {
-        const hits = value.hits as ProbeRow[]
-        if (hits.length === 0) return [{ type: 'text', text: 'Not found on the page.' }]
-        return [{ type: 'text', text: [`${hits.length} hit(s):`, ...hits.map(hit => `  [${String(hit.ref ?? 0)}] ${String(hit.text)} @ ${String(hit.x)},${String(hit.y)}`)] .join('\n') }]
+        const hits = value.hits as Array<{ ref?: unknown; role?: unknown; name?: unknown; context?: unknown; x?: unknown; y?: unknown }>
+        if (hits.length === 0) return [{ type: 'text', text: 'No accessibility-tree match. Broaden the text/regex or inspect dsh_browser_a11y.' }]
+        return [{ type: 'text', text: [`${hits.length} accessibility hit(s):`, ...hits.map(hit => `  [${String(hit.ref ?? 0)}] ${String(hit.role ?? 'node')} "${String(hit.name ?? '')}" — ${String(hit.context ?? '')} @ ${String(hit.x)},${String(hit.y)}`)].join('\n') + (value.truncated === true ? '\n(truncated; use selector/maxResults or narrow the search)' : '') }]
       },
     },
     timeoutMs,
@@ -601,15 +605,64 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     async execute(args, exec) {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
+      const hasText = typeof args.text === 'string' && args.text !== ''
+      const hasRegex = typeof args.regex === 'string' && args.regex !== ''
+      if (hasText === hasRegex) throw new Error('dsh_browser_find: pass exactly one of text or regex')
+      let matcher: (value: string) => boolean
+      if (hasText) {
+        const needle = String(args.text).toLowerCase()
+        matcher = value => value.toLowerCase().includes(needle)
+      } else {
+        let pattern: RegExp
+        try { pattern = new RegExp(String(args.regex), 'i') } catch (error) { throw new Error(`dsh_browser_find: invalid regex: ${error instanceof Error ? error.message : String(error)}`) }
+        matcher = value => pattern.test(value)
+      }
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      await installProbe(browser, session, exec.signal)
-      const hits = await probe<ProbeRow[]>(browser, session, 'findText', [args.text, args.all === true], exec.signal)
-      const rows = hits.map((hit, index) => ({ ...hit, ref: index + 1 }) as ProbeRow & { ref: number })
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
-      let url = epoch?.url ?? ''
-      if (url === '') try { url = String(await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { url = '' }
-      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', rows.map(row => ({ ref: Number(row.ref), kind: 'text', label: String(args.text ?? '') })), epoch)
-      return { count: rows.length, hits: rows }
+      const requestedResults = Number(args.maxResults ?? (args.all === true ? 50 : 5))
+      const maxResults = Number.isFinite(requestedResults) ? Math.max(1, Math.min(50, Math.floor(requestedResults))) : 5
+      const result = await browser.a11y(session, {
+        ...args.includeHidden === true ? { includeHidden: true } : {},
+        maxNodes: 5000,
+        ...typeof args.selector === 'string' && args.selector !== '' ? { selector: args.selector } : {},
+      }, exec.signal)
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes as readonly { ref: number; role: string; name: string; selector?: string; frame?: boolean }[], epoch)
+      const contextFor = (index: number): string => {
+        const node = result.nodes[index]
+        const ancestors: string[] = []
+        let depth = Number(node.depth)
+        for (let cursor = index - 1; cursor >= 0 && ancestors.length < 2; cursor -= 1) {
+          const candidate = result.nodes[cursor]
+          if (Number(candidate.depth) < depth) {
+            ancestors.unshift(String(candidate.name ?? candidate.role ?? ''))
+            depth = Number(candidate.depth)
+          }
+        }
+        const sibling = result.nodes.slice(index + 1).find(candidate => Number(candidate.depth) === Number(node.depth) && String(candidate.name ?? '') !== '')
+        return [...ancestors.filter(Boolean), ...sibling !== undefined ? [`near "${String(sibling.name).slice(0, 40)}"`] : []].filter(Boolean).join(' › ').slice(0, 120)
+      }
+      const hits = []
+      let totalMatches = 0
+      for (let index = 0; index < result.nodes.length; index += 1) {
+        const node = result.nodes[index]
+        const searchable = [node.name, node.value].filter(value => typeof value === 'string').join(' ')
+        if (!matcher(searchable)) continue
+        totalMatches += 1
+        if (hits.length >= maxResults) continue
+        hits.push({
+          ref: node.ref,
+          role: node.role,
+          name: node.name,
+          ...node.value !== undefined && node.value !== null ? { value: String(node.value).slice(0, 80) } : {},
+          states: [...node.states],
+          x: node.x,
+          y: node.y,
+          ...node.selector !== undefined && node.selector !== '' ? { selector: node.selector } : {},
+          ...node.frame === true ? { frame: true } : {},
+          context: contextFor(index),
+        })
+      }
+      return { count: hits.length, ...(result.truncated === true || totalMatches > hits.length ? { truncated: true } : {}), hits }
     },
   }))
 

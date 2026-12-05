@@ -22,7 +22,7 @@ export interface RefRow {
   readonly frame?: boolean
 }
 
-interface RefEntry {
+export interface RefEntry {
   readonly url: string
   readonly source: 'snapshot' | 'a11y'
   readonly rows: readonly RefRow[]
@@ -61,6 +61,12 @@ function fingerprintRows(rows: readonly RefRow[]): string {
     hash = Math.imul(hash, 0x01000193) >>> 0
   }
   return hash.toString(16)
+}
+
+
+/** Return the latest remembered observation generation for one task/session, when present. */
+export function latestObservationRefs(state: ToolBrowserState, task: string, session: BrowserSessionId): RefEntry | undefined {
+  return state.observationRefs.get(keyFor(task, session)) as RefEntry | undefined
 }
 
 /** Remember the latest snapshot/a11y rows as the only valid ref generation for one task/session. */

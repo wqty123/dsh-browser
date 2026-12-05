@@ -19,6 +19,30 @@ export const effectProperties = {
   outcome: { type: 'string' as const, description: 'Task outcome evidence; usually unknown until observed or verified.' },
   next: { type: 'string' as const, description: 'Machine-readable next step hint.' },
   note: { type: 'string' as const, description: 'Why the effect is uncertain.' },
+  state: {
+    type: 'object' as const,
+    additionalProperties: false,
+    description: 'Compact post-action observation: up to 8 new/changed actionable refs with kind/label/selector evidence. Present only when the page observably changed and a fresh snapshot succeeded.',
+    properties: {
+      refs: {
+        type: 'array' as const,
+        required: true as const,
+        items: {
+          type: 'object' as const,
+          additionalProperties: false,
+          properties: {
+            ref: { type: 'number' as const, required: true as const, description: 'Fresh actionable snapshot ref, immediately valid as a later target.ref.' },
+            kind: { type: 'string' as const, required: true as const },
+            label: { type: 'string' as const, required: true as const },
+            change: { type: 'string' as const, required: true as const, enum: ['new', 'changed'] },
+            selector: { type: 'string' as const },
+            frame: { type: 'boolean' as const },
+          },
+        },
+      },
+      truncated: { type: 'boolean' as const, required: true as const, description: 'True when the snapshot or the 8-ref compact diff omitted further evidence.' },
+    },
+  },
 }
 
 function fingerprintUrl(fingerprint: string | undefined): string | undefined {
@@ -86,8 +110,11 @@ export async function observedEffect(browser: NonNullable<Context['browser']>, s
   }
 }
 
-export function effectText(value: { verified?: boolean; note?: string; next?: string }): string {
-  return value.verified === true ? ` Visible change observed. next=${value.next ?? 'observe'}` : ` ${value.note ?? 'The effect could not be checked.'} next=${value.next ?? 'observe'}`
+export function effectText(value: { verified?: boolean; note?: string; next?: string; state?: { refs?: unknown } }): string {
+  const base = value.verified === true ? ` Visible change observed. next=${value.next ?? 'observe'}` : ` ${value.note ?? 'The effect could not be checked.'} next=${value.next ?? 'observe'}`
+  const refs = Array.isArray(value.state?.refs) ? value.state.refs as Array<{ ref?: unknown; change?: unknown; kind?: unknown; label?: unknown }> : []
+  if (refs.length === 0) return base
+  return `${base}; refs ${refs.map(row => `e${String(row.ref)} ${String(row.change ?? 'new')} ${String(row.kind ?? 'element')} "${String(row.label ?? '').slice(0, 40)}"`).join(', ')}`
 }
 
 /** Run a script in the page and return its value as text. */
