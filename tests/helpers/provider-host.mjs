@@ -47,6 +47,7 @@ export function makeHost(overrides = {}) {
           if (method === 'Input.insertText') { events.insertText = params.text; return {} }
           if (method === 'Input.dispatchKeyEvent') {
             if (params.type === 'keyDown') { events.keyDown++; events.keyDownParams = params; events.order.push('keyDown') }
+            if (params.type === 'char') events.insertText += params.text || ''
             if (params.type === 'keyUp') { events.keyUp++; events.order.push('keyUp') }
             return {}
           }

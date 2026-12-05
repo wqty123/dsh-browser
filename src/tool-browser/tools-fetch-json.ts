@@ -8,9 +8,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
-import { installProbe, pageOperationValue, probeLive, type ProbeRow } from './probe-client.ts'
+import { installProbe, pageOperationValue, probe, probeLive, type ProbeRow } from './probe-client.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
 import { codedError } from './errors.ts'
+import type { JsonValue } from './download-handoff.ts'
 
 
 function fetchJsonCode(kind: string): string {
@@ -30,6 +31,37 @@ function evidenceUrl(value: unknown): string {
     for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
     return url.toString()
   } catch { return String(value) }
+}
+
+/** Best-effort network evidence after an uncertain mutation failure. Server state stays explicitly indeterminate. */
+async function uncertainMutationEvidence(browser: never, session: never, startedAt: number, requestUrl: string, finalUrl: string, verifyUrl?: string): Promise<string> {
+  let explicitRead = ''
+  if (verifyUrl !== undefined) {
+    try {
+      const text = await pageOperationValue(browser, session, { operation: 'fetch', url: verifyUrl, init: { timeoutMs: 5000, maxBytes: 100_000 } })
+      const read = JSON.parse(text) as { status?: number; url?: string; body?: string; errorClass?: string; error?: string }
+      explicitRead = read.errorClass === undefined
+        ? ` Explicit verification read GET ${evidenceUrl(read.url ?? verifyUrl)} answered status ${String(read.status ?? 0)} with body snippet ${JSON.stringify(String(read.body ?? '').slice(0, 500))}; interpret it before retrying because server state is still not automatically proven.`
+        : ` Explicit verification read GET ${evidenceUrl(verifyUrl)} failed (${String(read.errorClass)}: ${String(read.error ?? '')}); server state remains indeterminate.`
+    } catch (error) {
+      explicitRead = ` Explicit verification read GET ${evidenceUrl(verifyUrl)} could not run: ${error instanceof Error ? error.message : String(error)}; server state remains indeterminate.`
+    }
+  }
+  try {
+    const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', '', 300])
+    const wanted = [finalUrl, requestUrl].filter(Boolean)
+    const matches = rows.filter(row => typeof row.url === 'string' && wanted.some(url => {
+      const rowUrl = String(row.url)
+      return rowUrl === url || rowUrl.endsWith(url) || url.endsWith(rowUrl)
+    }))
+      .filter(row => typeof row.at !== 'number' || row.at >= startedAt - 1000)
+    const latest = matches.at(-1)
+    if (latest === undefined) return ' Mutation verification: no matching network row was captured; server state is indeterminate, so verify with an explicit read before retrying.' + explicitRead
+    const status = typeof latest.status === 'number' ? ` status ${latest.status}` : ' no final status yet'
+    return ` Mutation verification: network row #${String(latest.sequence ?? '?')} ${String(latest.method ?? '')} ${evidenceUrl(latest.url)} has${status}; server state is indeterminate even if the transport later completed, so verify with an explicit read before retrying.` + explicitRead
+  } catch {
+    return ' Mutation verification: network evidence could not be read; server state is indeterminate, so verify with an explicit read before retrying.' + explicitRead
+  }
 }
 
 
@@ -76,6 +108,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
       headers: { type: 'object', additionalProperties: true, description: 'Request headers as string values; non-string values are rejected.' },
       body: { type: 'string', description: 'Request body (e.g. JSON.stringify(payload)).' },
       allowMutation: { type: 'boolean', description: 'Required true for POST/PUT/PATCH/DELETE, confirming the task/user authorized a server-state change.' },
+      verifyUrl: { type: 'string', description: 'Optional safe GET URL used only after an uncertain mutation timeout/network failure to gather server-state evidence before the error is returned.' },
       timeoutMs: { type: 'number', description: 'Fetch timeout inside the page (default 15000).' },
       maxBytes: { type: 'number', description: 'Hard response body byte limit (default 1000000, max 10000000).' },
       maxChars: { type: 'number', description: 'Maximum body characters shown inline (default 50000).' },
@@ -91,11 +124,16 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
           ok: { type: 'boolean', required: true },
           status: { type: 'number', required: true },
           url: { type: 'string', required: true },
+          finalUrl: { type: 'string', required: true },
+          transport: { type: 'string', required: true },
           contentType: { type: 'string', required: true },
           bytes: { type: 'number', required: true },
           chars: { type: 'number', required: true },
           truncated: { type: 'boolean', required: true },
           body: { type: 'string', required: true },
+          bodyText: { type: 'string', required: true },
+          json: { type: 'json' },
+          errorClass: { type: 'string' },
           headers: { type: 'object', additionalProperties: true },
           artifactPath: { type: 'string' },
           artifactSha256: { type: 'string' },
@@ -103,7 +141,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
           receipt: { type: 'object', additionalProperties: true, required: true },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: `${String(value.status)} ${String(value.url)} (${String(value.bytes)} bytes, ${String(value.contentType || 'no content-type')})${typeof value.artifactPath === 'string' ? `\nartifact: ${value.artifactPath}` : ''}\n${String(value.body)}${value.truncated === true ? `\n(body truncated at ${String(value.body.length)} of ${String(value.chars)} characters — raise maxChars or narrow the API)` : ''}` }],
+      render: (_args, value) => [{ type: 'text', text: `${String(value.status)} ${String(value.url)} (${String(value.bytes)} bytes, ${String(value.contentType || 'no content-type')})${typeof value.artifactPath === 'string' ? `\nartifact: ${value.artifactPath} (read windows with dsh_browser_read_artifact)` : ''}\n${String(value.body)}${value.truncated === true ? `\n(body truncated at ${String(value.body.length)} of ${String(value.chars)} characters — raise maxChars or narrow the API)` : ''}` }],
     },
     timeoutMs,
     isConcurrencySafe: args => isReadMethod(args.method),
@@ -143,7 +181,11 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
       const startedAt = Date.now()
       const text = await pageOperationValue(browser, session, { operation: 'fetch', url: requestUrl, init }, exec.signal)
       const out = JSON.parse(text) as { ok: boolean; errorClass?: string; error?: string; status: number; statusText: string; url: string; type: string; bytes: number; chars: number; truncated: boolean; body: string; headers?: Record<string, string> }
-      if (out.errorClass !== undefined) failFetchJson(out.errorClass, out.error ?? out.statusText ?? evidenceUrl(args.url))
+      if (out.errorClass !== undefined) {
+        const uncertain = !isReadMethod(method) && /timeout|abort|network_failed|failed/iu.test(out.errorClass)
+        const verification = uncertain ? await uncertainMutationEvidence(browser as never, session as never, startedAt, requestUrl, out.url ?? '', typeof args.verifyUrl === 'string' ? args.verifyUrl : undefined) : ''
+        failFetchJson(out.errorClass, (out.error ?? out.statusText ?? evidenceUrl(args.url)) + verification)
+      }
       let parsedJson = false
       let parsedValue: unknown
       let redactedSecrets = false
@@ -184,11 +226,16 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
         ok: out.ok,
         status: out.status,
         url: evidenceUrl(out.url || requestUrl),
+        finalUrl: evidenceUrl(out.url || requestUrl),
+        transport: 'ok',
         contentType: out.type,
         bytes: out.bytes,
         chars: out.chars,
         truncated,
         body: args.output === 'artifact' ? '' : body,
+        bodyText: args.output === 'artifact' ? '' : body,
+        ...parsedJson ? { json: parsedValue as JsonValue } : {},
+        ...out.ok !== true ? { errorClass: 'http_status' } : {},
         ...args.includeHeaders === true && out.headers !== undefined ? { headers: out.headers } : {},
         ...artifactPath !== undefined ? { artifactPath, artifactSha256 } : {},
         requestId,

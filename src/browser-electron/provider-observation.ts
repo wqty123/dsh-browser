@@ -1,5 +1,5 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
+import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotRequest, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { challengeDetectSource } from '../browser/anti-bot.ts'
@@ -81,7 +81,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
   }
 
   /** Produce an AI-friendly snapshot of the active tab. */
-  protected async snapshotOperation(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
+  protected async snapshotOperation(session: BrowserSessionId, request: BrowserSnapshotRequest = {}, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -105,7 +105,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
           : 'the page is about:blank — nothing has been opened in this browser, so there is nothing to read or drive',
       }
     }
-    const script = `(() => {
+    const script = `(() => {${DEEP_DOM_SOURCE}
+      const scopeSelector = ${JSON.stringify(request.selector ?? '')}
+      const depthLimit = ${JSON.stringify(request.depth)}
       const cap = ${String(this.snapshotMaxElements)}
       const url = location.href
       const title = document.title || undefined
@@ -146,8 +148,24 @@ export abstract class ProviderObservation extends ProviderNavigation {
         return { x, y, w: r.width, h: r.height }
       }
       const out = []
+      const scopes = scopeSelector === '' ? [document] : __dshQueryAll(scopeSelector)
+      if (scopeSelector !== '' && scopes.length === 0) return { url, title, elements: [], truncated: false, note: 'snapshot selector matched no region; re-observe or broaden selector' }
+      const inScope = el => scopes.some(root => root === document ? el.ownerDocument === document : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument))
+      const depthWithin = (el, root) => {
+        const stop = root === document ? el.ownerDocument.documentElement : root
+        let depth = 0, node = el
+        while (node && node !== stop && depth < 1000) {
+          node = node.parentNode || (node.getRootNode && node.getRootNode().host) || null
+          depth += 1
+        }
+        return node === stop ? depth : -1
+      }
       for (const { el, inFrame } of els) {
         if (out.length >= cap) break
+        if (!inScope(el)) continue
+        const scope = scopes.find(root => root === document ? el.ownerDocument === document : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument))
+        const scopedDepth = scope === undefined ? -1 : depthWithin(el, scope)
+        if (typeof depthLimit === 'number' && (scopedDepth < 0 || scopedDepth > depthLimit)) continue
         const r = el.getBoundingClientRect()
         // Cheap layout check first; only force style recalc when it passes.
         if (r.width < 4 || r.height < 4) continue
@@ -305,7 +323,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const roleOf = (el) => {
         const computed = el.computedRole
         if (typeof computed === 'string' && computed && computed !== 'none' && computed !== 'generic') return computed
-        const tag = el.tagName.toLowerCase()
+        const tag = String(el.tagName || '').toLowerCase()
         if (el instanceof HTMLAnchorElement) return el.hasAttribute('href') ? 'link' : 'generic'
         if (tag === 'button') return 'button'
         if (tag === 'textarea') return 'textbox'
@@ -324,7 +342,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (tag === 'dialog') return 'dialog'
         if (tag === 'summary') return 'button'
         if (tag === 'input') {
-          const t = el.type
+          const t = String(el.type || '').toLowerCase()
           if (t === 'checkbox') return 'checkbox'
           if (t === 'radio') return 'radio'
           if (t === 'range') return 'slider'
@@ -437,7 +455,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           // schema declared this field before this line existed, so the schema was promising
           // a value the tool never sent.
           selector: el.id ? '#' + CSS.escape(el.id) : (el.name ? '[name=' + JSON.stringify(el.name) + ']' : ''),
-          tag: el.tagName.toLowerCase(),
+          tag: String(el.tagName || '').toLowerCase(),
           x: Math.round(a.x + a.w / 2),
           y: Math.round(a.y + a.h / 2),
           ...inFrame ? { frame: true } : {},

@@ -26,7 +26,7 @@ test('every registered tool is in the dsh_browser_ namespace, and nothing else i
   // and left the very name it was written to protect only half-checked.
   const names = [...source().matchAll(/name: '(dsh_browser_[a-z0-9_]+)'/g)].map(m => m[1])
 
-  assert.equal(names.length, 70, 'seventy tools including human takeover')
+  assert.equal(names.length, 71, 'seventy-one tools including human takeover')
   assert.equal(new Set(names).size, names.length, 'names are unique')
   assert.ok(names.includes('dsh_browser_open'))
   assert.ok(names.includes('dsh_browser_session'), 'including the one that used to collide')
@@ -41,7 +41,7 @@ test('every registered tool is in the dsh_browser_ namespace, and nothing else i
   assert.deepEqual(bare, [], 'no tool may be registered under the bare namespace')
 })
 
-test('one lost name cannot take the other thirty-two with it', () => {
+test('one lost name cannot take the other tools with it', () => {
   const text = source()
   // Every call site goes through the wrapper. A single direct `ctx.tools.register(defineTool(`
   // would reintroduce the exact failure — that call throws on a duplicate, and the throw aborts

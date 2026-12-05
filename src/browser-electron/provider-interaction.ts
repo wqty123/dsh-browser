@@ -8,6 +8,8 @@ import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, TARGET_SCRIPT_GRACE_MS, pagePollSlice, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
 import { ProviderObservation } from './provider-observation.ts'
 import { fillFormScript } from './fill-form-script.ts'
+import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
+import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
 import { getValuePageOperation, type GetValueOperationHost } from './provider-get-value-operation.ts'
@@ -29,9 +31,11 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
     break
   }
   const active = el ? el.tagName : 'nothing'
-  if (doc.designMode === 'on' || (el && el.isContentEditable)) return { editable: true, active }
-  if (el && el.tagName === 'TEXTAREA') return { editable: !el.readOnly && !el.disabled, active }
-  if (el && el.tagName === 'INPUT') return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active, ...(String(el.type || '').toLowerCase() === 'password' ? { sensitive: true } : {}) }
+  const readback = (value, sensitive) => sensitive === true ? { valueLength: String(value || '').length, sensitive: true } : { value: String(value || ''), valueLength: String(value || '').length }
+  if (doc.designMode === 'on') return { editable: true, active, ...readback(doc.body ? doc.body.innerText : '', false) }
+  if (el && el.isContentEditable) return { editable: true, active, ...readback(el.innerText || '', false) }
+  if (el && el.tagName === 'TEXTAREA') return { editable: !el.readOnly && !el.disabled, active, ...readback(el.value, false) }
+  if (el && el.tagName === 'INPUT') { const sensitive = String(el.type || '').toLowerCase() === 'password'; return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active, ...readback(el.value, sensitive), ...(sensitive ? { sensitive: true } : {}) } }
   if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active, sensitive: true }
   return { editable: false, active }
 })()`
@@ -51,7 +55,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
 
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
-    if (request.operation === 'snapshot') return { ok: true, value: await this.snapshotOperation(session, signal) }
+    if (request.operation === 'snapshot') return { ok: true, value: await this.snapshotOperation(session, request, signal) }
     if (request.operation === 'detectChallenge') return { ok: true, value: await this.detectChallengeOperation(session, signal) }
     if (request.operation === 'pageEpoch') return { ok: true, value: await this.pageEpochOperation(session, signal) }
     if (request.operation === 'fillSavedLogin') return this.fillSavedLoginOperation(session, request, signal)
@@ -254,16 +258,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
     signal?: AbortSignal,
   ): Promise<void> {
     const s = this.session(session)
-    // The view the locate runs against. It can stop being the session's active view while
-    // the locate waits (see prepareTarget), so every dispatch below re-reads the live one.
+    // The locate view can change while waiting; dispatch below re-reads the live one.
     const locateHandle = this.activeTab(s).handle
     signal?.throwIfAborted()
     let x = 0
     let y = 0
     if ('target' in request) {
-      // Semantic targeting (②): locate the element in-page, scroll it into
-      // view, wait for the compositor to commit any scroll offset so CDP
-      // hit-testing matches the scrolled layout, and return top-viewport center.
+      // Semantic targeting: locate in-page, scroll into view, wait for compositor stability, then return viewport center.
       const locateMs = PROVIDER_TIMEOUTS.lookup
       const body = `
         const absRect = node => {
@@ -285,11 +286,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
           requestAnimationFrame(() => { clearTimeout(timer); finish() })
         })
         const position = () => ({ rect: absRect(el), x: scrollX, y: scrollY })
-        // Keyboard/PageDown scrolling is asynchronous and smooth in Chromium: the key command can
-        // already have returned while the viewport keeps moving for several frames. Coordinates read
-        // during that animation are stale by the time CDP dispatches the press. Wait until both the
-        // scroll offset and the target rect are stable for two consecutive frames, bounded so a user
-        // continuously scrolling the page cannot make every click wait forever.
+        // Wait briefly for stable scroll/target geometry before clicking.
         const settledPosition = async () => {
           let previous = position()
           let stableFrames = 0
@@ -310,9 +307,10 @@ export abstract class ProviderInteraction extends ProviderObservation {
           }
           return position()
         }
-        // Let an already-running key/user scroll finish before deciding where the target should
-        // be aligned. Doing scrollIntoView first is not enough: an initially visible element can
-        // be carried back out of the viewport by that older smooth scroll.
+        if (el.disabled === true || el.getAttribute('aria-disabled') === 'true') {
+          return { ok: false, error: 'not_enabled: target is disabled; choose an enabled control or complete the prerequisite first', errorClass: 'not_enabled' }
+        }
+        // Let an older smooth scroll finish before scrollIntoView chooses the target alignment.
         await settledPosition()
         el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' })
         const settled = await settledPosition()
@@ -321,7 +319,17 @@ export abstract class ProviderInteraction extends ProviderObservation {
         }
         const r = settled.rect
         if ((r.width <= 0 || r.height <= 0) || !Number.isFinite(r.x) || !Number.isFinite(r.y)) {
-          return { ok: false, error: 'target is not visible after scrolling; retry against the current page' }
+          return { ok: false, error: 'not_visible: target is not visible after scrolling; re-observe the current page instead of clicking blind', errorClass: 'not_visible' }
+        }
+        const local = el.getBoundingClientRect()
+        const hitX = Math.round(local.x + local.width / 2)
+        const hitY = Math.round(local.y + local.height / 2)
+        const hit = document.elementFromPoint(hitX, hitY)
+        let insideHost = false
+        for (let root = el.getRootNode && el.getRootNode(); root && root.host; root = root.host.getRootNode()) insideHost = insideHost || hit === root.host
+        if (hit && hit !== el && insideHost !== true && !el.contains(hit) && !hit.contains(el)) {
+          const hitName = hit.tagName + (hit.id ? '#' + hit.id : '') + (hit.className && typeof hit.className === 'string' ? '.' + hit.className.trim().split(/\s+/)[0] : '')
+          return { ok: false, error: 'covered: ' + hitName + ' receives the click at the target center; dismiss the overlay or choose the visible control', errorClass: 'covered' }
         }
         return { ok: true, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
       `
@@ -330,12 +338,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       x = Number(out.x)
       y = Number(out.y)
     } else {
-      // A coordinate only exists because somebody read a picture. Under the
-      // non-visual strategy the plugin must not accept one: a model that cannot
-      // see cannot have produced it, so the coordinates are either copied from an
-      // earlier vision pass or invented, and honouring them turns a silent
-      // mis-click into a mystery. Refusing here, with a message that says what to
-      // do instead, converts that into a usable instruction.
+      // Non-visual mode refuses coordinate clicks; semantic targets remain actionable.
       if (this.executionSource !== undefined && this.executionSource.live().preferences.vision.strategy === 'nonVisual') {
         throw new BrowserError(
           'browser: the configured non-visual strategy refuses coordinate clicks — pass a semantic target instead, e.g. target { by: "text", value: "Sign in" }, which locates the element from the DOM and clicks its centre',
@@ -345,13 +348,9 @@ export abstract class ProviderInteraction extends ProviderObservation {
       x = request.x
       y = request.y
     }
-    // Input.* is only delivered to a view with a current display surface; the
-    // barrier also re-presents after a navigation replaced the renderer. It returns the
-    // handle that may still be receiving input when it settles.
+    // Input.* requires a current display surface; present returns the handle receiving input after any renderer replacement.
     const handle = await this.present(s, signal)
-    // The locate (up to 10s) and the present barrier both ran against the view captured
-    // earlier; if the human switched tabs meanwhile, these coordinates belong to one page
-    // and the dispatch would go to another — and Chromium answers success either way.
+    // Refuse cross-tab dispatch: Chromium can report success even when coordinates belong to another page.
     if ('target' in request) this.assertSameView(session, locateHandle, handle)
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
@@ -364,27 +363,17 @@ export abstract class ProviderInteraction extends ProviderObservation {
         `browser: click ${label} timed out after ${timeoutMs}ms`,
       )
     }
-    // Paint the synthetic pointer before dispatching the mouse sequence so the
-    // overlay evaluation never interleaves between mouseMoved, mousePressed, and
-    // mouseReleased or races a form-submit navigation triggered by the click.
+    // Paint the synthetic pointer before the mouse sequence so overlay evaluation cannot interleave or race navigation.
     await this.showCursorSettled(handle, x, y, 'click', 'click', true)
-    // Chromium routes a synthesized `mousePressed` to the widget's *current*
-    // hover target rather than hit-testing the coordinates, and a real pointer
-    // click is always preceded by movement. A view that has never received a
-    // mouse event has no hover target yet, so the press of the FIRST click on a
-    // fresh tab went nowhere while CDP still answered success; the second click
-    // landed because the first had quietly established the target. Move the
-    // pointer first so a click is self-contained.
+    // Chromium routes mousePressed to the current hover target rather than hit-testing.
+    // Move first so even the first click on a fresh tab is self-contained.
     try {
       await send({ type: 'mouseMoved', x, y, buttons: 0 } satisfies CdpMouseParams, 'move')
     } catch (error) {
       throw new BrowserError(`browser: click failed: ${String(error)}`, 'BROWSER_CLICK_FAILED', { cause: error })
     }
     const release = (): void => {
-      // Back to the handle the PRESS may have landed on, deliberately not to the currently
-      // active tab: this only runs after a failed press/release, and re-targeting a
-      // compensating half of a click to a view the human just switched to would press a
-      // button there. Best-effort either way.
+      // Compensate on the handle the press may have landed on, never a newly active tab.
       void handle
         .sendCommand('Input.dispatchMouseEvent', {
           type: 'mouseReleased',
@@ -446,8 +435,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // One barrier for the whole run: cheap, and it is the view that needs a surface, not each press.
     const handle = await this.present(s, signal)
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
-    // 40 ms is above one frame at 30 fps, which is what keeps the page from reading two presses as a
-    // double click. Faster runs were measured dropping presses outright.
+    // 40 ms avoids both dropped presses and accidental double-click grouping.
     const gap = typeof request.intervalMs === 'number' && request.intervalMs >= 0 ? request.intervalMs : 40
     const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
       await this.markAgentInput(handle, 'mouse')
@@ -468,9 +456,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
         return { clicked, failedAt: index, error: `point ${index} has no finite x/y` }
       }
       try {
-        // The move is load-bearing: Chromium routes a synthesized press to the CURRENT hover target,
-        // and a view that has never received a mouse event has none — the first press would go nowhere
-        // while CDP still answered success.
+        // Move first: Chromium otherwise presses the stale/absent hover target.
         await send({ type: 'mouseMoved', x, y, buttons: 0 } satisfies CdpMouseParams, 'move')
         await send({ type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 } satisfies CdpMouseParams, 'press')
         await send({ type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 } satisfies CdpMouseParams, 'release')
@@ -507,7 +493,27 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (hasTarget) {
       const locateMs = PROVIDER_TIMEOUTS.lookup
       const script = this.buildTargetScript(target, locateMs, `
-        el.focus()
+        ${EDITABLE_RETARGET_SOURCE}
+        const retarget = retargetEditableInput(el, false)
+        if (retarget.error !== undefined) return { ok: false, error: retarget.error, errorClass: retarget.errorClass }
+        el = retarget.el
+        const tag = el.tagName
+        const type = (el.type || '').toLowerCase()
+        const editable = el.isContentEditable === true || tag === 'TEXTAREA' || (tag === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color'].includes(type))
+        if (el.disabled === true) return { ok: false, error: 'not_enabled: target is disabled; enable it or choose another input', errorClass: 'not_enabled' }
+        if (el.readOnly === true) return { ok: false, error: 'not_editable: target is read-only; choose an editable input', errorClass: 'not_editable' }
+        if (!editable) return { ok: false, error: 'not_editable: target is not a text-editable control; use click/key for buttons or choose an input', errorClass: 'not_editable' }
+        if (editable) {
+          // Clicking opens overlays; yield once so the page can move focus before insertion.
+          el.click()
+          await new Promise(resolve => setTimeout(resolve, 0))
+          const root = typeof el.getRootNode === 'function' ? el.getRootNode() : el.ownerDocument
+          const active = root && 'activeElement' in root ? root.activeElement : null
+          const docActive = el.ownerDocument ? el.ownerDocument.activeElement : null
+          if (active !== el && (active === null || active === el.ownerDocument.body) && (docActive === null || docActive === el.ownerDocument.body)) el.focus()
+        } else {
+          el.focus()
+        }
         return { ok: true }
       `)
       const locateTab = this.activeTab(s)
@@ -517,16 +523,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     const text = request.text
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
-    // Input.insertText goes through the Input domain: same display-surface
-    // requirement as click/key. It also reports which view is active once the barrier has
-    // settled, which is what makes the tab-switch check below meaningful.
     const handle = await this.present(s, signal)
-    // Focusing one page and inserting into another is exactly the silent mis-target this
-    // refuses: the element was focused in the located view, and the text would have gone to
-    // whichever page is now visible — possibly a password field there.
     if (hasTarget) this.assertSameView(session, locateHandle, handle)
-    // Electron guests (DSH Desktop and Tauri sidebar) crash their renderer when text is inserted
-    // with no editable element focused, and nothing would have been typed in any browser.
     const focus = await withTimeout(
       handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal),
       PROVIDER_TIMEOUTS.lookup,
@@ -534,7 +532,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       `browser: type focus check timed out after ${PROVIDER_TIMEOUTS.lookup}ms`,
     )
     if (!focus.ok) throw new BrowserError(`browser: type failed: ${focus.exception}`, 'BROWSER_TYPE_FAILED')
-    const focused = focus.value as { editable?: unknown; active?: unknown; sensitive?: unknown } | null
+    const focused = focus.value as { editable?: unknown; active?: unknown; sensitive?: unknown; value?: unknown; valueLength?: unknown } | null
     if (focused?.editable !== true) {
       const active = typeof focused?.active === 'string' ? `focus is on ${focused.active}` : 'nothing has focus'
       throw new BrowserError(`browser: type needs a focused text field, and ${active}; pass a target, or tap the field first`, 'BROWSER_TYPE_NO_FOCUS')
@@ -542,19 +540,56 @@ export abstract class ProviderInteraction extends ProviderObservation {
     try {
       await this.markAgentInput(handle, 'key')
       signal?.throwIfAborted()
-      await withTimeout(
-        handle.sendCommand('Input.insertText', { text } satisfies CdpInsertTextParams),
-        timeoutMs,
-        signal,
-        `browser: type timed out after ${timeoutMs}ms`,
-      )
+      const characters = Array.from(text)
+      const last = characters.pop()
+      if (characters.length > 0) {
+        await withTimeout(
+          handle.sendCommand('Input.insertText', { text: characters.join('') } satisfies CdpInsertTextParams),
+          timeoutMs,
+          signal,
+          `browser: type timed out after ${timeoutMs}ms`,
+        )
+      }
+      if (last !== undefined) {
+        // The final character uses key events so autocomplete/date handlers observe real input.
+        const keyParams = { key: last, code: '', text: last, unmodifiedText: last }
+        await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: last, code: '' }), timeoutMs, signal, `browser: type keydown timed out after ${timeoutMs}ms`)
+        try {
+          await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'char', ...keyParams }), timeoutMs, signal, `browser: type character timed out after ${timeoutMs}ms`)
+        } finally {
+          void handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: last, code: '' }).catch(() => {})
+        }
+      }
     } catch (error) {
       throw new BrowserError(`browser: type failed: ${String(error)}`, 'BROWSER_TYPE_FAILED', { cause: error })
     }
+    let readbackVerified: boolean | undefined
+    let actualValue: string | undefined
+    try {
+      const afterFocus = await withTimeout(handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal), PROVIDER_TIMEOUTS.lookup, signal, 'browser: type readback timed out')
+      const readback = afterFocus.ok ? afterFocus.value as { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null : null
+      if (afterFocus.ok) readbackVerified = this.verifyTypeReadback(focused, text, readback)
+      if (readback?.sensitive !== true && typeof readback?.value === 'string') actualValue = readback.value
+    } catch (error) { readbackVerified = undefined }
     // Store the full text so replay re-issues the same input; the history
     // tool truncates long values when rendering.
     this.record(s, 'type', { text, ...hasTarget ? { target: request.target } : {} }, true)
-    return { ...focused?.sensitive === true ? { sensitive: true } : {} }
+    return { ...focused?.sensitive === true ? { sensitive: true } : {}, ...readbackVerified !== undefined ? { readbackVerified } : {}, ...actualValue !== undefined ? { actualValue } : {} }
+  }
+
+  /** Compare a bounded editable readback with the requested text without exposing password values. */
+  private verifyTypeReadback(before: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null, text: string, after: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null): boolean | undefined {
+    if (after === null || typeof after !== 'object') return undefined
+    const beforeLength = Number(before?.valueLength ?? 0)
+    const afterLength = Number(after.valueLength ?? NaN)
+    if (!Number.isFinite(afterLength)) return undefined
+    if (after.sensitive === true || before?.sensitive === true) return afterLength === beforeLength + text.length || afterLength === text.length
+    if (typeof after.value !== 'string') return undefined
+    const afterValue = after.value
+    const beforeValue = typeof before?.value === 'string' ? before.value : ''
+    if (afterValue === beforeValue && text !== '') return false
+    if (!afterValue.includes(text)) return false
+    return afterLength === beforeLength + text.length || afterValue === text || afterValue.includes(text)
   }
 
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */
@@ -604,10 +639,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     const params = { key: spec.key, code: spec.code, windowsVirtualKeyCode: spec.vk, nativeVirtualKeyCode: spec.vk, ...spec.text !== undefined ? { text: spec.text } : {} }
     const timeoutMs = PROVIDER_TIMEOUTS.action
-    // Input.dispatchKeyEvent is subject to the same display-surface rule. The handle comes
-    // back from the presentation barrier rather than from a capture taken before it: this
-    // session is shared with the human, who may switch tabs while the barrier round-trips,
-    // and a key sent to the view they left is silently dropped (or lands on the new page).
+    // Key input must use the currently presented view, not a pre-switch handle.
     const handle = await this.present(s, signal)
     // Focus the SAME view the key is dispatched to; focusing the pre-switch handle would
     // grant web focus to a page that then receives nothing.
@@ -692,10 +724,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
       let el = null
       for (;;) {
         // Only a parse error escapes the poll: see the comment in match() above.
-        try { el = match() } catch (error) { return { ok: false, error: String((error && error.message) || error) } }
+        try { el = match() } catch (error) {
+          const message = String((error && error.message) || error)
+          return { ok: false, error: message, errorClass: /ambiguous text target/.test(message) ? 'ambiguous' : /invalid CSS|invalid XPath/.test(message) ? 'invalid_target' : 'target_error' }
+        }
         if (el !== null) break
         if (Date.now() >= deadline && !last) return { pending: true }
-        if (Date.now() >= deadline) return { ok: false, error: 'element not found: ' + JSON.stringify(spec) + ' (looked for ' + timeoutMs + 'ms)' }
+        if (Date.now() >= deadline) return { ok: false, error: 'not_found: element not found: ' + JSON.stringify(spec) + ' (looked for ' + timeoutMs + 'ms)', errorClass: 'not_found' }
         await sleep(100)
       }
       const __result = await (async () => {
@@ -729,7 +764,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // Each slice polls in-page and answers only afterwards, so its outer budget must outlast it or
     // the generic timeout hides the in-page reason (selector not found / malformed).
     const deadline = Date.now() + timeoutMs
-    let value: { ok?: boolean; pending?: boolean; error?: string } | undefined
+    let value: { ok?: boolean; pending?: boolean; error?: string; errorClass?: string } | undefined
     do {
       const { sliceMs, last } = pagePollSlice(deadline)
       const result = await withTimeout(
@@ -742,7 +777,11 @@ export abstract class ProviderInteraction extends ProviderObservation {
       if (!result.ok) throw new BrowserError(`${errorLabel} failed: ${result.exception}`, errorCode)
       value = result.value as typeof value
     } while (value?.pending === true)
-    if (value?.ok !== true) throw new BrowserError(`${errorLabel} failed: ${value?.error ?? 'unknown'}`, errorCode)
+    if (value?.ok !== true) {
+      const failure = new BrowserError(`${errorLabel} failed: ${value?.error ?? 'unknown'}`, errorCode)
+      if (typeof value?.errorClass === 'string' && value.errorClass !== '') Object.defineProperty(failure, 'errorClass', { value: value.errorClass, configurable: true })
+      throw failure
+    }
     return value as Record<string, unknown>
   }
 
@@ -759,8 +798,24 @@ export abstract class ProviderInteraction extends ProviderObservation {
         if (setter) setter.call(el, v)
         else el.value = v
       }
+      ${EDITABLE_RETARGET_SOURCE}
+      const beforeTag = el.tagName
+      const directControl = el.isContentEditable === true || beforeTag === 'TEXTAREA' || beforeTag === 'SELECT' || beforeTag === 'INPUT'
+      if (!directControl) {
+        const retarget = retargetEditableInput(el, true)
+        if (retarget.error !== undefined) return { ok: false, error: retarget.error, errorClass: retarget.errorClass }
+        el = retarget.el
+      }
       const tag = el.tagName
       const type = (el.type || '').toLowerCase()
+
+      ${TYPED_INPUT_VALIDATION_SOURCE}
+      if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && el.disabled === true) return { ok: false, error: 'not_enabled: target is disabled; enable it or choose another control', errorClass: 'not_enabled', inputType: type || tag.toLowerCase() }
+      if ((tag === 'INPUT' || tag === 'TEXTAREA') && el.readOnly === true) return { ok: false, error: 'not_editable: target is read-only; choose an editable input', errorClass: 'not_editable', inputType: type || tag.toLowerCase() }
+      if (tag === 'INPUT') {
+        const invalid = typedValueError(el, type, value)
+        if (invalid !== '') return { ok: false, error: invalid, errorClass: 'invalid_typed_value', inputType: type || 'input' }
+      }
       if (tag === 'SELECT') {
         const wanted = value
         let opt = [...el.options].find(o => o.value === wanted)
@@ -769,23 +824,27 @@ export abstract class ProviderInteraction extends ProviderObservation {
         setNative(el, HTMLSelectElement.prototype, opt.value)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
-        return { ok: true, method: 'select', value: opt.value, sensitive: false }
+        return { ok: true, method: 'select', value: String(el.value ?? ''), readbackVerified: String(el.value ?? '') === opt.value, inputType: 'select', sensitive: false }
       }
       if (el.isContentEditable) {
         el.textContent = value
         el.dispatchEvent(new Event('input', { bubbles: true }))
-        return { ok: true, method: 'contenteditable', value, sensitive: false }
+        const actual = String(el.textContent ?? '')
+        return { ok: true, method: 'contenteditable', value: actual, readbackVerified: actual === value, inputType: 'contenteditable', sensitive: false }
       }
       if (tag === 'TEXTAREA') {
         setNative(el, HTMLTextAreaElement.prototype, value)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
-        return { ok: true, method: 'textarea', value, sensitive: false }
+        const actual = String(el.value ?? '')
+        return { ok: true, method: 'textarea', value: actual, readbackVerified: actual === value, inputType: 'textarea', sensitive: false }
       }
       setNative(el, HTMLInputElement.prototype, value)
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
-      return { ok: true, method: 'input', value, sensitive: type === 'password' }
+      const actual = String(el.value ?? '')
+      const sensitive = type === 'password'
+      return { ok: true, method: 'input', value: sensitive ? '' : actual, readbackVerified: sensitive ? actual.length === value.length : actual === value, inputType: type || 'input', sensitive }
     `
     const script = this.buildTargetScript(request.target, timeoutMs, body)
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_SET_VALUE_FAILED', 'browser: setValue')
@@ -796,6 +855,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
     return {
       method: out.method as string,
       value: sensitive ? `<${String(request.value).length} characters, hidden>` : out.value as string,
+      ...typeof out.readbackVerified === 'boolean' ? { readbackVerified: out.readbackVerified } : {},
+      ...typeof out.inputType === 'string' ? { inputType: out.inputType } : {},
       ...sensitive ? { sensitive: true } : {},
     }
   }

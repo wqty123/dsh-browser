@@ -83,6 +83,32 @@ const LONG_ORDER_FORM = page('Order form', `
   <p><button type="submit">Submit order</button></p>
 </form>`)
 
+
+const OVERLAY_TYPE = page('Overlay type', `
+<label for="query">Search</label><input id="query" autocomplete="off">
+<div id="overlay" hidden><label for="overlay-input">Overlay search</label><input id="overlay-input"><ul id="suggestions" role="listbox" hidden><li id="suggestion-alpha" role="option" tabindex="0">Alpha result</li></ul></div>
+<p id="typed-target">none</p><p id="suggestion-chosen">none</p>
+<label for="party-date">Party date</label><input type="date" id="party-date">
+<label for="volume">Volume</label><input type="range" id="volume" min="1" max="10">
+<label for="readonly-note">Readonly note</label><input id="readonly-note" value="fixed" readonly>
+  <div id="card-wrapper"><label for="real-card">Card number</label><input id="real-card"></div>
+  <div id="decoy-wrapper"><input id="real-decoy"><input id="hidden-decoy" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0"></div>
+  <div id="multi-wrapper"><input id="first-editable"><input id="second-editable"></div>
+<div style="position:relative;height:260px" aria-hidden="false">
+  <button type="button" id="covered-action" style="position:absolute;left:20px;top:200px;width:120px;height:30px">Covered action</button>
+  <div id="click-cover" style="position:absolute;left:20px;top:200px;width:120px;height:30px;z-index:5;background:rgba(255,255,255,.01)"></div>
+</div>
+<script>
+  const overlayInput = document.getElementById('overlay-input')
+  query.addEventListener('click', () => {
+    document.getElementById('overlay').hidden = false
+    setTimeout(() => overlayInput.focus(), 0)
+  })
+  query.addEventListener('input', () => { document.getElementById('typed-target').textContent = 'query:' + query.value })
+  overlayInput.addEventListener('input', () => { document.getElementById('typed-target').textContent = 'overlay:' + overlayInput.value; document.getElementById('suggestions').hidden = overlayInput.value === '' })
+  document.getElementById('suggestion-alpha').addEventListener('click', () => { document.getElementById('suggestion-chosen').textContent = 'alpha' })
+</script>`)
+
 const SCROLL_CLICK = page('Scroll click', `
 <button type="button" id="top-action">Top action</button>
 <p id="chosen">none</p>
@@ -289,6 +315,7 @@ export async function fixtureSite(t) {
         response.writeHead(302, { location: '/app', 'set-cookie': `session=${token}; Path=/; HttpOnly` })
         return response.end()
       }
+      case '/overlay-type': return html(OVERLAY_TYPE)
       case '/scroll-click': return html(SCROLL_CLICK)
       case '/replace-on-scroll': return html(REPLACE_ON_SCROLL)
       case '/ambiguous':

@@ -247,3 +247,33 @@ test('stopping continuation collection preserves stopped rather than failure', a
   assert.equal(status.status, 'stopped')
 })
 
+
+test('browser task worker enforces required deliverables and preserves partial evidence manifest', async () => {
+  const tools = browserTaskTools(scope, () => ({ async execute(args, exec) {
+    if (args.code === 'partial') {
+      exec.browserCodeProgress({ type: 'artifact', relativePath: 'data/partial.json', path: join(workspace, 'data/partial.json'), bytes: 20, sha256: 'abc' })
+      return { ok: true, output: 'collected rows' }
+    }
+    exec.browserCodeProgress({ type: 'artifact', relativePath: 'result.json', path: join(workspace, 'result.json'), bytes: 20, sha256: 'def' })
+    exec.browserCodeProgress({ type: 'artifact', relativePath: 'analysis.md', path: join(workspace, 'analysis.md'), bytes: 30, sha256: 'ghi' })
+    return { ok: true, output: 'done' }
+  } }))
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]))
+  const missing = await byName.dsh_browser_task_start.execute({ code: 'partial', deliverables: ['data/partial.json', 'analysis.md'] }, agent('task'))
+  await tick()
+  const failed = await byName.dsh_browser_task_status.execute({ taskId: missing.taskId }, agent('task'))
+  assert.equal(failed.status, 'failed')
+  assert.match(failed.error, /missing required deliverable/)
+  assert.deepEqual(failed.missingDeliverables, ['analysis.md'])
+  assert.equal(failed.artifacts.length, 1)
+  const failedManifest = JSON.parse(readFileSync(failed.deliverableManifestPath, 'utf8'))
+  assert.equal(failedManifest.complete, false)
+  assert.equal(failedManifest.artifacts[0].relativePath, 'data/partial.json')
+
+  const complete = await byName.dsh_browser_task_start.execute({ code: 'complete', deliverables: ['result.json', 'analysis.md'] }, agent('task'))
+  await tick()
+  const done = await byName.dsh_browser_task_status.execute({ taskId: complete.taskId }, agent('task'))
+  assert.equal(done.status, 'completed')
+  assert.deepEqual(done.missingDeliverables, [])
+  assert.equal(JSON.parse(readFileSync(done.deliverableManifestPath, 'utf8')).complete, true)
+})

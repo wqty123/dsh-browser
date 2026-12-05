@@ -161,7 +161,7 @@ export class BrowserRuntime extends Service {
     super(ctx, 'browser')
     this.providerId = config.browserProvider
     // Optionally claim the DSH >= 0.2.3 exclusive `ctx.browserUse` registry when present
-    // so co-installed browser-use plugins cannot silently collide.
+    // so co-installed browser automation plugins cannot silently collide.
     const surface = ctx as unknown as {
       inject?: (deps: readonly string[], callback: (scope: {
         readonly browserUse: { register(name: string): () => void }
@@ -413,8 +413,9 @@ export class BrowserRuntime extends Service {
   }
 
   /** Produce an AI-friendly snapshot of the session's page. */
-  async snapshot(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
-    return snapshotPage(this, session, signal)
+  async snapshot(session: BrowserSessionId, requestOrSignal?: import('./types.ts').BrowserSnapshotRequest | AbortSignal, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
+    const legacySignal = requestOrSignal !== undefined && typeof requestOrSignal === 'object' && 'aborted' in requestOrSignal
+    return snapshotPage(this, session, legacySignal ? {} : requestOrSignal ?? {}, legacySignal ? requestOrSignal as AbortSignal : signal)
   }
 
   /** Read the session's page accessibility tree through the selected provider. */

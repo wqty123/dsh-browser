@@ -130,12 +130,20 @@ export interface BrowserSetValueResult {
   readonly value: string
   /** True when the target is a password input. */
   readonly sensitive?: boolean
+  /** Whether the value read back after input/change matched the requested value; passwords compare length only. */
+  readonly readbackVerified?: boolean
+  /** The input type or control kind that was read back, when known. */
+  readonly inputType?: string
 }
 
 /** Result of inserting text. */
 export interface BrowserTypeResult {
   /** True when the focused target is a password input. */
   readonly sensitive?: boolean
+  /** Whether bounded readback evidence matched the typed text. Omitted when the field shape cannot be read. */
+  readonly readbackVerified?: boolean
+  /** Read-back editable value when it is safe to expose; password values are never returned. */
+  readonly actualValue?: string
 }
 
 /** Check/uncheck one checkbox or radio. */
@@ -267,6 +275,14 @@ export interface BrowserFillFieldResult {
   readonly method?: string
   /** Error text when the field could not be filled. */
   readonly error?: string
+  /** Stable error class when one is known, such as invalid_typed_value/not_enabled/not_editable. */
+  readonly errorClass?: string
+  /** Whether post-input readback matched the requested value; passwords compare length only. */
+  readonly readbackVerified?: boolean
+  /** Read-back value or boolean state when safe to expose; password values are omitted. */
+  readonly actualValue?: string
+  /** The input type or control kind that was read back, when known. */
+  readonly inputType?: string
 }
 
 /** Outcome of a batch form fill. */
@@ -413,7 +429,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'text'; readonly text: string }
   | { readonly operation: 'url' }
   | { readonly operation: 'pulse' }
-  | { readonly operation: 'snapshot' }
+  | ({ readonly operation: 'snapshot' } & BrowserSnapshotRequest)
   | { readonly operation: 'detectChallenge' }
   | { readonly operation: 'pageEpoch' }
   | { readonly operation: 'fillSavedLogin'; readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }
@@ -475,6 +491,14 @@ export interface BrowserSnapshotElement {
    * element via `iframe.contentDocument` in dsh_browser_execute.
    */
   readonly frame?: boolean
+}
+
+/** Bounded scope for the fixed snapshot operation. */
+export interface BrowserSnapshotRequest {
+  /** CSS selector limiting collection to matching region(s), including open-shadow/iframe traversal. */
+  readonly selector?: string
+  /** Maximum DOM depth below the scoped root; omitted means unlimited. */
+  readonly depth?: number
 }
 
 /**
