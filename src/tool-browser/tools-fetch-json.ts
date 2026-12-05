@@ -10,6 +10,16 @@ import { join } from 'node:path'
 import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
 import { installProbe, pageOperationValue, probeLive, type ProbeRow } from './probe-client.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
+import { codedError } from './errors.ts'
+
+
+function fetchJsonCode(kind: string): string {
+  return `BROWSER_FETCH_JSON_${kind.replace(/[^a-z0-9]+/gi, '_').toUpperCase()}`
+}
+
+function failFetchJson(kind: string, message: string): never {
+  throw codedError(`fetch_json: ${kind}: ${message}`, fetchJsonCode(kind), kind)
+}
 
 function evidenceUrl(value: unknown): string {
   try {
@@ -58,7 +68,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   return [defineTool({
     name: 'dsh_browser_fetch_json',
-    description: 'Fetch JSON through the current page, using that page origin and same-origin cookies. This is authenticated page-context access, not neutral internet access: CORS, CSP connect-src, mixed-content rules, service workers and redirects apply; prefer dsh_browser_web_fetch for public URLs that do not need the site login state. GET/HEAD are read-only. POST/PUT/PATCH/DELETE may change server state and require allowMutation=true; after timeout or uncertain failure verify server state before retrying. HTTP 4xx/5xx responses are returned as evidence instead of thrown when their bodies are valid JSON; HTML or other non-JSON error pages fail as non_json evidence.',
+    description: 'Fetch JSON through the current page, using that page origin and same-origin cookies. This is authenticated page-context access, not neutral internet access: CORS, CSP connect-src, mixed-content rules, service workers and redirects apply; prefer dsh_browser_web_fetch for public URLs that do not need the site login state. GET/HEAD are read-only. POST/PUT/PATCH/DELETE may change server state and require allowMutation=true; after timeout or uncertain failure verify server state before retrying. HTTP 4xx/5xx responses are returned as evidence instead of thrown when their bodies are valid JSON; HTML or other non-JSON error pages fail as non_json evidence. Failures use stable machine-readable BROWSER_FETCH_JSON_* error codes.',
     parameters: {
       url: { type: 'string', description: 'Absolute, or relative to the current page. Required unless endpoint is passed. Cross-origin requests may be blocked by CORS/CSP even when the URL is valid.' },
       endpoint: { type: 'json', description: 'API endpoint index printed as [#n] by dsh_browser_data_sources. Preferred because it avoids copying sensitive query strings into the model context.' },
@@ -102,24 +112,24 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      if ((args.url === undefined) === (args.endpoint === undefined)) throw new Error('fetch_json: invalid_target: pass exactly one of url or endpoint')
+      if ((args.url === undefined) === (args.endpoint === undefined)) failFetchJson('invalid_target', 'pass exactly one of url or endpoint')
       await installProbe(browser, session, exec.signal)
       let requestUrl = args.url
       if (args.endpoint !== undefined) {
         const sources = await probeLive<{ apis?: ProbeRow[] }>(browser, session, 'dataSources', [], exec.signal)
         const wanted = Number(String(args.endpoint).replace(/^#/, ''))
         const row = (sources.apis ?? []).find(candidate => Number(candidate.endpoint) === wanted)
-        if (row === undefined) throw new Error(`fetch_json: invalid_endpoint: endpoint ${String(args.endpoint)} is not in the latest data_sources; rerun dsh_browser_data_sources`)
-        if (typeof row.url !== 'string' || row.url === '') throw new Error(`fetch_json: invalid_endpoint: endpoint ${String(args.endpoint)} has no fetchable URL`)
+        if (row === undefined) failFetchJson('invalid_endpoint', `endpoint ${String(args.endpoint)} is not in the latest data_sources; rerun dsh_browser_data_sources`)
+        if (typeof row.url !== 'string' || row.url === '') failFetchJson('invalid_endpoint', `endpoint ${String(args.endpoint)} has no fetchable URL`)
         requestUrl = row.url
       }
-      if (typeof requestUrl !== 'string' || requestUrl === '') throw new Error('fetch_json: invalid_url: url is empty')
+      if (typeof requestUrl !== 'string' || requestUrl === '') failFetchJson('invalid_url', 'url is empty')
       const method = String(args.method ?? 'GET').toUpperCase()
-      if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw new Error(`fetch_json: invalid_method: unsupported method ${JSON.stringify(method)}`)
-      if (!isReadMethod(method) && args.allowMutation !== true) throw new Error('fetch_json: mutation_requires_confirmation: POST/PUT/PATCH/DELETE can change server state; set allowMutation=true only when the user or task explicitly authorizes the operation')
+      if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) failFetchJson('invalid_method', `unsupported method ${JSON.stringify(method)}`)
+      if (!isReadMethod(method) && args.allowMutation !== true) failFetchJson('mutation_requires_confirmation', 'POST/PUT/PATCH/DELETE can change server state; set allowMutation=true only when the user or task explicitly authorizes the operation')
       const headers: Record<string, string> = {}
       for (const [key, raw] of Object.entries(args.headers ?? {})) {
-        if (typeof raw !== 'string') throw new Error(`fetch_json: invalid_headers: header ${key} must be a string`)
+        if (typeof raw !== 'string') failFetchJson('invalid_headers', `header ${key} must be a string`)
         headers[key] = raw
       }
       const maxBytes = Math.max(1, Math.min(Number(args.maxBytes ?? 1_000_000), 10_000_000))
@@ -133,7 +143,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
       const startedAt = Date.now()
       const text = await pageOperationValue(browser, session, { operation: 'fetch', url: requestUrl, init }, exec.signal)
       const out = JSON.parse(text) as { ok: boolean; errorClass?: string; error?: string; status: number; statusText: string; url: string; type: string; bytes: number; chars: number; truncated: boolean; body: string; headers?: Record<string, string> }
-      if (out.errorClass !== undefined) throw new Error(`fetch_json: ${out.errorClass}: ${out.error ?? out.statusText ?? evidenceUrl(args.url)}`)
+      if (out.errorClass !== undefined) failFetchJson(out.errorClass, out.error ?? out.statusText ?? evidenceUrl(args.url))
       let parsedJson = false
       let parsedValue: unknown
       let redactedSecrets = false
@@ -144,7 +154,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
         parsedValue = redacted.value
         redactedSecrets = redacted.redacted
       } catch {
-        if (args.expectJson !== false) throw new Error(`fetch_json: non_json: ${out.url || requestUrl} answered ${out.status} with ${out.type || 'no content type'}, not JSON: ${out.body.slice(0, 200)}`)
+        if (args.expectJson !== false) failFetchJson('non_json', `${out.url || requestUrl} answered ${out.status} with ${out.type || 'no content type'}, not JSON: ${out.body.slice(0, 200)}`)
       }
       const safeBody = parsedJson && redactedSecrets ? JSON.stringify(parsedValue, null, 2) : out.body
       const limit = Math.max(200, Number(args.maxChars ?? 50_000))

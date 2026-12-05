@@ -85,7 +85,12 @@ test('web_fetch enforces byte and JSON contracts', async () => {
     res.end('x'.repeat(20))
   })
   try {
-    await assert.rejects(runWebFetch({ ...spec(`${fixture.url}/big`), maxBytes: 5 }), /web_fetch:too_large/)
+    await assert.rejects(runWebFetch({ ...spec(`${fixture.url}/big`), maxBytes: 5 }), error => {
+      assert.equal(error.errorClass, 'too_large')
+      assert.equal(error.code, 'BROWSER_WEB_FETCH_TOO_LARGE')
+      assert.match(error.message, /web_fetch:too_large/)
+      return true
+    })
     await assert.rejects(runWebFetch({ ...spec(`${fixture.url}/html`), format: 'json' }), /web_fetch:non_json/)
   } finally { await fixture.close() }
 })
@@ -125,6 +130,8 @@ test('web_fetch_batch fetches independent URLs in parallel and keeps per-URL err
     assert.equal(value.results[0].extracted.field, 'ok')
     assert.equal(value.results[1].ok, false)
     assert.match(value.results[1].error, /web_fetch:/)
+    assert.equal(value.results[1].errorClass, 'network_failed')
+    assert.equal(value.results[1].errorCode, 'BROWSER_WEB_FETCH_NETWORK_FAILED')
   } finally { await fixture.close() }
 })
 
