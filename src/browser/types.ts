@@ -425,7 +425,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'text'; readonly text: string }
   | { readonly operation: 'url' }
   | { readonly operation: 'pulse' }
-  | { readonly operation: 'snapshot' }
+  | ({ readonly operation: 'snapshot' } & BrowserSnapshotRequest)
   | { readonly operation: 'detectChallenge' }
   | { readonly operation: 'pageEpoch' }
   | { readonly operation: 'fillSavedLogin'; readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }
@@ -487,6 +487,14 @@ export interface BrowserSnapshotElement {
    * element via `iframe.contentDocument` in dsh_browser_execute.
    */
   readonly frame?: boolean
+}
+
+/** Bounded scope for the fixed snapshot operation. */
+export interface BrowserSnapshotRequest {
+  /** CSS selector limiting collection to matching region(s), including open-shadow/iframe traversal. */
+  readonly selector?: string
+  /** Maximum DOM depth below the scoped root; omitted means unlimited. */
+  readonly depth?: number
 }
 
 /**

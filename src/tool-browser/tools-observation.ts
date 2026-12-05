@@ -219,6 +219,9 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       coords: { type: 'boolean', description: 'Also print each element\'s viewport coordinates. Off by default; only useful when a vision pass is going to click a pixel position.' },
       diff: { type: 'boolean', description: 'Render only changes since this task\'s previous snapshot in the same browser session. The first diff snapshot is a full baseline; later ones are compact.' },
       output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints rows; artifact writes the full rendered observation inside the task workspace; auto does that when the rendered observation is large (default auto).' },
+      selector: { type: 'string', description: 'CSS selector limiting the snapshot to matching region(s), including open shadow roots and same-origin frames.' },
+      ref: { type: 'json', description: 'Snapshot/a11y ref limiting the snapshot to that element subtree when it has selector evidence; mutually exclusive with selector.' },
+      depth: { type: 'number', description: 'Maximum DOM depth below the scoped root. Use with selector/ref for a bounded region read.' },
     },
     output: {
       schema: {
@@ -270,7 +273,20 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
       const session = await ensureSession(browser, state, key, agentOf(exec))
-      const snapshot = await browser.snapshot(session, exec.signal)
+      let selector = typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
+      if (args.ref !== undefined) {
+        if (selector !== undefined) throw codedError('dsh_browser_snapshot:invalid_target: pass either selector or ref, not both', 'BROWSER_SNAPSHOT_INVALID_TARGET', 'invalid_target')
+        const resolved = await resolveTargetRef(browser as never, state, key, session, { ref: args.ref }, exec.signal, 'dsh_browser_snapshot')
+        if (resolved?.by !== 'css') throw codedError('dsh_browser_snapshot:invalid_ref_root: this ref has no selector evidence for subtree observation; use selector or capture a fresh snapshot/a11y', 'BROWSER_SNAPSHOT_INVALID_REF_ROOT', 'invalid_ref_root')
+        selector = resolved.value
+      }
+      if (args.depth !== undefined && (typeof args.depth !== 'number' || !Number.isSafeInteger(args.depth) || args.depth < 0)) {
+        throw codedError('dsh_browser_snapshot:invalid_depth: depth must be a non-negative integer', 'BROWSER_SNAPSHOT_INVALID_DEPTH', 'invalid_depth')
+      }
+      const snapshot = await browser.snapshot(session, {
+        ...selector !== undefined ? { selector } : {},
+        ...typeof args.depth === 'number' ? { depth: args.depth } : {},
+      }, exec.signal)
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       const projected = {

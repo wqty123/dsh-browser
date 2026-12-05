@@ -54,7 +54,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
 
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
-    if (request.operation === 'snapshot') return { ok: true, value: await this.snapshotOperation(session, signal) }
+    if (request.operation === 'snapshot') return { ok: true, value: await this.snapshotOperation(session, request, signal) }
     if (request.operation === 'detectChallenge') return { ok: true, value: await this.detectChallengeOperation(session, signal) }
     if (request.operation === 'pageEpoch') return { ok: true, value: await this.pageEpochOperation(session, signal) }
     if (request.operation === 'fillSavedLogin') return this.fillSavedLoginOperation(session, request, signal)

@@ -289,12 +289,16 @@ test('scoped accessibility reads one dynamic region without the whole-page fireh
   const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/ambiguous'))})
 const full = await tools.dsh_browser_a11y({ maxNodes: 500 })
 const scoped = await tools.dsh_browser_a11y({ selector: '#business-card', maxNodes: 500 })
-JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map(node => node.role + ':' + node.name), depths: scoped.nodes.map(node => node.depth) })`))
+const snap = await tools.dsh_browser_snapshot({ selector: '#business-card' })
+const shallow = await tools.dsh_browser_snapshot({ selector: '#business-card', depth: 0 })
+JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map(node => node.role + ':' + node.name), depths: scoped.nodes.map(node => node.depth), snap: snap.elements.map(el => el.label), shallow: shallow.elements.length })`))
   assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), {
     full: 14,
     scoped: 3,
     names: ['heading:Business', 'button:Business yearly billing', 'button:Open documentation'],
     depths: [1, 1, 1],
+    snap: ['Business yearly billing', 'Open documentation'],
+    shallow: 0,
   })
 })
 
