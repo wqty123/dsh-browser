@@ -33,7 +33,7 @@ import { fetchScript } from './page-probe-fetch.ts'
 import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 18
+export const PROBE_VERSION = 19
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -83,6 +83,7 @@ ${TARGET_RESOLUTION_SOURCE}
     networkSequence: 0,
     networkBodyCapture: false,
     pending: 0,
+    pendingStarts: [],
     lastNetworkAt: Date.now(),
     lastMutationAt: Date.now(),
     human: { generation: 0, kind: '', at: 0 },
@@ -258,8 +259,14 @@ ${TARGET_RESOLUTION_SOURCE}
   }
 
   state.settle = function () {
+    const now = Date.now()
     const quietFrom = Math.max(state.lastNetworkAt, state.lastMutationAt)
-    return { pending: state.pending, quietMs: Date.now() - quietFrom, readyState: String(document.readyState) }
+    const starts = Array.isArray(state.pendingStarts) ? state.pendingStarts : []
+    // A request older than five seconds is evidence, not a reason to block forever: long-poll
+    // and streaming endpoints otherwise make every wait_idle time out. They remain in the
+    // network buffer and in longPollPending, while ordinary slow requests still count.
+    const active = starts.filter(started => now - Number(started.at || 0) < 5000).length
+    return { pending: active, longPollPending: Math.max(0, starts.length - active), quietMs: now - quietFrom, readyState: String(document.readyState) }
   }
 
   state.find = function (target, scroll) {
@@ -471,6 +478,7 @@ ${TARGET_RESOLUTION_SOURCE}
       title: String(document.title || ''),
       readyState: settled.readyState,
       pending: settled.pending,
+      longPollPending: settled.longPollPending,
       quietMs: settled.quietMs,
       inputs: query('input, textarea, select'),
       buttons: query('button, [role=button]'),

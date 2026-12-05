@@ -804,7 +804,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         const lines = [
           `${String(row.url)}`,
           `${String(row.title)}`,
-          `${String(row.readyState)}, ${String(row.pending)} in flight, quiet ${String(row.quietMs)}ms`,
+          `${String(row.readyState)}, ${String(row.pending)} in flight${Number(row.longPollPending) > 0 ? `, ${String(row.longPollPending)} long-poll ignored` : ``}, quiet ${String(row.quietMs)}ms`,
           Number(row.humanGeneration) > 0 ? `human input generation ${String(row.humanGeneration)} (${String(row.humanKind || 'event')}, ${String(row.humanMs)}ms ago); re-read before assuming agent state` : 'no trusted human input observed',
           `${String(row.inputs)} input(s), ${String(row.buttons)} button(s), ${String(row.links)} link(s), scroll ${String(row.scrollY)}`,
           `viewport ${String(row.vpWidth)}×${String(row.vpHeight)} @${String(row.dpr)} (window ${String(row.winWidth)}×${String(row.winHeight)})`,
@@ -839,7 +839,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           counts: { inputs: Number(summary.inputs ?? 0), buttons: Number(summary.buttons ?? 0), links: Number(summary.links ?? 0) },
         },
         visual: { width: Number(summary.vpWidth ?? 0), height: Number(summary.vpHeight ?? 0), dpr: Number(summary.dpr ?? 1) },
-        network: { inFlight: Number(summary.pending ?? 0), quietMs: Number(summary.quietMs ?? 0) },
+        network: { inFlight: Number(summary.pending ?? 0), longPollPending: Number(summary.longPollPending ?? 0), quietMs: Number(summary.quietMs ?? 0) },
         humanInput: {
           generation: humanGeneration,
           changedSinceBaseline: previousHumanGeneration !== undefined && previousHumanGeneration !== humanGeneration,

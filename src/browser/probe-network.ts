@@ -5,6 +5,18 @@
 
 export const NETWORK_INSTRUMENTATION_SOURCE = `
   const note = (entry) => { state.lastNetworkAt = Date.now(); entry.receivedAt = state.lastNetworkAt; entry.sequence = ++state.networkSequence; cap(state.network, entry, 300) }
+  const startRequest = () => {
+    if (!Array.isArray(state.pendingStarts)) state.pendingStarts = []
+    const started = { at: Date.now() }
+    state.pendingStarts.push(started)
+    state.pending = state.pendingStarts.length
+    return started
+  }
+  const finishRequest = (started) => {
+    const index = Array.isArray(state.pendingStarts) ? state.pendingStarts.indexOf(started) : -1
+    if (index >= 0) state.pendingStarts.splice(index, 1)
+    state.pending = Array.isArray(state.pendingStarts) ? state.pendingStarts.length : 0
+  }
   const headerSnippet = (entries) => {
     const out = {}
     const sensitive = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)$/i
@@ -33,9 +45,9 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
       const url = typeof input === 'string' ? input : (input && input.url) || String(input)
       const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase()
       const started = Date.now()
-      state.pending += 1
+      const pendingStart = startRequest()
       const settle = (status, type, response) => {
-        state.pending = Math.max(0, state.pending - 1); const entry = {
+        finishRequest(pendingStart); const entry = {
           at: started, kind: 'fetch', method: method, url: short(url, 300), status: status,
           type: short(type || '', 80), ms: Date.now() - started,
           bytes: response ? headerBytes(response.headers) : 0,
@@ -76,9 +88,9 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
     replace(XHR.prototype, 'send', function () {
       const meta = this.__dshNetwork || { method: 'GET', url: '', at: Date.now() }
       if (state.networkBodyCapture && arguments.length > 0) meta.requestBodySnippet = bodySnippet(arguments[0], 1000)
-      state.pending += 1
+      const pendingStart = startRequest()
       const done = () => {
-        state.pending = Math.max(0, state.pending - 1)
+        finishRequest(pendingStart)
         let type = ''
         try { type = this.getResponseHeader('content-type') || '' } catch (error) { /* not readable */ }
         const entry = {

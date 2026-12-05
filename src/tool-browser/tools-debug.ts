@@ -869,12 +869,12 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             detail = hit
           } else if (kind === 'wait_idle') {
             const idle = await poll(async () => {
-              const settle = await probeLive<{ pending?: number; quietMs?: number; readyState?: string }>(browser, session, 'settle', [], exec.signal)
+              const settle = await probeLive<{ pending?: number; longPollPending?: number; quietMs?: number; readyState?: string }>(browser, session, 'settle', [], exec.signal)
               const quiet = Number(settle?.quietMs ?? 0)
               return Number(settle?.pending ?? 0) === 0 && quiet >= 300 ? settle : undefined
             }, Math.max(1_000, Math.min(deadline - Date.now(), 30_000)))
             if (idle === undefined) throw new Error('timed out waiting for the page to go quiet')
-            detail = `quiet for ${String(idle.quietMs)}ms`
+            detail = `quiet for ${String(idle.quietMs)}ms${Number(idle.longPollPending ?? 0) > 0 ? ` (${String(idle.longPollPending)} long-poll request(s) ignored)` : ''}`
           } else if (kind === 'wait_js') {
             const spec = typeof value === 'string' ? { script: value } : value as { script?: unknown; intervalMs?: unknown }
             if (typeof spec?.script !== 'string') throw new Error('wait_js needs a script string or {script, intervalMs}')

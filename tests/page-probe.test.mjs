@@ -571,6 +571,22 @@ test('settle reports what it can see, and clears a buffer without touching the o
   assert.equal(Array.isArray(probe.read('network', '', 5)), true, 'the other buffers are untouched')
 })
 
+
+test('settle excludes old long-poll requests while keeping them visible as evidence', () => {
+  const { probe } = install()
+  probe.pendingStarts.push({ at: Date.now() - 6000 })
+  probe.pending = 1
+  const settled = probe.settle()
+  assert.equal(settled.pending, 0)
+  assert.equal(settled.longPollPending, 1)
+
+  probe.pendingStarts.push({ at: Date.now() })
+  probe.pending = 2
+  const active = probe.settle()
+  assert.equal(active.pending, 1)
+  assert.equal(active.longPollPending, 1)
+})
+
 test('find resolves text to a centre point, and says what it found', () => {
   const { page } = install()
   const hit = page.__dshProbe.find({ text: 'agree' })

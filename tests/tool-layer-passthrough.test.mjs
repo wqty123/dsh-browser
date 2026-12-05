@@ -356,7 +356,7 @@ test('fixed observation probes render empty, populated, and compact evidence sta
 
 test('snapshot cost is accumulated and exposed through compact state', async () => {
   const summary = {
-    url: 'https://example.com/', title: 'Example Domain', readyState: 'complete', pending: 0, quietMs: 10,
+    url: 'https://example.com/', title: 'Example Domain', readyState: 'complete', pending: 0, longPollPending: 1, quietMs: 10,
     inputs: 0, buttons: 1, links: 0, scrollY: 0, vpWidth: 800, vpHeight: 600, dpr: 1,
     winWidth: 800, winHeight: 600, selection: '', text: 'hello', humanGeneration: 2, humanKind: 'click', humanMs: 25,
   }
@@ -387,7 +387,8 @@ test('snapshot cost is accumulated and exposed through compact state', async () 
   assert.equal(value.snapshotCost.diffSnapshots, 1)
   assert.equal(value.evidence.generation, 'loader-1')
   assert.deepEqual(value.evidence.dom.counts, { inputs: 0, buttons: 1, links: 0 })
-  assert.deepEqual(value.evidence.network, { inFlight: 0, quietMs: 10 })
+  assert.deepEqual(value.evidence.network, { inFlight: 0, longPollPending: 1, quietMs: 10 })
+  assert.match(tools.get('dsh_browser_state').output.render({}, value)[0].text, /1 long-poll ignored/)
   assert.deepEqual(value.evidence.humanInput, { generation: 2, changedSinceBaseline: false })
   summary.humanGeneration = 3
   const moved = await tools.get('dsh_browser_state').execute({}, { task: 'test' })
