@@ -695,7 +695,7 @@ ${TARGET_RESOLUTION_SOURCE}
         x: Math.round(offset.x + rect.left + rect.width / 2),
         y: Math.round(offset.y + rect.top + rect.height / 2),
         width: Math.round(rect.width), height: Math.round(rect.height),
-        described: describe(node), score,
+        described: describe(node), targetText: short(__dshTargetText(node) || '', 120), score,
       })
     }
     rows.sort((a, b) => b.score - a.score)

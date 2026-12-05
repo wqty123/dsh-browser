@@ -608,7 +608,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       let url = epoch?.url ?? ''
       if (url === '') try { url = String(await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { url = '' }
-      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', rows.map(row => ({ ref: Number(row.ref), kind: 'text', label: String(row.text ?? '') })), epoch)
+      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', rows.map(row => ({ ref: Number(row.ref), kind: 'text', label: String(args.text ?? '') })), epoch)
       return { count: rows.length, hits: rows }
     },
   }))
@@ -727,7 +727,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       let url = epoch?.url ?? ''
       if (url === '') try { url = String(await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { url = '' }
-      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', candidates.map(candidate => ({ ref: Number(candidate.ref), kind: 'control', label: String(candidate.described ?? '') })), epoch)
+      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', candidates.map(candidate => ({ ref: Number(candidate.ref), kind: 'control', label: String(candidate.targetText ?? '') })), epoch)
       return { status: String(result.status ?? 'not_visible'), confidence: Number(result.confidence ?? 0), candidates: candidates as never, evidence: (result.evidence ?? []) as string[] }
     },
   }))

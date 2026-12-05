@@ -339,7 +339,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_wait',
-    description: 'Wait for page load, an expected URL, a CSS selector, or a fixed condition to become ready. Returns the satisfied condition or what was still missing; a miss is evidence, not an error. Use after navigation on slow sites instead of snapshotting a blank page.',
+    description: 'Wait until page load is complete, optionally requiring an expected URL and/or CSS selector. Returns ready plus a short reason; a miss is evidence, not an error. Use after navigation on slow sites instead of snapshotting a blank page.',
     parameters: {
       timeoutMs: { type: 'number', description: 'Maximum wait in ms (default 30000).' },
       url: { type: 'string', description: 'Expected page URL (exact or prefix), e.g. the URL you opened.' },

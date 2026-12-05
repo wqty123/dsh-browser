@@ -353,6 +353,7 @@ test('locate uses the requested control type to break ties', () => {
   const found = probe.locate('search button', 5)
   assert.equal(found.status, 'found')
   assert.equal(found.candidates[0].described.includes('Search'), true)
+  assert.equal(found.candidates[0].targetText, 'Search')
 })
 
 test('locate type words prefer controls without erasing exact non-control labels', () => {
