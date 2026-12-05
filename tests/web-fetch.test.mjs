@@ -208,3 +208,37 @@ test('web_fetch tool validates headers and schema extraction input', async () =>
     await assert.rejects(tools.get('dsh_browser_web_fetch_batch').execute({ urls: Array.from({ length: 11 }, (_, i) => `https://example.test/${i}`) }, exec), /at most 10/)
   } finally { await fixture.close() }
 })
+
+
+test('web_fetch rejects reserved address ranges and DNS failure branches', async () => {
+  for (const url of ['http://localhost/', 'http://172.16.0.1/', 'http://100.64.0.1/', 'http://224.0.0.1/', 'http://[::1]/']) {
+    await assert.rejects(runWebFetch({ ...spec(url), allowPrivateNetwork: false }), /web_fetch:private_network/)
+  }
+  await assert.rejects(runWebFetch({ ...spec('https://nonexistent.invalid/'), allowPrivateNetwork: false, timeoutMs: 500 }), /web_fetch:network_failed/)
+})
+
+test('web_fetch inline JSON extraction accepts valid custom headers', async () => {
+  let authorization
+  const fixture = await serve((req, res) => {
+    authorization = req.headers['x-evidence']
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ data: { value: 42 } }))
+  })
+  const tools = new Map(webFetchTools({
+    ctx: { get: () => undefined },
+    state: { restrictedByTask: new Map(), configRestrictedTo: undefined },
+    config: { webFetchAllowPrivateNetwork: true },
+    timeoutMs: 5000,
+  }).map(tool => [tool.name, tool]))
+  try {
+    const value = await tools.get('dsh_browser_web_fetch').execute({
+      url: fixture.url,
+      headers: { 'x-evidence': 'yes' },
+      schema: { answer: 'data.value' },
+      output: 'inline',
+    }, { agent: { id: 'inline-json-test', session: { header: { cwd: process.cwd() } } } })
+    assert.equal(authorization, 'yes')
+    assert.equal(value.extracted.answer, 42)
+    assert.equal(typeof value.text, 'string')
+  } finally { await fixture.close() }
+})
