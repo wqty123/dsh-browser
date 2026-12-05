@@ -273,6 +273,8 @@ export interface BrowserFillFieldResult {
   readonly method?: string
   /** Error text when the field could not be filled. */
   readonly error?: string
+  /** Stable error class when one is known, such as invalid_typed_value/not_enabled/not_editable. */
+  readonly errorClass?: string
   /** Whether post-input readback matched the requested value; passwords compare length only. */
   readonly readbackVerified?: boolean
   /** The input type or control kind that was read back, when known. */

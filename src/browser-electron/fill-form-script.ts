@@ -1,4 +1,5 @@
 import type { BrowserFillRequest } from '../browser/types.ts'
+import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
 
 export function fillFormScript(request: BrowserFillRequest): string {
     const specs = JSON.stringify(request.fields.map(f => ({
@@ -122,7 +123,15 @@ export function fillFormScript(request: BrowserFillRequest): string {
         }
         const tag = el.tagName
         const type = (el.type || '').toLowerCase()
+
+          ${TYPED_INPUT_VALIDATION_SOURCE}
         try {
+          if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && el.disabled === true) { out.push({ ok: false, error: 'not_enabled: target is disabled; enable it or choose another control', errorClass: 'not_enabled', target: describe(spec), inputType: type || tag.toLowerCase() }); continue }
+          if ((tag === 'INPUT' || tag === 'TEXTAREA') && el.readOnly === true) { out.push({ ok: false, error: 'not_editable: target is read-only; choose an editable input', errorClass: 'not_editable', target: describe(spec), inputType: type || tag.toLowerCase() }); continue }
+          if (tag === 'INPUT') {
+            const invalid = typedValueError(el, type, String(spec.value))
+            if (invalid !== '') { out.push({ ok: false, error: invalid, errorClass: 'invalid_typed_value', target: describe(spec), inputType: type || 'input' }); continue }
+          }
           if (tag === 'SELECT') {
             const wanted = String(spec.value)
             let expectedOption = wanted

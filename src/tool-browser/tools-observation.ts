@@ -14,6 +14,10 @@ import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, ty
 import { installProbe, probe, pageOperationValue, type ProbeRow } from './probe-client.ts'
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { codedError } from './errors.ts'
+import { workspaceFor } from './tools-web-fetch.ts'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
 import type { JsonValue } from './download-handoff.ts'
 
@@ -166,6 +170,44 @@ function snapshotCost(state: ToolScope['state'], key: string, rendered: string, 
   state.snapshotCostByTask.set(key, cost)
 }
 
+const OBSERVATION_ARTIFACT_CHARS = 12_000
+const OBSERVATION_INLINE_ROWS = 80
+
+async function writeObservationArtifact(ctx: ToolScope['ctx'], exec: Parameters<ToolDefinition['execute']>[1], kind: 'snapshot' | 'a11y', text: string): Promise<{ artifactPath: string; artifactSha256: string; artifactBytes: number }> {
+  const workspace = await workspaceFor(ctx, exec)
+  const directory = join(workspace, '.dsh-browser', 'observations')
+  await mkdir(directory, { recursive: true })
+  const bytes = new TextEncoder().encode(text)
+  const artifactPath = join(directory, `${kind}-${randomUUID()}.txt`)
+  await writeFile(artifactPath, bytes)
+  return { artifactPath, artifactBytes: bytes.length, artifactSha256: createHash('sha256').update(bytes).digest('hex') }
+}
+
+function artifactDecision(output: unknown, renderedLength: number): boolean {
+  return output === 'artifact' || (output !== 'inline' && renderedLength > OBSERVATION_ARTIFACT_CHARS)
+}
+
+function artifactNote(value: { artifactPath?: unknown; artifactBytes?: unknown; omittedElements?: unknown; omittedNodes?: unknown }): string {
+  if (typeof value.artifactPath !== 'string') return ''
+  const omitted = Number(value.omittedElements ?? value.omittedNodes ?? 0)
+  return `\n(full observation artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes${omitted > 0 ? `; ${omitted} rows omitted inline` : ''})`
+}
+
+function formatA11y(value: { url: string; title?: string; truncated?: boolean; nodes: readonly { ref: number; role: string; name: string; value?: string | null; states: string[]; depth: number; tag: string; x: number; y: number; frame?: boolean; selector?: string }[] }, options: { coords?: boolean } = {}): string {
+  const showCoords = options.coords === true
+  const lines = value.nodes.map(n => {
+    const valuePart = n.value !== undefined && n.value !== null ? ` value="${String(n.value).slice(0, 60)}"` : ''
+    const indent = ' '.repeat(Math.max(0, Math.min(8, Number(n.depth) || 0)))
+    const coordsPart = showCoords ? ` (${n.x},${n.y})` : ''
+    const notableStates = Array.isArray(n.states) ? n.states.filter(state => state !== 'enabled') : []
+    const statePart = notableStates.length > 0 ? ` states=[${notableStates.join(',')}]` : ''
+    const selectorPart = typeof n.selector === 'string' && n.selector !== '' ? ` {${n.selector}}` : ''
+    return `${indent}[${n.ref}] ${n.role} "${n.name}"${valuePart}${coordsPart}${statePart}${selectorPart}${n.frame === true ? ' (iframe)' : ''}`
+  })
+  const header = `URL: ${value.url}${value.title !== undefined ? `\nTitle: ${value.title}` : ''}`
+  return `${header}\n\n${lines.length > 0 ? lines.join('\n') : '(no accessible interactive nodes)'}${value.truncated === true ? '\n(truncated)' : ''}`
+}
+
 export function observationTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   const tools: ToolDefinition[] = []
@@ -176,6 +218,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     parameters: {
       coords: { type: 'boolean', description: 'Also print each element\'s viewport coordinates. Off by default; only useful when a vision pass is going to click a pixel position.' },
       diff: { type: 'boolean', description: 'Render only changes since this task\'s previous snapshot in the same browser session. The first diff snapshot is a full baseline; later ones are compact.' },
+      output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints rows; artifact writes the full rendered observation inside the task workspace; auto does that when the rendered observation is large (default auto).' },
     },
     output: {
       schema: {
@@ -212,9 +255,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           note: { type: 'string' },
           canvas: { type: 'boolean' },
           diff: { type: 'string' },
+          artifactPath: { type: 'string' },
+          artifactSha256: { type: 'string' },
+          artifactBytes: { type: 'number' },
+          omittedElements: { type: 'number' },
         },
       },
-      render: (args, value) => [{ type: 'text', text: typeof value.diff === 'string' ? `${value.diff}${challengeBanner(value.challenge)}` : formatSnapshot(value, { coords: args.coords === true }) }],
+      render: (args, value) => [{ type: 'text', text: `${typeof value.diff === 'string' ? `${value.diff}${challengeBanner(value.challenge)}` : formatSnapshot(value, { coords: args.coords === true })}${artifactNote(value)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
@@ -264,11 +311,19 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }
       const fullText = formatSnapshot(displayed, { coords: args.coords === true })
       const rendered = diff !== undefined ? `${diff}${challengeBanner(challenge)}` : fullText
-      snapshotCost(state, key, rendered, fullText, diff !== undefined)
-      return {
+      const artifact = artifactDecision(args.output, rendered.length) ? await writeObservationArtifact(ctx, exec, 'snapshot', rendered) : undefined
+      const inlineElements = artifact === undefined ? projected.elements : projected.elements.slice(0, OBSERVATION_INLINE_ROWS)
+      const inlineValue = {
         ...displayed,
+        elements: inlineElements,
         ...diff !== undefined ? { diff } : {},
+        ...artifact !== undefined ? { ...artifact, omittedElements: Math.max(0, projected.elements.length - inlineElements.length) } : {},
       }
+      const inlineText = diff !== undefined
+        ? `${rendered}${artifactNote(inlineValue)}`
+        : `${formatSnapshot(inlineValue, { coords: args.coords === true })}${artifactNote(inlineValue)}`
+      snapshotCost(state, key, inlineText, fullText, diff !== undefined)
+      return inlineValue
     },
   }))
 
@@ -281,6 +336,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       selector: { type: 'string', description: 'CSS selector limiting the tree to matching region(s). Use this on large dynamic pages instead of reading the whole firehose.' },
       ref: { type: 'json', description: 'Snapshot/a11y ref limiting the tree to that element subtree when it has selector evidence; mutually exclusive with selector.' },
       coords: { type: 'boolean', description: 'Include each element\'s viewport coordinates. Off by default: a semantic target needs no coordinates, and they are pure noise unless a vision pass is going to click a pixel position.' },
+      output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints nodes; artifact writes the full rendered tree inside the task workspace; auto does that when the rendered tree is large (default auto).' },
     },
     output: {
       schema: {
@@ -292,6 +348,10 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           count: { type: 'number', required: true },
           total: { type: 'number' },
           truncated: { type: 'boolean' },
+          artifactPath: { type: 'string' },
+          artifactSha256: { type: 'string' },
+          artifactBytes: { type: 'number' },
+          omittedNodes: { type: 'number' },
           nodes: {
             type: 'array',
             required: true,
@@ -300,35 +360,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           },
         },
       },
-      render: (args, value) => {
-        const nodes = value.nodes as Array<{ ref: number; role: string; name: string; value?: string | null; states: string[]; depth: number; tag: string; x: number; y: number; frame?: boolean; selector?: string }>
-        // Built for reading, not for imaging: containment is shown as indentation
-        // (the depth was already collected and simply thrown away), an empty state
-        // list adds nothing, and coordinates appear only when asked for — a model
-        // working from the DOM never needs them, and they are the bulkiest part of
-        // every line.
-        const showCoords = args.coords === true
-        const lines = nodes.map(n => {
-          const valuePart = n.value !== undefined && n.value !== null ? ` value="${String(n.value).slice(0, 60)}"` : ''
-          // One space per level, not two: indentation was 19.7% of a measured 38,953-character
-          // result, and DOM depth is not a11y depth — deep wrapper divs push it to the cap.
-          const indent = ' '.repeat(Math.max(0, Math.min(8, Number(n.depth) || 0)))
-          const coordsPart = showCoords ? ` (${n.x},${n.y})` : ''
-          // Only states that are not the default. `states=[enabled]` was printed on 405 of 500
-          // nodes whose state WAS the default — 22% of the output for no information. Absence
-          // now means "enabled", which the description states.
-          const notableStates = Array.isArray(n.states) ? n.states.filter((state: string) => state !== 'enabled') : []
-          const statePart = notableStates.length > 0 ? ` states=[${notableStates.join(',')}]` : ''
-          // The provider computes this for a node with an id or a name; printing it is what
-          // makes the node something the caller can point at instead of guessing at its text.
-          const selectorPart = typeof n.selector === 'string' && n.selector !== '' ? ` {${n.selector}}` : ''
-          return `${indent}[${n.ref}] ${n.role} "${n.name}"${valuePart}${coordsPart}${statePart}${selectorPart}${n.frame === true ? ' (iframe)' : ''}`
-        })
-        const header = `URL: ${value.url}${value.title !== undefined ? `\nTitle: ${value.title}` : ''}`
-        // The "coords: true" hint used to be appended to EVERY a11y result. It already lives in
-        // the parameter description, so repeating it in each model turn was pure token cost.
-        return [{ type: 'text', text: `${header}\n\n${lines.length > 0 ? lines.join('\n') : '(no accessible interactive nodes)'}${value.truncated === true ? '\n(truncated)' : ''}` }]
-      },
+      render: (args, value) => [{ type: 'text', text: `${formatA11y(value as never, { coords: args.coords === true })}${artifactNote(value)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
@@ -349,8 +381,11 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
         ...selector !== undefined ? { selector } : {},
       }, exec.signal)
-      const nodes = result.nodes.map(n => projectNode(n)) as never
+      const projectedNodes = result.nodes.map(n => projectNode(n)) as never
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes as readonly { ref: number; role: string; name: string; selector?: string; frame?: boolean }[], epoch)
+      const rendered = formatA11y({ url: result.url, ...result.title !== undefined ? { title: result.title } : {}, truncated: result.truncated, nodes: projectedNodes as never }, { coords: args.coords === true })
+      const artifact = artifactDecision(args.output, rendered.length) ? await writeObservationArtifact(ctx, exec, 'a11y', rendered) : undefined
+      const nodes = artifact === undefined ? projectedNodes : (projectedNodes as unknown[]).slice(0, OBSERVATION_INLINE_ROWS) as never
       return {
         url: result.url,
         ...result.title !== undefined ? { title: result.title } : {},
@@ -368,6 +403,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         // interface, optional in the inferred schema). The assertion bridges that last gap; the
         // test that walks every registered tool is what checks the agreement for real.
         nodes,
+        ...artifact !== undefined ? { ...artifact, omittedNodes: Math.max(0, result.nodes.length - (nodes as unknown[]).length) } : {},
       }
     },
   }))

@@ -51,11 +51,32 @@ export class BrowserToolError extends HarnessError {
 }
 
 
+const EXPLICIT_ERROR_CLASSES = [
+  'repeated_failure', 'invalid_typed_value', 'invalid_file_reference', 'unknown_file_grant', 'stale_file_grant',
+  'invalid_ref_root', 'invalid_regex', 'invalid_target', 'missing_target', 'too_many_fields', 'missing_value',
+  'ambiguous_ref', 'stale_ref', 'not_found', 'not_visible', 'not_enabled', 'not_editable', 'covered', 'ambiguous',
+]
+
+/**
+ * Best-effort stable class for older validation/carrier messages that predate explicit errorClass.
+ * Explicit carrier/tool classes win; inference only fills the gap and deliberately stays broad.
+ */
+function inferErrorClass(message: string): string | undefined {
+  for (const known of EXPLICIT_ERROR_CLASSES) if (message.includes(known + ':') || message.includes(known + ' ')) return known
+  if (/timed out|timeout/iu.test(message)) return 'timeout'
+  if (/service unavailable|no controllable sidebar|cannot safely load|awaiting human takeover/iu.test(message)) return 'service_unavailable'
+  if (/switched off|refusing|refused|disabled|requires an active agent turn/iu.test(message)) return 'policy_denied'
+  if (/stale|unknown or expired|changed while reading|file changed/iu.test(message)) return 'stale_input'
+  if (/invalid|missing|required|needs|must|empty|unknown|outside|over the .*limit|malformed|exactly one/iu.test(message)) return 'invalid_input'
+  return undefined
+}
+
 function withErrorClass<T extends BrowserToolError>(converted: T, source: unknown): T {
-  const errorClass = (source as { errorClass?: unknown } | null)?.errorClass
-  if (typeof errorClass === 'string' && errorClass !== '') {
-    Object.defineProperty(converted, 'errorClass', { value: errorClass, configurable: true })
-  }
+  const explicit = (source as { errorClass?: unknown } | null)?.errorClass
+  const errorClass = typeof explicit === 'string' && explicit !== ''
+    ? explicit
+    : source instanceof Error ? inferErrorClass(source.message) : undefined
+  if (errorClass !== undefined) Object.defineProperty(converted, 'errorClass', { value: errorClass, configurable: true })
   return converted
 }
 

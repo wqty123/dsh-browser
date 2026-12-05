@@ -42,7 +42,7 @@ export async function interactionEffect(
   before: string | undefined,
   receipt?: { action?: string; target?: JsonValue },
   signal?: AbortSignal,
-): Promise<Record<string, unknown>> {
+): Promise<Record<string, JsonValue>> {
   const effect = await observedEffect(browser, session, before, receipt)
   if (effect.pageChanged !== true || typeof browser.snapshot !== 'function') return effect
   try {

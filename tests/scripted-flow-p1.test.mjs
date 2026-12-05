@@ -43,6 +43,38 @@ JSON.parse(await js('document.getElementById("echo").textContent'))`))
     plan: 'pro', notes: 'line one\r\nline two', nick: 'ALLY', terms: 'yes' }])
 })
 
+test('typing into a clicked input follows focus into an autocomplete overlay input', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/overlay-type'))})
+await type('#query', 'abc')
+await js('document.getElementById("typed-target").textContent')`))
+  assert.equal(result.output.trim().split('\n').at(-1), 'overlay:abc')
+
+  const typed = ok(await run(`try { await fill_input('#party-date', 'tomorrow') } catch (error) { print('dateError=' + error.message) }
+try { await fill_input('#volume', '20') } catch (error) { print('rangeError=' + error.message) }
+print(await fill_input('#party-date', '2026-02-03'))
+print(await fill_input('#volume', '7'))`))
+  assert.match(typed.output, /dateError=.*date value must use YYYY-MM-DD format/)
+  assert.match(typed.output, /rangeError=.*outside min\/max 1\/10/)
+  assert.match(typed.output, /Set via input\. Readback verified\./)
+})
+
+test('click and input failures expose actionability classes instead of silent mis-targeting', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/overlay-type'))})
+try { await tools.dsh_browser_click({ target: { by: 'css', value: '#covered-action' } }) } catch (error) { print('covered=' + error.message) }
+try { await tools.dsh_browser_type({ target: { by: 'css', value: '#readonly-note' }, text: 'x' }) } catch (error) { print('readonly=' + error.message) }
+try { await tools.dsh_browser_type({ target: { by: 'css', value: '#volume' }, text: '7' }) } catch (error) { print('range=' + error.message) }
+const filled = await tools.dsh_browser_fill({ fields: [{ selector: '#readonly-note', value: 'changed' }] })
+print('fillReadonly=' + filled.fields[0].errorClass + ':' + filled.fields[0].error)`))
+  assert.match(result.output, /covered=.*covered:/)
+  assert.match(result.output, /readonly=.*not_editable: target is read-only/)
+  assert.match(result.output, /range=.*not_editable: target is not a text-editable control/)
+  assert.match(result.output, /fillReadonly=not_editable:not_editable: target is read-only/)
+})
+
 test('long form below the fold: clicking Submit order posts the form and keeps the tab intact', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)

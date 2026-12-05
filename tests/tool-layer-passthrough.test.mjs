@@ -10,6 +10,9 @@ import './helpers/register-fixture-compat-probes.mjs'
 // a field dropped between the provider and the renderer was invisible to every one of them.
 // These call execute() and assert on what it hands on.
 import { test } from 'node:test'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
 import { apply } from '../lib/tool-browser/index.js'
@@ -407,6 +410,59 @@ test('snapshot cost is accumulated and exposed through compact state', async () 
   assert.match(rendered, /human input generation 2 \(click, 25ms ago\)/u)
   internals.clearSession('default')
   assert.equal([...liveStates].some(state => state.snapshotCostByTask.has('default')), false, 'ending the task session drops its snapshot counters')
+})
+
+test('legacy validation failures inherit broad stable errorClass at the tool boundary', async () => {
+  const { ctx, tools } = makeContext({ browser: fakeBrowser() })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const error = await tools.get('dsh_browser_click').execute({ target: { by: 'css', value: '' } }, { task: 'test' }).catch(caught => caught)
+  assert.equal(error.errorClass, 'invalid_input')
+  const stale = await tools.get('dsh_browser_upload').execute({ target: { by: 'css', value: 'input[type=file]' }, fileId: 'missing' }, { task: 'test' }).catch(caught => caught)
+  assert.equal(stale.errorClass, 'unknown_file_grant')
+})
+
+test('large snapshot and a11y observations artifact full output and cap inline rows', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'dsh-observation-artifact-'))
+  const elements = Array.from({ length: 240 }, (_, index) => ({
+    ref: index + 1,
+    kind: index % 2 === 0 ? 'button' : 'link',
+    label: `Observation row ${index + 1} with a reasonably descriptive label`,
+    selector: `#row-${index + 1}`,
+    x: 10,
+    y: 20 + index,
+  }))
+  const nodes = elements.map((row, index) => ({
+    ref: row.ref, role: row.kind, name: row.label, value: null, states: ['enabled'], depth: index % 5,
+    tag: row.kind, x: row.x, y: row.y, selector: row.selector,
+  }))
+  const browser = fakeBrowser({
+    snapshot: async () => ({ url: 'https://example.com/', title: 'Large page', truncated: false, elements }),
+    a11y: async () => ({ url: 'https://example.com/', title: 'Large page', count: nodes.length, truncated: false, nodes }),
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  const exec = { agent: { id: 'artifact-task', session: { header: { cwd: workspace } } } }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  const snapshot = await tools.get('dsh_browser_snapshot').execute({}, exec)
+  assert.equal(typeof snapshot.artifactPath, 'string')
+  assert.equal(snapshot.elements.length, 80)
+  assert.equal(snapshot.omittedElements, 160)
+  assert.match(readFileSync(snapshot.artifactPath, 'utf8'), /\[240\] link: Observation row 240/)
+  const renderedSnapshot = tools.get('dsh_browser_snapshot').output.render({}, snapshot)[0].text
+  assert.match(renderedSnapshot, /full observation artifact:/)
+  assert.match(renderedSnapshot, /160 rows omitted inline/)
+
+  const a11y = await tools.get('dsh_browser_a11y').execute({}, exec)
+  assert.equal(typeof a11y.artifactPath, 'string')
+  assert.equal(a11y.nodes.length, 80)
+  assert.equal(a11y.omittedNodes, 160)
+  assert.match(readFileSync(a11y.artifactPath, 'utf8'), /\[240\] link "Observation row 240/)
+  assert.match(tools.get('dsh_browser_a11y').output.render({}, a11y)[0].text, /full observation artifact:/)
+
+  const inline = await tools.get('dsh_browser_snapshot').execute({ output: 'inline' }, exec)
+  assert.equal(inline.artifactPath, undefined)
+  assert.equal(inline.elements.length, 240)
 })
 
 test('network waterfall rendering adds only metadata on demand', () => {

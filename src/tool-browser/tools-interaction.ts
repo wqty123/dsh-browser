@@ -422,6 +422,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
                 target: { type: 'string', required: true },
                 method: { type: 'string' },
                 error: { type: 'string' },
+                errorClass: { type: 'string', description: 'Stable field failure class such as invalid_typed_value/not_enabled/not_editable.' },
                 readbackVerified: { type: 'boolean', description: 'Whether post-input readback matched the requested value; passwords compare length only.' },
                 inputType: { type: 'string', description: 'The input type or control kind read back.' },
               },
@@ -434,9 +435,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       render: (_args, value) => [{
         type: 'text',
         text: (() => {
-          const fields = value.fields as { ok: boolean; target: string; method?: string; error?: string; readbackVerified?: boolean }[]
+          const fields = value.fields as { ok: boolean; target: string; method?: string; error?: string; errorClass?: string; readbackVerified?: boolean }[]
           const failed = fields.filter(f => !f.ok)
-          const lines = fields.map(f => `${f.ok ? 'OK' : 'FAIL'} ${f.target}${f.ok ? ` (${f.method ?? 'input'}${f.readbackVerified === true ? ', readback ok' : f.readbackVerified === false ? ', READBACK MISMATCH' : ''})` : `: ${f.error ?? 'unknown error'}`}`)
+          const lines = fields.map(f => `${f.ok ? 'OK' : 'FAIL'} ${f.target}${f.ok ? ` (${f.method ?? 'input'}${f.readbackVerified === true ? ', readback ok' : f.readbackVerified === false ? ', READBACK MISMATCH' : ''})` : `: ${typeof f.errorClass === 'string' ? f.errorClass + ': ' : ''}${f.error ?? 'unknown error'}`}`)
           const head = failed.length === 0
             ? `Filled ${fields.length}/${fields.length} fields${value.submitted ? ' and submitted the form' : ''}.`
             : `Filled ${fields.length - failed.length}/${fields.length} fields; ${failed.length} failed:`
@@ -488,7 +489,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...args.submit === true ? { submit: true } : {},
       }, exec.signal)
       return {
-        fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {}, ...f.readbackVerified !== undefined ? { readbackVerified: f.readbackVerified } : {}, ...f.inputType !== undefined ? { inputType: f.inputType } : {} })),
+        fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {}, ...f.errorClass !== undefined ? { errorClass: f.errorClass } : {}, ...f.readbackVerified !== undefined ? { readbackVerified: f.readbackVerified } : {}, ...f.inputType !== undefined ? { inputType: f.inputType } : {} })),
         submitted: result.submitted,
         ...await interactionEffect(browser, state, exec, session, before, { action: 'fill', target: { fields: fields.length, submit: args.submit === true } }, exec.signal),
       }

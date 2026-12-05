@@ -232,6 +232,30 @@ test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for la
   assert.deepEqual(calls.find(([name]) => name === 'click')[1].target, { by: 'css', value: '#go' })
 })
 
+test('dsh_browser_do returns compact post-action refs without an explicit snapshot step', async () => {
+  let generation = 0
+  const { tools, exec } = mount({
+    execute: async () => {
+      generation += 1
+      return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, generation, 100]) }
+    },
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'click', target: 'Go' }],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.equal(value.log[0].pageChanged, true)
+  assert.equal(value.log[0].state.refs[0].ref, 1)
+  assert.equal(value.log[0].state.refs[0].change, 'new')
+  assert.match(value.log[0].detail, /refs e1 new button "Go"/)
+})
+
 test('dsh_browser_do does not run wait_js or scroll on a challenged page', async () => {
   let scripts = 0
   let scrolls = 0

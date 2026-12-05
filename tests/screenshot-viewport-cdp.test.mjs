@@ -54,6 +54,7 @@ async function captureTallPage(t, extraArgs) {
   })
   const geometry = await provider.execute(session, {
     script: '({ width: document.documentElement.clientWidth, height: window.innerHeight, dpr: window.devicePixelRatio })',
+    trustedInternal: true,
   })
   assert.equal(geometry.ok, true)
   const shot = await provider.screenshot(session, { maxWidth: 1280, maxHeight: 960 })
