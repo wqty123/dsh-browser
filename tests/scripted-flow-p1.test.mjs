@@ -58,6 +58,12 @@ print(await fill_input('#volume', '7'))`))
   assert.match(typed.output, /dateError=.*date value must use YYYY-MM-DD format/)
   assert.match(typed.output, /rangeError=.*outside min\/max 1\/10/)
   assert.match(typed.output, /Set via input\. Readback verified\./)
+
+  const suggestion = ok(await run(`await tools.dsh_browser_type({ target: { by: 'css', value: '#query' }, text: 'alp', selectSuggestion: 'Alpha result' })
+print('chosen=' + await js('document.getElementById("suggestion-chosen").textContent'))
+try { await tools.dsh_browser_type({ target: { by: 'css', value: '#query' }, text: 'zzz', selectSuggestion: 'Missing result' }) } catch (error) { print('missing=' + error.message) }`))
+  assert.match(suggestion.output, /chosen=alpha/)
+  assert.match(suggestion.output, /missing=.*suggestion_not_found: typed text was inserted/)
 })
 
 test('editable wrappers retarget deterministically while decoys and sibling inputs fail closed', { skip, timeout: 60000 }, async t => {

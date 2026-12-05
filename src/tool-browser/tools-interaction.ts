@@ -10,6 +10,7 @@ import { executeDownloadHandoff, planDownloadHandoff } from './download-handoff.
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveTargetRef } from './refs.ts'
 import { interactionEffect } from './interaction-effect.ts'
+import { selectAutocompleteSuggestion } from './autocomplete.ts'
 import { codedError } from './errors.ts'
 
 const effectPropertiesWithoutAction = Object.fromEntries(Object.entries(effectProperties).filter(([key]) => key !== 'action')) as Omit<typeof effectProperties, 'action'>
@@ -51,6 +52,7 @@ export function parseFillValue(v: string | undefined): string | number | boolean
  * @param scope - the apply's context, settings and per-apply state.
  * @returns the tool definitions, for the entry to register.
  */
+
 export function interactionTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, execution, timeoutMs, maxFillFields } = scope
   const tools: ToolDefinition[] = []
@@ -168,6 +170,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     name: 'dsh_browser_click',
     description: 'Click an element by ref (for example e12), selector, text, or XPath. Use refs from the latest snapshot/a11y when available; use x/y coordinates only for screenshot-derived or canvas targets. The element is located in the DOM, scrolled into view, and clicked at its centre. Provide exactly one of target or x/y.',
     parameters: {
+      selectSuggestion: { type: 'string', description: 'Optional visible autocomplete suggestion text. After typing, wait briefly and click exactly one matching option/menuitem/list item; absence or ambiguity fails closed after the text insertion.' },
       target: {
         type: 'object',
         additionalProperties: false,
@@ -278,6 +281,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     description: 'Type text into the focused editable element, or focus a target first. Use for autocomplete, key handlers, or fields that depend on keyboard input; use fill/set_value to replace a targeted field value. Returns readback verification when available.',
     parameters: {
       text: { type: 'string', required: true, description: 'The text to insert.' },
+      selectSuggestion: { type: 'string', description: 'Optional visible autocomplete suggestion text. After typing, wait briefly and click exactly one matching option/menuitem/list item; absence or ambiguity fails closed after the text insertion.' },
       target: {
         type: 'object',
         additionalProperties: false,
@@ -291,8 +295,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { typed: { type: 'boolean', required: true }, readbackVerified: { type: 'boolean' }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: value.typed ? `Typed ${String(_args.text).length} chars.${value.readbackVerified === false ? ' Readback did not match; re-observe the field.' : value.readbackVerified === true ? ' Readback verified.' : ''}` + effectText(value) : 'Type failed.' }],
+      schema: { type: 'object', additionalProperties: false, properties: { typed: { type: 'boolean', required: true }, readbackVerified: { type: 'boolean' }, suggestionSelected: { type: 'string' }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: value.typed ? `Typed ${String(_args.text).length} chars.${typeof value.suggestionSelected === 'string' ? ` Selected suggestion "${String(value.suggestionSelected)}".` : ''}${value.readbackVerified === false ? ' Readback did not match; re-observe the field.' : value.readbackVerified === true ? ' Readback verified.' : ''}` + effectText(value) : 'Type failed.' }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -320,10 +324,12 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
             ...index !== undefined ? { index } : {},
           },
         }, exec.signal)
-        return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
+        const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
+        return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
       }
       const typed = await browser.type(session, { text: args.text }, exec.signal)
-      return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
+      const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
+      return { typed: true, ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
     },
   }))
 

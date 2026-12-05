@@ -86,8 +86,8 @@ const LONG_ORDER_FORM = page('Order form', `
 
 const OVERLAY_TYPE = page('Overlay type', `
 <label for="query">Search</label><input id="query" autocomplete="off">
-<div id="overlay" hidden><label for="overlay-input">Overlay search</label><input id="overlay-input"></div>
-<p id="typed-target">none</p>
+<div id="overlay" hidden><label for="overlay-input">Overlay search</label><input id="overlay-input"><ul id="suggestions" role="listbox" hidden><li id="suggestion-alpha" role="option" tabindex="0">Alpha result</li></ul></div>
+<p id="typed-target">none</p><p id="suggestion-chosen">none</p>
 <label for="party-date">Party date</label><input type="date" id="party-date">
 <label for="volume">Volume</label><input type="range" id="volume" min="1" max="10">
 <label for="readonly-note">Readonly note</label><input id="readonly-note" value="fixed" readonly>
@@ -105,7 +105,8 @@ const OVERLAY_TYPE = page('Overlay type', `
     setTimeout(() => overlayInput.focus(), 0)
   })
   query.addEventListener('input', () => { document.getElementById('typed-target').textContent = 'query:' + query.value })
-  overlayInput.addEventListener('input', () => { document.getElementById('typed-target').textContent = 'overlay:' + overlayInput.value })
+  overlayInput.addEventListener('input', () => { document.getElementById('typed-target').textContent = 'overlay:' + overlayInput.value; document.getElementById('suggestions').hidden = overlayInput.value === '' })
+  document.getElementById('suggestion-alpha').addEventListener('click', () => { document.getElementById('suggestion-chosen').textContent = 'alpha' })
 </script>`)
 
 const SCROLL_CLICK = page('Scroll click', `
