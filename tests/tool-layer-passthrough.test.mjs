@@ -418,8 +418,11 @@ test('legacy validation failures inherit broad stable errorClass at the tool bou
   await open(tools)
   const error = await tools.get('dsh_browser_click').execute({ target: { by: 'css', value: '' } }, { task: 'test' }).catch(caught => caught)
   assert.equal(error.errorClass, 'invalid_target')
+  assert.equal(error.retryable, false)
+  assert.match(error.recovery, /correct the input arguments/)
   const stale = await tools.get('dsh_browser_upload').execute({ target: { by: 'css', value: 'input[type=file]' }, fileId: 'missing' }, { task: 'test' }).catch(caught => caught)
   assert.equal(stale.errorClass, 'unknown_file_grant')
+  assert.equal(typeof stale.retryable, 'boolean')
 })
 
 test('large observations and extraction outputs artifact full content and cap inline rows', async () => {

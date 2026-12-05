@@ -504,14 +504,12 @@ export abstract class ProviderInteraction extends ProviderObservation {
         if (el.readOnly === true) return { ok: false, error: 'not_editable: target is read-only; choose an editable input', errorClass: 'not_editable' }
         if (!editable) return { ok: false, error: 'not_editable: target is not a text-editable control; use click/key for buttons or choose an input', errorClass: 'not_editable' }
         if (editable) {
-          // Clicking, not bare focus, is what opens autocomplete/search/date overlays. A zero-delay
-          // yield lets the page move focus into the overlay input before the carrier inserts text.
+          // Clicking opens overlays; yield once so the page can move focus before insertion.
           el.click()
           await new Promise(resolve => setTimeout(resolve, 0))
           const root = typeof el.getRootNode === 'function' ? el.getRootNode() : el.ownerDocument
           const active = root && 'activeElement' in root ? root.activeElement : null
           const docActive = el.ownerDocument ? el.ownerDocument.activeElement : null
-          // Focus only when a shadow/synthetic click left focus nowhere; never steal overlay focus.
           if (active !== el && (active === null || active === el.ownerDocument.body) && (docActive === null || docActive === el.ownerDocument.body)) el.focus()
         } else {
           el.focus()
@@ -525,11 +523,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     const text = request.text
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
-    // Input.insertText needs the presented display surface; the barrier returns the live input handle.
     const handle = await this.present(s, signal)
-    // Refuse inserting into a different view from the focused target.
     if (hasTarget) this.assertSameView(session, locateHandle, handle)
-    // Electron guests can crash when text is inserted with no editable focus.
     const focus = await withTimeout(
       handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal),
       PROVIDER_TIMEOUTS.lookup,
@@ -801,9 +796,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
         else el.value = v
       }
       ${EDITABLE_RETARGET_SOURCE}
-      const retarget = retargetEditableInput(el, true)
-      if (retarget.error !== undefined) return { ok: false, error: retarget.error, errorClass: retarget.errorClass }
-      el = retarget.el
+      const beforeTag = el.tagName
+      const directControl = el.isContentEditable === true || beforeTag === 'TEXTAREA' || beforeTag === 'SELECT' || beforeTag === 'INPUT'
+      if (!directControl) {
+        const retarget = retargetEditableInput(el, true)
+        if (retarget.error !== undefined) return { ok: false, error: retarget.error, errorClass: retarget.errorClass }
+        el = retarget.el
+      }
       const tag = el.tagName
       const type = (el.type || '').toLowerCase()
 

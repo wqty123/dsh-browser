@@ -65,7 +65,7 @@ function artifactText(value: unknown): string {
   return JSON.stringify(value, null, 2)
 }
 
-async function writeArtifact(toolArgs: Record<string, unknown>, exec: ToolRunContext, signal: AbortSignal): Promise<{ path: string; bytes: number; sha256: string; appended: boolean }> {
+async function writeArtifact(toolArgs: Record<string, unknown>, exec: ToolRunContext, signal: AbortSignal): Promise<{ path: string; relativePath: string; bytes: number; sha256: string; appended: boolean }> {
   const pathText = typeof toolArgs.path === 'string' ? toolArgs.path.trim() : ''
   if (pathText === '') throw new Error('write_artifact(path, contents) requires a non-empty relative path')
   if (isAbsolute(pathText) || normalize(pathText) === '..' || normalize(pathText).startsWith(`..${sep}`) || pathText.includes('\0')) {
@@ -78,7 +78,8 @@ async function writeArtifact(toolArgs: Record<string, unknown>, exec: ToolRunCon
   const workspace = directory && agent ? await directory.ensure(agent, signal) : agent?.session?.header?.cwd ?? process.cwd()
   if (!isAbsolute(workspace)) throw new Error('write_artifact: the task workspace must be absolute')
   const workspaceReal = await realpath(workspace)
-  const target = join(workspaceReal, normalize(pathText))
+  const relativePath = normalize(pathText)
+  const target = join(workspaceReal, relativePath)
   if (target !== workspaceReal && !target.startsWith(workspaceReal + sep)) throw new Error('write_artifact: path must stay inside the task workspace')
   await mkdir(dirname(target), { recursive: true })
   const parentReal = await realpath(dirname(target))
@@ -90,7 +91,7 @@ async function writeArtifact(toolArgs: Record<string, unknown>, exec: ToolRunCon
   const appended = toolArgs.append === true
   if (appended) await appendFile(target, text)
   else await writeFile(target, text)
-  return { path: target, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex'), appended }
+  return { path: target, relativePath, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex'), appended }
 }
 
 /** One tab as dsh_browser_list_tabs reports it. */
@@ -482,7 +483,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
         const images: ImageAttachment[] = []
         const trace: TraceEntry[] = []
         const running = new Set<Promise<void>>()
-        type ProgressEvent = { readonly type: 'log'; readonly text: string } | { readonly type: 'call'; readonly tool: string; readonly status: 'started' | 'ok' | 'error'; readonly error?: string }
+        type ProgressEvent = { readonly type: 'log'; readonly text: string } | { readonly type: 'call'; readonly tool: string; readonly status: 'started' | 'ok' | 'error'; readonly error?: string } | { readonly type: 'artifact'; readonly path: string; readonly relativePath: string; readonly bytes: number; readonly sha256: string }
         const progressSink = (exec as { browserCodeProgress?: (event: ProgressEvent) => void }).browserCodeProgress
         const emitProgress = (event: ProgressEvent): void => {
           try { progressSink?.(event) } catch { /* Progress observation must never change cell semantics. */ }
@@ -640,6 +641,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                   const value = await writeArtifact(toolArgs, exec, controller.signal)
                   entry.status = 'ok'
                   emitProgress({ type: 'call', tool: 'write_artifact', status: 'ok' })
+                  emitProgress({ type: 'artifact', path: value.path, relativePath: value.relativePath, bytes: value.bytes, sha256: value.sha256 })
                   worker.send({ type: 'reply', id, value, text: `artifact: ${value.path} (${value.bytes} bytes, sha256 ${value.sha256})` })
                   return
                 }

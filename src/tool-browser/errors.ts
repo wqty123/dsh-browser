@@ -38,6 +38,8 @@ export class BrowserToolError extends HarnessError {
   readonly messageKey?: string
   readonly userAction?: BrowserErrorTaxonomyEntry['userAction']
   readonly errorClass?: string
+  readonly retryable?: boolean
+  readonly recovery?: string
   constructor(message: string, code: BrowserToolErrorCode, options?: ErrorOptions) {
     super(message, code, options)
     this.name = 'BrowserToolError'
@@ -89,12 +91,32 @@ function inferErrorClass(message: string): string | undefined {
   return undefined
 }
 
+
+function recoveryHint(errorClass: string | undefined, userAction: BrowserErrorTaxonomyEntry['userAction'] | undefined): string | undefined {
+  if (errorClass === 'stale_ref' || errorClass === 'stale_input') return 're-observe the page and use a fresh ref before acting again'
+  if (errorClass === 'not_found' || errorClass === 'ambiguous' || errorClass === 'ambiguous_ref') return 're-observe, narrow the target, or choose a more specific ref/selector'
+  if (errorClass === 'covered') return 'dismiss the covering overlay or choose the visible control before retrying'
+  if (errorClass === 'not_enabled') return 'enable the control or choose another enabled control; do not repeat the same action unchanged'
+  if (errorClass === 'not_editable') return 'choose an editable input or use click/key for non-text controls'
+  if (errorClass === 'invalid_typed_value' || errorClass === 'invalid_input' || errorClass === 'invalid_target' || errorClass === 'invalid_regex') return 'correct the input arguments before retrying'
+  if (errorClass === 'timeout' || errorClass === 'page_changed') return 'verify the current page or server state before retrying, especially after a mutation'
+  if (errorClass === 'policy_denied') return 'ask the human/operator for the required permission or choose an allowed path'
+  if (userAction === 'retry') return 'verify current state, then retry once with corrected inputs if the evidence still supports the action'
+  if (userAction !== undefined) return `user action required: ${userAction}`
+  return undefined
+}
+
 function withErrorClass<T extends BrowserToolError>(converted: T, source: unknown): T {
   const explicit = (source as { errorClass?: unknown } | null)?.errorClass
   const errorClass = typeof explicit === 'string' && explicit !== ''
     ? explicit
     : source instanceof Error ? inferErrorClass(source.message) : undefined
   if (errorClass !== undefined) Object.defineProperty(converted, 'errorClass', { value: errorClass, configurable: true })
+  const nonRetryableInput = errorClass !== undefined && /^(?:invalid_|missing_|unknown_file_grant|stale_file_grant|too_large|policy_denied|not_editable|not_enabled|covered|ambiguous)/u.test(errorClass)
+  const retryable = !nonRetryableInput && (converted.userAction === 'retry' || errorClass === 'timeout' || errorClass === 'page_changed' || errorClass === 'stale_ref' || errorClass === 'stale_input')
+  Object.defineProperty(converted, 'retryable', { value: retryable, configurable: true })
+  const recovery = recoveryHint(errorClass, converted.userAction)
+  if (recovery !== undefined) Object.defineProperty(converted, 'recovery', { value: recovery, configurable: true })
   return converted
 }
 
