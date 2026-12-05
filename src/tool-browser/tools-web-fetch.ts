@@ -14,6 +14,7 @@ import { lookup } from 'node:dns/promises'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assertAllowed, agentOf, taskKey, type ToolScope, type ToolDefinition } from './state.ts'
+import { codedError } from './errors.ts'
 import type { JsonValue } from './download-handoff.ts'
 
 const DEFAULT_MAX_BYTES = 1_000_000
@@ -21,8 +22,12 @@ const HARD_MAX_BYTES = 10_000_000
 const DEFAULT_MAX_CHARS = 20_000
 const REDIRECT_MAX = 5
 
+function fetchCode(kind: string): string {
+  return `BROWSER_WEB_FETCH_${kind.replace(/[^a-z0-9]+/gi, '_').toUpperCase()}`
+}
+
 function fail(kind: string, message: string): never {
-  throw new Error(`web_fetch:${kind}: ${message}`)
+  throw codedError(`web_fetch:${kind}: ${message}`, fetchCode(kind), kind)
 }
 
 function redactedUrl(raw: string): string {
@@ -276,7 +281,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   return [defineTool({
     name: 'dsh_browser_web_fetch',
-    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or bytes for binary content; use output=artifact for large content. GET only; it cannot submit or mutate. Raw artifacts are evidence inputs, not finished deliverables. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork.',
+    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or bytes for binary content; use output=artifact for large content. GET only; it cannot submit or mutate. Raw artifacts are evidence inputs, not finished deliverables. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork. Failures use stable machine-readable BROWSER_WEB_FETCH_* error codes; batch rows also expose errorClass/errorCode.',
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
       format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },
@@ -416,7 +421,12 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
             const { json: _json, bodyBytes: _bodyBytes, ...rest } = result as typeof result & { json?: unknown }
             results[index] = { ...rest, ...artifactPath !== undefined ? { artifactPath } : {}, ...extracted !== undefined ? { extracted } : {}, ok: true }
           } catch (error) {
-            results[index] = { url: redactedUrl(url), ok: false, error: error instanceof Error ? error.message : String(error) }
+            results[index] = {
+              url: redactedUrl(url), ok: false,
+              error: error instanceof Error ? error.message : String(error),
+              ...typeof (error as { errorClass?: unknown } | null)?.errorClass === 'string' ? { errorClass: (error as { errorClass: string }).errorClass } : {},
+              ...typeof (error as { code?: unknown } | null)?.code === 'string' ? { errorCode: (error as { code: string }).code } : {},
+            }
           }
         }
       }

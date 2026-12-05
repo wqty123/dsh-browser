@@ -22,12 +22,22 @@ export type BrowserToolErrorCode =
   | 'BROWSER_TOOL_FAILED'
   | (string & {})
 
+
+/** Create an ordinary error carrying the machine-readable fields the tool wrapper preserves. */
+export function codedError(message: string, code: string, errorClass?: string): Error & { code: string; errorClass?: string } {
+  const error = new Error(message) as Error & { code: string; errorClass?: string }
+  error.code = code
+  if (errorClass !== undefined) error.errorClass = errorClass
+  return error
+}
+
 /** A browser tool failure with a stable code; the message is what the model sees. */
 export class BrowserToolError extends HarnessError {
   declare readonly code: BrowserToolErrorCode
   readonly reasonCode?: string
   readonly messageKey?: string
   readonly userAction?: BrowserErrorTaxonomyEntry['userAction']
+  readonly errorClass?: string
   constructor(message: string, code: BrowserToolErrorCode, options?: ErrorOptions) {
     super(message, code, options)
     this.name = 'BrowserToolError'
@@ -38,6 +48,15 @@ export class BrowserToolError extends HarnessError {
       if (taxonomy.userAction !== undefined) this.userAction = taxonomy.userAction
     }
   }
+}
+
+
+function withErrorClass<T extends BrowserToolError>(converted: T, source: unknown): T {
+  const errorClass = (source as { errorClass?: unknown } | null)?.errorClass
+  if (typeof errorClass === 'string' && errorClass !== '') {
+    Object.defineProperty(converted, 'errorClass', { value: errorClass, configurable: true })
+  }
+  return converted
 }
 
 /**
@@ -53,7 +72,7 @@ export function toBrowserToolError(error: unknown, signal?: AbortSignal): unknow
   if (error instanceof BrowserToolError) return error
   if (error instanceof BrowserError) {
     const code = typeof error.code === 'string' && error.code !== '' ? error.code : 'BROWSER_TOOL_FAILED'
-    if (browserErrorTaxonomy(code) !== undefined) return new BrowserToolError(error.message, code, { cause: error })
+    if (browserErrorTaxonomy(code) !== undefined) return withErrorClass(new BrowserToolError(error.message, code, { cause: error }), error)
     return error
   }
   if (error instanceof HarnessError) return error
@@ -62,5 +81,5 @@ export function toBrowserToolError(error: unknown, signal?: AbortSignal): unknow
   const message = error instanceof Error ? error.message : String(error)
   const own = (error as { code?: unknown } | null)?.code
   const code = typeof own === 'string' && own !== '' ? own : 'BROWSER_TOOL_FAILED'
-  return new BrowserToolError(message, code, { cause: error })
+  return withErrorClass(new BrowserToolError(message, code, { cause: error }), error)
 }
