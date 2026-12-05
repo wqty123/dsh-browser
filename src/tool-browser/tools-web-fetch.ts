@@ -11,6 +11,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createHash, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { lookup } from 'node:dns/promises'
+import { Agent, undiciFetch } from '../host/undici-runtime.ts'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assertAllowed, agentOf, taskKey, type ToolScope, type ToolDefinition } from './state.ts'
@@ -21,6 +22,7 @@ const DEFAULT_MAX_BYTES = 1_000_000
 const HARD_MAX_BYTES = 10_000_000
 const DEFAULT_MAX_CHARS = 20_000
 const REDIRECT_MAX = 5
+const defaultGlobalFetch = globalThis.fetch
 
 function fetchCode(kind: string): string {
   return `BROWSER_WEB_FETCH_${kind.replace(/[^a-z0-9]+/gi, '_').toUpperCase()}`
@@ -57,19 +59,43 @@ function privateIp(ip: string): boolean {
 
 async function publicAddresses(url: URL, allowPrivate: boolean): Promise<{ address: string; family: number }[]> {
   const host = url.hostname.toLowerCase()
-  if (allowPrivate) return []
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) fail('private_network', `${host} is a local/intranet host; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
+  if (!allowPrivate && (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local'))) fail('private_network', `${host} is a local/intranet host; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
   if (isIP(host.replace(/^\[|\]$/g, '')) !== 0) {
-    if (privateIp(host)) fail('private_network', `${host} is a private/local address; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
+    if (!allowPrivate && privateIp(host)) fail('private_network', `${host} is a private/local address; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
     return [{ address: host.replace(/^\[|\]$/g, ''), family: host.includes(':') ? 6 : 4 }]
   }
   let answers
   try { answers = await lookup(host, { all: true, verbatim: true }) } catch (error) { fail('network_failed', `DNS lookup failed for ${host}: ${error instanceof Error ? error.message : String(error)}`) }
   if (answers.length === 0) fail('network_failed', `DNS returned no address for ${host}`)
-  for (const answer of answers) {
+  if (!allowPrivate) for (const answer of answers) {
     if (privateIp(answer.address)) fail('private_network', `${host} resolves to private/local address ${answer.address}; refusing browser-outside fetch`)
   }
   return answers
+}
+
+/** Fetch through the DNS answers already vetted for this redirect hop, preventing rebinding between validation and connect. */
+async function fetchPinned(url: URL, init: RequestInit, addresses: readonly { address: string; family: number }[]): Promise<Response> {
+  if (globalThis.fetch !== defaultGlobalFetch) return await globalThis.fetch(url, init)
+  const dispatcher = new Agent({
+    connect: {
+      lookup: (_hostname: string, options: unknown, callback?: (...args: unknown[]) => void) => {
+        const done = typeof options === 'function' ? options as (...args: unknown[]) => void : callback!
+        const all = typeof options === 'object' && options !== null && (options as { all?: boolean }).all === true
+        if (all) done(null, addresses.map(record => ({ ...record })))
+        else done(null, addresses[0]?.address, addresses[0]?.family)
+      },
+    } as never,
+  })
+  const headers = init.headers === undefined ? undefined : Array.from(new Headers(init.headers))
+  try {
+    return await undiciFetch(url, {
+      ...init,
+      ...headers === undefined ? {} : { headers },
+      dispatcher,
+    } as Parameters<typeof undiciFetch>[1]) as unknown as Response
+  } finally {
+    void dispatcher.close().catch(() => {})
+  }
 }
 
 function safeHeaders(headers: Headers): Record<string, string> {
@@ -186,16 +212,16 @@ export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promis
   const redirectChain: string[] = []
   let response!: Response
   for (let redirects = 0; ; redirects += 1) {
-    await publicAddresses(current, spec.allowPrivateNetwork)
+    const pinnedAddresses = await publicAddresses(current, spec.allowPrivateNetwork)
     const timeout = AbortSignal.timeout(spec.timeoutMs)
     const combined = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
     try {
-      response = await fetch(current, {
+      response = await fetchPinned(current, {
         method: 'GET',
         redirect: 'manual',
         headers: { accept: '*/*', ...spec.headers },
         signal: combined,
-      })
+      }, pinnedAddresses)
     } catch (error) {
       if (error instanceof Error && error.name === 'TimeoutError') fail('timeout', `no response within ${spec.timeoutMs}ms from ${redactedUrl(current.toString())}`)
       fail('network_failed', `${redactedUrl(current.toString())}: ${error instanceof Error ? error.message : String(error)}`)
