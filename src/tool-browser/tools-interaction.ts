@@ -10,6 +10,7 @@ import { executeDownloadHandoff, planDownloadHandoff } from './download-handoff.
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveTargetRef } from './refs.ts'
 import { interactionEffect } from './interaction-effect.ts'
+import { codedError } from './errors.ts'
 
 const effectPropertiesWithoutAction = Object.fromEntries(Object.entries(effectProperties).filter(([key]) => key !== 'action')) as Omit<typeof effectProperties, 'action'>
 
@@ -452,7 +453,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const requested = args.fields ?? []
       if (requested.length > maxFillFields) {
-        throw new Error(`dsh_browser_fill: ${requested.length} fields in one call exceeds the ${maxFillFields}-field limit; split it into several calls so each one can report per-field results instead of timing out as a batch`)
+        throw codedError(`dsh_browser_fill:too_many_fields: ${requested.length} fields in one call exceeds the ${maxFillFields}-field limit; split it into several calls so each one can report per-field results instead of timing out as a batch`, 'BROWSER_FILL_TOO_MANY_FIELDS', 'too_many_fields')
       }
       const fields: Array<{ selector?: string; name?: string; label?: string; placeholder?: string; kind?: 'text' | 'textarea' | 'checkbox' | 'radio' | 'select'; value: string | boolean | number }> = []
       for (const f of requested as Array<{ selector?: string; name?: string; label?: string; placeholder?: string; kind?: string; value?: string; ref?: unknown }>) {
@@ -462,13 +463,13 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         // a call can still arrive without it.
         if (f.value === undefined) {
           const matcher = f.selector ?? f.name ?? f.label ?? f.placeholder ?? (f.ref !== undefined ? `ref ${String(f.ref)}` : '(no matcher)')
-          throw new Error(`dsh_browser_fill: field "${matcher}" has no "value"; pass one (use "false" to uncheck, or "" to clear deliberately)`)
+          throw codedError(`dsh_browser_fill:missing_value: field "${matcher}" has no "value"; pass one (use "false" to uncheck, or "" to clear deliberately)`, 'BROWSER_FILL_MISSING_VALUE', 'missing_value')
         }
         let selector = f.selector
         let label = f.label
         if (f.ref !== undefined) {
           const resolved = await resolveTargetRef(browser as never, state, taskKey(exec), session, { ref: f.ref }, exec.signal, 'dsh_browser_fill')
-          if (resolved?.index !== undefined) throw new Error('dsh_browser_fill: this ref resolves to a duplicate semantic target in batch fill; use dsh_browser_set_value with the same ref so the occurrence index is preserved')
+          if (resolved?.index !== undefined) throw codedError('dsh_browser_fill:ambiguous_ref: this ref resolves to a duplicate semantic target in batch fill; use dsh_browser_set_value with the same ref so the occurrence index is preserved', 'BROWSER_FILL_AMBIGUOUS_REF', 'ambiguous_ref')
           if (resolved?.by === 'css') selector = resolved.value
           else if (resolved !== undefined) label = resolved.value
         }
@@ -540,7 +541,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const key = taskKey(exec)
       const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_set_value')
-      if (target === undefined) throw new Error('dsh_browser_set_value: target is required')
+      if (target === undefined) throw codedError('dsh_browser_set_value:invalid_target: target is required', 'BROWSER_SET_VALUE_INVALID_TARGET', 'invalid_target')
       const before = await pageFingerprint(browser, session)
       const result = await browser.setValue(session, {
         target: {
@@ -574,7 +575,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const key = taskKey(exec)
       const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_check')
-      if (target === undefined) throw new Error('dsh_browser_check: target is required')
+      if (target === undefined) throw codedError('dsh_browser_check:invalid_target: target is required', 'BROWSER_CHECK_INVALID_TARGET', 'invalid_target')
       const before = await pageFingerprint(browser, session)
       const result = await browser.check(session, {
         target: {
@@ -618,7 +619,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const key = taskKey(exec)
       const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_select')
-      if (target === undefined) throw new Error('dsh_browser_select: target is required')
+      if (target === undefined) throw codedError('dsh_browser_select:invalid_target: target is required', 'BROWSER_SELECT_INVALID_TARGET', 'invalid_target')
       const before = await pageFingerprint(browser, session)
       const result = await browser.selectOption(session, {
         target: {
@@ -653,7 +654,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const key = taskKey(exec)
       const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_clear')
-      if (target === undefined) throw new Error('dsh_browser_clear: target is required')
+      if (target === undefined) throw codedError('dsh_browser_clear:invalid_target: target is required', 'BROWSER_CLEAR_INVALID_TARGET', 'invalid_target')
       const before = await pageFingerprint(browser, session)
       await browser.clearField(session, {
         target: {
@@ -697,7 +698,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const key = taskKey(exec)
       const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_get_value')
-      if (target === undefined) throw new Error('dsh_browser_get_value: target is required')
+      if (target === undefined) throw codedError('dsh_browser_get_value:invalid_target: target is required', 'BROWSER_GET_VALUE_INVALID_TARGET', 'invalid_target')
       const result = await browser.getValue(session, {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
