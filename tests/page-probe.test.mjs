@@ -353,6 +353,7 @@ test('locate uses the requested control type to break ties', () => {
   const found = probe.locate('search button', 5)
   assert.equal(found.status, 'found')
   assert.equal(found.candidates[0].described.includes('Search'), true)
+  assert.equal(found.candidates[0].targetText, 'Search')
 })
 
 test('locate type words prefer controls without erasing exact non-control labels', () => {
@@ -568,6 +569,22 @@ test('settle reports what it can see, and clears a buffer without touching the o
   probe.clear('console')
   assert.equal(probe.read('console', '', 5).length, 0)
   assert.equal(Array.isArray(probe.read('network', '', 5)), true, 'the other buffers are untouched')
+})
+
+
+test('settle excludes old long-poll requests while keeping them visible as evidence', () => {
+  const { probe } = install()
+  probe.pendingStarts.push({ at: Date.now() - 6000 })
+  probe.pending = 1
+  const settled = probe.settle()
+  assert.equal(settled.pending, 0)
+  assert.equal(settled.longPollPending, 1)
+
+  probe.pendingStarts.push({ at: Date.now() })
+  probe.pending = 2
+  const active = probe.settle()
+  assert.equal(active.pending, 1)
+  assert.equal(active.longPollPending, 1)
 })
 
 test('find resolves text to a centre point, and says what it found', () => {

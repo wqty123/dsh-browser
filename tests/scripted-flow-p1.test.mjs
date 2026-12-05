@@ -1,5 +1,5 @@
 /**
- * Browser Use P1: dsh_browser_code end to end on a real headless Chromium against local fixture
+ * Scripted-flow P1: dsh_browser_code end to end on a real headless Chromium against local fixture
  * pages (complex forms, pagination, file upload, OAuth manual takeover, Shadow DOM, Canvas and
  * cell timeout/cancel). Gated on DSH_TEST_CHROME like the other real-browser suites.
  */
@@ -9,7 +9,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
-import { codeBrowser, downloadFixtureBytes, fixtureSite, ITEMS } from './fixtures/browser-use-e2e.mjs'
+import { codeBrowser, downloadFixtureBytes, fixtureSite, ITEMS } from './fixtures/scripted-flow-e2e.mjs'
 
 const skip = process.env.DSH_TEST_CHROME ? false : 'DSH_TEST_CHROME not set'
 const ok = result => { assert.equal(result.ok, true, result.output); return result }
@@ -17,22 +17,83 @@ const ok = result => { assert.equal(result.ok, true, result.output); return resu
 test('complex form: labelled, placeholder, dependent select, radio, controlled input, validation and submit', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)
-  ok(await run(`await goto_url(${JSON.stringify(site.url('/form'))})
-await fill([{ label: 'Full name', value: 'Alice Zhang' }, { label: 'Email', value: 'alice@example.test' }, { placeholder: 'Phone number', value: '+86 10 5555' }])
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/form'))})
+const firstFill = await fill([{ label: 'Full name', value: 'Alice Zhang' }, { label: 'Email', value: 'alice@example.test' }, { placeholder: 'Phone number', value: '+86 10 5555' }])
+print(JSON.stringify(firstFill.fields))
+print(await fill_input('#nick', '  ally '))
 await select('#country', 'Japan')
 await wait_for_element('#region:not([disabled]) option')
 await select('#region', 'Osaka')
 await fill([{ name: 'plan', kind: 'radio', value: 'pro' }, { label: 'Notes', kind: 'textarea', value: 'line one\\nline two' }, { label: 'Nickname', value: '  ally ' }])
 await click('Create account')
 print(await js('document.getElementById("error").textContent'))`))
+  const firstFields = JSON.parse(result.output.trim().split('\n')[0])
+  assert.deepEqual(firstFields.map(field => [field.target, field.readbackVerified]), [['Full name', true], ['Email', true], ['Phone number', true]])
+  assert.match(result.output.trim().split('\n')[1], /^Set via input\. Readback verified\./)
   assert.equal(site.state.forms.length, 0, 'client-side validation blocked the first submit')
-  const done = ok(await run(`await fill([{ label: 'I accept the terms', kind: 'checkbox', value: 'true' }])
+  const done = ok(await run(`const termsFill = await fill([{ label: 'I accept the terms', kind: 'checkbox', value: 'true' }])
+print(JSON.stringify(termsFill.fields))
 await click('Create account')
 await wait_for_element('#echo')
 JSON.parse(await js('document.getElementById("echo").textContent'))`))
+  const termsFields = JSON.parse(done.output.trim().split('\n')[0])
+  assert.deepEqual(termsFields.map(field => [field.method, field.readbackVerified, field.inputType]), [['checkbox', true, 'checkbox']])
   assert.match(done.output, /Account created|alice@example\.test/)
   assert.deepEqual(site.state.forms, [{ full: 'Alice Zhang', email: 'alice@example.test', phone: '+86 10 5555', country: 'jp', region: 'Osaka',
     plan: 'pro', notes: 'line one\r\nline two', nick: 'ALLY', terms: 'yes' }])
+})
+
+test('typing into a clicked input follows focus into an autocomplete overlay input', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/overlay-type'))})
+await type('#query', 'abc')
+await js('document.getElementById("typed-target").textContent')`))
+  assert.equal(result.output.trim().split('\n').at(-1), 'overlay:abc')
+
+  const typed = ok(await run(`try { await fill_input('#party-date', 'tomorrow') } catch (error) { print('dateError=' + error.message) }
+try { await fill_input('#volume', '20') } catch (error) { print('rangeError=' + error.message) }
+print(await fill_input('#party-date', '2026-02-03'))
+print(await fill_input('#volume', '7'))`))
+  assert.match(typed.output, /dateError=.*date value must use YYYY-MM-DD format/)
+  assert.match(typed.output, /rangeError=.*outside min\/max 1\/10/)
+  assert.match(typed.output, /Set via input\. Readback verified\./)
+
+  const suggestion = ok(await run(`await tools.dsh_browser_type({ target: { by: 'css', value: '#query' }, text: 'alp', selectSuggestion: 'Alpha result' })
+print('chosen=' + await js('document.getElementById("suggestion-chosen").textContent'))
+try { await tools.dsh_browser_type({ target: { by: 'css', value: '#query' }, text: 'zzz', selectSuggestion: 'Missing result' }) } catch (error) { print('missing=' + error.message) }`))
+  assert.match(suggestion.output, /chosen=alpha/)
+  assert.match(suggestion.output, /missing=.*suggestion_not_found: typed text was inserted/)
+})
+
+test('editable wrappers retarget deterministically while decoys and sibling inputs fail closed', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/overlay-type'))})
+await tools.dsh_browser_set_value({ target: { by: 'css', value: '#card-wrapper' }, value: '411111' })
+print('wrapper=' + await js('document.getElementById("real-card").value'))
+try { await type('#decoy-wrapper', '123') } catch (error) { print('decoy=' + error.message) }
+try { await type('#multi-wrapper', '123') } catch (error) { print('multi=' + error.message) }
+await js('document.getElementById("real-decoy").value + "/" + document.getElementById("hidden-decoy").value')`))
+  assert.match(result.output, /^wrapper=411111$/m)
+  assert.match(result.output, /decoy=.*decoy_detected:/)
+  assert.match(result.output, /multi=.*ambiguous:/)
+  assert.equal(result.output.trim().split('\n').at(-1), '/')
+})
+
+test('click and input failures expose actionability classes instead of silent mis-targeting', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/overlay-type'))})
+try { await tools.dsh_browser_click({ target: { by: 'css', value: '#covered-action' } }) } catch (error) { print('covered=' + error.message) }
+try { await tools.dsh_browser_type({ target: { by: 'css', value: '#readonly-note' }, text: 'x' }) } catch (error) { print('readonly=' + error.message) }
+try { await tools.dsh_browser_type({ target: { by: 'css', value: '#volume' }, text: '7' }) } catch (error) { print('range=' + error.message) }
+const filled = await tools.dsh_browser_fill({ fields: [{ selector: '#readonly-note', value: 'changed' }] })
+print('fillReadonly=' + filled.fields[0].errorClass + ':' + filled.fields[0].error)`))
+  assert.match(result.output, /covered=.*covered:/)
+  assert.match(result.output, /readonly=.*not_editable: target is read-only/)
+  assert.match(result.output, /range=.*not_editable: target is not a text-editable control/)
+  assert.match(result.output, /fillReadonly=not_editable:not_editable: target is read-only/)
 })
 
 test('long form below the fold: clicking Submit order posts the form and keeps the tab intact', { skip, timeout: 60000 }, async t => {
@@ -249,12 +310,16 @@ test('scoped accessibility reads one dynamic region without the whole-page fireh
   const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/ambiguous'))})
 const full = await tools.dsh_browser_a11y({ maxNodes: 500 })
 const scoped = await tools.dsh_browser_a11y({ selector: '#business-card', maxNodes: 500 })
-JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map(node => node.role + ':' + node.name), depths: scoped.nodes.map(node => node.depth) })`))
+const snap = await tools.dsh_browser_snapshot({ selector: '#business-card' })
+const shallow = await tools.dsh_browser_snapshot({ selector: '#business-card', depth: 0 })
+JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map(node => node.role + ':' + node.name), depths: scoped.nodes.map(node => node.depth), snap: snap.elements.map(el => el.label), shallow: shallow.elements.length })`))
   assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), {
     full: 14,
     scoped: 3,
     names: ['heading:Business', 'button:Business yearly billing', 'button:Open documentation'],
     depths: [1, 1, 1],
+    snap: ['Business yearly billing', 'Open documentation'],
+    shallow: 0,
   })
 })
 
@@ -270,7 +335,7 @@ await click('Continue in shadow')
 try { await tools.dsh_browser_hover({ target: { by: 'xpath', value: '//*[@id="status"]' } }); print('xpath-hover-ok') } catch (error) { print('xpath-hover-error: ' + error.message) }
 await js('document.getElementById("status").textContent')`))
   assert.match(result.output, /^true true$/m)
-  assert.match(result.output, /Continue in shadow @ \d+,\d+/)
+  assert.match(result.output, /Continue in shadow[^\n]* @ \d+,\d+/)
   assert.equal(result.output.trim().split('\n').at(-1), 'shadow user: bob')
   assert.match(result.output, /^xpath-hover-ok$/m, 'XPath hover keeps working when traversal reaches open shadow roots')
 })

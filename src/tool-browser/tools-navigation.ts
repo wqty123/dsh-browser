@@ -16,6 +16,8 @@ import { escalateHumanChallenge } from './challenge-escalation.ts'
 import { formatSnapshot } from './tools-observation.ts'
 import { blockRetryDelayMs } from '../browser/anti-bot.ts'
 import { referenceOwnerKey } from '../reference-owner.ts'
+import { effectProperties, effectText, pageFingerprint } from './probe-client.ts'
+import { interactionEffect } from './interaction-effect.ts'
 
 /** Sleep, cut short by the call's cancellation. */
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
@@ -339,7 +341,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_wait',
-    description: 'Wait until the shared-browser page is ready: load complete, and optionally the expected URL and/or a CSS selector present (top document or same-origin iframes). Use after dsh_browser_open on slow sites instead of snapshotting a white page — wait for the URL you navigated to first. Returns ready=true/false with a short reason; a miss is not an error.',
+    description: 'Wait until page load is complete, optionally requiring an expected URL and/or CSS selector. Returns ready plus a short reason; a miss is evidence, not an error. Use after navigation on slow sites instead of snapshotting a blank page.',
     parameters: {
       timeoutMs: { type: 'number', description: 'Maximum wait in ms (default 30000).' },
       url: { type: 'string', description: 'Expected page URL (exact or prefix), e.g. the URL you opened.' },
@@ -378,8 +380,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
     description: 'Go back one step in the shared-browser page history. A no-op when there is no previous entry.',
     parameters: {},
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { back: { type: 'boolean', required: true } } },
-      render: (_args, value) => [{ type: 'text', text: value.back ? 'Went back.' : 'Failed.' }],
+      schema: { type: 'object', additionalProperties: false, properties: { back: { type: 'boolean', required: true }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: `${value.back ? 'Went back.' : 'Failed.'}${effectText(value)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates page state; exclusive within a task
@@ -388,8 +390,9 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      const before = await pageFingerprint(browser, session)
       await browser.back(session, exec.signal)
-      return { back: true }
+      return { back: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'back', target: 'history' }, exec.signal) }
     },
   }))
 
@@ -398,8 +401,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
     description: 'Go forward one step in the shared-browser page history. A no-op when there is no next entry.',
     parameters: {},
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { forward: { type: 'boolean', required: true } } },
-      render: (_args, value) => [{ type: 'text', text: value.forward ? 'Went forward.' : 'Failed.' }],
+      schema: { type: 'object', additionalProperties: false, properties: { forward: { type: 'boolean', required: true }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: `${value.forward ? 'Went forward.' : 'Failed.'}${effectText(value)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates page state; exclusive within a task
@@ -408,8 +411,9 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      const before = await pageFingerprint(browser, session)
       await browser.forward(session, exec.signal)
-      return { forward: true }
+      return { forward: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'forward', target: 'history' }, exec.signal) }
     },
   }))
 
@@ -418,8 +422,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
     description: 'Reload the current page in the shared browser (like a browser\'s refresh button). Use after a page got stuck, to apply script changes, or to re-fetch a page.',
     parameters: {},
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { refreshed: { type: 'boolean', required: true } } },
-      render: (_args, value) => [{ type: 'text', text: value.refreshed ? 'Page reloaded.' : 'Failed.' }],
+      schema: { type: 'object', additionalProperties: false, properties: { refreshed: { type: 'boolean', required: true }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: `${value.refreshed ? 'Page reloaded.' : 'Failed.'}${effectText(value)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // reloads the page; exclusive within a task
@@ -428,8 +432,9 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      const before = await pageFingerprint(browser, session)
       await browser.reload(session, exec.signal)
-      return { refreshed: true }
+      return { refreshed: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'refresh', target: 'page' }, exec.signal) }
     },
   }))
 

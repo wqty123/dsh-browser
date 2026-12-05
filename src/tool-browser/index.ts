@@ -37,6 +37,20 @@ export { READ_ONLY_TOOLS, internals } from './state.ts'
 // live host is actually running, instead of inferring it from behaviour.
 try { console.log('[tool-browser] registered, surface=' + readSurface()) } catch { /* logging only */ }
 
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.keys(value as Record<string, unknown>).sort().map(key => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'undefined'
+}
+
+function failureSignature(error: unknown): string {
+  const row = error as { code?: unknown; errorClass?: unknown; message?: unknown } | undefined
+  return `${String(row?.code ?? '')}\0${String(row?.errorClass ?? '')}\0${String(row?.message ?? error)}`
+}
+
 /** Plugin name used by loader diagnostics. */
 export const name = 'tool-browser'
 /** The tool registry, browser seam, and system-prompt registry this tool layer consumes. */
@@ -85,7 +99,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
 export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
   forms: ['dsh_browser_checkout_evidence', 'dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_hover', 'dsh_browser_dialog', 'dsh_browser_click_sequence'],
   navigation: ['dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_download'],
-  debug: ['dsh_browser_execute', 'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor'],
+  debug: ['dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor'],
   session: ['dsh_browser_task_question', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_shortcuts'],
   more: [],
 }
@@ -95,10 +109,10 @@ export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
  * description, runtime CHALLENGE banners, and SKILL.md so unrelated conversations do not pay for
  * a long global manual or inherit cross-plugin behavior rules.
  */
-const CORE_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Batch fixed steps with dsh_browser_do; use dsh_browser_code for loops/branching/parallel reads (under PTC, call it through run_code). For long work use dsh_browser_task_start/status/steer/stop. Load extra groups via dsh_browser_load_tools and follow any CHALLENGE banner.'
+const CORE_PROMPT = 'Prefer a11y/snapshot refs -> click/type/fill/select; batch with dsh_browser_do. After actions use state.refs before re-observing. Use dsh_browser_code only when deterministic tools fail; read help topic=code. Long: task_start/status/steer/stop. Write partial deliverables early; artifacts are evidence, not final answers/progress. Load extras with dsh_browser_load_tools; follow CHALLENGE banners.'
 
 /** Minimal static routing hint for the `tools` surface. */
-const TOOLS_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Prefer dsh_browser_a11y or dsh_browser_snapshot to locate targets, dsh_browser_fill for forms, dsh_browser_scrape for lists, dsh_browser_do for multi-step runs, and dsh_browser_assert or dsh_browser_console/network to verify; follow any CHALLENGE banner.'
+const TOOLS_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Prefer dsh_browser_a11y or dsh_browser_snapshot to locate targets, dsh_browser_fill for forms, dsh_browser_scrape for lists, dsh_browser_do for multi-step runs, and dsh_browser_assert or dsh_browser_console/network to verify; use returned state.refs before re-observing after actions; follow any CHALLENGE banner.'
 
 /** Register all browser tools with `ctx.tools`. */
 export function apply(ctx: Context, config: Config = {}): void {
@@ -281,13 +295,31 @@ export function apply(ctx: Context, config: Config = {}): void {
               throw new BrowserToolError('Browser tab is awaiting human takeover. Agent browser actions are refused until the human confirms completion or skips the request.', 'BROWSER_TAKEOVER_PENDING')
             }
           }
+          const repeatKey = `${owner}\0${name}`
+          const argsKey = canonicalJson(args)
+          const priorFailure = state.repeatedFailuresByTaskTool.get(repeatKey)
+          if (priorFailure !== undefined && priorFailure.count >= 2 && priorFailure.signature.startsWith(argsKey + '\0')) {
+            (() => {
+              const error = new BrowserToolError(`repeated_failure: ${name} already failed twice with identical arguments and the same error. Do not retry it unchanged; re-observe the page, change the target/input, or ask the human. Previous error: ${priorFailure.message}`, 'BROWSER_REPEATED_FAILURE')
+              Object.defineProperty(error, 'errorClass', { value: 'repeated_failure', configurable: true })
+              throw error
+            })()
+          }
           try {
             const value = await execute(args, withExecutionSnapshot(exec, invocationSnapshot))
+            state.repeatedFailuresByTaskTool.delete(repeatKey)
             const failure = resultFailure(value)
             await finish(failure === undefined ? 'ok' : 'error', failure)
             return value
           } catch (error) {
             const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+            const signature = `${argsKey}\0${failureSignature(converted)}`
+            const prior = state.repeatedFailuresByTaskTool.get(repeatKey)
+            state.repeatedFailuresByTaskTool.set(repeatKey, {
+              signature,
+              count: prior?.signature === signature ? prior.count + 1 : 1,
+              message: converted instanceof Error ? converted.message : String(converted),
+            })
             await finish('error', converted)
             throw converted
           }
@@ -402,7 +434,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   if (surface === 'core') {
     const grouped = new Set(Object.values(TOOL_GROUPS).flat())
     const members = (group: string): string[] => group === 'more'
-      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name) && compatibleVisible(name)).sort()
+      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name)).sort()
       : (TOOL_GROUPS[group] ?? []).filter(name => catalog.has(name))
     try {
       const loader = defineTool({

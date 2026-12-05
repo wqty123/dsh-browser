@@ -8,7 +8,7 @@
  */
 
 import type { PageEpoch } from './invocation.ts'
-import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotResult, BrowserSetValueRequest, BrowserSetValueResult, BrowserClickRequest, BrowserElementTarget, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest, BrowserNavigateRequest, BrowserCheckRequest, BrowserSelectRequest, BrowserSelectResult, BrowserClearRequest, BrowserFillRequest, BrowserFillResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
+import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotRequest, BrowserSnapshotResult, BrowserSetValueRequest, BrowserSetValueResult, BrowserClickRequest, BrowserElementTarget, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest, BrowserNavigateRequest, BrowserCheckRequest, BrowserSelectRequest, BrowserSelectResult, BrowserClearRequest, BrowserFillRequest, BrowserFillResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
 
 /** The narrow runtime surface needed by typed fixed operations. */
 export interface PageOperationRunner {
@@ -148,7 +148,7 @@ export async function typePageText(
   const value = operationValue(await browser.pageOperation(session, { operation: 'type', ...request }, signal), 'type')
   if (value === undefined || value === null) return {}
   const candidate = value as Partial<BrowserTypeResult> | null
-  if (candidate === null || typeof candidate !== 'object' || (candidate.sensitive !== undefined && typeof candidate.sensitive !== 'boolean')) {
+  if (candidate === null || typeof candidate !== 'object' || (candidate.sensitive !== undefined && typeof candidate.sensitive !== 'boolean') || (candidate.readbackVerified !== undefined && typeof candidate.readbackVerified !== 'boolean')) {
     throw new Error('browser: fixed page operation type returned an invalid result')
   }
   return candidate as BrowserTypeResult
@@ -253,9 +253,10 @@ export async function fillPageForm(
 export async function snapshotPage(
   browser: PageOperationRunner,
   session: BrowserSessionId,
+  request: BrowserSnapshotRequest = {},
   signal?: AbortSignal,
 ): Promise<BrowserSnapshotResult> {
-  const value = operationValue(await browser.pageOperation(session, { operation: 'snapshot' }, signal), 'snapshot')
+  const value = operationValue(await browser.pageOperation(session, { operation: 'snapshot', ...request }, signal), 'snapshot')
   const candidate = value as Partial<BrowserSnapshotResult> | null
   if (candidate === null || typeof candidate !== 'object'
     || typeof candidate.url !== 'string' || !Array.isArray(candidate.elements) || typeof candidate.truncated !== 'boolean') {

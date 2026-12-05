@@ -5,6 +5,18 @@
 
 export const NETWORK_INSTRUMENTATION_SOURCE = `
   const note = (entry) => { state.lastNetworkAt = Date.now(); entry.receivedAt = state.lastNetworkAt; entry.sequence = ++state.networkSequence; cap(state.network, entry, 300) }
+  const startRequest = () => {
+    if (!Array.isArray(state.pendingStarts)) state.pendingStarts = []
+    const started = { at: Date.now() }
+    state.pendingStarts.push(started)
+    state.pending = state.pendingStarts.length
+    return started
+  }
+  const finishRequest = (started) => {
+    const index = Array.isArray(state.pendingStarts) ? state.pendingStarts.indexOf(started) : -1
+    if (index >= 0) state.pendingStarts.splice(index, 1)
+    state.pending = Array.isArray(state.pendingStarts) ? state.pendingStarts.length : 0
+  }
   const headerSnippet = (entries) => {
     const out = {}
     const sensitive = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)$/i
@@ -33,9 +45,9 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
       const url = typeof input === 'string' ? input : (input && input.url) || String(input)
       const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase()
       const started = Date.now()
-      state.pending += 1
+      const pendingStart = startRequest()
       const settle = (status, type, response) => {
-        state.pending = Math.max(0, state.pending - 1); const entry = {
+        finishRequest(pendingStart); const entry = {
           at: started, kind: 'fetch', method: method, url: short(url, 300), status: status,
           type: short(type || '', 80), ms: Date.now() - started,
           bytes: response ? headerBytes(response.headers) : 0,
@@ -46,7 +58,7 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
           const requestHeaders = headerSnippet(fetchHeaderEntries((init && init.headers) || (input && input.headers)))
           if (requestHeaders) entry.requestHeadersSnippet = requestHeaders
           if (response && response.headers) { const responseHeaders = headerSnippet(fetchHeaderEntries(response.headers)); if (responseHeaders) entry.responseHeadersSnippet = responseHeaders }
-          if (init && init.body != null) entry.requestBodySnippet = bodySnippet(init.body, 1000)
+          if (init && init.body != null) { const requestBody = bodyCapture(init.body, 8192); entry.requestBodySnippet = bodySnippet(requestBody, 1000); entry.requestBody = requestBody; entry.requestBodyTruncated = bodyText(init.body).length > 8192 }
         }
         note(entry); captureResponseBody(response, entry)
       }
@@ -75,10 +87,10 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
     }
     replace(XHR.prototype, 'send', function () {
       const meta = this.__dshNetwork || { method: 'GET', url: '', at: Date.now() }
-      if (state.networkBodyCapture && arguments.length > 0) meta.requestBodySnippet = bodySnippet(arguments[0], 1000)
-      state.pending += 1
+      if (state.networkBodyCapture && arguments.length > 0) { meta.requestBody = bodyCapture(arguments[0], 8192); meta.requestBodySnippet = bodySnippet(meta.requestBody, 1000); meta.requestBodyTruncated = bodyText(arguments[0]).length > 8192 }
+      const pendingStart = startRequest()
       const done = () => {
-        state.pending = Math.max(0, state.pending - 1)
+        finishRequest(pendingStart)
         let type = ''
         try { type = this.getResponseHeader('content-type') || '' } catch (error) { /* not readable */ }
         const entry = {
@@ -96,7 +108,8 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
           if (requestHeaders) entry.requestHeadersSnippet = requestHeaders
           try { const all = this.getAllResponseHeaders().trim().split(/[\\r\\n]+/).filter(Boolean).map(line => { const at = line.indexOf(':'); return [line.slice(0, at), line.slice(at + 1).trim()] }); const responseHeaders = headerSnippet(all); if (responseHeaders) entry.responseHeadersSnippet = responseHeaders } catch (error) { /* not readable */ }
           if (meta.requestBodySnippet) entry.requestBodySnippet = meta.requestBodySnippet
-          try { entry.responseBodySnippet = bodySnippet(this.responseText || '', 4000); entry.responseBodyTruncated = String(this.responseText || '').length > 4000 } catch (error) { /* binary response */ } }
+          if (meta.requestBody) { entry.requestBody = meta.requestBody; entry.requestBodyTruncated = meta.requestBodyTruncated === true }
+          try { const responseBody = bodyCapture(this.responseText || '', 65536); entry.responseBodySnippet = bodySnippet(responseBody, 4000); entry.responseBody = responseBody; entry.responseBodyTruncated = bodyText(this.responseText || '').length > 65536 } catch (error) { /* binary response */ } }
         note(entry); this.removeEventListener('loadend', done)
       }
       this.addEventListener('loadend', done)

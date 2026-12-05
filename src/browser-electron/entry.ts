@@ -409,7 +409,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           // a silent sidebar tab made the person act on an unrelated page (issue #103), and a bare
           // "no target" made the caller retry a takeover that cannot succeed (issue #115).
           unavailableReason: () => adoptedCarrier === host && host.headlessView(target.tabId)
-            ? 'Browser takeover needs a visible window, but this Chrome/Edge session is running headless. Launch it with a window (browser.headless = windowed) and retry.'
+            ? 'Browser takeover needs a visible window, but this Chrome/Edge session is running headless. Do not retry takeover here: use browser-outside public fetch, site APIs, search/archive/reader copies, or other fallback evidence and report the block. In an interactive deployment, launch with a window (browser.headless = windowed).'
             : undefined,
         })), { exclusive: false })
       } else if (host instanceof RemoteElectronViewHost) {
