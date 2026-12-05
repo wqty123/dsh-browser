@@ -123,9 +123,14 @@ export function fillFormScript(request: BrowserFillRequest): string {
           el = els[0]
         }
           ${EDITABLE_RETARGET_SOURCE}
-        const retarget = retargetEditableInput(el, true)
-        if (retarget.error !== undefined) { out.push({ ok: false, error: retarget.error, errorClass: retarget.errorClass, target: describe(spec) }); continue }
-        el = retarget.el
+        const beforeTag = el.tagName
+        const beforeType = (el.type || '').toLowerCase()
+        const directControl = el.isContentEditable === true || beforeTag === 'TEXTAREA' || beforeTag === 'SELECT' || beforeTag === 'INPUT'
+        if (!directControl) {
+          const retarget = retargetEditableInput(el, true)
+          if (retarget.error !== undefined) { out.push({ ok: false, error: retarget.error, errorClass: retarget.errorClass, target: describe(spec) }); continue }
+          el = retarget.el
+        }
         const tag = el.tagName
         const type = (el.type || '').toLowerCase()
 
