@@ -84,7 +84,7 @@ Page probes collect console, network, and page-script dialog records; drag and h
 
 ## Page actions
 
-Mutating primitive actions (`click`, `click_sequence`, `type`, `key`, `scroll`, `fill`, `set_value`, `check`, `select`, `clear`) and history/reload mutations (`back`, `forward`, `refresh`) append a shared effect receipt: `action`, `target`, `dispatch`, `verified`, `pageChanged`, `navigated?`, `url?`, `outcome`, `next`, and sometimes `note`. `drag`, `pointer`, `upload`, and `hover` append the same effect/state fields; `pointer.action` remains its phase echo rather than the receipt action. When the page observably changed and a fresh snapshot succeeded, `state.refs` contains up to eight new/changed actionable refs; those refs are immediately valid for later action targets.
+Mutating primitive actions (`click`, `click_sequence`, `type`, `key`, `scroll`, `fill`, `set_value`, `check`, `select`, `clear`) and history/reload mutations (`back`, `forward`, `refresh`) append a shared effect receipt: `action`, `target`, `dispatch`, `verified`, `pageChanged`, `navigated?`, `url?`, `outcome`, `next`, and sometimes `note`. `drag`, `pointer`, `upload`, and `hover` append the same effect/state fields; `pointer.action` remains its phase echo rather than the receipt action. A central guard refuses a third unchanged repeat of the same failing tool call with `BROWSER_REPEATED_FAILURE`/`repeated_failure`; re-observe or change the input instead of retrying it verbatim. When the page observably changed and a fresh snapshot succeeded, `state.refs` contains up to eight new/changed actionable refs; those refs are immediately valid for later action targets.
 
 | Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
