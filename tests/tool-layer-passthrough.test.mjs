@@ -613,3 +613,17 @@ test('interaction renderers expose success, failure, readback, and evidence bran
   assert.equal(render('dsh_browser_hover', {}, { hovered: true }), 'Pointer moved over the element.')
   assert.equal(render('dsh_browser_hover', {}, { hovered: false }), 'No element at that target.')
 })
+
+test('targeted interaction tools fail closed on absent or malformed targets', async () => {
+  const { ctx, tools } = makeContext({ browser: fakeBrowser() })
+  apply(ctx, { surface: 'tools' })
+  const exec = { task: 'target-errors' }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  for (const name of ['dsh_browser_set_value', 'dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_select']) {
+    await assert.rejects(tools.get(name).execute({}, exec), /target/)
+  }
+  await assert.rejects(tools.get('dsh_browser_click').execute({ target: { by: 'css', value: '' } }, exec), /target\.value is required/)
+  await assert.rejects(tools.get('dsh_browser_type').execute({ text: 'x', target: { by: 'css', value: '' } }, exec), /target\.value is required/)
+  await assert.rejects(tools.get('dsh_browser_click').execute({ target: { ref: 'nope' } }, exec), /target\.ref must be/)
+  await assert.rejects(tools.get('dsh_browser_click').execute({ target: { ref: 1, value: '#x' } }, exec), /not both/)
+})
