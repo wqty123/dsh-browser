@@ -500,6 +500,28 @@ test('dsh_browser_a11y hands the selector on', async () => {
   )
 })
 
+test('dsh_browser_a11y can root a later tree at a remembered ref', async () => {
+  const seen = []
+  const base = fakeBrowser()
+  const browser = fakeBrowser({
+    a11y: async (session, request) => {
+      seen.push(request)
+      return base.a11y(session, request)
+    },
+    pageOperation: async (_session, request) => request.operation === 'url'
+      ? { ok: true, value: 'https://example.com/' }
+      : { ok: true, value: null },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  await open(tools)
+  const exec = { task: 'test' }
+  await tools.get('dsh_browser_a11y').execute({}, exec)
+  await tools.get('dsh_browser_a11y').execute({ ref: 1 }, exec)
+  assert.equal(seen[1].selector, '#probe-btn')
+  await assert.rejects(tools.get('dsh_browser_a11y').execute({ ref: 1, selector: '#other' }, exec), /either selector or ref/)
+})
+
 test('dsh_browser_snapshot hands the selector on', async () => {
   const { ctx, tools } = makeContext({ browser: fakeBrowser() })
   apply(ctx, { surface: 'tools' })

@@ -12,7 +12,7 @@ import { NODE_ITEM_SCHEMA, projectElement, projectNode } from './element-fields.
 import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
 import { installProbe, probe, pageOperationValue, type ProbeRow } from './probe-client.ts'
-import { rememberObservationRefs } from './refs.ts'
+import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
 import type { JsonValue } from './download-handoff.ts'
 
@@ -273,11 +273,12 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_a11y',
-    description: 'Read a bounded accessibility tree of interactive nodes with role (button/link/textbox/checkbox/…), accessible name, value, and states (enabled/checked/expanded/…). Prefer this over dsh_browser_snapshot to understand structure and find the right element; pass returned refs directly as target.ref. Reaches same-origin iframes and open shadow roots; cross-origin frames and closed shadow roots stay opaque.',
+    description: 'Read a bounded accessibility tree of interactive nodes with role (button/link/textbox/checkbox/…), accessible name, value, and states (enabled/checked/expanded/…). Prefer this over dsh_browser_snapshot to understand structure and find the right element; pass returned refs directly as target.ref; pass one back as ref to narrow a later tree to its subtree. Reaches same-origin iframes and open shadow roots; cross-origin frames and closed shadow roots stay opaque.',
     parameters: {
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
       maxNodes: { type: 'number', description: 'Maximum nodes (default 150, range 10-5000).' },
       selector: { type: 'string', description: 'CSS selector limiting the tree to matching region(s). Use this on large dynamic pages instead of reading the whole firehose.' },
+      ref: { type: 'json', description: 'Snapshot/a11y ref limiting the tree to that element subtree when it has selector evidence; mutually exclusive with selector.' },
       coords: { type: 'boolean', description: 'Include each element\'s viewport coordinates. Off by default: a semantic target needs no coordinates, and they are pure noise unless a vision pass is going to click a pixel position.' },
     },
     output: {
@@ -335,10 +336,17 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      let selector = typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
+      if (args.ref !== undefined) {
+        if (selector !== undefined) throw new Error('dsh_browser_a11y: pass either selector or ref, not both')
+        const resolved = await resolveTargetRef(browser as never, state, taskKey(exec), session, { ref: args.ref }, exec.signal, 'dsh_browser_a11y')
+        if (resolved?.by !== 'css') throw new Error('dsh_browser_a11y: this ref has no selector evidence for subtree observation; use selector or capture a fresh snapshot/a11y')
+        selector = resolved.value
+      }
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
-        ...typeof args.selector === 'string' && args.selector !== '' ? { selector: args.selector } : {},
+        ...selector !== undefined ? { selector } : {},
       }, exec.signal)
       const nodes = result.nodes.map(n => projectNode(n)) as never
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes as readonly { ref: number; role: string; name: string; selector?: string; frame?: boolean }[], epoch)
