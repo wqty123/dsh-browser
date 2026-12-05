@@ -318,3 +318,25 @@ test('web_fetch explicit per-task cache reuses and refreshes bounded GET evidenc
     assert.equal(uncached.json.hit, 3)
   } finally { await fixture.close() }
 })
+
+test('web_fetch reports ignored ranges and keeps cache keys representation-specific', async () => {
+  let hits = 0
+  const fixture = await serve((req, res) => {
+    hits += 1
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('abcdef')
+  })
+  try {
+    const ranged = await runWebFetch({ ...spec(fixture.url), range: '0-1' })
+    assert.equal(ranged.status, 200)
+    assert.equal(ranged.rangeIgnored, true)
+    const base = { ...spec(fixture.url), range: '0-5', cache: 'reuse', cacheKey: 'representation-key-test', cacheTtlMs: 5000 }
+    const narrow = await runWebFetch({ ...base, maxChars: 4 })
+    const wide = await runWebFetch({ ...base, maxChars: 200 })
+    const repeated = await runWebFetch({ ...base, maxChars: 200 })
+    assert.equal(narrow.truncated, true)
+    assert.equal(wide.truncated, false)
+    assert.equal(repeated.cached, true)
+    assert.equal(hits, 3, 'range, narrow representation, and wide representation are independent cache entries')
+  } finally { await fixture.close() }
+})
