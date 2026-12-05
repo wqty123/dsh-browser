@@ -199,7 +199,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       // Degrading silently sent typed text to whatever held focus — possibly a password
       // field — or dropped the semantic target in favour of coordinates.
       if (target !== undefined && typeof target.value === 'string' && target.value === '') {
-        throw new Error('target.value is empty; pass a css selector, visible text or XPath, or omit target entirely to use x/y')
+        throw codedError('dsh_browser_click:invalid_target: target.value is empty; pass a css selector, visible text or XPath, or omit target entirely to use x/y', 'BROWSER_CLICK_INVALID_TARGET', 'invalid_target')
       }
       const index = targetIndex(target)
       const before = await pageFingerprint(browser, session)
@@ -213,7 +213,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         }, exec.signal)
       } else {
         if (typeof args.x !== 'number' || typeof args.y !== 'number') {
-          throw new Error('dsh_browser_click: provide a target (css/text/xpath) or x/y coordinates')
+          throw codedError('dsh_browser_click:missing_target: provide a target (css/text/xpath) or x/y coordinates', 'BROWSER_CLICK_MISSING_TARGET', 'missing_target')
         }
         await browser.click(session, { x: args.x, y: args.y }, exec.signal)
       }
@@ -307,7 +307,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       // Degrading silently sent typed text to whatever held focus — possibly a password
       // field — or dropped the semantic target in favour of coordinates.
       if (target !== undefined && typeof target.value === 'string' && target.value === '') {
-        throw new Error('target.value is empty; pass a css selector, visible text or XPath, or omit target entirely to type into the focused editable element')
+        throw codedError('dsh_browser_type:invalid_target: target.value is empty; pass a css selector, visible text or XPath, or omit target entirely to type into the focused editable element', 'BROWSER_TYPE_INVALID_TARGET', 'invalid_target')
       }
       const index = targetIndex(target)
       const before = await pageFingerprint(browser, session)
@@ -920,20 +920,20 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, key, agentOf(exec))
       const target = args.target as { by?: unknown; value?: unknown; index?: unknown }
       const by: 'css' | 'xpath' | 'text' = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
-      if (typeof target?.value !== 'string' || target.value === '') throw new Error('dsh_browser_upload: target.value is required')
-      if ((args.fileId === undefined) === (args.path === undefined)) throw new Error('dsh_browser_upload: pass exactly one of fileId or path')
+      if (typeof target?.value !== 'string' || target.value === '') throw codedError('dsh_browser_upload:invalid_target: target.value is required', 'BROWSER_UPLOAD_INVALID_TARGET', 'invalid_target')
+      if ((args.fileId === undefined) === (args.path === undefined)) throw codedError('dsh_browser_upload:invalid_file_reference: pass exactly one of fileId or path', 'BROWSER_UPLOAD_INVALID_FILE_REFERENCE', 'invalid_file_reference')
       const grants = state.fileGrantsByTask.get(key) ?? new Map()
       state.fileGrantsByTask.set(key, grants)
       let grant = args.fileId !== undefined ? grants.get(args.fileId) : undefined
-      if (args.fileId !== undefined && grant === undefined) throw new Error('dsh_browser_upload: unknown or expired fileId; grant the file in this task first')
+      if (args.fileId !== undefined && grant === undefined) throw codedError('dsh_browser_upload:unknown_file_grant: unknown or expired fileId; grant the file in this task first', 'BROWSER_UPLOAD_UNKNOWN_FILE_GRANT', 'unknown_file_grant')
       if (grant === undefined) {
         const direct = await readUploadFile(String(args.path), exec, 'dsh_browser_upload', args.mime)
         grant = grantForFile(direct, String(session))
         grants.set(grant.id, grant)
       }
-      if (grant.session !== String(session)) throw new Error('dsh_browser_upload: this file grant belongs to a replaced browser session; grant it again')
+      if (grant.session !== String(session)) throw codedError('dsh_browser_upload:stale_file_grant: this file grant belongs to a replaced browser session; grant it again', 'BROWSER_UPLOAD_STALE_FILE_GRANT', 'stale_file_grant')
       const read = await readUploadFile(grant.resolvedPath, exec, 'dsh_browser_upload', grant.mime)
-      if (read.sha256 !== grant.sha256 || read.size !== grant.size) throw new Error('dsh_browser_upload: the granted file changed; grant it again instead of uploading different bytes under the same handle')
+      if (read.sha256 !== grant.sha256 || read.size !== grant.size) throw codedError('dsh_browser_upload:file_changed: the granted file changed; grant it again instead of uploading different bytes under the same handle', 'BROWSER_UPLOAD_FILE_CHANGED', 'file_changed')
       const targetSpec = { by, value: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       if (epoch === undefined) throw new Error('dsh_browser_upload: the carrier could not verify the exact page origin; refusing file upload')
