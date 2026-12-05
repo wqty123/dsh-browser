@@ -125,8 +125,9 @@ export function fillFormScript(request: BrowserFillRequest): string {
         try {
           if (tag === 'SELECT') {
             const wanted = String(spec.value)
+            let expectedOption = wanted
+            const wantedList = el.multiple ? wanted.split(',').map(x => x.trim()) : []
             if (el.multiple) {
-              const wantedList = wanted.split(',').map(x => x.trim())
               let hit = false
               for (const o of [...el.options]) {
                 o.selected = wantedList.includes(o.value) || wantedList.includes((o.textContent || '').trim())
@@ -138,16 +139,17 @@ export function fillFormScript(request: BrowserFillRequest): string {
               if (!opt) opt = [...el.options].find(o => (o.textContent || '').trim() === wanted)
               if (!opt) { out.push({ ok: false, error: 'option not found: ' + wanted, target: describe(spec) }); continue }
               setNative(el, HTMLSelectElement.prototype, opt.value)
+              expectedOption = opt.value
             }
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'select', target: describe(spec) })
+            out.push({ ok: true, method: 'select', target: describe(spec), readbackVerified: el.multiple ? wantedList.every(one => [...el.options].some(o => o.selected && (o.value === one || (o.textContent || '').trim() === one))) : String(el.value ?? '') === expectedOption, inputType: 'select' })
           } else if (type === 'file') {
             out.push({ ok: false, error: 'file inputs cannot be set from script; use dsh_browser_download or ask the human', target: describe(spec) })
           } else if (type === 'checkbox') {
             const want = spec.value === true || spec.value === 'true' || spec.value === 'on'
             if (el.checked !== want) el.click()
-            out.push({ ok: true, method: 'checkbox', target: describe(spec) })
+            out.push({ ok: true, method: 'checkbox', target: describe(spec), readbackVerified: el.checked === want, inputType: 'checkbox' })
           } else if (type === 'radio') {
             const wanted = String(spec.value)
             const radio = [...(el.getRootNode().querySelectorAll ? el.getRootNode() : document).querySelectorAll('input[type="radio"][name=' + JSON.stringify(el.name || '') + ']')]
@@ -155,21 +157,21 @@ export function fillFormScript(request: BrowserFillRequest): string {
               .find(r => r.value === wanted || (r === el && (spec.value === true || spec.value === 'true')))
             if (!radio) { out.push({ ok: false, error: 'radio option not found: ' + wanted, target: describe(spec) }); continue }
             if (!radio.checked) radio.click()
-            out.push({ ok: true, method: 'radio', target: describe(spec) })
+            out.push({ ok: true, method: 'radio', target: describe(spec), readbackVerified: radio.checked === true, inputType: 'radio' })
           } else if (el.isContentEditable) {
             el.textContent = String(spec.value)
             el.dispatchEvent(new Event('input', { bubbles: true }))
-            out.push({ ok: true, method: 'contenteditable', target: describe(spec) })
+            out.push({ ok: true, method: 'contenteditable', target: describe(spec), readbackVerified: String(el.textContent ?? '') === String(spec.value), inputType: 'contenteditable' })
           } else if (tag === 'TEXTAREA') {
             setNative(el, HTMLTextAreaElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'textarea', target: describe(spec) })
+            out.push({ ok: true, method: 'textarea', target: describe(spec), readbackVerified: String(el.value ?? '') === String(spec.value), inputType: 'textarea' })
           } else {
             setNative(el, HTMLInputElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'input', target: describe(spec) })
+            out.push({ ok: true, method: 'input', target: describe(spec), readbackVerified: type === 'password' ? String(el.value ?? '').length === String(spec.value).length : String(el.value ?? '') === String(spec.value), inputType: type || 'input' })
           }
         } catch (e) {
           out.push({ ok: false, error: String(e), target: describe(spec) })

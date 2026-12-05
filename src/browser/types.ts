@@ -130,6 +130,10 @@ export interface BrowserSetValueResult {
   readonly value: string
   /** True when the target is a password input. */
   readonly sensitive?: boolean
+  /** Whether the value read back after input/change matched the requested value; passwords compare length only. */
+  readonly readbackVerified?: boolean
+  /** The input type or control kind that was read back, when known. */
+  readonly inputType?: string
 }
 
 /** Result of inserting text. */
@@ -269,6 +273,10 @@ export interface BrowserFillFieldResult {
   readonly method?: string
   /** Error text when the field could not be filled. */
   readonly error?: string
+  /** Whether post-input readback matched the requested value; passwords compare length only. */
+  readonly readbackVerified?: boolean
+  /** The input type or control kind that was read back, when known. */
+  readonly inputType?: string
 }
 
 /** Outcome of a batch form fill. */

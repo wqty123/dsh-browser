@@ -807,23 +807,27 @@ export abstract class ProviderInteraction extends ProviderObservation {
         setNative(el, HTMLSelectElement.prototype, opt.value)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
-        return { ok: true, method: 'select', value: opt.value, sensitive: false }
+        return { ok: true, method: 'select', value: String(el.value ?? ''), readbackVerified: String(el.value ?? '') === opt.value, inputType: 'select', sensitive: false }
       }
       if (el.isContentEditable) {
         el.textContent = value
         el.dispatchEvent(new Event('input', { bubbles: true }))
-        return { ok: true, method: 'contenteditable', value, sensitive: false }
+        const actual = String(el.textContent ?? '')
+        return { ok: true, method: 'contenteditable', value: actual, readbackVerified: actual === value, inputType: 'contenteditable', sensitive: false }
       }
       if (tag === 'TEXTAREA') {
         setNative(el, HTMLTextAreaElement.prototype, value)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
-        return { ok: true, method: 'textarea', value, sensitive: false }
+        const actual = String(el.value ?? '')
+        return { ok: true, method: 'textarea', value: actual, readbackVerified: actual === value, inputType: 'textarea', sensitive: false }
       }
       setNative(el, HTMLInputElement.prototype, value)
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
-      return { ok: true, method: 'input', value, sensitive: type === 'password' }
+      const actual = String(el.value ?? '')
+      const sensitive = type === 'password'
+      return { ok: true, method: 'input', value: sensitive ? '' : actual, readbackVerified: sensitive ? actual.length === value.length : actual === value, inputType: type || 'input', sensitive }
     `
     const script = this.buildTargetScript(request.target, timeoutMs, body)
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_SET_VALUE_FAILED', 'browser: setValue')
@@ -834,6 +838,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
     return {
       method: out.method as string,
       value: sensitive ? `<${String(request.value).length} characters, hidden>` : out.value as string,
+      ...typeof out.readbackVerified === 'boolean' ? { readbackVerified: out.readbackVerified } : {},
+      ...typeof out.inputType === 'string' ? { inputType: out.inputType } : {},
       ...sensitive ? { sensitive: true } : {},
     }
   }

@@ -612,6 +612,8 @@ test('interaction renderers expose success, failure, readback, and evidence bran
   assert.match(render('dsh_browser_scroll', {}, { scrolled: true, verified: true }), /^Scrolled\./)
   assert.equal(render('dsh_browser_scroll', {}, { scrolled: false }), 'Scroll failed.')
   assert.match(render('dsh_browser_set_value', {}, { method: 'input', verified: true }), /^Set via input\./)
+  assert.match(render('dsh_browser_set_value', {}, { method: 'input', readbackVerified: true }), /^Set via input\. Readback verified\./)
+  assert.match(render('dsh_browser_set_value', {}, { method: 'input', readbackVerified: false }), /READBACK MISMATCH/)
   assert.match(render('dsh_browser_check', {}, { checked: true, verified: true }), /^Checked\./)
   assert.match(render('dsh_browser_check', {}, { checked: false }), /^Unchecked\./)
   assert.match(render('dsh_browser_select', {}, { text: 'Option', verified: true }), /^Selected "Option"\./)
@@ -650,6 +652,7 @@ test('click and type execute semantic and coordinate success branches', async ()
   const browser = fakeBrowser({
     click: async () => ({}),
     type: async () => ({ readbackVerified: true }),
+    setValue: async () => ({ method: 'input', value: 'abc', readbackVerified: true, inputType: 'text' }),
     execute: async () => ({ ok: true, value: fingerprint }),
   })
   const { ctx, tools } = makeContext({ browser })
@@ -664,6 +667,9 @@ test('click and type execute semantic and coordinate success branches', async ()
   assert.equal(typed.readbackVerified, true)
   const focused = await tools.get('dsh_browser_type').execute({ text: 'abc' }, exec)
   assert.equal(focused.typed, true)
+  const set = await tools.get('dsh_browser_set_value').execute({ target: { by: 'css', value: '#field' }, value: 'abc' }, exec)
+  assert.equal(set.readbackVerified, true)
+  assert.equal(set.inputType, 'text')
 })
 
 
