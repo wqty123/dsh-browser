@@ -70,3 +70,27 @@ test('uncertain fetch_json mutation failures include network evidence and indete
     return true
   })
 })
+
+test('fetch_json success exposes transport, final URL, bodyText, parsed json, and artifact evidence', async () => {
+  const browser = fakeBrowser()
+  browser.pageOperation = async (_session, request) => {
+    if (request.operation === 'install') return { ok: true, value: 'true' }
+    if (request.operation === 'fetch') return { ok: true, value: JSON.stringify({ ok: false, status: 404, url: 'https://example.com/api?token=secret#fragment', type: 'application/json', bytes: 17, chars: 17, truncated: false, body: '{"error":"missing"}' }) }
+    return { ok: true, value: 'null' }
+  }
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  const exec = { task: 'fetch-json-success-evidence' }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_fetch_json').execute({ url: 'https://example.com/api' }, exec)
+  assert.equal(value.transport, 'ok')
+  assert.equal(value.finalUrl, 'https://example.com/api?token=%5Bredacted%5D')
+  assert.equal(value.bodyText, '{"error":"missing"}')
+  assert.deepEqual(value.json, { error: 'missing' })
+  assert.equal(value.errorClass, 'http_status')
+  const artifact = await tools.get('dsh_browser_fetch_json').execute({ url: 'https://example.com/api', output: 'artifact' }, exec)
+  assert.equal(artifact.body, '')
+  assert.equal(artifact.bodyText, '')
+  assert.equal(typeof artifact.artifactPath, 'string')
+  assert.equal(typeof artifact.artifactSha256, 'string')
+})
