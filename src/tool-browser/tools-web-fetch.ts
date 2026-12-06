@@ -14,7 +14,7 @@ import { lookup } from 'node:dns/promises'
 import { Agent, ProxyAgent, undiciFetch } from '../host/undici-runtime.ts'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { assertAllowed, agentOf, taskKey, type ToolScope, type ToolDefinition } from './state.ts'
+import { assertAllowed, agentOf, executionSnapshotFor, taskKey, type ToolScope, type ToolDefinition } from './state.ts'
 import { codedError } from './errors.ts'
 import type { JsonValue } from './download-handoff.ts'
 
@@ -410,9 +410,18 @@ export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promis
 /** Define browser-outside Web fetch tools. */
 export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
+  const networkControls = (exec: Parameters<ToolDefinition['execute']>[1]) => {
+    const preferences = scope.execution === undefined
+      ? { webFetchAllowPrivateNetwork: false, webFetchProxyUrl: '' }
+      : executionSnapshotFor(exec, scope.execution).preferences.network
+    return {
+      allowPrivateNetwork: scope.config.webFetchAllowPrivateNetwork === true || preferences.webFetchAllowPrivateNetwork === true,
+      proxyUrl: typeof scope.config.webFetchProxyUrl === 'string' && scope.config.webFetchProxyUrl !== '' ? scope.config.webFetchProxyUrl : preferences.webFetchProxyUrl,
+    }
+  }
   return [defineTool({
     name: 'dsh_browser_web_fetch',
-    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or bytes for binary content; use output=artifact for large content. GET only; it cannot submit or mutate. Optional explicit byte ranges and short-lived per-task result caching are bounded evidence controls. Raw artifacts are evidence inputs, not finished deliverables. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork. When the operator configures webFetchProxyUrl, requests use that static HTTP/HTTPS egress proxy; its host is DNS-pinned, credentials in the URL are rejected, and the trusted proxy performs final origin name resolution. Failures use stable machine-readable BROWSER_WEB_FETCH_* error codes; batch rows also expose errorClass/errorCode.',
+    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or bytes for binary content; use output=artifact for large content. GET only; it cannot submit or mutate. Optional explicit byte ranges and short-lived per-task result caching are bounded evidence controls. Raw artifacts are evidence inputs, not finished deliverables. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork in settings or plugin config. When the operator configures webFetchProxyUrl in settings or plugin config, requests use that static HTTP/HTTPS egress proxy; its host is DNS-pinned, credentials in the URL are rejected, and the trusted proxy performs final origin name resolution. Failures use stable machine-readable BROWSER_WEB_FETCH_* error codes; batch rows also expose errorClass/errorCode.',
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
       format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },
@@ -481,12 +490,12 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
         maxChars: Math.max(200, Number(args.maxChars ?? DEFAULT_MAX_CHARS)),
         followRedirects: args.followRedirects !== false,
         output: (args.output ?? 'auto') as FetchSpec['output'],
-        allowPrivateNetwork: scope.config.webFetchAllowPrivateNetwork === true,
+        allowPrivateNetwork: networkControls(exec).allowPrivateNetwork,
         ...typeof args.range === 'string' ? { range: args.range } : {},
         cache: (args.cache ?? 'off') as 'off' | 'reuse' | 'refresh',
         cacheTtlMs: Number(args.cacheTtlMs ?? 30_000),
         cacheKey: taskKey(exec),
-        ...typeof scope.config.webFetchProxyUrl === 'string' ? { proxyUrl: scope.config.webFetchProxyUrl } : {},
+        ...networkControls(exec).proxyUrl !== '' ? { proxyUrl: networkControls(exec).proxyUrl } : {},
       }, exec.signal)
       let extracted: Record<string, JsonValue> | undefined
       if (args.schema !== undefined) {
@@ -558,12 +567,12 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
               maxChars: Math.max(200, Number(args.maxChars ?? 4000)),
               followRedirects: args.followRedirects !== false,
               output: (args.output ?? 'auto') as FetchSpec['output'],
-              allowPrivateNetwork: scope.config.webFetchAllowPrivateNetwork === true,
+              allowPrivateNetwork: networkControls(exec).allowPrivateNetwork,
               ...typeof args.range === 'string' ? { range: args.range } : {},
               cache: (args.cache ?? 'off') as 'off' | 'reuse' | 'refresh',
               cacheTtlMs: Number(args.cacheTtlMs ?? 30_000),
               cacheKey: taskKey(exec),
-              ...typeof scope.config.webFetchProxyUrl === 'string' ? { proxyUrl: scope.config.webFetchProxyUrl } : {},
+              ...networkControls(exec).proxyUrl !== '' ? { proxyUrl: networkControls(exec).proxyUrl } : {},
             }, exec.signal)
             let extracted: Record<string, JsonValue> | undefined
             if (args.schema !== undefined) {

@@ -129,6 +129,10 @@ export interface RuntimePreferencesSnapshot {
     readonly onFail: 'keep-local' | 'stop'
     readonly sites: Readonly<Record<string, string>>
   }
+  readonly network: {
+    readonly webFetchAllowPrivateNetwork: boolean
+    readonly webFetchProxyUrl: string
+  }
   readonly downloads: {
     readonly allowExecutables: boolean
     readonly allowedExtensions: readonly string[]

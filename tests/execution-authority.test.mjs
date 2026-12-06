@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { SettingsStore } from '../lib/host/settings-store.js'
-import { SettingsExecutionAuthority } from '../lib/compat/execution-authority.js'
+import { SettingsExecutionAuthority, executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 import { executionSnapshotFor, withExecutionSnapshot } from '../lib/tool-browser/state.js'
+import { DEFAULT_SETTINGS } from '../lib/browser/settings.js'
 
 function fixture(t, body = '{}') {
   const root = fs.mkdtempSync(join(tmpdir(), 'dsh-execution-authority-'))
@@ -91,4 +92,15 @@ test('an invocation snapshot is explicit and stable while live execution observe
   assert.notEqual(authority.live(), started, 'live execution still observes the changed settings')
   assert.equal(authority.live().preferences.ui.quiet, true)
   assert.equal(executionSnapshotFor({}, authority).preferences.ui.quiet, true, 'a caller without an invocation snapshot reads live policy')
+})
+
+test('runtime preferences carry web-fetch network controls immutably', () => {
+  const authority = executionAuthorityForSettings(() => ({
+    ...DEFAULT_SETTINGS,
+    network: { webFetchAllowPrivateNetwork: true, webFetchProxyUrl: 'http://proxy.example:8080' },
+  }))
+  const preferences = authority.live().preferences
+  assert.equal(preferences.network.webFetchAllowPrivateNetwork, true)
+  assert.equal(preferences.network.webFetchProxyUrl, 'http://proxy.example:8080')
+  assert.equal(Object.isFrozen(preferences.network), true)
 })

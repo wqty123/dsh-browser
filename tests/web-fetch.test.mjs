@@ -99,6 +99,30 @@ test('web_fetch refuses private hosts unless explicitly allowed', async () => {
   await assert.rejects(runWebFetch({ ...spec('http://127.0.0.1:1/'), allowPrivateNetwork: false }), /web_fetch:private_network/)
 })
 
+
+test('settings network controls enable private web_fetch through the execution snapshot', async () => {
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('private-ok')
+  })
+  const scopeFor = enabled => ({
+    ctx: { get: () => undefined },
+    config: {},
+    state: { configRestrictedTo: undefined, restrictedByTask: new Map() },
+    execution: { live: () => ({ preferences: { network: { webFetchAllowPrivateNetwork: enabled, webFetchProxyUrl: '' } } }) },
+    timeoutMs: 5000,
+  })
+  const exec = { agent: { id: `webfetch-settings-${Date.now()}` } }
+  try {
+    const denied = webFetchTools(scopeFor(false))[0]
+    await assert.rejects(denied.execute({ url: fixture.url }, exec), /web_fetch:private_network/)
+    const allowed = webFetchTools(scopeFor(true))[0]
+    const value = await allowed.execute({ url: fixture.url, output: 'inline' }, exec)
+    assert.equal(value.status, 200)
+    assert.match(value.text, /private-ok/)
+  } finally { await fixture.close() }
+})
+
 test('web_fetch JSON projection is deterministic and missing values are null', () => {
   assert.deepEqual(projectJson({ data: { items: [{ name: 'one' }] }, total: 1 }, {
     first: 'data.items[0].name',
