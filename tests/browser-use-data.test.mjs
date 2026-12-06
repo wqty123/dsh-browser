@@ -177,7 +177,7 @@ test('formatDataSources stays compact and says when there is nothing to use', ()
   const text = formatDataSources({
     url: 'https://a.test/',
     embedded: [{ name: '#__NEXT_DATA__', bytes: 48_000, keys: ['props', 'page'], arrays: [{ path: 'props.pageProps.stores', length: 120 }] }],
-    apis: [{ method: 'GET', url: 'https://a.test/api/stores?page=2', status: 200, type: 'application/json', calls: 3 }],
+    apis: [{ method: 'GET', url: 'https://a.test/api/stores?page=2', status: 200, type: 'application/json', calls: 3, endpoint: 1 }],
     resources: [{ url: 'https://a.test/locations.json', initiator: 'fetch', bytes: 900 }],
     declared: [{ from: 'data-api', url: '/api/v2/stores' }],
   })
@@ -185,7 +185,7 @@ test('formatDataSources stays compact and says when there is nothing to use', ()
     'Embedded state:',
     '  #__NEXT_DATA__ 46.9 KB keys: props, page; arrays: props.pageProps.stores (120)',
     'APIs the page called:',
-    '  GET 200 application/json \u00d73 https://a.test/api/stores?page=2',
+    '  [#1] GET 200 application/json \u00d73 https://a.test/api/stores?page=2',
     'Data-like resources (resource timing, includes requests before the probe):',
     '  fetch 900 B https://a.test/locations.json',
     'Declared endpoints:',

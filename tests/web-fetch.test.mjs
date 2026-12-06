@@ -123,6 +123,64 @@ test('settings network controls enable private web_fetch through the execution s
   } finally { await fixture.close() }
 })
 
+
+test('web_fetch refuses hexadecimal IPv4-mapped IPv6 private addresses', async () => {
+  await assert.rejects(runWebFetch({ ...spec('http://[::ffff:7f00:1]/'), allowPrivateNetwork: false }), /web_fetch:private_network/)
+  await assert.rejects(runWebFetch({ ...spec('http://[::ffff:a0a:1]/'), allowPrivateNetwork: false }), /web_fetch:private_network/)
+})
+
+test('web_fetch strips credential-like headers after a cross-origin redirect', async () => {
+  let seen
+  const target = await serve((req, res) => {
+    seen = req.headers
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('target')
+  })
+  const source = await serve((req, res) => {
+    res.writeHead(302, { location: target.url + '/final' })
+    res.end()
+  })
+  try {
+    const out = await runWebFetch({ ...spec(source.url + '/start'), headers: { authorization: 'Bearer secret', cookie: 'session=secret', 'x-api-key': 'secret', 'x-keep': 'yes' } })
+    assert.equal(out.status, 200)
+    assert.equal(seen.authorization, undefined)
+    assert.equal(seen.cookie, undefined)
+    assert.equal(seen['x-api-key'], undefined)
+    assert.equal(seen['x-keep'], 'yes')
+  } finally { await source.close(); await target.close() }
+})
+
+test('web_fetch auto trusts an HTML content type before sniffing leading whitespace', async () => {
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' })
+    res.end('\n<html><body><h1>Leading</h1></body></html>')
+  })
+  try {
+    const out = await runWebFetch(spec(fixture.url))
+    assert.equal(out.format, 'markdown')
+    assert.match(out.text, /Leading/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch refresh of a deleted resource invalidates the cached success', async () => {
+  let deleted = false
+  const fixture = await serve((req, res) => {
+    if (deleted) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('gone'); return }
+    res.writeHead(200, { 'content-type': 'text/plain' }); res.end('present')
+  })
+  const url = `${fixture.url}/cache-${Date.now()}`
+  try {
+    const first = await runWebFetch({ ...spec(url), cache: 'reuse' })
+    assert.equal(first.status, 200)
+    deleted = true
+    const refreshed = await runWebFetch({ ...spec(url), cache: 'refresh' })
+    assert.equal(refreshed.status, 404)
+    const reused = await runWebFetch({ ...spec(url), cache: 'reuse' })
+    assert.equal(reused.status, 404)
+    assert.equal(reused.cached, undefined)
+  } finally { await fixture.close() }
+})
+
 test('web_fetch JSON projection is deterministic and missing values are null', () => {
   assert.deepEqual(projectJson({ data: { items: [{ name: 'one' }] }, total: 1 }, {
     first: 'data.items[0].name',
