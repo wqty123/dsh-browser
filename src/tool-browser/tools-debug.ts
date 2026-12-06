@@ -279,9 +279,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { restored }
     },
   }))
-
   // Observation, assertion and batch work share one page-side probe installed through execute.
-
   tools.push(defineTool({
     name: 'dsh_browser_console',
     description: 'Read what the page has logged (console.log/info/warn/error/debug), newest last, capped at 200 lines. Use it when the screen does not explain a failure: a red toast, a form that silently refuses, a page that "just does nothing". Set clear:true first when you only want what happens next. A page that logs objects shows their JSON.',
@@ -314,7 +312,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { entries }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_network',
     description: 'List the responses the page has received, newest last: method, status, type and address, for fetch, XHR and resource-timing entries. Use it when a page fills itself from the network and the screen does not say why, or to confirm a submit actually reached the server. onlyFailures keeps status 0 (blocked/aborted) and 4xx/5xx; successful static resources are hidden unless includeStatic=true. Resource-timing rows carry no status (the browser never exposed it to the page) and show status 0.',
@@ -414,7 +411,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { entries: entries.slice(Math.max(0, entries.length - limit)).map(project) }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_data_sources',
     description: 'Find where the page keeps its data before reading the DOM: embedded state (__NEXT_DATA__, __NUXT_DATA__, window.__INITIAL_STATE__/__APOLLO_STATE__, application/json and ld+json scripts) with size, top-level keys and the largest arrays; the fetch/XHR APIs the page called (method, status, content type); data-like resources it fetched before the probe was installed; and endpoints it declares (preload as=fetch, data-api, data-endpoint). Shapes only, never bodies; API rows carry #endpoint refs accepted by dsh_browser_fetch_json. Use it before scraping a list, directory, paginated or lazy-loaded data: a JSON source is usually complete where the DOM is not.',

@@ -38,12 +38,9 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
   if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active, sensitive: true }
   return { editable: false, active }
 })()`
-
 /** An in-page locate for one poll slice: `last` reports a miss, earlier slices answer `{ pending: true }`. */
 type TargetScript = (sliceMs: number, last: boolean) => string
-
 export abstract class ProviderInteraction extends ProviderObservation {
-
   /** Mark CDP-originated input before dispatch so the page probe does not count it as human control. */
   private async markAgentInput(handle: ElectronViewHandle, kind: 'mouse' | 'key'): Promise<void> {
     const field = kind === 'mouse' ? 'agentMouseAt' : 'agentKeyAt'
@@ -51,7 +48,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
       expression: `globalThis.__dshProbe && (globalThis.__dshProbe.${field} = Date.now())`,
     }).catch(() => {})
   }
-
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
     if (request.operation === 'snapshot') return { ok: true, value: await this.snapshotOperation(session, request, signal) }
@@ -99,7 +95,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     return this.evaluatePage(session, { script }, signal)
   }
-
   /** Run one continuous trusted-pointer operation without falling back to synthetic page events. */
   private async continuousPointer(
     session: BrowserSessionId,
@@ -187,7 +182,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     return { ok: true, value: JSON.stringify({ ok: true, action, x: endX, y: endY, held: action !== 'up' }) }
   }
-
   /** Send page pointer input through CDP while preserving presentation and cancellation policy. */
   private async dispatchPointer(
     session: BrowserSessionId,
@@ -246,7 +240,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
       }
     }
   }
-
   /**
    * Click at viewport coordinates, or at a located element's center when a
    * `target` (css/text/xpath) is given. CDP mousePressed + mouseReleased.
@@ -325,7 +318,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
         const hit = document.elementFromPoint(hitX, hitY)
         let insideHost = false
         for (let root = el.getRootNode && el.getRootNode(); root && root.host; root = root.host.getRootNode()) insideHost = insideHost || hit === root.host
-        for (let doc = el.ownerDocument; doc && doc.defaultView && doc.defaultView.frameElement; doc = doc.defaultView.frameElement.ownerDocument) insideHost = insideHost || hit === doc.defaultView.frameElement
+        let frameHit
+        for (let doc = el.ownerDocument; doc && doc.defaultView && doc.defaultView.frameElement; doc = doc.defaultView.frameElement.ownerDocument) if (hit === doc.defaultView.frameElement) frameHit = doc.defaultView.frameElement
+        insideHost = insideHost || frameHit !== undefined
+        if (frameHit !== undefined) {
+          const local = el.getBoundingClientRect(), innerHit = el.ownerDocument.elementFromPoint(Math.round(local.x + local.width / 2), Math.round(local.y + local.height / 2))
+          if (innerHit && innerHit !== el && !el.contains(innerHit) && !innerHit.contains(el)) return { ok: false, error: 'covered: ' + innerHit.tagName + (innerHit.id ? '#' + innerHit.id : '') + ' receives the click inside the iframe; dismiss the overlay or choose the visible control', errorClass: 'covered' }
+        }
         if (hit && hit !== el && insideHost !== true && !el.contains(hit) && !hit.contains(el)) {
           const hitName = hit.tagName + (hit.id ? '#' + hit.id : '') + (hit.className && typeof hit.className === 'string' ? '.' + hit.className.trim().split(/\s+/)[0] : '')
           return { ok: false, error: 'covered: ' + hitName + ' receives the click at the target center; dismiss the overlay or choose the visible control', errorClass: 'covered' }

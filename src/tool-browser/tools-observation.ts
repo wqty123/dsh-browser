@@ -598,11 +598,12 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       assertAllowed(state, 'dsh_browser_read_artifact', taskKey(exec))
-      const workspace = await realpath(resolve(await workspaceFor(ctx, exec)))
+      const workspaceInput = resolve(await workspaceFor(ctx, exec))
+      const workspace = await realpath(workspaceInput)
       const raw = String(args.path ?? '')
       if (raw === '') throw codedError('dsh_browser_read_artifact:invalid_path: path is empty', 'BROWSER_ARTIFACT_PATH_INVALID', 'invalid_path')
       const resolved = resolve(raw.startsWith('/') ? raw : join(workspace, raw))
-      if (resolved !== workspace && !resolved.startsWith(workspace + sep)) {
+      if (resolved !== workspace && !resolved.startsWith(workspace + sep) && resolved !== workspaceInput && !resolved.startsWith(workspaceInput + sep)) {
         throw codedError('dsh_browser_read_artifact:path_outside_workspace: artifact path must stay inside the task workspace', 'BROWSER_ARTIFACT_PATH_OUTSIDE_WORKSPACE', 'path_outside_workspace')
       }
       const offset = Math.max(0, Math.floor(Number(args.offsetChars ?? 0)))
