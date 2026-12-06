@@ -924,7 +924,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Clear one input/textarea/contenteditable (or uncheck a checkbox/radio). */
-  protected async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
+  protected async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<import('../browser/types.ts').BrowserClearResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -935,28 +935,28 @@ export abstract class ProviderInteraction extends ProviderObservation {
         if (setter) setter.call(el, '')
         else el.value = ''
       }
+      let method = 'input'
       if (el.isContentEditable) {
-        el.textContent = ''
-        el.dispatchEvent(new Event('input', { bubbles: true }))
+        method = 'contenteditable'; el.textContent = ''; el.dispatchEvent(new Event('input', { bubbles: true }))
       } else if (el.tagName === 'TEXTAREA') {
-        setNative(el, HTMLTextAreaElement.prototype)
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-        el.dispatchEvent(new Event('change', { bubbles: true }))
+        method = 'textarea'; setNative(el, HTMLTextAreaElement.prototype)
+        el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
       } else if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
-        if (el.checked) el.click()
+        method = el.type; if (el.checked) el.click()
       } else {
         setNative(el, HTMLInputElement.prototype)
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-        el.dispatchEvent(new Event('change', { bubbles: true }))
+        el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
       }
-      return { ok: true }
+      const checkable = method === 'checkbox' || method === 'radio'
+      const actual = method === 'contenteditable' ? String(el.textContent ?? '') : checkable ? String(el.checked) : String(el.value ?? '')
+      return { ok: true, method, actualValue: actual, readbackVerified: checkable ? el.checked !== true : actual === '', inputType: checkable ? method : String(el.type || method) }
     `
     const script = this.buildTargetScript(request.target, timeoutMs, body)
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_CLEAR_FAILED', 'browser: clear')
     const cursorPoint = scriptPoint(out)
     if (cursorPoint !== undefined) this.showCursor(tab.handle, cursorPoint.x, cursorPoint.y, 'click')
     this.record(s, 'clear', { target: request.target }, true)
-    return { cleared: true }
+    return { cleared: true, ...typeof out.method === 'string' ? { method: out.method } : {}, ...typeof out.readbackVerified === 'boolean' ? { readbackVerified: out.readbackVerified } : {}, ...typeof out.actualValue === 'string' ? { actualValue: out.actualValue } : {}, ...typeof out.inputType === 'string' ? { inputType: out.inputType } : {} }
   }
 
   /** Read one element's current value (for verification). */

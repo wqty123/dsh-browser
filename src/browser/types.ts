@@ -178,6 +178,21 @@ export interface BrowserSelectResult {
   readonly text: string
 }
 
+
+/** Result of clearing one control. */
+export interface BrowserClearResult {
+  /** Whether the clear operation completed. */
+  readonly cleared: boolean
+  /** The control kind used for the clear. */
+  readonly method?: string
+  /** Whether post-clear readback matched the expected empty/unchecked state. */
+  readonly readbackVerified?: boolean
+  /** Read-back empty value or boolean state when safe to expose. */
+  readonly actualValue?: string
+  /** The input type or control kind that was read back, when known. */
+  readonly inputType?: string
+}
+
 /** Clear one input/textarea/contenteditable (or uncheck a checkbox/radio). */
 export interface BrowserClearRequest {
   /** The element to clear (css/text/xpath). */

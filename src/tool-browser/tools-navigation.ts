@@ -350,6 +350,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         elements: snapshot.elements.map(el => projectElement(el)),
         truncated: snapshot.truncated,
         ...snapshot.challenge !== undefined ? { challenge: reportChallenge(snapshot.challenge, snapshot.url, retried) } : {},
+        ...openReceipt(snapshot.url, 'ok'),
       }
     },
   }))

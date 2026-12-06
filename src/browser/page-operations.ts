@@ -8,7 +8,7 @@
  */
 
 import type { PageEpoch } from './invocation.ts'
-import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotRequest, BrowserSnapshotResult, BrowserSetValueRequest, BrowserSetValueResult, BrowserClickRequest, BrowserElementTarget, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest, BrowserNavigateRequest, BrowserCheckRequest, BrowserSelectRequest, BrowserSelectResult, BrowserClearRequest, BrowserFillRequest, BrowserFillResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
+import type { BrowserContentRequest, BrowserContentResult, BrowserExecuteResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserPageOperationRequest, BrowserScrapeRequest, BrowserScrapeResult, BrowserSessionId, BrowserSnapshotRequest, BrowserSnapshotResult, BrowserSetValueRequest, BrowserSetValueResult, BrowserClickRequest, BrowserElementTarget, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest, BrowserNavigateRequest, BrowserCheckRequest, BrowserSelectRequest, BrowserSelectResult, BrowserClearRequest, BrowserClearResult, BrowserFillRequest, BrowserFillResult, BrowserA11yRequest, BrowserA11yResult, BrowserWaitRequest, BrowserWaitResult, BrowserChallenge } from './types.ts'
 
 /** The narrow runtime surface needed by typed fixed operations. */
 export interface PageOperationRunner {
@@ -225,13 +225,13 @@ export async function clearPageField(
   session: BrowserSessionId,
   request: BrowserClearRequest,
   signal?: AbortSignal,
-): Promise<{ readonly cleared: boolean }> {
+): Promise<BrowserClearResult> {
   const value = operationValue(await browser.pageOperation(session, { operation: 'clearField', ...request }, signal), 'clearField')
-  const candidate = value as Partial<{ readonly cleared: boolean }> | null
+  const candidate = value as Partial<BrowserClearResult> | null
   if (candidate === null || typeof candidate !== 'object' || typeof candidate.cleared !== 'boolean') {
     throw new Error('browser: fixed page operation clearField returned an invalid result')
   }
-  return candidate as { readonly cleared: boolean }
+  return candidate as BrowserClearResult
 }
 
 /** Fill a form batch through the fixed form operation. */

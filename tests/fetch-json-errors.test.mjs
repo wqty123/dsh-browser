@@ -83,7 +83,7 @@ test('fetch_json success exposes transport, final URL, bodyText, parsed json, an
   const exec = { task: 'fetch-json-success-evidence' }
   await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
   const value = await tools.get('dsh_browser_fetch_json').execute({ url: 'https://example.com/api' }, exec)
-  assert.equal(value.transport, 'ok')
+  assert.equal(value.transport, 'page_context')
   assert.equal(value.finalUrl, 'https://example.com/api?token=%5Bredacted%5D')
   assert.equal(value.bodyText, '{"error":"missing"}')
   assert.deepEqual(value.json, { error: 'missing' })
