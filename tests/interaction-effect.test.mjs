@@ -119,3 +119,25 @@ test('interactionEffect keeps surviving refs stable when a control is inserted b
   assert.equal(entry.targets.get(2).value, '#submit')
   assert.equal(entry.targets.get(3).value, '#inserted')
 })
+
+test('interactionEffect does not reuse raw ref numbers after navigation or across deep roots', async () => {
+  const st = state()
+  rememberObservationRefs(st, 'default', 's', 'https://example.com/old', 'snapshot', [
+    { ref: 1, kind: 'button', label: 'Submit', selector: '#submit' },
+  ])
+  const navigated = await interactionEffect(browserWithSnapshot({
+    url: 'https://example.com/new', truncated: false,
+    elements: [{ ref: 1, kind: 'button', label: 'Submit', selector: '#submit', x: 1, y: 1 }],
+  }), st, undefined, 's', beforeFingerprint, { action: 'click' })
+  assert.equal(navigated.state.refs[0].ref, 2)
+
+  const st2 = state()
+  rememberObservationRefs(st2, 'default', 's', 'https://example.com/', 'snapshot', [
+    { ref: 1, kind: 'button', label: 'Same', selector: 'body>div>button', rootIndex: 0 },
+  ])
+  const crossRoot = await interactionEffect(browserWithSnapshot({
+    url: 'https://example.com/', truncated: false,
+    elements: [{ ref: 1, kind: 'button', label: 'Same', selector: 'body>div>button', rootIndex: 2, x: 1, y: 1 }],
+  }), st2, undefined, 's', beforeFingerprint, { action: 'click' })
+  assert.equal(crossRoot.state.refs[0].ref, 2)
+})

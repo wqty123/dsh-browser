@@ -17,7 +17,8 @@ type CompactActionRef = {
   readonly frame?: boolean
 }
 
-function sameRowIdentity(before: { readonly kind?: string; readonly role?: string; readonly label?: string; readonly name?: string; readonly selector?: string }, after: { readonly kind: string; readonly label: string; readonly selector?: string }): 'same' | 'changed' | 'new' {
+function sameRowIdentity(before: { readonly kind?: string; readonly role?: string; readonly label?: string; readonly name?: string; readonly selector?: string; readonly rootIndex?: number }, after: { readonly kind: string; readonly label: string; readonly selector?: string; readonly rootIndex?: number }): 'same' | 'changed' | 'new' {
+  if (typeof before.rootIndex === 'number' && typeof after.rootIndex === 'number' && before.rootIndex !== after.rootIndex) return 'new'
   const beforeKind = before.kind
   const beforeLabel = String(before.label ?? before.name ?? '').replace(/\s+/g, ' ').trim()
   const afterLabel = after.label.replace(/\s+/g, ' ').trim()
@@ -54,6 +55,7 @@ export async function interactionEffect(
     // model had already been shown. Surviving rows keep their prior number; genuinely new or
     // post-navigation rows receive numbers above the previous generation's maximum.
     const priorRows = prior?.url === snapshot.url ? prior.rows : []
+    const canUseProviderRefs = prior === undefined || prior.rows.length === 0
     const allocated = new Set<number>()
     let nextRef = Math.max(0, ...((prior?.rows ?? []).map(row => row.ref))) + 1
     const rememberedRows = []
@@ -66,7 +68,7 @@ export async function interactionEffect(
         if (comparison === 'same') { best = 'same'; matched = old; break }
         if (comparison === 'changed' && matched === undefined) { best = 'changed'; matched = old }
       }
-      let ref = matched !== undefined && !allocated.has(matched.ref) ? matched.ref : (priorRows.length === 0 ? row.ref : nextRef)
+      let ref = matched !== undefined && !allocated.has(matched.ref) ? matched.ref : (canUseProviderRefs ? row.ref : nextRef)
       while (allocated.has(ref)) ref += 1
       allocated.add(ref)
       nextRef = Math.max(nextRef, ref + 1)
