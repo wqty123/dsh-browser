@@ -36,7 +36,7 @@ function evidenceUrl(value: unknown): string {
 
 export function redactTextSecrets(value: string): string {
   return value
-    .replace(/("(password|passwd|token|access_token|refresh_token|secret|authorization|cookie)"\s*:\s*")[^"]*/gi, '$1[redacted]')
+    .replace(/("(password|passwd|token|access_token|refresh_token|accessToken|refreshToken|secret|authorization|cookie)"\s*:\s*")[^"]*/gi, '$1[redacted]')
     .replace(/(bearer\s+)[a-z0-9._~+/-]+/gi, '$1[redacted]')
 }
 
@@ -54,7 +54,7 @@ export function redactJsonSecrets(value: unknown): { value: unknown; redacted: b
     let changed = false
     const out: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (/(^|[-_])(token|secret|password|passwd|authorization|cookie|session|api[-_]?key|access[-_]?key|refresh[-_]?token|private[-_]?key)([-_]|$)/i.test(key)) {
+      if (/(^|[-_])(token|secret|password|passwd|authorization|cookie|session|api[-_]?key|apikey|access[-_]?key|accesskey|refresh[-_]?token|refreshtoken|private[-_]?key|privatekey)([-_]|$)/i.test(key)) {
         out[key] = '[redacted]'
         changed ||= item !== '[redacted]'
       } else {
