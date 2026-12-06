@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createState } from '../lib/tool-browser/state.js'
-import { rememberObservationRefs, resolveTargetRef } from '../lib/tool-browser/refs.js'
+import { latestObservationRefs, rememberObservationRefs, resolveTargetRef } from '../lib/tool-browser/refs.js'
 
 function browserWithUrl(url, mutationAt = 0) {
   return {
@@ -92,4 +92,15 @@ test('same selectors in different deep-DOM roots keep independent ref targets', 
   const browser = browserWithUrl('https://example.test/')
   assert.deepEqual(await resolveTargetRef(browser, state, 'task', 'session', { ref: 1 }, undefined, 'test'), { by: 'css', value: 'body>div>button', rootIndex: 0 })
   assert.deepEqual(await resolveTargetRef(browser, state, 'task', 'session', { ref: 2 }, undefined, 'test'), { by: 'css', value: 'body>div>button', rootIndex: 2 })
+})
+
+test('narrow searches keep the full observation baseline but expose only cited refs', async () => {
+  const state = createState()
+  rememberObservationRefs(state, 'task', 'session', 'https://example.test/', 'a11y', [
+    { ref: 1, role: 'button', name: 'Unchanged', selector: '#unchanged' },
+    { ref: 2, role: 'button', name: 'Hit', selector: '#hit' },
+  ], undefined, new Set([2]))
+  assert.equal(latestObservationRefs(state, 'task', 'session').rows.length, 2, 'unchanged rows remain available for post-action comparison')
+  assert.deepEqual(await resolveTargetRef(browserWithUrl('https://example.test/'), state, 'task', 'session', { ref: 2 }, undefined, 'test'), { by: 'css', value: '#hit' })
+  await assert.rejects(resolveTargetRef(browserWithUrl('https://example.test/'), state, 'task', 'session', { ref: 1 }, undefined, 'test'), /stale_ref/)
 })

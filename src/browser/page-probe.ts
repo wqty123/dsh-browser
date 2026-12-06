@@ -25,19 +25,15 @@
  * Idempotent by version: installing twice keeps the buffers that already exist.
  * @module dsh-browser/browser/page-probe
  */
-
 import type { BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 import { fetchScript } from './page-probe-fetch.ts'
 import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
-
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 20
-
+export const PROBE_VERSION = 21
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
-
 /**
  * The installer, as one expression that returns the installed version.
  *
@@ -72,7 +68,6 @@ ${TARGET_RESOLUTION_SOURCE}
     target[key] = value
     restore.push(() => { if (target[key] === value) target[key] = original })
   }
-
   const state = {
     version: VERSION,
     startedAt: Date.now(),
@@ -106,7 +101,6 @@ ${TARGET_RESOLUTION_SOURCE}
       return raw === null || raw === '' ? 0 : positive(raw)
     } catch (error) { return 0 }
   }
-
   const redactBody = (value) => String(value == null ? '' : value)
     .replace(/("(password|passwd|token|access_token|refresh_token|secret|authorization|cookie)"\\s*:\\s*")[^"]*/gi, '$1[redacted]').replace(/(bearer\\s+)[a-z0-9._~+\/-]+/ig, '$1[redacted]')
   const bodyText = (value) => {
@@ -142,7 +136,6 @@ ${TARGET_RESOLUTION_SOURCE}
         } catch (error) { /* body capture is optional evidence */ }
       })()
     } catch (error) { /* a locked/consumed response still has metadata */ } }
-
   const humanEvent = (event) => {
     if (!event || event.isTrusted !== true) return
     // CDP Input.* is trusted too. Carrier actions mark the probe immediately before dispatch;
@@ -187,7 +180,6 @@ ${TARGET_RESOLUTION_SOURCE}
       }
     }
   })
-
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
     const original = console[level]
     if (typeof original !== 'function') continue
@@ -198,10 +190,8 @@ ${TARGET_RESOLUTION_SOURCE}
       return original.apply(this, arguments)
     })
   }
-
   /* network instrumentation */
   ${NETWORK_INSTRUMENTATION_SOURCE}
-
   if (typeof PerformanceObserver === 'function') {
     try {
       const seen = new Set()
@@ -231,7 +221,6 @@ ${TARGET_RESOLUTION_SOURCE}
       restore.push(() => observer.disconnect())
     } catch (error) { /* a page with no resource timing still has fetch and XHR */ }
   }
-
   const nativeDialogs = {}
   const dialogWrappers = {}
   for (const kind of ['alert', 'confirm', 'prompt']) {
@@ -247,7 +236,7 @@ ${TARGET_RESOLUTION_SOURCE}
     dialogWrappers[kind] = wrapper
     restore.push(() => { if (globalThis[kind] === wrapper) globalThis[kind] = nativeDialogs[kind] })
   }
-
+  let scanMutationRoots = () => {}
   try {
     const cursorId = '__dsh_agent_cursor__'
     const ownCursorNode = (node) => {
@@ -261,17 +250,39 @@ ${TARGET_RESOLUTION_SOURCE}
     }
     const observer = new MutationObserver((mutations) => {
       if (!mutations.some(relevantMutation)) return
-      state.lastMutationAt = Date.now(); state.mutationGeneration += 1; scanHumanDocuments(); observeMutationRoots()
+      state.lastMutationAt = Date.now(); state.mutationGeneration += 1; scanHumanDocuments(); scanMutationRoots()
     })
     const observedRoots = []
-    const observeMutationRoots = () => {
-      for (const root of __dshRoots()) {
+    const rootIds = new WeakMap()
+    let nextRootId = 1
+    let rootSignature = ''
+    const idForRoot = root => {
+      if (!rootIds.has(root)) {
+        nextRootId += 1
+        rootIds.set(root, nextRootId)
+      }
+      return rootIds.get(root)
+    }
+    scanMutationRoots = () => {
+      const roots = __dshRoots()
+      const signature = roots.map(idForRoot).join('.')
+      if (rootSignature !== '' && signature !== rootSignature) {
+        state.lastMutationAt = Date.now()
+        state.mutationGeneration += 1
+      }
+      rootSignature = signature
+      const active = new Set(roots)
+      if (observedRoots.some(root => !active.has(root))) {
+        observer.disconnect()
+        observedRoots.length = 0
+      }
+      for (const root of roots) {
         if (observedRoots.indexOf(root) !== -1) continue
         observedRoots.push(root)
         observer.observe(root, { subtree: true, childList: true, attributes: true })
       }
     }
-    observeMutationRoots()
+    scanMutationRoots()
     restore.push(() => observer.disconnect())
   } catch (error) { /* no observer: quiet time falls back to network only */ }
 
@@ -495,6 +506,7 @@ ${TARGET_RESOLUTION_SOURCE}
   }
 
   state.summary = function () {
+    scanMutationRoots()
     const body = document.body ? document.body.innerText : ''
     const query = (selector) => { try { return document.querySelectorAll(selector).length } catch (error) { return 0 } }
     const settled = state.settle()

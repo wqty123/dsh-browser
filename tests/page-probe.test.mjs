@@ -841,3 +841,25 @@ test('mutation observation includes open shadow roots', () => {
   assert.ok(observed.includes(page.document), 'the top document is observed')
   assert.ok(observed.includes(shadow), 'the open shadow root is observed')
 })
+
+test('summary rescans deep root identity and invalidates after a shadow root appears', () => {
+  const observed = []
+  const active = []
+  class CapturingMutationObserver {
+    constructor(callback) { this.callback = callback }
+    observe(target) { observed.push(target); if (!active.includes(target)) active.push(target) }
+    disconnect() { active.length = 0 }
+  }
+  const page = makePage({ MutationObserver: CapturingMutationObserver })
+  const host = { tagName: 'DIV', querySelectorAll: () => [] }
+  page.document.querySelectorAll = selector => selector === '*' ? [host] : []
+  vm.runInNewContext(PROBE_INSTALL_SCRIPT, page, { filename: 'page-probe.js' })
+  const before = page.__dshProbe.summary().mutationGeneration
+  host.shadowRoot = { nodeType: 11, querySelectorAll: () => [] }
+  const after = page.__dshProbe.summary()
+  assert.equal(after.mutationGeneration, before + 1)
+  assert.ok(observed.includes(host.shadowRoot), 'the newly discovered root is observed for later mutations')
+  host.shadowRoot = undefined
+  page.__dshProbe.summary()
+  assert.deepEqual(active, [page.document], 'detached shadow trees stop being retained')
+})

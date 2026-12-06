@@ -162,7 +162,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
           }
           parts.unshift(part)
         }
-        return parts.join('>')
+        const anchor = el.getRootNode && el.getRootNode().nodeType === 11 ? ':host>' : ':scope>'
+        return anchor + parts.join('>')
       }
       const out = []
       const scopeSearchRoots = typeof scopeRootIndex === 'number' && Number.isInteger(scopeRootIndex) && scopeRootIndex >= 0 ? __dshRoots().slice(scopeRootIndex, scopeRootIndex + 1) : __dshRoots()
@@ -466,7 +467,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
           }
           parts.unshift(part)
         }
-        return parts.join('>')
+        const anchor = el.getRootNode && el.getRootNode().nodeType === 11 ? ':host>' : ':scope>'
+        return anchor + parts.join('>')
       }
       const emitted = new Set()
       const consider = (el, inFrame, baseDepth, stopAt) => {
