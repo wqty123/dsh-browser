@@ -8,9 +8,6 @@ import type { JsonValue } from './download-handoff.ts'
 import { CURSOR_ID } from '../browser/page-overlay.ts'
 import type { BrowserSessionId, BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
 
-const probeSessions = new WeakMap<object, Set<string>>()
-const probeKey = (session: BrowserSessionId) => String(session)
-
 export const effectProperties = {
   action: { type: 'string' as const, description: 'Canonical action name that produced this receipt.' },
   target: { type: 'json' as const, description: 'Bounded evidence about the resolved target; never secret input values.' },
@@ -135,23 +132,9 @@ export async function pageOperationValue(browser: NonNullable<Context['browser']
   return typeof result.value === 'string' ? result.value : JSON.stringify(result.value ?? null)
 }
 
-/** Refresh deep-root mutation bookkeeping before capturing refs; unsupported carriers simply skip it. */
-export async function scanProbeRoots(browser: NonNullable<Context['browser']>, session: BrowserSessionId, signal?: AbortSignal): Promise<number | undefined> {
-  const sessions = probeSessions.get(browser as object)
-  if (sessions === undefined || !sessions.has(probeKey(session))) return undefined
-  try {
-    const parsed = JSON.parse(await pageOperationValue(browser, session, { operation: 'probe', method: 'scanRoots', args: [] }, signal)) as { mutationGeneration?: unknown }
-    return typeof parsed.mutationGeneration === 'number' ? parsed.mutationGeneration : undefined
-  } catch (error) { if (signal?.aborted) throw error; return undefined }
-}
-
 /** Install the fixed probe and report page failures immediately. */
 export async function installProbe(browser: NonNullable<Context['browser']>, session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
   await pageOperationValue(browser, session, { operation: 'install' }, signal)
-  const key = probeKey(session)
-  const sessions = probeSessions.get(browser as object) ?? new Set<string>()
-  sessions.add(key)
-  probeSessions.set(browser as object, sessions)
 }
 
 /** One probe call, parsed. Throws when the probe is absent or the call failed. */
