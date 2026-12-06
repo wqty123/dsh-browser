@@ -28,10 +28,10 @@ function baseBrowser(pageOperation) {
   }
 }
 
-test('network regex rejects nested quantifiers and static rows are hidden unless requested', async () => {
+test('network regex execution is bounded and static rows are hidden unless requested', async () => {
   const rows = [
     { kind: 'resource', status: 0, url: 'https://cdn.test/app.js', method: 'GET' },
-    { kind: 'fetch', status: 200, url: 'https://example.test/api', method: 'GET' },
+    { kind: 'fetch', status: 200, url: 'https://example.test/' + 'a'.repeat(1000) + 'b', method: 'GET' },
   ]
   const browser = baseBrowser(async (_session, request) => {
     if (request.operation === 'install') return { ok: true, value: '1' }
@@ -41,7 +41,7 @@ test('network regex rejects nested quantifiers and static rows are hidden unless
   const { tools } = mount(browser)
   const exec = { agent: { id: 'network-review', effect: () => undefined } }
   await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
-  await assert.rejects(tools.get('dsh_browser_network').execute({ regex: true, filter: '(a+)+$' }, exec), /nested quantifiers/)
+  await assert.rejects(tools.get('dsh_browser_network').execute({ regex: true, filter: '(a+)+$' }, exec), /invalid_regex|timed out/)
   const filtered = await tools.get('dsh_browser_network').execute({}, exec)
   assert.deepEqual(filtered.entries.map(row => row.kind), ['fetch'])
   const all = await tools.get('dsh_browser_network').execute({ includeStatic: true }, exec)
@@ -85,5 +85,19 @@ test('network explicit resource source overrides hidden static default and chara
   const explicit = await tools.get('dsh_browser_network').execute({ source: 'resource' }, exec)
   assert.equal(explicit.entries.length, 1)
   const filtered = await tools.get('dsh_browser_network').execute({ source: 'resource', regex: true, filter: 'search\\?q=([a-z+])+' }, exec)
+  assert.equal(filtered.entries.length, 1)
+})
+
+test('network regex accepts separate group and class quantifiers', async () => {
+  const rows = [{ kind: 'fetch', status: 200, url: 'https://example.test/api/v12/?x=1', method: 'GET' }]
+  const browser = baseBrowser(async (_session, request) => {
+    if (request.operation === 'install') return { ok: true, value: '1' }
+    if (request.operation === 'probe' && request.method === 'read') return { ok: true, value: JSON.stringify(rows) }
+    return { ok: true, value: '1' }
+  })
+  const { tools } = mount(browser)
+  const exec = { agent: { id: 'network-regex-review', effect: () => undefined } }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const filtered = await tools.get('dsh_browser_network').execute({ regex: true, filter: '(api/v[0-9]+)[/?]+' }, exec)
   assert.equal(filtered.entries.length, 1)
 })
