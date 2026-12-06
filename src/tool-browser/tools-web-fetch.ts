@@ -373,8 +373,8 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   if (format === 'auto') {
     if (contentType.includes('json')) format = 'json'
     else if (contentType.includes('html')) format = 'markdown'
-    else if (contentType.startsWith('text/') || contentType.includes('xml') || contentType.includes('csv')) format = 'text'
     else if (/^[\s[{]/.test(decoded.slice(0, 100))) format = 'json'
+    else if (contentType.startsWith('text/') || contentType.includes('xml') || contentType.includes('csv')) format = 'text'
     else format = 'bytes'
   }
   let text: string | undefined

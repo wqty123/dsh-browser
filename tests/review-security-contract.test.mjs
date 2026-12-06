@@ -71,3 +71,19 @@ test('fetch_json artifact stores redacted secrets and structured json survives i
   assert.equal(stored.includes('hunter2'), false)
   assert.match(stored, /\[redacted\]/)
 })
+
+test('network explicit resource source overrides hidden static default and character classes are safe regex input', async () => {
+  const rows = [{ kind: 'resource', status: 0, url: 'https://cdn.test/search?q=aaa', method: 'GET' }]
+  const browser = baseBrowser(async (_session, request) => {
+    if (request.operation === 'install') return { ok: true, value: '1' }
+    if (request.operation === 'probe' && request.method === 'read') return { ok: true, value: JSON.stringify(rows) }
+    return { ok: true, value: '1' }
+  })
+  const { tools } = mount(browser)
+  const exec = { agent: { id: 'network-resource-review', effect: () => undefined } }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const explicit = await tools.get('dsh_browser_network').execute({ source: 'resource' }, exec)
+  assert.equal(explicit.entries.length, 1)
+  const filtered = await tools.get('dsh_browser_network').execute({ source: 'resource', regex: true, filter: 'search\\?q=([a-z+])+' }, exec)
+  assert.equal(filtered.entries.length, 1)
+})
