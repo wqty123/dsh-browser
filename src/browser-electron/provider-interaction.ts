@@ -13,7 +13,6 @@ import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
 import { getValuePageOperation, type GetValueOperationHost } from './provider-get-value-operation.ts'
-
 const FOCUSED_EDITABLE_SCRIPT = `(() => {
   const NON_TEXT_INPUTS = ['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']
   let doc = document
@@ -321,12 +320,12 @@ export abstract class ProviderInteraction extends ProviderObservation {
         if ((r.width <= 0 || r.height <= 0) || !Number.isFinite(r.x) || !Number.isFinite(r.y)) {
           return { ok: false, error: 'not_visible: target is not visible after scrolling; re-observe the current page instead of clicking blind', errorClass: 'not_visible' }
         }
-        const local = el.getBoundingClientRect()
-        const hitX = Math.round(local.x + local.width / 2)
-        const hitY = Math.round(local.y + local.height / 2)
+        const hitX = Math.round(r.x + r.width / 2)
+        const hitY = Math.round(r.y + r.height / 2)
         const hit = document.elementFromPoint(hitX, hitY)
         let insideHost = false
         for (let root = el.getRootNode && el.getRootNode(); root && root.host; root = root.host.getRootNode()) insideHost = insideHost || hit === root.host
+        for (let doc = el.ownerDocument; doc && doc.defaultView && doc.defaultView.frameElement; doc = doc.defaultView.frameElement.ownerDocument) insideHost = insideHost || hit === doc.defaultView.frameElement
         if (hit && hit !== el && insideHost !== true && !el.contains(hit) && !hit.contains(el)) {
           const hitName = hit.tagName + (hit.id ? '#' + hit.id : '') + (hit.className && typeof hit.className === 'string' ? '.' + hit.className.trim().split(/\s+/)[0] : '')
           return { ok: false, error: 'covered: ' + hitName + ' receives the click at the target center; dismiss the overlay or choose the visible control', errorClass: 'covered' }
@@ -510,7 +509,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
           const root = typeof el.getRootNode === 'function' ? el.getRootNode() : el.ownerDocument
           const active = root && 'activeElement' in root ? root.activeElement : null
           const docActive = el.ownerDocument ? el.ownerDocument.activeElement : null
-          if (active !== el && (active === null || active === el.ownerDocument.body) && (docActive === null || docActive === el.ownerDocument.body)) el.focus()
+          if (active !== el) el.focus()
         } else {
           el.focus()
         }
@@ -949,7 +948,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
       }
       const checkable = method === 'checkbox' || method === 'radio'
       const actual = method === 'contenteditable' ? String(el.textContent ?? '') : checkable ? String(el.checked) : String(el.value ?? '')
-      return { ok: true, method, actualValue: actual, readbackVerified: checkable ? el.checked !== true : actual === '', inputType: checkable ? method : String(el.type || method) }
+      const sensitive = method === 'input' && String(el.type || '').toLowerCase() === 'password'
+      return { ok: true, method, ...sensitive ? {} : { actualValue: actual }, readbackVerified: checkable ? el.checked !== true : actual === '', inputType: checkable ? method : String(el.type || method) }
     `
     const script = this.buildTargetScript(request.target, timeoutMs, body)
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_CLEAR_FAILED', 'browser: clear')

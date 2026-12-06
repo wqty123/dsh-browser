@@ -9,7 +9,7 @@
  */
 import { fork, type ChildProcess, type Serializable } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
-import { appendFile, mkdir, realpath, writeFile } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -84,9 +84,11 @@ async function writeArtifact(toolArgs: Record<string, unknown>, exec: ToolRunCon
   await mkdir(dirname(target), { recursive: true })
   const parentReal = await realpath(dirname(target))
   if (parentReal !== workspaceReal && !parentReal.startsWith(workspaceReal + sep)) throw new Error('write_artifact: path escapes the task workspace through a link')
-  if (existsSync(target)) {
-    const targetReal = await realpath(target)
-    if (targetReal !== workspaceReal && !targetReal.startsWith(workspaceReal + sep)) throw new Error('write_artifact: target escapes the task workspace through a link')
+  const targetStat = await lstat(target).catch(() => undefined)
+  if (targetStat !== undefined) {
+    let targetReal = ''
+    try { targetReal = await realpath(target) } catch { targetReal = '' }
+    if (targetReal === '' || (targetReal !== workspaceReal && !targetReal.startsWith(workspaceReal + sep))) throw new Error('write_artifact: target escapes the task workspace through a link')
   }
   const appended = toolArgs.append === true
   if (appended) await appendFile(target, text)

@@ -41,8 +41,8 @@ async function uncertainMutationEvidence(browser: never, session: never, started
       const text = await pageOperationValue(browser, session, { operation: 'fetch', url: verifyUrl, init: { timeoutMs: 5000, maxBytes: 100_000 } })
       const read = JSON.parse(text) as { status?: number; url?: string; body?: string; errorClass?: string; error?: string }
       explicitRead = read.errorClass === undefined
-        ? ` Explicit verification read GET ${evidenceUrl(read.url ?? verifyUrl)} answered status ${String(read.status ?? 0)} with body snippet ${JSON.stringify(String(read.body ?? '').slice(0, 500))}; interpret it before retrying because server state is still not automatically proven.`
-        : ` Explicit verification read GET ${evidenceUrl(verifyUrl)} failed (${String(read.errorClass)}: ${String(read.error ?? '')}); server state remains indeterminate.`
+        ? ` Explicit verification read GET ${evidenceUrl(read.url ?? verifyUrl)} answered status ${String(read.status ?? 0)} with body snippet ${JSON.stringify(redactTextSecrets(String(read.body ?? '').slice(0, 500)))}; interpret it before retrying because server state is still not automatically proven.`
+        : ` Explicit verification read GET ${evidenceUrl(verifyUrl)} failed (${String(read.errorClass)}: ${redactTextSecrets(String(read.error ?? ''))}); server state remains indeterminate.`
     } catch (error) {
       explicitRead = ` Explicit verification read GET ${evidenceUrl(verifyUrl)} could not run: ${error instanceof Error ? error.message : String(error)}; server state remains indeterminate.`
     }

@@ -16,7 +16,7 @@ import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { codedError } from './errors.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
 import type { JsonValue } from './download-handoff.ts'
@@ -598,7 +598,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       assertAllowed(state, 'dsh_browser_read_artifact', taskKey(exec))
-      const workspace = resolve(await workspaceFor(ctx, exec))
+      const workspace = await realpath(resolve(await workspaceFor(ctx, exec)))
       const raw = String(args.path ?? '')
       if (raw === '') throw codedError('dsh_browser_read_artifact:invalid_path: path is empty', 'BROWSER_ARTIFACT_PATH_INVALID', 'invalid_path')
       const resolved = resolve(raw.startsWith('/') ? raw : join(workspace, raw))
@@ -607,8 +607,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }
       const offset = Math.max(0, Math.floor(Number(args.offsetChars ?? 0)))
       const limit = Math.max(200, Math.min(Math.floor(Number(args.maxChars ?? 12_000)), 50_000))
+      let realTarget = ''
+      try { realTarget = await realpath(resolved) } catch { realTarget = '' }
+      if (realTarget === '' || (realTarget !== workspace && !realTarget.startsWith(workspace + sep))) {
+        throw codedError('dsh_browser_read_artifact:path_outside_workspace: artifact path must stay inside the task workspace', 'BROWSER_ARTIFACT_PATH_OUTSIDE_WORKSPACE', 'path_outside_workspace')
+      }
       let text = ''
-      try { text = await readFile(resolved, 'utf8') } catch (error) {
+      try { text = await readFile(realTarget, 'utf8') } catch (error) {
         throw codedError(`dsh_browser_read_artifact:invalid_file: cannot read artifact (${error instanceof Error ? error.message : String(error)})`, 'BROWSER_ARTIFACT_READ_FAILED', 'invalid_file')
       }
       const content = text.slice(offset, offset + limit)
