@@ -289,7 +289,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...typeof args.depth === 'number' ? { depth: args.depth } : {},
       }, exec.signal)
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
-      const mutationGeneration = snapshot.blank === true ? undefined : await scanProbeRoots(browser, session, exec.signal)
+      const mutationGeneration = snapshot.blank === true || snapshot.elements.length === 0 ? undefined : await scanProbeRoots(browser, session, exec.signal)
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       const projected = {
         url: snapshot.url,
@@ -403,7 +403,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
       }, exec.signal)
       const projectedNodes = result.nodes.map(n => projectNode(n)) as never
-      const mutationGeneration = await scanProbeRoots(browser, session, exec.signal)
+      const mutationGeneration = result.nodes.length === 0 ? undefined : await scanProbeRoots(browser, session, exec.signal)
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, undefined, mutationGeneration)
       const rendered = formatA11y({ url: result.url, ...result.title !== undefined ? { title: result.title } : {}, truncated: result.truncated, nodes: projectedNodes as never }, { coords: args.coords === true })
       const artifact = artifactDecision(args.output, rendered.length) ? await writeObservationArtifact(ctx, exec, 'a11y', rendered) : undefined
@@ -810,7 +810,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         })
       }
       const cited = new Set(hits.map(hit => hit.ref))
-      const mutationGeneration = await scanProbeRoots(browser, session, exec.signal)
+      const mutationGeneration = result.nodes.length === 0 ? undefined : await scanProbeRoots(browser, session, exec.signal)
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, cited, mutationGeneration)
       return { count: hits.length, ...(result.truncated === true || totalMatches > hits.length ? { truncated: true } : {}), hits }
     },
