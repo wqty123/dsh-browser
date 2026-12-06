@@ -133,8 +133,11 @@ export async function pageOperationValue(browser: NonNullable<Context['browser']
 }
 
 /** Refresh deep-root mutation bookkeeping before capturing refs; unsupported carriers simply skip it. */
-export async function scanProbeRoots(browser: NonNullable<Context['browser']>, session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
-  try { await pageOperationValue(browser, session, { operation: 'probe', method: 'scanRoots', args: [] }, signal) } catch (error) { if (signal?.aborted) throw error /* observation remains usable without probe support */ }
+export async function scanProbeRoots(browser: NonNullable<Context['browser']>, session: BrowserSessionId, signal?: AbortSignal): Promise<number | undefined> {
+  try {
+    const parsed = JSON.parse(await pageOperationValue(browser, session, { operation: 'probe', method: 'scanRoots', args: [] }, signal)) as { mutationGeneration?: unknown }
+    return typeof parsed.mutationGeneration === 'number' ? parsed.mutationGeneration : undefined
+  } catch (error) { if (signal?.aborted) throw error; return undefined }
 }
 
 /** Install the fixed probe and report page failures immediately. */

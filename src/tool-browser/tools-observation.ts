@@ -283,20 +283,20 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (args.depth !== undefined && (typeof args.depth !== 'number' || !Number.isSafeInteger(args.depth) || args.depth < 0)) {
         throw codedError('dsh_browser_snapshot:invalid_depth: depth must be a non-negative integer', 'BROWSER_SNAPSHOT_INVALID_DEPTH', 'invalid_depth')
       }
-      await scanProbeRoots(browser, session, exec.signal)
       const snapshot = await browser.snapshot(session, {
         ...selector !== undefined ? { selector } : {},
         ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
         ...typeof args.depth === 'number' ? { depth: args.depth } : {},
       }, exec.signal)
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      const mutationGeneration = snapshot.blank === true ? undefined : await scanProbeRoots(browser, session, exec.signal)
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       const projected = {
         url: snapshot.url,
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
         elements: snapshot.elements.map(el => projectElement(el)),
       }
-      rememberObservationRefs(state, key, session, projected.url, 'snapshot', snapshot.elements, epoch)
+      rememberObservationRefs(state, key, session, projected.url, 'snapshot', snapshot.elements, epoch, undefined, mutationGeneration)
       let humanGeneration: number | undefined
       if (snapshot.blank !== true) try {
           await installProbe(browser, session, exec.signal)
@@ -396,7 +396,6 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         selector = resolved.value
         scopeRootIndex = resolved.rootIndex
       }
-      await scanProbeRoots(browser, session, exec.signal)
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
@@ -404,7 +403,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
       }, exec.signal)
       const projectedNodes = result.nodes.map(n => projectNode(n)) as never
-      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch)
+      const mutationGeneration = await scanProbeRoots(browser, session, exec.signal)
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, undefined, mutationGeneration)
       const rendered = formatA11y({ url: result.url, ...result.title !== undefined ? { title: result.title } : {}, truncated: result.truncated, nodes: projectedNodes as never }, { coords: args.coords === true })
       const artifact = artifactDecision(args.output, rendered.length) ? await writeObservationArtifact(ctx, exec, 'a11y', rendered) : undefined
       const nodes = artifact === undefined ? projectedNodes : (projectedNodes as unknown[]).slice(0, OBSERVATION_INLINE_ROWS) as never
@@ -763,7 +763,6 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       const requestedResults = Number(args.maxResults ?? (args.all === true ? 50 : 5))
       const maxResults = Number.isFinite(requestedResults) ? Math.max(1, Math.min(50, Math.floor(requestedResults))) : 5
-      await scanProbeRoots(browser, session, exec.signal)
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         maxNodes: 5000,
@@ -811,7 +810,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         })
       }
       const cited = new Set(hits.map(hit => hit.ref))
-      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, cited)
+      const mutationGeneration = await scanProbeRoots(browser, session, exec.signal)
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, cited, mutationGeneration)
       return { count: hits.length, ...(result.truncated === true || totalMatches > hits.length ? { truncated: true } : {}), hits }
     },
   }))

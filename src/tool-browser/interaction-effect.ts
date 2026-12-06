@@ -49,7 +49,6 @@ export async function interactionEffect(
   try {
     const prior = latestObservationRefs(state, taskKey(exec), session)
     const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, signal).catch(() => undefined)
-    await scanProbeRoots(browser, session, signal)
     const snapshot = await browser.snapshot(session, signal)
     // Keep ref numbers stable for controls that survived the action. Raw snapshots always number
     // rows from 1, so copying those numbers after an insertion would silently reassign a citation the
@@ -86,7 +85,8 @@ export async function interactionEffect(
         ...row.frame === true ? { frame: true } : {},
       })
     }
-    rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch)
+    const mutationGeneration = await scanProbeRoots(browser, session, signal)
+    rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch, undefined, mutationGeneration)
     const refs = allChanges.slice(0, 8)
     return {
       ...effect,

@@ -912,11 +912,11 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             }
             detail = `${result.checks.length} check(s) passed`
           } else if (kind === 'snapshot') {
-            await scanProbeRoots(browser, session, exec.signal)
             const snapshot = await browser.snapshot(session, exec.signal)
             const projected = { url: snapshot.url, ...snapshot.title !== undefined ? { title: snapshot.title } : {}, elements: snapshot.elements.map(el => projectElement(el)) }
             const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
-            rememberObservationRefs(state, taskKey(exec), session, projected.url, 'snapshot', snapshot.elements, epoch)
+            const mutationGeneration = await scanProbeRoots(browser, session, exec.signal)
+            rememberObservationRefs(state, taskKey(exec), session, projected.url, 'snapshot', snapshot.elements, epoch, undefined, mutationGeneration)
             const text = formatSnapshot({ ...projected, truncated: snapshot.truncated, ...snapshot.blank !== undefined ? { blank: snapshot.blank } : {}, ...snapshot.note !== undefined ? { note: snapshot.note } : {}, ...snapshot.canvas !== undefined ? { canvas: snapshot.canvas } : {} }, {})
             detail = text.length <= 4000 ? text : `${text.slice(0, 4000)}\n(snapshot step truncated; call dsh_browser_snapshot for the full ref list)`
           }

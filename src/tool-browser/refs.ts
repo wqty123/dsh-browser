@@ -31,6 +31,7 @@ export interface RefEntry {
   readonly fingerprint: string
   readonly targets: ReadonlyMap<number, { readonly by: 'css' | 'text'; readonly value: string; readonly index?: number; readonly rootIndex?: number }>
   readonly createdAt: number
+  readonly mutationGeneration?: number
 }
 
 function keyFor(task: string, session: BrowserSessionId): string {
@@ -80,6 +81,7 @@ export function rememberObservationRefs(
   rows: readonly RefRow[],
   epoch?: PageEpoch,
   actionableRefs?: ReadonlySet<number>,
+  mutationGeneration?: number,
 ): void {
   const targets = new Map<number, { by: 'css' | 'text'; value: string; index?: number; rootIndex?: number }>()
   const occurrences = new Map<string, number>()
@@ -102,7 +104,7 @@ export function rememberObservationRefs(
     const oldest = state.observationRefs.keys().next()
     if (!oldest.done) state.observationRefs.delete(oldest.value)
   }
-  state.observationRefs.set(cacheKey, { url, source, rows, ...epoch !== undefined ? { epoch } : {}, fingerprint: fingerprintRows(rows), targets, createdAt: Date.now() })
+  state.observationRefs.set(cacheKey, { url, source, rows, ...epoch !== undefined ? { epoch } : {}, fingerprint: fingerprintRows(rows), targets, createdAt: Date.now(), ...mutationGeneration !== undefined ? { mutationGeneration } : {} })
 }
 
 /**
@@ -144,11 +146,13 @@ export async function resolveTargetRef(
   try {
     let current = ''
     let lastMutationAt = 0
+    let mutationGeneration = 0
     try {
       const raw = await pageOperationValue(browser as never, session, { operation: 'probe', method: 'summary', args: [] }, signal)
       const summary = JSON.parse(raw) as { url?: unknown; lastMutationAt?: unknown; mutationGeneration?: unknown }
       current = typeof summary.url === 'string' ? summary.url : ''
       lastMutationAt = Number(summary.lastMutationAt ?? 0)
+      mutationGeneration = Number(summary.mutationGeneration ?? 0)
       if (current === '') throw new Error('probe summary did not expose a page url')
     } catch (error) {
       // Compatibility carriers and unit seams may expose only the URL operation. Keep ref use possible
@@ -157,7 +161,7 @@ export async function resolveTargetRef(
       current = raw.replace(/^"|"$/g, '')
     }
     if (current !== entry.url) throw new Error(`stale_ref: the page navigated since ${entry.source} refs were captured (${entry.url} -> ${current}). Capture a fresh snapshot/a11y before acting.`)
-    if (lastMutationAt >= entry.createdAt && lastMutationAt !== 0) {
+    if ((entry.mutationGeneration !== undefined && mutationGeneration > entry.mutationGeneration) || (entry.mutationGeneration === undefined && lastMutationAt > entry.createdAt && lastMutationAt !== 0)) {
       throw new Error(`stale_ref: the DOM mutated after ${entry.source} refs were captured. Capture a fresh snapshot/a11y before acting; refs are bounded observation citations, not durable DOM handles.`)
     }
     if (entry.epoch !== undefined && typeof browser.pageEpoch === 'function') {
