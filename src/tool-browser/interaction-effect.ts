@@ -69,6 +69,7 @@ export async function interactionEffect(
         if (comparison === 'changed' && matched === undefined) { best = 'changed'; matched = old }
       }
       let ref = matched !== undefined && !allocated.has(matched.ref) ? matched.ref : (canUseProviderRefs ? row.ref : nextRef)
+      if (matched !== undefined && allocated.has(matched.ref)) best = 'new'
       while (allocated.has(ref)) ref += 1
       allocated.add(ref)
       nextRef = Math.max(nextRef, ref + 1)

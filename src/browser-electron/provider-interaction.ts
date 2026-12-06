@@ -318,13 +318,27 @@ export abstract class ProviderInteraction extends ProviderObservation {
         const hit = document.elementFromPoint(hitX, hitY)
         let insideHost = false
         for (let root = el.getRootNode && el.getRootNode(); root && root.host; root = root.host.getRootNode()) insideHost = insideHost || hit === root.host
-        let frameHit
-        for (let doc = el.ownerDocument; doc && doc.defaultView && doc.defaultView.frameElement; doc = doc.defaultView.frameElement.ownerDocument) if (hit === doc.defaultView.frameElement) frameHit = doc.defaultView.frameElement
-        insideHost = insideHost || frameHit !== undefined
-        if (frameHit !== undefined) {
-          const local = el.getBoundingClientRect(), innerHit = el.ownerDocument.elementFromPoint(Math.round(local.x + local.width / 2), Math.round(local.y + local.height / 2))
-          if (innerHit && innerHit !== el && !el.contains(innerHit) && !innerHit.contains(el)) return { ok: false, error: 'covered: ' + innerHit.tagName + (innerHit.id ? '#' + innerHit.id : '') + ' receives the click inside the iframe; dismiss the overlay or choose the visible control', errorClass: 'covered' }
+        const inShadowChain = (node, leaf) => {
+          for (let root = leaf.getRootNode && leaf.getRootNode(); root && root.host; root = root.host.getRootNode()) if (node === root.host) return true
+          return false
         }
+        let framed = false
+        if (el.ownerDocument !== document) {
+          const local = el.getBoundingClientRect()
+          let framePointX = local.x + local.width / 2
+          let framePointY = local.y + local.height / 2
+          const innerHit = el.ownerDocument.elementFromPoint(Math.round(framePointX), Math.round(framePointY))
+          if (innerHit && innerHit !== el && !el.contains(innerHit) && !innerHit.contains(el) && !inShadowChain(innerHit, el)) return { ok: false, error: 'covered: ' + innerHit.tagName + (innerHit.id ? '#' + innerHit.id : '') + ' receives the click inside the iframe; dismiss the overlay or choose the visible control', errorClass: 'covered' }
+          for (let frame = el.ownerDocument.defaultView && el.ownerDocument.defaultView.frameElement; frame; frame = frame.ownerDocument.defaultView && frame.ownerDocument.defaultView.frameElement) {
+            framed = true
+            const fr = frame.getBoundingClientRect()
+            framePointX += fr.x
+            framePointY += fr.y
+            const parentHit = frame.ownerDocument.elementFromPoint(Math.round(framePointX), Math.round(framePointY))
+            if (parentHit && parentHit !== frame && !inShadowChain(parentHit, frame)) return { ok: false, error: 'covered: ' + parentHit.tagName + (parentHit.id ? '#' + parentHit.id : '') + ' receives the click over the enclosing iframe; dismiss the overlay or choose the visible control', errorClass: 'covered' }
+          }
+        }
+        insideHost = insideHost || framed
         if (hit && hit !== el && insideHost !== true && !el.contains(hit) && !hit.contains(el)) {
           const hitName = hit.tagName + (hit.id ? '#' + hit.id : '') + (hit.className && typeof hit.className === 'string' ? '.' + hit.className.trim().split(/\s+/)[0] : '')
           return { ok: false, error: 'covered: ' + hitName + ' receives the click at the target center; dismiss the overlay or choose the visible control', errorClass: 'covered' }
@@ -509,7 +523,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
           const active = root && 'activeElement' in root ? root.activeElement : null
           const docActive = el.ownerDocument ? el.ownerDocument.activeElement : null
           const candidate = active !== el ? active : docActive
-          const textLike = node => node && (node.isContentEditable === true || node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color'].includes(String(node.type || '').toLowerCase())))
+          const textLike = node => node && node.disabled !== true && node.readOnly !== true && (node.isContentEditable === true || node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color'].includes(String(node.type || '').toLowerCase())))
           const focusMoved = (active !== before && active !== null) || (docActive !== beforeDoc && docActive !== null)
           if (active !== el && !(focusMoved && textLike(candidate))) el.focus()
         } else el.focus()
@@ -589,7 +603,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (!afterValue.includes(text)) return false
     return afterLength === beforeLength + text.length || afterValue === text || afterValue.includes(text)
   }
-
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */
   protected async scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
@@ -626,7 +639,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (value.ok !== true) throw new BrowserError(`browser: scroll failed: ${value.reason ?? 'unknown'}`, 'BROWSER_SCROLL_FAILED')
     this.record(s, 'scroll', { ...request }, true)
   }
-
   /** Press one named key (Enter/Tab/arrows/…) via CDP key events. */
   protected async key(session: BrowserSessionId, request: BrowserKeyRequest, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
@@ -663,7 +675,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     this.record(s, 'key', { key: request.key }, true)
   }
-
   /**
    * Fill a form's fields in one batch. Runs one page-context script that
    * resolves each field (selector, or name/label/placeholder among visible
@@ -695,7 +706,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     })
     return { fields: value.fields, submitted: value.submitted === true }
   }
-
   /**
    * Build an in-page async IIFE that locates ONE element by css/text/xpath
    * (polling until it appears or the budget runs out) and then runs `body`
@@ -782,7 +792,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     return value as Record<string, unknown>
   }
-
   /** Set one element's value (native setter + input/change, React-friendly). */
   protected async setValue(session: BrowserSessionId, request: BrowserSetValueRequest, signal?: AbortSignal): Promise<BrowserSetValueResult> {
     const s = this.session(session)
@@ -806,7 +815,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
       }
       const tag = el.tagName
       const type = (el.type || '').toLowerCase()
-
       ${TYPED_INPUT_VALIDATION_SOURCE}
       if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && el.disabled === true) return { ok: false, error: 'not_enabled: target is disabled; enable it or choose another control', errorClass: 'not_enabled', inputType: type || tag.toLowerCase() }
       if ((tag === 'INPUT' || tag === 'TEXTAREA') && el.readOnly === true) return { ok: false, error: 'not_editable: target is read-only; choose an editable input', errorClass: 'not_editable', inputType: type || tag.toLowerCase() }
@@ -858,7 +866,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
       ...sensitive ? { sensitive: true } : {},
     }
   }
-
   /** Check or uncheck one checkbox/radio. */
   protected async check(session: BrowserSessionId, request: BrowserCheckRequest, signal?: AbortSignal): Promise<{ readonly checked: boolean }> {
     const s = this.session(session)
@@ -886,7 +893,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     this.record(s, 'check', { target: request.target, checked: want }, true)
     return { checked: out.checked === true }
   }
-
   /** Select one option of a <select>, by value, visible text, or index. */
   protected async selectOption(session: BrowserSessionId, request: BrowserSelectRequest, signal?: AbortSignal): Promise<BrowserSelectResult> {
     const s = this.session(session)
@@ -920,7 +926,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     this.record(s, 'select', { target: request.target, optionValue: request.optionValue ?? null, optionText: request.optionText ?? null, optionIndex: request.optionIndex ?? null }, true)
     return { value: out.value as string, text: out.text as string }
   }
-
   /** Clear one input/textarea/contenteditable (or uncheck a checkbox/radio). */
   protected async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<import('../browser/types.ts').BrowserClearResult> {
     const s = this.session(session)
@@ -957,10 +962,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     this.record(s, 'clear', { target: request.target }, true)
     return { cleared: true, ...typeof out.method === 'string' ? { method: out.method } : {}, ...typeof out.readbackVerified === 'boolean' ? { readbackVerified: out.readbackVerified } : {}, ...typeof out.actualValue === 'string' ? { actualValue: out.actualValue } : {}, ...typeof out.inputType === 'string' ? { inputType: out.inputType } : {} }
   }
-
   /** Read one element's current value (for verification). */
-
-
   /**
    * Show the synthetic pointer on a view, unless the user switched it off. The
    * cursor is the "the agent has taken over this tab" signal, so it is painted
@@ -978,7 +980,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (this.executionSource !== undefined && !this.executionSource.live().preferences.ui.virtualCursor) return Promise.resolve()
     return paintCursor(handle, x, y, action, (target, expression) => handleSendEvaluate(target, expression), label, force)
   }
-
   /** Best-effort bounded wait for the click cursor paint before pointer dispatch. */
   private async showCursorSettled(handle: ElectronViewHandle, x: number, y: number, action: CursorAction, label?: string, force = false): Promise<void> {
     if (this.executionSource !== undefined && !this.executionSource.live().preferences.ui.virtualCursor) return

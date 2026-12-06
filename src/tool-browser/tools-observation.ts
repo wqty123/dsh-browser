@@ -275,17 +275,20 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const key = taskKey(exec)
       const session = await ensureSession(browser, state, key, agentOf(exec))
       let selector = typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
+      let scopeRootIndex: number | undefined
       if (args.ref !== undefined) {
         if (selector !== undefined) throw codedError('dsh_browser_snapshot:invalid_target: pass either selector or ref, not both', 'BROWSER_SNAPSHOT_INVALID_TARGET', 'invalid_target')
         const resolved = await resolveTargetRef(browser as never, state, key, session, { ref: args.ref }, exec.signal, 'dsh_browser_snapshot')
         if (resolved?.by !== 'css') throw codedError('dsh_browser_snapshot:invalid_ref_root: this ref has no selector evidence for subtree observation; use selector or capture a fresh snapshot/a11y', 'BROWSER_SNAPSHOT_INVALID_REF_ROOT', 'invalid_ref_root')
         selector = resolved.value
+        scopeRootIndex = resolved.rootIndex
       }
       if (args.depth !== undefined && (typeof args.depth !== 'number' || !Number.isSafeInteger(args.depth) || args.depth < 0)) {
         throw codedError('dsh_browser_snapshot:invalid_depth: depth must be a non-negative integer', 'BROWSER_SNAPSHOT_INVALID_DEPTH', 'invalid_depth')
       }
       const snapshot = await browser.snapshot(session, {
         ...selector !== undefined ? { selector } : {},
+        ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
         ...typeof args.depth === 'number' ? { depth: args.depth } : {},
       }, exec.signal)
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
@@ -387,16 +390,19 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       let selector = typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
+      let scopeRootIndex: number | undefined
       if (args.ref !== undefined) {
         if (selector !== undefined) throw codedError('dsh_browser_a11y:invalid_target: pass either selector or ref, not both', 'BROWSER_A11Y_INVALID_TARGET', 'invalid_target')
         const resolved = await resolveTargetRef(browser as never, state, taskKey(exec), session, { ref: args.ref }, exec.signal, 'dsh_browser_a11y')
         if (resolved?.by !== 'css') throw codedError('dsh_browser_a11y:invalid_ref_root: this ref has no selector evidence for subtree observation; use selector or capture a fresh snapshot/a11y', 'BROWSER_A11Y_INVALID_REF_ROOT', 'invalid_ref_root')
         selector = resolved.value
+        scopeRootIndex = resolved.rootIndex
       }
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
         ...selector !== undefined ? { selector } : {},
+        ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
       }, exec.signal)
       const projectedNodes = result.nodes.map(n => projectNode(n)) as never
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch)
@@ -763,7 +769,6 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         maxNodes: 5000,
         ...typeof args.selector === 'string' && args.selector !== '' ? { selector: args.selector } : {},
       }, exec.signal)
-      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch)
       const contextFor = (index: number): string => {
         const node = result.nodes[index]
         const ancestors: string[] = []
@@ -805,10 +810,11 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           context: contextFor(index),
         })
       }
+      const cited = new Set(hits.map(hit => hit.ref))
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes.filter(node => cited.has(node.ref)), epoch)
       return { count: hits.length, ...(result.truncated === true || totalMatches > hits.length ? { truncated: true } : {}), hits }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_checkout_evidence',
     description: 'Read-only checkout evidence pack. Classifies the visible page as checkout/payment/challenge/not_checkout and returns exact origin, merchant host, visible total lines, payment/checkout control positions, payment-field kinds, risk signals and evidence. It never reads field values, fills payment data, clicks, submits, or executes payment. Use it before asking a human to evaluate or explicitly authorize a transaction.',
@@ -855,7 +861,6 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       throw new Error('dsh_browser_checkout_evidence: the page navigated while evidence was being read; refusing to mix merchants')
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_login_status',
     description: 'Read the visible sign-in surface without filling, submitting, or exposing any credential value. Classifies the page as authenticated, form, provider, code, challenge, user_control, rejected, failed, locked, or unknown when evidence supports it; returns the positions/descriptions of username, password, provider, and verification-code controls plus short evidence. Use it before requesting takeover or using a saved login, not as proof by itself.',
@@ -894,7 +899,6 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       return await probe<{ status: string; codeFields: Record<string, JsonValue>[]; evidence: string[]; exactOrigin: string; providerButtons: Record<string, JsonValue>[]; usernameField?: JsonValue; passwordField?: JsonValue }>(browser, session, 'loginStatus', [], exec.signal)
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_locate',
     description: 'Read-only semantic element location. Describe a visible control or text carrier in natural language; returns status, confidence, candidate refs and coordinates/descriptions without clicking or changing the page. Use it to evaluate whether a visual/semantic fallback is viable; ambiguous or not_visible means do not act.',
@@ -927,7 +931,6 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       return { status: String(result.status ?? 'not_visible'), confidence: Number(result.confidence ?? 0), candidates: candidates as never, evidence: (result.evidence ?? []) as string[] }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_state',
     description: 'One compact answer to "what is on screen": URL, title, load state, requests still in flight and how long the page has been quiet, plus the counts of inputs/buttons/links, scroll position, the viewport size and device pixel ratio, current selection and the first 400 characters of visible text. Use it before a full snapshot when you only need to know where you are, and after an action to see whether the page moved at all.',
@@ -993,6 +996,5 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       return { summary, evidence, ...cost !== undefined ? { snapshotCost: { ...cost } } : {} }
     },
   }))
-
   return tools
 }
