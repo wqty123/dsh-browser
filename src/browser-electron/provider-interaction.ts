@@ -401,7 +401,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     this.record(s, 'click', 'target' in request ? { target: request.target } : { x, y }, true)
   }
-
   /**
    * Click many points in order, once.
    *
@@ -470,7 +469,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     return { clicked }
   }
-
   /**
    * Type into the focused element, or focus a located element (css/text/xpath)
    * first and then insert the text.
@@ -503,15 +501,18 @@ export abstract class ProviderInteraction extends ProviderObservation {
         if (!editable) return { ok: false, error: 'not_editable: target is not a text-editable control; use click/key for buttons or choose an input', errorClass: 'not_editable' }
         if (editable) {
           // Clicking opens overlays; yield once so the page can move focus before insertion.
+          const root = typeof el.getRootNode === 'function' ? el.getRootNode() : el.ownerDocument
+          const before = root && 'activeElement' in root ? root.activeElement : null
+          const beforeDoc = el.ownerDocument ? el.ownerDocument.activeElement : null
           el.click()
           await new Promise(resolve => setTimeout(resolve, 0))
-          const root = typeof el.getRootNode === 'function' ? el.getRootNode() : el.ownerDocument
           const active = root && 'activeElement' in root ? root.activeElement : null
           const docActive = el.ownerDocument ? el.ownerDocument.activeElement : null
-          if (active !== el) el.focus()
-        } else {
-          el.focus()
-        }
+          const candidate = active !== el ? active : docActive
+          const textLike = node => node && (node.isContentEditable === true || node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color'].includes(String(node.type || '').toLowerCase())))
+          const focusMoved = (active !== before && active !== null) || (docActive !== beforeDoc && docActive !== null)
+          if (active !== el && !(focusMoved && textLike(candidate))) el.focus()
+        } else el.focus()
         return { ok: true }
       `)
       const locateTab = this.activeTab(s)
@@ -574,7 +575,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     this.record(s, 'type', { text, ...hasTarget ? { target: request.target } : {} }, true)
     return { ...focused?.sensitive === true ? { sensitive: true } : {}, ...readbackVerified !== undefined ? { readbackVerified } : {}, ...actualValue !== undefined ? { actualValue } : {} }
   }
-
   /** Compare a bounded editable readback with the requested text without exposing password values. */
   private verifyTypeReadback(before: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null, text: string, after: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null): boolean | undefined {
     if (after === null || typeof after !== 'object') return undefined
