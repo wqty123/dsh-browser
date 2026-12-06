@@ -4,7 +4,7 @@
  */
 
 import { taskKey } from './state.ts'
-import { observedEffect, scanProbeRoots } from './probe-client.ts'
+import { observedEffect } from './probe-client.ts'
 import type { JsonValue } from './download-handoff.ts'
 import { latestObservationRefs, rememberObservationRefs } from './refs.ts'
 
@@ -49,7 +49,6 @@ export async function interactionEffect(
   try {
     const prior = latestObservationRefs(state, taskKey(exec), session)
     const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, signal).catch(() => undefined)
-    const beforeMutationGeneration = await scanProbeRoots(browser, session, signal)
     const snapshot = await browser.snapshot(session, signal)
     // Keep ref numbers stable for controls that survived the action. Raw snapshots always number
     // rows from 1, so copying those numbers after an insertion would silently reassign a citation the
@@ -86,9 +85,7 @@ export async function interactionEffect(
         ...row.frame === true ? { frame: true } : {},
       })
     }
-    const mutationGeneration = rememberedRows.length === 0 ? undefined : await scanProbeRoots(browser, session, signal)
-    if (beforeMutationGeneration !== undefined && mutationGeneration !== undefined && beforeMutationGeneration !== mutationGeneration) throw new Error('stale_observation: the DOM changed while the post-action snapshot was captured; capture a fresh snapshot before acting')
-    rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch, undefined, mutationGeneration)
+    rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch, undefined, snapshot.mutationGeneration)
     const refs = allChanges.slice(0, 8)
     return {
       ...effect,

@@ -117,6 +117,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
       // browser forbids reading them, and so does this snapshot). Elements
       // inside iframes carry a frame flag so the model knows DOM selectors
       // are frame-scoped; coordinates below are always top-document.
+      const probeMutationGeneration = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.mutationGeneration === 'number' ? value.mutationGeneration : null } catch { return null } }
+      const beforeMutationGeneration = probeMutationGeneration()
       const SELECTOR = 'input, textarea, select, button, a[href], [role="button"], [role="searchbox"], [contenteditable="true"]'
       const rootIndexes = new Map(__dshRoots().map((root, index) => [root, index]))
       const rootIndexFor = el => rootIndexes.get(el.getRootNode())
@@ -241,10 +243,13 @@ export abstract class ProviderObservation extends ProviderNavigation {
         const view = window.innerWidth * window.innerHeight
         if (count > 0 && view > 0 && area / view >= 0.1) canvas = true
       }
+      const afterMutationGeneration = probeMutationGeneration()
+      if (beforeMutationGeneration !== null && afterMutationGeneration !== null && beforeMutationGeneration !== afterMutationGeneration) throw new Error('stale_observation: the DOM changed while the snapshot was captured; retry observation')
       return {
         url,
         title,
         elements: out,
+        ...afterMutationGeneration !== null ? { mutationGeneration: afterMutationGeneration } : {},
         truncated: out.length >= cap,
         challenge,
         ...blankPage === true
@@ -318,6 +323,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const maxNodes = ${String(maxNodes)}
       const scopeSelector = ${JSON.stringify(selector ?? '')}
       const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
+      const probeMutationGeneration = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.mutationGeneration === 'number' ? value.mutationGeneration : null } catch { return null } }
+      const beforeMutationGeneration = probeMutationGeneration()
       const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE'])
       const ACTIONABLE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'slider', 'spinbutton', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'switch', 'option', 'summary', 'treeitem', 'scrollbar'])
       const CONTENT_NAMED = new Set(['button', 'link', 'heading', 'summary', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'treeitem', 'option', 'listitem', 'switch', 'checkbox', 'radio', 'searchbox', 'textbox'])
@@ -543,7 +550,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
       } else {
         walkWithin(document, false, 0)
       }
-      return { url: location.href, title: document.title || undefined, count: out.length, nodes: out, truncated: out.length >= maxNodes }
+      const afterMutationGeneration = probeMutationGeneration()
+      if (beforeMutationGeneration !== null && afterMutationGeneration !== null && beforeMutationGeneration !== afterMutationGeneration) throw new Error('stale_observation: the DOM changed while accessibility capture ran; retry observation')
+      return { url: location.href, title: document.title || undefined, count: out.length, nodes: out, truncated: out.length >= maxNodes, ...afterMutationGeneration !== null ? { mutationGeneration: afterMutationGeneration } : {} }
     })()`
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     let result: { ok: true; value: unknown } | { ok: false; exception: string }

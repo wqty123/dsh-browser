@@ -539,6 +539,8 @@ export interface BrowserSnapshotResult {
   readonly elements: readonly BrowserSnapshotElement[]
   /** True when the snapshot was truncated (element cap reached). */
   readonly truncated: boolean
+  /** Probe mutation generation captured atomically with these rows, when available. */
+  readonly mutationGeneration?: number
   /** Human-verification challenge blocking the page, when one is detected. */
   readonly challenge?: BrowserChallenge
   /**
@@ -633,6 +635,8 @@ export interface BrowserA11yResult {
   readonly nodes: readonly BrowserA11yNode[]
   /** True when the result was truncated (maxNodes reached). */
   readonly truncated: boolean
+  /** Probe mutation generation captured atomically with these nodes, when available. */
+  readonly mutationGeneration?: number
 }
 
 /**
