@@ -164,7 +164,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { restrictedTo: current === undefined ? [] : [...current] }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_fill_saved_login',
     description: 'Fill the single saved login matching the active page exact origin after fresh human approval. Never returns or exposes the password, never lists accounts, never submits the form, and refuses ambiguous accounts, cross-origin frames, navigation changes, and hosts without user approval. Available only when settings credentials.agentPasswordFill is "confirm" and arbitrary JavaScript execution is off.',
@@ -225,7 +224,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { filled: true, fields: [value.username === true ? 'username' : undefined, 'password'].filter((field): field is string => field !== undefined), submitted: false }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_auth',
     description: 'Export or restore the session\'s cookies (login state) through an opaque credential handle: "flush" returns a short-lived handle without exposing cookie names or values, "restore" imports that handle (e.g. after the host restarted), and "revoke" invalidates it. Works on all carriers. Refused when the credential switch is off.',
@@ -281,7 +279,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { restored }
     },
   }))
-
   // Observation, assertion and batch work share one page-side probe installed through execute.
 
   tools.push(defineTool({
