@@ -85,7 +85,7 @@ export async function interactionEffect(
         ...row.frame === true ? { frame: true } : {},
       })
     }
-    const mutationGeneration = await scanProbeRoots(browser, session, signal)
+    const mutationGeneration = rememberedRows.length === 0 ? undefined : await scanProbeRoots(browser, session, signal)
     rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch, undefined, mutationGeneration)
     const refs = allChanges.slice(0, 8)
     return {
