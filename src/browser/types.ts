@@ -268,6 +268,10 @@ export interface BrowserFillField {
   readonly placeholder?: string
   /** Field kind; defaults to text. */
   readonly kind?: 'text' | 'textarea' | 'checkbox' | 'radio' | 'select'
+  /** Internal observation citation: deep-DOM root index that owns selector/name evidence. */
+  readonly rootIndex?: number
+  /** Internal observation citation: 0-based occurrence among equivalent matches in that root. */
+  readonly index?: number
   /** Value to set: string, number, or boolean (checkbox/radio). For a
    *  multi-select or radio group, the option value (or visible text). */
   readonly value: string | number | boolean
@@ -516,6 +520,8 @@ export interface BrowserSnapshotElement {
 export interface BrowserSnapshotRequest {
   /** CSS selector limiting collection to matching region(s), including open-shadow/iframe traversal. */
   readonly selector?: string
+  /** Internal observation citation: deep-DOM root index in which selector is scoped. */
+  readonly rootIndex?: number
   /** Maximum DOM depth below the scoped root; omitted means unlimited. */
   readonly depth?: number
 }
@@ -605,6 +611,8 @@ export interface BrowserA11yNode {
 
 /** A11y tree request: what to include, where to look, and how many nodes to return. */
 export interface BrowserA11yRequest {
+  /** Internal observation citation: deep-DOM root index in which selector is scoped. */
+  readonly rootIndex?: number
   /** Include hidden elements (display:none, hidden, aria-hidden). Default false. */
   readonly includeHidden?: boolean
   /** Maximum nodes returned. Default 500; clamped to 10-5000. */

@@ -33,7 +33,7 @@ import { fetchScript } from './page-probe-fetch.ts'
 import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 19
+export const PROBE_VERSION = 20
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -261,9 +261,17 @@ ${TARGET_RESOLUTION_SOURCE}
     }
     const observer = new MutationObserver((mutations) => {
       if (!mutations.some(relevantMutation)) return
-      state.lastMutationAt = Date.now(); state.mutationGeneration += 1; scanHumanDocuments()
+      state.lastMutationAt = Date.now(); state.mutationGeneration += 1; scanHumanDocuments(); observeMutationRoots()
     })
-    observer.observe(document.documentElement || document, { subtree: true, childList: true, attributes: true })
+    const observedRoots = []
+    const observeMutationRoots = () => {
+      for (const root of __dshRoots()) {
+        if (observedRoots.indexOf(root) !== -1) continue
+        observedRoots.push(root)
+        observer.observe(root, { subtree: true, childList: true, attributes: true })
+      }
+    }
+    observeMutationRoots()
     restore.push(() => observer.disconnect())
   } catch (error) { /* no observer: quiet time falls back to network only */ }
 

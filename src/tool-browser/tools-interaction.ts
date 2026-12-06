@@ -138,8 +138,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         if (!value.ok) return [{ type: 'text', text: `Exception: ${value.exception}` }]
         const rendered = String(value.value ?? '')
         const cap = 50_000
-        const text = rendered.length > cap
-          ? `Result: ${rendered.slice(0, cap)}\n(result truncated at ${cap} of ${rendered.length} characters — return a smaller value, or write it with dsh_browser_execute + a variable)`
+        const total = typeof value.valueChars === 'number' ? value.valueChars : rendered.length
+        const text = value.truncated === true
+          ? `Result: ${rendered}\n(result truncated at ${cap} of ${total} characters — return a smaller value, or write it with dsh_browser_execute + a variable)`
           : `Result: ${rendered}`
         return [{ type: 'text', text }]
       },
@@ -331,7 +332,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return { typed: true, method: 'key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_scroll',
     description: 'Scroll the shared-browser page: by pixel deltas (deltaX/deltaY), to a CSS selector\'s element, or to the top/bottom. Use to reveal below-the-fold content before snapshotting or clicking.',
@@ -364,7 +364,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return { scrolled: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'scroll', target: args.selector ?? (args.toTop === true ? 'top' : args.toBottom === true ? 'bottom' : { deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 }) }, exec.signal) }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_key',
     description: 'Press one named key in the shared-browser page (Enter, Tab, Escape, Backspace, Delete, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, Space). Use after focusing an input to submit a chat box (Enter), move focus (Tab), or navigate a list (arrows).',
@@ -387,7 +386,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return { pressed: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'key', target: args.key }, exec.signal) }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_fill',
     description: 'Fill one or more form fields by intent. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the executor chooses the control-specific setter and fires input/change events so controlled inputs update. Use a one-item fields array for a single field, type for key-by-key/autocomplete behavior, and set_value only when you specifically need the single-control native-setter primitive. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
@@ -463,7 +461,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       if (requested.length > maxFillFields) {
         throw codedError(`dsh_browser_fill:too_many_fields: ${requested.length} fields in one call exceeds the ${maxFillFields}-field limit; split it into several calls so each one can report per-field results instead of timing out as a batch`, 'BROWSER_FILL_TOO_MANY_FIELDS', 'too_many_fields')
       }
-      const fields: Array<{ selector?: string; name?: string; label?: string; placeholder?: string; kind?: 'text' | 'textarea' | 'checkbox' | 'radio' | 'select'; value: string | boolean | number }> = []
+      const fields: Array<{ selector?: string; name?: string; label?: string; placeholder?: string; kind?: 'text' | 'textarea' | 'checkbox' | 'radio' | 'select'; rootIndex?: number; index?: number; value: string | boolean | number }> = []
       for (const f of requested as Array<{ selector?: string; name?: string; label?: string; placeholder?: string; kind?: string; value?: string; ref?: unknown }>) {
         // A missing value is a caller mistake, not a request to clear the field. Turning
         // it into '' silently unchecks a checkbox or empties a text input while the tool
@@ -475,11 +473,14 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         }
         let selector = f.selector
         let label = f.label
+        let rootIndex: number | undefined
+        let occurrenceIndex: number | undefined
         if (f.ref !== undefined) {
           const resolved = await resolveTargetRef(browser as never, state, taskKey(exec), session, { ref: f.ref }, exec.signal, 'dsh_browser_fill')
-          if (resolved?.index !== undefined) throw codedError('dsh_browser_fill:ambiguous_ref: this ref resolves to a duplicate semantic target in batch fill; use dsh_browser_set_value with the same ref so the occurrence index is preserved', 'BROWSER_FILL_AMBIGUOUS_REF', 'ambiguous_ref')
           if (resolved?.by === 'css') selector = resolved.value
           else if (resolved !== undefined) label = resolved.value
+          rootIndex = resolved?.rootIndex
+          occurrenceIndex = resolved?.index
         }
         fields.push({
           ...selector !== undefined ? { selector } : {},
@@ -487,6 +488,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           ...label !== undefined ? { label } : {},
           ...f.placeholder !== undefined ? { placeholder: f.placeholder } : {},
           ...f.kind !== undefined ? { kind: f.kind as 'text' | 'textarea' | 'checkbox' | 'radio' | 'select' } : {},
+          ...rootIndex !== undefined ? { rootIndex } : {},
+          ...occurrenceIndex !== undefined ? { index: occurrenceIndex } : {},
           value: parseFillValue(f.value),
         })
       }
@@ -892,7 +895,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return grantEvidence(grant)
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_upload',
     description: 'Put a granted workspace file into a file input on the page. Prefer fileId from dsh_browser_file_grant; path remains accepted for compatibility and is treated as a one-task implicit grant. The file is rebuilt in the page as a File and attached through a DataTransfer, so input.files and drop handlers see it; change is fired. The result includes opaque file evidence (hash, size, origin), never the local path or file contents.',
@@ -962,7 +964,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         : { ok: false, reason: String(parsed.reason ?? 'unknown'), file: fileEvidence, ...effect }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_hover',
     description: 'Scroll an element into view by snapshot/a11y ref or css/text/xpath and move the browser pointer to its centre. Supports CSS hover styles and JavaScript mouseover handlers. Use before reading or clicking a hover menu.',
@@ -995,6 +996,5 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return { hovered: fired === true, at, ...await interactionEffect(browser, state, exec, session, before, { action: 'hover', target }, exec.signal) }
     },
   }))
-
   return tools
 }

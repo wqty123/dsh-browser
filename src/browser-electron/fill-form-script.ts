@@ -15,6 +15,8 @@ export function fillFormScript(request: BrowserFillRequest): string {
       // The value stays a string or null (never undefined): the in-page check tests truthiness,
       // and JSON drops an undefined member entirely, which is the same thing here.
       kind: f.kind ?? null,
+      rootIndex: f.rootIndex ?? null,
+      index: f.index ?? null,
       value: f.value,
     })))
     const submitFlag = request.submit === true
@@ -72,11 +74,15 @@ export function fillFormScript(request: BrowserFillRequest): string {
       }
       const roots = allRoots()
       const candidates = (spec) => {
+        const useRoots = typeof spec.rootIndex === 'number' && Number.isInteger(spec.rootIndex) && spec.rootIndex >= 0
+          ? roots.slice(spec.rootIndex, spec.rootIndex + 1)
+          : roots
         const all = spec.selector
-          ? roots.flatMap(root => [...root.querySelectorAll(spec.selector)])
-          : roots.flatMap(root => [...root.querySelectorAll('input, textarea, select, [contenteditable="true"]')]).filter(el => matches(el, spec))
+          ? useRoots.flatMap(root => [...root.querySelectorAll(spec.selector)])
+          : useRoots.flatMap(root => [...root.querySelectorAll('input, textarea, select, [contenteditable="true"]')]).filter(el => matches(el, spec))
         const vis = all.filter(visible)
-        return vis.length > 0 ? vis : all
+        const pool = vis.length > 0 ? vis : all
+        return typeof spec.index === 'number' && Number.isInteger(spec.index) && spec.index >= 0 ? pool.slice(spec.index, spec.index + 1) : pool
       }
       for (const spec of specs) {
         let els

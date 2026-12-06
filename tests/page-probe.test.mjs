@@ -825,3 +825,19 @@ test('probe secret redaction keeps whitespace escapes in generated page code', (
   assert.ok(PROBE_INSTALL_SCRIPT.includes('\\s*:\\s*'))
   assert.ok(PROBE_INSTALL_SCRIPT.includes('bearer\\s+'))
 })
+
+test('mutation observation includes open shadow roots', () => {
+  const observed = []
+  class CapturingMutationObserver {
+    constructor(callback) { this.callback = callback }
+    observe(target) { observed.push(target) }
+    disconnect() {}
+  }
+  const page = makePage({ MutationObserver: CapturingMutationObserver })
+  const shadow = { nodeType: 11, querySelectorAll: () => [] }
+  const host = { tagName: 'DIV', shadowRoot: shadow, querySelectorAll: () => [] }
+  page.document.querySelectorAll = selector => selector === '*' ? [host] : []
+  vm.runInNewContext(PROBE_INSTALL_SCRIPT, page, { filename: 'page-probe.js' })
+  assert.ok(observed.includes(page.document), 'the top document is observed')
+  assert.ok(observed.includes(shadow), 'the open shadow root is observed')
+})

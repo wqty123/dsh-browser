@@ -84,10 +84,11 @@ test('execute caps oversized string results with explicit truncation evidence', 
 
 test('autocomplete suggestion selection accepts calendar gridcells', async () => {
   const browser = {
-    a11y: async () => ({ nodes: [{ role: 'gridcell', name: '15', selector: '[data-day="15"]', states: [] }] }),
+    a11y: async () => ({ nodes: [{ role: 'gridcell', name: '15', selector: '[data-day="15"]', states: [], rootIndex: 2 }] }),
     click: async (_session, request) => { clicked.push(request) },
   }
   const clicked = []
   const selected = await selectAutocompleteSuggestion(browser, 'session-1', '15')
   assert.deepEqual(selected, { label: '15', selector: '[data-day="15"]' })
+  assert.equal(clicked[0].target.rootIndex, 2)
 })

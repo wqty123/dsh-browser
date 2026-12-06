@@ -107,6 +107,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
     }
     const script = `(() => {${DEEP_DOM_SOURCE}
       const scopeSelector = ${JSON.stringify(request.selector ?? '')}
+      const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
       const depthLimit = ${JSON.stringify(request.depth)}
       const cap = ${String(this.snapshotMaxElements)}
       const url = location.href
@@ -154,7 +155,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         for (let node = el; node && node.nodeType === 1 && node.tagName !== 'HTML'; node = node.parentElement) {
           let part = node.tagName.toLowerCase()
           if (node === el && node.name) part += '[name=' + JSON.stringify(node.name) + ']'
-          const parent = node.parentElement
+          const parent = node.parentElement || (node.parentNode && node.parentNode.nodeType === 11 ? node.parentNode : null)
           if (parent) {
             const same = Array.from(parent.children).filter(child => child.tagName === node.tagName)
             if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')'
@@ -164,7 +165,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
         return parts.join('>')
       }
       const out = []
-      const scopes = scopeSelector === '' ? [document] : __dshQueryAll(scopeSelector)
+      const scopeSearchRoots = typeof scopeRootIndex === 'number' && Number.isInteger(scopeRootIndex) && scopeRootIndex >= 0 ? __dshRoots().slice(scopeRootIndex, scopeRootIndex + 1) : __dshRoots()
+      const scopes = scopeSelector === '' ? [document] : scopeSearchRoots.flatMap(root => [...root.querySelectorAll(scopeSelector)])
       if (scopeSelector !== '' && scopes.length === 0) return { url, title, elements: [], truncated: false, note: 'snapshot selector matched no region; re-observe or broaden selector' }
       const inScope = el => scopes.some(root => root === document ? true : root === el || root.contains(el) || depthWithin(el, root) >= 0 || (root.contentDocument && el.ownerDocument === root.contentDocument))
       const depthWithin = (el, root) => {
@@ -313,6 +315,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const includeHidden = ${String(includeHidden)}
       const maxNodes = ${String(maxNodes)}
       const scopeSelector = ${JSON.stringify(selector ?? '')}
+      const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
       const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE'])
       const ACTIONABLE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'slider', 'spinbutton', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'switch', 'option', 'summary', 'treeitem', 'scrollbar'])
       const CONTENT_NAMED = new Set(['button', 'link', 'heading', 'summary', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'treeitem', 'option', 'listitem', 'switch', 'checkbox', 'radio', 'searchbox', 'textbox'])
@@ -456,7 +459,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         for (let node = el; node && node.nodeType === 1 && node.tagName !== 'HTML'; node = node.parentElement) {
           let part = node.tagName.toLowerCase()
           if (node === el && node.name) part += '[name=' + JSON.stringify(node.name) + ']'
-          const parent = node.parentElement
+          const parent = node.parentElement || (node.parentNode && node.parentNode.nodeType === 11 ? node.parentNode : null)
           if (parent) {
             const same = Array.from(parent.children).filter(child => child.tagName === node.tagName)
             if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')'
@@ -510,7 +513,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         // Validate once against the top document: a selector that cannot parse is a bad argument,
         // not an empty tree. Collection below evaluates it inside every reachable root as well.
         document.querySelectorAll(scopeSelector)
-        const entries = []
+        let entries = []
         const collectRoots = (root, inFrame, baseDepth) => {
           if (seen.has(root)) return
           seen.add(root)
@@ -523,6 +526,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           }
         }
         collectRoots(document, false, 0)
+        if (typeof scopeRootIndex === 'number' && Number.isInteger(scopeRootIndex) && scopeRootIndex >= 0) entries = entries.filter(entry => rootIndexes.get(entry.root) === scopeRootIndex)
         seen.clear()
         const scopes = []
         for (const entry of entries) {

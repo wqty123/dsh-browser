@@ -92,7 +92,7 @@ export function rememberObservationRefs(
     if (selector !== undefined) {
       targets.set(row.ref, { by: 'css', value: selector, ...occurrence > 1 ? { index: occurrence - 1 } : {}, ...rootIndex !== undefined ? { rootIndex } : {} })
     } else if (label !== '') {
-      targets.set(row.ref, { by: 'text', value: label, ...occurrence > 1 ? { index: occurrence - 1 } : {} })
+      targets.set(row.ref, { by: 'text', value: label, ...occurrence > 1 ? { index: occurrence - 1 } : {}, ...rootIndex !== undefined ? { rootIndex } : {} })
     }
   }
   const cacheKey = keyFor(task, session)

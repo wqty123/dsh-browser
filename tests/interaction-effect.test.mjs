@@ -141,3 +141,19 @@ test('interactionEffect does not reuse raw ref numbers after navigation or acros
   }), st2, undefined, 's', beforeFingerprint, { action: 'click' })
   assert.equal(crossRoot.state.refs[0].ref, 2)
 })
+
+
+test('interactionEffect reports a fresh ref for the second indistinguishable duplicate', async () => {
+  const st = state()
+  rememberObservationRefs(st, 'default', 's', 'https://example.com/', 'snapshot', [
+    { ref: 1, kind: 'button', label: 'Same', selector: 'button:nth-of-type(1)' },
+  ])
+  const result = await interactionEffect(browserWithSnapshot({
+    url: 'https://example.com/', truncated: false,
+    elements: [
+      { ref: 1, kind: 'button', label: 'Same', selector: 'button:nth-of-type(1)', x: 1, y: 1 },
+      { ref: 2, kind: 'button', label: 'Same', selector: 'button:nth-of-type(1)', x: 2, y: 1 },
+    ],
+  }), st, undefined, 's', beforeFingerprint, { action: 'click' })
+  assert.deepEqual(result.state.refs.map(row => [row.ref, row.change]), [[2, 'new']])
+})

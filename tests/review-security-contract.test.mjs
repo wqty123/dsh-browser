@@ -122,3 +122,51 @@ test('find regex execution is bounded outside the host event loop', async () => 
   const hit = await tools.get('dsh_browser_find').execute({ regex: '^a+b$' }, exec)
   assert.equal(hit.count, 1)
 })
+
+
+test('failed find does not replace prior snapshot refs', async () => {
+  const longName = 'a'.repeat(1000) + 'b'
+  const clicks = []
+  const browser = {
+    ...baseBrowser(async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '1' }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({ url: 'https://example.test/', lastMutationAt: 0 }) }
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      return { ok: true, value: '1' }
+    }),
+    snapshot: async () => ({ url: 'https://example.test/', title: 'Example', truncated: false, elements: [{ ref: 1, kind: 'button', label: 'Save', selector: 'body>button', x: 1, y: 1 }] }),
+    a11y: async () => ({ url: 'https://example.test/', title: 'Example', count: 1, truncated: false, nodes: [{ ref: 1, role: 'button', name: longName, states: [], depth: 0, tag: 'button', selector: 'body>button', x: 1, y: 1 }] }),
+    click: async (_session, request) => { clicks.push(request) },
+  }
+  const { tools } = mount(browser)
+  const exec = { agent: { id: 'find-cache-review', effect: () => undefined } }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  await tools.get('dsh_browser_snapshot').execute({}, exec)
+  await assert.rejects(tools.get('dsh_browser_find').execute({ regex: '(a+)+$' }, exec), /invalid_regex|timed out/)
+  await tools.get('dsh_browser_click').execute({ target: { ref: 1 } }, exec)
+  assert.equal(clicks[0].target.value, 'body>button')
+})
+
+test('ref-scoped observations and fill preserve the deep root citation', async () => {
+  const a11yRequests = []
+  const fillRequests = []
+  const browser = {
+    ...baseBrowser(async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '1' }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({ url: 'https://example.test/', lastMutationAt: 0 }) }
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      return { ok: true, value: '1' }
+    }),
+    snapshot: async () => ({ url: 'https://example.test/', title: 'Example', truncated: false, elements: [{ ref: 1, kind: 'input', label: 'Email', selector: 'input[name="email"]', rootIndex: 2, x: 1, y: 1 }] }),
+    a11y: async (_session, request) => { a11yRequests.push(request); return { url: 'https://example.test/', title: 'Example', count: 0, truncated: false, nodes: [] } },
+    fillForm: async (_session, request) => { fillRequests.push(request); return { fields: [], submitted: false } },
+  }
+  const { tools } = mount(browser)
+  const exec = { agent: { id: 'root-scope-review', effect: () => undefined } }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  await tools.get('dsh_browser_snapshot').execute({}, exec)
+  await tools.get('dsh_browser_fill').execute({ fields: [{ ref: 1, value: 'a@example.test' }] }, exec)
+  assert.equal(fillRequests[0].fields[0].rootIndex, 2)
+  await tools.get('dsh_browser_a11y').execute({ ref: 1 }, exec)
+  assert.equal(a11yRequests[0].rootIndex, 2)
+})
