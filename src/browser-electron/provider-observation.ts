@@ -162,6 +162,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           }
           parts.unshift(part)
         }
+        if (parts.length === 0) return ':scope'
         const anchor = el.getRootNode && el.getRootNode().nodeType === 11 ? ':host>' : ':scope>'
         return anchor + parts.join('>')
       }
@@ -467,6 +468,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           }
           parts.unshift(part)
         }
+        if (parts.length === 0) return ':scope'
         const anchor = el.getRootNode && el.getRootNode().nodeType === 11 ? ':host>' : ':scope>'
         return anchor + parts.join('>')
       }

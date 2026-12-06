@@ -319,17 +319,17 @@ export abstract class ProviderInteraction extends ProviderObservation {
         let insideHost = false
         for (let root = el.getRootNode && el.getRootNode(); root && root.host; root = root.host.getRootNode()) insideHost = insideHost || hit === root.host
         const inShadowChain = (node, leaf) => { for (let root = leaf.getRootNode && leaf.getRootNode(); root && root.host; root = root.host.getRootNode()) if (node === root.host) return true; return false }
-        const preciseShadowHit = (node, leaf, x, y) => {
-          let hit = node
-          for (let root = leaf.getRootNode && leaf.getRootNode(); root && root.host; root = root.host.getRootNode()) if (hit === root.host && typeof root.elementFromPoint === 'function') hit = root.elementFromPoint(x, y) || hit
-          return hit
+        const composedContains = (host, node) => {
+          for (let current = node; current;) { if (current === host) return true; current = current.assignedSlot || current.parentNode || ((current.getRootNode && current.getRootNode().host) || null) }
+          return false
         }
+        const preciseShadowHit = (node, leaf, x, y) => { let hit = node; for (let root = leaf.getRootNode && leaf.getRootNode(); root && root.host; root = root.host.getRootNode()) if (hit === root.host && typeof root.elementFromPoint === 'function') hit = root.elementFromPoint(x, y) || hit; return hit }
         let framed = false
         if (el.ownerDocument !== document) {
           const local = el.getBoundingClientRect()
           let framePointX = local.x + local.width / 2, framePointY = local.y + local.height / 2
           const innerHit = preciseShadowHit(el.ownerDocument.elementFromPoint(Math.round(framePointX), Math.round(framePointY)), el, Math.round(framePointX), Math.round(framePointY))
-          if (innerHit && innerHit !== el && !el.contains(innerHit) && !innerHit.contains(el) && !inShadowChain(innerHit, el)) return { ok: false, error: 'covered: ' + innerHit.tagName + (innerHit.id ? '#' + innerHit.id : '') + ' receives the click inside the iframe; dismiss the overlay or choose the visible control', errorClass: 'covered' }
+          if (innerHit && innerHit !== el && !composedContains(el, innerHit) && !innerHit.contains(el) && !inShadowChain(innerHit, el)) return { ok: false, error: 'covered: ' + innerHit.tagName + (innerHit.id ? '#' + innerHit.id : '') + ' receives the click inside the iframe; dismiss the overlay or choose the visible control', errorClass: 'covered' }
           for (let frame = el.ownerDocument.defaultView && el.ownerDocument.defaultView.frameElement; frame; frame = frame.ownerDocument.defaultView && frame.ownerDocument.defaultView.frameElement) {
             framed = true
             const fr = frame.getBoundingClientRect()
@@ -340,7 +340,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
           }
         }
         insideHost = insideHost || framed
-        if (hit && hit !== el && insideHost !== true && !el.contains(hit) && !hit.contains(el)) {
+        if (hit && hit !== el && insideHost !== true && !composedContains(el, hit) && !hit.contains(el)) {
           const hitName = hit.tagName + (hit.id ? '#' + hit.id : '') + (hit.className && typeof hit.className === 'string' ? '.' + hit.className.trim().split(/\s+/)[0] : '')
           return { ok: false, error: 'covered: ' + hitName + ' receives the click at the target center; dismiss the overlay or choose the visible control', errorClass: 'covered' }
         }

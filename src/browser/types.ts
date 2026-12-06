@@ -479,7 +479,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'forward' }
 
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
-export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary'
+export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary' | 'scanRoots'
   | 'findText' | 'hoverAt' | 'setDialogPolicy' | 'dialogStatus' | 'setNetworkBodyCapture' | 'networkCursor' | 'dataSources' | 'loginStatus' | 'checkoutEvidence' | 'locate'
 
 /**

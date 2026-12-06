@@ -2,7 +2,6 @@
  * Observation tools: snapshots, accessibility, content, scrape, screenshot, state, find, challenge.
  * @module dsh-browser/tool-browser/tools-observation
  */
-
 import { annotationLines, clearAnnotations, drawAnnotations, type ScreenshotAnnotation } from './screenshot-annotations.ts'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { SCREENSHOT_MAX_WIDTH, SCREENSHOT_MAX_HEIGHT, screenshotDimension, screenshotBytes, screenshotVisionEnabled, saveScreenshotImage } from './screenshot-image.ts'
@@ -11,7 +10,7 @@ import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeRepor
 import { NODE_ITEM_SCHEMA, projectElement, projectNode } from './element-fields.ts'
 import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
-import { installProbe, probe, pageOperationValue, type ProbeRow } from './probe-client.ts'
+import { installProbe, probe, pageOperationValue, scanProbeRoots, type ProbeRow } from './probe-client.ts'
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { codedError } from './errors.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
@@ -21,7 +20,6 @@ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
 import type { JsonValue } from './download-handoff.ts'
-
 /**
  * Format a snapshot element list for the model.
  *
@@ -62,7 +60,6 @@ export function formatSnapshot(snapshot: {
   const banner = challengeBanner(snapshot.challenge)
   return `${header}\n\n${body}${tail}${banner}`
 }
-
 
 interface SnapshotRow {
   readonly ref: number
@@ -286,6 +283,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (args.depth !== undefined && (typeof args.depth !== 'number' || !Number.isSafeInteger(args.depth) || args.depth < 0)) {
         throw codedError('dsh_browser_snapshot:invalid_depth: depth must be a non-negative integer', 'BROWSER_SNAPSHOT_INVALID_DEPTH', 'invalid_depth')
       }
+      await scanProbeRoots(browser, session, exec.signal)
       const snapshot = await browser.snapshot(session, {
         ...selector !== undefined ? { selector } : {},
         ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
@@ -398,6 +396,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         selector = resolved.value
         scopeRootIndex = resolved.rootIndex
       }
+      await scanProbeRoots(browser, session, exec.signal)
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
@@ -764,6 +763,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       const requestedResults = Number(args.maxResults ?? (args.all === true ? 50 : 5))
       const maxResults = Number.isFinite(requestedResults) ? Math.max(1, Math.min(50, Math.floor(requestedResults))) : 5
+      await scanProbeRoots(browser, session, exec.signal)
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         maxNodes: 5000,

@@ -9,7 +9,7 @@ import { assertAllowed, agentOf, taskKey, ensureSession, executionSnapshotFor, t
 import { BrowserToolError } from './errors.ts'
 import { regexMatchesBounded } from './safe-regex.ts'
 import { credentialSurrogates } from '../browser/credentials.ts'
-import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, pageFingerprint, effectText, type ProbeRow, runChecks } from './probe-client.ts'
+import { pageValue, pageOperationValue, installProbe, probe, probeLive, scanProbeRoots, pause, poll, pageFingerprint, effectText, type ProbeRow, runChecks } from './probe-client.ts'
 import { interactionEffect } from './interaction-effect.ts'
 import type { JsonValue } from './download-handoff.ts'
 import { formatSnapshot } from './tools-observation.ts'
@@ -912,6 +912,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             }
             detail = `${result.checks.length} check(s) passed`
           } else if (kind === 'snapshot') {
+            await scanProbeRoots(browser, session, exec.signal)
             const snapshot = await browser.snapshot(session, exec.signal)
             const projected = { url: snapshot.url, ...snapshot.title !== undefined ? { title: snapshot.title } : {}, elements: snapshot.elements.map(el => projectElement(el)) }
             const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
