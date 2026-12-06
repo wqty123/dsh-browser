@@ -181,6 +181,19 @@ test('web_fetch refresh of a deleted resource invalidates the cached success', a
   } finally { await fixture.close() }
 })
 
+
+test('web_fetch auto-detects JSON payloads served as text/plain', async () => {
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('{"items":[1,2,3]}')
+  })
+  try {
+    const out = await runWebFetch(spec(fixture.url))
+    assert.equal(out.format, 'json')
+    assert.deepEqual(out.json, { items: [1, 2, 3] })
+  } finally { await fixture.close() }
+})
+
 test('web_fetch JSON projection is deterministic and missing values are null', () => {
   assert.deepEqual(projectJson({ data: { items: [{ name: 'one' }] }, total: 1 }, {
     first: 'data.items[0].name',

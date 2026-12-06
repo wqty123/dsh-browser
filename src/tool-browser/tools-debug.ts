@@ -392,14 +392,15 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const useRegex = args.regex === true
       let matcher: RegExp | undefined
       if (useRegex && typeof args.filter === 'string' && args.filter !== '') {
-        if (args.filter.length > 200 || /\([^)]*[+*][^)]*\)[+*]/u.test(args.filter)) throw new Error('dsh_browser_network: invalid_regex: pattern is too long or uses nested quantifiers; use a simpler substring or regex')
+        const filterWithoutClasses = args.filter.replace(/\\.|\[(?:\\.|[^\\\]])*\]/gu, '')
+        if (args.filter.length > 200 || /\([^)]*[+*][^)]*\)[+*]/u.test(filterWithoutClasses)) throw new Error('dsh_browser_network: invalid_regex: pattern is too long or uses nested quantifiers; use a simpler substring or regex')
         try { matcher = new RegExp(args.filter, 'i') } catch (error) { throw new Error(`dsh_browser_network: invalid_regex: ${error instanceof Error ? error.message : String(error)}`) }
       }
       const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', useRegex ? '' : args.filter ?? '', 300], exec.signal)
       let entries = rows
       if (matcher !== undefined) entries = entries.filter(row => matcher.test(String(row.url ?? '')))
       if (args.source !== undefined) entries = entries.filter(row => String(row.kind) === String(args.source))
-      if (args.includeStatic !== true) entries = entries.filter(row => String(row.kind) !== 'resource')
+      if (args.includeStatic !== true && args.source === undefined) entries = entries.filter(row => String(row.kind) !== 'resource')
       if (args.onlyFailures === true) entries = entries.filter(row => Number(row.status) === 0 || Number(row.status) >= 400)
       const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 100))
       const project = (row: ProbeRow) => {
