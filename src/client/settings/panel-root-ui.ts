@@ -230,6 +230,26 @@ function SettingsRoot() {
     h(Dropdown, { key: "select", label: t(labelKey), value, options, disabled: busy, onChange }),
   ])
   const options = (prefix, values) => values.map(value => ({ value, label: t(prefix + value) }))
+  const proxyEditor = h("div", { key: "network.webFetchProxyUrl", className: "dsh-bb-row", style: styles.row }, [
+    h("span", { key: "text", style: styles.label }, [
+      h("span", { key: "label" }, t("network.webFetchProxyUrl")),
+      h("span", { key: "hint", style: styles.hint }, t("network.webFetchProxyUrl.hint")),
+    ]),
+    h("input", {
+      key: "input",
+      type: "text",
+      style: styles.input,
+      defaultValue: settings.network?.webFetchProxyUrl ?? "",
+      disabled: busy,
+      placeholder: "http://proxy.example:8080",
+      "aria-label": t("network.webFetchProxyUrl"),
+      onKeyDown: event => { if (event.key === "Enter") event.currentTarget.blur() },
+      onBlur: event => {
+        const webFetchProxyUrl = event.currentTarget.value.trim()
+        if (webFetchProxyUrl !== (settings.network?.webFetchProxyUrl ?? "")) patch({ network: { webFetchProxyUrl } })
+      },
+    }),
+  ])
   const extensionEditor = h("div", { key: "downloads.allowedExtensions", className: "dsh-bb-row", style: styles.row }, [
     h("span", { key: "text", style: styles.label }, [
       h("span", { key: "label" }, t("downloads.allowedExtensions")),
@@ -326,6 +346,10 @@ function SettingsRoot() {
         options("credentials.keyProtection.", ["auto", "os-required", "file-key"]),
         keyProtection => patch({ credentials: { keyProtection } }), "credentials.keyProtection.hint"),
       pluginOwnedProfile ? toggle("cookies", "persist", "browser.profile", "browser.profile.hint") : null,
+      section("network.title", [
+        toggle("network", "webFetchAllowPrivateNetwork", "network.webFetchAllowPrivateNetwork", "network.webFetchAllowPrivateNetwork.hint"),
+        proxyEditor,
+      ]),
       section("downloads.title", [
         toggle("downloads", "allowExecutables", "downloads.allowExecutables", "downloads.allowExecutables.hint"),
         extensionEditor,
