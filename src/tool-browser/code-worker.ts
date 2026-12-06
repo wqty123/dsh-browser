@@ -647,8 +647,8 @@ const helpers = {
       ...init.timeoutMs !== undefined ? { timeoutMs: init.timeoutMs } : {},
       ...init.maxBytes !== undefined ? { maxBytes: init.maxBytes } : {},
       ...init.maxChars !== undefined ? { maxChars: init.maxChars } : {},
-    }) as { body: string }
-    return JSON.parse(out.body)
+    }) as { body: string; json?: unknown }
+    return out.json !== undefined ? out.json : JSON.parse(out.body)
   },
   upload_file: (selector: string, path: string) => text('upload', { target: { by: 'css', value: selector }, path }),
   // Semantic helpers over the dsh tools.

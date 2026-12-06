@@ -23,19 +23,24 @@ export function compileRuntimePreferencesSnapshot(settings: BrowserSettings, cre
     onFail: settings.delivery.onFail,
     sites: Object.freeze({ ...settings.delivery.sites }),
   })
+  const network = Object.freeze({
+    webFetchAllowPrivateNetwork: settings.network.webFetchAllowPrivateNetwork,
+    webFetchProxyUrl: settings.network.webFetchProxyUrl,
+  })
   const downloads = Object.freeze({
     allowExecutables: settings.downloads.allowExecutables,
     allowedExtensions: Object.freeze([...settings.downloads.allowedExtensions]),
   })
   return Object.freeze({
     schema: RUNTIME_PREFERENCES_SCHEMA,
-    revision: factHash({ history, ui, vision, cookies, credentials, delivery, downloads }),
+    revision: factHash({ history, ui, vision, cookies, credentials, delivery, network, downloads }),
     history,
     ui,
     vision,
     cookies,
     credentials,
     delivery,
+    network,
     downloads,
     createdAt,
   })

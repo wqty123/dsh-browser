@@ -108,7 +108,7 @@ ${TARGET_RESOLUTION_SOURCE}
   }
 
   const redactBody = (value) => String(value == null ? '' : value)
-    .replace(/("(password|passwd|token|access_token|refresh_token|secret|authorization|cookie)"\s*:\s*")[^"]*/gi, '$1[redacted]').replace(/(bearer\s+)[a-z0-9._~+\/-]+/ig, '$1[redacted]')
+    .replace(/("(password|passwd|token|access_token|refresh_token|secret|authorization|cookie)"\\s*:\\s*")[^"]*/gi, '$1[redacted]').replace(/(bearer\\s+)[a-z0-9._~+\/-]+/ig, '$1[redacted]')
   const bodyText = (value) => {
     if (value == null) return ''; if (typeof value !== 'string') {
       try { value = JSON.stringify(value) } catch (error) { value = String(value) }
@@ -221,7 +221,7 @@ ${TARGET_RESOLUTION_SOURCE}
           }
           note({
             at: Math.round((performance.timeOrigin || Date.now()) + entry.startTime), kind: 'resource', method: 'GET',
-            url: short(entry.name, 300), status: 0, ms: Math.round(entry.duration), bytes: entry.transferSize || entry.encodedBodySize || 0, transferSize: entry.transferSize || 0,
+            url: short(entry.name, 2048), status: 0, ms: Math.round(entry.duration), bytes: entry.transferSize || entry.encodedBodySize || 0, transferSize: entry.transferSize || 0,
             encodedBytes: entry.encodedBodySize || 0, decodedBytes: entry.decodedBodySize || 0,
             initiator: short(entry.initiatorType || '', 40), protocol: short(entry.nextHopProtocol || '', 20), timing: timing,
           })
