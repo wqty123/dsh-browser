@@ -223,7 +223,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { filled: true, fields: [value.username === true ? 'username' : undefined, 'password'].filter((field): field is string => field !== undefined), submitted: false }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_auth',
     description: 'Export or restore the session\'s cookies (login state) through an opaque credential handle: "flush" returns a short-lived handle without exposing cookie names or values, "restore" imports that handle (e.g. after the host restarted), and "revoke" invalidates it. Works on all carriers. Refused when the credential switch is off.',
@@ -689,8 +688,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (steps.length === 0) throw new Error('dsh_browser_do: "steps" must be a non-empty array')
       if (steps.length > 40) throw new Error('dsh_browser_do: at most 40 steps per call — split the work')
       const needsScript = steps.some(step => {
-        if ('wait_js' in step || 'eval' in step) return true
-        const check = step.check
+        const action = typeof step.action === 'string' ? step.action : ''
+        if ('wait_js' in step || 'eval' in step || action === 'wait_js' || action === 'eval') return true
+        const check = step.check ?? (action === 'check' ? step : undefined)
         return check !== null && typeof check === 'object' && typeof (check as { js?: unknown }).js === 'string'
       })
       if (needsScript && !executionSnapshotFor(exec, execution).policy.gates.execute) {

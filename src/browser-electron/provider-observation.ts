@@ -147,10 +147,24 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         return { x, y, w: r.width, h: r.height }
       }
+      const selectorFor = (el) => {
+        const parts = []
+        for (let node = el; node && node.nodeType === 1 && node.tagName !== 'HTML'; node = node.parentElement) {
+          let part = node.tagName.toLowerCase()
+          if (node === el && node.name) part += '[name=' + JSON.stringify(node.name) + ']'
+          const parent = node.parentElement
+          if (parent) {
+            const same = Array.from(parent.children).filter(child => child.tagName === node.tagName)
+            if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')'
+          }
+          parts.unshift(part)
+        }
+        return parts.join('>')
+      }
       const out = []
       const scopes = scopeSelector === '' ? [document] : __dshQueryAll(scopeSelector)
       if (scopeSelector !== '' && scopes.length === 0) return { url, title, elements: [], truncated: false, note: 'snapshot selector matched no region; re-observe or broaden selector' }
-      const inScope = el => scopes.some(root => root === document ? el.ownerDocument === document : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument))
+      const inScope = el => scopes.some(root => root === document ? true : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument))
       const depthWithin = (el, root) => {
         const stop = root === document ? el.ownerDocument.documentElement : root
         let depth = 0, node = el
@@ -163,7 +177,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       for (const { el, inFrame } of els) {
         if (out.length >= cap) break
         if (!inScope(el)) continue
-        const scope = scopes.find(root => root === document ? el.ownerDocument === document : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument))
+        const scope = scopes.find(root => root === document ? true : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument))
         const scopedDepth = scope === undefined ? -1 : depthWithin(el, scope)
         if (typeof depthLimit === 'number' && (scopedDepth < 0 || scopedDepth > depthLimit)) continue
         const r = el.getBoundingClientRect()
@@ -190,7 +204,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           ref: out.length + 1,
           kind,
           label,
-          selector: el.id ? '#' + CSS.escape(el.id) : (el.name ? '[name=' + JSON.stringify(el.name) + ']' : ''),
+          selector: selectorFor(el),
           x: Math.round(a.x + a.w / 2),
           y: Math.round(a.y + a.h / 2),
           ...inFrame ? { frame: true } : {},
@@ -432,6 +446,20 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         return { x, y, w: r.width, h: r.height }
       }
+      const selectorFor = (el) => {
+        const parts = []
+        for (let node = el; node && node.nodeType === 1 && node.tagName !== 'HTML'; node = node.parentElement) {
+          let part = node.tagName.toLowerCase()
+          if (node === el && node.name) part += '[name=' + JSON.stringify(node.name) + ']'
+          const parent = node.parentElement
+          if (parent) {
+            const same = Array.from(parent.children).filter(child => child.tagName === node.tagName)
+            if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')'
+          }
+          parts.unshift(part)
+        }
+        return parts.join('>')
+      }
       const emitted = new Set()
       const consider = (el, inFrame, baseDepth, stopAt) => {
         if (out.length >= maxNodes || emitted.has(el)) return
@@ -450,11 +478,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           value: valueOf(el),
           states: statesOf(el),
           depth: baseDepth + depthOf(el, stopAt),
-          // Same derivation as the snapshot collector: an id or a name is what makes a node
-          // something the caller can point at without guessing at its text. The tool-layer
-          // schema declared this field before this line existed, so the schema was promising
-          // a value the tool never sent.
-          selector: el.id ? '#' + CSS.escape(el.id) : (el.name ? '[name=' + JSON.stringify(el.name) + ']' : ''),
+          selector: selectorFor(el),
           tag: String(el.tagName || '').toLowerCase(),
           x: Math.round(a.x + a.w / 2),
           y: Math.round(a.y + a.h / 2),
