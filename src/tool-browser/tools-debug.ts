@@ -280,7 +280,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     },
   }))
   // Observation, assertion and batch work share one page-side probe installed through execute.
-
   tools.push(defineTool({
     name: 'dsh_browser_console',
     description: 'Read what the page has logged (console.log/info/warn/error/debug), newest last, capped at 200 lines. Use it when the screen does not explain a failure: a red toast, a form that silently refuses, a page that "just does nothing". Set clear:true first when you only want what happens next. A page that logs objects shows their JSON.',
@@ -313,7 +312,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { entries }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_network',
     description: 'List the responses the page has received, newest last: method, status, type and address, for fetch, XHR and resource-timing entries. Use it when a page fills itself from the network and the screen does not say why, or to confirm a submit actually reached the server. onlyFailures keeps status 0 (blocked/aborted) and 4xx/5xx; successful static resources are hidden unless includeStatic=true. Resource-timing rows carry no status (the browser never exposed it to the page) and show status 0.',
@@ -413,7 +411,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { entries: entries.slice(Math.max(0, entries.length - limit)).map(project) }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_data_sources',
     description: 'Find where the page keeps its data before reading the DOM: embedded state (__NEXT_DATA__, __NUXT_DATA__, window.__INITIAL_STATE__/__APOLLO_STATE__, application/json and ld+json scripts) with size, top-level keys and the largest arrays; the fetch/XHR APIs the page called (method, status, content type); data-like resources it fetched before the probe was installed; and endpoints it declares (preload as=fetch, data-api, data-endpoint). Shapes only, never bodies; API rows carry #endpoint refs accepted by dsh_browser_fetch_json. Use it before scraping a list, directory, paginated or lazy-loaded data: a JSON source is usually complete where the DOM is not.',
@@ -690,8 +687,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (steps.length === 0) throw new Error('dsh_browser_do: "steps" must be a non-empty array')
       if (steps.length > 40) throw new Error('dsh_browser_do: at most 40 steps per call — split the work')
       const needsScript = steps.some(step => {
-        if ('wait_js' in step || 'eval' in step) return true
-        const check = step.check
+        const action = typeof step.action === 'string' ? step.action : ''
+        if ('wait_js' in step || 'eval' in step || action === 'wait_js' || action === 'eval') return true
+        const check = step.check ?? (action === 'check' ? step : undefined)
         return check !== null && typeof check === 'object' && typeof (check as { js?: unknown }).js === 'string'
       })
       if (needsScript && !executionSnapshotFor(exec, execution).policy.gates.execute) {
@@ -759,6 +757,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         if (action === 'snapshot') return { snapshot: {} }
         return raw
       }
+
       for (let index = 0; index < steps.length; index += 1) {
         const step = canonicalStep(steps[index] ?? {})
         const keys = Object.keys(step)
@@ -793,9 +792,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const requestedTarget = asTarget((value as { target?: unknown })?.target ?? value)
             const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
             if (resolvedTarget === undefined) throw new Error('tap needs a target (text, {by, value, index?}, or {ref})')
-            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
             if (autoDismiss) {
-              const rect = await probeLive<{ x?: number; y?: number; described?: string } | null>(browser, session, 'find', [{ [target.by]: target.value, ...target.index !== undefined ? { index: target.index } : {} }], exec.signal)
+              const rect = await probeLive<{ x?: number; y?: number; described?: string } | null>(browser, session, 'find', [{ [target.by]: target.value, ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {} }], exec.signal)
               if (rect && typeof rect.x === 'number' && typeof rect.y === 'number') {
                 const cover = await probeLive<{ covers?: string | null; dismiss?: { label?: string; x?: number; y?: number } | null }>(browser, session, 'overlayAt', [rect.x, rect.y], exec.signal)
                 if (cover?.dismiss && typeof cover.dismiss.x === 'number' && typeof cover.dismiss.y === 'number') {
@@ -817,7 +816,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const requestedTarget = asTarget(spec?.target)
             const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
             if (resolvedTarget === undefined || typeof spec?.text !== 'string') throw new Error('field needs {target, text}; target may use {ref}')
-            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
             receiptTarget = target
             const result = await browser.setValue(session, { target, value: spec.text }, exec.signal)
             detail = `${target.value} ← ${result?.sensitive === true ? `<${spec.text.length} characters, hidden>` : spec.text.slice(0, 40)}`
@@ -825,8 +824,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const spec = value as { target?: unknown; text?: unknown }
             const text = typeof value === 'string' ? value : spec?.text
             if (typeof text !== 'string') throw new Error('type needs a text string or {text}')
-            const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, asTarget(spec?.target) as never, exec.signal, 'dsh_browser_do')
-            const target = resolvedTarget === undefined ? undefined : { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
+            const requestedTarget = asTarget(spec?.target)
+            const resolvedTarget = requestedTarget === undefined ? undefined : await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
+            const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
             receiptTarget = target ?? 'active input'
             const typed = await browser.type(session, { text, ...target !== undefined ? { target } : {} }, exec.signal)
             detail = typed?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)
@@ -915,7 +915,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const snapshot = await browser.snapshot(session, exec.signal)
             const projected = { url: snapshot.url, ...snapshot.title !== undefined ? { title: snapshot.title } : {}, elements: snapshot.elements.map(el => projectElement(el)) }
             const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
-            rememberObservationRefs(state, taskKey(exec), session, projected.url, 'snapshot', projected.elements as readonly { ref: number; kind: string; label: string; selector?: string; frame?: boolean }[], epoch)
+            rememberObservationRefs(state, taskKey(exec), session, projected.url, 'snapshot', snapshot.elements, epoch)
             const text = formatSnapshot({ ...projected, truncated: snapshot.truncated, ...snapshot.blank !== undefined ? { blank: snapshot.blank } : {}, ...snapshot.note !== undefined ? { note: snapshot.note } : {}, ...snapshot.canvas !== undefined ? { canvas: snapshot.canvas } : {} }, {})
             detail = text.length <= 4000 ? text : `${text.slice(0, 4000)}\n(snapshot step truncated; call dsh_browser_snapshot for the full ref list)`
           }

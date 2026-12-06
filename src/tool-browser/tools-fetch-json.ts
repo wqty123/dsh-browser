@@ -41,8 +41,8 @@ async function uncertainMutationEvidence(browser: never, session: never, started
       const text = await pageOperationValue(browser, session, { operation: 'fetch', url: verifyUrl, init: { timeoutMs: 5000, maxBytes: 100_000 } })
       const read = JSON.parse(text) as { status?: number; url?: string; body?: string; errorClass?: string; error?: string }
       explicitRead = read.errorClass === undefined
-        ? ` Explicit verification read GET ${evidenceUrl(read.url ?? verifyUrl)} answered status ${String(read.status ?? 0)} with body snippet ${JSON.stringify(String(read.body ?? '').slice(0, 500))}; interpret it before retrying because server state is still not automatically proven.`
-        : ` Explicit verification read GET ${evidenceUrl(verifyUrl)} failed (${String(read.errorClass)}: ${String(read.error ?? '')}); server state remains indeterminate.`
+        ? ` Explicit verification read GET ${evidenceUrl(read.url ?? verifyUrl)} answered status ${String(read.status ?? 0)} with body snippet ${JSON.stringify(redactTextSecrets(String(read.body ?? '').slice(0, 500)))}; interpret it before retrying because server state is still not automatically proven.`
+        : ` Explicit verification read GET ${evidenceUrl(verifyUrl)} failed (${String(read.errorClass)}: ${redactTextSecrets(String(read.error ?? ''))}); server state remains indeterminate.`
     } catch (error) {
       explicitRead = ` Explicit verification read GET ${evidenceUrl(verifyUrl)} could not run: ${error instanceof Error ? error.message : String(error)}; server state remains indeterminate.`
     }
@@ -132,7 +132,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
           status: { type: 'number', required: true },
           url: { type: 'string', required: true },
           finalUrl: { type: 'string', required: true },
-          transport: { type: 'string', required: true },
+          transport: { type: 'string', required: true, description: 'Execution transport; page_context means the page itself performed the fetch with its origin and cookies.' },
           contentType: { type: 'string', required: true },
           bytes: { type: 'number', required: true },
           chars: { type: 'number', required: true },
@@ -235,7 +235,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
         status: out.status,
         url: evidenceUrl(out.url || requestUrl),
         finalUrl: evidenceUrl(out.url || requestUrl),
-        transport: 'ok',
+        transport: 'page_context',
         contentType: out.type,
         bytes: out.bytes,
         chars: out.chars,

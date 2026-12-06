@@ -13,7 +13,6 @@ import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
 import { getValuePageOperation, type GetValueOperationHost } from './provider-get-value-operation.ts'
-
 const FOCUSED_EDITABLE_SCRIPT = `(() => {
   const NON_TEXT_INPUTS = ['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']
   let doc = document
@@ -39,12 +38,9 @@ const FOCUSED_EDITABLE_SCRIPT = `(() => {
   if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active, sensitive: true }
   return { editable: false, active }
 })()`
-
 /** An in-page locate for one poll slice: `last` reports a miss, earlier slices answer `{ pending: true }`. */
 type TargetScript = (sliceMs: number, last: boolean) => string
-
 export abstract class ProviderInteraction extends ProviderObservation {
-
   /** Mark CDP-originated input before dispatch so the page probe does not count it as human control. */
   private async markAgentInput(handle: ElectronViewHandle, kind: 'mouse' | 'key'): Promise<void> {
     const field = kind === 'mouse' ? 'agentMouseAt' : 'agentKeyAt'
@@ -52,7 +48,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
       expression: `globalThis.__dshProbe && (globalThis.__dshProbe.${field} = Date.now())`,
     }).catch(() => {})
   }
-
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
     if (request.operation === 'snapshot') return { ok: true, value: await this.snapshotOperation(session, request, signal) }
@@ -100,7 +95,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     return this.evaluatePage(session, { script }, signal)
   }
-
   /** Run one continuous trusted-pointer operation without falling back to synthetic page events. */
   private async continuousPointer(
     session: BrowserSessionId,
@@ -188,7 +182,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     return { ok: true, value: JSON.stringify({ ok: true, action, x: endX, y: endY, held: action !== 'up' }) }
   }
-
   /** Send page pointer input through CDP while preserving presentation and cancellation policy. */
   private async dispatchPointer(
     session: BrowserSessionId,
@@ -247,7 +240,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
       }
     }
   }
-
   /**
    * Click at viewport coordinates, or at a located element's center when a
    * `target` (css/text/xpath) is given. CDP mousePressed + mouseReleased.
@@ -321,12 +313,18 @@ export abstract class ProviderInteraction extends ProviderObservation {
         if ((r.width <= 0 || r.height <= 0) || !Number.isFinite(r.x) || !Number.isFinite(r.y)) {
           return { ok: false, error: 'not_visible: target is not visible after scrolling; re-observe the current page instead of clicking blind', errorClass: 'not_visible' }
         }
-        const local = el.getBoundingClientRect()
-        const hitX = Math.round(local.x + local.width / 2)
-        const hitY = Math.round(local.y + local.height / 2)
+        const hitX = Math.round(r.x + r.width / 2)
+        const hitY = Math.round(r.y + r.height / 2)
         const hit = document.elementFromPoint(hitX, hitY)
         let insideHost = false
         for (let root = el.getRootNode && el.getRootNode(); root && root.host; root = root.host.getRootNode()) insideHost = insideHost || hit === root.host
+        let frameHit
+        for (let doc = el.ownerDocument; doc && doc.defaultView && doc.defaultView.frameElement; doc = doc.defaultView.frameElement.ownerDocument) if (hit === doc.defaultView.frameElement) frameHit = doc.defaultView.frameElement
+        insideHost = insideHost || frameHit !== undefined
+        if (frameHit !== undefined) {
+          const local = el.getBoundingClientRect(), innerHit = el.ownerDocument.elementFromPoint(Math.round(local.x + local.width / 2), Math.round(local.y + local.height / 2))
+          if (innerHit && innerHit !== el && !el.contains(innerHit) && !innerHit.contains(el)) return { ok: false, error: 'covered: ' + innerHit.tagName + (innerHit.id ? '#' + innerHit.id : '') + ' receives the click inside the iframe; dismiss the overlay or choose the visible control', errorClass: 'covered' }
+        }
         if (hit && hit !== el && insideHost !== true && !el.contains(hit) && !hit.contains(el)) {
           const hitName = hit.tagName + (hit.id ? '#' + hit.id : '') + (hit.className && typeof hit.className === 'string' ? '.' + hit.className.trim().split(/\s+/)[0] : '')
           return { ok: false, error: 'covered: ' + hitName + ' receives the click at the target center; dismiss the overlay or choose the visible control', errorClass: 'covered' }
@@ -510,7 +508,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
           const root = typeof el.getRootNode === 'function' ? el.getRootNode() : el.ownerDocument
           const active = root && 'activeElement' in root ? root.activeElement : null
           const docActive = el.ownerDocument ? el.ownerDocument.activeElement : null
-          if (active !== el && (active === null || active === el.ownerDocument.body) && (docActive === null || docActive === el.ownerDocument.body)) el.focus()
+          if (active !== el) el.focus()
         } else {
           el.focus()
         }
@@ -924,7 +922,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
   }
 
   /** Clear one input/textarea/contenteditable (or uncheck a checkbox/radio). */
-  protected async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
+  protected async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<import('../browser/types.ts').BrowserClearResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -935,28 +933,29 @@ export abstract class ProviderInteraction extends ProviderObservation {
         if (setter) setter.call(el, '')
         else el.value = ''
       }
+      let method = 'input'
       if (el.isContentEditable) {
-        el.textContent = ''
-        el.dispatchEvent(new Event('input', { bubbles: true }))
+        method = 'contenteditable'; el.textContent = ''; el.dispatchEvent(new Event('input', { bubbles: true }))
       } else if (el.tagName === 'TEXTAREA') {
-        setNative(el, HTMLTextAreaElement.prototype)
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-        el.dispatchEvent(new Event('change', { bubbles: true }))
+        method = 'textarea'; setNative(el, HTMLTextAreaElement.prototype)
+        el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
       } else if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
-        if (el.checked) el.click()
+        method = el.type; if (el.checked) el.click()
       } else {
         setNative(el, HTMLInputElement.prototype)
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-        el.dispatchEvent(new Event('change', { bubbles: true }))
+        el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
       }
-      return { ok: true }
+      const checkable = method === 'checkbox' || method === 'radio'
+      const actual = method === 'contenteditable' ? String(el.textContent ?? '') : checkable ? String(el.checked) : String(el.value ?? '')
+      const sensitive = method === 'input' && String(el.type || '').toLowerCase() === 'password'
+      return { ok: true, method, ...sensitive ? {} : { actualValue: actual }, readbackVerified: checkable ? el.checked !== true : actual === '', inputType: checkable ? method : String(el.type || method) }
     `
     const script = this.buildTargetScript(request.target, timeoutMs, body)
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_CLEAR_FAILED', 'browser: clear')
     const cursorPoint = scriptPoint(out)
     if (cursorPoint !== undefined) this.showCursor(tab.handle, cursorPoint.x, cursorPoint.y, 'click')
     this.record(s, 'clear', { target: request.target }, true)
-    return { cleared: true }
+    return { cleared: true, ...typeof out.method === 'string' ? { method: out.method } : {}, ...typeof out.readbackVerified === 'boolean' ? { readbackVerified: out.readbackVerified } : {}, ...typeof out.actualValue === 'string' ? { actualValue: out.actualValue } : {}, ...typeof out.inputType === 'string' ? { inputType: out.inputType } : {} }
   }
 
   /** Read one element's current value (for verification). */

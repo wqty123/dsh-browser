@@ -20,6 +20,7 @@ export interface RefRow {
   readonly name?: string
   readonly selector?: string
   readonly frame?: boolean
+  readonly rootIndex?: number
 }
 
 export interface RefEntry {
@@ -28,7 +29,7 @@ export interface RefEntry {
   readonly rows: readonly RefRow[]
   readonly epoch?: PageEpoch
   readonly fingerprint: string
-  readonly targets: ReadonlyMap<number, { readonly by: 'css' | 'text'; readonly value: string; readonly index?: number }>
+  readonly targets: ReadonlyMap<number, { readonly by: 'css' | 'text'; readonly value: string; readonly index?: number; readonly rootIndex?: number }>
   readonly createdAt: number
 }
 
@@ -79,16 +80,17 @@ export function rememberObservationRefs(
   rows: readonly RefRow[],
   epoch?: PageEpoch,
 ): void {
-  const targets = new Map<number, { by: 'css' | 'text'; value: string; index?: number }>()
+  const targets = new Map<number, { by: 'css' | 'text'; value: string; index?: number; rootIndex?: number }>()
   const occurrences = new Map<string, number>()
   for (const row of rows) {
     const label = norm(row.label ?? row.name)
     const selector = typeof row.selector === 'string' && row.selector !== '' ? row.selector : undefined
-    const identity = selector !== undefined ? `css\0${selector}` : `text\0${label}`
+    const rootIndex = typeof row.rootIndex === 'number' && Number.isSafeInteger(row.rootIndex) && row.rootIndex >= 0 ? row.rootIndex : undefined
+    const identity = selector !== undefined ? `css\0${String(rootIndex ?? '')}\0${selector}` : `text\0${label}`
     const occurrence = (occurrences.get(identity) ?? 0) + 1
     occurrences.set(identity, occurrence)
     if (selector !== undefined) {
-      targets.set(row.ref, { by: 'css', value: selector, ...occurrence > 1 ? { index: occurrence - 1 } : {} })
+      targets.set(row.ref, { by: 'css', value: selector, ...occurrence > 1 ? { index: occurrence - 1 } : {}, ...rootIndex !== undefined ? { rootIndex } : {} })
     } else if (label !== '') {
       targets.set(row.ref, { by: 'text', value: label, ...occurrence > 1 ? { index: occurrence - 1 } : {} })
     }
@@ -116,7 +118,7 @@ export async function resolveTargetRef(
   target: { readonly by?: unknown; readonly value?: unknown; readonly index?: unknown; readonly ref?: unknown } | undefined,
   signal: AbortSignal | undefined,
   toolName: string,
-): Promise<{ readonly by?: 'css' | 'text' | 'xpath'; readonly value: string; readonly index?: number } | undefined> {
+): Promise<{ readonly by?: 'css' | 'text' | 'xpath'; readonly value: string; readonly index?: number; readonly rootIndex?: number } | undefined> {
   if (target === undefined) return undefined
   if (target.ref === undefined) {
     if (typeof target.value !== 'string' || target.value === '') throw new Error(`${toolName}: target.value is required unless target.ref cites a snapshot/a11y element`)

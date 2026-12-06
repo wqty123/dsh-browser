@@ -35,7 +35,6 @@ export function targetIndex(target: { readonly index?: unknown } | undefined): n
   return index
 }
 
-
 /** Coerce a tool-provided string value back to boolean/number only when lossless. */
 export function parseFillValue(v: string | undefined): string | number | boolean {
   if (v === 'true') return true
@@ -113,12 +112,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     fileId: grant.id, pathHash: grant.pathHash, name: grant.name, size: grant.size, sha256: grant.sha256,
     ...grant.approvedOrigin !== undefined ? { approvedOrigin: grant.approvedOrigin } : {}, uses: grant.uses,
   })
-
-
-
   tools.push(defineTool({
     name: 'dsh_browser_execute',
-    description: 'Execute JavaScript in the shared-browser page context. This is a gated legacy/debug escape hatch, not the primary path. Prefer deterministic tools, dsh_browser_do, or dsh_browser_code helpers; use it only when no deterministic tool can express the operation. A single evaluation cannot cross a document navigation: split navigation/clicking from post-navigation extraction. Returns the evaluation result by value, or the exception text.',
+    description: 'Execute JavaScript in the shared-browser page context. This is a gated legacy/debug escape hatch, not the primary path. Prefer deterministic tools, dsh_browser_do, or dsh_browser_code helpers; use it only when no deterministic tool can express the operation. A single evaluation cannot cross a document navigation: split navigation/clicking from post-navigation extraction. Returns the evaluation result by value, or the exception text; string results are capped at 50000 characters with explicit truncation evidence.',
     parameters: {
       script: { type: 'string', required: true, description: 'The JavaScript expression to evaluate in the page context.' },
       args: { type: 'array', items: { type: 'string' }, description: 'Optional arguments injected into the script scope as arguments[0..n].' },
@@ -131,6 +127,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           ok: { type: 'boolean', required: true },
           value: { type: 'string' },
           exception: { type: 'string' },
+          truncated: { type: 'boolean' },
+          valueChars: { type: 'number' },
         },
       },
       // A return value is whatever the page produced, and `document.body.outerHTML` measured
@@ -159,13 +157,17 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       }, exec.signal)
       if (result.ok) {
         const raw = result.value
-        const value = typeof raw === 'string' ? raw : JSON.stringify(raw ?? null)
-        return { ok: true, value }
+        const serialized = typeof raw === 'string' ? raw : JSON.stringify(raw ?? null)
+        const cap = 50_000
+        return {
+          ok: true,
+          value: serialized.length > cap ? serialized.slice(0, cap) : serialized,
+          ...serialized.length > cap ? { truncated: true, valueChars: serialized.length } : {},
+        }
       }
       return { ok: false, exception: result.exception }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_click',
     description: 'Click an element by ref (for example e12), selector, text, or XPath. Use refs from the latest snapshot/a11y when available; use x/y coordinates only for screenshot-derived or canvas targets. The element is located in the DOM, scrolled into view, and clicked at its centre. Provide exactly one of target or x/y.',
@@ -210,7 +212,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           target: {
             by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
             value: target.value,
-            ...index !== undefined ? { index } : {},
+            ...index !== undefined ? { index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
           },
         }, exec.signal)
       } else {
@@ -222,7 +224,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return { clicked: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'click', target: args.target ?? (typeof args.x === 'number' ? { x: args.x, y: args.y ?? 0 } : null) }, exec.signal) }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_click_sequence',
     description: 'Click many points in order, in one call. Use this instead of repeated dsh_browser_click when a page needs a run of coordinate clicks — a canvas board, a map, a drawing surface. Each point is clicked with the same real input sequence the single click uses; between points the call waits intervalMs (default 40 ms), which is what stops a page from reading two presses as a double click. Stops at the first point that fails and says where, so a run that half-landed is reported rather than looking complete.',
@@ -274,13 +275,12 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return { ...result, ...await interactionEffect(browser, state, exec, session, before, { action: 'click', target: points.map(point => [point.x, point.y]) }, exec.signal) }
     },
   }))
-
   tools.push(defineTool({
     name: 'dsh_browser_type',
     description: 'Type text into the focused editable element, or focus a target first. Use for autocomplete, key handlers, or fields that depend on keyboard input; use fill to replace a targeted field value; load the forms group for set_value. Returns readback verification when available.',
     parameters: {
       text: { type: 'string', required: true, description: 'The text to insert.' },
-      selectSuggestion: { type: 'string', description: 'Optional visible autocomplete suggestion text. After typing, wait briefly and click exactly one matching option/menuitem/list item; absence or ambiguity fails closed after the text insertion.' },
+      selectSuggestion: { type: 'string', description: 'Optional visible autocomplete suggestion text. After typing, wait briefly and click exactly one matching option/menuitem/list item/calendar cell; absence or ambiguity fails closed after the text insertion.' },
       target: {
         type: 'object',
         additionalProperties: false,
@@ -320,7 +320,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           target: {
             by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
             value: target.value,
-            ...index !== undefined ? { index } : {},
+            ...index !== undefined ? { index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
           },
         }, exec.signal)
         const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
@@ -390,7 +390,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_fill',
-    description: 'Set multiple form fields in one batch. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the control-specific setter fires input/change events so controlled inputs update. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
+    description: 'Fill one or more form fields by intent. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the executor chooses the control-specific setter and fires input/change events so controlled inputs update. Use a one-item fields array for a single field, type for key-by-key/autocomplete behavior, and set_value only when you specifically need the single-control native-setter primitive. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
     parameters: {
       fields: {
         type: 'array',
@@ -556,11 +556,11 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
         },
         value: parseFillValue(args.value),
       }, exec.signal)
-      return { method: result.method, value: result.value, ...result.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {}, ...result.sensitive !== true ? { actualValue: result.value } : {}, ...result.inputType !== undefined ? { inputType: result.inputType } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'set_value', target }, exec.signal) }
+      return { method: result.method, value: result.value, ...result?.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {}, ...result.sensitive !== true ? { actualValue: result.value } : {}, ...result?.inputType !== undefined ? { inputType: result.inputType } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'set_value', target }, exec.signal) }
     },
   }))
 
@@ -590,7 +590,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
         },
         ...args.checked !== undefined ? { checked: args.checked } : {},
       }, exec.signal)
@@ -632,7 +632,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
         },
         ...args.optionValue !== undefined ? { optionValue: args.optionValue } : {},
         ...args.optionText !== undefined ? { optionText: args.optionText } : {},
@@ -649,8 +649,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       target: targetParam,
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { cleared: { type: 'boolean', required: true }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: (value.cleared ? 'Cleared.' : 'Failed.') + effectText(value) }],
+      schema: { type: 'object', additionalProperties: false, properties: { cleared: { type: 'boolean', required: true }, method: { type: 'string' }, readbackVerified: { type: 'boolean' }, valueMatches: { type: 'boolean' }, actualValue: { type: 'string' }, inputType: { type: 'string' }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: (value.cleared ? 'Cleared.' : 'Failed.') + (value.readbackVerified === true ? ' Readback verified.' : value.readbackVerified === false ? ' READBACK MISMATCH; verify before relying on the clear.' : '') + effectText(value) }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates a field; exclusive within a task
@@ -663,14 +663,14 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_clear')
       if (target === undefined) throw codedError('dsh_browser_clear:invalid_target: target is required', 'BROWSER_CLEAR_INVALID_TARGET', 'invalid_target')
       const before = await pageFingerprint(browser, session)
-      await browser.clearField(session, {
+      const result = await browser.clearField(session, {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
         },
       }, exec.signal)
-      return { cleared: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'clear', target }, exec.signal) }
+      return { cleared: true, ...result?.method !== undefined ? { method: result.method } : {}, ...result.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {}, ...result?.actualValue !== undefined ? { actualValue: result.actualValue } : {}, ...result.inputType !== undefined ? { inputType: result.inputType } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'clear', target }, exec.signal) }
     },
   }))
 
@@ -710,7 +710,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
         },
       }, exec.signal)
       return {
@@ -925,7 +925,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
       const session = await ensureSession(browser, state, key, agentOf(exec))
-      const target = args.target as { by?: unknown; value?: unknown; index?: unknown }
+      const target = args.target as { by?: unknown; value?: unknown; index?: unknown; rootIndex?: unknown }
       const by: 'css' | 'xpath' | 'text' = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (typeof target?.value !== 'string' || target.value === '') throw codedError('dsh_browser_upload:invalid_target: target.value is required', 'BROWSER_UPLOAD_INVALID_TARGET', 'invalid_target')
       if ((args.fileId === undefined) === (args.path === undefined)) throw codedError('dsh_browser_upload:invalid_file_reference: pass exactly one of fileId or path', 'BROWSER_UPLOAD_INVALID_FILE_REFERENCE', 'invalid_file_reference')
@@ -941,7 +941,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       if (grant.session !== String(session)) throw codedError('dsh_browser_upload:stale_file_grant: this file grant belongs to a replaced browser session; grant it again', 'BROWSER_UPLOAD_STALE_FILE_GRANT', 'stale_file_grant')
       const read = await readUploadFile(grant.resolvedPath, exec, 'dsh_browser_upload', grant.mime)
       if (read.sha256 !== grant.sha256 || read.size !== grant.size) throw codedError('dsh_browser_upload:file_changed: the granted file changed; grant it again instead of uploading different bytes under the same handle', 'BROWSER_UPLOAD_FILE_CHANGED', 'file_changed')
-      const targetSpec = { by, value: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }
+      const targetSpec = { by, value: target.value, ...typeof target.index === 'number' ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {} }
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       if (epoch === undefined) throw new Error('dsh_browser_upload: the carrier could not verify the exact page origin; refusing file upload')
       const origin = new URL(epoch.url).origin
@@ -986,7 +986,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const by = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (target === undefined || typeof target.value !== 'string' || target.value === '') throw new Error('dsh_browser_hover: target.value is required unless target.ref cites a snapshot/a11y element')
       await installProbe(browser, session, exec.signal)
-      const where = await probe<{ x?: number; y?: number; described?: string; error?: string } | null>(browser, session, 'find', [{ [by]: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }, true], exec.signal)
+      const where = await probe<{ x?: number; y?: number; described?: string; error?: string } | null>(browser, session, 'find', [{ [by]: target.value, ...typeof target.index === 'number' ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {} }, true], exec.signal)
       if (typeof where?.error === 'string') throw new Error(where.error)
       if (!where || typeof where.x !== 'number' || typeof where.y !== 'number') return { hovered: false, at: {} as ProbeRow, ...await interactionEffect(browser, state, exec, session, before, { action: 'hover', target }, exec.signal) }
       const fired = await probe<boolean>(browser, session, 'hoverAt', [where.x, where.y], exec.signal)

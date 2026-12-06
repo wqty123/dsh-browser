@@ -307,6 +307,9 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           try {
             const value = await execute(args, withExecutionSnapshot(exec, invocationSnapshot))
+            if (['dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_find'].includes(name)) {
+              for (const key of [...state.repeatedFailuresByTaskTool.keys()]) if (key.startsWith(`${owner}\0`)) state.repeatedFailuresByTaskTool.delete(key)
+            }
             state.repeatedFailuresByTaskTool.delete(repeatKey)
             const failure = resultFailure(value)
             await finish(failure === undefined ? 'ok' : 'error', failure)

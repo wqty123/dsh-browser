@@ -806,7 +806,7 @@
       "reasonCode": "carrier-capability-available",
       "messageKey": "compat.status.available",
       "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:704e6583334acb258a0eec2d8a80a61cce7ebd7a2a01d76e06bfc7355701772a"
+      "policyRevision": "sha256:0810e64302d26de06105c526aeaa56adba02f332b5371c21148624b58985c92c"
     },
     {
       "schema": "dsh.browser.compat/v1",

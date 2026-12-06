@@ -18,6 +18,7 @@ import type {
   BrowserA11yResult,
   BrowserCheckRequest,
   BrowserClearRequest,
+  BrowserClearResult,
   BrowserClickRequest,
   BrowserClickSequenceRequest,
   BrowserClickSequenceResult,
@@ -488,7 +489,7 @@ export class BrowserRuntime extends Service {
   }
 
   /** Clear one element through the selected provider. */
-  async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<{ readonly cleared: boolean }> {
+  async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<BrowserClearResult> {
     return clearPageField(this, session, request, signal)
   }
 

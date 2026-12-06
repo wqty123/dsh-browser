@@ -13,7 +13,7 @@ export async function selectAutocompleteSuggestion(browser: never, session: neve
     const role = String(node.role ?? '')
     const name = normalizedChoice(node.name)
     const enabled = !Array.isArray(node.states) || !node.states.includes('disabled')
-    return enabled && name !== '' && typeof node.selector === 'string' && node.selector !== '' && ['option', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'listitem', 'button', 'link'].includes(role)
+    return enabled && name !== '' && typeof node.selector === 'string' && node.selector !== '' && ['option', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'listitem', 'gridcell'].includes(role)
   }).map(node => ({ label: String(node.name ?? ''), selector: String(node.selector), name: normalizedChoice(node.name), role: String(node.role ?? '') }))
   const matches = rows.filter(row => row.name === needle)
   const pool = matches.length > 0 ? matches : rows.filter(row => row.name.startsWith(needle))
