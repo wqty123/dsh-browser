@@ -4,7 +4,7 @@
  */
 
 import { taskKey } from './state.ts'
-import { observedEffect } from './probe-client.ts'
+import { observedEffect, scanProbeRoots } from './probe-client.ts'
 import type { JsonValue } from './download-handoff.ts'
 import { latestObservationRefs, rememberObservationRefs } from './refs.ts'
 
@@ -85,7 +85,8 @@ export async function interactionEffect(
         ...row.frame === true ? { frame: true } : {},
       })
     }
-    rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch)
+    const mutationGeneration = await scanProbeRoots(browser, session, signal)
+    rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch, undefined, mutationGeneration)
     const refs = allChanges.slice(0, 8)
     return {
       ...effect,

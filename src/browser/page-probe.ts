@@ -285,14 +285,12 @@ ${TARGET_RESOLUTION_SOURCE}
     scanMutationRoots()
     restore.push(() => observer.disconnect())
   } catch (error) { /* no observer: quiet time falls back to network only */ }
-
   const describe = (node) => {
     if (!node || !node.tagName) return 'unknown'
     const name = (node.getAttribute && (node.getAttribute('aria-label') || node.getAttribute('name'))) || ''
     const text = short((node.innerText || '').trim().replace(/\\s+/g, ' '), 60)
     return node.tagName.toLowerCase() + (name ? '[' + name + ']' : '') + (text ? ' "' + text + '"' : '')
   }
-
   state.settle = function () {
     const now = Date.now()
     const quietFrom = Math.max(state.lastNetworkAt, state.lastMutationAt)
@@ -303,7 +301,6 @@ ${TARGET_RESOLUTION_SOURCE}
     const active = starts.filter(started => now - Number(started.at || 0) < 5000).length
     return { pending: active, longPollPending: Math.max(0, starts.length - active), quietMs: now - quietFrom, readyState: String(document.readyState) }
   }
-
   state.find = function (target, scroll) {
     if (!target) return null
     const spec = target.css !== undefined ? { by: 'css', value: String(target.css) }
@@ -322,7 +319,6 @@ ${TARGET_RESOLUTION_SOURCE}
     state.lastFound = node
     return { x: Math.round(offset.x + rect.left + rect.width / 2), y: Math.round(offset.y + rect.top + rect.height / 2), w: Math.round(rect.width), h: Math.round(rect.height), described: describe(node) }
   }
-
   const composedParent = (node) => {
     if (node.parentElement) return node.parentElement
     if (node.parentNode && node.parentNode.host) return node.parentNode.host
@@ -379,7 +375,6 @@ ${TARGET_RESOLUTION_SOURCE}
     }
     return false
   }
-
   const DISMISS = /(accept|agree|allow|continue|close|got it|dismiss|ok|agree|同意|接受|允许|继续|关闭|知道了|我知道了|我同意)/i
 
   state.overlayAt = function (x, y) {
@@ -503,6 +498,11 @@ ${TARGET_RESOLUTION_SOURCE}
       if (event && typeof node.dispatchEvent === 'function') { node.dispatchEvent(event); fired += 1 }
     }
     return fired > 0
+  }
+
+  state.scanRoots = function () {
+    scanMutationRoots()
+    return { lastMutationAt: Number(state.lastMutationAt) || 0, mutationGeneration: Number(state.mutationGeneration) || 0 }
   }
 
   state.summary = function () {
@@ -990,7 +990,7 @@ export function pageOperationScript(request: BrowserPageOperationRequest): strin
     case 'drag': return dragScript(request.from, request.to, request.steps)
     case 'upload': return uploadScript(request.target, request.file)
     case 'probe': {
-      const methods: readonly BrowserProbeMethod[] = ['read', 'clear', 'settle', 'find', 'overlayAt', 'summary',
+      const methods: readonly BrowserProbeMethod[] = ['read', 'clear', 'settle', 'find', 'overlayAt', 'summary', 'scanRoots',
         'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'setNetworkBodyCapture', 'networkCursor', 'dataSources', 'loginStatus', 'checkoutEvidence', 'locate']
       if (!methods.includes(request.method)) throw new Error('browser: unsupported fixed page operation')
       return probeCallScript(request.method, request.args)

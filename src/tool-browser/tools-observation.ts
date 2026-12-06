@@ -2,7 +2,6 @@
  * Observation tools: snapshots, accessibility, content, scrape, screenshot, state, find, challenge.
  * @module dsh-browser/tool-browser/tools-observation
  */
-
 import { annotationLines, clearAnnotations, drawAnnotations, type ScreenshotAnnotation } from './screenshot-annotations.ts'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { SCREENSHOT_MAX_WIDTH, SCREENSHOT_MAX_HEIGHT, screenshotDimension, screenshotBytes, screenshotVisionEnabled, saveScreenshotImage } from './screenshot-image.ts'
@@ -11,7 +10,7 @@ import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeRepor
 import { NODE_ITEM_SCHEMA, projectElement, projectNode } from './element-fields.ts'
 import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
-import { installProbe, probe, pageOperationValue, type ProbeRow } from './probe-client.ts'
+import { installProbe, probe, pageOperationValue, scanProbeRoots, type ProbeRow } from './probe-client.ts'
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { codedError } from './errors.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
@@ -21,7 +20,6 @@ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
 import type { JsonValue } from './download-handoff.ts'
-
 /**
  * Format a snapshot element list for the model.
  *
@@ -62,7 +60,6 @@ export function formatSnapshot(snapshot: {
   const banner = challengeBanner(snapshot.challenge)
   return `${header}\n\n${body}${tail}${banner}`
 }
-
 
 interface SnapshotRow {
   readonly ref: number
@@ -292,13 +289,14 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...typeof args.depth === 'number' ? { depth: args.depth } : {},
       }, exec.signal)
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      const mutationGeneration = snapshot.blank === true ? undefined : await scanProbeRoots(browser, session, exec.signal)
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       const projected = {
         url: snapshot.url,
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
         elements: snapshot.elements.map(el => projectElement(el)),
       }
-      rememberObservationRefs(state, key, session, projected.url, 'snapshot', snapshot.elements, epoch)
+      rememberObservationRefs(state, key, session, projected.url, 'snapshot', snapshot.elements, epoch, undefined, mutationGeneration)
       let humanGeneration: number | undefined
       if (snapshot.blank !== true) try {
           await installProbe(browser, session, exec.signal)
@@ -405,7 +403,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
       }, exec.signal)
       const projectedNodes = result.nodes.map(n => projectNode(n)) as never
-      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch)
+      const mutationGeneration = await scanProbeRoots(browser, session, exec.signal)
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, undefined, mutationGeneration)
       const rendered = formatA11y({ url: result.url, ...result.title !== undefined ? { title: result.title } : {}, truncated: result.truncated, nodes: projectedNodes as never }, { coords: args.coords === true })
       const artifact = artifactDecision(args.output, rendered.length) ? await writeObservationArtifact(ctx, exec, 'a11y', rendered) : undefined
       const nodes = artifact === undefined ? projectedNodes : (projectedNodes as unknown[]).slice(0, OBSERVATION_INLINE_ROWS) as never
@@ -811,7 +810,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         })
       }
       const cited = new Set(hits.map(hit => hit.ref))
-      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, cited)
+      const mutationGeneration = await scanProbeRoots(browser, session, exec.signal)
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, cited, mutationGeneration)
       return { count: hits.length, ...(result.truncated === true || totalMatches > hits.length ? { truncated: true } : {}), hits }
     },
   }))
