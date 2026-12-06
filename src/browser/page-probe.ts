@@ -293,6 +293,7 @@ ${TARGET_RESOLUTION_SOURCE}
       : null
     if (spec === null) return null
     if (target.index !== undefined) spec.index = target.index
+    if (target.rootIndex !== undefined) spec.rootIndex = target.rootIndex
     let node = null
     try { node = __dshResolveTarget(spec) } catch (error) { return { error: String((error && error.message) || error) } }
     if (!node) return null
@@ -903,7 +904,7 @@ export function dragScript(
  * @returns a script value: `{ ok: true, name, size }` or `{ ok: false, reason }`.
  */
 export function uploadScript(
-  target: { readonly by: 'css' | 'text' | 'xpath'; readonly value: string; readonly index?: number },
+  target: { readonly by: 'css' | 'text' | 'xpath'; readonly value: string; readonly index?: number; readonly rootIndex?: number },
   file: { readonly name: string; readonly mime: string; readonly base64: string },
 ): string {
   const spec = JSON.stringify({ target, file })
