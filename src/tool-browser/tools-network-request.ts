@@ -57,7 +57,7 @@ export function networkRequestTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   return [defineTool({
     name: 'dsh_browser_network_request',
-    description: 'Show details of one network request by the #index printed by dsh_browser_network. Omit part for a compact summary, or read only request-body or response-body. Bodies exist only when captureBodies:true was enabled before that request; sensitive values are redacted, inline output stays bounded, and larger captured bodies are written as workspace artifacts. Capture is bounded at 8192 request characters and 65536 response bytes with explicit truncation evidence.',
+    description: 'Show details of one network request by the #index printed by dsh_browser_network. Omit part for a compact summary, or use part=request-headers, request-body, response-headers or response-body. Bodies exist only when captureBodies:true was enabled before that request; sensitive values are redacted, inline output stays bounded, and larger captured bodies are written as workspace artifacts. Capture is bounded at 8192 request characters and 65536 response bytes with explicit truncation evidence.',
     parameters: {
       index: { type: 'number', required: true, description: 'The # sequence number printed by dsh_browser_network.' },
       part: { type: 'string', enum: ['summary', 'request-headers', 'request-body', 'response-headers', 'response-body'], description: 'Read only this part (default summary).' },

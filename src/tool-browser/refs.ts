@@ -143,8 +143,12 @@ export async function resolveTargetRef(
     try {
       const raw = await pageOperationValue(browser as never, session, { operation: 'probe', method: 'summary', args: [] }, signal)
       const summary = JSON.parse(raw) as { url?: unknown; lastMutationAt?: unknown; mutationGeneration?: unknown }
-      current = String(summary.url ?? '')
+      current = typeof summary.url === 'string' ? summary.url : ''
       lastMutationAt = Number(summary.lastMutationAt ?? 0)
+      if (current === '') {
+        const rawUrl = await pageOperationValue(browser as never, session, { operation: 'url' }, signal)
+        current = rawUrl.replace(/^"|"$/g, '')
+      }
     } catch (error) {
       // Compatibility carriers and unit seams may expose only the URL operation. Keep ref use possible
       // there, while trusted probes enforce the stronger DOM-mutation evidence above.

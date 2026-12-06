@@ -170,7 +170,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     name: 'dsh_browser_click',
     description: 'Click an element by ref (for example e12), selector, text, or XPath. Use refs from the latest snapshot/a11y when available; use x/y coordinates only for screenshot-derived or canvas targets. The element is located in the DOM, scrolled into view, and clicked at its centre. Provide exactly one of target or x/y.',
     parameters: {
-      selectSuggestion: { type: 'string', description: 'Optional visible autocomplete suggestion text. After typing, wait briefly and click exactly one matching option/menuitem/list item; absence or ambiguity fails closed after the text insertion.' },
       target: {
         type: 'object',
         additionalProperties: false,
@@ -180,7 +179,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           index: { type: 'number', description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
           ref: { type: 'json', description: 'Element reference printed by the latest dsh_browser_snapshot/a11y/find/locate (for example e3, ref=e3, [ref=3], or 3). Do not combine with by/value.' },
         },
-        description: 'Locate the element semantically and click it (css/text/xpath).',
+        description: 'Locate the element by snapshot/a11y ref, or css/text/xpath.'
       },
       x: { type: 'number', description: 'Viewport x coordinate (CSS px), taken from a dsh_browser_screenshot read by a vision model. Prefer a semantic target — it works without image input.' },
       y: { type: 'number', description: 'Viewport y coordinate (CSS px), taken from the same screenshot as x.' },
@@ -278,7 +277,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_type',
-    description: 'Type text into the focused editable element, or focus a target first. Use for autocomplete, key handlers, or fields that depend on keyboard input; use fill/set_value to replace a targeted field value. Returns readback verification when available.',
+    description: 'Type text into the focused editable element, or focus a target first. Use for autocomplete, key handlers, or fields that depend on keyboard input; use fill to replace a targeted field value; load the forms group for set_value. Returns readback verification when available.',
     parameters: {
       text: { type: 'string', required: true, description: 'The text to insert.' },
       selectSuggestion: { type: 'string', description: 'Optional visible autocomplete suggestion text. After typing, wait briefly and click exactly one matching option/menuitem/list item; absence or ambiguity fails closed after the text insertion.' },

@@ -747,7 +747,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         if (action === 'open') return { open: { url: raw.url ?? raw.value } }
         if (action === 'click' || action === 'tap') return { tap: { target } }
         if (action === 'fill' || action === 'set_value') return { field: { target, text: raw.text ?? raw.value } }
-        if (action === 'type') return { type: { text: raw.text ?? raw.value } }
+        if (action === 'type') return { type: { target, text: raw.text ?? raw.value } }
         if (action === 'key' || action === 'press') return { key: { key: raw.key ?? raw.value } }
         if (action === 'scroll') return { scroll: { deltaY: raw.deltaY } }
         if (action === 'sleep') return { sleep_ms: { ms: raw.ms } }
@@ -760,7 +760,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         if (action === 'snapshot') return { snapshot: {} }
         return raw
       }
-
       for (let index = 0; index < steps.length; index += 1) {
         const step = canonicalStep(steps[index] ?? {})
         const keys = Object.keys(step)
@@ -824,10 +823,13 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const result = await browser.setValue(session, { target, value: spec.text }, exec.signal)
             detail = `${target.value} ← ${result?.sensitive === true ? `<${spec.text.length} characters, hidden>` : spec.text.slice(0, 40)}`
           } else if (kind === 'type') {
-            const text = typeof value === 'string' ? value : (value as { text?: unknown })?.text
+            const spec = value as { target?: unknown; text?: unknown }
+            const text = typeof value === 'string' ? value : spec?.text
             if (typeof text !== 'string') throw new Error('type needs a text string or {text}')
-            receiptTarget = 'active input'
-            const typed = await browser.type(session, { text }, exec.signal)
+            const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, asTarget(spec?.target) as never, exec.signal, 'dsh_browser_do')
+            const target = resolvedTarget === undefined ? undefined : { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
+            receiptTarget = target ?? 'active input'
+            const typed = await browser.type(session, { text, ...target !== undefined ? { target } : {} }, exec.signal)
             detail = typed?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)
           } else if (kind === 'key') {
             const key = typeof value === 'string' ? value : (value as { key?: unknown })?.key

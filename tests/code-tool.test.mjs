@@ -232,6 +232,22 @@ test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for la
   assert.deepEqual(calls.find(([name]) => name === 'click')[1].target, { by: 'css', value: '#go' })
 })
 
+test('dsh_browser_do canonical type preserves a ref target', async () => {
+  const { tools, exec, calls } = mount({
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'snapshot' }, { action: 'type', target: { ref: 1 }, text: 'hello' }],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.deepEqual(calls.find(([name]) => name === 'type')[1], { text: 'hello', target: { by: 'css', value: '#go' } })
+})
+
 test('dsh_browser_do returns compact post-action refs without an explicit snapshot step', async () => {
   let generation = 0
   const { tools, exec } = mount({
