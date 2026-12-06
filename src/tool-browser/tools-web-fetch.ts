@@ -43,8 +43,19 @@ function redactedUrl(raw: string): string {
   } catch { return raw }
 }
 
+function mappedIpv4Hex(normalized: string): string | undefined {
+  const match = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(normalized)
+    ?? /^(?:0+:){5}ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(normalized)
+  if (match === null) return undefined
+  const high = parseInt(match[1], 16)
+  const low = parseInt(match[2], 16)
+  return `${(high >> 8) & 255}.${high & 255}.${(low >> 8) & 255}.${low & 255}`
+}
+
 function privateIp(ip: string): boolean {
   const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '')
+  const mappedHex = mappedIpv4Hex(normalized)
+  if (mappedHex !== undefined) return privateIp(mappedHex)
   const mapped = normalized.startsWith('::ffff:') ? normalized.slice(7) : normalized
   if (/^10\./.test(mapped) || /^192\.168\./.test(mapped) || /^127\./.test(mapped) || /^169\.254\./.test(mapped) || /^0\./.test(mapped)) return true
   const parts = mapped.split('.').map(Number)
@@ -297,16 +308,19 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   try { current = new URL(spec.url) } catch { fail('invalid_url', `cannot parse ${JSON.stringify(spec.url)}`) }
   if (current.protocol !== 'https:' && current.protocol !== 'http:') fail('blocked_scheme', `only http/https URLs are allowed, got ${current.protocol}`)
   const redirectChain: string[] = []
+  let crossedOrigin = false
+  const credentialHeader = (key: string): boolean => /^(authorization|proxy-authorization|cookie)$/i.test(key) || /token|secret|api[-_]?key/i.test(key)
   let response!: Response
   for (let redirects = 0; ; redirects += 1) {
     const pinnedAddresses = await publicAddresses(current, spec.allowPrivateNetwork)
     const timeout = AbortSignal.timeout(spec.timeoutMs)
     const combined = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+    const headers = Object.fromEntries(Object.entries(spec.headers ?? {}).filter(([key]) => !crossedOrigin || !credentialHeader(key)))
     try {
       response = await fetchPinned(current, {
         method: 'GET',
         redirect: 'manual',
-        headers: { accept: '*/*', ...spec.headers, ...rangeHeader !== undefined ? { range: rangeHeader } : {} },
+        headers: { accept: '*/*', ...headers, ...rangeHeader !== undefined ? { range: rangeHeader } : {} },
         signal: combined,
       }, pinnedAddresses, proxy)
     } catch (error) {
@@ -320,8 +334,11 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     const location = response.headers.get('location')
     if (location === null || location === '') fail('redirect_blocked', `${response.status} redirect without a Location header`)
     redirectChain.push(redactedUrl(current.toString()))
-    try { current = new URL(location, current) } catch { fail('redirect_blocked', `invalid redirect Location ${JSON.stringify(location)}`) }
-    if (current.protocol !== 'https:' && current.protocol !== 'http:') fail('blocked_scheme', `redirect target scheme ${current.protocol} is not allowed`)
+    let next: URL
+    try { next = new URL(location, current) } catch { fail('redirect_blocked', `invalid redirect Location ${JSON.stringify(location)}`) }
+    if (next.protocol !== 'https:' && next.protocol !== 'http:') fail('blocked_scheme', `redirect target scheme ${next.protocol} is not allowed`)
+    if (next.origin !== current.origin) crossedOrigin = true
+    current = next
   }
 
   const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
@@ -354,9 +371,10 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
 
   let format = spec.format
   if (format === 'auto') {
-    if (contentType.includes('json') || /^[\s[{]/.test(decoded.slice(0, 100))) format = 'json'
+    if (contentType.includes('json')) format = 'json'
     else if (contentType.includes('html')) format = 'markdown'
     else if (contentType.startsWith('text/') || contentType.includes('xml') || contentType.includes('csv')) format = 'text'
+    else if (/^[\s[{]/.test(decoded.slice(0, 100))) format = 'json'
     else format = 'bytes'
   }
   let text: string | undefined
@@ -403,7 +421,10 @@ export async function runWebFetch(spec: FetchSpec, signal?: AbortSignal): Promis
     if (hit !== undefined) return hit
   }
   const result = await runWebFetchUnchecked(spec, signal)
-  if (cacheMode !== 'off') storeWebFetchResult(key, result, ttlMs)
+  if (cacheMode !== 'off') {
+    if (result.status >= 200 && result.status < 300) storeWebFetchResult(key, result, ttlMs)
+    else webFetchCache.delete(key)
+  }
   return result
 }
 

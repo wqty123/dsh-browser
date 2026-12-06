@@ -820,3 +820,8 @@ test('fixed operations reject JavaScript methods and serialize text as data', ()
   assert.equal(vm.runInNewContext(pageOperationScript({ operation: 'text', text: '"); globalThis.injected = true; (' }), page), 'false')
   assert.equal(page.injected, undefined)
 })
+
+test('probe secret redaction keeps whitespace escapes in generated page code', () => {
+  assert.ok(PROBE_INSTALL_SCRIPT.includes('\\s*:\\s*'))
+  assert.ok(PROBE_INSTALL_SCRIPT.includes('bearer\\s+'))
+})

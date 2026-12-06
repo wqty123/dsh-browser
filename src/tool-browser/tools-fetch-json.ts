@@ -65,6 +65,13 @@ async function uncertainMutationEvidence(browser: never, session: never, started
 }
 
 
+
+export function redactTextSecrets(value: string): string {
+  return value
+    .replace(/("(password|passwd|token|access_token|refresh_token|secret|authorization|cookie)"\s*:\s*")[^"]*/gi, '$1[redacted]')
+    .replace(/(bearer\s+)[a-z0-9._~+/-]+/gi, '$1[redacted]')
+}
+
 export function redactJsonSecrets(value: unknown): { value: unknown; redacted: boolean } {
   if (Array.isArray(value)) {
     let changed = false
@@ -159,6 +166,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
         const row = (sources.apis ?? []).find(candidate => Number(candidate.endpoint) === wanted)
         if (row === undefined) failFetchJson('invalid_endpoint', `endpoint ${String(args.endpoint)} is not in the latest data_sources; rerun dsh_browser_data_sources`)
         if (typeof row.url !== 'string' || row.url === '') failFetchJson('invalid_endpoint', `endpoint ${String(args.endpoint)} has no fetchable URL`)
+        if (row.url.endsWith('…')) failFetchJson('invalid_endpoint', `endpoint ${String(args.endpoint)} URL is too long to replay safely; copy the full URL from page evidence instead`)
         requestUrl = row.url
       }
       if (typeof requestUrl !== 'string' || requestUrl === '') failFetchJson('invalid_url', 'url is empty')
@@ -198,7 +206,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
       } catch {
         if (args.expectJson !== false) failFetchJson('non_json', `${out.url || requestUrl} answered ${out.status} with ${out.type || 'no content type'}, not JSON: ${out.body.slice(0, 200)}`)
       }
-      const safeBody = parsedJson && redactedSecrets ? JSON.stringify(parsedValue, null, 2) : out.body
+      const safeBody = redactTextSecrets(parsedJson && redactedSecrets ? JSON.stringify(parsedValue, null, 2) : out.body)
       const limit = Math.max(200, Number(args.maxChars ?? 50_000))
       const truncated = safeBody.length > limit
       const body = truncated ? safeBody.slice(0, limit) : safeBody
@@ -217,7 +225,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
         const workspace = await workspaceFor(ctx, exec)
         const directory = join(workspace, '.dsh-browser', 'fetch-json')
         await mkdir(directory, { recursive: true })
-        const bytes = Buffer.from(out.body, 'utf8')
+        const bytes = Buffer.from(safeBody, 'utf8')
         artifactSha256 = createHash('sha256').update(bytes).digest('hex')
         artifactPath = join(directory, `${requestId}.json`)
         await writeFile(artifactPath, bytes)

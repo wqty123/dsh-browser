@@ -48,7 +48,7 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
       const pendingStart = startRequest()
       const settle = (status, type, response) => {
         finishRequest(pendingStart); const entry = {
-          at: started, kind: 'fetch', method: method, url: short(url, 300), status: status,
+          at: started, kind: 'fetch', method: method, url: short(url, 2048), status: status,
           type: short(type || '', 80), ms: Date.now() - started,
           bytes: response ? headerBytes(response.headers) : 0,
           responseType: response ? short(response.type || '', 30) : '',
@@ -94,7 +94,7 @@ export const NETWORK_INSTRUMENTATION_SOURCE = `
         let type = ''
         try { type = this.getResponseHeader('content-type') || '' } catch (error) { /* not readable */ }
         const entry = {
-          at: meta.at, kind: 'xhr', method: meta.method, url: short(meta.url, 300), status: this.status || 0,
+          at: meta.at, kind: 'xhr', method: meta.method, url: short(meta.url, 2048), status: this.status || 0,
           type: short(type, 80), ms: Date.now() - meta.at,
           bytes: positive((() => { try { return this.getResponseHeader('content-length') } catch (error) { return 0 } })()),
           finalUrl: (() => {
