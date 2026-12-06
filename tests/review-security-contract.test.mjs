@@ -101,3 +101,24 @@ test('network regex accepts separate group and class quantifiers', async () => {
   const filtered = await tools.get('dsh_browser_network').execute({ regex: true, filter: '(api/v[0-9]+)[/?]+' }, exec)
   assert.equal(filtered.entries.length, 1)
 })
+
+test('find regex execution is bounded outside the host event loop', async () => {
+  const longName = 'a'.repeat(1000) + 'b'
+  const browser = {
+    ...baseBrowser(async (_session, request) => {
+      if (request.operation === 'install') return { ok: true, value: '1' }
+      return { ok: true, value: '1' }
+    }),
+    a11y: async () => ({ url: 'https://example.test/', title: 'Example', count: 1, truncated: false, nodes: [{ ref: 1, role: 'button', name: longName, states: [], depth: 0, tag: 'button', x: 1, y: 1 }] }),
+  }
+  const { tools } = mount(browser)
+  const exec = { agent: { id: 'find-regex-review', effect: () => undefined } }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  await assert.rejects(tools.get('dsh_browser_find').execute({ regex: '(a+)+$' }, exec), error => {
+    assert.equal(error.errorClass, 'invalid_regex')
+    assert.match(error.message, /invalid_regex|timed out/)
+    return true
+  })
+  const hit = await tools.get('dsh_browser_find').execute({ regex: '^a+b$' }, exec)
+  assert.equal(hit.count, 1)
+})

@@ -468,6 +468,7 @@ test('large observations and extraction outputs artifact full content and cap in
   const content = await tools.get('dsh_browser_content').execute({ format: 'txt' }, exec)
   assert.equal(typeof content.artifactPath, 'string')
   assert.equal(content.content.length, 4000)
+  assert.equal(content.truncated, true)
   assert.equal(readFileSync(content.artifactPath, 'utf8').length, 'content row\n'.repeat(1200).length)
   assert.match(tools.get('dsh_browser_content').output.render({}, content)[0].text, /full bounded content artifact:/)
 

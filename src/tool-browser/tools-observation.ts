@@ -15,6 +15,7 @@ import { installProbe, probe, pageOperationValue, type ProbeRow } from './probe-
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { codedError } from './errors.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
+import { regexMatchesBounded } from './safe-regex.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
@@ -294,7 +295,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
         elements: snapshot.elements.map(el => projectElement(el)),
       }
-      rememberObservationRefs(state, key, session, projected.url, 'snapshot', projected.elements as readonly { ref: number; kind: string; label: string; selector?: string; frame?: boolean }[], epoch)
+      rememberObservationRefs(state, key, session, projected.url, 'snapshot', snapshot.elements, epoch)
       let humanGeneration: number | undefined
       if (snapshot.blank !== true) try {
           await installProbe(browser, session, exec.signal)
@@ -398,7 +399,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...selector !== undefined ? { selector } : {},
       }, exec.signal)
       const projectedNodes = result.nodes.map(n => projectNode(n)) as never
-      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes as readonly { ref: number; role: string; name: string; selector?: string; frame?: boolean }[], epoch)
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch)
       const rendered = formatA11y({ url: result.url, ...result.title !== undefined ? { title: result.title } : {}, truncated: result.truncated, nodes: projectedNodes as never }, { coords: args.coords === true })
       const artifact = artifactDecision(args.output, rendered.length) ? await writeObservationArtifact(ctx, exec, 'a11y', rendered) : undefined
       const nodes = artifact === undefined ? projectedNodes : (projectedNodes as unknown[]).slice(0, OBSERVATION_INLINE_ROWS) as never
@@ -490,7 +491,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const previewChars = 4_000
       return {
         content: result.content.slice(0, previewChars),
-        truncated: result.truncated,
+        truncated: result.truncated || result.content.length > previewChars,
         ...artifact,
         omittedChars: Math.max(0, result.content.length - previewChars),
       }
@@ -744,14 +745,14 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const hasText = typeof args.text === 'string' && args.text !== ''
       const hasRegex = typeof args.regex === 'string' && args.regex !== ''
       if (hasText === hasRegex) throw new Error('dsh_browser_find: pass exactly one of text or regex')
-      let matcher: (value: string) => boolean
+      let matcher: ((value: string) => boolean) | undefined
+      let regexSource: string | undefined
       if (hasText) {
         const needle = String(args.text).toLowerCase()
         matcher = value => value.toLowerCase().includes(needle)
       } else {
-        let pattern: RegExp
-        try { pattern = new RegExp(String(args.regex), 'i') } catch (error) { throw codedError(`dsh_browser_find:invalid_regex: ${error instanceof Error ? error.message : String(error)}`, 'BROWSER_FIND_INVALID_REGEX', 'invalid_regex') }
-        matcher = value => pattern.test(value)
+        try { new RegExp(String(args.regex), 'i') } catch (error) { throw codedError(`dsh_browser_find:invalid_regex: ${error instanceof Error ? error.message : String(error)}`, 'BROWSER_FIND_INVALID_REGEX', 'invalid_regex') }
+        regexSource = String(args.regex)
       }
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
@@ -762,7 +763,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         maxNodes: 5000,
         ...typeof args.selector === 'string' && args.selector !== '' ? { selector: args.selector } : {},
       }, exec.signal)
-      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes as readonly { ref: number; role: string; name: string; selector?: string; frame?: boolean }[], epoch)
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch)
       const contextFor = (index: number): string => {
         const node = result.nodes[index]
         const ancestors: string[] = []
@@ -777,12 +778,18 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         const sibling = result.nodes.slice(index + 1).find(candidate => Number(candidate.depth) === Number(node.depth) && String(candidate.name ?? '') !== '')
         return [...ancestors.filter(Boolean), ...sibling !== undefined ? [`near "${String(sibling.name).slice(0, 40)}"`] : []].filter(Boolean).join(' › ').slice(0, 120)
       }
+      const searchables = result.nodes.map(node => [node.name, node.value].filter(value => typeof value === 'string').join(' '))
+      let matches: boolean[]
+      if (regexSource !== undefined) {
+        try { matches = await regexMatchesBounded(regexSource, searchables) } catch (error) {
+          throw codedError(`dsh_browser_find:invalid_regex: ${error instanceof Error ? error.message : String(error)}`, 'BROWSER_FIND_INVALID_REGEX', 'invalid_regex')
+        }
+      } else matches = searchables.map(value => matcher?.(value) === true)
       const hits = []
       let totalMatches = 0
       for (let index = 0; index < result.nodes.length; index += 1) {
         const node = result.nodes[index]
-        const searchable = [node.name, node.value].filter(value => typeof value === 'string').join(' ')
-        if (!matcher(searchable)) continue
+        if (matches[index] !== true) continue
         totalMatches += 1
         if (hits.length >= maxResults) continue
         hits.push({

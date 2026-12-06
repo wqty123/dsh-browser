@@ -99,3 +99,23 @@ test('interactionEffect tolerates missing snapshot support and pageEpoch failure
   const result = await interactionEffect(browser, state(), undefined, 's', beforeFingerprint, { action: 'click' })
   assert.deepEqual(result.state.refs, [])
 })
+
+test('interactionEffect keeps surviving refs stable when a control is inserted before them', async () => {
+  const st = state()
+  rememberObservationRefs(st, 'default', 's', 'https://example.com/', 'snapshot', [
+    { ref: 1, kind: 'button', label: 'First', selector: '#first' },
+    { ref: 2, kind: 'button', label: 'Submit', selector: '#submit' },
+  ])
+  const result = await interactionEffect(browserWithSnapshot({
+    url: 'https://example.com/', truncated: false,
+    elements: [
+      { ref: 1, kind: 'button', label: 'Inserted', selector: '#inserted', x: 1, y: 1 },
+      { ref: 2, kind: 'button', label: 'First', selector: '#first', x: 1, y: 1 },
+      { ref: 3, kind: 'button', label: 'Submit', selector: '#submit', x: 1, y: 1 },
+    ],
+  }), st, undefined, 's', beforeFingerprint, { action: 'click' })
+  assert.deepEqual(result.state.refs, [{ ref: 3, kind: 'button', label: 'Inserted', change: 'new', selector: '#inserted' }])
+  const entry = st.observationRefs.get('default\0s')
+  assert.equal(entry.targets.get(2).value, '#submit')
+  assert.equal(entry.targets.get(3).value, '#inserted')
+})

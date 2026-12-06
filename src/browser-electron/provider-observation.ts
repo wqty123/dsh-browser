@@ -117,6 +117,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
       // inside iframes carry a frame flag so the model knows DOM selectors
       // are frame-scoped; coordinates below are always top-document.
       const SELECTOR = 'input, textarea, select, button, a[href], [role="button"], [role="searchbox"], [contenteditable="true"]'
+      const rootIndexes = new Map(__dshRoots().map((root, index) => [root, index]))
+      const rootIndexFor = el => rootIndexes.get(el.getRootNode())
       const els = []
       const seen = new Set()
       const collect = (doc, inFrame) => {
@@ -164,7 +166,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const out = []
       const scopes = scopeSelector === '' ? [document] : __dshQueryAll(scopeSelector)
       if (scopeSelector !== '' && scopes.length === 0) return { url, title, elements: [], truncated: false, note: 'snapshot selector matched no region; re-observe or broaden selector' }
-      const inScope = el => scopes.some(root => root === document ? true : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument))
+      const inScope = el => scopes.some(root => root === document ? true : root === el || root.contains(el) || depthWithin(el, root) >= 0 || (root.contentDocument && el.ownerDocument === root.contentDocument))
       const depthWithin = (el, root) => {
         const stop = root === document ? el.ownerDocument.documentElement : root
         let depth = 0, node = el
@@ -205,6 +207,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           kind,
           label,
           selector: selectorFor(el),
+          rootIndex: rootIndexFor(el),
           x: Math.round(a.x + a.w / 2),
           y: Math.round(a.y + a.h / 2),
           ...inFrame ? { frame: true } : {},
@@ -306,7 +309,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       // characters — 10k-13k tokens for a single call. A caller that needs more asks for it.
       const maxNodes = Math.max(10, Math.min(5000, Math.floor(request.maxNodes ?? 150)))
     const selector = typeof request.selector === 'string' && request.selector.trim() !== '' ? request.selector : undefined
-    const script = `(() => {
+    const script = `(() => {${DEEP_DOM_SOURCE}
       const includeHidden = ${String(includeHidden)}
       const maxNodes = ${String(maxNodes)}
       const scopeSelector = ${JSON.stringify(selector ?? '')}
@@ -314,6 +317,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const ACTIONABLE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'slider', 'spinbutton', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'switch', 'option', 'summary', 'treeitem', 'scrollbar'])
       const CONTENT_NAMED = new Set(['button', 'link', 'heading', 'summary', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'treeitem', 'option', 'listitem', 'switch', 'checkbox', 'radio', 'searchbox', 'textbox'])
       const out = []
+      const rootIndexes = new Map(__dshRoots().map((root, index) => [root, index]))
+      const rootIndexFor = el => rootIndexes.get(el.getRootNode())
       const seen = new Set()
       const labelMaps = new WeakMap()
       const visibleNameText = (el) => String(el.textContent || '').replace(/\\s+/g, ' ').trim()
@@ -479,6 +484,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           states: statesOf(el),
           depth: baseDepth + depthOf(el, stopAt),
           selector: selectorFor(el),
+          rootIndex: rootIndexFor(el),
           tag: String(el.tagName || '').toLowerCase(),
           x: Math.round(a.x + a.w / 2),
           y: Math.round(a.y + a.h / 2),

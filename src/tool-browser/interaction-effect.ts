@@ -49,18 +49,32 @@ export async function interactionEffect(
     const prior = latestObservationRefs(state, taskKey(exec), session)
     const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, signal).catch(() => undefined)
     const snapshot = await browser.snapshot(session, signal)
-    rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', snapshot.elements, epoch)
+    // Keep ref numbers stable for controls that survived the action. Raw snapshots always number
+    // rows from 1, so copying those numbers after an insertion would silently reassign a citation the
+    // model had already been shown. Surviving rows keep their prior number; genuinely new or
+    // post-navigation rows receive numbers above the previous generation's maximum.
+    const priorRows = prior?.url === snapshot.url ? prior.rows : []
+    const allocated = new Set<number>()
+    let nextRef = Math.max(0, ...((prior?.rows ?? []).map(row => row.ref))) + 1
+    const rememberedRows = []
     const allChanges: CompactActionRef[] = []
     for (const row of snapshot.elements) {
       let best: 'same' | 'changed' | 'new' = 'new'
-      for (const old of prior?.rows ?? []) {
+      let matched: { readonly ref: number } | undefined
+      for (const old of priorRows ?? []) {
         const comparison = sameRowIdentity(old, row)
-        if (comparison === 'same') { best = 'same'; break }
-        if (comparison === 'changed') best = 'changed'
+        if (comparison === 'same') { best = 'same'; matched = old; break }
+        if (comparison === 'changed' && matched === undefined) { best = 'changed'; matched = old }
       }
+      let ref = matched !== undefined && !allocated.has(matched.ref) ? matched.ref : (priorRows.length === 0 ? row.ref : nextRef)
+      while (allocated.has(ref)) ref += 1
+      allocated.add(ref)
+      nextRef = Math.max(nextRef, ref + 1)
+      const remembered = { ...row, ref }
+      rememberedRows.push(remembered)
       if (best === 'same') continue
       allChanges.push({
-        ref: row.ref,
+        ref,
         kind: row.kind,
         label: row.label.slice(0, 80),
         change: best,
@@ -68,6 +82,7 @@ export async function interactionEffect(
         ...row.frame === true ? { frame: true } : {},
       })
     }
+    rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch)
     const refs = allChanges.slice(0, 8)
     return {
       ...effect,

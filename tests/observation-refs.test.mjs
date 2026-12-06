@@ -82,3 +82,14 @@ test('refs fail closed when the DOM mutates after the observation', async () => 
     /stale_ref: the DOM mutated after snapshot refs were captured/,
   )
 })
+
+test('same selectors in different deep-DOM roots keep independent ref targets', async () => {
+  const state = createState()
+  rememberObservationRefs(state, 'task', 'session', 'https://example.test/', 'snapshot', [
+    { ref: 1, kind: 'button', label: 'Save', selector: 'body>div>button', rootIndex: 0 },
+    { ref: 2, kind: 'button', label: 'Save', selector: 'body>div>button', rootIndex: 2 },
+  ])
+  const browser = browserWithUrl('https://example.test/')
+  assert.deepEqual(await resolveTargetRef(browser, state, 'task', 'session', { ref: 1 }, undefined, 'test'), { by: 'css', value: 'body>div>button', rootIndex: 0 })
+  assert.deepEqual(await resolveTargetRef(browser, state, 'task', 'session', { ref: 2 }, undefined, 'test'), { by: 'css', value: 'body>div>button', rootIndex: 2 })
+})

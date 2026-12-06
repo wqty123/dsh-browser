@@ -110,6 +110,8 @@ export interface BrowserElementTarget {
   readonly value: string
   /** 0-based index of the match to use. CSS/XPath default to 0; text needs it when ambiguous. */
   readonly index?: number
+  /** Internal observation citation: index of the document/shadow root captured with the selector. */
+  readonly rootIndex?: number
 }
 
 /** Set the value of one input/textarea/select/contenteditable. */
@@ -506,6 +508,8 @@ export interface BrowserSnapshotElement {
    * element via `iframe.contentDocument` in dsh_browser_execute.
    */
   readonly frame?: boolean
+  /** Internal observation citation: deep-DOM root index that owns selector. Not model-facing output. */
+  readonly rootIndex?: number
 }
 
 /** Bounded scope for the fixed snapshot operation. */
@@ -595,6 +599,8 @@ export interface BrowserA11yNode {
   readonly y: number
   /** True when the node lives inside a same-origin iframe. */
   readonly frame?: boolean
+  /** Internal observation citation: deep-DOM root index that owns selector. Not model-facing output. */
+  readonly rootIndex?: number
 }
 
 /** A11y tree request: what to include, where to look, and how many nodes to return. */

@@ -212,7 +212,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           target: {
             by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
             value: target.value,
-            ...index !== undefined ? { index } : {},
+            ...index !== undefined ? { index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
           },
         }, exec.signal)
       } else {
@@ -320,7 +320,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           target: {
             by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
             value: target.value,
-            ...index !== undefined ? { index } : {},
+            ...index !== undefined ? { index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
           },
         }, exec.signal)
         const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
@@ -556,7 +556,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
         },
         value: parseFillValue(args.value),
       }, exec.signal)
@@ -590,7 +590,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
         },
         ...args.checked !== undefined ? { checked: args.checked } : {},
       }, exec.signal)
@@ -632,7 +632,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
         },
         ...args.optionValue !== undefined ? { optionValue: args.optionValue } : {},
         ...args.optionText !== undefined ? { optionText: args.optionText } : {},
@@ -667,7 +667,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
         },
       }, exec.signal)
       return { cleared: true, ...result?.method !== undefined ? { method: result.method } : {}, ...result.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {}, ...result?.actualValue !== undefined ? { actualValue: result.actualValue } : {}, ...result.inputType !== undefined ? { inputType: result.inputType } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'clear', target }, exec.signal) }
@@ -710,7 +710,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
         },
       }, exec.signal)
       return {
@@ -925,7 +925,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
       const session = await ensureSession(browser, state, key, agentOf(exec))
-      const target = args.target as { by?: unknown; value?: unknown; index?: unknown }
+      const target = args.target as { by?: unknown; value?: unknown; index?: unknown; rootIndex?: unknown }
       const by: 'css' | 'xpath' | 'text' = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (typeof target?.value !== 'string' || target.value === '') throw codedError('dsh_browser_upload:invalid_target: target.value is required', 'BROWSER_UPLOAD_INVALID_TARGET', 'invalid_target')
       if ((args.fileId === undefined) === (args.path === undefined)) throw codedError('dsh_browser_upload:invalid_file_reference: pass exactly one of fileId or path', 'BROWSER_UPLOAD_INVALID_FILE_REFERENCE', 'invalid_file_reference')
@@ -941,7 +941,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       if (grant.session !== String(session)) throw codedError('dsh_browser_upload:stale_file_grant: this file grant belongs to a replaced browser session; grant it again', 'BROWSER_UPLOAD_STALE_FILE_GRANT', 'stale_file_grant')
       const read = await readUploadFile(grant.resolvedPath, exec, 'dsh_browser_upload', grant.mime)
       if (read.sha256 !== grant.sha256 || read.size !== grant.size) throw codedError('dsh_browser_upload:file_changed: the granted file changed; grant it again instead of uploading different bytes under the same handle', 'BROWSER_UPLOAD_FILE_CHANGED', 'file_changed')
-      const targetSpec = { by, value: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }
+      const targetSpec = { by, value: target.value, ...typeof target.index === 'number' ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {} }
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       if (epoch === undefined) throw new Error('dsh_browser_upload: the carrier could not verify the exact page origin; refusing file upload')
       const origin = new URL(epoch.url).origin
@@ -986,7 +986,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const by = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (target === undefined || typeof target.value !== 'string' || target.value === '') throw new Error('dsh_browser_hover: target.value is required unless target.ref cites a snapshot/a11y element')
       await installProbe(browser, session, exec.signal)
-      const where = await probe<{ x?: number; y?: number; described?: string; error?: string } | null>(browser, session, 'find', [{ [by]: target.value, ...typeof target.index === 'number' ? { index: target.index } : {} }, true], exec.signal)
+      const where = await probe<{ x?: number; y?: number; described?: string; error?: string } | null>(browser, session, 'find', [{ [by]: target.value, ...typeof target.index === 'number' ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {} }, true], exec.signal)
       if (typeof where?.error === 'string') throw new Error(where.error)
       if (!where || typeof where.x !== 'number' || typeof where.y !== 'number') return { hovered: false, at: {} as ProbeRow, ...await interactionEffect(browser, state, exec, session, before, { action: 'hover', target }, exec.signal) }
       const fired = await probe<boolean>(browser, session, 'hoverAt', [where.x, where.y], exec.signal)
