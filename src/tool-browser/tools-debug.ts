@@ -7,6 +7,7 @@ import { TAKEOVER_TOOL, type TakeoverDecision, type TakeoverOutcome, type Takeov
 import { clearLastOpen, getLastOpen } from '../host/open-slot.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { BrowserToolError } from './errors.ts'
+import { regexMatchesBounded } from './safe-regex.ts'
 import { credentialSurrogates } from '../browser/credentials.ts'
 import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, pageFingerprint, effectText, type ProbeRow, runChecks } from './probe-client.ts'
 import { interactionEffect } from './interaction-effect.ts'
@@ -392,18 +393,19 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (args.captureBodies !== undefined) await probe(browser, session, 'setNetworkBodyCapture', [args.captureBodies === true], exec.signal)
       if (args.clear === true) await probe(browser, session, 'clear', ['network'], exec.signal)
       const useRegex = args.regex === true
-      let matcher: RegExp | undefined
-      if (useRegex && typeof args.filter === 'string' && args.filter !== '') {
-        const filterWithoutClasses = args.filter.replace(/\\.|\[(?:\\.|[^\\\]])*\]/gu, '')
-        if (args.filter.length > 200 || /\([^)]*[+*][^)]*\)[+*]/u.test(filterWithoutClasses)) throw new Error('dsh_browser_network: invalid_regex: pattern is too long or uses nested quantifiers; use a simpler substring or regex')
-        try { matcher = new RegExp(args.filter, 'i') } catch (error) { throw new Error(`dsh_browser_network: invalid_regex: ${error instanceof Error ? error.message : String(error)}`) }
-      }
+      const regexFilter = useRegex && typeof args.filter === 'string' && args.filter !== '' ? args.filter : undefined
       const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', useRegex ? '' : args.filter ?? '', 300], exec.signal)
       let entries = rows
-      if (matcher !== undefined) entries = entries.filter(row => matcher.test(String(row.url ?? '')))
       if (args.source !== undefined) entries = entries.filter(row => String(row.kind) === String(args.source))
       if (args.includeStatic !== true && args.source === undefined) entries = entries.filter(row => String(row.kind) !== 'resource')
       if (args.onlyFailures === true) entries = entries.filter(row => Number(row.status) === 0 || Number(row.status) >= 400)
+      if (regexFilter !== undefined) {
+        let matches: boolean[]
+        try { matches = await regexMatchesBounded(regexFilter, entries.map(row => String(row.url ?? ''))) } catch (error) {
+          throw new Error(`dsh_browser_network: invalid_regex: ${error instanceof Error ? error.message : String(error)}`)
+        }
+        entries = entries.filter((_row, index) => matches[index] === true)
+      }
       const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 100))
       const project = (row: ProbeRow) => {
         const projected = { ...row }, hasBodyCapture = projected.requestBody !== undefined || projected.responseBody !== undefined || projected.requestBodySnippet !== undefined || projected.responseBodySnippet !== undefined
