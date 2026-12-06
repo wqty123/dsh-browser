@@ -89,6 +89,8 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_TAB_NOT_FOUND', 'tab-not-found', 'compat.error.tabNotFound', 'retry'),
   entry('BROWSER_TYPE_FAILED', 'type-failed', 'compat.error.typeFailed', 'retry'),
   entry('BROWSER_TYPE_NO_FOCUS', 'type-no-focus', 'compat.error.typeNoFocus', 'retry'),
+  entry('BROWSER_TYPE_SUGGESTION_AMBIGUOUS', 'type-suggestion-ambiguous', 'compat.error.typeSuggestionAmbiguous'),
+  entry('BROWSER_TYPE_SUGGESTION_NOT_FOUND', 'type-suggestion-not-found', 'compat.error.typeSuggestionNotFound'),
   entry('BROWSER_UNKNOWN_TOOL_GROUP', 'unknown-tool-group', 'compat.error.unknownToolGroup', 'report-compatibility'),
   entry('BROWSER_VIEW_CHANGED', 'view-changed', 'compat.error.viewChanged', 'retry'),
   entry('BROWSER_VIEW_NOT_PRESENTED', 'view-not-presented', 'compat.error.viewNotPresented', 'retry'),

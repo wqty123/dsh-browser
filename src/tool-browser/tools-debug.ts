@@ -760,7 +760,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         if (action === 'snapshot') return { snapshot: {} }
         return raw
       }
-
       for (let index = 0; index < steps.length; index += 1) {
         const step = canonicalStep(steps[index] ?? {})
         const keys = Object.keys(step)
@@ -827,9 +826,8 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const spec = value as { target?: unknown; text?: unknown }
             const text = typeof value === 'string' ? value : spec?.text
             if (typeof text !== 'string') throw new Error('type needs a text string or {text}')
-            const requestedTarget = asTarget(spec?.target)
-            const resolvedTarget = requestedTarget === undefined ? undefined : await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
-            const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
+            const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, asTarget(spec?.target) as never, exec.signal, 'dsh_browser_do')
+            const target = resolvedTarget === undefined ? undefined : { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {} }
             receiptTarget = target ?? 'active input'
             const typed = await browser.type(session, { text, ...target !== undefined ? { target } : {} }, exec.signal)
             detail = typed?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)
