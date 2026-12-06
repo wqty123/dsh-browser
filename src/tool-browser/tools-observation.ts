@@ -60,7 +60,6 @@ export function formatSnapshot(snapshot: {
   const banner = challengeBanner(snapshot.challenge)
   return `${header}\n\n${body}${tail}${banner}`
 }
-
 interface SnapshotRow {
   readonly ref: number
   readonly kind: string
@@ -70,7 +69,6 @@ interface SnapshotRow {
   readonly frame?: boolean
   readonly selector?: string
 }
-
 function snapshotIdentity(rows: readonly SnapshotRow[]): Map<string, SnapshotRow> {
   const seen = new Map<string, number>()
   const keyed = new Map<string, SnapshotRow>()
@@ -84,11 +82,9 @@ function snapshotIdentity(rows: readonly SnapshotRow[]): Map<string, SnapshotRow
   }
   return keyed
 }
-
 function snapshotRowLine(row: SnapshotRow, prefix: string, coords = false): string {
   return `${prefix} [${row.ref}] ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}${coords ? ` (${row.x},${row.y})` : ''}`
 }
-
 /**
  * Compact delta between two projected snapshots. Element refs remain fresh in `added`/`changed`;
  * removed rows keep their old labels only because their refs no longer address anything.
@@ -120,13 +116,11 @@ export function snapshotDiffReport(previous: { url: string; title?: string; elem
   if (changeLines.length > limit) lines.push(`(diff truncated: ${changeLines.length - limit} more changes; use a full snapshot before relying on omitted rows)`)
   return lines.join('\n')
 }
-
 /**
  * Define this module's tools for one apply.
  * @param scope - the apply's context, settings and per-apply state.
  * @returns the tool definitions, for the entry to register.
  */
-
 type ScrapeValidationRule = 'string' | 'number' | 'boolean' | 'url'
 
 function validScrapeType(value: unknown, rule: ScrapeValidationRule): boolean {
@@ -283,6 +277,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (args.depth !== undefined && (typeof args.depth !== 'number' || !Number.isSafeInteger(args.depth) || args.depth < 0)) {
         throw codedError('dsh_browser_snapshot:invalid_depth: depth must be a non-negative integer', 'BROWSER_SNAPSHOT_INVALID_DEPTH', 'invalid_depth')
       }
+      const beforeMutationGeneration = await scanProbeRoots(browser, session, exec.signal)
       const snapshot = await browser.snapshot(session, {
         ...selector !== undefined ? { selector } : {},
         ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
@@ -290,6 +285,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }, exec.signal)
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       const mutationGeneration = snapshot.blank === true || snapshot.elements.length === 0 ? undefined : await scanProbeRoots(browser, session, exec.signal)
+      if (beforeMutationGeneration !== undefined && mutationGeneration !== undefined && beforeMutationGeneration !== mutationGeneration) throw new Error('stale_observation: the DOM changed while the snapshot was captured; retry dsh_browser_snapshot and use the fresh refs')
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       const projected = {
         url: snapshot.url,
@@ -396,6 +392,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         selector = resolved.value
         scopeRootIndex = resolved.rootIndex
       }
+      const beforeMutationGeneration = await scanProbeRoots(browser, session, exec.signal)
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
@@ -404,6 +401,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }, exec.signal)
       const projectedNodes = result.nodes.map(n => projectNode(n)) as never
       const mutationGeneration = result.nodes.length === 0 ? undefined : await scanProbeRoots(browser, session, exec.signal)
+      if (beforeMutationGeneration !== undefined && mutationGeneration !== undefined && beforeMutationGeneration !== mutationGeneration) throw new Error('stale_observation: the DOM changed while a11y was captured; retry dsh_browser_a11y and use the fresh refs')
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, undefined, mutationGeneration)
       const rendered = formatA11y({ url: result.url, ...result.title !== undefined ? { title: result.title } : {}, truncated: result.truncated, nodes: projectedNodes as never }, { coords: args.coords === true })
       const artifact = artifactDecision(args.output, rendered.length) ? await writeObservationArtifact(ctx, exec, 'a11y', rendered) : undefined
@@ -763,6 +761,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       const requestedResults = Number(args.maxResults ?? (args.all === true ? 50 : 5))
       const maxResults = Number.isFinite(requestedResults) ? Math.max(1, Math.min(50, Math.floor(requestedResults))) : 5
+      const beforeMutationGeneration = await scanProbeRoots(browser, session, exec.signal)
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         maxNodes: 5000,
@@ -811,6 +810,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }
       const cited = new Set(hits.map(hit => hit.ref))
       const mutationGeneration = result.nodes.length === 0 ? undefined : await scanProbeRoots(browser, session, exec.signal)
+      if (beforeMutationGeneration !== undefined && mutationGeneration !== undefined && beforeMutationGeneration !== mutationGeneration) throw new Error('stale_observation: the DOM changed while find searched the page; retry dsh_browser_find and use the fresh refs')
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, cited, mutationGeneration)
       return { count: hits.length, ...(result.truncated === true || totalMatches > hits.length ? { truncated: true } : {}), hits }
     },
