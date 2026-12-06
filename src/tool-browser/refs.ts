@@ -79,6 +79,7 @@ export function rememberObservationRefs(
   source: 'snapshot' | 'a11y',
   rows: readonly RefRow[],
   epoch?: PageEpoch,
+  actionableRefs?: ReadonlySet<number>,
 ): void {
   const targets = new Map<number, { by: 'css' | 'text'; value: string; index?: number; rootIndex?: number }>()
   const occurrences = new Map<string, number>()
@@ -89,9 +90,10 @@ export function rememberObservationRefs(
     const identity = selector !== undefined ? `css\0${String(rootIndex ?? '')}\0${selector}` : `text\0${label}`
     const occurrence = (occurrences.get(identity) ?? 0) + 1
     occurrences.set(identity, occurrence)
-    if (selector !== undefined) {
+    const actionable = actionableRefs === undefined || actionableRefs.has(row.ref)
+    if (actionable && selector !== undefined) {
       targets.set(row.ref, { by: 'css', value: selector, ...occurrence > 1 ? { index: occurrence - 1 } : {}, ...rootIndex !== undefined ? { rootIndex } : {} })
-    } else if (label !== '') {
+    } else if (actionable && label !== '') {
       targets.set(row.ref, { by: 'text', value: label, ...occurrence > 1 ? { index: occurrence - 1 } : {}, ...rootIndex !== undefined ? { rootIndex } : {} })
     }
   }
@@ -155,7 +157,7 @@ export async function resolveTargetRef(
       current = raw.replace(/^"|"$/g, '')
     }
     if (current !== entry.url) throw new Error(`stale_ref: the page navigated since ${entry.source} refs were captured (${entry.url} -> ${current}). Capture a fresh snapshot/a11y before acting.`)
-    if (lastMutationAt > entry.createdAt) {
+    if (lastMutationAt >= entry.createdAt && lastMutationAt !== 0) {
       throw new Error(`stale_ref: the DOM mutated after ${entry.source} refs were captured. Capture a fresh snapshot/a11y before acting; refs are bounded observation citations, not durable DOM handles.`)
     }
     if (entry.epoch !== undefined && typeof browser.pageEpoch === 'function') {

@@ -318,23 +318,24 @@ export abstract class ProviderInteraction extends ProviderObservation {
         const hit = document.elementFromPoint(hitX, hitY)
         let insideHost = false
         for (let root = el.getRootNode && el.getRootNode(); root && root.host; root = root.host.getRootNode()) insideHost = insideHost || hit === root.host
-        const inShadowChain = (node, leaf) => {
-          for (let root = leaf.getRootNode && leaf.getRootNode(); root && root.host; root = root.host.getRootNode()) if (node === root.host) return true
-          return false
+        const inShadowChain = (node, leaf) => { for (let root = leaf.getRootNode && leaf.getRootNode(); root && root.host; root = root.host.getRootNode()) if (node === root.host) return true; return false }
+        const preciseShadowHit = (node, leaf, x, y) => {
+          let hit = node
+          for (let root = leaf.getRootNode && leaf.getRootNode(); root && root.host; root = root.host.getRootNode()) if (hit === root.host && typeof root.elementFromPoint === 'function') hit = root.elementFromPoint(x, y) || hit
+          return hit
         }
         let framed = false
         if (el.ownerDocument !== document) {
           const local = el.getBoundingClientRect()
-          let framePointX = local.x + local.width / 2
-          let framePointY = local.y + local.height / 2
-          const innerHit = el.ownerDocument.elementFromPoint(Math.round(framePointX), Math.round(framePointY))
+          let framePointX = local.x + local.width / 2, framePointY = local.y + local.height / 2
+          const innerHit = preciseShadowHit(el.ownerDocument.elementFromPoint(Math.round(framePointX), Math.round(framePointY)), el, Math.round(framePointX), Math.round(framePointY))
           if (innerHit && innerHit !== el && !el.contains(innerHit) && !innerHit.contains(el) && !inShadowChain(innerHit, el)) return { ok: false, error: 'covered: ' + innerHit.tagName + (innerHit.id ? '#' + innerHit.id : '') + ' receives the click inside the iframe; dismiss the overlay or choose the visible control', errorClass: 'covered' }
           for (let frame = el.ownerDocument.defaultView && el.ownerDocument.defaultView.frameElement; frame; frame = frame.ownerDocument.defaultView && frame.ownerDocument.defaultView.frameElement) {
             framed = true
             const fr = frame.getBoundingClientRect()
             framePointX += fr.x
             framePointY += fr.y
-            const parentHit = frame.ownerDocument.elementFromPoint(Math.round(framePointX), Math.round(framePointY))
+            const parentHit = preciseShadowHit(frame.ownerDocument.elementFromPoint(Math.round(framePointX), Math.round(framePointY)), frame, Math.round(framePointX), Math.round(framePointY))
             if (parentHit && parentHit !== frame && !inShadowChain(parentHit, frame)) return { ok: false, error: 'covered: ' + parentHit.tagName + (parentHit.id ? '#' + parentHit.id : '') + ' receives the click over the enclosing iframe; dismiss the overlay or choose the visible control', errorClass: 'covered' }
           }
         }
@@ -755,7 +756,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
       }
     })()`
   }
-
   /**
    * Shared evaluate wrapper for the target-based tools. Runs the in-page
    * script and returns its result object; throws a typed BrowserError on

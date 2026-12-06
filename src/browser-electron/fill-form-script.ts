@@ -64,7 +64,7 @@ export function fillFormScript(request: BrowserFillRequest): string {
           roots.push(doc)
           for (const el of doc.querySelectorAll('*')) {
             if (el.shadowRoot) visit(el.shadowRoot)
-            if (el.tagName === 'IFRAME') {
+            if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
               try { const d = el.contentDocument; if (d) visit(d) } catch { /* cross-origin */ }
             }
           }

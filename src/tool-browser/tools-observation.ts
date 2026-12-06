@@ -811,7 +811,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         })
       }
       const cited = new Set(hits.map(hit => hit.ref))
-      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes.filter(node => cited.has(node.ref)), epoch)
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, cited)
       return { count: hits.length, ...(result.truncated === true || totalMatches > hits.length ? { truncated: true } : {}), hits }
     },
   }))
