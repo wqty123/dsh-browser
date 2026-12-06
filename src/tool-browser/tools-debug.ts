@@ -391,6 +391,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const regexFilter = useRegex && typeof args.filter === 'string' && args.filter !== '' ? args.filter : undefined
       const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', useRegex ? '' : args.filter ?? '', 300], exec.signal)
       let entries = rows
+      if (args.source !== undefined) entries = entries.filter(row => String(row.kind) === String(args.source))
+      if (args.includeStatic !== true && args.source === undefined) entries = entries.filter(row => String(row.kind) !== 'resource')
+      if (args.onlyFailures === true) entries = entries.filter(row => Number(row.status) === 0 || Number(row.status) >= 400)
       if (regexFilter !== undefined) {
         let matches: boolean[]
         try { matches = await regexMatchesBounded(regexFilter, entries.map(row => String(row.url ?? ''))) } catch (error) {
@@ -398,9 +401,6 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         }
         entries = entries.filter((_row, index) => matches[index] === true)
       }
-      if (args.source !== undefined) entries = entries.filter(row => String(row.kind) === String(args.source))
-      if (args.includeStatic !== true && args.source === undefined) entries = entries.filter(row => String(row.kind) !== 'resource')
-      if (args.onlyFailures === true) entries = entries.filter(row => Number(row.status) === 0 || Number(row.status) >= 400)
       const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 100))
       const project = (row: ProbeRow) => {
         const projected = { ...row }, hasBodyCapture = projected.requestBody !== undefined || projected.responseBody !== undefined || projected.requestBodySnippet !== undefined || projected.responseBodySnippet !== undefined
