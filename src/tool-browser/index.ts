@@ -318,7 +318,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
             const signature = `${argsKey}\0${failureSignature(converted)}`
             const prior = state.repeatedFailuresByTaskTool.get(repeatKey)
-            if (!(converted instanceof Error && converted.message.startsWith('stale_observation:'))) state.repeatedFailuresByTaskTool.set(repeatKey, {
+            if (!(converted instanceof Error && converted.message.includes('stale_observation:'))) state.repeatedFailuresByTaskTool.set(repeatKey, {
               signature,
               count: prior?.signature === signature ? prior.count + 1 : 1,
               message: converted instanceof Error ? converted.message : String(converted),
