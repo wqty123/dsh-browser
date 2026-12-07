@@ -38,15 +38,12 @@ const DO_STEP_SCHEMAS = [
 ] as const
 
 function evidenceUrl(value: unknown): string {
-  const raw = String(value)
-  const input = raw.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu, '')
+  const input = String(value)
   try {
     let url: URL, absolute = true
-    try {
-      url = new URL(input)
-    } catch {
+    try { url = new URL(input) } catch {
       url = new URL(input, 'https://dsh-redacted.invalid')
-      absolute = url.host !== 'dsh-redacted.invalid'
+      absolute = input.replace(/^[\u0000-\u0020]+/u, '').startsWith('//') || url.host !== 'dsh-redacted.invalid' || url.username !== '' || url.password !== ''
     }
     url.username = ''
     url.password = ''

@@ -459,6 +459,12 @@ test('network waterfall rendering adds only metadata on demand', () => {
   }] })[0].text).log.entries[0]
   assert.equal(controlPrefixedTrace.request.url, 'https://example.test/private?token=%5Bredacted%5D')
   assert.doesNotMatch(JSON.stringify(controlPrefixedTrace), /agent|password|secret/u)
+  const placeholderHostTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'fetch', ms: 4,
+    url: '//agent:password@dsh-redacted.invalid/private?token=secret', bytes: 0,
+  }] })[0].text).log.entries[0]
+  assert.equal(placeholderHostTrace.request.url, 'https://dsh-redacted.invalid/private?token=%5Bredacted%5D')
+  assert.doesNotMatch(JSON.stringify(placeholderHostTrace), /agent|password|secret/u)
 })
 
 test('snapshot diffs warn when trusted human input follows a full-snapshot baseline', async () => {
