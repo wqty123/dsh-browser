@@ -18,6 +18,11 @@ import { getValuePageOperation, type GetValueOperationHost } from './provider-ge
 /** An in-page locate for one poll slice: `last` reports a miss, earlier slices answer `{ pending: true }`. */
 type TargetScript = (sliceMs: number, last: boolean) => string
 export abstract class ProviderInteraction extends ProviderObservation {
+  private readonly agentInputMarks = new WeakMap<ElectronViewHandle, {
+    mouse: { at: number; writing?: Promise<void> }
+    key: { at: number; writing?: Promise<void> }
+  }>()
+
   /** Mark CDP-originated input before dispatch so the page probe does not count it as human control. */
   private async markAgentInput(handle: ElectronViewHandle, kind: 'mouse' | 'key', signal?: AbortSignal): Promise<void> {
     let marks = this.agentInputMarks.get(handle)
