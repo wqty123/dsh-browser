@@ -47,7 +47,10 @@ function evidenceUrl(value: unknown): string {
     url.hash = ''
     for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
     if (absolute) return url.toString()
-    return `${url.pathname}${url.search}`
+    const hashless = raw.split('#', 1)[0]
+    const queryStart = hashless.indexOf('?')
+    const relativePath = queryStart >= 0 ? hashless.slice(0, queryStart) : hashless
+    return `${relativePath}${url.search}`
   } catch { return raw }
 }
 
