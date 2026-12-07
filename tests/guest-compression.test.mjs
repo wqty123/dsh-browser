@@ -4,8 +4,8 @@ import { createServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { promises as dns } from 'node:dns'
 import { gzipSync } from 'node:zlib'
-import { handleGuest, guestPath } from '../src/host/guest-route.ts'
-import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
+import { handleGuest, guestPath } from '../lib/host/guest-route.js'
+import { GuestCookieJar } from '../lib/host/guest-cookie-jar.js'
 import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../assets/browser-policy.mjs'
 
 const nativeFetch = globalThis.fetch
@@ -17,19 +17,33 @@ const compressedLargeHtml = '<html><head>' + policyMeta + '</head><body><a href=
 
 before(async () => {
   dns.lookup = async hostname => [{ address: hostname === 'dsh.example' ? '93.184.216.35' : '93.184.216.34', family: 4 }]
-  upstream = createServer((req, res) => {
+  upstream = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
     if (req.url === '/gzip-doc') {
       res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' })
       res.end(gzipSync('<html><body><a href="/raw">zip</a></body></html>'))
     } else if (req.url === '/gzip-large') {
       res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' })
       res.end(gzipSync(compressedLargeHtml))
+    } else if (req.url === '/rich-doc') {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' })
+      res.end(gzipSync('<html><head><meta http-equiv="Content-Security-Policy" content="font-src &#39;none&#39;"><style>.x{background:url(/theme.png)}</style><link href="/x.css" integrity="sha256-x" crossorigin="use-credentials"></head><body><a href="/next" download="report.pdf">go</a><img src="/pic.png" srcset="/a.png 1x, /b.png 2x" style="background:url(/inline.png)"><script>if(location)go()</script></body></html>'))
+    } else if (req.url === '/gzip.css') {
+      res.writeHead(200, { 'content-type': 'text/css', 'content-encoding': 'gzip' })
+      res.end(gzipSync('.logo{background:url(/img.png)}'))
+    } else if (req.url === '/redirect') {
+      res.writeHead(302, { location: '/gzip-doc' })
+      res.end()
+    } else if (req.url === '/large') {
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.end(compressedLargeHtml)
     } else if (req.url === '/legacy-download') {
       res.writeHead(200, { 'content-type': 'text/html' })
       res.end(Buffer.concat([Buffer.from('<html><body>caf'), Buffer.from([0xe9]), Buffer.from('</body></html>')]))
     } else {
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ headers: req.headers }))
+      res.end(JSON.stringify({ headers: req.headers, body: Buffer.concat(chunks).toString() }))
     }
   }).listen(0, '127.0.0.1')
   await once(upstream, 'listening')
@@ -53,24 +67,26 @@ after(async () => {
   await Promise.all([new Promise(resolve => proxy.close(resolve)), new Promise(resolve => upstream.close(resolve))])
 })
 
-function call(path, { headers = {} } = {}) {
+function call(path, { method = 'GET', headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
-    const req = httpRequest({ hostname: '127.0.0.1', port: proxyPort, path, headers: { host: 'dsh.example:3102', ...headers } }, async res => {
+    const req = httpRequest({ hostname: '127.0.0.1', port: proxyPort, path, method, headers: { host: 'dsh.example:3102', ...headers } }, async res => {
       const chunks = []
       for await (const chunk of res) chunks.push(chunk)
       const bytes = Buffer.concat(chunks)
       resolve({ status: res.statusCode, headers: res.headers, bytes, body: bytes.toString() })
     })
     req.on('error', reject)
-    req.end()
+    req.end(body)
   })
 }
 
 test('range requests stay identity-encoded so byte ranges remain valid', async () => {
-  const result = await call(guestPath('https://zip.example/echo'), { headers: { range: 'bytes=0-10', 'x-dsh-guest-sub': '1' } })
-  assert.equal(result.status, 200)
-  assert.equal(forwarded.at(-1).headers.get('accept-encoding'), 'identity')
-  assert.equal(JSON.parse(result.body).headers.range, 'bytes=0-10')
+  for (const name of ['range', 'if-range']) {
+    const result = await call(guestPath('https://zip.example/echo'), { headers: { [name]: 'bytes=0-10', 'x-dsh-guest-sub': '1' } })
+    assert.equal(result.status, 200)
+    assert.equal(forwarded.at(-1).headers.get('accept-encoding'), 'identity')
+    assert.equal(JSON.parse(result.body).headers[name], 'bytes=0-10')
+  }
 })
 
 test('small compressed HTML is decoded once and rewritten', async () => {
@@ -95,4 +111,45 @@ test('a probed HTML download preserves non-UTF-8 bytes exactly', async () => {
   assert.equal(result.status, 200)
   assert.deepEqual(result.bytes, Buffer.concat([Buffer.from('<html><body>caf'), Buffer.from([0xe9]), Buffer.from('</body></html>')]))
   assert.match(result.headers['content-disposition'], /legacy\.html/u)
+})
+
+test('compressed CSS is decoded and rewritten through the same proxied references', async () => {
+  const result = await call(guestPath('https://zip.example/gzip.css'), { headers: { 'sec-fetch-dest': 'style' } })
+  assert.equal(result.status, 200)
+  assert.equal(result.body, `.logo{background:url("${guestPath('https://zip.example/img.png')}")}`)
+  assert.equal(result.headers['content-encoding'], undefined)
+})
+
+test('redirects, HEAD responses, raw HTML subrequests and uncompressed large HTML keep their established behavior', async () => {
+  const redirect = await call(guestPath('https://zip.example/redirect'))
+  assert.equal(redirect.status, 302)
+  assert.ok(String(redirect.headers.location).startsWith(GUEST_ROUTE))
+  assert.ok(String(redirect.headers.location).includes(encodeURIComponent('https://zip.example/gzip-doc')))
+  const head = await call(guestPath('https://zip.example/gzip-doc'), { method: 'HEAD' })
+  assert.equal(head.status, 200)
+  assert.equal(head.body, '')
+  const subrequest = await call(guestPath('https://zip.example/gzip-doc'), { headers: { 'x-dsh-guest-sub': '1' } })
+  assert.equal(subrequest.body, '<html><body><a href="/raw">zip</a></body></html>')
+  const large = await call(guestPath('https://zip.example/large'))
+  assert.equal(large.status, 200)
+  assert.equal(large.body, compressedLargeHtml.replace(policyMeta, ''))
+})
+
+test('rich compressed HTML exercises link, srcset, style, download and raw-text rewriting branches', async () => {
+  const result = await call(guestPath('https://zip.example/rich-doc'))
+  assert.equal(result.status, 200)
+  assert.equal(result.body.includes('<meta'), false)
+  assert.equal(result.body.includes('integrity='), false)
+  assert.match(result.body, /crossorigin="anonymous"/u)
+  for (const path of ['/x.css', '/next', '/pic.png', '/a.png', '/b.png', '/inline.png', '/theme.png']) {
+    assert.ok(result.body.includes(guestPath('https://zip.example' + path)), path)
+  }
+  assert.ok(result.body.includes(GUEST_DOWNLOAD_PARAM + '=report.pdf'))
+  assert.match(result.body, /<script>if\(location\)go\(\)<\/script>/u)
+})
+
+test('POST bodies are buffered within the request limit and forwarded unchanged', async () => {
+  const result = await call(guestPath('https://zip.example/echo'), { method: 'POST', body: 'x=1&y=2', headers: { 'x-dsh-guest-sub': '1' } })
+  assert.equal(result.status, 200)
+  assert.equal(JSON.parse(result.body).body, 'x=1&y=2')
 })

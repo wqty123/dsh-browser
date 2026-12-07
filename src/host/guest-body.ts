@@ -36,15 +36,26 @@ async function writeResponseChunk(response: ServerResponse, chunk: Uint8Array): 
 
 /** Write a captured body without waiting forever when the guest disconnects; closure cancels the upstream remainder. */
 export async function pipeCapturedBody(captured: CapturedBody, response: ServerResponse): Promise<void> {
-  let open = true
-  for (const chunk of captured.chunks) {
-    if (!(await writeResponseChunk(response, chunk))) { open = false; break }
-  }
-  captured.chunks.length = 0
-  while (open && captured.reader !== undefined) {
-    const { done, value } = await captured.reader.read()
-    if (done) break
-    if (!(await writeResponseChunk(response, value))) { open = false; break }
+  let open = !response.destroyed
+  let notifyClose = (): void => {}
+  const closed = new Promise<void>(resolve => { notifyClose = resolve })
+  const onClose = (): void => { open = false; notifyClose() }
+  response.once('close', onClose)
+  try {
+    for (const chunk of captured.chunks) {
+      if (!(await writeResponseChunk(response, chunk))) { open = false; break }
+    }
+    captured.chunks.length = 0
+    while (open && captured.reader !== undefined) {
+      const { done, value } = await Promise.race([
+        captured.reader.read(),
+        closed.then(() => ({ done: true, value: undefined })),
+      ])
+      if (done || value === undefined) break
+      if (!(await writeResponseChunk(response, value))) { open = false; break }
+    }
+  } finally {
+    response.off('close', onClose)
   }
   if (open) response.end()
   else await captured.reader?.cancel().catch(() => {})
