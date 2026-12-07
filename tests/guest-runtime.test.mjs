@@ -359,6 +359,73 @@ test('enter followed by a login XHR captures the credential candidate', async ()
   assert.equal(candidate.password, 'correct horse')
 })
 
+test('a login fetch still captures the credential snapshot when the handler clears the field', async () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  const input = (type, value, name) => ({ type, value, name, id: '', placeholder: '', autocomplete: '',
+    disabled: false, readOnly: false, getAttribute: () => null })
+  const user = input('email', 'person@example.com', 'email')
+  const secret = input('password', 'correct horse', 'password')
+  context.document.querySelectorAll = selector => selector === 'input' ? [user, secret] : []
+  const button = { tagName: 'BUTTON', type: 'button', getAttribute: () => null }
+  listeners.get('click')({ target: button, preventDefault() {} })
+  secret.value = ''
+  await context.fetch('/api/login', { method: 'POST', body: JSON.stringify({ email: user.value, password: 'correct horse' }) })
+  const candidate = sent.find(data => data.type === 'dsh.browser.guest.credentials.candidate')
+  assert.equal(candidate.username, 'person@example.com')
+  assert.equal(candidate.password, 'correct horse')
+})
+
+test('a labelled sign-in button captures even when the request body is opaque', async () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  const input = (type, value, name) => ({ type, value, name, id: '', placeholder: '', autocomplete: '',
+    disabled: false, readOnly: false, getAttribute: () => null })
+  const user = input('email', 'person@example.com', 'email')
+  const secret = input('password', 'correct horse', 'password')
+  context.document.querySelectorAll = selector => selector === 'input' ? [user, secret] : []
+  const button = { tagName: 'BUTTON', type: 'button', textContent: 'Sign in', getAttribute: () => null }
+  listeners.get('click')({ target: button, preventDefault() {} })
+  await context.fetch('/api/login', { method: 'POST', body: JSON.stringify({ proof: 'client-side-proof' }) })
+  const candidate = sent.find(data => data.type === 'dsh.browser.guest.credentials.candidate')
+  assert.equal(candidate.username, 'person@example.com')
+})
+
+test('a telemetry post after an unlabelled button click does not capture credentials', async () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  const input = (type, value, name) => ({ type, value, name, id: '', placeholder: '', autocomplete: '',
+    disabled: false, readOnly: false, getAttribute: () => null })
+  const user = input('email', 'person@example.com', 'email')
+  const secret = input('password', 'correct horse', 'password')
+  context.document.querySelectorAll = selector => selector === 'input' ? [user, secret] : []
+  const show = { tagName: 'BUTTON', type: 'button', textContent: 'show', getAttribute: () => null }
+  listeners.get('click')({ target: show, preventDefault() {} })
+  await context.fetch('/api/telemetry', { method: 'POST', body: JSON.stringify({ event: 'show-password' }) })
+  assert.equal(sent.some(data => data.type === 'dsh.browser.guest.credentials.candidate'), false)
+})
+
+test('an unhinted form username is preferred over an unrelated hinted email elsewhere', async () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  const input = (type, value, name) => ({ type, value, name, id: '', placeholder: '', autocomplete: '',
+    disabled: false, readOnly: false, getAttribute: () => null })
+  const outside = input('email', 'newsletter@example.com', 'email')
+  const user = input('text', 'person', 'u')
+  const secret = input('password', 'correct horse', 'password')
+  const form = { tagName: 'FORM', querySelectorAll: selector => selector === 'input' ? [user, secret] : [] }
+  const button = { tagName: 'BUTTON', type: 'button', parentNode: form, getAttribute: () => null }
+  context.document.querySelectorAll = selector => selector === 'input' ? [outside, user, secret] : []
+  listeners.get('click')({ target: button, preventDefault() {} })
+  await context.fetch('/api/login', { method: 'POST', body: JSON.stringify({ username: user.value, password: secret.value }) })
+  const candidate = sent.find(data => data.type === 'dsh.browser.guest.credentials.candidate')
+  assert.equal(candidate.username, 'person')
+})
+
 test('explicit noopener window.open, blank links and GET forms dispatch URL-only sidebar tabs without moving the opener', () => {
   const { context, listeners, navigations, Element, Form } = page()
   const requests = []
