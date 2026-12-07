@@ -52,7 +52,17 @@ export abstract class ProviderObservation extends ProviderNavigation {
           urlOk = want.origin === got.origin && href.startsWith(wantUrl)
         } catch { urlOk = false }
       }
-      const visibleText = document.body ? String(document.body.innerText || '') : ''
+      const visibleText = (() => {
+        const parts = []
+        const visit = (doc) => {
+          if (doc.body) parts.push(String(doc.body.innerText || ''))
+          for (const frame of doc.querySelectorAll('iframe,frame')) {
+            try { if (frame.contentDocument) visit(frame.contentDocument) } catch { /* cross-origin */ }
+          }
+        }
+        visit(document)
+        return parts.join('\\n')
+      })()
       const loadedOk = document.readyState === 'complete' || document.readyState === 'interactive'
       const foundOk = wantSelector === '' || inDoc(document, wantSelector)
       const textPresent = wantText === '' ? false : visibleText.indexOf(wantText) !== -1
@@ -125,16 +135,19 @@ export abstract class ProviderObservation extends ProviderNavigation {
         return true
       }).map(condition => negative(condition.kind, condition.expected, condition.actual))
       const evidence = { satisfied, missing, conditions }
+      // The budget wins over a poll that finishes late; otherwise a fixed-time condition
+      // just beyond timeoutMs would be observed after the deadline and reported as met.
+      if (Date.now() >= deadline) {
+        return { ready: false, reason: missing.length === 0 ? 'condition not met' : missing.join('; '), ...evidence }
+      }
       if (ready) {
         const detail = satisfied.length === 0 ? 'condition met' : `condition met: ${satisfied.join('; ')}`
         return { ready: true, reason: detail, ...evidence }
       }
-      if (Date.now() >= deadline) {
-        return { ready: false, reason: missing.length === 0 ? 'condition not met' : missing.join('; '), ...evidence }
-      }
       // Sleep between polls; a fixed-time condition schedules its next check at its own
       // boundary instead of inheriting the 200ms text/DOM polling granularity.
-      const nextPollMs = hasTime && elapsedMs < timeMs ? Math.min(200, Math.max(1, timeMs - elapsedMs)) : 200
+      const pollMs = hasTime && elapsedMs < timeMs ? Math.min(200, Math.max(1, timeMs - elapsedMs)) : 200
+      const nextPollMs = Math.max(1, Math.min(pollMs, deadline - Date.now()))
       await delay(nextPollMs, signal)
     }
   }

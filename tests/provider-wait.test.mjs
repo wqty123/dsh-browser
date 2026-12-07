@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import vm from 'node:vm'
 
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { waitForPage } from '../lib/browser/page-operations.js'
@@ -30,3 +31,36 @@ test('wait reports satisfied and missing text/selector conditions', async () => 
   await p.close(sid)
 })
 
+
+test('fixed time cannot complete after the wait deadline', async () => {
+  const host = makeHost()
+  host.page.wait = { urlOk: true, loadedOk: true, foundOk: true, textPresent: false, gonePresent: false, href: 'https://a.example/', readyState: 'complete' }
+  const p = new ElectronBrowserProvider(host)
+  const sid = await p.open()
+  const result = await waitForPage(p, sid, { timeMs: 40, timeoutMs: 20 })
+  assert.equal(result.ready, false)
+  assert.equal(result.conditions.find(row => row.kind === 'time').satisfied, false)
+  await p.close(sid)
+})
+
+test('the page wait expression reads text in same-origin frames', async () => {
+  const host = makeHost()
+  host.page.wait = { urlOk: true, loadedOk: true, foundOk: true, textPresent: true, gonePresent: false, href: 'https://a.example/', readyState: 'complete' }
+  const p = new ElectronBrowserProvider(host)
+  const sid = await p.open()
+  await waitForPage(p, sid, { text: 'Frame ready', textGone: 'Frame loading', timeoutMs: 1000 })
+  const expression = host.events.evaluates.find(value => value.includes('const visibleText'))
+  assert.ok(expression, 'the wait expression was evaluated')
+
+  const makeDocument = (text, frames = []) => ({
+    body: { innerText: text },
+    readyState: 'complete',
+    querySelectorAll: selector => selector === 'iframe,frame' ? frames : [],
+  })
+  const frameDocument = makeDocument('Frame ready\nFrame loading')
+  const document = makeDocument('', [{ contentDocument: frameDocument }])
+  const state = vm.runInNewContext(expression, { document, location: { href: 'https://a.example/' } })
+  assert.equal(state.textPresent, true)
+  assert.equal(state.gonePresent, true)
+  await p.close(sid)
+})
