@@ -451,6 +451,7 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText('x-client-secret: abc,def\nsafe: ok'), 'x-client-secret: [redacted]\nsafe: ok')
   assert.equal(redactBodyText('  x-api-key: abc,def\nsafe: ok'), '  x-api-key: [redacted]\nsafe: ok')
   assert.equal(redactBodyText('foo:\n  x-api-key: secret\nsafe: ok'), 'foo:\n  x-api-key: [redacted]\nsafe: ok')
+  assert.equal(redactBodyText('x-api-key:\n  secret\nsafe: ok'), 'x-api-key:[redacted]\nsafe: ok')
   assert.equal(redactBodyText('------b\r\nContent-Disposition: form-data; name="password"\r\n\r\nsecret-value\r\n------b--\r\n'), '------b\r\nContent-Disposition: form-data; name="password"\r\n\r\n[redacted]\r\n------b--\r\n')
   assert.equal(redactBodyText('<root><password>secret</password><safe>ok</safe></root>'), '<root><password>[redacted]</password><safe>ok</safe></root>')
   assert.equal(redactBodyText('<root><password/><safe>ok</safe></root>'), '<root><password/><safe>ok</safe></root>')
