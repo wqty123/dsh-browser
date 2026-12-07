@@ -736,7 +736,7 @@ export async function handleGuest(
     try { await warmRoot() } catch { /* If warm-up fails, send the original request unchanged. */ }
   }
   let upstream: Response
-  let upstreamText: string | undefined
+  let upstreamBytes: Buffer | undefined
   try {
     let body: Buffer | undefined
     if (method !== 'GET' && method !== 'HEAD') {
@@ -774,14 +774,14 @@ export async function handleGuest(
     // or another route); network/IP blocks are not retried.
     if (safeNavigation && target.pathname !== '/' && /^text\/html/iu.test(upstream.headers.get('content-type') ?? '')
       && Number(upstream.headers.get('content-length') ?? '0') <= MAX_REWRITE_BYTES) {
-      upstreamText = await upstream.text()
-      const verdict = classifyBlock({ status: upstream.status, text: upstreamText.slice(0, 64 * 1024) })
+      upstreamBytes = Buffer.from(await upstream.arrayBuffer())
+      const verdict = classifyBlock({ status: upstream.status, text: upstreamBytes.toString('utf8').slice(0, 64 * 1024) })
       if (verdict.blocked && verdict.recovery !== 'environment') {
         try {
           await new Promise(resolve => setTimeout(resolve, blockRetryDelayMs()))
           await warmRoot()
           upstream = await fetchTarget(target, { method, headers, redirect: 'manual' })
-          upstreamText = undefined
+          upstreamBytes = undefined
         } catch { /* If retrying fails, use the first response. */ }
       }
     }
@@ -823,7 +823,7 @@ export async function handleGuest(
       return
     }
     if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
-      const bytes = upstreamText === undefined ? Buffer.from(await upstream.arrayBuffer()) : Buffer.from(upstreamText)
+      const bytes = upstreamBytes ?? Buffer.from(await upstream.arrayBuffer())
       writeHead(upstream.status, Object.fromEntries(out))
       response.end(bytes)
       return
@@ -846,13 +846,13 @@ export async function handleGuest(
     }
     if (subRequest || !REWRITABLE.test(type) || !/^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
       || length > MAX_REWRITE_BYTES || (upstream.status >= 300 && upstream.status < 400)) {
-      const body = upstreamText === undefined ? Buffer.from(await upstream.arrayBuffer()) : Buffer.from(upstreamText)
+      const body = upstreamBytes ?? Buffer.from(await upstream.arrayBuffer())
       writeHead(upstream.status, Object.fromEntries(out))
       response.end(/^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
         ? Buffer.from(stripDocumentPolicies(body.toString('latin1')), 'latin1') : body)
       return
     }
-    const raw = upstreamText ?? await upstream.text()
+    const raw = upstreamBytes === undefined ? await upstream.text() : upstreamBytes.toString('utf8')
     // Fetch metadata is browser-controlled: scripts must not fetch another site's storage capability.
     const context = query.get('storage-context') ?? randomUUID()
     const storageConfig = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
