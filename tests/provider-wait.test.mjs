@@ -40,6 +40,12 @@ test('fixed time cannot complete after the wait deadline', async () => {
   const result = await waitForPage(p, sid, { timeMs: 40, timeoutMs: 20 })
   assert.equal(result.ready, false)
   assert.equal(result.conditions.find(row => row.kind === 'time').satisfied, false)
+  host.page.wait = { ...host.page.wait, textPresent: true }
+  const immediate = await waitForPage(p, sid, { text: 'Ready', timeoutMs: 0 })
+  assert.equal(immediate.ready, true, 'a zero-budget wait still performs its immediate check')
+  host.page.wait = { ...host.page.wait, textPresent: false }
+  const immediateMiss = await waitForPage(p, sid, { text: 'Ready', timeoutMs: 0 })
+  assert.equal(immediateMiss.ready, false)
   await p.close(sid)
 })
 

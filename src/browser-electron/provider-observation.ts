@@ -88,6 +88,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       return `page load did not complete${suffix}`
     }
 
+    let firstPoll = true
     for (;;) {
       const result = await withTimeout(
         handleSendEvaluate(tab.handle, expression),
@@ -135,15 +136,17 @@ export abstract class ProviderObservation extends ProviderNavigation {
         return true
       }).map(condition => negative(condition.kind, condition.expected, condition.actual))
       const evidence = { satisfied, missing, conditions }
-      // The budget wins over a poll that finishes late; otherwise a fixed-time condition
-      // just beyond timeoutMs would be observed after the deadline and reported as met.
-      if (Date.now() >= deadline) {
-        return { ready: false, reason: missing.length === 0 ? 'condition not met' : missing.join('; '), ...evidence }
-      }
-      if (ready) {
+      const expired = Date.now() >= deadline
+      // The first poll is the immediate zero-budget check; after that the budget wins over
+      // a poll that finishes late, so fixed time just beyond timeoutMs cannot report as met.
+      if (ready && (firstPoll || !expired)) {
         const detail = satisfied.length === 0 ? 'condition met' : `condition met: ${satisfied.join('; ')}`
         return { ready: true, reason: detail, ...evidence }
       }
+      if (expired) {
+        return { ready: false, reason: missing.length === 0 ? 'condition not met' : missing.join('; '), ...evidence }
+      }
+      firstPoll = false
       // Sleep between polls; a fixed-time condition schedules its next check at its own
       // boundary instead of inheriting the 200ms text/DOM polling granularity.
       const pollMs = hasTime && elapsedMs < timeMs ? Math.min(200, Math.max(1, timeMs - elapsedMs)) : 200
