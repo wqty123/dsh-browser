@@ -37,7 +37,7 @@ after(() => {
   assert.ok(resolve(directory).startsWith(resolve(tmpdir()) + sep))
   rmSync(directory, { recursive: true, force: true })
 })
-const guest = { session: { marker: 'authenticated-session' }, getURL: () => 'https://sidebar.example.test/panel' }
+const guest = { session: { marker: 'authenticated-session' } }
 const parts = () => readdirSync(directory).filter(name => name.endsWith('.part'))
 
 function responseOf(bytes, statusCode = 200, headers = {}) {
@@ -58,7 +58,6 @@ test('download streams bytes through the guest session with cookies enabled', as
   assert.equal(network.requests.at(-1).credentials, 'include')
   assert.equal(network.requests.at(-1).redirect, 'manual')
   assert.equal(network.requests.at(-1).session, guest.session)
-  assert.deepEqual(network.requests.at(-1).headers, { referer: 'https://sidebar.example.test/' })
   assert.equal(evidence.mechanism, 'browser-session-network')
   assert.equal(evidence.finalOrigin, 'https://example.com')
   assert.equal(evidence.redirected, true)

@@ -4,7 +4,6 @@ import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import vm from 'node:vm'
-import { Readable } from 'node:stream'
 import { createHash } from 'node:crypto'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { downloadEvidence, downloadProvenance } from '../lib/browser-electron/provider-media.js'
@@ -17,48 +16,60 @@ assert.ok(begin >= 0 && end > begin)
 const helperUrl = new URL('../lib/browser-electron/file-write.js', import.meta.url)
 const helpers = fs.existsSync(helperUrl) ? await import(helperUrl.href) : {}
 const downloadHelpers = await import(new URL('../lib/browser-electron/page-download.js', import.meta.url).href)
-const commitHelpers = await import(new URL('../desktop-bridge/download-commit.mjs', import.meta.url).href)
-const electronNetworkHelpers = await import(new URL('../desktop-bridge/download-electron-network.mjs', import.meta.url).href)
+const systemDownload = await import(new URL('../lib/browser-electron/system-browser-download.js', import.meta.url).href)
 
 async function withDownload(run, duringFetch = () => {}) {
   const root = fs.mkdtempSync(path.join(tmpdir(), 'dsh-download-boundary-'))
   const directory = path.join(root, 'Downloads')
   fs.mkdirSync(directory)
   let response
-  const requests = []
-  const net = {
-    request(options) {
-      requests.push(options)
-      const listeners = {}
-      const request = {
-        on(event, listener) { listeners[event] = listener; return request },
-        followRedirect() { request.followedRedirect = true },
-        abort() { listeners.abort?.() },
-        end() {
-          queueMicrotask(() => {
-            duringFetch(directory)
-            listeners.redirect?.(302, 'GET', 'https://cdn.example.com/final')
-            const bytes = Buffer.from('downloaded bytes')
-            const response = Readable.from([bytes], { objectMode: false })
-            response.statusCode = 200
-            response.headers = { 'content-length': [String(bytes.length)] }
-            listeners.response?.(response)
-          })
-        },
+  const payload = Buffer.from('downloaded bytes')
+  const commands = []
+  const evaluations = []
+  let interfered = false
+  const debuggerHost = {
+    async sendCommand(method, params = {}) {
+      commands.push({ method, params })
+      if (method === 'Page.getFrameTree') {
+        return { frameTree: { frame: { id: 'frame-main', loaderId: 'document-main', url: 'https://example.com/' } } }
       }
-      return request
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 77 }
+      if (method !== 'Runtime.evaluate') return {}
+      evaluations.push(params)
+      const expression = String(params.expression ?? '')
+      if (expression.includes('new AbortController')) {
+        const jobId = /"([0-9a-f-]{36})"/u.exec(expression)?.[1]
+        return { result: { value: jobId } }
+      }
+      if (expression.includes('return { status: job.status')) {
+        return { result: { value: {
+          status: 'ready',
+          size: payload.length,
+          error: '',
+          responseUrl: 'https://cdn.example.com/final',
+          httpStatus: 200,
+          redirected: true,
+        } } }
+      }
+      if (expression.includes('job.blob.slice')) {
+        if (!interfered) {
+          interfered = true
+          duringFetch(directory)
+        }
+        return { result: { value: payload.toString('base64') } }
+      }
+      return { result: { value: true } }
     },
   }
   const handle = vm.runInNewContext(source.slice(begin, end) + ';handle', {
-    ...fs, ...path, ...helpers, ...downloadHelpers, ...commitHelpers, ...electronNetworkHelpers, Buffer, JSON, Number, String, Array, Error, Set, Map, process,
-    AbortController, setTimeout, clearTimeout, net,
-    MAX_DOWNLOAD_BYTES: 256 * 1024 * 1024, COMMAND_TIMEOUT_MS: 20000,
+    ...fs, ...path, ...helpers, ...downloadHelpers, ...systemDownload, Buffer, JSON, Number, String, Array, Error, Set, Map, process,
+    AbortController, setTimeout, clearTimeout,
+    COMMAND_TIMEOUT_MS: 20000,
     withTimeout: promise => promise,
     windowOfView: () => ({ views: new Map([['v', {
       webContentsView: { webContents: {
-        debugger: { sendCommand: async () => ({}) },
+        debugger: debuggerHost,
         session: { marker: 'guest-session' },
-        getURL: () => 'https://page.example.test/inbox',
       } },
     }]]) }),
     reply: (_id, value) => { response = value },
@@ -76,7 +87,7 @@ async function withDownload(run, duringFetch = () => {}) {
   }
   const provider = new ElectronBrowserProvider(host, { downloadDir: directory, })
   const session = await provider.open('audit-download')
-  try { await run({ root, directory, provider, session, requests }) }
+  try { await run({ root, directory, provider, session, commands, evaluations }) }
   finally {
     await provider.close(session)
     fs.rmSync(root, { recursive: true, force: true })
@@ -95,7 +106,7 @@ test('page download validation bounds page-reported size and chunk bytes', () =>
 })
 
 test('download leaves an existing .part hard link and its outside target untouched', async () => {
-  await withDownload(async ({ root, directory, provider, session, requests }) => {
+  await withDownload(async ({ root, directory, provider, session, commands, evaluations }) => {
     const outside = path.join(root, 'important.txt')
     const target = path.join(directory, 'report.txt')
     fs.writeFileSync(outside, 'keep outside data')
@@ -105,17 +116,15 @@ test('download leaves an existing .part hard link and its outside target untouch
     assert.equal(downloaded.bytes, bytes.length)
     assert.equal(downloaded.sha256, createHash('sha256').update(bytes).digest('hex'))
     assert.deepEqual(downloaded.provenance, {
-      mechanism: 'browser-session-network',
+      mechanism: 'isolated-browser-context',
       finalOrigin: 'https://cdn.example.com',
       status: 200,
       redirected: true,
       networkVerified: true,
     })
-    assert.equal(requests.length, 1)
-    assert.equal(requests[0].credentials, 'include')
-    assert.equal(requests[0].redirect, 'manual')
-    assert.equal(requests[0].session?.marker, 'guest-session')
-    assert.deepEqual(requests[0].headers, { referer: 'https://page.example.test/' })
+    assert.equal(commands.filter(command => command.method === 'Page.createIsolatedWorld').length, 1)
+    assert.ok(evaluations.length >= 4, 'start, status, chunk and discard evaluations all ran')
+    assert.ok(evaluations.every(params => params.contextId === 77), 'every download evaluation stays in the isolated context')
     assert.equal(fs.readFileSync(outside, 'utf8'), 'keep outside data')
     assert.equal(fs.readFileSync(target + '.part', 'utf8'), 'keep outside data')
     assert.equal(fs.readFileSync(target, 'utf8'), 'downloaded bytes')

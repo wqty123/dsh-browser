@@ -55,7 +55,7 @@ import { LOOPBACK_IPV4, BROWSER_PROFILE_DIR } from '../../assets/browser-policy.
  * @module dsh-browser/browser-electron/host-main
  */
 
-import { app, BrowserWindow, Menu, net, session, WebContentsView } from 'electron'
+import { app, BrowserWindow, Menu, session, WebContentsView } from 'electron'
 import {
   overlayScript,
   overlayDisposeScript,
@@ -69,8 +69,7 @@ import { validateFrozenCapture } from '../browser-reference/page-script.ts'
 import { createInterface } from 'node:readline'
 import { createConnection } from 'node:net'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { MAX_DOWNLOAD_BYTES } from './page-download.ts'
-import { downloadWithElectronNetwork } from '../../desktop-bridge/download-electron-network.mjs'
+import { downloadSystemBrowserPage } from './system-browser-download.ts'
 import { electronRuntimeDiagnosticLines } from './runtime-diagnostics.ts'
 import { createRpcLineReader } from './rpc-input.ts'
 import { tmpdir } from 'node:os'
@@ -450,19 +449,17 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         const win = windowOfView(viewId)
         const entry = win?.views.get(viewId)
         if (win === undefined || entry === undefined) throw new Error(`download: unknown view ${viewId}`)
-        // Fetch through Electron's browser-network session, never through page JavaScript:
-        // a hostile page cannot monkey-patch this path, while the view's cookies/login still
-        // travel with the request. The response streams straight into the exclusive local
-        // commit and is hashed as it arrives; only small provenance metadata crosses RPC.
+        // Fetch in a fresh isolated JavaScript world. That keeps hostile main-world monkey-patching
+        // out of the transfer while preserving the document's own browser fetch semantics exactly:
+        // cookies, CORS, redirects and its referrer policy all remain Chromium's responsibility.
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(new Error('download timed out')), COMMAND_TIMEOUT_MS)
+        const debuggerHost = entry.webContentsView.webContents.debugger
         try {
           const transfer = await withTimeout(
-            downloadWithElectronNetwork(net, entry.webContentsView.webContents.session, url, savePath, {
-              maxBytes: MAX_DOWNLOAD_BYTES,
-              signal: controller.signal,
-              referrerUrl: entry.webContentsView.webContents.getURL(),
-            }),
+            downloadSystemBrowserPage({
+              sendCommand: async (method, params) => await debuggerHost.sendCommand(method, params ?? {}) as Record<string, unknown>,
+            }, url, savePath, { signal: controller.signal }),
             COMMAND_TIMEOUT_MS,
             'download network read',
           )

@@ -3,7 +3,7 @@ export function downloadWithElectronNetwork(
   session: unknown,
   url: string,
   savePath: string,
-  options: { maxBytes: number; signal?: AbortSignal; referrerUrl?: string },
+  options: { maxBytes: number; signal?: AbortSignal },
 ): Promise<{
   mechanism: 'browser-session-network'
   finalOrigin: string
@@ -12,4 +12,3 @@ export function downloadWithElectronNetwork(
   bytes: number
   sha256: string
 }>
-export function downloadReferrer(sourceUrl: unknown, targetUrl: unknown): string | undefined

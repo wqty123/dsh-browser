@@ -15,31 +15,6 @@ function contentLength(headers) {
   return Number(first)
 }
 
-
-/**
- * The default strict-origin-when-cross-origin referrer a page-context fetch would have sent.
- * `net.request` is process-level and has no implicit initiating document, so the caller passes
- * the document URL explicitly. Fragments and credentials never belong in a referrer.
- */
-export function downloadReferrer(sourceUrl, targetUrl) {
-  try {
-    const source = new URL(String(sourceUrl))
-    const target = new URL(String(targetUrl))
-    if ((source.protocol !== 'http:' && source.protocol !== 'https:')
-      || (target.protocol !== 'http:' && target.protocol !== 'https:')) return undefined
-    if (source.origin === target.origin) {
-      source.username = ''
-      source.password = ''
-      source.hash = ''
-      return source.toString()
-    }
-    if (source.protocol === 'https:' && target.protocol === 'http:') return undefined
-    return `${source.origin}/`
-  } catch {
-    return undefined
-  }
-}
-
 function httpOrigin(url) {
   let finalOrigin = ''
   try {
@@ -109,15 +84,12 @@ export async function downloadWithElectronNetwork(net, session, url, savePath, o
     }
 
     try {
-      const referrer = downloadReferrer(options?.referrerUrl, url)
       request = net.request({
         url,
         method: 'GET',
         session,
         credentials: 'include',
         redirect: 'manual',
-        referrerPolicy: 'strict-origin-when-cross-origin',
-        ...referrer === undefined ? {} : { headers: { referer: referrer } },
       })
     } catch (error) {
       fail(error)
