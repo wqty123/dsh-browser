@@ -61,15 +61,49 @@ test('a lock left by a dead process is recovered without corrupting the vault fi
   writeFileSync(lockPath, JSON.stringify({ pid: deadPid, token: 'stale-test-lock', at: new Date(Date.now() - 30_000).toISOString() }), { mode: 0o600 })
   const staleDate = new Date(Date.now() - 30_000)
   utimesSync(lockPath, staleDate, staleDate)
-  const lock = await acquireSharedFileLock(file, 2_000)
+  const lock = await acquireSharedFileLock(file, 7_000)
   lock.release()
   assert.equal(existsSync(lockPath), false)
 
   writeFileSync(lockPath, '{"pid":', { mode: 0o600 })
   utimesSync(lockPath, staleDate, staleDate)
-  const recovered = await acquireSharedFileLock(file, 2_000)
+  const recovered = await acquireSharedFileLock(file, 7_000)
   recovered.release()
   assert.equal(existsSync(lockPath), false, 'an interrupted lock write is recovered after the stale window')
+})
+
+test('a lock past the stale window is recovered even while its recorded pid is still alive', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-vault-reused-pid-lock-'))
+  t.after(() => { rmSync(directory, { recursive: true, force: true }) })
+  const file = join(directory, 'vault.json')
+  const lockPath = `${file}.lock`
+  writeFileSync(lockPath, JSON.stringify({ pid: process.pid, token: 'reused-pid-lock', at: new Date(Date.now() - 30_000).toISOString() }), { mode: 0o600 })
+  const staleDate = new Date(Date.now() - 30_000)
+  utimesSync(lockPath, staleDate, staleDate)
+  const lock = await acquireSharedFileLock(file, 7_000)
+  lock.release()
+  assert.equal(existsSync(lockPath), false, 'pid reuse by an unrelated live process must not keep an orphan lock busy forever')
+})
+
+test('a fresh lock held by a live process is never broken early', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-vault-live-lock-'))
+  t.after(() => { rmSync(directory, { recursive: true, force: true }) })
+  const file = join(directory, 'vault.json')
+  const first = await acquireSharedFileLock(file, 2_000)
+  await assert.rejects(acquireSharedFileLock(file, 300), /busy/, 'a live lock inside the stale window stays exclusive')
+  first.release()
+})
+
+test('a live holder is never treated as stale, even past the stale window', { timeout: 20_000 }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-vault-heartbeat-lock-'))
+  t.after(() => { rmSync(directory, { recursive: true, force: true }) })
+  const file = join(directory, 'vault.json')
+  const lock = await acquireSharedFileLock(file, 2_000)
+  await new Promise(resolve => setTimeout(resolve, 11_000))
+  await assert.rejects(acquireSharedFileLock(file, 400), /busy/, 'a heartbeating live holder keeps the lock past the stale window')
+  lock.release()
+  const competitor = await acquireSharedFileLock(file, 2_000)
+  competitor.release()
 })
 
 test('file-key migration protects the replacement key while holding the vault lock', async t => {

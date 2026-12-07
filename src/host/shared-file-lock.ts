@@ -1,20 +1,63 @@
 /**
  * Best-effort cross-process mutex for local browser-state mutations.
  *
- * The lock is deliberately small and owner-only. A crashed writer leaves the lock behind, so a
- * later writer may break it only after proving that the recorded process is gone. A single
- * breaker token prevents two recovery attempts from deleting a lock that a normal writer has
- * just acquired in between.
+ * The lock is deliberately small and owner-only. Liveness is proven by a heartbeat, never by
+ * process-id lookup: a dead owner's pid can be reused by an unrelated process (routine on
+ * Windows), which would keep an orphan lock busy forever, while a slow but live writer must
+ * never have its lock broken. Every holder refreshes the lock file's mtime once per second
+ * from a worker thread, so the heartbeat survives even a main thread blocked inside a long
+ * synchronous mutation. A lock whose mtime ages past the stale window therefore proves its
+ * owner is gone. A single breaker token prevents two recovery attempts from deleting a lock
+ * that a normal writer has just acquired in between.
  * @module dsh-browser/host/shared-file-lock
  */
 import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { Worker } from 'node:worker_threads'
 
 const LOCK_TIMEOUT_MS = 5_000
 const LOCK_STALE_MS = 10_000
 const BREAKER_STALE_MS = 60_000
 const LOCK_POLL_MS = 20
+const HEARTBEAT_MS = 1_000
+
+/**
+ * One lazily started worker per process refreshes the mtime of every held lock. Running off
+ * the main thread is the point: a holder blocked in a slow synchronous write still proves
+ * liveness, so its lock is never broken underneath it. Both the worker and its interval are
+ * unref'd, so a process holding no other work exits normally.
+ */
+const HEARTBEAT_SCRIPT = `
+  const { parentPort } = require('node:worker_threads')
+  const { utimesSync } = require('node:fs')
+  const paths = new Set()
+  parentPort.on('message', message => {
+    if (typeof message !== 'object' || message === null) return
+    if (typeof message.add === 'string') paths.add(message.add)
+    if (typeof message.remove === 'string') paths.delete(message.remove)
+  })
+  setInterval(() => {
+    for (const path of paths) {
+      try {
+        const now = new Date()
+        utimesSync(path, now, now)
+      } catch { /* A released or broken lock needs no heartbeat. */ }
+    }
+  }, ${HEARTBEAT_MS}).unref()
+`
+
+let heartbeatWorker: Worker | undefined
+
+function heartbeat(add: string | undefined, remove: string | undefined): void {
+  try {
+    if (heartbeatWorker === undefined) {
+      heartbeatWorker = new Worker(HEARTBEAT_SCRIPT, { eval: true, execArgv: [] })
+      heartbeatWorker.unref()
+    }
+    heartbeatWorker.postMessage({ ...(add === undefined ? {} : { add }), ...(remove === undefined ? {} : { remove }) })
+  } catch { /* A missing heartbeat degrades to the pre-heartbeat recovery semantics; the lock itself still works. */ }
+}
 
 interface LockOwner {
   readonly pid: number
@@ -74,18 +117,6 @@ function readSnapshot(path: string): FileSnapshot | undefined {
   } catch { return undefined }
 }
 
-function processAlive(pid: number): boolean {
-  if (pid === process.pid) return true
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ESRCH') return false
-    return true
-  }
-}
-
 function removeOwnedFile(path: string, token: string): void {
   try {
     if (readSnapshot(path)?.owner?.token === token) unlinkSync(path)
@@ -97,11 +128,8 @@ function sameSnapshot(left: FileSnapshot | undefined, right: FileSnapshot | unde
 }
 
 function staleSnapshot(snapshot: FileSnapshot | undefined, staleMs: number): boolean {
-  if (snapshot === undefined || Date.now() - snapshot.mtimeMs < staleMs) return false
-  if (snapshot.owner === undefined) return true
-  const written = Date.parse(snapshot.owner.at)
-  if (!Number.isFinite(written) || Date.now() - written < staleMs) return false
-  return !processAlive(snapshot.owner.pid)
+  if (snapshot === undefined) return false
+  return Date.now() - snapshot.mtimeMs >= staleMs
 }
 
 function removeDeadBreakFile(path: string): boolean {
@@ -117,24 +145,11 @@ function removeDeadBreakFile(path: string): boolean {
   } catch { return false }
 }
 
-/**
- * Remove a lock whose recorded owner is dead. The breaker file is itself exclusive, so only one
- * process can perform the delete-verify-delete sequence. While the stale lock still exists no
- * normal writer can acquire it; this closes the race between breaking a stale lock and another
- * writer publishing a fresh one.
- */
-function breakStaleLock(lockPath: string): boolean {
-  const breakerPath = `${lockPath}.break`
-  const breaker = { pid: process.pid, token: randomUUID(), at: new Date().toISOString() }
+const BREAK_OBSERVE_POLLS = 25
+const BREAK_OBSERVE_POLL_MS = 100
+
+function breakObservedLock(lockPath: string, breaker: LockOwner, before: FileSnapshot): boolean {
   try {
-    writeOwner(breakerPath, breaker)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    removeDeadBreakFile(breakerPath)
-    return false
-  }
-  try {
-    const before = readSnapshot(lockPath)
     if (!staleSnapshot(before, LOCK_STALE_MS)) return false
     const after = readSnapshot(lockPath)
     if (!sameSnapshot(before, after) || !staleSnapshot(after, LOCK_STALE_MS)) return false
@@ -144,8 +159,78 @@ function breakStaleLock(lockPath: string): boolean {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true
     return false
   } finally {
-    removeOwnedFile(breakerPath, breaker.token)
+    removeOwnedFile(`${lockPath}.break`, breaker.token)
   }
+}
+
+function acquireBreaker(lockPath: string): LockOwner | undefined {
+  const breaker = { pid: process.pid, token: randomUUID(), at: new Date().toISOString() }
+  try {
+    writeOwner(`${lockPath}.break`, breaker)
+    return breaker
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    removeDeadBreakFile(`${lockPath}.break`)
+    return undefined
+  }
+}
+
+function observedStaticLock(lockPath: string): FileSnapshot | undefined {
+  const before = readSnapshot(lockPath)
+  if (before === undefined || !staleSnapshot(before, LOCK_STALE_MS)) return undefined
+  return before
+}
+
+/**
+ * Remove a lock whose owner has stopped heartbeating. The real proof of death is a stopped
+ * heartbeat, not wall-clock age: a forward clock jump can age a live lock's mtime past the
+ * stale window, but the owner's next heartbeat lands within a second. The lock is therefore
+ * watched through two heartbeat intervals before deletion, counted in poll iterations rather
+ * than wall time so a clock jump during the observation cannot shorten it either — a live
+ * owner's snapshot always moves, a dead owner's never does. The breaker file is itself
+ * exclusive, so only one process runs the observe-verify-delete sequence, and while the stale
+ * lock still exists no normal writer can acquire it; this closes the race between breaking a
+ * stale lock and another writer publishing a fresh one.
+ */
+async function breakStaleLock(lockPath: string): Promise<boolean> {
+  const breaker = acquireBreaker(lockPath)
+  if (breaker === undefined) return false
+  const before = observedStaticLock(lockPath)
+  if (before === undefined) {
+    removeOwnedFile(`${lockPath}.break`, breaker.token)
+    return false
+  }
+  for (let poll = 0; poll < BREAK_OBSERVE_POLLS; poll += 1) {
+    await delay(BREAK_OBSERVE_POLL_MS)
+    const after = readSnapshot(lockPath)
+    if (after === undefined) break
+    if (!sameSnapshot(before, after)) {
+      removeOwnedFile(`${lockPath}.break`, breaker.token)
+      return false
+    }
+  }
+  return breakObservedLock(lockPath, breaker, before)
+}
+
+/** Synchronous variant of the stale-lock break for the append-only stores' blocking lock. */
+function breakStaleLockSync(lockPath: string): boolean {
+  const breaker = acquireBreaker(lockPath)
+  if (breaker === undefined) return false
+  const before = observedStaticLock(lockPath)
+  if (before === undefined) {
+    removeOwnedFile(`${lockPath}.break`, breaker.token)
+    return false
+  }
+  for (let poll = 0; poll < BREAK_OBSERVE_POLLS; poll += 1) {
+    waitSync(BREAK_OBSERVE_POLL_MS)
+    const after = readSnapshot(lockPath)
+    if (after === undefined) break
+    if (!sameSnapshot(before, after)) {
+      removeOwnedFile(`${lockPath}.break`, breaker.token)
+      return false
+    }
+  }
+  return breakObservedLock(lockPath, breaker, before)
 }
 
 /** Acquire a local-state mutation lock, or fail rather than risk a silent lost update. */
@@ -157,15 +242,19 @@ export async function acquireSharedFileLock(file: string, timeoutMs = LOCK_TIMEO
   for (;;) {
     try {
       writeOwner(lockPath, owner)
+      heartbeat(lockPath, undefined)
       return {
         path: lockPath,
-        release() { removeOwnedFile(lockPath, owner.token) },
+        release() {
+          heartbeat(undefined, lockPath)
+          removeOwnedFile(lockPath, owner.token)
+        },
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
-    if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS)) breakStaleLock(lockPath)
     if (Date.now() >= deadline) throw new Error('shared browser state is busy in another process; retry the operation')
+    if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS) && await breakStaleLock(lockPath)) continue
     await delay(LOCK_POLL_MS)
   }
 }
@@ -197,15 +286,19 @@ export function acquireSharedFileLockSync(file: string, timeoutMs = LOCK_TIMEOUT
   for (;;) {
     try {
       writeOwner(lockPath, owner)
+      heartbeat(lockPath, undefined)
       return {
         path: lockPath,
-        release() { removeOwnedFile(lockPath, owner.token) },
+        release() {
+          heartbeat(undefined, lockPath)
+          removeOwnedFile(lockPath, owner.token)
+        },
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
-    if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS)) breakStaleLock(lockPath)
     if (Date.now() >= deadline) throw new Error('shared browser state is busy in another process; retry the operation')
+    if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS) && breakStaleLockSync(lockPath)) continue
     waitSync(LOCK_POLL_MS)
   }
 }
