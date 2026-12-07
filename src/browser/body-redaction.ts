@@ -21,36 +21,71 @@ function redactTextOnly(text: string): string {
     .replace(/(bearer\s+)[a-z0-9._~+/-]+/gi, '$1[redacted]')
 }
 
-function redactJsonSecretTree(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(item => redactJsonSecretTree(item))
-  if (typeof value === 'string') return redactTextOnly(value)
-  if (value === null || typeof value !== 'object') return value
-  const out: Record<string, unknown> = {}
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    out[key] = sensitiveBodyKey(key) ? '[redacted]' : redactJsonSecretTree(item)
+function redactJsonLikeKeys(text: string): string {
+  const quotedEnd = (start: number): number => {
+    const quote = text[start]
+    let at = start + 1
+    while (at < text.length) {
+      if (text[at] === '\\') at += 2
+      else if (text[at] === quote) return at + 1
+      else at += 1
+    }
+    return text.length
   }
-  return out
+  const skipSpace = (start: number): number => {
+    let at = start
+    while (at < text.length && /\s/.test(text[at])) at += 1
+    return at
+  }
+  const valueEnd = (start: number): number => {
+    if (text[start] === '"' || text[start] === "'") return quotedEnd(start)
+    if (text[start] === '{' || text[start] === '[') {
+      let depth = 0
+      let at = start
+      while (at < text.length) {
+        if (text[at] === '"' || text[at] === "'") { at = quotedEnd(at); continue }
+        if (text[at] === '{' || text[at] === '[') depth += 1
+        else if (text[at] === '}' || text[at] === ']') {
+          depth -= 1
+          if (depth <= 0) return at + 1
+        }
+        at += 1
+      }
+      return text.length
+    }
+    let at = start
+    while (at < text.length && !',}]'.includes(text[at])) at += 1
+    return at
+  }
+  let out = ''
+  let copied = 0
+  let at = 0
+  while (at < text.length) {
+    if (text[at] !== '"' && text[at] !== "'") { at += 1; continue }
+    const end = quotedEnd(at)
+    const colon = skipSpace(end)
+    if (text[colon] !== ':') { at = end; continue }
+    let key = text.slice(at + 1, Math.max(at + 1, end - 1))
+    if (text[at] === '"') try { key = JSON.parse(text.slice(at, end)) as string } catch { /* use the raw key */ }
+    if (!sensitiveBodyKey(key)) { at = end; continue }
+    const start = skipSpace(colon + 1)
+    const finish = valueEnd(start)
+    out += text.slice(copied, start) + '"[redacted]"'
+    copied = finish
+    at = finish
+  }
+  return out + text.slice(copied)
 }
 
 /** Redact credential material in JSON, form-encoded, and header-like text bodies. */
 export function redactBodyText(value: unknown): string {
-  const text = String(value == null ? '' : value)
-  try {
-    const parsed = JSON.parse(text) as unknown
-    if (parsed !== null && typeof parsed === 'object') {
-      const redacted = JSON.stringify(redactJsonSecretTree(parsed))
-      if (redacted !== JSON.stringify(parsed)) return redacted
-    }
-  } catch { /* fall through to text redaction for fragments and non-JSON bodies */ }
-  return redactTextOnly(text)
-    .replace(/("([^"]+)"\s*:\s*)("(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?|true|false|null)/g, (whole, prefix: string, key: string) => sensitiveBodyKey(key) ? `${prefix}"[redacted]"` : whole)
-    .replace(/('([^']+)'\s*:\s*)('(?:\\.|[^'\\])*')/g, (whole, prefix: string, key: string) => sensitiveBodyKey(key) ? `${prefix}'[redacted]'` : whole)
+  return redactJsonLikeKeys(redactTextOnly(String(value == null ? '' : value)))
 }
 
 /** Page-probe source for the same implementation, assembled after TypeScript compilation. */
 export const BODY_REDACTION_SOURCE = [
   sensitiveBodyKey.toString(),
   redactTextOnly.toString(),
-  redactJsonSecretTree.toString(),
+  redactJsonLikeKeys.toString(),
   redactBodyText.toString(),
 ].join('\n')

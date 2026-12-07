@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 
 import { dragScript, PROBE_INSTALL_SCRIPT, PROBE_VERSION, probeCallScript, pageOperationScript } from '../lib/browser/page-probe.js'
+import { redactBodyText, sensitiveBodyKey } from '../lib/browser/body-redaction.js'
 
 /** A page just complete enough for the probe: no real DOM, but the same entry points. */
 function makePage(overrides = {}) {
@@ -428,6 +429,15 @@ test('explicit network body capture is opt-in, bounded and redacted', async () =
   assert.equal(row.requestBodySnippet.includes('form-api-secret'), false)
   assert.equal(row.requestBodySnippet.includes('form-client-secret'), false)
   assert.match(row.requestBodySnippet, /keep=visible/u)
+})
+
+test('body redaction is stable, precise and fail-closed on truncated credentials', () => {
+  const alreadyRedacted = '{"token":"[redacted]","safe":1}'
+  assert.equal(redactBodyText(alreadyRedacted), alreadyRedacted)
+  const preciseIds = '{"apiKey":"secret","id":9007199254740993}'
+  assert.equal(redactBodyText(preciseIds), '{"apiKey":"[redacted]","id":9007199254740993}')
+  assert.equal(redactBodyText('{"password":"secret-prefix').includes('secret-prefix'), false)
+  assert.equal(redactBodyText('{"privateKey":{"d":"secret"},"keep":"ok"'), '{"privateKey":"[redacted]","keep":"ok"')
 })
 
 test('fetch and resource rows carry safe waterfall metadata without bodies', async () => {
