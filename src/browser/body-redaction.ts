@@ -8,10 +8,22 @@
 
 /** Whether a serialized object/form key names credential material, matching camel/snake/kebab variants. */
 export function sensitiveBodyKey(key: unknown): boolean {
-  const normalized = String(key || '').toLowerCase().replace(/[^a-z0-9]/g, '')
-  return normalized === 'key' || normalized === 'auth'
-    || /(password|passwd|passphrase|token|secret|authorization|cookie|session|credential|bearer|signature|jwt|csrf)/.test(normalized)
-    || /(api|access|private|auth|client|encryption|signing)[a-z0-9]*key/.test(normalized)
+  const raw = String(key || '')
+  const normalized = raw.toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (normalized === '') return false
+  if (normalized === 'key' || normalized === 'auth' || normalized === 'session') return true
+  if (/(required|timeout|length|count|expiry|expiration|seconds|minutes|enabled|visible|visibility|policy|hint)$/.test(normalized)) return false
+  const words = raw
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+  const has = (word: string) => words.includes(word)
+  if (['password', 'passwd', 'passphrase', 'token', 'secret', 'authorization', 'cookie', 'credential', 'bearer', 'signature', 'jwt', 'csrf'].some(has)) return true
+  if (has('session') && ['id', 'token', 'key', 'secret', 'cookie'].some(has)) return true
+  const keyAt = words.lastIndexOf('key')
+  return keyAt > 0 && words.slice(0, keyAt).some(word => ['api', 'access', 'private', 'auth', 'client', 'encryption', 'signing', 'session'].includes(word))
 }
 
 function redactTextOnly(text: string): string {

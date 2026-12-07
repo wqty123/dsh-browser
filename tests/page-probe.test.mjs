@@ -438,6 +438,10 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText(preciseIds), '{"apiKey":"[redacted]","id":9007199254740993}')
   assert.equal(redactBodyText('{"password":"secret-prefix').includes('secret-prefix'), false)
   assert.equal(redactBodyText('{"privateKey":{"d":"secret"},"keep":"ok"'), '{"privateKey":"[redacted]","keep":"ok"')
+  assert.equal(sensitiveBodyKey('passwordRequired'), false)
+  assert.equal(sensitiveBodyKey('sessionTimeoutSeconds'), false)
+  assert.equal(sensitiveBodyKey('sessionId'), true)
+  assert.equal(sensitiveBodyKey('APIKey'), true)
 })
 
 test('fetch and resource rows carry safe waterfall metadata without bodies', async () => {
