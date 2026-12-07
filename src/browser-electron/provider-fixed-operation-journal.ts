@@ -21,17 +21,18 @@ function redactQueryAndHash(value: string): string {
 }
 
 function evidenceUrl(value: string): string {
-  const absolute = /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(value) || value.startsWith('//')
-  if (!absolute) return redactQueryAndHash(value)
+  const input = value.trim()
+  const absolute = /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(input) || input.startsWith('//')
+  if (!absolute) return redactQueryAndHash(input)
   try {
-    const url = new URL(value, 'https://journal.invalid')
+    const url = new URL(input, 'https://journal.invalid')
     url.username = ''
     url.password = ''
     url.hash = ''
     for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
     return url.toString()
   } catch {
-    return redactQueryAndHash(value)
+    return redactQueryAndHash(input)
   }
 }
 
