@@ -1,0 +1,78 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+const { ElectronBrowserProvider } = await import('../lib/browser-electron/provider.js')
+
+function makeHost() {
+  let counter = 0
+  return {
+    createView() {
+      return {
+        id: `view${++counter}`,
+        async sendCommand(method) {
+          if (method === 'Runtime.evaluate') return { result: { value: 'about:blank' } }
+          return {}
+        },
+        async capture() { return { base64: '', mime: 'image/png' } },
+      }
+    },
+    destroyView() {},
+    showView() {},
+    groupView() {},
+    onUserAction() {},
+  }
+}
+
+test('fixed operations leave semantic sanitized history, never generated execute scripts', async () => {
+  const provider = new ElectronBrowserProvider(makeHost(), {})
+  const session = await provider.open()
+  try {
+    await provider.pageOperation(session, { operation: 'install' })
+    await provider.pageOperation(session, { operation: 'probe', method: 'summary' })
+    await provider.pageOperation(session, { operation: 'url' })
+    await provider.pageOperation(session, { operation: 'text', text: 'expected text' })
+    await provider.pageOperation(session, { operation: 'pulse' })
+    assert.deepEqual(provider.operationJournal.entries(session), [], 'probe/read infrastructure is not user history')
+
+    const uploadBase64 = Buffer.from('upload bytes that must not be journaled').toString('base64')
+    await provider.pageOperation(session, {
+      operation: 'upload',
+      target: { by: 'css', value: 'input[type=file]' },
+      file: { name: 'evidence.txt', mime: 'text/plain', base64: uploadBase64 },
+    })
+    await provider.pageOperation(session, {
+      operation: 'fetch',
+      url: 'https://user:password@example.test/api?token=query-secret&ok=1#fragment',
+      init: {
+        method: 'POST',
+        headers: { authorization: 'Bearer header-secret', 'x-test': 'yes' },
+        body: 'body-secret',
+      },
+    })
+
+    const entries = provider.operationJournal.entries(session)
+    assert.deepEqual(entries.map(entry => entry.action), ['upload', 'fetch'])
+    const serialized = JSON.stringify(entries)
+    for (const forbidden of [
+      uploadBase64,
+      'upload bytes that must not be journaled',
+      'atob(',
+      'password',
+      'query-secret',
+      'header-secret',
+      'body-secret',
+      'fragment',
+    ]) {
+      assert.equal(serialized.includes(forbidden), false, `history must not contain ${forbidden}`)
+    }
+
+    assert.deepEqual(entries[0].params.file, { name: 'evidence.txt', mime: 'text/plain', bytes: 39 })
+    assert.equal(entries[1].params.method, 'POST')
+    assert.equal(entries[1].params.headerCount, 2)
+    assert.equal(entries[1].params.bodyChars, 11)
+    assert.match(String(entries[1].params.url), /^https:\/\/example\.test\/api\?/u)
+    assert.match(String(entries[1].params.url), /token=%5Bredacted%5D/u)
+  } finally {
+    await provider.close(session)
+  }
+})

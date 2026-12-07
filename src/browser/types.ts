@@ -821,7 +821,7 @@ export interface BrowserHistoryEntry {
   /** Monotonic sequence number within the session. */
   readonly seq: number
   /** The operation name. Replayable: navigate | execute | click | type.
-   *  Also recorded (non-replayable): fill | download | flushAuth | restoreAuth. */
+   *  Also recorded (non-replayable): fill | download | flushAuth | restoreAuth | fetch | upload. */
   readonly action: string
   /** The operation's arguments. */
   readonly params: Record<string, unknown>
