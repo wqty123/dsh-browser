@@ -37,7 +37,10 @@ export async function downloadSystemBrowserPage(
   const frame = mainDocument(tree)
   const world = await handle.sendCommand('Page.createIsolatedWorld', {
     frameId: frame.id,
-    worldName: `dsh-browser-download-${jobId}`,
+    // Chromium keys an isolated world by frame and worldName. Keeping the name stable lets a
+    // reused tab reuse one execution context across downloads; unique names would retain one
+    // context per file for the document's lifetime. Jobs still have unique ids inside that world.
+    worldName: 'dsh-browser-download',
   }, options) as { executionContextId?: unknown }
   if (!Number.isSafeInteger(world.executionContextId) || Number(world.executionContextId) <= 0) {
     throw new Error('download failed: the browser did not acknowledge an isolated download context')

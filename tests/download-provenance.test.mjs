@@ -61,15 +61,18 @@ test('system-browser downloads run in one isolated context and return network pr
       sha256: createHash('sha256').update(payload).digest('hex'),
     })
     assert.deepEqual(readFileSync(target), payload)
-    for (let attempt = 0; attempt < 20 && evaluations.length < 4; attempt += 1) {
+    const secondTarget = join(folder, 'download-again.bin')
+    await host.createView().download('https://example.test/download.bin', secondTarget)
+    assert.deepEqual(readFileSync(secondTarget), payload)
+    for (let attempt = 0; attempt < 20 && evaluations.length < 8; attempt += 1) {
       await new Promise(resolve => setTimeout(resolve, 10))
     }
-    assert.ok(evaluations.length >= 4, 'start, status, chunk and discard evaluations all ran')
+    assert.ok(evaluations.length >= 8, 'start, status, chunk and discard evaluations all ran for both downloads')
     assert.ok(evaluations.every(params => params.contextId === 77), 'every download evaluation stays in the isolated context')
     assert.equal(evaluations.some(params => String(params.expression).includes('token=secret')), false, 'the host never evaluates the final URL back into the page')
     const worlds = browser.commands.filter(command => command.method === 'Page.createIsolatedWorld')
-    assert.equal(worlds.length, 1)
-    assert.match(String(worlds[0].params.worldName), /^dsh-browser-download-/)
+    assert.equal(worlds.length, 2)
+    assert.ok(worlds.every(command => command.params.worldName === 'dsh-browser-download'), 'reused tabs reuse the document-scoped download world')
   } finally {
     host.dispose()
     await browser.kill()
