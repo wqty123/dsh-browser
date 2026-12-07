@@ -12,8 +12,8 @@ async function recordingProvider(onMouse = async () => {}) {
   let loaderId = 'document-1'
   const view = {
     id: 'pointer-view',
-    async sendCommand(method, params) {
-      commands.push({ method, params })
+    async sendCommand(method, params, options) {
+      commands.push({ method, params, options })
       if (method === 'Runtime.evaluate') {
         const expr = String(params?.expression ?? '')
         if (expr.includes('scrollIntoView')) return { result: { value: { ok: true, x: 90, y: 120, __point: { x: 90, y: 120 } } } }
@@ -68,6 +68,10 @@ test('native drag holds the mouse through the destination and carries quiet pres
   })
   assert.deepEqual(check.presentations, [{ quiet: true }])
   assert.equal(check.commands.some(command => String(command.params.expression).includes('dispatchEvent')), false)
+  const markers = check.commands.filter(command => String(command.params?.expression ?? '').includes('agentMouseAt'))
+  assert.equal(markers.length, 1, 'a multi-move drag does not pay an extra evaluation round trip for every move')
+  assert.deepEqual(markers[0].options, { present: false, initialize: false }, 'probe markers never initialize or present a page themselves')
+  assert.ok(check.commands.indexOf(markers[0]) < check.commands.findIndex(command => command.method === 'Input.dispatchMouseEvent'), 'the first marker is acknowledged before trusted input')
 })
 
 test('hover sends one browser pointer move without a mouse press', async () => {

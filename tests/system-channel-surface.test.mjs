@@ -156,8 +156,10 @@ test('a background open falls back to builtin only when the panel cannot host it
   assert.equal(calls.some(([name]) => name === 'open'), true, 'a hostless panel falls back to builtin')
   assert.deepEqual(calls.find(([name]) => name === 'openUrl'), ['openUrl', 'browser:background', 'https://example.test/', 'background'])
 
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/2' }, exec)
+  assert.deepEqual(calls.filter(([name]) => name === 'openUrl').at(-1), ['openUrl', 'browser:background', 'https://example.test/2', 'background'], 'an unspecified follow-up navigation inherits background presentation')
   await assert.rejects(
-    tools.get('dsh_browser_open').execute({ url: 'https://example.test/2', presentation: 'background', surface: 'panel' }, exec),
+    tools.get('dsh_browser_open').execute({ url: 'https://example.test/5', presentation: 'background', surface: 'panel' }, exec),
     /no controllable sidebar/,
     'an explicit panel request refuses instead of silently changing carrier',
   )

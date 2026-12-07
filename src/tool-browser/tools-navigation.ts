@@ -186,7 +186,9 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       // places the page in the sidebar and opens no window; "builtin" is the debugging surface.
       const surfaceHint = (args as { surface?: 'panel' | 'builtin' }).surface
       const key = taskKey(exec)
-      const presentation = (args as { presentation?: 'visible' | 'background' }).presentation ?? 'visible'
+      const presentation = (args as { presentation?: 'visible' | 'background' }).presentation
+        ?? state.presentationByTask.get(key)
+        ?? 'visible'
       state.presentationByTask.set(key, presentation)
       const surface = enforceSurface(surfaceHint ?? readSurface(), args.url)
       const browser = ctx.get('browser')
