@@ -81,6 +81,18 @@ async function writeArtifact(toolArgs: Record<string, unknown>, exec: ToolRunCon
   const relativePath = normalize(pathText)
   const target = join(workspaceReal, relativePath)
   if (target !== workspaceReal && !target.startsWith(workspaceReal + sep)) throw new Error('write_artifact: path must stay inside the task workspace')
+  // Resolve the deepest existing ancestor before creating anything: mkdir is itself a write,
+  // so a symlinked missing segment must not let directories materialize outside the workspace.
+  let ancestor = dirname(target)
+  for (;;) {
+    try { await lstat(ancestor); break } catch {
+      const up = dirname(ancestor)
+      if (up === ancestor) throw new Error('write_artifact: path escapes the task workspace through a link')
+      ancestor = up
+    }
+  }
+  const ancestorReal = await realpath(ancestor)
+  if (ancestorReal !== workspaceReal && !ancestorReal.startsWith(workspaceReal + sep)) throw new Error('write_artifact: path escapes the task workspace through a link')
   await mkdir(dirname(target), { recursive: true })
   const parentReal = await realpath(dirname(target))
   if (parentReal !== workspaceReal && !parentReal.startsWith(workspaceReal + sep)) throw new Error('write_artifact: path escapes the task workspace through a link')
