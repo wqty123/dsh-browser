@@ -70,42 +70,17 @@ test('startup discovers targets without closing surplus pages', () => {
   const discoverAt = normalize.indexOf('Target.setDiscoverTargets')
   assert.notEqual(discoverAt, -1, 'discovery is turned on')
 
-  // One blank is KEPT — buildSession adopts it. Closing all of them would put the plugin back to
-  // creating a page while the browser's own page sits there unclaimed.
+  // Pre-existing blanks are left alone rather than reused or closed: even a blank-looking tab may
+  // be a popup or document the user expects to keep.
   assert.doesNotMatch(source(), /normalizeBlankPages|blanksNormalized/)
   // And a page the plugin is already driving is never closed, however blank it looks.
   assert.doesNotMatch(normalize, /Target.closeTarget/)
 })
 
-test('a view adopts a blank page instead of discarding the one the browser opened', () => {
+test('a view always receives a fresh target instead of a pre-existing page', () => {
   const build = body('buildSession')
-  assert.match(build, /adoptSingleContentTarget\(client\)/, 'a single prepared content page is considered on attached browsers')
-  assert.match(build, /await this\.adoptBlankTarget\(client\)/, 'blank adoption remains the fallback')
-  assert.match(build, /adopted \?\? await this\.createTarget\(client, viewId\)/, 'and creation records the owning view')
-
-  const single = body('adoptSingleContentTarget')
-  assert.match(single, /content\.length !== 1/, 'only exactly one content page may be adopted')
-  assert.match(single, /isInternalTargetUrl\(entry\.url\)/, 'browser-internal pages do not count as prepared content')
-  assert.match(single, /!claimed\.has\(targetId\)/, 'a claimed single page cannot be adopted twice')
-
-  const adopt = body('adoptBlankTarget')
-  // Two views sharing one page would be worse than an extra tab, so an already-claimed target is
-  // not eligible.
-  assert.match(adopt, /claimed\.has\(entry\.targetId\)/, 'a claimed page is never handed to a second view')
-  assert.match(adopt, /isBlankUrl\(entry\.url\)/, 'and only blanks are considered')
-})
-
-test('only real blanks are eligible for closing', () => {
-  const text = source()
-  const at = text.indexOf('function isBlankUrl(')
-  assert.notEqual(at, -1, 'the predicate exists')
-  const fn = text.slice(at, text.indexOf('\n}\n', at))
-  // Narrow on purpose: the caller CLOSES what this returns, so a loose test ("no path",
-  // "starts with chrome://") would eventually match a page the user is reading.
-  assert.match(fn, /url === 'about:blank'/, 'about:blank qualifies')
-  assert.match(fn, /chrome:\/\/newtab/, "Chrome's new-tab page qualifies")
-  assert.doesNotMatch(fn, /startsWith\('chrome:\/\/'\)\)/, 'but not every chrome:// page')
-  assert.doesNotMatch(fn, /url === ''|url\.length === 0/, 'and not an empty string')
+  assert.match(build, /await this\.createTarget\(client, viewId\)/, 'creation records the owning view')
+  assert.doesNotMatch(build, /adopt|ContentTarget|prepared/, 'no pre-existing page is implicit automation context')
 })
 
 test('teardown asks the browser to close before killing it', () => {
