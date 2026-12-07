@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { SystemBrowserViewHost } from '../lib/browser-electron/system-browser.js'
+import { downloadSystemBrowserPage } from '../lib/browser-electron/system-browser-download.js'
 import { createFakeBrowser } from './fixtures/fake-cdp-browser.mjs'
 
 test('system-browser downloads run in one isolated context and return network provenance', async () => {
@@ -83,6 +84,46 @@ test('system-browser downloads run in one isolated context and return network pr
   } finally {
     host.dispose()
     await browser.kill()
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test('a timeout after the final chunk prevents the file commit', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'dsh-download-timeout-'))
+  const target = join(folder, 'download.bin')
+  const payload = Buffer.from('abc')
+  const controller = new AbortController()
+  const handle = {
+    async sendCommand(method, params = {}) {
+      if (method === 'Page.getFrameTree') {
+        return { frameTree: { frame: { id: 'frame-main', loaderId: 'document-main', url: 'https://example.test/' } } }
+      }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 77 }
+      if (method !== 'Runtime.evaluate') return {}
+      const expression = String(params.expression ?? '')
+      if (expression.includes('new AbortController')) {
+        return { result: { value: /"([0-9a-f-]{36})"/u.exec(expression)?.[1] } }
+      }
+      if (expression.includes('return { status: job.status')) {
+        return { result: { value: {
+          status: 'ready', size: payload.length, error: '', responseUrl: 'https://example.test/final',
+          httpStatus: 200, redirected: false, serviceWorkerControlled: false,
+        } } }
+      }
+      if (expression.includes('job.blob.slice')) {
+        controller.abort(new Error('download timed out'))
+        return { result: { value: payload.toString('base64') } }
+      }
+      return { result: { value: true } }
+    },
+  }
+  try {
+    await assert.rejects(
+      () => downloadSystemBrowserPage(handle, 'https://example.test/download.bin', target, { signal: controller.signal }),
+      /download timed out/,
+    )
+    assert.equal(existsSync(target), false, 'a timed-out download must not occupy the retry path')
+  } finally {
     rmSync(folder, { recursive: true, force: true })
   }
 })

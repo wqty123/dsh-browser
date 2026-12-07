@@ -93,6 +93,8 @@ export async function downloadSystemBrowserPage(
       networkHash.update(bytes)
       chunks.push(bytes)
     }
+    options?.signal?.throwIfAborted()
+    if (options?.deadline !== undefined && Date.now() >= options.deadline) throw new Error('dsh-builtin-browser: download timed out')
     writeFileNoReplace(savePath, Buffer.concat(chunks, size))
     if (ready === undefined) throw new Error('download failed: page download did not complete')
     // A service worker can synthesize the response without any server bytes. The download itself
