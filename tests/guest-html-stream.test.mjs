@@ -67,6 +67,24 @@ test('paired XHTML policy meta elements are removed with their end tag', () => {
   assert.equal(transform(html, 3, true).toString('latin1'), '<script/><p>ok</p>')
 })
 
+test('an oversized paired XHTML policy meta passes through with its end tag', () => {
+  const open = '<meta http-equiv="Content-Security-Policy" content="' + 'x'.repeat(64 * 1024 + 1) + '">'
+  const html = open + '</meta><p>ok</p>'
+  assert.equal(transform(html, 1024, true).toString('latin1'), html)
+})
+
+test('an unclosed XHTML policy meta does not consume the rest of the page', () => {
+  const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
+  const html = `${policy}<p>ok</p>`
+  assert.equal(transform(html, 3, true).toString('latin1'), '<p>ok</p>')
+})
+
+test('an unfinished XHTML policy end tag is bounded and passed through literally', () => {
+  const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
+  const unfinished = '</meta' + 'x'.repeat(1024)
+  assert.equal(transform(policy + unfinished + '<p>ok</p>', 17, true).toString('latin1'), unfinished + '<p>ok</p>')
+})
+
 test('incomplete markup at end of stream passes through literally', () => {
   const html = '<p>ok</p><meta http-equiv="Content-Security-Policy"'
   assert.equal(transform(html, 3).toString('latin1'), html)

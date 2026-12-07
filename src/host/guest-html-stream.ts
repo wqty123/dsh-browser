@@ -1,7 +1,7 @@
 const MAX_TAG_CHARS = 64 * 1024
 const RAW_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'])
 
-type ScanState = 'data' | 'comment' | 'tag' | 'rawtext' | 'metaskip'
+type ScanState = 'data' | 'comment' | 'tag' | 'rawtext' | 'metaend'
 
 export function decodeHtmlAttribute(value: string): string {
   const named: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }
@@ -144,18 +144,40 @@ export class DocumentPolicyStripStream {
         this.rawName = ''
         continue
       }
-      if (this.state === 'metaskip') {
-        const close = this.pending.toLowerCase().indexOf('</meta')
-        if (close === -1) {
-          this.pending = final ? '' : this.pending.slice(-5)
+      if (this.state === 'metaend') {
+        let index = 0
+        while (index < this.pending.length && /\s/u.test(this.pending[index]!)) index++
+        output += this.pending.slice(0, index)
+        const rest = this.pending.slice(index)
+        if (rest === '') {
+          this.pending = ''
           break
         }
-        const end = this.pending.indexOf('>', close)
+        const lower = rest.toLowerCase()
+        const closeNeedle = '</meta'
+        if (closeNeedle.startsWith(lower) && lower.length < closeNeedle.length) {
+          if (final) {
+            output += rest
+            this.pending = ''
+            this.state = 'data'
+          } else this.pending = rest
+          break
+        }
+        if (!lower.startsWith(closeNeedle)) {
+          this.pending = rest
+          this.state = 'data'
+          continue
+        }
+        const end = rest.indexOf('>', closeNeedle.length)
         if (end === -1) {
-          if (final) this.pending = ''
+          if (final || rest.length > 64) {
+            output += rest
+            this.pending = ''
+            this.state = 'data'
+          } else this.pending = rest
           break
         }
-        this.pending = this.pending.slice(end + 1)
+        this.pending = rest.slice(end + 1)
         this.state = 'data'
         continue
       }
@@ -227,7 +249,7 @@ export class DocumentPolicyStripStream {
         const policy = policyMetaTag(tag)
         if (end > MAX_TAG_CHARS || !policy) output += tag
         const selfClosing = this.xml && /\/\s*>$/u.test(tag)
-        if (policy && this.xml && !selfClosing) this.state = 'metaskip'
+        if (policy && end <= MAX_TAG_CHARS && this.xml && !selfClosing) this.state = 'metaend'
         else if (parts !== undefined && !parts.closing && !selfClosing && RAW_TEXT_ELEMENTS.has(parts.name)) {
           this.state = 'rawtext'
           this.rawName = parts.name
