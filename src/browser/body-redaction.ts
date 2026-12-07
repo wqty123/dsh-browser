@@ -67,6 +67,56 @@ function enclosedEnd(text: string, start: number): number {
   return text.length
 }
 
+function redactMultipartCredentials(text: string): string {
+  const boundaryMatch = /^--[^\r\n]+/m.exec(text)
+  if (!boundaryMatch) return text
+  const boundary = boundaryMatch[0]
+  const lines: string[] = text.match(/[^\r\n]*(?:\r\n|\r|\n)/g) || []
+  const consumed = lines.join('').length
+  if (consumed < text.length) lines.push(text.slice(consumed))
+  let out = ''
+  let redactingHeaders = false
+  let redactingBody = false
+  let wroteBody = false
+  for (const line of lines) {
+    const bare = line.replace(/(\r\n|\r|\n)$/, '')
+    if (bare.startsWith(boundary)) {
+      redactingHeaders = false
+      redactingBody = false
+      wroteBody = false
+      out += line
+      continue
+    }
+    if (/^content-disposition\s*:/i.test(bare)) {
+      const name = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]+))/i.exec(bare)
+      const field = name ? (name[1] || name[2] || name[3] || '') : ''
+      redactingHeaders = sensitiveBodyKey(decodedFormKey(field))
+      redactingBody = false
+      wroteBody = false
+      out += line
+      continue
+    }
+    if (redactingHeaders) {
+      out += line
+      if (bare === '') {
+        redactingHeaders = false
+        redactingBody = true
+      }
+      continue
+    }
+    if (redactingBody) {
+      if (!wroteBody) {
+        const ending = /(\r\n|\r|\n)$/.exec(line)
+        out += '[redacted]' + (ending ? ending[0] : '')
+        wroteBody = true
+      }
+      continue
+    }
+    out += line
+  }
+  return out
+}
+
 function redactFormLikeCredentials(text: string): string {
   const structuralJson = /^\s*[[{]/.test(text)
   const assignment = /(^|[?&#\s;])([^=&#\s;,'"\[\]{}]+)=/g
@@ -121,7 +171,7 @@ function redactFormLikeCredentials(text: string): string {
 }
 
 function redactTextOnly(text: string): string {
-  return redactFormLikeCredentials(text)
+  return redactFormLikeCredentials(redactMultipartCredentials(text))
     .replace(/(^|[\r\n])([A-Za-z0-9_-]+)(\s*:\s*)[^\r\n]*/g, (whole: string, lineStart: string, key: string, separator: string) => sensitiveBodyKey(key) ? `${lineStart}${key}${separator}[redacted]` : whole)
     .replace(/(bearer(?:\s|\\u00(?:20|09|0a|0d))+)[a-z0-9._~+/-]+/gi, '$1[redacted]')
 }
@@ -192,6 +242,7 @@ export const BODY_REDACTION_SOURCE = [
   sensitiveBodyKey.toString(),
   decodedFormKey.toString(),
   enclosedEnd.toString(),
+  redactMultipartCredentials.toString(),
   redactFormLikeCredentials.toString(),
   redactTextOnly.toString(),
   redactJsonLikeKeys.toString(),
