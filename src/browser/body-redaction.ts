@@ -242,7 +242,7 @@ function redactXmlLikeCredentials(text: string): string {
 
 function redactTextOnly(text: string): string {
   return redactXmlLikeCredentials(redactFormLikeCredentials(redactMultipartCredentials(text)))
-    .replace(/(^|[\r\n])([ \t]*)([A-Za-z0-9_-]+)(\s*:\s*)[^\r\n]*/g, (whole: string, lineStart: string, indent: string, key: string, separator: string) => sensitiveBodyKey(key) ? `${lineStart}${indent}${key}${separator}[redacted]` : whole)
+    .replace(/(^|[\r\n])([ \t]*)([A-Za-z0-9_-]+)([ \t]*:[ \t]*)[^\r\n]*/g, (whole: string, lineStart: string, indent: string, key: string, separator: string) => sensitiveBodyKey(key) ? `${lineStart}${indent}${key}${separator}[redacted]` : whole)
     .replace(/(bearer(?:\s|\\u00(?:20|09|0a|0d))+)[a-z0-9._~+/-]+/gi, '$1[redacted]')
 }
 

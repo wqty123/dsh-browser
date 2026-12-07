@@ -447,6 +447,7 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText('note=don\'t&token=abc\'def&safe=1'), 'note=don\'t&token=[redacted]&safe=1')
   assert.equal(redactBodyText('x-client-secret: abc,def\nsafe: ok'), 'x-client-secret: [redacted]\nsafe: ok')
   assert.equal(redactBodyText('  x-api-key: abc,def\nsafe: ok'), '  x-api-key: [redacted]\nsafe: ok')
+  assert.equal(redactBodyText('foo:\n  x-api-key: secret\nsafe: ok'), 'foo:\n  x-api-key: [redacted]\nsafe: ok')
   assert.equal(redactBodyText('------b\r\nContent-Disposition: form-data; name="password"\r\n\r\nsecret-value\r\n------b--\r\n'), '------b\r\nContent-Disposition: form-data; name="password"\r\n\r\n[redacted]\r\n------b--\r\n')
   assert.equal(redactBodyText('<root><password>secret</password><safe>ok</safe></root>'), '<root><password>[redacted]</password><safe>ok</safe></root>')
   assert.equal(redactBodyText('<root><password/><safe>ok</safe></root>'), '<root><password/><safe>ok</safe></root>')
@@ -879,7 +880,7 @@ test('fixed operations reject JavaScript methods and serialize text as data', ()
 })
 
 test('probe secret redaction keeps whitespace escapes in generated page code', () => {
-  assert.ok(PROBE_INSTALL_SCRIPT.includes('\\s*:\\s*'))
+  assert.ok(PROBE_INSTALL_SCRIPT.includes('[ \\t]*:[ \\t]*'))
   assert.ok(PROBE_INSTALL_SCRIPT.includes('bearer(?:\\s'))
 })
 
