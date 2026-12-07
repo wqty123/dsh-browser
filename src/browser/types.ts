@@ -418,14 +418,46 @@ export interface BrowserDownloadRequest {
   readonly savePath: string
 }
 
+/** Non-secret network facts a carrier can prove about one download response. */
+export interface BrowserDownloadNetworkEvidence {
+  /** Which trusted browser path produced the response bytes. */
+  readonly mechanism: 'browser-session-network'
+  /** Origin of the final response after redirects; never the full URL, whose query can carry secrets. */
+  readonly finalOrigin: string
+  /** HTTP status of the final response. */
+  readonly status: number
+  /** Whether the request followed at least one redirect. */
+  readonly redirected: boolean
+  /** Bytes received from the response stream. */
+  readonly bytes: number
+  /** SHA-256 of the response stream bytes, lowercase hex. */
+  readonly sha256: string
+}
+
+/** Non-secret provenance evidence tying the committed artifact to the browser response stream. */
+export interface BrowserDownloadProvenance {
+  /** Which trusted browser path produced the response bytes. */
+  readonly mechanism: 'browser-session-network'
+  /** Origin of the final response after redirects; never the full URL, whose query can carry secrets. */
+  readonly finalOrigin: string
+  /** HTTP status of the final response. */
+  readonly status: number
+  /** Whether the request followed at least one redirect. */
+  readonly redirected: boolean
+  /** True when the response-stream digest and the committed-file digest match exactly. */
+  readonly networkVerified: boolean
+}
+
 /** Non-secret evidence about the file a download committed. */
 export interface BrowserDownloadResult {
   /** The admitted local path. */
   readonly path: string
   /** Bytes read from the committed file while hashing it. */
   readonly bytes?: number
-  /** SHA-256 digest of those bytes, lowercase hex. */
+  /** SHA-256 digest of those committed-file bytes, lowercase hex. This is an artifact hash, not by itself proof of network origin. */
   readonly sha256?: string
+  /** Browser-network provenance for the artifact, when the carrier supplies a trusted network path. */
+  readonly provenance?: BrowserDownloadProvenance
 }
 
 /** A serializable cookie, exported from or imported into the browser session. */

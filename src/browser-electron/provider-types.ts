@@ -1,4 +1,4 @@
-import type { BrowserSessionId, ExportedCookie, VisitedPage } from '../browser/types.ts'
+import type { BrowserDownloadNetworkEvidence, BrowserSessionId, ExportedCookie, VisitedPage } from '../browser/types.ts'
 import type { CarrierPage, CarrierLossReason } from '../browser/types.ts'
 import type { BrowserTabWireId } from '../browser/handles.ts'
 import type { BrowserReferenceTarget } from '../browser-reference/types.ts'
@@ -289,7 +289,7 @@ export interface ElectronViewHandle {
    * @param url - the URL to fetch.
    * @param savePath - where to write it.
    */
-  download?(url: string, savePath: string, options?: CommandOptions): Promise<void>
+  download?(url: string, savePath: string, options?: CommandOptions): Promise<BrowserDownloadNetworkEvidence | void>
   /**
    * Export this view's cookies. Optional; see {@link download} for why it is declared.
    * @returns the cookies, scoped to the view's own page.

@@ -40,7 +40,7 @@ async function bridgeWith(t, api) {
   const source = readFileSync(new URL('../desktop-bridge/plugin-browser-bridge.js', import.meta.url), 'utf8')
     .replace(/import \{([^}]+)\} from ['"]electron['"]/, 'const {$1} = globalThis.__tauriShellElectron')
   writeFileSync(join(directory, 'bridge.mjs'), source)
-  for (const name of ['guest-proxy.mjs', 'native-guests.mjs']) writeFileSync(join(directory, name), readFileSync(new URL(`../desktop-bridge/${name}`, import.meta.url)))
+  for (const name of ['guest-proxy.mjs', 'native-guests.mjs', 'download-commit.mjs', 'download-electron-network.mjs']) writeFileSync(join(directory, name), readFileSync(new URL(`../desktop-bridge/${name}`, import.meta.url)))
   const bridge = await import(pathToFileURL(join(directory, 'bridge.mjs')))
   const server = bridge.start(api === undefined ? undefined : api(shell))
   await once(server, 'listening')

@@ -111,7 +111,7 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
         download: async (url, savePath, options) => {
           const handle = await realHandle()
           if (typeof handle.download !== 'function') throw new BrowserError('browser: the selected carrier does not provide file downloads', 'BROWSER_DOWNLOAD_UNSUPPORTED')
-          await handle.download(url, savePath, options)
+          return await handle.download(url, savePath, options)
         },
       },
     }

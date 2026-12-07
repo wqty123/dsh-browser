@@ -2,8 +2,8 @@ import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { createHash } from 'node:crypto'
 import { createReadStream, lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import { writeFileNoReplace } from './file-write.ts'
-import { dirname, isAbsolute, resolve, sep } from 'node:path'
-import type { BrowserDownloadResult, BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
+import { basename, dirname, isAbsolute, resolve, sep } from 'node:path'
+import type { BrowserDownloadNetworkEvidence, BrowserDownloadProvenance, BrowserDownloadResult, BrowserScreenshotRequest, BrowserSessionId, ExportedCookie } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, CDP_PAGE_CAPTURE_SCREENSHOT, layoutCssZoom, layoutDeviceScale, layoutSize, toExportedCookies, toCdpCookie, withTimeout, operationCommandOptions } from './provider-core.ts'
 import { ProviderInteraction } from './provider-interaction.ts'
@@ -49,6 +49,35 @@ export async function downloadEvidence(path: string, signal?: AbortSignal): Prom
     return { bytes, sha256: hash.digest('hex') }
   } finally {
     signal?.removeEventListener('abort', abort)
+  }
+}
+
+/**
+ * Validate carrier-reported network evidence and bind it to the artifact hash.
+ * The evidence crosses process boundaries for some carriers, so every field is checked rather
+ * than trusted structurally. A digest mismatch is fail-closed: the file may exist, but the tool
+ * must never present unverified bytes as network provenance.
+ */
+export function downloadProvenance(
+  transfer: BrowserDownloadNetworkEvidence | void,
+  artifact: Pick<BrowserDownloadResult, 'bytes' | 'sha256'>,
+): BrowserDownloadProvenance | undefined {
+  if (transfer === undefined || artifact.bytes === undefined || artifact.sha256 === undefined) return undefined
+  const mechanism = transfer.mechanism
+  if (mechanism !== 'browser-session-network') return undefined
+  if (!/^https?:\/\/[^/]+$/u.test(String(transfer.finalOrigin))) return undefined
+  if (!Number.isInteger(transfer.status) || transfer.status < 100 || transfer.status > 599) return undefined
+  if (transfer.redirected !== true && transfer.redirected !== false) return undefined
+  if (!Number.isSafeInteger(transfer.bytes) || transfer.bytes < 0 || !/^[0-9a-f]{64}$/u.test(String(transfer.sha256))) return undefined
+  if (transfer.bytes !== artifact.bytes || transfer.sha256 !== artifact.sha256) {
+    throw new Error('browser: downloaded file bytes do not match the carrier\'s network evidence')
+  }
+  return {
+    mechanism,
+    finalOrigin: transfer.finalOrigin,
+    status: transfer.status,
+    redirected: transfer.redirected,
+    networkVerified: true,
   }
 }
 
@@ -104,10 +133,49 @@ const EXECUTABLE_EXTENSIONS = new Set([
   'pkg', 'ps1', 'rpm', 'scr', 'sh', 'vb', 'vbe', 'vbs', 'wsf', 'wsh',
 ])
 
+const WINDOWS_DEVICE_NAMES = new Set([
+  'CON', 'PRN', 'AUX', 'NUL',
+  ...Array.from({ length: 10 }, (_, index) => `COM${index}`),
+  ...Array.from({ length: 10 }, (_, index) => `LPT${index}`),
+])
+
+/**
+ * The filename a Windows filesystem would create for admission purposes.
+ * Windows silently removes trailing dots and spaces from every final component, so
+ * policy must classify the normalized name rather than the caller's spelling.
+ */
+function windowsNormalizedName(path: string): string {
+  return (path.split(/[\\/]/).pop() ?? '').replace(/[. ]+$/u, '')
+}
+
 function downloadExtension(path: string): string {
-  const name = path.split(/[\\/]/).pop() ?? ''
+  const name = windowsNormalizedName(path)
   const match = /\.([A-Za-z0-9][A-Za-z0-9+-]{0,15})$/.exec(name)
   return match?.[1]?.toLowerCase() ?? ''
+}
+
+/**
+ * Why a save path's final component cannot be admitted under Windows semantics.
+ *
+ * This check is deliberately platform-independent. `writeFileNoReplace` and the executable
+ * denylist are security boundaries whose meanings must not change with the host OS, and a
+ * spelling such as `evil.exe.` is both an executable-policy bypass and a no-overwrite ambiguity
+ * on Windows (`evil.exe` is the entry the filesystem actually addresses).
+ * @param file - resolved candidate file path.
+ * @returns the refusal reason, or undefined for a portable name.
+ */
+export function windowsSaveNameProblem(file: string): string | undefined {
+  const portable = file.split(/[\\/]/).pop() ?? ''
+  if (portable === '') return 'the final path component is empty'
+  // On POSIX a backslash can be a literal filename character even though Windows parses it as
+  // a separator. That split spelling is exactly the ambiguity the admission gate must not guess about.
+  if (basename(file) !== portable) return 'its basename changes when both path separator spellings are honored'
+  const normalized = portable.replace(/[. ]+$/u, '')
+  if (normalized !== portable) return 'Windows silently removes trailing dots or spaces from the filename'
+  if (/[<>:"|?*\u0000-\u001f]/u.test(portable)) return 'the filename is not valid on Windows (or names an alternate data stream)'
+  const device = normalized.split('.')[0]?.toUpperCase() ?? ''
+  if (WINDOWS_DEVICE_NAMES.has(device)) return 'the filename uses a reserved Windows device name'
+  return undefined
 }
 
 export abstract class ProviderMedia extends ProviderInteraction {
@@ -129,6 +197,10 @@ export abstract class ProviderMedia extends ProviderInteraction {
       throw new BrowserError(`browser: ${kind} savePath must be an absolute path`, code)
     }
     const file = resolve(savePath)
+    const nameProblem = windowsSaveNameProblem(file)
+    if (nameProblem !== undefined) {
+      throw new BrowserError(`browser: refusing ${kind} savePath "${file}": ${nameProblem}`, code)
+    }
     if (this.downloadDir !== undefined) {
       const dir = resolve(this.downloadDir)
       // Windows paths are case-insensitive and resolve() does not normalize case, so there
@@ -239,7 +311,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // reply is harmlessly consumed by the RPC layer.
     const timeoutMs = PROVIDER_TIMEOUTS.download
     const cancellation = new AbortController()
-    await withTimeout(
+    const transfer = await withTimeout(
       downloadable.download(request.url, savePath, operationCommandOptions(timeoutMs, cancellation.signal)),
       timeoutMs,
       signal,
@@ -254,8 +326,9 @@ export abstract class ProviderMedia extends ProviderInteraction {
       // The file itself is the primary artifact. Evidence omission is explicit in the result shape;
       // deleting an otherwise successful download because a local hash read failed would be worse.
     }
-    this.record(s, 'download', { url: request.url, savePath }, true, { result: savePath, ...evidence })
-    return { path: savePath, ...evidence }
+    const provenance = downloadProvenance(transfer, evidence)
+    this.record(s, 'download', { url: request.url, savePath }, true, { result: savePath, ...evidence, ...(provenance === undefined ? {} : { provenance }) })
+    return { path: savePath, ...evidence, ...(provenance === undefined ? {} : { provenance }) }
   }
 
   /**

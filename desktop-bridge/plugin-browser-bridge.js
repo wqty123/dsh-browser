@@ -23,11 +23,11 @@
  */
 import { createServer, connect as netConnect } from 'node:net'
 import { randomBytes, createHash } from 'node:crypto'
-import { writeFileSync, mkdirSync, readFileSync, unlinkSync, constants } from 'node:fs'
-import { open, mkdir, unlink, link, copyFile } from 'node:fs/promises'
+import { writeFileSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, dirname, isAbsolute, resolve } from 'node:path'
-import { app, webContents } from 'electron'
+import { app, net, webContents } from 'electron'
+import { downloadWithElectronNetwork } from './download-electron-network.mjs'
 import { sidebarProxyConfig, parseSystemProxy, normalizeGuestUserAgent, shouldFallbackToSystemProxy, DEFAULT_SIDEBAR_PROXY_BYPASS } from './guest-proxy.mjs'
 import { nativeGuestRegistry } from './native-guests.mjs'
 
@@ -386,7 +386,7 @@ function nativeKeyEvent(params) {
   return { type: type === 'rawKeyDown' ? 'keyDown' : type, keyCode: type === 'char' ? key : aliases[key] ?? key, modifiers }
 }
 
-/** Download with this guest's authenticated session, streaming directly into an exclusive file. */
+/** Download with this guest's authenticated browser-network session, streaming directly into an exclusive file. */
 async function downloadGuest(guest, url, savePath) {
   let scheme
   try { scheme = new URL(String(url)).protocol } catch { scheme = undefined }
@@ -396,46 +396,11 @@ async function downloadGuest(guest, url, savePath) {
   if (typeof savePath !== 'string' || !isAbsolute(savePath)) throw new Error('download requires an absolute savePath')
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 55_000)
-  let file
-  let reader
-  let temporary
   const limit = 256 * 1024 * 1024
   try {
-    const response = await guest.session.fetch(url, { credentials: 'include', signal: controller.signal })
-    if (!response.ok) throw new Error('download HTTP ' + response.status)
-    if (Number(response.headers.get('content-length') ?? 0) > limit) throw new Error('download too large (limit ' + limit + ' bytes)')
-    await mkdir(dirname(savePath), { recursive: true })
-    temporary = join(dirname(savePath), '.dsh-download-' + randomBytes(16).toString('hex') + '.part')
-    file = await open(temporary, 'wx', 0o600)
-    reader = response.body?.getReader()
-    let total = 0
-    if (reader !== undefined) {
-      for (;;) {
-        const chunk = await reader.read()
-        if (chunk.done) break
-        total += chunk.value.byteLength
-        if (total > limit) throw new Error('download too large (limit ' + limit + ' bytes)')
-        for (let offset = 0; offset < chunk.value.byteLength;) {
-          const { bytesWritten } = await file.write(chunk.value, offset, chunk.value.byteLength - offset)
-          if (bytesWritten === 0) throw new Error('download file write made no progress')
-          offset += bytesWritten
-        }
-      }
-    }
-    await file.close()
-    file = undefined
-    controller.signal.throwIfAborted()
-    try {
-      await link(temporary, savePath)
-    } catch (error) {
-      if (!['ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EXDEV', 'ENOSYS'].includes(error?.code)) throw error
-      await copyFile(temporary, savePath, constants.COPYFILE_EXCL)
-    }
+    return await downloadWithElectronNetwork(net, guest.session, url, savePath, { maxBytes: limit, signal: controller.signal })
   } finally {
     controller.abort()
-    await file?.close().catch(() => {})
-    await reader?.cancel().catch(() => {})
-    if (temporary !== undefined) await unlink(temporary).catch(() => {})
     clearTimeout(timer)
   }
 }
@@ -999,8 +964,8 @@ async function dispatch(request, checkCurrent, hooks) {
   const guest = boundGuest(request.handle)
   if (op === 'cdp') return { ok: true, result: await sendCdp(guest.id, String(request.method ?? ''), request.params, checkCurrent, request.deadline) }
   if (op === 'download') {
-    await downloadGuest(guest, request.url, request.savePath)
-    return { ok: true, path: request.savePath }
+    const transfer = await downloadGuest(guest, request.url, request.savePath)
+    return { ok: true, path: request.savePath, transfer }
   }
   if (op === 'showTab') {
     if (!shell) throw new Error('no shell window to drive')
