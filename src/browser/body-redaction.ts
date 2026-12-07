@@ -213,7 +213,7 @@ function redactFormLikeCredentials(text: string): string {
 
 function redactXmlLikeCredentials(text: string): string {
   const frames: Array<{ key: string; lower: string; contentStart: number }> = []
-  const ranges: Array<{ start: number; end: number }> = []
+  const ranges: Array<{ start: number; end: number; replacement?: string }> = []
   const voidTags = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']
   let at = 0
   while (at < text.length) {
@@ -279,7 +279,7 @@ function redactXmlLikeCredentials(text: string): string {
           attrAt = valueEndAt + 1
         } else {
           const valueStart = attrAt
-          while (valueEndAt < end && !/\s/.test(text[valueEndAt]) && text[valueEndAt] !== '/') valueEndAt += 1
+          while (valueEndAt < end && !/\s/.test(text[valueEndAt])) valueEndAt += 1
           value = text.slice(valueStart, valueEndAt)
           attributes.push({ key: attrKey, value, start: valueStart, end: valueEndAt })
           attrAt = valueEndAt
@@ -287,7 +287,12 @@ function redactXmlLikeCredentials(text: string): string {
       }
       const inputPassword = lower === 'input' && attributes.some((attribute) => attribute.key.toLowerCase() === 'type' && attribute.value.toLowerCase() === 'password')
       for (const attribute of attributes) {
-        if (sensitiveBodyKey(attribute.key) || (inputPassword && attribute.key.toLowerCase() === 'value')) ranges.push({ start: attribute.start, end: attribute.end })
+        if (sensitiveBodyKey(attribute.key) || (inputPassword && attribute.key.toLowerCase() === 'value')) {
+          ranges.push({ start: attribute.start, end: attribute.end })
+          continue
+        }
+        const redactedValue = redactFormLikeCredentials(attribute.value)
+        if (redactedValue !== attribute.value) ranges.push({ start: attribute.start, end: attribute.end, replacement: redactedValue })
       }
     }
     if (closing) {
@@ -315,7 +320,7 @@ function redactXmlLikeCredentials(text: string): string {
   let copied = 0
   for (const range of ranges) {
     if (range.start < copied || range.end < range.start) continue
-    out += text.slice(copied, range.start) + '[redacted]'
+    out += text.slice(copied, range.start) + (range.replacement || '[redacted]')
     copied = range.end
   }
   return out + text.slice(copied)

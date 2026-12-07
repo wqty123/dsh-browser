@@ -467,6 +467,8 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText('<x apiKey="secret" safe="ok"></x>'), '<x apiKey="[redacted]" safe="ok"></x>')
   assert.equal(redactBodyText('<div password="abc def"><b>ok</b></div>'), '<div password="[redacted]"><b>ok</b></div>')
   assert.equal(redactBodyText('<x apiKey="secret'), '<x apiKey=[redacted]')
+  assert.equal(redactBodyText('<a href="https://x/?token=secret&ok=1">x</a>'), '<a href="https://x/?token=[redacted]&ok=1">x</a>')
+  assert.equal(redactBodyText('<x token=abc/def></x>'), '<x token=[redacted]></x>')
   assert.equal(redactBodyText('<root><password>secret'), '<root><password>[redacted]')
   assert.equal(redactBodyText('{"payload":"{\\"apiKey\\":\\"secret\\",\\"safe\\":1}","ok":true}'), '{"payload":"{\\"apiKey\\":\\"[redacted]\\",\\"safe\\":1}","ok":true}')
   assert.equal(redactBodyText('Authorization: Bearer abc123=='), 'Authorization: [redacted]')
