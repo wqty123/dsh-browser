@@ -4,18 +4,20 @@
  */
 import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
+import { REQUEST_SUBMIT_SOURCE } from './form-submit-script.ts'
 
 /** Build the in-page setter body for one already stringified value. */
 export function setValueBody(value: string, submit: boolean | undefined): string {
   return `
       const value = ${JSON.stringify(value)}
       const submitRequested = ${submit === true}
+      ${REQUEST_SUBMIT_SOURCE}
       const finish = (row) => {
         if (!submitRequested) return row
+        if (row.readbackVerified === false) return { ...row, submitted: false }
         const form = el.form || el.closest('form')
         if (!form) return { ...row, submitted: false }
-        form.requestSubmit()
-        return { ...row, submitted: true }
+        return { ...row, submitted: requestFormSubmit(form) }
       }
       const setNative = (el, proto, v) => {
         const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set

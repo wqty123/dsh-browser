@@ -1,6 +1,7 @@
 import type { BrowserFillRequest } from '../browser/types.ts'
 import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
+import { REQUEST_SUBMIT_SOURCE } from './form-submit-script.ts'
 
 export function fillFormScript(request: BrowserFillRequest): string {
     const specs = JSON.stringify(request.fields.map(f => ({
@@ -23,6 +24,7 @@ export function fillFormScript(request: BrowserFillRequest): string {
   return `(() => {
       const specs = ${specs}
       const out = []
+      ${REQUEST_SUBMIT_SOURCE}
       const setNative = (el, proto, value) => {
         const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
         if (setter) setter.call(el, value)
@@ -203,13 +205,14 @@ export function fillFormScript(request: BrowserFillRequest): string {
         }
       }
       let submitted = false
-      if (${submitFlag}) {
+      const fieldsComplete = out.length === specs.length && out.every(row => row.ok === true && row.readbackVerified !== false)
+      if (${submitFlag} && fieldsComplete) {
         let last = null
         for (const spec of specs) {
           try { const els = candidates(spec); if (els.length > 0) { last = els[0]; break } } catch { /* skip */ }
         }
         const form = last && (last.form || last.closest('form'))
-        if (form) { form.requestSubmit(); submitted = true }
+        if (form) submitted = requestFormSubmit(form)
       }
       return { fields: out, submitted }
     })()`
