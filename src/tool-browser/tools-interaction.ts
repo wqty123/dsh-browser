@@ -5,46 +5,17 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
-import { effectProperties, pageFingerprint, effectText, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
+import { effectProperties, pageFingerprint, effectText, mutationReceipt, receiptUrl, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
 import { executeDownloadHandoff, planDownloadHandoff } from './download-handoff.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveTargetRef } from './refs.ts'
 import { interactionEffect } from './interaction-effect.ts'
 import { selectAutocompleteSuggestion } from './autocomplete.ts'
 import { codedError } from './errors.ts'
+import { inputTool } from './tools-input.ts'
+import { isFillValue, parseFillValue } from './form-values.ts'
+import { targetIndex, targetParam } from './target-param.ts'
 
-const effectPropertiesWithoutAction = Object.fromEntries(Object.entries(effectProperties).filter(([key]) => key !== 'action')) as Omit<typeof effectProperties, 'action'>
-
-/**
- * Read a target's `index`, refusing the values that cannot mean anything.
- *
- * The index is looked up in the page (`els[index] ?? null`), so a negative one — `-1`, the
- * common "give me the last one" shorthand — matches nothing. The page script then treated
- * that as "not on the page yet" and polled for its whole 10s budget before reporting
- * "element not found", which reads like a slow page rather than a bad argument. Refusing it
- * here names the real problem immediately.
- * @param target - the caller's target, or undefined when there is none.
- * @returns the index, or undefined to let the page default to 0.
- */
-export function targetIndex(target: { readonly index?: unknown } | undefined): number | undefined {
-  const index = target?.index
-  if (index === undefined) return undefined
-  if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) {
-    throw new Error(`target.index must be a non-negative integer (got ${JSON.stringify(index)}); it is a 0-based position among the matches, and negative values such as -1 match nothing — pass the position you want, or narrow the selector`)
-  }
-  return index
-}
-
-/** Coerce a tool-provided string value back to boolean/number only when lossless. */
-export function parseFillValue(v: string | undefined): string | number | boolean {
-  if (v === 'true') return true
-  if (v === 'false') return false
-  // Deliberately NOT coerced to a number. The description says numbers are accepted in
-  // string form, and callers pass account numbers, postcodes and zero-padded ids through
-  // here: "007" became "7" and "1e3" became "1000", which silently rewrote the value they
-  // meant to type. A numeric-looking string is a string; the DOM decides how to store it.
-  return v ?? ''
-}
 
 /**
  * Define this module's tools for one apply.
@@ -124,11 +95,11 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         type: 'object',
         additionalProperties: false,
         properties: {
-          ok: { type: 'boolean', required: true },
           value: { type: 'string' },
           exception: { type: 'string' },
           truncated: { type: 'boolean' },
           valueChars: { type: 'number' },
+          ...effectProperties,
         },
       },
       // A return value is whatever the page produced, and `document.body.outerHTML` measured
@@ -152,21 +123,23 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      const before = await pageFingerprint(browser, session)
       const result = await browser.execute(session, {
         script: args.script,
         args: args.args ?? [],
       }, exec.signal)
+      const effect = await interactionEffect(browser, state, exec, session, before, { ok: result.ok === true, action: 'execute', target: 'page' }, exec.signal)
       if (result.ok) {
         const raw = result.value
         const serialized = typeof raw === 'string' ? raw : JSON.stringify(raw ?? null)
         const cap = 50_000
         return {
-          ok: true,
+          ...effect,
           value: serialized.length > cap ? serialized.slice(0, cap) : serialized,
           ...serialized.length > cap ? { truncated: true, valueChars: serialized.length } : {},
         }
       }
-      return { ok: false, exception: result.exception }
+      return { ...effect, exception: result.exception }
     },
   }))
   tools.push(defineTool({
@@ -273,12 +246,12 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const intervalMs = typeof args.intervalMs === 'number' ? args.intervalMs : undefined
       const before = await pageFingerprint(browser, session)
       const result = await browser.clickSequence(session, { points, ...intervalMs === undefined ? {} : { intervalMs } })
-      return { ...result, ...await interactionEffect(browser, state, exec, session, before, { action: 'click', target: points.map(point => [point.x, point.y]) }, exec.signal) }
+      return { ...result, ...await interactionEffect(browser, state, exec, session, before, { ok: result.failedAt === undefined, action: 'click', target: points.map(point => [point.x, point.y]) }, exec.signal) }
     },
   }))
   tools.push(defineTool({
     name: 'dsh_browser_type',
-    description: 'Type text into the focused editable element, or focus a target first. All characters except the final one are inserted at the caret in one batch; the final character is sent as key events so autocomplete and keyboard handlers fire; use fill or set_value to replace a targeted field value. Returns readback verification when available.',
+    description: 'Legacy keyboard-input primitive; prefer dsh_browser_input for new calls. Type text into the focused editable element, or focus a target first. All characters except the final one are inserted at the caret in one batch; the final character is sent as key events so autocomplete and keyboard handlers fire; use fill or set_value to replace a targeted field value. Returns readback verification when available.',
     parameters: {
       text: { type: 'string', required: true, description: 'The text to insert.' },
       selectSuggestion: { type: 'string', description: 'Optional visible autocomplete suggestion text. After typing, wait briefly and click exactly one matching option/menuitem/list item/calendar cell; absence or ambiguity fails closed after the text insertion.' },
@@ -388,7 +361,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   }))
   tools.push(defineTool({
     name: 'dsh_browser_fill',
-    description: 'Fill one or more form fields by intent. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the executor chooses the control-specific setter and fires input/change events so controlled inputs update. Use a one-item fields array for a single field, type for caret insertion/autocomplete key behavior, and set_value only when you specifically need the single-control native-setter primitive. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
+    description: 'Legacy form-fill primitive; prefer dsh_browser_input for new calls. Fill one or more form fields by intent. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the executor chooses the control-specific setter and fires input/change events so controlled inputs update. Checkbox values are booleans; select values are visible option text or option values. Use a one-item fields array for a single field, type for caret insertion/autocomplete key behavior, and set_value only when you specifically need the single-control native-setter primitive. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
     parameters: {
       fields: {
         type: 'array',
@@ -403,7 +376,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
             label: { type: 'string', description: 'Match by associated <label> text or aria-label.' },
             placeholder: { type: 'string', description: 'Match by placeholder text.' },
             kind: { type: 'string', enum: ['text', 'textarea', 'checkbox', 'radio', 'select'], description: 'Field kind; defaults to text.' },
-            value: { type: 'string', required: true, description: 'Value to set (string form; booleans/numbers accepted as strings). Required: omitting it would be read as "set empty", which unchecks a checkbox and clears a text field while still reporting success.' },
+            value: { type: 'json', required: true, description: 'Value to set: string, number, or boolean. Required: omitting it would be read as "set empty", which unchecks a checkbox and clears a text field while still reporting success.' },
           },
         },
       },
@@ -462,15 +435,16 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         throw codedError(`dsh_browser_fill:too_many_fields: ${requested.length} fields in one call exceeds the ${maxFillFields}-field limit; split it into several calls so each one can report per-field results instead of timing out as a batch`, 'BROWSER_FILL_TOO_MANY_FIELDS', 'too_many_fields')
       }
       const fields: Array<{ selector?: string; name?: string; label?: string; placeholder?: string; kind?: 'text' | 'textarea' | 'checkbox' | 'radio' | 'select'; rootIndex?: number; index?: number; value: string | boolean | number }> = []
-      for (const f of requested as Array<{ selector?: string; name?: string; label?: string; placeholder?: string; kind?: string; value?: string; ref?: unknown }>) {
+      for (const f of requested as Array<{ selector?: string; name?: string; label?: string; placeholder?: string; kind?: string; value?: unknown; ref?: unknown }>) {
         // A missing value is a caller mistake, not a request to clear the field. Turning
         // it into '' silently unchecks a checkbox or empties a text input while the tool
         // still reports success, so it fails loudly. The schema marks value required, but
         // a call can still arrive without it.
         if (f.value === undefined) {
           const matcher = f.selector ?? f.name ?? f.label ?? f.placeholder ?? (f.ref !== undefined ? `ref ${String(f.ref)}` : '(no matcher)')
-          throw codedError(`dsh_browser_fill:missing_value: field "${matcher}" has no "value"; pass one (use "false" to uncheck, or "" to clear deliberately)`, 'BROWSER_FILL_MISSING_VALUE', 'missing_value')
+          throw codedError(`dsh_browser_fill:missing_value: field "${matcher}" has no "value"; pass one (use false to uncheck, or "" to clear deliberately)`, 'BROWSER_FILL_MISSING_VALUE', 'missing_value')
         }
+        if (!isFillValue(f.value)) throw codedError('dsh_browser_fill:invalid_input: field values must be strings, numbers, or booleans', 'BROWSER_FILL_INVALID_INPUT', 'invalid_input')
         let selector = f.selector
         let label = f.label
         let rootIndex: number | undefined
@@ -501,7 +475,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       return {
         fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {}, ...f.errorClass !== undefined ? { errorClass: f.errorClass } : {}, ...f.readbackVerified !== undefined ? { readbackVerified: f.readbackVerified, valueMatches: f.readbackVerified } : {}, ...typeof f.actualValue === 'string' ? { actualValue: f.actualValue } : {}, ...f.inputType !== undefined ? { inputType: f.inputType } : {} })),
         submitted: result.submitted,
-        ...await interactionEffect(browser, state, exec, session, before, { action: 'fill', target: { fields: fields.length, submit: args.submit === true } }, exec.signal),
+        ...await interactionEffect(browser, state, exec, session, before, { ok: result.fields.every(f => f.ok) && (args.submit !== true || result.submitted === true), action: 'fill', target: { fields: fields.length, submit: args.submit === true } }, exec.signal),
       }
     },
   }))
@@ -509,25 +483,14 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   // ---------------------------------------------------------------------------
   // Single-control form primitives, all target-based (css/text/xpath).
   // ---------------------------------------------------------------------------
-  const targetParam = {
-    type: 'object' as const,
-    required: true as const,
-    additionalProperties: false as const,
-    properties: {
-      by: { type: 'string' as const, enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches visible text or accessible labels, exact first then contains; multiple visible logical matches are refused unless index explicitly chooses one.' },
-      value: { type: 'string' as const, description: 'The CSS selector, visible text, or XPath expression. Omit when ref is passed.' },
-      index: { type: 'number' as const, description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
-      ref: { type: 'json' as const, description: 'Element reference printed by the latest dsh_browser_snapshot/a11y/find/locate (for example e3, ref=e3, [ref=3], or 3). Do not combine with by/value.' },
-    },
-    description: 'Locate the element by snapshot/a11y ref, or css/text/xpath.',
-  }
+  tools.push(inputTool(scope))
 
   tools.push(defineTool({
     name: 'dsh_browser_set_value',
-    description: 'Set the value of ONE input/textarea/select/contenteditable, located by snapshot/a11y ref or css/text/xpath. Uses the native setter plus input/change events, so React/Vue controlled inputs update correctly. For selects pass the option value or visible text. For a whole form at once prefer dsh_browser_fill.',
+    description: 'Legacy single-control setter primitive; prefer dsh_browser_input for new calls. Set the value of ONE input/textarea/select/contenteditable, located by snapshot/a11y ref or css/text/xpath. Uses the native setter plus input/change events, so React/Vue controlled inputs update correctly. For selects pass the option value or visible text.',
     parameters: {
       target: targetParam,
-      value: { type: 'string', required: true, description: 'The value to set (string form; numbers/booleans accepted).' },
+      value: { type: 'json', required: true, description: 'The value to set: string, number, or boolean.' },
     },
     output: {
       schema: {
@@ -554,6 +517,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const key = taskKey(exec)
       const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_set_value')
       if (target === undefined) throw codedError('dsh_browser_set_value:invalid_target: target is required', 'BROWSER_SET_VALUE_INVALID_TARGET', 'invalid_target')
+      if (!isFillValue(args.value)) throw codedError('dsh_browser_set_value:invalid_input: value must be a string, number, or boolean', 'BROWSER_SET_VALUE_INVALID_INPUT', 'invalid_input')
       const before = await pageFingerprint(browser, session)
       const result = await browser.setValue(session, {
         target: {
@@ -753,6 +717,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           handoff: { type: 'object', additionalProperties: true },
           remoteError: { type: 'string' },
           remoteResult: { type: 'object', additionalProperties: true },
+          ...effectProperties,
         },
       },
       render: (_args, value) => {
@@ -779,9 +744,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...(result.provenance === undefined ? {} : { provenance: result.provenance }),
       }
       const plan = planDownloadHandoff(args.url as string, result.path, executionSnapshotFor(exec, execution).preferences.delivery)
-      if (plan === undefined) return { path: result.path, ...evidence }
+      const receiptTarget = { url: receiptUrl(String(args.url)) ?? String(args.url).slice(0, 200), pathHash: createHash('sha256').update(result.path).digest('hex').slice(0, 12) }
+      if (plan === undefined) return { path: result.path, ...evidence, ...mutationReceipt('download', receiptTarget) }
       const handoff = await executeDownloadHandoff(ctx.get('tools'), plan, exec, result.path)
-      return { path: result.path, ...evidence, ...handoff }
+      return { path: result.path, ...evidence, ...handoff, ...mutationReceipt('download', receiptTarget) }
     },
   }))
 
@@ -800,7 +766,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         type: 'object',
         additionalProperties: false,
         properties: {
-          ok: { type: 'boolean', required: true },
           reason: { type: 'string', required: true },
           ...effectProperties,
         },
@@ -822,7 +787,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         steps: args.steps ?? 12,
       }, exec.signal)
       const parsed = JSON.parse(text) as { ok?: boolean; reason?: string; moved?: number }
-      return { ok: parsed.ok === true, reason: parsed.ok === true ? `moved ${String(parsed.moved)} steps` : String(parsed.reason ?? 'unknown'), ...await interactionEffect(browser, state, exec, session, before, { action: 'drag', target: { from: [args.fromX, args.fromY], to: [args.toX, args.toY] } }, exec.signal) }
+      return { reason: parsed.ok === true ? `moved ${String(parsed.moved)} steps` : String(parsed.reason ?? 'unknown'), ...await interactionEffect(browser, state, exec, session, before, { ok: parsed.ok === true, action: 'drag', target: { from: [args.fromX, args.fromY], to: [args.toX, args.toY] } }, exec.signal) }
     },
   }))
 
@@ -839,16 +804,15 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         type: 'object',
         additionalProperties: false,
         properties: {
-          ok: { type: 'boolean', required: true },
           x: { type: 'number' },
           y: { type: 'number' },
           held: { type: 'boolean' },
           reason: { type: 'string' },
-          ...effectPropertiesWithoutAction,
-          action: { type: 'string', description: 'Pointer phase echo: down, move or up.' },
+          ...effectProperties,
+          phase: { type: 'string', description: 'Pointer phase echo: down, move or up.' },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: value.ok === true ? `Pointer ${String(value.action)} at ${String(value.x)},${String(value.y)}; held=${String(value.held)}.` + effectText(value) : `Pointer failed: ${String(value.reason ?? 'unknown')}` }],
+      render: (_args, value) => [{ type: 'text', text: value.ok === true ? `Pointer ${String(value.phase ?? value.action)} at ${String(value.x)},${String(value.y)}; held=${String(value.held)}.` + effectText(value) : `Pointer failed: ${String(value.reason ?? 'unknown')}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -866,13 +830,12 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       }, exec.signal)
       const parsed = JSON.parse(text) as { ok?: boolean; action?: string; x?: number; y?: number; held?: boolean; reason?: string }
       return {
-        ok: parsed.ok === true,
-        ...parsed.action !== undefined ? { action: parsed.action } : {},
+        ...parsed.action !== undefined ? { phase: parsed.action } : {},
         ...typeof parsed.x === 'number' ? { x: parsed.x } : {},
         ...typeof parsed.y === 'number' ? { y: parsed.y } : {},
         ...typeof parsed.held === 'boolean' ? { held: parsed.held } : {},
         ...parsed.reason !== undefined ? { reason: parsed.reason } : {},
-        ...await interactionEffect(browser, state, exec, session, before, { target: { phase: args.action, x: args.x ?? null, y: args.y ?? null } }, exec.signal),
+        ...await interactionEffect(browser, state, exec, session, before, { ok: parsed.ok === true, action: 'pointer', target: { phase: args.action, x: args.x ?? null, y: args.y ?? null } }, exec.signal),
       }
     },
   }))
@@ -890,6 +853,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         properties: {
           fileId: { type: 'string', required: true }, pathHash: { type: 'string', required: true }, name: { type: 'string', required: true },
           size: { type: 'number', required: true }, sha256: { type: 'string', required: true }, uses: { type: 'number', required: true },
+          ...effectProperties,
         },
       },
       render: (_args, value) => [{ type: 'text', text: `Granted ${String(value.name)} as ${String(value.fileId)} (${String(value.size)} bytes, sha256 ${String(value.sha256).slice(0, 12)}…).` }],
@@ -906,7 +870,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const grants = state.fileGrantsByTask.get(key) ?? new Map()
       grants.set(grant.id, grant)
       state.fileGrantsByTask.set(key, grants)
-      return grantEvidence(grant)
+      return { ...grantEvidence(grant), ...mutationReceipt('file_grant', { fileId: grant.id, pathHash: grant.pathHash }) }
     },
   }))
   tools.push(defineTool({
@@ -923,7 +887,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         type: 'object',
         additionalProperties: false,
         properties: {
-          ok: { type: 'boolean', required: true },
           name: { type: 'string' },
           size: { type: 'number' },
           reason: { type: 'string' },
@@ -972,10 +935,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const parsed = JSON.parse(text) as { ok?: boolean; reason?: string; name?: string; size?: number }
       if (parsed.ok === true) { grant.uses += 1; grant.approvedOrigin ??= origin }
       const fileEvidence = { ...grantEvidence(grant), approvedInput: targetSpec.value }
-      const effect = await interactionEffect(browser, state, exec, session, before, { action: 'upload', target: targetSpec.value }, exec.signal)
+      const effect = await interactionEffect(browser, state, exec, session, before, { ok: parsed.ok === true, action: 'upload', target: targetSpec.value }, exec.signal)
       return parsed.ok === true
-        ? { ok: true, name: String(parsed.name ?? ''), size: Number(parsed.size ?? 0), file: fileEvidence, ...effect }
-        : { ok: false, reason: String(parsed.reason ?? 'unknown'), file: fileEvidence, ...effect }
+        ? { name: String(parsed.name ?? ''), size: Number(parsed.size ?? 0), file: fileEvidence, ...effect }
+        : { reason: String(parsed.reason ?? 'unknown'), file: fileEvidence, ...effect }
     },
   }))
   tools.push(defineTool({
@@ -1003,11 +966,11 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       await installProbe(browser, session, exec.signal)
       const where = await probe<{ x?: number; y?: number; described?: string; error?: string } | null>(browser, session, 'find', [{ [by]: target.value, ...typeof target.index === 'number' ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {} }, true], exec.signal)
       if (typeof where?.error === 'string') throw new Error(where.error)
-      if (!where || typeof where.x !== 'number' || typeof where.y !== 'number') return { hovered: false, at: {} as ProbeRow, ...await interactionEffect(browser, state, exec, session, before, { action: 'hover', target }, exec.signal) }
+      if (!where || typeof where.x !== 'number' || typeof where.y !== 'number') return { hovered: false, at: {} as ProbeRow, ...await interactionEffect(browser, state, exec, session, before, { ok: false, action: 'hover', target }, exec.signal) }
       const fired = await probe<boolean>(browser, session, 'hoverAt', [where.x, where.y], exec.signal)
       await pause(Math.min(args.settleMs ?? 150, 2_000))
       const at: ProbeRow = { x: where.x, y: where.y, described: String(where.described ?? '') }
-      return { hovered: fired === true, at, ...await interactionEffect(browser, state, exec, session, before, { action: 'hover', target }, exec.signal) }
+      return { hovered: fired === true, at, ...await interactionEffect(browser, state, exec, session, before, { ok: fired === true, action: 'hover', target }, exec.signal) }
     },
   }))
   return tools

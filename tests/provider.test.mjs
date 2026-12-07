@@ -626,7 +626,7 @@ test('form ops setValue/check/select/clear/getValue use the located element', as
       if (expr.includes('element is not a checkbox')) return { result: { value: { ok: true, checked: true } } }
       if (expr.includes('optionValue')) return { result: { value: { ok: true, value: 'cn', text: 'China' } } }
       if (expr.includes('selectedText')) return { result: { value: { ok: true, value: 'cn', selectedText: 'China' } } }
-      if (expr.includes('setNative')) return { result: { value: { ok: true, method: 'input', value: 'hi' } } }
+      if (expr.includes('setNative')) return { result: { value: { ok: true, method: 'input', value: 'hi', submitted: true } } }
       return { result: { value: { ok: true } } }
     },
   })
@@ -635,6 +635,9 @@ test('form ops setValue/check/select/clear/getValue use the located element', as
   const set = await p.setValue(sid, { target: { by: 'css', value: '#user' }, value: 'hi' })
   assert.equal(set.method, 'input')
   assert.match(lastExpr, /#user/)
+  const submitted = await p.setValue(sid, { target: { by: 'css', value: '#user' }, value: 'hi', submit: true })
+  assert.equal(submitted.submitted, true)
+  assert.match(lastExpr, /requestSubmit\(\)/)
   const chk = await p.check(sid, { target: { by: 'text', value: 'Agree' } })
   assert.equal(chk.checked, true)
   const sel = await p.selectOption(sid, { target: { by: 'xpath', value: '//select' }, optionText: 'China' })
@@ -668,6 +671,18 @@ test('click/type with a target locate in-page first', async () => {
   // an empty insert when a target was present).
   assert.equal(host.events.insertText, 'hi', 'type with target still inserts the text')
   assert.deepEqual((await p.operationJournal.entries(sid)).at(-1).params, { text: 'hi', target: { by: 'css', value: '#in' } })
+  await p.close(sid)
+})
+
+test('type keyEvents dispatches every character as key input', async () => {
+  const host = makeHost()
+  const p = new ElectronBrowserProvider(host)
+  const sid = await p.open()
+  await p.type(sid, { text: 'hi', keyEvents: true })
+  assert.equal(host.events.keyDown, 2)
+  assert.equal(host.events.keyUp, 2)
+  assert.equal(host.events.insertText, 'hi')
+  assert.equal(host.events.insertTextCalls, 0, 'key-events mode does not bulk-insert a prefix')
   await p.close(sid)
 })
 

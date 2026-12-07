@@ -93,7 +93,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
  * prompt-prefix cacheability. Any tool not named here or in CORE_TOOLS belongs to `more`.
  */
 export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
-  interaction: ['dsh_browser_click', 'dsh_browser_type', 'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_fill', 'dsh_browser_check', 'dsh_browser_select', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_hover', 'dsh_browser_click_sequence', 'dsh_browser_pointer', 'dsh_browser_drag'],
+  interaction: ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_type', 'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_fill', 'dsh_browser_check', 'dsh_browser_select', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_hover', 'dsh_browser_click_sequence', 'dsh_browser_pointer', 'dsh_browser_drag'],
   locate: ['dsh_browser_find', 'dsh_browser_locate'],
   forms: ['dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_dialog', 'dsh_browser_checkout_evidence'],
   navigation: ['dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_list_tabs', 'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_download'],
@@ -121,7 +121,7 @@ const TOOL_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
 const CORE_PROMPT = 'Use dsh_browser_snapshot or dsh_browser_a11y refs in dsh_browser_do; after actions reuse state.refs. Use dsh_browser_web_fetch for public URLs without login state. Use dsh_browser_code only when deterministic tools fail (help topic=code). Write partial artifacts early as evidence, not deliverables. Load extras with dsh_browser_load_tools; follow CHALLENGE banners.'
 
 /** Minimal static routing hint for the `tools` surface. */
-const TOOLS_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Prefer dsh_browser_a11y or dsh_browser_snapshot to locate targets, dsh_browser_fill for forms, dsh_browser_scrape for lists, dsh_browser_do for multi-step runs, and dsh_browser_assert or dsh_browser_console/network to verify; use returned state.refs before re-observing after actions; follow any CHALLENGE banner.'
+const TOOLS_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Prefer dsh_browser_a11y or dsh_browser_snapshot to locate targets, dsh_browser_input for forms, dsh_browser_scrape for lists, dsh_browser_do for multi-step runs, and dsh_browser_assert or dsh_browser_console/network to verify; use returned state.refs before re-observing after actions; follow any CHALLENGE banner.'
 
 /** Register all browser tools with `ctx.tools`. */
 export function apply(ctx: Context, config: Config = {}): void {

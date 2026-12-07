@@ -9,6 +9,7 @@ import { CURSOR_ID } from '../browser/page-overlay.ts'
 import type { BrowserSessionId, BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
 
 export const effectProperties = {
+  ok: { type: 'boolean' as const, required: true as const, description: 'Whether the requested operation itself succeeded. For mutating tools this is the mutation; task-level outcome remains separate.' },
   action: { type: 'string' as const, description: 'Canonical action name that produced this receipt.' },
   target: { type: 'json' as const, description: 'Bounded evidence about the resolved target; never secret input values.' },
   verified: { type: 'boolean' as const, description: 'Whether a visible change was observed. Absent when it could not be checked.' },
@@ -53,7 +54,7 @@ function fingerprintUrl(fingerprint: string | undefined): string | undefined {
   } catch { return undefined }
 }
 
-function receiptUrl(value: string | undefined): string | undefined {
+export function receiptUrl(value: string | undefined): string | undefined {
   if (value === undefined) return undefined
   try {
     const url = new URL(value)
@@ -91,21 +92,35 @@ export async function pageFingerprint(browser: NonNullable<Context['browser']>, 
   }
 }
 
-export async function observedEffect(browser: NonNullable<Context['browser']>, session: BrowserSessionId, before: string | undefined, receipt?: { action?: string; target?: JsonValue }): Promise<{ verified?: boolean; dispatch?: string; pageChanged?: boolean; navigated?: boolean; url?: string; outcome?: string; next?: string; note?: string; action?: string; target?: JsonValue }> {
+/** Shared receipt for browser mutations that have no meaningful page fingerprint diff. */
+export function mutationReceipt(action: string, target: JsonValue, ok = true): { ok: boolean; action: string; target: JsonValue; dispatch: string; outcome: string; next: string } {
+  return {
+    ok,
+    action,
+    target,
+    dispatch: ok ? 'ok' : 'failed',
+    outcome: 'unknown',
+    next: ok ? 'continue' : 're-observe-or-change-target',
+  }
+}
+
+export async function observedEffect(browser: NonNullable<Context['browser']>, session: BrowserSessionId, before: string | undefined, receipt?: { ok?: boolean; action?: string; target?: JsonValue }): Promise<{ ok: boolean; verified?: boolean; dispatch?: string; pageChanged?: boolean; navigated?: boolean; url?: string; outcome?: string; next?: string; note?: string; action?: string; target?: JsonValue }> {
+  const ok = receipt?.ok !== false
   const after = await pageFingerprint(browser, session)
-  if (before === undefined || after === undefined) return { ...receipt, dispatch: 'ok', outcome: 'unknown', next: 'observe', note: 'The effect could not be checked.' }
+  if (before === undefined || after === undefined) return { ...receipt, ok, dispatch: ok ? 'ok' : 'failed', outcome: 'unknown', next: ok ? 'observe' : 're-observe-or-change-target', note: 'The effect could not be checked.' }
   const changed = before !== after
   const beforeUrl = fingerprintUrl(before)
   const afterUrl = fingerprintUrl(after)
   return {
     ...receipt,
+    ok,
     verified: changed,
-    dispatch: 'ok',
+    dispatch: ok ? 'ok' : 'failed',
     pageChanged: changed,
     ...beforeUrl !== undefined && afterUrl !== undefined ? { navigated: beforeUrl !== afterUrl } : {},
     ...afterUrl !== undefined ? { url: receiptUrl(afterUrl) } : {},
     outcome: 'unknown',
-    next: changed ? 'observe' : 're-observe-or-verify-target',
+    next: !ok ? 're-observe-or-change-target' : changed ? 'observe' : 're-observe-or-verify-target',
     ...changed ? {} : { note: 'No visible change observed; the effect is uncertain.' },
   }
 }

@@ -124,7 +124,15 @@ writeFileSync(join(directory, 'download-electron-network.mjs'), readFileSync(new
   const listed = await run('list_tabs')
   const id = listed.tabs.find(tab => tab.url === 'https://page3.example/').id
   assert.equal(readTabHandle(id).owner, 'session-a')
-  assert.deepEqual(await run('switch_tab', { tabId: id }), { switched: true })
+  assert.deepEqual(await run('switch_tab', { tabId: id }), {
+    switched: true,
+    ok: true,
+    action: 'switch_tab',
+    target: { tabId: id },
+    dispatch: 'ok',
+    outcome: 'unknown',
+    next: 'continue',
+  })
   assert.equal(selections.at(-1), 3, 'the real bridge selects the listed native page')
   assert.deepEqual((await run('session')).tabs, (await run('list_tabs')).tabs)
   await run('open', { url: 'https://page4.example/' }, 'session-b')
@@ -146,7 +154,15 @@ writeFileSync(join(directory, 'download-electron-network.mjs'), readFileSync(new
   await assert.rejects(run('close_tab', { tabId: id }), /close refused/)
   assert.ok((await run('list_tabs')).tabs.some(tab => tab.id === id))
   refuseClose = false
-  assert.deepEqual(await run('close_tab', { tabId: id }), { closed: true })
+  assert.deepEqual(await run('close_tab', { tabId: id }), {
+    closed: true,
+    ok: true,
+    action: 'close_tab',
+    target: { tabId: id },
+    dispatch: 'ok',
+    outcome: 'unknown',
+    next: 'continue',
+  })
   assert.equal(guests.has(3), false)
   await assert.rejects(run('close_tab', { tabId: id }), /stale|released/)
   addGuest('session-a', 5)

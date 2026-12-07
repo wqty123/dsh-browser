@@ -43,6 +43,7 @@ test('standalone open returns the shared mutation receipt vocabulary', async () 
   apply(ctx, { surface: 'tools' })
   const exec = { agent: { id: 'open-receipt' } }
   const value = await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  assert.equal(value.ok, true)
   assert.equal(value.action, 'open')
   assert.equal(value.target, 'navigation')
   assert.equal(value.dispatch, 'ok')
@@ -77,6 +78,9 @@ test('execute caps oversized string results with explicit truncation evidence', 
   const exec = { agent: { id: 'execute-cap' } }
   await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
   const value = await tools.get('dsh_browser_execute').execute({ script: 'document.body.innerText' }, exec)
+  assert.equal(value.action, 'execute')
+  assert.equal(value.target, 'page')
+  assert.equal(value.dispatch, 'ok')
   assert.equal(value.value.length, 50_000)
   assert.equal(value.truncated, true)
   assert.equal(value.valueChars, 50_100)

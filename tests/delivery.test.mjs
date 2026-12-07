@@ -107,9 +107,19 @@ const run = async (delivery, handoff, batched = true) => {
   return { value, calls: built.calls, tool, exec }
 }
 
-test('an empty tool keeps the old behaviour exactly', async () => {
+test('an empty tool keeps the download path and adds the shared receipt', async () => {
   const { value, calls } = await run({ tool: '', args: { file_path: '{path}' }, onFail: 'keep-local', sites: {} })
-  assert.deepEqual(value, { path: savedFile }, 'the result is the path and nothing else')
+  assert.deepEqual({ ...value, target: undefined }, {
+    path: savedFile,
+    ok: true,
+    action: 'download',
+    target: undefined,
+    dispatch: 'ok',
+    outcome: 'unknown',
+    next: 'continue',
+  }, 'the result is the path plus the shared mutation receipt')
+  assert.equal(value.target.url, 'https://example.com/report.pdf')
+  assert.match(value.target.pathHash, /^[a-f0-9]{12}$/u)
   assert.equal(calls.length, 0, 'nothing was handed off')
 })
 
