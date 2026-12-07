@@ -12,6 +12,7 @@ import {
   pageDownloadChunkExpression,
   pageDownloadDiscardExpression,
   pageDownloadResponseFacts,
+  pageDownloadServiceWorkerControlled,
   pageDownloadSize,
   pageDownloadStartExpression,
   pageDownloadStatusExpression,
@@ -31,7 +32,7 @@ export async function downloadSystemBrowserPage(
   url: string,
   savePath: string,
   options?: CommandOptions,
-): Promise<BrowserDownloadNetworkEvidence> {
+): Promise<BrowserDownloadNetworkEvidence | void> {
   const jobId = randomUUID()
   const tree = await handle.sendCommand('Page.getFrameTree', undefined, options)
   const frame = mainDocument(tree)
@@ -94,6 +95,9 @@ export async function downloadSystemBrowserPage(
     }
     writeFileNoReplace(savePath, Buffer.concat(chunks, size))
     if (ready === undefined) throw new Error('download failed: page download did not complete')
+    // A service worker can synthesize the response without any server bytes. The download itself
+    // is still correct browser behavior, but those bytes must not be stamped as network provenance.
+    if (pageDownloadServiceWorkerControlled(ready)) return undefined
     return {
       mechanism: 'isolated-browser-context',
       ...pageDownloadResponseFacts(ready),

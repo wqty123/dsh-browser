@@ -18,7 +18,7 @@ export function pageDownloadStartExpression(url: string, jobId: string, maxBytes
     const id = ${JSON.stringify(jobId)}
     const jobs = window.__dshBrowserDownloads ??= new Map()
     const controller = new AbortController()
-    const job = { status: 'running', size: 0, error: '', blob: null, controller, responseUrl: '', httpStatus: 0, redirected: false }
+    const job = { status: 'running', size: 0, error: '', blob: null, controller, responseUrl: '', httpStatus: 0, redirected: false, serviceWorkerControlled: navigator.serviceWorker?.controller != null }
     jobs.set(id, job)
     ;(async () => {
       const r = await fetch(${JSON.stringify(url)}, { credentials: 'include', signal: controller.signal })
@@ -45,6 +45,7 @@ export function pageDownloadStartExpression(url: string, jobId: string, maxBytes
           parts.push(value)
         }
       }
+      job.serviceWorkerControlled = job.serviceWorkerControlled === true || navigator.serviceWorker?.controller != null
       job.responseUrl = typeof r.url === 'string' ? r.url : ''
       job.httpStatus = Number(r.status)
       job.redirected = r.redirected === true
@@ -63,8 +64,8 @@ export function pageDownloadStartExpression(url: string, jobId: string, maxBytes
 export function pageDownloadStatusExpression(jobId: string): string {
   return `(() => {
     const job = window.__dshBrowserDownloads?.get(${JSON.stringify(jobId)})
-    if (!job) return { status: 'missing', size: 0, error: '', responseUrl: '', httpStatus: 0, redirected: false }
-    return { status: job.status, size: job.size, error: job.error, responseUrl: job.responseUrl, httpStatus: job.httpStatus, redirected: job.redirected }
+    if (!job) return { status: 'missing', size: 0, error: '', responseUrl: '', httpStatus: 0, redirected: false, serviceWorkerControlled: false }
+    return { status: job.status, size: job.size, error: job.error, responseUrl: job.responseUrl, httpStatus: job.httpStatus, redirected: job.redirected, serviceWorkerControlled: job.serviceWorkerControlled === true }
   })()`
 }
 
@@ -112,6 +113,7 @@ export interface PageDownloadStatus {
   readonly responseUrl?: string
   readonly httpStatus?: number
   readonly redirected?: boolean
+  readonly serviceWorkerControlled?: boolean
 }
 
 /** Validate the response facts a download job reports before they become provenance evidence. */
@@ -129,6 +131,15 @@ export function pageDownloadResponseFacts(status: PageDownloadStatus): { finalOr
   }
   if (typeof status.redirected !== 'boolean') throw new Error('download failed: the response did not expose redirect evidence')
   return { finalOrigin, status: status.httpStatus!, redirected: status.redirected }
+}
+
+
+/** Whether the document was controlled by a service worker at either end of the transfer. */
+export function pageDownloadServiceWorkerControlled(status: PageDownloadStatus): boolean {
+  if (typeof status.serviceWorkerControlled !== 'boolean') {
+    throw new Error('download failed: the response did not expose service-worker evidence')
+  }
+  return status.serviceWorkerControlled
 }
 
 /** Validate the page-reported ready size before it can determine host work or allocation. */

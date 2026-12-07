@@ -14,6 +14,7 @@ test('system-browser downloads run in one isolated context and return network pr
   const folder = mkdtempSync(join(tmpdir(), 'dsh-download-provenance-'))
   const payload = Buffer.from('abc')
   const evaluations = []
+  let serviceWorkerControlled = false
   const browser = createFakeBrowser({
     browserName: 'Chrome/156',
     blanks: ['startup-blank'],
@@ -40,6 +41,7 @@ test('system-browser downloads run in one isolated context and return network pr
           responseUrl: 'https://cdn.example.test/final.bin?token=secret',
           httpStatus: 200,
           redirected: true,
+          serviceWorkerControlled,
         } } } }
       }
       return { result: { result: { value: true } } }
@@ -64,14 +66,19 @@ test('system-browser downloads run in one isolated context and return network pr
     const secondTarget = join(folder, 'download-again.bin')
     await host.createView().download('https://example.test/download.bin', secondTarget)
     assert.deepEqual(readFileSync(secondTarget), payload)
-    for (let attempt = 0; attempt < 20 && evaluations.length < 8; attempt += 1) {
+    serviceWorkerControlled = true
+    const syntheticTarget = join(folder, 'synthetic.bin')
+    const syntheticTransfer = await host.createView().download('https://example.test/download.bin', syntheticTarget)
+    assert.equal(syntheticTransfer, undefined, 'a service-worker-controlled page cannot supply network provenance')
+    assert.deepEqual(readFileSync(syntheticTarget), payload, 'the browser-semantic synthetic download itself is still kept')
+    for (let attempt = 0; attempt < 20 && evaluations.length < 12; attempt += 1) {
       await new Promise(resolve => setTimeout(resolve, 10))
     }
-    assert.ok(evaluations.length >= 8, 'start, status, chunk and discard evaluations all ran for both downloads')
+    assert.ok(evaluations.length >= 12, 'start, status, chunk and discard evaluations all ran for both downloads')
     assert.ok(evaluations.every(params => params.contextId === 77), 'every download evaluation stays in the isolated context')
     assert.equal(evaluations.some(params => String(params.expression).includes('token=secret')), false, 'the host never evaluates the final URL back into the page')
     const worlds = browser.commands.filter(command => command.method === 'Page.createIsolatedWorld')
-    assert.equal(worlds.length, 2)
+    assert.equal(worlds.length, 3)
     assert.ok(worlds.every(command => command.params.worldName === 'dsh-browser-download'), 'reused tabs reuse the document-scoped download world')
   } finally {
     host.dispose()

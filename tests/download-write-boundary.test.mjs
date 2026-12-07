@@ -49,6 +49,7 @@ async function withDownload(run, duringFetch = () => {}) {
           responseUrl: 'https://cdn.example.com/final',
           httpStatus: 200,
           redirected: true,
+          serviceWorkerControlled: false,
         } } }
       }
       if (expression.includes('job.blob.slice')) {
