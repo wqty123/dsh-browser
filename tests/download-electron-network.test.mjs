@@ -44,6 +44,7 @@ test('Electron network downloads follow manual redirects and report only the fin
   try {
     const evidence = await downloadWithElectronNetwork(net, { session: true }, 'https://example.test/start', target, { maxBytes: 16 })
     assert.equal(net.requests[0].redirect, 'manual')
+    assert.equal(net.requests[0].cache, 'no-store')
     assert.equal(net.requests[0].credentials, 'include')
     assert.equal(net.requests[0].session?.session, true)
     assert.deepEqual(evidence, {

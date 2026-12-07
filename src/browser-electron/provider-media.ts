@@ -64,7 +64,7 @@ export function downloadProvenance(
 ): BrowserDownloadProvenance | undefined {
   if (transfer === undefined || artifact.bytes === undefined || artifact.sha256 === undefined) return undefined
   const mechanism = transfer.mechanism
-  if (mechanism !== 'browser-session-network' && mechanism !== 'isolated-browser-context') return undefined
+  if (mechanism !== 'browser-session-network') return undefined
   if (!/^https?:\/\/[^/]+$/u.test(String(transfer.finalOrigin))) return undefined
   if (!Number.isInteger(transfer.status) || transfer.status < 100 || transfer.status > 599) return undefined
   if (transfer.redirected !== true && transfer.redirected !== false) return undefined

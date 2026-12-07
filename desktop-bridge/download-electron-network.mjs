@@ -90,6 +90,7 @@ export async function downloadWithElectronNetwork(net, session, url, savePath, o
         session,
         credentials: 'include',
         redirect: 'manual',
+        cache: 'no-store',
       })
     } catch (error) {
       fail(error)

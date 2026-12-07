@@ -58,6 +58,7 @@ test('download streams bytes through the guest session with cookies enabled', as
   assert.equal(network.requests.at(-1).credentials, 'include')
   assert.equal(network.requests.at(-1).redirect, 'manual')
   assert.equal(network.requests.at(-1).session, guest.session)
+  assert.equal(network.requests.at(-1).cache, 'no-store')
   assert.equal(evidence.mechanism, 'browser-session-network')
   assert.equal(evidence.finalOrigin, 'https://example.com')
   assert.equal(evidence.redirected, true)

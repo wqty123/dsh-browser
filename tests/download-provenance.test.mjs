@@ -11,11 +11,10 @@ import { SystemBrowserViewHost } from '../lib/browser-electron/system-browser.js
 import { downloadSystemBrowserPage } from '../lib/browser-electron/system-browser-download.js'
 import { createFakeBrowser } from './fixtures/fake-cdp-browser.mjs'
 
-test('system-browser downloads run in one isolated context and return network provenance', async () => {
+test('system-browser downloads run in one isolated context without claiming network provenance', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'dsh-download-provenance-'))
   const payload = Buffer.from('abc')
   const evaluations = []
-  let serviceWorkerControlled = false
   const browser = createFakeBrowser({
     browserName: 'Chrome/156',
     blanks: ['startup-blank'],
@@ -39,10 +38,6 @@ test('system-browser downloads run in one isolated context and return network pr
           status: 'ready',
           size: payload.length,
           error: '',
-          responseUrl: 'https://cdn.example.test/final.bin?token=secret',
-          httpStatus: 200,
-          redirected: true,
-          serviceWorkerControlled,
         } } } }
       }
       return { result: { result: { value: true } } }
@@ -55,31 +50,18 @@ test('system-browser downloads run in one isolated context and return network pr
   try {
     await host.listPages()
     const transfer = await host.createView().download('https://example.test/download.bin', target)
-    assert.deepEqual(transfer, {
-      mechanism: 'isolated-browser-context',
-      finalOrigin: 'https://cdn.example.test',
-      status: 200,
-      redirected: true,
-      bytes: payload.length,
-      sha256: createHash('sha256').update(payload).digest('hex'),
-    })
+    assert.equal(transfer, undefined, 'isolated-world downloads do not claim server-network provenance')
     assert.deepEqual(readFileSync(target), payload)
     const secondTarget = join(folder, 'download-again.bin')
     await host.createView().download('https://example.test/download.bin', secondTarget)
     assert.deepEqual(readFileSync(secondTarget), payload)
-    serviceWorkerControlled = true
-    const syntheticTarget = join(folder, 'synthetic.bin')
-    const syntheticTransfer = await host.createView().download('https://example.test/download.bin', syntheticTarget)
-    assert.equal(syntheticTransfer, undefined, 'a service-worker-controlled page cannot supply network provenance')
-    assert.deepEqual(readFileSync(syntheticTarget), payload, 'the browser-semantic synthetic download itself is still kept')
-    for (let attempt = 0; attempt < 20 && evaluations.length < 12; attempt += 1) {
+    for (let attempt = 0; attempt < 20 && evaluations.length < 8; attempt += 1) {
       await new Promise(resolve => setTimeout(resolve, 10))
     }
-    assert.ok(evaluations.length >= 12, 'start, status, chunk and discard evaluations all ran for both downloads')
+    assert.ok(evaluations.length >= 8, 'start, status, chunk and discard evaluations all ran for both downloads')
     assert.ok(evaluations.every(params => params.contextId === 77), 'every download evaluation stays in the isolated context')
-    assert.equal(evaluations.some(params => String(params.expression).includes('token=secret')), false, 'the host never evaluates the final URL back into the page')
     const worlds = browser.commands.filter(command => command.method === 'Page.createIsolatedWorld')
-    assert.equal(worlds.length, 3)
+    assert.equal(worlds.length, 2)
     assert.ok(worlds.every(command => command.params.worldName === 'dsh-browser-download'), 'reused tabs reuse the document-scoped download world')
   } finally {
     host.dispose()
@@ -106,8 +88,7 @@ test('a timeout after the final chunk prevents the file commit', async () => {
       }
       if (expression.includes('return { status: job.status')) {
         return { result: { value: {
-          status: 'ready', size: payload.length, error: '', responseUrl: 'https://example.test/final',
-          httpStatus: 200, redirected: false, serviceWorkerControlled: false,
+          status: 'ready', size: payload.length, error: '',
         } } }
       }
       if (expression.includes('job.blob.slice')) {
@@ -192,10 +173,5 @@ test('a real browser download is isolated from main-world fetch monkey-patching'
   const target = join(root, 'download.bin')
   const transfer = await view.download(`${base}/download`, target)
   assert.equal(readFileSync(target).toString(), payload.toString())
-  assert.equal(transfer?.mechanism, 'isolated-browser-context')
-  assert.equal(transfer?.finalOrigin, base)
-  assert.equal(transfer?.status, 200)
-  assert.equal(transfer?.redirected, true)
-  assert.equal(transfer?.bytes, payload.length)
-  assert.equal(transfer?.sha256, createHash('sha256').update(payload).digest('hex'))
+  assert.equal(transfer, undefined, 'the isolated-world carrier does not mislabel browser-mediated bytes as network provenance')
 })

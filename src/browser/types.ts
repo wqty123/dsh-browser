@@ -362,7 +362,7 @@ export interface BrowserDownloadRequest {
 /** Non-secret network facts a carrier can prove about one download response. */
 export interface BrowserDownloadNetworkEvidence {
   /** Which trusted browser path produced the response bytes. */
-  readonly mechanism: 'browser-session-network' | 'isolated-browser-context'
+  readonly mechanism: 'browser-session-network'
   /** Origin of the final response after redirects; never the full URL, whose query can carry secrets. */
   readonly finalOrigin: string
   /** HTTP status of the final response. */
@@ -378,7 +378,7 @@ export interface BrowserDownloadNetworkEvidence {
 /** Non-secret provenance evidence tying the committed artifact to the browser response stream. */
 export interface BrowserDownloadProvenance {
   /** Which trusted browser path produced the response bytes. */
-  readonly mechanism: 'browser-session-network' | 'isolated-browser-context'
+  readonly mechanism: 'browser-session-network'
   /** Origin of the final response after redirects; never the full URL, whose query can carry secrets. */
   readonly finalOrigin: string
   /** HTTP status of the final response. */

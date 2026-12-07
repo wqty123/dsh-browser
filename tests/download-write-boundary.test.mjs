@@ -46,10 +46,6 @@ async function withDownload(run, duringFetch = () => {}) {
           status: 'ready',
           size: payload.length,
           error: '',
-          responseUrl: 'https://cdn.example.com/final',
-          httpStatus: 200,
-          redirected: true,
-          serviceWorkerControlled: false,
         } } }
       }
       if (expression.includes('job.blob.slice')) {
@@ -116,13 +112,7 @@ test('download leaves an existing .part hard link and its outside target untouch
     const bytes = Buffer.from('downloaded bytes')
     assert.equal(downloaded.bytes, bytes.length)
     assert.equal(downloaded.sha256, createHash('sha256').update(bytes).digest('hex'))
-    assert.deepEqual(downloaded.provenance, {
-      mechanism: 'isolated-browser-context',
-      finalOrigin: 'https://cdn.example.com',
-      status: 200,
-      redirected: true,
-      networkVerified: true,
-    })
+    assert.equal(downloaded.provenance, undefined, 'isolated-world downloads do not claim server-network provenance')
     assert.equal(commands.filter(command => command.method === 'Page.createIsolatedWorld').length, 1)
     assert.ok(evaluations.length >= 4, 'start, status, chunk and discard evaluations all ran')
     assert.ok(evaluations.every(params => params.contextId === 77), 'every download evaluation stays in the isolated context')
@@ -137,7 +127,7 @@ test('download provenance binds network bytes to the artifact and refuses a mism
   const bytes = Buffer.from('abc')
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const transfer = {
-    mechanism: 'isolated-browser-context',
+    mechanism: 'browser-session-network',
     finalOrigin: 'https://example.com',
     status: 200,
     redirected: true,
@@ -145,7 +135,7 @@ test('download provenance binds network bytes to the artifact and refuses a mism
     sha256,
   }
   assert.deepEqual(downloadProvenance(transfer, { bytes: bytes.length, sha256 }), {
-    mechanism: 'isolated-browser-context',
+    mechanism: 'browser-session-network',
     finalOrigin: 'https://example.com',
     status: 200,
     redirected: true,

@@ -1,7 +1,6 @@
 import { Buffer } from 'node:buffer'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 
-import type { BrowserDownloadNetworkEvidence } from '../browser/types.ts'
 import type { CommandOptions, ElectronViewHandle } from './provider.ts'
 import { mainDocument } from './document-readiness.ts'
 import { writeFileNoReplace } from './file-write.ts'
@@ -11,8 +10,6 @@ import {
   pageDownloadChunkBytes,
   pageDownloadChunkExpression,
   pageDownloadDiscardExpression,
-  pageDownloadResponseFacts,
-  pageDownloadServiceWorkerControlled,
   pageDownloadSize,
   pageDownloadStartExpression,
   pageDownloadStatusExpression,
@@ -25,14 +22,16 @@ import {
  * Main-world page JavaScript can replace fetch, Blob, streams and even Map, so it is not a
  * provenance boundary. An isolated world has separate intrinsics while still using the browser's
  * network stack, origin rules and cookie jar. Downloads never fall back to the main world:
- * weaker evidence would be presented as the same guarantee.
+ * weaker evidence would be presented as the same guarantee. This path does not claim server-network
+// provenance: isolated fetch remains subject to browser-mediated response sources such as service
+// workers and cache.
  */
 export async function downloadSystemBrowserPage(
   handle: Pick<ElectronViewHandle, 'sendCommand'>,
   url: string,
   savePath: string,
   options?: CommandOptions,
-): Promise<BrowserDownloadNetworkEvidence | void> {
+): Promise<void> {
   const jobId = randomUUID()
   const tree = await handle.sendCommand('Page.getFrameTree', undefined, options)
   const frame = mainDocument(tree)
@@ -79,7 +78,6 @@ export async function downloadSystemBrowserPage(
       await new Promise(resolve => setTimeout(resolve, 200))
     }
     const chunks: Buffer[] = []
-    const networkHash = createHash('sha256')
     for (let offset = 0; offset < size; offset += DOWNLOAD_JOB_CHUNK_BYTES) {
       options?.signal?.throwIfAborted()
       const expected = Math.min(DOWNLOAD_JOB_CHUNK_BYTES, size - offset)
@@ -90,22 +88,12 @@ export async function downloadSystemBrowserPage(
         returnByValue: true,
       }, attached)
       const bytes = pageDownloadChunkBytes(chunk, expected)
-      networkHash.update(bytes)
       chunks.push(bytes)
     }
     options?.signal?.throwIfAborted()
     if (options?.deadline !== undefined && Date.now() >= options.deadline) throw new Error('dsh-builtin-browser: download timed out')
     writeFileNoReplace(savePath, Buffer.concat(chunks, size))
     if (ready === undefined) throw new Error('download failed: page download did not complete')
-    // A service worker can synthesize the response without any server bytes. The download itself
-    // is still correct browser behavior, but those bytes must not be stamped as network provenance.
-    if (pageDownloadServiceWorkerControlled(ready)) return undefined
-    return {
-      mechanism: 'isolated-browser-context',
-      ...pageDownloadResponseFacts(ready),
-      bytes: size,
-      sha256: networkHash.digest('hex'),
-    }
   } finally {
     void handle.sendCommand('Runtime.evaluate', {
       expression: pageDownloadDiscardExpression(jobId),
