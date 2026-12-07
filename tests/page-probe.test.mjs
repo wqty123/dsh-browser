@@ -469,6 +469,9 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText('<!-- password=secret -->'), '<!-- password=[redacted]-->')
   assert.equal(redactBodyText('<![CDATA[password=secret]]>'), '<![CDATA[password=[redacted]]]>')
   assert.equal(typeof redactBodyText('<![CDATA['.repeat(12) + 'password=secret' + ']]>'.repeat(12)), 'string')
+  let deeplyWrapped = 'password=secret'
+  for (let index = 0; index < 10; index += 1) deeplyWrapped = JSON.stringify({ payload: deeplyWrapped })
+  assert.equal(redactBodyText(deeplyWrapped).includes('secret'), false)
   assert.equal(redactBodyText('<x apiKey="secret" safe="ok"></x>'), '<x apiKey="[redacted]" safe="ok"></x>')
   assert.equal(redactBodyText('<div password="abc def"><b>ok</b></div>'), '<div password="[redacted]"><b>ok</b></div>')
   assert.equal(redactBodyText('<x apiKey="secret'), '<x apiKey=[redacted]')

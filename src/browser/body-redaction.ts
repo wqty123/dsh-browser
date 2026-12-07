@@ -473,7 +473,7 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
 /** Redact credential material in JSON, form-encoded, and header-like text bodies. */
 export function redactBodyText(value: unknown, depth = 0): string {
   const text = String(value == null ? '' : value)
-  if (depth >= 8) return text
+  if (depth >= 8) return '[redacted]'
   if (/^\s*[[{]/.test(text)) {
     try {
       JSON.parse(text)
