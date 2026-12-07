@@ -86,16 +86,18 @@ export function fixedOperationEvidence(
   value: unknown,
 ): { readonly ok: boolean; readonly result?: string; readonly error?: string } {
   if (typeof value !== 'string') return { ok: true }
+  if (request.operation === 'fetch') {
+    // Fetch bodies can be arbitrarily large, so read the small fixed prefix of the envelope
+    // instead of JSON-parsing the body into a second in-memory copy merely to summarize it.
+    const match = /^\{"ok":(true|false),"status":(\d+)/u.exec(value)
+    if (match === null) return { ok: true }
+    const ok = match[1] === 'true'
+    const summary = `HTTP ${match[2]}`
+    return ok ? { ok: true, result: summary } : { ok: false, error: summary }
+  }
   let parsed: Record<string, unknown>
   try { parsed = JSON.parse(value) as Record<string, unknown> } catch { return { ok: true } }
   if (parsed === null || typeof parsed !== 'object') return { ok: true }
-  if (request.operation === 'fetch') {
-    const status = Number(parsed.status) || 0
-    const bytes = typeof parsed.body === 'string' ? parsed.body.length : 0
-    const ok = parsed.ok === true
-    const summary = `HTTP ${status}; ${bytes} body chars`
-    return ok ? { ok: true, result: summary } : { ok: false, error: summary }
-  }
   if (request.operation === 'upload') {
     const ok = parsed.ok === true
     if (ok) return { ok: true, result: `${String(parsed.name ?? '')} (${Number(parsed.size) || 0} bytes)` }
