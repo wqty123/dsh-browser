@@ -23,8 +23,8 @@ export const FOCUSED_EDITABLE_SCRIPT = `(() => {
   const readback = (value, sensitive) => sensitive === true ? { valueLength: String(value || '').length, sensitive: true } : { value: String(value || ''), valueLength: String(value || '').length }
   if (doc.designMode === 'on') return { editable: true, active, ...readback(doc.body ? doc.body.innerText : '', false) }
   if (el && el.isContentEditable) return { editable: true, active, ...readback(el.innerText || '', false) }
-  if (el && el.tagName === 'TEXTAREA') return { editable: !el.readOnly && !el.disabled, active, ...readback(el.value, false) }
-  if (el && el.tagName === 'INPUT') { const sensitive = String(el.type || '').toLowerCase() === 'password'; return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active, ...readback(el.value, sensitive), ...(sensitive ? { sensitive: true } : {}) } }
+  if (el && el.tagName === 'TEXTAREA') return { editable: !el.readOnly && !el.disabled, active, selectionStart: el.selectionStart, selectionEnd: el.selectionEnd, ...readback(el.value, false) }
+  if (el && el.tagName === 'INPUT') { const sensitive = String(el.type || '').toLowerCase() === 'password'; return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active, selectionStart: el.selectionStart ?? undefined, selectionEnd: el.selectionEnd ?? undefined, ...readback(el.value, sensitive), ...(sensitive ? { sensitive: true } : {}) } }
   if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active, sensitive: true }
   return { editable: false, active }
 })()`

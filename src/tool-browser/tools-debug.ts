@@ -778,7 +778,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
               if (target === undefined) throw new Error('input mode=replace needs a target (or use mode=insert/key-events for the focused editable element)')
               const result = await browser.setValue(session, { target, value: inputValue, ...spec?.submit === true ? { submit: true } : {} }, exec.signal)
               stepOk = result?.readbackVerified !== false && (spec?.submit !== true || result?.submitted === true)
-              if (result?.submitted === true) dispatched = true
+              // The setter already fired the page's input/change handlers even when the readback
+              // or the submit failed, so a retry must be warned that side effects may have happened.
+              dispatched = true
               detail = `${target.value} ← ${result?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)}`
             } else {
               if (spec?.submit === true) throw new Error('input submit applies to mode=replace, not insert/key-events')

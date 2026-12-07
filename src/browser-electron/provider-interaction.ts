@@ -630,6 +630,14 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const beforeValue = typeof before?.value === 'string' ? before.value : ''
     if (afterValue === beforeValue && text !== '') return false
     if (!afterValue.includes(text)) return false
+    // Typing replaces the focused selection: the expected result is the before value with the
+    // selected range swapped for the typed text, which neither pure insertion nor whole-value
+    // equality captures.
+    const selectionStart = Number((before as { selectionStart?: unknown } | null)?.selectionStart)
+    const selectionEnd = Number((before as { selectionEnd?: unknown } | null)?.selectionEnd)
+    if (Number.isInteger(selectionStart) && Number.isInteger(selectionEnd) && selectionStart >= 0 && selectionEnd >= selectionStart) {
+      return afterValue === beforeValue.slice(0, selectionStart) + text + beforeValue.slice(selectionEnd)
+    }
     return afterLength === beforeLength + text.length || afterValue === text
   }
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */

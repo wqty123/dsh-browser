@@ -86,6 +86,17 @@ export function setValueBody(value: string, submit: boolean | undefined): string
       el.dispatchEvent(new Event('change', { bubbles: true }))
       const actual = String(el.value ?? '')
       const sensitive = type === 'password'
-      return finish({ ok: true, method: 'input', value: sensitive ? '' : actual, readbackVerified: sensitive ? actual.length === value.length : actual === value, inputType: type || 'input', sensitive })
+      // Chromium normalizes typed values on assignment (time drops zero seconds, numbers lose
+      // padding); compare against the browser-normalized form of the request, not the raw string.
+      let wanted = value
+      if (actual !== value) {
+        try {
+          const probeInput = document.createElement('input')
+          probeInput.type = el.type || 'text'
+          probeInput.value = value
+          if (probeInput.value !== '') wanted = probeInput.value
+        } catch {}
+      }
+      return finish({ ok: true, method: 'input', value: sensitive ? '' : actual, readbackVerified: sensitive ? actual.length === value.length : actual === wanted, inputType: type || 'input', sensitive })
   `
 }
