@@ -539,7 +539,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       }
       const label = [node.textContent, node.value, node.name, node.id, node.title, typeof node.className === 'string' ? node.className : '', node.getAttribute && node.getAttribute('aria-label')].join(' ');
       const words = label.toLowerCase();
-      const confident = ['submit', 'image'].includes(type) || ['login', 'log in', 'signin', 'sign in', 'continue', 'next', 'submit', '登录', '登入', '登陆'].some(word => words.includes(word));
+      const confident = ['submit', 'image'].includes(type) || ['login', 'log in', 'signin', 'sign in', 'continue', 'next', 'submit', '\u767b\u5f55', '\u767b\u5165', '\u767b\u9646'].some(word => words.includes(word));
       return { control: node, confident };
     }
     return undefined;
