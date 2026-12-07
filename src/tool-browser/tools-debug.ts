@@ -39,15 +39,16 @@ const DO_STEP_SCHEMAS = [
 
 function evidenceUrl(value: unknown): string {
   const raw = String(value)
+  const input = raw.trim()
   try {
-    const absolute = /^[A-Za-z][A-Za-z\d+.-]*:/u.test(raw) || raw.startsWith('//')
-    const url = new URL(raw, 'https://dsh-redacted.invalid')
+    const absolute = /^[A-Za-z][A-Za-z\d+.-]*:/u.test(input) || input.startsWith('//')
+    const url = new URL(input, 'https://dsh-redacted.invalid')
     url.username = ''
     url.password = ''
     url.hash = ''
     for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
     if (absolute) return url.toString()
-    const hashless = raw.split('#', 1)[0]
+    const hashless = input.split('#', 1)[0]
     const queryStart = hashless.indexOf('?')
     const relativePath = queryStart >= 0 ? hashless.slice(0, queryStart) : hashless
     return `${relativePath}${url.search}`
