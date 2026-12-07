@@ -64,10 +64,15 @@ export function fixedOperationJournal(request: BrowserPageOperationRequest): Fix
     }
   }
   if (request.operation === 'upload') {
+    const target = request.target as typeof request.target & { readonly index?: unknown }
     return {
       action: 'upload',
       params: {
-        target: { ...request.target },
+        target: {
+          by: target.by,
+          value: target.value,
+          ...typeof target.index === 'number' ? { index: target.index } : {},
+        },
         file: {
           name: request.file.name,
           mime: request.file.mime,

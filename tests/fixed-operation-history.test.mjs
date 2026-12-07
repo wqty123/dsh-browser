@@ -37,7 +37,7 @@ test('fixed operations leave semantic sanitized history, never generated execute
     const uploadBase64 = Buffer.from('upload bytes that must not be journaled').toString('base64')
     await provider.pageOperation(session, {
       operation: 'upload',
-      target: { by: 'css', value: 'input[type=file]' },
+      target: { by: 'css', value: 'input[type=file]', unrelatedSecret: 'target-secret' },
       file: { name: 'evidence.txt', mime: 'text/plain', base64: uploadBase64 },
     })
     await provider.pageOperation(session, {
@@ -67,11 +67,13 @@ test('fixed operations leave semantic sanitized history, never generated execute
       'header-secret',
       'body-secret',
       'relative-secret',
+      'target-secret',
       'fragment',
     ]) {
       assert.equal(serialized.includes(forbidden), false, `history must not contain ${forbidden}`)
     }
 
+    assert.deepEqual(entries[0].params.target, { by: 'css', value: 'input[type=file]' })
     assert.deepEqual(entries[0].params.file, { name: 'evidence.txt', mime: 'text/plain', bytes: 39 })
     assert.equal(entries[1].params.method, 'POST')
     assert.equal(entries[1].params.headerCount, 2)
