@@ -21,7 +21,8 @@ function redactQueryAndHash(value: string): string {
 }
 
 function hasCredentialShapedText(input: string): boolean {
-  return (input.split(/[?#]/u, 1)[0] ?? '').includes('@')
+  const beforeQuery = input.split(/[?#]/u, 1)[0] ?? ''
+  return /\/\/[^/?#]*@/u.test(beforeQuery)
 }
 
 function evidenceUrl(value: string): string {
