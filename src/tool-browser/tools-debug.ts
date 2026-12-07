@@ -821,6 +821,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
                 }
               }
             }
+            dispatched = true
             await browser.click(session, { target }, exec.signal)
           } else if (kind === 'field') {
             const spec = value as { target?: unknown; text?: unknown }
@@ -836,6 +837,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           } else if (kind === 'key') {
             const key = typeof value === 'string' ? value : (value as { key?: unknown })?.key
             if (typeof key !== 'string') throw new Error('key needs a key name or {key}')
+            dispatched = true
             await browser.key(session, { key: key as never }, exec.signal)
             detail = key
           } else if (kind === 'scroll') {
@@ -903,6 +905,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           } else if (kind === 'eval') {
             const script = typeof value === 'string' ? value : (value as { script?: unknown })?.script
             if (typeof script !== 'string') throw new Error('eval needs a script string or {script}')
+            dispatched = true
             const text = await pageValue(browser, session, script, exec.signal)
             detail = text.slice(0, 80)
           } else if (kind === 'check') {
