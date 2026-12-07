@@ -165,6 +165,76 @@ test('a background open falls back to builtin only when the panel cannot host it
   )
 })
 
+test('background presentation survives an internal surface switch', async t => {
+  const home = withTempHome(t, {
+    browser: { channel: 'sidebar', headless: 'auto', systemProfile: 'plugin' },
+    ui: { quiet: false, autoExpandOnce: false },
+  })
+  const calls = []
+  const browser = {
+    open: async () => { calls.push(['open']); return 'browser:builtin' },
+    openPanel: async () => { calls.push(['openPanel']); return 'browser:panel' },
+    exists: () => true,
+    close: async session => { calls.push(['close', session]) },
+    openUrl: async (session, request) => { calls.push(['openUrl', session, request.url, request.presentation]) },
+    snapshot: async () => ({ url: 'https://example.test/', title: 'Example', elements: [], truncated: false }),
+    pageOperation: async (_session, request) => request.operation === 'install' ? { ok: true, value: 8 } : { ok: true, value: '{}' },
+  }
+  const tools = new Map()
+  const exec = {
+    signal: new AbortController().signal,
+    agent: { id: 'surface-switch-task', session: { header: { cwd: home } }, ctx: { effect: fn => fn() } },
+  }
+  apply({
+    tools: { register: tool => tools.set(tool.name, tool) },
+    systemPrompt: { section() {} },
+    effect() {},
+    get: name => name === 'browser' ? browser : undefined,
+  }, { surface: 'tools' })
+
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/1', presentation: 'background' }, exec)
+  assert.deepEqual(calls.filter(([name]) => name === 'openUrl').at(-1), ['openUrl', 'browser:panel', 'https://example.test/1', 'background'])
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/2', surface: 'builtin' }, exec)
+  assert.deepEqual(calls.filter(([name]) => name === 'openUrl').at(-1), ['openUrl', 'browser:builtin', 'https://example.test/2', 'background'])
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/3' }, exec)
+  assert.deepEqual(calls.filter(([name]) => name === 'openUrl').at(-1), ['openUrl', 'browser:panel', 'https://example.test/3', 'background'], 'the replacement keeps the task presentation intent')
+})
+
+test('a rejected open does not capture presentation intent', async t => {
+  const home = withTempHome(t, {
+    browser: { channel: 'sidebar', headless: 'auto', systemProfile: 'plugin' },
+    ui: { quiet: false, autoExpandOnce: false },
+  })
+  const calls = []
+  const browser = {
+    open: async () => { calls.push(['open']); return 'browser:builtin' },
+    openPanel: async () => { calls.push(['openPanel']); return undefined },
+    exists: () => true,
+    close: async () => {},
+    openUrl: async (session, request) => { calls.push(['openUrl', session, request.url, request.presentation]) },
+    snapshot: async () => ({ url: 'https://example.test/', title: 'Example', elements: [], truncated: false }),
+    pageOperation: async (_session, request) => request.operation === 'install' ? { ok: true, value: 8 } : { ok: true, value: '{}' },
+  }
+  const tools = new Map()
+  const exec = {
+    signal: new AbortController().signal,
+    agent: { id: 'rejected-open-task', session: { header: { cwd: home } }, ctx: { effect: fn => fn() } },
+  }
+  apply({
+    tools: { register: tool => tools.set(tool.name, tool) },
+    systemPrompt: { section() {} },
+    effect() {},
+    get: name => name === 'browser' ? browser : undefined,
+  }, { surface: 'tools' })
+
+  await assert.rejects(
+    tools.get('dsh_browser_open').execute({ url: 'https://example.test/1', presentation: 'background', surface: 'panel' }, exec),
+    /no controllable sidebar/,
+  )
+  await assert.rejects(tools.get('dsh_browser_open').execute({ url: 'https://example.test/2' }, exec), /no controllable sidebar/)
+  assert.equal(calls.some(([name]) => name === 'open'), false, 'the failed explicit background open must not reroute later visible opens to builtin')
+})
+
 test('readDesktopIdentity does not spam console.error on ENOENT candidate directories', t => {
   const missing = mkdtempSync(join(tmpdir(), 'dsh-not-desktop-'))
   t.after(() => rmSync(missing, { recursive: true, force: true }))

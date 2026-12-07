@@ -189,7 +189,6 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       const presentation = (args as { presentation?: 'visible' | 'background' }).presentation
         ?? state.presentationByTask.get(key)
         ?? 'visible'
-      state.presentationByTask.set(key, presentation)
       const surface = enforceSurface(surfaceHint ?? readSurface(), args.url)
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
@@ -229,6 +228,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
               exec.signal?.throwIfAborted()
               setLastOpen(args.url, Date.now(), key, 'panel')
               rememberSession(browser, state, key, agentOf(exec), undefined, args.url)
+              state.presentationByTask.set(key, presentation)
               return { url: args.url, carrier: 'web-panel-manual', elements: [], truncated: false }
             }
             const unavailable = Object.assign(
@@ -238,6 +238,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
             throw unavailable
           }
           await browser.openUrl(session, { url: args.url, ...args.newTab === true ? { newTab: true } : {}, presentation }, exec.signal)
+          state.presentationByTask.set(key, presentation)
           const snapshot = await browser.snapshot(session, exec.signal)
           exec.signal?.throwIfAborted()
           rememberSession(browser, state, key, agentOf(exec), session, args.url)
@@ -274,6 +275,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           ...args.newTab === true ? { newTab: true } : {},
           ...{ presentation },
         }, exec.signal)
+        state.presentationByTask.set(key, presentation)
       } catch (error) {
         // The human's browser is already running on its own profile: the launch hands the request over and
         // exits with code 0. A new window opened inside THEIR browser with their logins — what "use my

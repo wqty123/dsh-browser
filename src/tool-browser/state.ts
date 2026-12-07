@@ -131,7 +131,10 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
     observe: event => {
       if (event.step !== 'detach' || event.key === undefined) return
       state.snapshotCostByTask.delete(event.key)
-      state.presentationByTask.delete(event.key)
+      // Surface switches and challenge retries replace the carrier inside one logical open;
+      // the caller's presentation intent carries across that replacement. Other session ends
+      // reset it so unrelated later work starts visible again.
+      if (event.reason !== 'switch-surface' && event.reason !== 'retry') state.presentationByTask.delete(event.key)
       state.humanGenerationByTask.delete(event.key)
       state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
       state.fileGrantsByTask.delete(event.key)
