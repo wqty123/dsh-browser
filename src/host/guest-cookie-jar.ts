@@ -125,11 +125,16 @@ export class GuestCookieJar {
     this.scheduleExpirySweep()
   }
 
+  /**
+   * Expired records are kept here on purpose: dropping them at merge time would erase the
+   * only in-memory evidence that they exist in the backing file, and no later sweep could
+   * remove their values from it. The next sweep scrubs or evicts them and persists that.
+   */
   private replaceCookies(cookies: readonly StoredCookie[]): void {
     this.store.clear()
     for (const value of cookies) {
       const cookie = normalizeStoredCookie(value)
-      if (cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now())) {
+      if (cookie !== undefined) {
         this.store.set(String(this.store.size), cookie)
       }
     }
@@ -153,11 +158,9 @@ export class GuestCookieJar {
       expiredRecords++
       if (expiredRecords > MAX_EXPIRED_COOKIE_RECORDS) {
         this.store.delete(key)
-        this.dirtyKeys.add(storedCookieKey(cookie))
         mutated = true
       } else if (cookie.value !== '') {
         this.store.set(key, { ...cookie, value: '' })
-        this.dirtyKeys.add(storedCookieKey(cookie))
         mutated = true
       }
     }
