@@ -20,6 +20,10 @@ function redactQueryAndHash(value: string): string {
   return `${path.slice(0, queryAt)}?${query}`
 }
 
+function hasCredentialShapedText(input: string): boolean {
+  return (input.split(/[?#]/u, 1)[0] ?? '').includes('@')
+}
+
 function evidenceUrl(value: string): string {
   // Match URL parser preprocessing before deciding what the reference is: leading/trailing
   // C0 controls and spaces vanish, and ASCII tab/newline/carriage-return are removed everywhere.
@@ -28,7 +32,12 @@ function evidenceUrl(value: string): string {
     .replace(/[\u0000-\u0020]+$/u, '')
     .replace(/[\t\n\r]/gu, '')
   const absolute = /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(input) || input.startsWith('//')
-  if (!absolute) return redactQueryAndHash(input)
+  if (!absolute) {
+    // A pasted absolute URL with a unicode-space prefix is a relative reference to the URL
+    // parser, but its text can still carry the pasted userinfo. Never retain credential-shaped
+    // text merely because the reference did not resolve as an authority.
+    return hasCredentialShapedText(input) ? '[redacted-url]' : redactQueryAndHash(input)
+  }
   try {
     const url = new URL(input, 'https://journal.invalid')
     url.username = ''
@@ -37,7 +46,7 @@ function evidenceUrl(value: string): string {
     for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
     return url.toString()
   } catch {
-    return redactQueryAndHash(input)
+    return hasCredentialShapedText(input) ? '[redacted-url]' : redactQueryAndHash(input)
   }
 }
 

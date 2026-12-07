@@ -54,9 +54,14 @@ test('fixed operations leave semantic sanitized history, never generated execute
       url: 'api/private?token=relative-secret#relative-fragment',
       init: {},
     })
+    await provider.pageOperation(session, {
+      operation: 'fetch',
+      url: '\u00a0https://user:password@example.test/pasted',
+      init: {},
+    })
 
     const entries = provider.operationJournal.entries(session)
-    assert.deepEqual(entries.map(entry => entry.action), ['upload', 'fetch', 'fetch'])
+    assert.deepEqual(entries.map(entry => entry.action), ['upload', 'fetch', 'fetch', 'fetch'])
     const serialized = JSON.stringify(entries)
     for (const forbidden of [
       uploadBase64,
@@ -81,6 +86,7 @@ test('fixed operations leave semantic sanitized history, never generated execute
     assert.match(String(entries[1].params.url), /^https:\/\/example\.test\/api\?/u)
     assert.match(String(entries[1].params.url), /token=%5Bredacted%5D/u)
     assert.equal(entries[2].params.url, 'api/private?token=[redacted]', 'a page-relative reference keeps its relative form instead of becoming root-relative')
+    assert.equal(entries[3].params.url, '[redacted-url]', 'credential-shaped pasted text is never retained as a relative path')
   } finally {
     await provider.close(session)
   }
