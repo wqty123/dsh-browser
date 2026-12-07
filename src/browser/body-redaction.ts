@@ -18,10 +18,12 @@ export function sensitiveBodyKey(key: unknown): boolean {
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .toLowerCase()
+    .replace(/([a-z])([0-9])/g, '$1 $2')
+    .replace(/([0-9])([a-z])/g, '$1 $2')
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
   const has = (word: string) => words.includes(word)
-  if (['password', 'passwd', 'passphrase', 'token', 'secret', 'authorization', 'cookie', 'credential', 'bearer', 'signature', 'jwt', 'csrf'].some(has)) return true
+  if (['password', 'passwd', 'passphrase', 'token', 'secret', 'authorization', 'cookie', 'cookies', 'credential', 'bearer', 'signature', 'jwt', 'csrf'].some(has)) return true
   if (has('session') && ['id', 'token', 'key', 'secret', 'cookie'].some(has)) return true
   const keyAt = words.lastIndexOf('key')
   return keyAt > 0 && words.slice(0, keyAt).some(word => ['api', 'access', 'private', 'auth', 'client', 'encryption', 'signing', 'session'].includes(word))
