@@ -211,7 +211,7 @@ function redactFormLikeCredentials(text: string): string {
   return out + text.slice(copied)
 }
 
-function redactXmlLikeCredentials(text: string): string {
+function redactXmlLikeCredentials(text: string, depth = 0): string {
   const frames: Array<{ key: string; lower: string; contentStart: number }> = []
   const ranges: Array<{ start: number; end: number; replacement?: string }> = []
   const voidTags = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']
@@ -291,7 +291,7 @@ function redactXmlLikeCredentials(text: string): string {
           ranges.push({ start: attribute.start, end: attribute.end })
           continue
         }
-        const redactedValue = redactFormLikeCredentials(attribute.value)
+        const redactedValue = redactBodyText(attribute.value, depth + 1)
         if (redactedValue !== attribute.value) ranges.push({ start: attribute.start, end: attribute.end, replacement: redactedValue })
       }
     }
@@ -361,8 +361,8 @@ function redactHeaderLikeCredentials(text: string): string {
   return out
 }
 
-function redactTextOnly(text: string): string {
-  return redactHeaderLikeCredentials(redactXmlLikeCredentials(redactFormLikeCredentials(redactMultipartCredentials(text))))
+function redactTextOnly(text: string, depth = 0): string {
+  return redactHeaderLikeCredentials(redactXmlLikeCredentials(redactFormLikeCredentials(redactMultipartCredentials(text)), depth))
     .replace(/(bearer(?:\s|\\u00(?:20|09|0a|0d))+)[a-z0-9._~+/-]+=*/gi, '$1[redacted]')
 }
 
@@ -409,9 +409,30 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
     if (text[at] !== '"' && text[at] !== "'") { at += 1; continue }
     const end = quotedEnd(at)
     const colon = skipSpace(end)
-    if (text[colon] !== ':') { at = end; continue }
+    if (text[colon] !== ':') {
+      if (depth < 4) {
+        let scalar = text.slice(at + 1, Math.max(at + 1, end - 1))
+        if (text[at] === '"') {
+          try { scalar = JSON.parse(text.slice(at, end)) as string } catch { scalar = '' }
+        }
+        const redactedScalar = redactBodyText(scalar, depth + 1)
+        if (scalar !== '' && redactedScalar !== scalar) {
+          out += text.slice(copied, at) + JSON.stringify(redactedScalar)
+          copied = end
+        }
+      }
+      at = end
+      continue
+    }
     let key = text.slice(at + 1, Math.max(at + 1, end - 1))
     if (text[at] === '"') try { key = JSON.parse(text.slice(at, end)) as string } catch { /* use the raw key */ }
+    if (depth < 4) {
+      const redactedKey = redactBodyText(key, depth + 1)
+      if (redactedKey !== key) {
+        out += text.slice(copied, at) + JSON.stringify(redactedKey)
+        copied = end
+      }
+    }
     const start = skipSpace(colon + 1)
     const finish = valueEnd(start)
     if (!sensitiveBodyKey(key)) {
@@ -438,27 +459,11 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
   return out + text.slice(copied)
 }
 
-function redactJsonData(value: unknown, depth: number): unknown {
-  if (typeof value === 'string') return redactBodyText(value, depth + 1)
-  if (Array.isArray(value)) return value.map((entry) => redactJsonData(entry, depth))
-  if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
-      key,
-      sensitiveBodyKey(key) ? '[redacted]' : redactJsonData(entry, depth),
-    ]))
-  }
-  return value
-}
-
 /** Redact credential material in JSON, form-encoded, and header-like text bodies. */
 export function redactBodyText(value: unknown, depth = 0): string {
   const text = String(value == null ? '' : value)
-  if (depth < 4 && /^\s*[[{]/.test(text) && !/\b\d{16,}\b/.test(text)) {
-    try {
-      return JSON.stringify(redactJsonData(JSON.parse(text) as unknown, depth))
-    } catch { /* fall through to the textual scanners for truncated or invalid JSON */ }
-  }
-  return redactJsonLikeKeys(redactTextOnly(text), depth)
+  if (/^\s*[[{]/.test(text)) return redactJsonLikeKeys(text, depth)
+  return redactJsonLikeKeys(redactTextOnly(text, depth), depth)
 }
 
 /** Page-probe source for the same implementation, assembled after TypeScript compilation. */
@@ -473,6 +478,5 @@ export const BODY_REDACTION_SOURCE = [
   redactHeaderLikeCredentials.toString(),
   redactTextOnly.toString(),
   redactJsonLikeKeys.toString(),
-  redactJsonData.toString(),
   redactBodyText.toString(),
 ].join('\n')
