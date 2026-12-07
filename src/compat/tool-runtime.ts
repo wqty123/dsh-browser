@@ -17,11 +17,34 @@ export type { ToolProjectionEntry } from './tool-projection.ts'
 
 
 const compatibilityFactListeners = new Set<() => void>()
+let factsNotificationDepth = 0
+let factsNotificationInventoryComputed = false
+let factsNotificationInventory: CapabilityInventory | undefined
+
+/** One machine probe shared by every runtime refreshing for the same facts-change notification. */
+function compatibilityInventoryForFactsRefresh(): CapabilityInventory | undefined {
+  if (factsNotificationDepth === 0) return compatibilityInventory()
+  if (!factsNotificationInventoryComputed) {
+    factsNotificationInventory = compatibilityInventory()
+    factsNotificationInventoryComputed = true
+  }
+  return factsNotificationInventory
+}
 
 /** Notify registered tool runtimes that host/carrier facts may have changed after startup. */
 export function notifyCompatibilityFactsChanged(): void {
-  for (const listener of [...compatibilityFactListeners]) {
-    try { listener() } catch { /* One runtime must not prevent the others from refreshing. */ }
+  factsNotificationDepth++
+  if (factsNotificationDepth === 1) factsNotificationInventoryComputed = false
+  try {
+    for (const listener of [...compatibilityFactListeners]) {
+      try { listener() } catch { /* One runtime must not prevent the others from refreshing. */ }
+    }
+  } finally {
+    factsNotificationDepth--
+    if (factsNotificationDepth === 0) {
+      factsNotificationInventoryComputed = false
+      factsNotificationInventory = undefined
+    }
   }
 }
 
@@ -41,8 +64,8 @@ export interface CompatibilityHashReader {
  * execution decision. The initial probe failure stays fail-closed until the next facts change.
  */
 export function compatibilityHashReader(fallback = 'capability-probe-unavailable'): CompatibilityHashReader {
-  let hash = compatibilityInventory()?.cacheKey ?? fallback
-  const refresh = () => { hash = compatibilityInventory()?.cacheKey ?? fallback }
+  let hash = compatibilityInventoryForFactsRefresh()?.cacheKey ?? fallback
+  const refresh = () => { hash = compatibilityInventoryForFactsRefresh()?.cacheKey ?? fallback }
   const dispose = watchCompatibilityFacts(refresh)
   return { read: () => hash, dispose }
 }
@@ -99,7 +122,7 @@ export function createToolRuntime(toolNames: readonly string[]): ToolRuntime {
   let inventoryCollected = false
   const currentInventory = (): CapabilityInventory | undefined => {
     if (!inventoryCollected) {
-      inventorySnapshot = compatibilityInventory()
+      inventorySnapshot = compatibilityInventoryForFactsRefresh()
       // Missing composition probes are a startup ordering state, not a permanent host fact:
       // cache only a successful inventory so a later facts-changed notification can recover.
       inventoryCollected = inventorySnapshot !== undefined
