@@ -460,6 +460,26 @@ test('a cell past its soft deadline continues, preserves variables, and an empty
   assert.equal((await code.execute({ code: 'heldValue' }, exec)).output, '42')
 })
 
+test('cancelling after the soft deadline hard-stops the continuing cell', async () => {
+  const { tools } = mount()
+  const code = tools.get('dsh_browser_code')
+  const controller = new AbortController()
+  const exec = { agent: { id: 'continuation-cancel-owner' }, signal: controller.signal }
+  const first = await code.execute({
+    code: `const discardedState = 7\nprint('before-loop')\nwhile (true) {}`,
+    timeoutMs: 1000,
+  }, exec)
+  assert.equal(first.ok, true)
+  assert.match(first.output, /soft deadline but is still running/)
+  controller.abort()
+  const collected = await code.execute({ code: '' }, { agent: exec.agent })
+  assert.equal(collected.ok, false)
+  assert.match(collected.output, /before-loop/)
+  assert.match(collected.output, /cell cancelled; the REPL was restarted/)
+  const restarted = await code.execute({ code: 'typeof discardedState' }, { agent: exec.agent })
+  assert.equal(restarted.output, 'undefined')
+})
+
 test('a cell past its deadline keeps its output and reports the calls it completed', async () => {
   const { tools } = mount()
   const value = await tools.get('dsh_browser_code').execute({

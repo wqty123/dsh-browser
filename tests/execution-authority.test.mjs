@@ -82,6 +82,23 @@ test('malformed settings reach the authority through the store as closed gates',
   assert.equal(execution.policy.gates.credentialWrite, false)
 })
 
+test('a live capability hash reader changes the execution revision when carrier facts change', t => {
+  const store = new SettingsStore(fixture(t))
+  let capabilityHash = 'carrier-facts-before'
+  const authority = new SettingsExecutionAuthority({
+    settings: () => store.get(),
+    capabilityHash: () => capabilityHash,
+    now: () => '2026-12-01T00:00:00.000Z',
+  })
+  const before = authority.live()
+  assert.equal(authority.live(), before)
+  capabilityHash = 'carrier-facts-after'
+  const after = authority.live()
+  assert.notEqual(after, before)
+  assert.notEqual(after.revision, before.revision)
+  assert.notEqual(after.policy.revision, before.policy.revision)
+})
+
 test('an invocation snapshot is explicit and stable while live execution observes operator changes', t => {
   const store = new SettingsStore(fixture(t))
   const authority = authorityFor(store)

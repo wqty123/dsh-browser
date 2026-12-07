@@ -41,13 +41,19 @@ function text(value: unknown, max: number): string {
   return value
 }
 
+function canonicalHttpUrl(value: string, message: string, allowCredentials = false): string {
+  let url: URL
+  try { url = new URL(value) } catch { throw new Error(message) }
+  if (!['http:', 'https:'].includes(url.protocol) || (!allowCredentials && (url.username || url.password))) throw new Error(message)
+  return url.href
+}
+
 function summary(value: unknown): TakeoverSummary {
   const data = value as Partial<TakeoverSummary> | undefined
   if (!data || typeof data.title !== 'string' || data.title.length > 1000 || typeof data.snapshotHint !== 'string'
     || data.snapshotHint.length > 2000 || typeof data.fresh !== 'boolean') throw new Error('invalid takeover summary')
-  const url = new URL(text(data.url, 8192))
-  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('invalid takeover URL')
-  return { url: url.href, title: data.title, snapshotHint: data.snapshotHint, fresh: data.fresh }
+  const url = canonicalHttpUrl(text(data.url, 8192), 'invalid takeover URL')
+  return { url, title: data.title, snapshotHint: data.snapshotHint, fresh: data.fresh }
 }
 
 export class BrowserTakeovers {
@@ -71,7 +77,7 @@ export class BrowserTakeovers {
     signal.throwIfAborted()
     // Registrations store URL.href, while a tool-open request keeps the caller's spelling.
     // Canonicalize before comparing so https://example.test and https://example.test/ are the same page.
-    const wantedNavigationUrl = navigationUrl === undefined ? undefined : new URL(navigationUrl).href
+    const wantedNavigationUrl = navigationUrl === undefined ? undefined : canonicalHttpUrl(navigationUrl, 'invalid takeover navigation URL', true)
     const carrier = carrierTakeoverTarget(this.browser, owner)
     if (carrier) return { ...carrier, owner: referenceOwnerKey(owner), lease: randomUUID(), active: true, seen: Date.now() }
     if (hasCarrierTakeover(this.browser)) throw new Error('The selected personal browser has no connected tab in this conversation. Reconnect the extension or open a tab; no sidebar fallback.')
@@ -148,13 +154,11 @@ export class BrowserTakeovers {
     if (data.operation === 'register') {
       if (this.pages.size >= 1024) throw new Error('browser takeover page capacity exceeded')
       const owner = referenceOwnerKey(text(data.owner, 300)), tabId = text(data.tabId, 300), pageId = text(data.pageId, 300)
-      const url = new URL(text(data.url, 8192))
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('invalid takeover URL')
+      const url = canonicalHttpUrl(text(data.url, 8192), 'invalid takeover URL')
       const lease = randomUUID()
       for (const [old, page] of this.pages) if (page.owner === owner && page.pageId === pageId) this.pages.delete(old)
-      const navigationUrl = data.navigationUrl === undefined ? undefined : new URL(text(data.navigationUrl, 8192)).href
-      if (navigationUrl !== undefined && !/^https?:\/\//u.test(navigationUrl)) throw new Error('invalid takeover navigation URL')
-      this.pages.set(lease, { lease, owner, tabId, pageId, url: url.href, active: data.active === true, seen: Date.now(), ...navigationUrl === undefined ? {} : { navigationUrl } })
+      const navigationUrl = data.navigationUrl === undefined ? undefined : canonicalHttpUrl(text(data.navigationUrl, 8192), 'invalid takeover navigation URL', true)
+      this.pages.set(lease, { lease, owner, tabId, pageId, url, active: data.active === true, seen: Date.now(), ...navigationUrl === undefined ? {} : { navigationUrl } })
       for (const changed of this.changed) changed()
       return { lease }
     }
@@ -163,11 +167,9 @@ export class BrowserTakeovers {
     if (data.operation === 'remove') { this.pages.delete(page.lease); this.pending.get(this.key(page))?.controller.abort(); return {} }
     const pending = this.pending.get(this.key(page))
     if (data.operation === 'poll') {
-      const url = new URL(text(data.url, 8192))
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('invalid takeover URL')
-      page.url = url.href; page.active = data.active === true; page.seen = Date.now()
-      const navigationUrl = data.navigationUrl === undefined ? undefined : new URL(text(data.navigationUrl, 8192)).href
-      if (navigationUrl !== undefined && !/^https?:\/\//u.test(navigationUrl)) throw new Error('invalid takeover navigation URL')
+      const url = canonicalHttpUrl(text(data.url, 8192), 'invalid takeover URL')
+      page.url = url; page.active = data.active === true; page.seen = Date.now()
+      const navigationUrl = data.navigationUrl === undefined ? undefined : canonicalHttpUrl(text(data.navigationUrl, 8192), 'invalid takeover navigation URL', true)
       page.navigationUrl = navigationUrl
       for (const changed of this.changed) changed()
       const notice: TakeoverNotice | undefined = pending && !pending.signal?.aborted && (pending.phase === 'summary' || !pending.controller.signal.aborted)
