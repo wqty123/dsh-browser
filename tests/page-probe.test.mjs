@@ -474,6 +474,7 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText('<a href="https://x/?token=secret&ok=1">x</a>'), '<a href="https://x/?token=[redacted]&ok=1">x</a>')
   assert.equal(redactBodyText('<x token=abc/def></x>'), '<x token=[redacted]></x>')
   assert.equal(redactBodyText('{"id":12345678901234567890,"token":"secret"}'), '{"id":12345678901234567890,"token":"[redacted]"}')
+  assert.equal(redactBodyText('{"credentials":"secret"}'), '{"credentials":"[redacted]"}')
   assert.equal(redactBodyText('{"https://x/?token=secret&ok=1":true,"safe":1}'), '{"https://x/?token=[redacted]&ok=1":"[redacted]","safe":1}')
   assert.equal(redactBodyText('{"urls":["https://x/?token=secret&ok=1"],"safe":1}'), '{"urls":["https://x/?token=[redacted]&ok=1"],"safe":1}')
   assert.equal(redactBodyText('{"n":1.2300,"n":2,"token":"secret"}'), '{"n":1.2300,"n":2,"token":"[redacted]"}')

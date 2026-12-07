@@ -23,7 +23,7 @@ export function sensitiveBodyKey(key: unknown): boolean {
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
   const has = (word: string) => words.includes(word)
-  if (['password', 'passwd', 'passphrase', 'token', 'secret', 'authorization', 'cookie', 'cookies', 'credential', 'bearer', 'signature', 'jwt', 'csrf'].some(has)) return true
+  if (['password', 'passwd', 'passphrase', 'token', 'secret', 'authorization', 'cookie', 'cookies', 'credential', 'credentials', 'bearer', 'signature', 'jwt', 'csrf'].some(has)) return true
   if (has('session') && ['id', 'token', 'key', 'secret', 'cookie'].some(has)) return true
   const keyAt = words.lastIndexOf('key')
   return keyAt > 0 && words.slice(0, keyAt).some(word => ['api', 'access', 'private', 'auth', 'client', 'encryption', 'signing', 'session'].includes(word))
