@@ -81,7 +81,7 @@ function redactFormLikeCredentials(text: string): string {
       if (contextEscaped) contextEscaped = false
       else if (char === '\\') contextEscaped = true
       else if (char === contextQuote) contextQuote = ''
-    } else if (char === '"' || char === "'") contextQuote = char
+    } else if ((char === '"' || char === "'") && (at === 0 || /\s/.test(text[at - 1]) || '{[(:,?&#;='.includes(text[at - 1]))) contextQuote = char
   }
   let out = ''
   let copied = 0
@@ -106,7 +106,7 @@ function redactFormLikeCredentials(text: string): string {
         }
         if (/\s/.test(char) || '&;#`'.includes(char)) break
         if (structuralJson && ',}]'.includes(char)) break
-        if (char === '"' || char === "'" || char === '[' || char === '{') {
+        if (finish === start && (char === '"' || char === "'" || char === '[' || char === '{')) {
           finish = enclosedEnd(text, finish)
           continue
         }
