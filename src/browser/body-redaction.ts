@@ -266,7 +266,11 @@ function redactHeaderLikeCredentials(text: string): string {
     at += 1
     while (at < lines.length) {
       const continuation = lines[at].replace(/(\r\n|\r|\n)$/, '')
-      if (continuation === '') break
+      if (continuation === '') {
+        out += lines[at]
+        at += 1
+        continue
+      }
       const continuationIndent = (/^[ \t]*/.exec(continuation) || [''])[0].length
       if (continuationIndent <= indent) break
       at += 1
