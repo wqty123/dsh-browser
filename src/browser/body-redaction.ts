@@ -119,9 +119,35 @@ function redactMultipartCredentials(text: string): string {
   return out
 }
 
+function markupContexts(text: string): boolean[] {
+  const contexts = new Array<boolean>(text.length + 1).fill(false)
+  let at = 0
+  while (at < text.length) {
+    const start = text.indexOf('<', at)
+    if (start === -1) break
+    if (!/[A-Za-z/!]/.test(text[start + 1] || '')) { at = start + 1; continue }
+    let quote = ''
+    let end = start + 1
+    while (end < text.length) {
+      const char = text[end]
+      if (quote !== '') {
+        if (char === quote) quote = ''
+      } else if (char === '"' || char === "'") quote = char
+      else if (char === '>') break
+      end += 1
+    }
+    if (end >= text.length) break
+    const finish = end + 1
+    for (let index = start; index < finish; index += 1) contexts[index] = true
+    at = finish
+  }
+  return contexts
+}
+
 function redactFormLikeCredentials(text: string): string {
   const structuralJson = /^\s*[[{]/.test(text)
   const assignment = /(^|[?&#\s;])([^=&#\s;,'"\[\]{}]+)=/g
+  const markup = markupContexts(text)
   const quoteContexts = new Array(text.length + 1)
   let contextQuote = ''
   let contextEscaped = false
@@ -139,6 +165,11 @@ function redactFormLikeCredentials(text: string): string {
   let copied = 0
   let match: RegExpExecArray | null
   while ((match = assignment.exec(text)) !== null) {
+    const keyAt = match.index + match[1].length
+    if (markup[keyAt]) {
+      assignment.lastIndex = keyAt + 1
+      continue
+    }
     const key = match[2]
     if (!sensitiveBodyKey(decodedFormKey(key))) continue
     const start = match.index + match[0].length
@@ -220,6 +251,45 @@ function redactXmlLikeCredentials(text: string): string {
     }
     if (end >= text.length) break
     const lower = key.toLowerCase()
+    const attributes: Array<{ key: string; value: string; start: number; end: number }> = []
+    if (!closing) {
+      let attrAt = cursor
+      while (attrAt < end) {
+        while (attrAt < end && /\s/.test(text[attrAt])) attrAt += 1
+        if (attrAt >= end || text[attrAt] === '/') break
+        const attrStart = attrAt
+        while (attrAt < end && /[A-Za-z0-9_:-]/.test(text[attrAt])) attrAt += 1
+        const attrKey = text.slice(attrStart, attrAt)
+        while (attrAt < end && /\s/.test(text[attrAt])) attrAt += 1
+        if (attrKey === '' || text[attrAt] !== '=') {
+          while (attrAt < end && !/\s/.test(text[attrAt]) && text[attrAt] !== '/') attrAt += 1
+          continue
+        }
+        attrAt += 1
+        while (attrAt < end && /\s/.test(text[attrAt])) attrAt += 1
+        let valueEndAt = attrAt
+        let value = ''
+        if (text[attrAt] === '"' || text[attrAt] === "'") {
+          const attrQuote = text[attrAt]
+          const valueStart = attrAt + 1
+          valueEndAt = text.indexOf(attrQuote, valueStart)
+          if (valueEndAt === -1 || valueEndAt > end) break
+          value = text.slice(valueStart, valueEndAt)
+          attributes.push({ key: attrKey, value, start: valueStart, end: valueEndAt })
+          attrAt = valueEndAt + 1
+        } else {
+          const valueStart = attrAt
+          while (valueEndAt < end && !/\s/.test(text[valueEndAt]) && text[valueEndAt] !== '/') valueEndAt += 1
+          value = text.slice(valueStart, valueEndAt)
+          attributes.push({ key: attrKey, value, start: valueStart, end: valueEndAt })
+          attrAt = valueEndAt
+        }
+      }
+      const inputPassword = lower === 'input' && attributes.some((attribute) => attribute.key.toLowerCase() === 'type' && attribute.value.toLowerCase() === 'password')
+      for (const attribute of attributes) {
+        if (sensitiveBodyKey(attribute.key) || (inputPassword && attribute.key.toLowerCase() === 'value')) ranges.push({ start: attribute.start, end: attribute.end })
+      }
+    }
     if (closing) {
       for (let frameAt = frames.length - 1; frameAt >= 0; frameAt -= 1) {
         if (frames[frameAt].lower !== lower) continue
@@ -235,6 +305,9 @@ function redactXmlLikeCredentials(text: string): string {
       if (text[beforeEnd] !== '/' && !voidTags.includes(lower)) frames.push({ key, lower, contentStart: end + 1 })
     }
     at = end + 1
+  }
+  for (const frame of frames) {
+    if (sensitiveBodyKey(frame.key)) ranges.push({ start: frame.contentStart, end: text.length })
   }
   if (ranges.length === 0) return text
   ranges.sort((left, right) => left.start - right.start || right.end - left.end)
@@ -285,10 +358,10 @@ function redactHeaderLikeCredentials(text: string): string {
 
 function redactTextOnly(text: string): string {
   return redactHeaderLikeCredentials(redactXmlLikeCredentials(redactFormLikeCredentials(redactMultipartCredentials(text))))
-    .replace(/(bearer(?:\s|\\u00(?:20|09|0a|0d))+)[a-z0-9._~+/-]+/gi, '$1[redacted]')
+    .replace(/(bearer(?:\s|\\u00(?:20|09|0a|0d))+)[a-z0-9._~+/-]+=*/gi, '$1[redacted]')
 }
 
-function redactJsonLikeKeys(text: string): string {
+function redactJsonLikeKeys(text: string, depth = 0): string {
   const quotedEnd = (start: number): number => {
     const quote = text[start]
     let at = start + 1
@@ -334,9 +407,25 @@ function redactJsonLikeKeys(text: string): string {
     if (text[colon] !== ':') { at = end; continue }
     let key = text.slice(at + 1, Math.max(at + 1, end - 1))
     if (text[at] === '"') try { key = JSON.parse(text.slice(at, end)) as string } catch { /* use the raw key */ }
-    if (!sensitiveBodyKey(key)) { at = end; continue }
     const start = skipSpace(colon + 1)
     const finish = valueEnd(start)
+    if (!sensitiveBodyKey(key)) {
+      let replacedNested = false
+      if (depth < 4 && (text[start] === '"' || text[start] === "'") && finish > start + 1) {
+        let nested = text.slice(start + 1, finish - 1)
+        if (text[start] === '"') {
+          try { nested = JSON.parse(text.slice(start, finish)) as string } catch { nested = '' }
+        }
+        const redactedNested = redactBodyText(nested, depth + 1)
+        if (nested !== '' && redactedNested !== nested) {
+          out += text.slice(copied, start) + JSON.stringify(redactedNested)
+          copied = finish
+          replacedNested = true
+        }
+      }
+      at = replacedNested ? finish : end
+      continue
+    }
     out += text.slice(copied, start) + '"[redacted]"'
     copied = finish
     at = finish
@@ -345,8 +434,8 @@ function redactJsonLikeKeys(text: string): string {
 }
 
 /** Redact credential material in JSON, form-encoded, and header-like text bodies. */
-export function redactBodyText(value: unknown): string {
-  return redactJsonLikeKeys(redactTextOnly(String(value == null ? '' : value)))
+export function redactBodyText(value: unknown, depth = 0): string {
+  return redactJsonLikeKeys(redactTextOnly(String(value == null ? '' : value)), depth)
 }
 
 /** Page-probe source for the same implementation, assembled after TypeScript compilation. */
@@ -354,6 +443,7 @@ export const BODY_REDACTION_SOURCE = [
   sensitiveBodyKey.toString(),
   decodedFormKey.toString(),
   enclosedEnd.toString(),
+  markupContexts.toString(),
   redactMultipartCredentials.toString(),
   redactFormLikeCredentials.toString(),
   redactXmlLikeCredentials.toString(),
