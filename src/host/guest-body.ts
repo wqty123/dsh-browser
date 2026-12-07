@@ -22,7 +22,9 @@ export async function captureBody(response: Response, maxBytes: number): Promise
 }
 
 async function writeResponseChunk(response: ServerResponse, chunk: Uint8Array): Promise<boolean> {
+  if (response.destroyed) return false
   if (chunk.byteLength === 0 || response.write(chunk)) return true
+  if (response.destroyed) return false
   return await new Promise(resolve => {
     const done = (open: boolean): void => {
       response.off('drain', openDrain).off('close', closed)
@@ -44,7 +46,7 @@ export async function pipeCapturedBody(captured: CapturedBody, response: ServerR
   response.once('close', onClose)
   try {
     for (const chunk of captured.chunks) {
-      if (!(await writeResponseChunk(response, chunk))) { open = false; break }
+      if (!open || !(await writeResponseChunk(response, chunk))) { open = false; break }
     }
     captured.chunks.length = 0
     while (open && captured.reader !== undefined) {

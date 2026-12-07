@@ -84,3 +84,23 @@ test('closing the guest response also cancels a stalled upstream read', async ()
   assert.equal(cancelled, true)
   assert.equal(response.ended, undefined)
 })
+
+test('pipeCapturedBody cancels immediately when the guest already disconnected during capture', async () => {
+  let cancelled = false
+  let pulls = 0
+  const stream = new ReadableStream({
+    pull(controller) {
+      pulls++
+      if (pulls === 1) controller.enqueue(new Uint8Array([1, 2]))
+    },
+    cancel() { cancelled = true },
+  })
+  const response = new EventEmitter()
+  response.destroyed = true
+  response.write = () => false
+  response.end = () => { response.ended = true }
+  const captured = await captureBody(new Response(stream), 1)
+  await pipeCapturedBody(captured, response)
+  assert.equal(cancelled, true)
+  assert.equal(response.ended, undefined)
+})
