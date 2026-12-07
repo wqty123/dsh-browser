@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, request as httpRequest } from 'node:http'
 import { EventEmitter, once } from 'node:events'
-import { bufferedCapturedBody, captureBody, pipeCapturedBody } from '../lib/host/guest-body.js'
+import { captureBody, pipeCapturedBody } from '../lib/host/guest-body.js'
 
 test('closing the guest response cancels the upstream remainder instead of waiting for drain', { timeout: 3000 }, async t => {
   let cancelled = false
@@ -33,7 +33,7 @@ test('closing the guest response cancels the upstream remainder instead of waiti
   assert.equal(cancelled, true)
 })
 
-test('captureBody accepts an empty response and bufferedCapturedBody finishes an oversized stream', async () => {
+test('captureBody accepts an empty response and marks an oversized stream after the cap', async () => {
   assert.deepEqual(await captureBody(new Response(null), 1), { chunks: [], oversized: false })
   const stream = new ReadableStream({
     start(controller) {
@@ -44,7 +44,8 @@ test('captureBody accepts an empty response and bufferedCapturedBody finishes an
   })
   const captured = await captureBody(new Response(stream), 1)
   assert.equal(captured.oversized, true)
-  assert.deepEqual([...await bufferedCapturedBody(captured)], [1, 2, 3])
+  assert.deepEqual(captured.chunks.map(chunk => [...chunk]), [[1, 2]])
+  await captured.reader.cancel()
 })
 
 test('pipeCapturedBody waits for drain, writes empty chunks safely and ends', async () => {
@@ -83,6 +84,26 @@ test('closing the guest response also cancels a stalled upstream read', async ()
   await piping
   assert.equal(cancelled, true)
   assert.equal(response.ended, undefined)
+})
+
+test('captureBody stops a stalled upstream read when the guest disconnects', async () => {
+  let cancelled = false
+  let pulls = 0
+  const stream = new ReadableStream({
+    pull(controller) {
+      pulls++
+      if (pulls === 1) controller.enqueue(new Uint8Array([1]))
+    },
+    cancel() { cancelled = true },
+  })
+  const response = new EventEmitter()
+  response.destroyed = false
+  const capturing = captureBody(new Response(stream), 10, response)
+  await new Promise(resolve => setImmediate(resolve))
+  response.destroyed = true
+  response.emit('close')
+  await assert.rejects(capturing, /guest disconnected/u)
+  assert.equal(cancelled, true)
 })
 
 test('pipeCapturedBody cancels immediately when the guest already disconnected during capture', async () => {

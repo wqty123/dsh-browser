@@ -17,7 +17,8 @@ import type { GuestCookieJar } from './guest-cookie-jar.ts'
 import { localGuestCookies } from './guest-cookie-store.ts'
 import { rewriteCss } from './guest-css.ts'
 import { GuestStorage, localGuestStorage } from './guest-storage.ts'
-import { bufferedCapturedBody, captureBody, pipeCapturedBody, type CapturedBody } from './guest-body.ts'
+import { captureBody, pipeCapturedBody, type CapturedBody } from './guest-body.ts'
+import { DocumentPolicyStripStream, decodeHtmlAttribute, stripDocumentPolicies } from './guest-html-stream.ts'
 
 /** Captured at load time so production uses undici's matching fetch while tests mocking globalThis.fetch still work. */
 const defaultGlobalFetch = globalThis.fetch
@@ -90,10 +91,29 @@ const pendingVettedConnections = new Map<string, Promise<VettedConnection>>()
 
 const WARM_ROOT_SUCCESS_TTL_MS = 60_000
 const WARM_ROOT_FAILURE_TTL_MS = 5_000
+const WARM_ROOT_ORIGIN_LIMIT = 256
 const warmRootAttempts = new WeakMap<GuestCookieJar, Map<string, number>>()
 
+function pruneWarmRoots(attempts: Map<string, number>, now: number): void {
+  for (const [origin, expiresAt] of attempts) if (expiresAt <= now) attempts.delete(origin)
+  while (attempts.size > WARM_ROOT_ORIGIN_LIMIT) {
+    const oldest = attempts.keys().next().value
+    if (oldest === undefined) return
+    attempts.delete(oldest)
+  }
+}
+
 function warmRootRecently(jar: GuestCookieJar, origin: string): boolean {
-  return (warmRootAttempts.get(jar)?.get(origin) ?? 0) > Date.now()
+  const attempts = warmRootAttempts.get(jar)
+  const expiresAt = attempts?.get(origin)
+  if (attempts === undefined || expiresAt === undefined) return false
+  if (expiresAt <= Date.now()) {
+    attempts.delete(origin)
+    return false
+  }
+  attempts.delete(origin)
+  attempts.set(origin, expiresAt)
+  return true
 }
 
 function rememberWarmRoot(jar: GuestCookieJar, origin: string, ttlMs: number): void {
@@ -102,7 +122,9 @@ function rememberWarmRoot(jar: GuestCookieJar, origin: string, ttlMs: number): v
     attempts = new Map()
     warmRootAttempts.set(jar, attempts)
   }
+  attempts.delete(origin)
   attempts.set(origin, Date.now() + ttlMs)
+  pruneWarmRoots(attempts, Date.now())
 }
 
 function guestConnectionKey(url: URL, host: string, ownAddresses: readonly string[]): string {
@@ -140,8 +162,22 @@ async function vettedConnection(url: URL, host: string, ownAddresses: readonly s
   let pending = pendingVettedConnections.get(key)
   if (pending === undefined) {
     pending = (async () => {
-      const addresses = await vettedAddress(url, host, ownAddresses)
-      if (addresses === undefined) throw new UnsafeGuestTargetError('local and DSH host targets are not allowed')
+      const closePrevious = (): void => {
+        const previous = vettedConnections.get(key)
+        if (previous?.dispatcher !== undefined) closeDispatcher(previous.dispatcher)
+        vettedConnections.delete(key)
+      }
+      let addresses: LookupAddress[] | undefined
+      try {
+        addresses = await vettedAddress(url, host, ownAddresses)
+      } catch (error) {
+        closePrevious()
+        throw error
+      }
+      if (addresses === undefined) {
+        closePrevious()
+        throw new UnsafeGuestTargetError('local and DSH host targets are not allowed')
+      }
       const previous = vettedConnections.get(key)
       const sameAddresses = previous !== undefined && addressFingerprint(previous.addresses) === addressFingerprint(addresses)
       if (previous !== undefined && !sameAddresses && previous.dispatcher !== undefined) closeDispatcher(previous.dispatcher)
@@ -216,7 +252,19 @@ class UnsafeGuestTargetError extends Error {}
 
 /** HTML responses larger than this pass through without rewriting. */
 const MAX_REWRITE_BYTES = 4 * 1024 * 1024
+/**
+ * Pass-through responses are read this far before headers so small or immediately failing upstream bodies
+ * can still become a clean 502; beyond this bounded prefix they stream rather than being materialized.
+ */
+const MAX_PASSTHROUGH_PREFETCH_BYTES = 256 * 1024
 const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
+
+/** Only identity bodies have a decoded length before capture; compressed bytes can expand or shrink. */
+function definitelyOverRewriteCap(headers: Headers): boolean {
+  const encoding = headers.get('content-encoding')
+  if (encoding !== null && encoding.trim().toLowerCase() !== 'identity') return false
+  return Number(headers.get('content-length') ?? '0') > MAX_REWRITE_BYTES
+}
 
 const UPSTREAM_ERROR_CODES = new Set([
   'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT',
@@ -340,15 +388,6 @@ export function guestTarget(rawUrl: string): URL | undefined {
   }
 }
 
-function decodeAttribute(value: string): string {
-  const named: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }
-  return value.replace(/&(?:#(x[\da-f]+|\d+);?|(amp|quot|apos|lt|gt);)/giu, (match, numeric?: string, name?: string) => {
-    if (numeric === undefined) return named[name?.toLowerCase() ?? ''] ?? match
-    const point = /^x/iu.test(numeric) ? Number.parseInt(numeric.slice(1), 16) : Number(numeric)
-    return point === 0 || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff) ? '\ufffd' : String.fromCodePoint(point)
-  })
-}
-
 function escapeAttribute(value: string, quote: string): string {
   return value.replace(/[&<>"'`=\s]/gu, char => {
     if (char === '&') return '&amp;'
@@ -380,24 +419,9 @@ function downloadReference(rewritten: string | undefined, downloadName: string |
 function tagDownloadName(tag: string): string | undefined {
   if (!/^<a\b/iu.test(tag)) return undefined
   for (const attribute of tag.matchAll(/\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu)) {
-    if (attribute[1]?.toLowerCase() === 'download') return decodeAttribute(attribute[2] ?? attribute[3] ?? attribute[4] ?? '')
+    if (attribute[1]?.toLowerCase() === 'download') return decodeHtmlAttribute(attribute[2] ?? attribute[3] ?? attribute[4] ?? '')
   }
   return undefined
-}
-
-function stripDocumentPolicies(html: string): string {
-  return html.replace(
-    /<!--[\s\S]*?-->|<(script|style|textarea|title)\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/\1\s*>|<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu,
-    tag => {
-      if (!/^<meta\s/iu.test(tag)) return tag
-      for (const attribute of tag.matchAll(/\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu)) {
-        if (attribute[1]?.toLowerCase() !== 'http-equiv') continue
-        const policy = decodeAttribute(attribute[2] ?? attribute[3] ?? attribute[4] ?? '').trim().toLowerCase()
-        return policy === 'content-security-policy' || policy === 'content-security-policy-report-only' ? '' : tag
-      }
-      return tag
-    },
-  )
 }
 
 /**
@@ -407,7 +431,7 @@ function stripDocumentPolicies(html: string): string {
  * @param accessToken - opaque-guest capability to preserve in every rewritten reference.
  * @returns the rewritten document.
  */
-export function rewriteDocument(html: string, base: URL, accessToken = ''): string {
+export function rewriteDocument(html: string, base: URL, accessToken = '', xml = false): string {
   const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken)
   const attributes = (tag: string): string => {
     const isLink = /^<link\b/iu.test(tag)
@@ -415,7 +439,7 @@ export function rewriteDocument(html: string, base: URL, accessToken = ''): stri
     return tag.replace(
       /(\s+)([^\s"'<>/=]+)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+))/gu,
       (match, space: string, name: string, equals: string, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
-        const value = decodeAttribute(doubleQuoted ?? singleQuoted ?? bare ?? '')
+        const value = decodeHtmlAttribute(doubleQuoted ?? singleQuoted ?? bare ?? '')
         const attribute = name.toLowerCase()
         if (isLink && attribute === 'integrity') return ''
         if (attribute === 'crossorigin' && value.trim().toLowerCase() === 'use-credentials') {
@@ -441,7 +465,7 @@ export function rewriteDocument(html: string, base: URL, accessToken = ''): stri
       },
     )
   }
-  return stripDocumentPolicies(html).replace(
+  return stripDocumentPolicies(html, xml).replace(
     /<!--[\s\S]*?-->|(<(script|style|textarea|title|xmp|iframe|noembed|noframes)\b(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/\2\s*>|$)|<[a-z][a-z\d:-]*\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu,
     (markup, open: string | undefined, kind: string | undefined, content: string, close: string) => {
       if (markup.startsWith('<!--')) return markup
@@ -778,8 +802,8 @@ export async function handleGuest(
     // as Referer. If it still fails, hand the original page upward (in-page detection recommends takeover
     // or another route); network/IP blocks are not retried.
     if (safeNavigation && target.pathname !== '/' && /^text\/html/iu.test(upstream.headers.get('content-type') ?? '')
-      && Number(upstream.headers.get('content-length') ?? '0') <= MAX_REWRITE_BYTES) {
-      upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES)
+      && !definitelyOverRewriteCap(upstream.headers)) {
+      upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
       if (!upstreamCapture.oversized) {
         const probe = Buffer.concat(upstreamCapture.chunks).toString('utf8')
         const verdict = classifyBlock({ status: upstream.status, text: probe.slice(0, 64 * 1024) })
@@ -824,25 +848,25 @@ export async function handleGuest(
       out.set('content-disposition', attachmentDisposition(upstreamName ?? downloadName, target))
     }
     const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
-    const length = Number(upstream.headers.get('content-length') ?? '0')
     if (method === 'HEAD' || upstream.body === null) {
       writeHead(upstream.status, Object.fromEntries(out))
       response.end()
       return
     }
     if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
-      if (upstreamCapture === undefined) {
-        const bytes = Buffer.from(await upstream.arrayBuffer())
-        writeHead(upstream.status, Object.fromEntries(out))
-        response.end(bytes)
-      } else {
-        writeHead(upstream.status, Object.fromEntries(out))
-        await pipeCapturedBody(upstreamCapture, response)
-      }
+      upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
+      writeHead(upstream.status, Object.fromEntries(out))
+      await pipeCapturedBody(upstreamCapture, response)
       return
     }
     if (/^text\/css(?:;|$)/iu.test(type) && !(upstream.status >= 300 && upstream.status < 400)) {
-      const bytes = Buffer.from(await upstream.arrayBuffer())
+      const cssCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
+      if (cssCapture.oversized) {
+        writeHead(upstream.status, Object.fromEntries(out))
+        await pipeCapturedBody(cssCapture, response)
+        return
+      }
+      const bytes = Buffer.concat(cssCapture.chunks)
       const decoded = decodeCssBytes(bytes, type)
       if (decoded === undefined) {
         writeHead(upstream.status, Object.fromEntries(out))
@@ -858,32 +882,25 @@ export async function handleGuest(
       return
     }
     const htmlDocument = /^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
-    if (!subRequest && htmlDocument && length <= MAX_REWRITE_BYTES && !(upstream.status >= 300 && upstream.status < 400)
-      && upstreamCapture === undefined) upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES)
-    if (subRequest || !REWRITABLE.test(type) || !htmlDocument || upstreamCapture?.oversized === true
-      || length > MAX_REWRITE_BYTES || (upstream.status >= 300 && upstream.status < 400)) {
-      if (upstreamCapture === undefined) {
-        const body = Buffer.from(await upstream.arrayBuffer())
-        writeHead(upstream.status, Object.fromEntries(out))
-        response.end(htmlDocument ? Buffer.from(stripDocumentPolicies(body.toString('latin1')), 'latin1') : body)
-      } else if (!htmlDocument) {
-        writeHead(upstream.status, Object.fromEntries(out))
-        await pipeCapturedBody(upstreamCapture, response)
-      } else {
-        const body = await bufferedCapturedBody(upstreamCapture)
-        writeHead(upstream.status, Object.fromEntries(out))
-        response.end(Buffer.from(stripDocumentPolicies(body.toString('latin1')), 'latin1'))
-      }
+    const xmlDocument = /^application\/xhtml\+xml(?:;|$)/iu.test(type)
+    const redirect = upstream.status >= 300 && upstream.status < 400
+    const rewriteCandidate = !subRequest && htmlDocument && !redirect && REWRITABLE.test(type)
+    if (rewriteCandidate && upstreamCapture === undefined && !definitelyOverRewriteCap(upstream.headers)) upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
+    if (!rewriteCandidate || upstreamCapture === undefined || upstreamCapture.oversized) {
+      upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
+      writeHead(upstream.status, Object.fromEntries(out))
+      const transform = htmlDocument ? new DocumentPolicyStripStream(xmlDocument) : undefined
+      await pipeCapturedBody(upstreamCapture, response, transform)
       return
     }
-    const raw = upstreamCapture === undefined ? await upstream.text() : Buffer.concat(upstreamCapture.chunks).toString('utf8')
+    const raw = Buffer.concat(upstreamCapture.chunks).toString('utf8')
     // Fetch metadata is browser-controlled: scripts must not fetch another site's storage capability.
     const context = query.get('storage-context') ?? randomUUID()
     const storageConfig = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
       && /^[\w:-]{16,128}$/u.test(context)
       ? { token: (storage ?? localGuestStorage()).issue(target.origin, context), context, cookies: cookieJar.getDocumentCookie(target), accessToken } : undefined
     const runtime = '<script data-dsh-guest-runtime="1">' + guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken) + '</script>'
-    let body = rewriteDocument(raw, target, accessToken)
+    let body = rewriteDocument(raw, target, accessToken, xmlDocument)
     if (/<head\b[^>]*>/iu.test(body)) body = body.replace(/<head\b[^>]*>/iu, match => match + runtime)
     else if (/<html\b[^>]*>/iu.test(body)) body = body.replace(/<html\b[^>]*>/iu, match => match + '<head>' + runtime + '</head>')
     else body = runtime + body
