@@ -17,7 +17,7 @@ import type { GuestCookieJar } from './guest-cookie-jar.ts'
 import { localGuestCookies } from './guest-cookie-store.ts'
 import { rewriteCss } from './guest-css.ts'
 import { GuestStorage, localGuestStorage } from './guest-storage.ts'
-import { captureBody, pipeCapturedBody, type CapturedBody } from './guest-body.ts'
+import { bufferedCapturedBody, captureBody, pipeCapturedBody, type CapturedBody } from './guest-body.ts'
 
 /** Captured at load time so production uses undici's matching fetch while tests mocking globalThis.fetch still work. */
 const defaultGlobalFetch = globalThis.fetch
@@ -863,9 +863,9 @@ export async function handleGuest(
         writeHead(upstream.status, Object.fromEntries(out))
         response.end(htmlDocument ? Buffer.from(stripDocumentPolicies(body.toString('latin1')), 'latin1') : body)
       } else {
+        const body = await bufferedCapturedBody(upstreamCapture)
         writeHead(upstream.status, Object.fromEntries(out))
-        if (!htmlDocument || upstreamCapture.oversized) await pipeCapturedBody(upstreamCapture, response)
-        else response.end(Buffer.from(stripDocumentPolicies(Buffer.concat(upstreamCapture.chunks).toString('latin1')), 'latin1'))
+        response.end(Buffer.from(stripDocumentPolicies(body.toString('latin1')), 'latin1'))
       }
       return
     }

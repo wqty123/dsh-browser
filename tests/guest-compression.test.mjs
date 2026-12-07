@@ -12,6 +12,8 @@ const nativeFetch = globalThis.fetch
 const nativeLookup = dns.lookup
 const forwarded = []
 let upstream, proxy, proxyPort
+const policyMeta = '<meta http-equiv="Content-Security-Policy" content="font-src &#39;none&#39;">'
+const compressedLargeHtml = '<html><head>' + policyMeta + '</head><body><a href="/raw">' + 'x'.repeat(4 * 1024 * 1024) + '</a></body></html>'
 
 before(async () => {
   dns.lookup = async hostname => [{ address: hostname === 'dsh.example' ? '93.184.216.35' : '93.184.216.34', family: 4 }]
@@ -21,7 +23,7 @@ before(async () => {
       res.end(gzipSync('<html><body><a href="/raw">zip</a></body></html>'))
     } else if (req.url === '/gzip-large') {
       res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' })
-      res.end(gzipSync('<a href="/raw">' + 'x'.repeat(4 * 1024 * 1024) + '</a>'))
+      res.end(gzipSync(compressedLargeHtml))
     } else if (req.url === '/legacy-download') {
       res.writeHead(200, { 'content-type': 'text/html' })
       res.end(Buffer.concat([Buffer.from('<html><body>caf'), Buffer.from([0xe9]), Buffer.from('</body></html>')]))
@@ -82,7 +84,8 @@ test('small compressed HTML is decoded once and rewritten', async () => {
 test('compressed HTML over the rewrite limit passes through instead of being rewritten', async () => {
   const result = await call(guestPath('https://zip.example/gzip-large'))
   assert.equal(result.status, 200)
-  assert.equal(result.body, '<a href="/raw">' + 'x'.repeat(4 * 1024 * 1024) + '</a>')
+  assert.equal(result.body, compressedLargeHtml.replace(policyMeta, ''))
+  assert.equal(result.body.includes('<meta'), false)
   assert.equal(result.body.includes(GUEST_ROUTE), false)
   assert.equal(result.body.includes('dsh-guest-runtime'), false)
 })

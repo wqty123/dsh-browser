@@ -49,3 +49,14 @@ export async function pipeCapturedBody(captured: CapturedBody, response: ServerR
   if (open) response.end()
   else await captured.reader?.cancel().catch(() => {})
 }
+
+/** Finish a captured body when the complete decoded bytes are required for a policy-preserving transform. */
+export async function bufferedCapturedBody(captured: CapturedBody): Promise<Buffer> {
+  const chunks = captured.chunks.splice(0)
+  while (captured.reader !== undefined) {
+    const { done, value } = await captured.reader.read()
+    if (done) break
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks)
+}
