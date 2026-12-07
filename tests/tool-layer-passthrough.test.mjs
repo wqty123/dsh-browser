@@ -550,6 +550,48 @@ test('network waterfall rendering adds only metadata on demand', () => {
   assert.equal(redirectTrace.response._dsh.redirected, true)
   assert.equal(redirectTrace.response.transferSize, -1)
   assert.equal(redirectTrace.response.content.size, 0)
+
+  const relativeTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'fetch', ms: 4,
+    url: '/api?token=relative-secret&clientSecret=also-secret#fragment', bytes: 0,
+  }] })[0].text).log.entries[0]
+  assert.equal(relativeTrace.request.url, '/api?token=%5Bredacted%5D&clientSecret=%5Bredacted%5D')
+  const bareRelativeTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'fetch', ms: 4,
+    url: 'api?token=bare-relative-secret#fragment', bytes: 0,
+  }] })[0].text).log.entries[0]
+  assert.equal(bareRelativeTrace.request.url, 'api?token=%5Bredacted%5D')
+  assert.doesNotMatch(JSON.stringify(relativeTrace), /relative-secret|also-secret/u)
+  assert.doesNotMatch(JSON.stringify(bareRelativeTrace), /bare-relative-secret/u)
+  const credentialTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'fetch', ms: 4,
+    url: '  https://agent:password@example.test/private?token=secret#fragment  ', bytes: 0,
+  }] })[0].text).log.entries[0]
+  assert.equal(credentialTrace.request.url, 'https://example.test/private?token=%5Bredacted%5D')
+  assert.doesNotMatch(JSON.stringify(credentialTrace), /agent|password|secret/u)
+  const unicodePathTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'fetch', ms: 4,
+    url: 'api\u3000', bytes: 0,
+  }] })[0].text).log.entries[0]
+  assert.equal(unicodePathTrace.request.url, 'api\u3000')
+  const malformedTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'fetch', ms: 4,
+    url: '//user:password@[invalid?token=secret', bytes: 0,
+  }] })[0].text).log.entries[0]
+  assert.equal(malformedTrace.request.url, '<redacted-url>')
+  assert.doesNotMatch(JSON.stringify(malformedTrace), /user|password|secret/u)
+  const controlPrefixedTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'fetch', ms: 4,
+    url: '\u0001https://agent:password@example.test/private?token=secret', bytes: 0,
+  }] })[0].text).log.entries[0]
+  assert.equal(controlPrefixedTrace.request.url, 'https://example.test/private?token=%5Bredacted%5D')
+  assert.doesNotMatch(JSON.stringify(controlPrefixedTrace), /agent|password|secret/u)
+  const placeholderHostTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'fetch', ms: 4,
+    url: '//agent:password@dsh-redacted.invalid/private?token=secret', bytes: 0,
+  }] })[0].text).log.entries[0]
+  assert.equal(placeholderHostTrace.request.url, 'https://dsh-redacted.invalid/private?token=%5Bredacted%5D')
+  assert.doesNotMatch(JSON.stringify(placeholderHostTrace), /agent|password|secret/u)
 })
 
 test('snapshot diffs warn when trusted human input follows a full-snapshot baseline', async () => {

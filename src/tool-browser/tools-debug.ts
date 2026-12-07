@@ -51,14 +51,23 @@ const DO_STEP_SCHEMAS = [
   } },
 ] as const
 function evidenceUrl(value: unknown): string {
+  const input = String(value)
   try {
-    const url = new URL(String(value))
+    let url: URL, absolute = true
+    try { url = new URL(input) } catch {
+      url = new URL(input, 'https://dsh-redacted.invalid')
+      absolute = input.replace(/^[\u0000-\u0020]+/u, '').startsWith('//') || url.host !== 'dsh-redacted.invalid' || url.username !== '' || url.password !== ''
+    }
     url.username = ''
     url.password = ''
     url.hash = ''
     for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
-    return url.toString()
-  } catch { return String(value) }
+    if (absolute) return url.toString()
+    const hashless = input.split('#', 1)[0]
+    const queryStart = hashless.indexOf('?')
+    const relativePath = queryStart >= 0 ? hashless.slice(0, queryStart) : hashless
+    return `${relativePath}${url.search}`
+  } catch { return '<redacted-url>' }
 }
 export function debugTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, takeovers, timeoutMs, maxWaitMs, execution } = scope
