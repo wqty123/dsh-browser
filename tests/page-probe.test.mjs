@@ -463,6 +463,7 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(sensitiveBodyKey('JSESSIONID'), true)
   assert.equal(sensitiveBodyKey('accesstoken'), true)
   assert.equal(sensitiveBodyKey('clientsecret'), true)
+  assert.equal(sensitiveBodyKey('tokenizer_class'), false)
   assert.equal(redactBodyText('{"note":"Bearer\\u0020escaped-secret"}'), '{"note":"Bearer\\u0020[redacted]"}')
 })
 

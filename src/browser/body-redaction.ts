@@ -13,7 +13,7 @@ export function sensitiveBodyKey(key: unknown): boolean {
   if (normalized === '') return false
   if (normalized === 'key' || normalized === 'auth' || normalized === 'session') return true
   if (/(required|timeout|length|count|expiry|expiration|seconds|minutes|enabled|visible|visibility|policy|hint)$/.test(normalized)) return false
-  if (/(apikey|accesskey|privatekey|authkey|clientkey|encryptionkey|signingkey|sessionid|password|passwd|passphrase|token|secret|authorization|cookie|credential|bearer|signature|jwt|csrf)/.test(normalized)) return true
+  if (/((api|access|private|auth|client|encryption|signing|session|jwt|csrf|xsrf)(key|token|secret)|(id|refresh|bearer)token|sessionid)/.test(normalized)) return true
   const words = raw
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
