@@ -49,6 +49,20 @@ test('fixed time cannot complete after the wait deadline', async () => {
   await p.close(sid)
 })
 
+test('a positive-budget wait does not use a first poll that finishes late', async () => {
+  const host = makeHost({
+    command: async method => {
+      if (method === 'Runtime.evaluate') await new Promise(resolve => setTimeout(resolve, 30))
+    },
+  })
+  host.page.wait = { urlOk: true, loadedOk: true, foundOk: true, textPresent: false, gonePresent: false, href: 'https://a.example/', readyState: 'complete' }
+  const p = new ElectronBrowserProvider(host)
+  const sid = await p.open()
+  const result = await waitForPage(p, sid, { timeMs: 25, timeoutMs: 20 })
+  assert.equal(result.ready, false)
+  await p.close(sid)
+})
+
 test('the page wait expression reads text in same-origin frames', async () => {
   const host = makeHost()
   host.page.wait = { urlOk: true, loadedOk: true, foundOk: true, textPresent: true, gonePresent: false, href: 'https://a.example/', readyState: 'complete' }

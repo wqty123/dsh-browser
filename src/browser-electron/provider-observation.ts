@@ -137,9 +137,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
       }).map(condition => negative(condition.kind, condition.expected, condition.actual))
       const evidence = { satisfied, missing, conditions }
       const expired = Date.now() >= deadline
-      // The first poll is the immediate zero-budget check; after that the budget wins over
-      // a poll that finishes late, so fixed time just beyond timeoutMs cannot report as met.
-      if (ready && (firstPoll || !expired)) {
+      // A zero-budget wait is its first immediate check; with any positive budget the deadline
+      // wins over a late poll, so fixed time beyond timeoutMs cannot report as met.
+      if (ready && ((firstPoll && timeoutMs === 0) || !expired)) {
         const detail = satisfied.length === 0 ? 'condition met' : `condition met: ${satisfied.join('; ')}`
         return { ready: true, reason: detail, ...evidence }
       }
