@@ -156,5 +156,10 @@ test('compat report redacts private paths embedded in diagnostic sentences', () 
     : decision)
   const report = compileCompatReport({ inventory, policy, decisions: withPath, generatedAt: '2026-01-01T00:00:02.000Z' })
   assert.equal(report.decisions[0].evidence[0].detail, 'executable detected at <path>')
+  const windowsPath = decisions.map((decision, index) => index === 0
+    ? { ...decision, evidence: [{ source: 'test', confidence: 'verified', detail: 'executable detected at C:\\Program Files\\DSH Browser\\host.exe' }] }
+    : decision)
+  const windowsReport = compileCompatReport({ inventory, policy, decisions: windowsPath, generatedAt: '2026-01-01T00:00:02.000Z' })
+  assert.equal(windowsReport.decisions[0].evidence[0].detail, 'executable detected at <path>')
   assert.doesNotMatch(JSON.stringify(report), /alice|\/home\//u)
 })
