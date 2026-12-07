@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { BrowserToolError, browserErrorTaxonomy, toBrowserToolError } from '../lib/tool-browser/errors.js'
+import { BrowserToolError, browserErrorTaxonomy, codedError, toBrowserToolError } from '../lib/tool-browser/errors.js'
 import { BROWSER_ERROR_TAXONOMY } from '../lib/compat/error-codes.js'
 import { BrowserError } from '../lib/browser/types.js'
 
@@ -40,6 +40,16 @@ test('operational codes carry taxonomy metadata and the generic fallback stays c
   assert.equal(fallback.code, 'BROWSER_TOOL_FAILED')
   assert.equal(fallback.reasonCode, 'tool-failed')
   assert.equal(fallback.userAction, 'retry')
+})
+
+
+test('fetch-lane coded errors keep their stable machine code through tool conversion', () => {
+  const original = codedError('web_fetch:too_large: body exceeds maxBytes 5', 'BROWSER_WEB_FETCH_TOO_LARGE', 'too_large')
+  const converted = toBrowserToolError(original)
+  assert.ok(converted instanceof BrowserToolError)
+  assert.equal(converted.code, 'BROWSER_WEB_FETCH_TOO_LARGE')
+  assert.equal(converted.message, original.message)
+  assert.equal(converted.cause, original)
 })
 
 test('taxonomy codes are unique and include every tool-thrown compatibility gate', () => {

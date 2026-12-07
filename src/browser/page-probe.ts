@@ -29,9 +29,11 @@
 import type { BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
+import { fetchScript } from './page-probe-fetch.ts'
+import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
 
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 16
+export const PROBE_VERSION = 18
 
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
@@ -79,6 +81,7 @@ ${TARGET_RESOLUTION_SOURCE}
     dialogs: [],
     dialogPolicy: 'native',
     networkSequence: 0,
+    networkBodyCapture: false,
     pending: 0,
     lastNetworkAt: Date.now(),
     lastMutationAt: Date.now(),
@@ -101,6 +104,40 @@ ${TARGET_RESOLUTION_SOURCE}
       return raw === null || raw === '' ? 0 : positive(raw)
     } catch (error) { return 0 }
   }
+
+  const redactBody = (value) => String(value == null ? '' : value)
+    .replace(/("(password|passwd|token|access_token|refresh_token|secret|authorization|cookie)"\\s*:\\s*")[^"]*/gi, '$1[redacted]').replace(/(bearer\\s+)[a-z0-9._~+\/-]+/ig, '$1[redacted]')
+  const bodySnippet = (value, limit) => {
+    if (value == null) return ''; if (typeof value !== 'string') {
+      try { value = JSON.stringify(value) } catch (error) { value = String(value) }
+    }
+    return short(redactBody(value), limit || 4000)
+  }
+  const captureResponseBody = (response, entry) => {
+    if (!state.networkBodyCapture || !response || typeof response.clone !== 'function') return
+    try { const copy = response.clone(); if (!copy.body || typeof copy.body.getReader !== 'function') return
+      ;(async () => {
+        const reader = copy.body.getReader()
+        const chunks = []
+        let total = 0
+        try {
+          for (;;) {
+            const part = await reader.read()
+            if (part.done) break
+            total += part.value.byteLength
+            chunks.push(part.value)
+            if (total > 4096) { try { await reader.cancel() } catch (error) {} break }
+          }
+          const bytes = new Uint8Array(Math.min(total, 4096)); let offset = 0
+          for (const chunk of chunks) {
+            const slice = chunk.subarray(0, Math.max(0, Math.min(chunk.byteLength, bytes.byteLength - offset)))
+            bytes.set(slice, offset); offset += slice.byteLength
+            if (offset >= bytes.byteLength) break
+          }
+          entry.responseBodySnippet = bodySnippet(new TextDecoder().decode(bytes), 4000); entry.responseBodyTruncated = total > 4096
+        } catch (error) { /* body capture is optional evidence */ }
+      })()
+    } catch (error) { /* a locked/consumed response still has metadata */ } }
 
   const humanEvent = (event) => {
     if (!event || event.isTrusted !== true) return
@@ -158,62 +195,8 @@ ${TARGET_RESOLUTION_SOURCE}
     })
   }
 
-  const note = (entry) => { state.lastNetworkAt = Date.now(); entry.receivedAt = state.lastNetworkAt; entry.sequence = ++state.networkSequence; cap(state.network, entry, 300) }
-  const nativeFetch = globalThis.fetch
-  if (typeof nativeFetch === 'function') {
-    replace(globalThis, 'fetch', function (input, init) {
-      const url = typeof input === 'string' ? input : (input && input.url) || String(input)
-      const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase()
-      const started = Date.now()
-      state.pending += 1
-      const settle = (status, type, response) => {
-        state.pending = Math.max(0, state.pending - 1)
-        note({
-          at: started, kind: 'fetch', method: method, url: short(url, 300), status: status,
-          type: short(type || '', 80), ms: Date.now() - started,
-          bytes: response ? headerBytes(response.headers) : 0,
-          responseType: response ? short(response.type || '', 30) : '',
-          redirected: response ? response.redirected === true : false,
-        })
-      }
-      return nativeFetch.apply(this, arguments).then(
-        (response) => { let type = ''; try { type = response.headers.get('content-type') || '' } catch (error) { /* opaque */ } settle(response.status, type, response); return response },
-        (error) => { settle(0); throw error },
-      )
-    })
-  }
-
-  const XHR = globalThis.XMLHttpRequest
-  if (XHR && XHR.prototype && typeof XHR.prototype.send === 'function') {
-    const open = XHR.prototype.open
-    const send = XHR.prototype.send
-    replace(XHR.prototype, 'open', function (method, url) {
-      this.__dshNetwork = { method: String(method || 'GET').toUpperCase(), url: String(url || ''), at: Date.now() }
-      return open.apply(this, arguments)
-    })
-    replace(XHR.prototype, 'send', function () {
-      const meta = this.__dshNetwork || { method: 'GET', url: '', at: Date.now() }
-      state.pending += 1
-      const done = () => {
-        state.pending = Math.max(0, state.pending - 1)
-        let type = ''
-        try { type = this.getResponseHeader('content-type') || '' } catch (error) { /* not readable */ }
-        note({
-          at: meta.at, kind: 'xhr', method: meta.method, url: short(meta.url, 300), status: this.status || 0,
-          type: short(type, 80), ms: Date.now() - meta.at,
-          bytes: positive((() => { try { return this.getResponseHeader('content-length') } catch (error) { return 0 } })()),
-          finalUrl: (() => {
-            if (!this.responseURL || this.responseURL === meta.url) return ''
-            try { if (this.responseURL === new URL(meta.url, document.baseURI || location.href).href) return '' } catch (error) { /* compare literally below */ }
-            return short(this.responseURL, 300)
-          })(),
-        })
-        this.removeEventListener('loadend', done)
-      }
-      this.addEventListener('loadend', done)
-      return send.apply(this, arguments)
-    })
-  }
+  /* network instrumentation */
+  ${NETWORK_INSTRUMENTATION_SOURCE}
 
   if (typeof PerformanceObserver === 'function') {
     try {
@@ -234,7 +217,7 @@ ${TARGET_RESOLUTION_SOURCE}
           }
           note({
             at: Math.round((performance.timeOrigin || Date.now()) + entry.startTime), kind: 'resource', method: 'GET',
-            url: short(entry.name, 300), status: 0, ms: Math.round(entry.duration), bytes: entry.transferSize || entry.encodedBodySize || 0, transferSize: entry.transferSize || 0,
+            url: short(entry.name, 2048), status: 0, ms: Math.round(entry.duration), bytes: entry.transferSize || entry.encodedBodySize || 0, transferSize: entry.transferSize || 0,
             encodedBytes: entry.encodedBodySize || 0, decodedBytes: entry.decodedBodySize || 0,
             initiator: short(entry.initiatorType || '', 40), protocol: short(entry.nextHopProtocol || '', 20), timing: timing,
           })
@@ -386,7 +369,7 @@ ${TARGET_RESOLUTION_SOURCE}
     const list = kind === 'console' ? state.console : kind === 'network' ? state.network : state.dialogs
     const needle = filter ? String(filter).toLowerCase() : ''
     const rows = needle === '' ? list : list.filter((row) => ((row.url || '') + ' ' + (row.text || '') + ' ' + (row.message || '')).toLowerCase().indexOf(needle) !== -1)
-    const max = Math.max(0, Math.min(Number(limit) || 20, 100))
+    const max = Math.max(0, Math.min(Number(limit) || 20, 300))
     return rows.slice(Math.max(0, rows.length - max))
   }
 
@@ -413,6 +396,7 @@ ${TARGET_RESOLUTION_SOURCE}
   }
 
   state.dialogStatus = function () { return state.dialogPolicy }
+  state.setNetworkBodyCapture = function (enabled) { state.networkBodyCapture = enabled === true; return state.networkBodyCapture }
   state.networkCursor = function () { return { startedAt: state.startedAt, sequence: state.networkSequence } }
   state.dispose = function () {
     for (const undo of restore.reverse()) { try { undo() } catch (error) {} }
@@ -781,6 +765,7 @@ ${TARGET_RESOLUTION_SOURCE}
       apis.push(entry)
     }
     apis.sort((a, b) => Number(b.json) - Number(a.json) || Number(DATA_URL.test(b.url)) - Number(DATA_URL.test(a.url)))
+    for (let i = 0; i < apis.length; i += 1) apis[i].endpoint = i + 1
     const known = new Set(apis.map(entry => String(entry.url).split('?')[0]))
     const resources = []
     let timings = []
@@ -947,15 +932,6 @@ const PULSE_SCRIPT = `(() => {
   return JSON.stringify({ title: String(document.title || ''), alerts: alerts, dialogs: dialogs, probe: probe ? Number(probe.startedAt) || 0 : 0 })
 })()`
 
-/** A fetch from the page, so it carries the page's same-origin cookies. The body comes back as text. */
-function fetchScript(url: string, init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string }): string {
-  return `(async () => {
-    const response = await fetch(new URL(${JSON.stringify(url)}, document.baseURI).href, Object.assign({ credentials: 'same-origin' }, ${JSON.stringify(init)}))
-    const body = await response.text()
-    return JSON.stringify({ ok: response.ok, status: response.status, statusText: response.statusText, url: response.url, type: response.headers.get('content-type') || '', body: body })
-  })()`
-}
-
 /** Build a fixed page operation, rejecting unknown operations before any code runs. */
 export function pageOperationScript(request: BrowserPageOperationRequest): string {
   switch (request.operation) {
@@ -968,7 +944,7 @@ export function pageOperationScript(request: BrowserPageOperationRequest): strin
     case 'upload': return uploadScript(request.target, request.file)
     case 'probe': {
       const methods: readonly BrowserProbeMethod[] = ['read', 'clear', 'settle', 'find', 'overlayAt', 'summary',
-        'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'networkCursor', 'dataSources', 'loginStatus', 'checkoutEvidence', 'locate']
+        'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'setNetworkBodyCapture', 'networkCursor', 'dataSources', 'loginStatus', 'checkoutEvidence', 'locate']
       if (!methods.includes(request.method)) throw new Error('browser: unsupported fixed page operation')
       return probeCallScript(request.method, request.args)
     }

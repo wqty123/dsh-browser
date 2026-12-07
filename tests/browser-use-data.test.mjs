@@ -30,7 +30,7 @@ function mount({ onClick } = {}) {
   const sources = { url: tab.url, embedded: [{ name: '#__NEXT_DATA__', bytes: 2048, keys: ['props'], arrays: [{ path: 'props.pageProps.stores', length: 40 }] }], apis: [], resources: [], declared: [] }
   const bodies = {
     'https://example.test/api/stores': { ok: true, status: 200, statusText: 'OK', url: 'https://example.test/api/stores', type: 'application/json', body: '{"stores":[{"id":1},{"id":2}]}' },
-    'https://example.test/api/missing': { ok: false, status: 404, statusText: 'Not Found', url: 'https://example.test/api/missing', type: 'text/html', body: `<h1>no such store</h1>${'x'.repeat(400)}` },
+    'https://example.test/api/missing': { ok: false, status: 404, statusText: 'Not Found', url: 'https://example.test/api/missing', type: 'application/json', body: JSON.stringify({ error: 'no such store', detail: 'x'.repeat(40) }) },
     'https://example.test/html': { ok: true, status: 200, statusText: 'OK', url: 'https://example.test/html', type: 'text/html', body: '<!doctype html><p>hello</p>' },
   }
   const fetches = []
@@ -111,9 +111,9 @@ const found = await inspect_data_sources()
 print(found.embedded[0].arrays[0].path)
 const data = await fetch_json('https://example.test/api/stores')
 print(data.stores.length)
-await fetch_json('https://example.test/api/stores', { method: 'POST', body: { page: 2 } })
+await fetch_json('https://example.test/api/stores', { method: 'POST', body: { page: 2 }, allowMutation: true })
 let missing = ''
-try { await fetch_json('https://example.test/api/missing') } catch (error) { missing = error.message }
+missing = JSON.stringify(await fetch_json('https://example.test/api/missing'))
 print(missing)
 let html = ''
 try { await fetch_json('https://example.test/html') } catch (error) { html = error.message }
@@ -121,11 +121,12 @@ print(html)
 `)
   assert.equal(value.ok, true, value.output)
   assert.match(value.output, /props\.pageProps\.stores\n2\n/)
-  assert.match(value.output, /fetch_json: HTTP 404 Not Found from https:\/\/example\.test\/api\/missing: <h1>no such store<\/h1>x+\n/)
-  const missingLine = value.output.split('\n').find(line => line.includes('HTTP 404'))
-  assert.ok(missingLine.length < 320, 'only the start of the body is quoted')
+  assert.match(value.output, /no such store/)
   assert.match(value.output, /answered 200 with text\/html, not JSON: <!doctype html>/)
-  assert.deepEqual(fetches[1].init, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"page":2}' })
+  assert.equal(fetches[1].init.method, 'POST')
+  assert.equal(fetches[1].init.headers['content-type'], 'application/json')
+  assert.equal(fetches[1].init.body, '{"page":2}')
+  assert.equal(fetches[1].init.allowMutation, undefined, 'tool authorization is not forwarded into page fetch init')
 })
 
 test('wait_until polls a page expression, returns its value, and reports the last result on timeout', async () => {
@@ -176,7 +177,7 @@ test('formatDataSources stays compact and says when there is nothing to use', ()
   const text = formatDataSources({
     url: 'https://a.test/',
     embedded: [{ name: '#__NEXT_DATA__', bytes: 48_000, keys: ['props', 'page'], arrays: [{ path: 'props.pageProps.stores', length: 120 }] }],
-    apis: [{ method: 'GET', url: 'https://a.test/api/stores?page=2', status: 200, type: 'application/json', calls: 3 }],
+    apis: [{ method: 'GET', url: 'https://a.test/api/stores?page=2', status: 200, type: 'application/json', calls: 3, endpoint: 1 }],
     resources: [{ url: 'https://a.test/locations.json', initiator: 'fetch', bytes: 900 }],
     declared: [{ from: 'data-api', url: '/api/v2/stores' }],
   })
@@ -184,7 +185,7 @@ test('formatDataSources stays compact and says when there is nothing to use', ()
     'Embedded state:',
     '  #__NEXT_DATA__ 46.9 KB keys: props, page; arrays: props.pageProps.stores (120)',
     'APIs the page called:',
-    '  GET 200 application/json \u00d73 https://a.test/api/stores?page=2',
+    '  [#1] GET 200 application/json \u00d73 https://a.test/api/stores?page=2',
     'Data-like resources (resource timing, includes requests before the probe):',
     '  fetch 900 B https://a.test/locations.json',
     'Declared endpoints:',

@@ -156,6 +156,13 @@ export interface BrowserSettings {
     /** Write cookies — importing login state (`dsh_browser_auth` restore). */
     readonly allowCredentialWrite: boolean
   }
+  /** Browser-outside public web-fetch network controls. */
+  readonly network: {
+    /** Allow browser-outside web_fetch to reach private/local network addresses. Default false. */
+    readonly webFetchAllowPrivateNetwork: boolean
+    /** Optional static HTTP/HTTPS egress proxy origin for browser-outside web_fetch. Empty means direct egress. */
+    readonly webFetchProxyUrl: string
+  }
   /** File-type policy for downloads, applied before any bytes are fetched. */
   readonly downloads: {
     /** Permit executable/installer/script extensions. Default false. */
@@ -218,6 +225,7 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   remoteView: { enabled: false },
   bridge: { autoInstall: false },
   actions: { allowExecute: false, allowDownload: true, allowCredentialWrite: true },
+  network: { webFetchAllowPrivateNetwork: false, webFetchProxyUrl: '' },
   downloads: { allowExecutables: false, allowedExtensions: [] },
   // Local by default: the file lands in downloadDir and nothing leaves the machine until the user
   // names a tool here. {file_path} is the argument name both Feishu's and Netdisk's upload tools use.
@@ -381,6 +389,7 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
   const credentials = section(source, 'credentials')
   const browser = section(source, 'browser')
   const actions = section(source, 'actions')
+  const network = section(source, 'network')
   const downloads = section(source, 'downloads')
   const remoteView = section(source, 'remoteView')
   // Read defensively: this section is hand-editable, and a bad value must fall back to "local only"
@@ -452,6 +461,10 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
       allowCredentialWrite: actions === undefined
         ? false
         : gate(actionsUsable.allowCredentialWrite, DEFAULT_SETTINGS.actions.allowCredentialWrite),
+    },
+    network: {
+      webFetchAllowPrivateNetwork: bool(network?.webFetchAllowPrivateNetwork, DEFAULT_SETTINGS.network.webFetchAllowPrivateNetwork),
+      webFetchProxyUrl: typeof network?.webFetchProxyUrl === 'string' ? network.webFetchProxyUrl.trim().slice(0, 500) : DEFAULT_SETTINGS.network.webFetchProxyUrl,
     },
     downloads: {
       allowExecutables: downloads !== undefined && gate((downloads as { allowExecutables?: unknown }).allowExecutables, DEFAULT_SETTINGS.downloads.allowExecutables),

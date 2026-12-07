@@ -403,6 +403,20 @@ test('a fetch is recorded with its status, and its rejection still propagates', 
   assert.equal(failed.status, 0, 'and the attempt is still recorded, with status 0')
 })
 
+
+test('explicit network body capture is opt-in, bounded and redacted', async () => {
+  const response = { status: 200, headers: { get: () => null }, clone: () => ({ body: null }) }
+  const { page } = install({ fetch: async () => response })
+  await page.fetch('https://api.test/private', { method: 'POST', body: JSON.stringify({ password: 'before' }) })
+  let row = page.__dshProbe.read('network', 'private', 5).at(-1)
+  assert.equal(row.requestBodySnippet, undefined, 'bodies are not captured by default')
+  assert.equal(page.__dshProbe.setNetworkBodyCapture(true), true)
+  await page.fetch('https://api.test/private', { method: 'POST', body: JSON.stringify({ password: 'secret-token' }) })
+  row = page.__dshProbe.read('network', 'private', 5).at(-1)
+  assert.match(row.requestBodySnippet, /\[redacted\]/u)
+  assert.equal(row.requestBodySnippet.includes('secret-token'), false)
+})
+
 test('fetch and resource rows carry safe waterfall metadata without bodies', async () => {
   const response = {
     status: 200,
@@ -788,4 +802,9 @@ test('fixed operations reject JavaScript methods and serialize text as data', ()
   const page = makePage()
   assert.equal(vm.runInNewContext(pageOperationScript({ operation: 'text', text: '"); globalThis.injected = true; (' }), page), 'false')
   assert.equal(page.injected, undefined)
+})
+
+test('probe secret redaction keeps whitespace escapes in generated page code', () => {
+  assert.ok(PROBE_INSTALL_SCRIPT.includes('\\s*:\\s*'))
+  assert.ok(PROBE_INSTALL_SCRIPT.includes('bearer\\s+'))
 })
