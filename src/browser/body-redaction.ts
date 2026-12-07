@@ -27,6 +27,10 @@ export function sensitiveBodyKey(key: unknown): boolean {
   return keyAt > 0 && words.slice(0, keyAt).some(word => ['api', 'access', 'private', 'auth', 'client', 'encryption', 'signing', 'session'].includes(word))
 }
 
+function decodedFormKey(key: string): string {
+  try { return decodeURIComponent(key.replace(/\+/g, ' ')) } catch { return key }
+}
+
 function enclosedEnd(text: string, start: number): number {
   const open = text[start]
   if (open === '"' || open === "'") {
@@ -84,7 +88,7 @@ function redactFormLikeCredentials(text: string): string {
   let match: RegExpExecArray | null
   while ((match = assignment.exec(text)) !== null) {
     const key = match[2]
-    if (!sensitiveBodyKey(key)) continue
+    if (!sensitiveBodyKey(decodedFormKey(key))) continue
     const start = match.index + match[0].length
     const quote = quoteContexts[start]
     let finish = start
@@ -186,6 +190,7 @@ export function redactBodyText(value: unknown): string {
 /** Page-probe source for the same implementation, assembled after TypeScript compilation. */
 export const BODY_REDACTION_SOURCE = [
   sensitiveBodyKey.toString(),
+  decodedFormKey.toString(),
   enclosedEnd.toString(),
   redactFormLikeCredentials.toString(),
   redactTextOnly.toString(),
