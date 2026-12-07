@@ -27,10 +27,12 @@ const typedValueError = (el, type, value) => {
       // The step base is min when set, else the value content attribute, else zero.
       const attr = el.getAttribute('value')
       const base = Number.isFinite(min) ? min : (attr !== null && attr !== '' && Number.isFinite(Number(attr)) ? Number(attr) : 0)
-      const ratio = (number - base) / step
-      // The rounding error grows with the step count, so the tolerance scales with it.
-      const tolerance = 1e-12 * Math.max(1, Math.abs(ratio))
-      if (Math.abs(ratio - Math.round(ratio)) > tolerance) return type + ' value ' + number + ' is not a multiple of step ' + String(el.step === '' ? '1' : el.step) + '; choose a value the control can actually hold'
+      // Compare in value space: dividing by a tiny step amplifies the subtraction's rounding
+      // error past any fixed ratio tolerance, while the reconstruction error stays within a
+      // few ulp of the magnitudes involved.
+      const nearest = base + Math.round((number - base) / step) * step
+      const tolerance = 8 * 2.220446049250313e-16 * Math.max(Math.abs(nearest), Math.abs(base), 1)
+      if (Math.abs(number - nearest) > tolerance) return type + ' value ' + number + ' is not a multiple of step ' + String(el.step === '' ? '1' : el.step) + '; choose a value the control can actually hold'
     }
     return ''
   }
