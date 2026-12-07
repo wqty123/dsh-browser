@@ -12,6 +12,7 @@ export function sensitiveBodyKey(key: unknown): boolean {
   const normalized = raw.toLowerCase().replace(/[^a-z0-9]/g, '')
   if (normalized === '') return false
   if (normalized === 'key' || normalized === 'auth' || normalized === 'session') return true
+  if (/(apikey|accesskey|privatekey|authkey|clientkey|encryptionkey|signingkey|sessionid)/.test(normalized)) return true
   if (/(required|timeout|length|count|expiry|expiration|seconds|minutes|enabled|visible|visibility|policy|hint)$/.test(normalized)) return false
   const words = raw
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')

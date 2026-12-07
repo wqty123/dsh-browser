@@ -445,6 +445,8 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(sensitiveBodyKey('sessionTimeoutSeconds'), false)
   assert.equal(sensitiveBodyKey('sessionId'), true)
   assert.equal(sensitiveBodyKey('APIKey'), true)
+  assert.equal(sensitiveBodyKey('apikey'), true)
+  assert.equal(sensitiveBodyKey('JSESSIONID'), true)
 })
 
 test('fetch and resource rows carry safe waterfall metadata without bodies', async () => {
