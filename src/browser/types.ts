@@ -75,6 +75,8 @@ export interface BrowserTypeRequest {
   readonly text: string
   /** Optional element to focus before inserting. */
   readonly target?: BrowserElementTarget
+  /** Dispatch key events for every character instead of bulk-inserting the prefix. */
+  readonly keyEvents?: boolean
 }
 
 /** Scroll the page: by pixel deltas, to an element, or to top/bottom. */
@@ -122,6 +124,8 @@ export interface BrowserSetValueRequest {
   readonly value: string | number | boolean
   /** Element-lookup budget in ms. Default 5000. */
   readonly timeoutMs?: number
+  /** Submit the containing form after replacing the value. */
+  readonly submit?: boolean
 }
 
 /** Result of a single setValue. */
@@ -136,6 +140,8 @@ export interface BrowserSetValueResult {
   readonly readbackVerified?: boolean
   /** The input type or control kind that was read back, when known. */
   readonly inputType?: string
+  /** Whether a requested form submission happened. */
+  readonly submitted?: boolean
 }
 
 /** Result of inserting text. */

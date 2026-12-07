@@ -3,28 +3,32 @@
  * @module dsh-browser/tool-browser/tools-debug
  */
 import { type ToolRunContext, defineTool } from '@deepseek-ai/dsh-tools'
-import { TAKEOVER_TOOL, type TakeoverDecision, type TakeoverOutcome, type TakeoverSummary } from '../takeover-protocol.ts'
-import { clearLastOpen, getLastOpen } from '../host/open-slot.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { BrowserToolError } from './errors.ts'
+import type { TakeoverDecision } from '../takeover-protocol.ts'
 import { regexMatchesBounded } from './safe-regex.ts'
 import { credentialSurrogates } from '../browser/credentials.ts'
-import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, pageFingerprint, effectText, type ProbeRow, runChecks } from './probe-client.ts'
+import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, pageFingerprint, effectProperties, effectText, type ProbeRow, runChecks, mutationReceipt } from './probe-client.ts'
 import { interactionEffect } from './interaction-effect.ts'
 import type { JsonValue } from './download-handoff.ts'
-import { formatSnapshot } from './tools-observation.ts'
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
+import { selectAutocompleteSuggestion } from './autocomplete.ts'
+import { isFillValue } from './form-values.ts'
 import { projectElement } from './element-fields.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
+import { formatSnapshot } from './tools-observation.ts'
+import { takeoverTool } from './tools-takeover.ts'
 /**
  * Define this module's tools for one apply.
  * @param scope - the apply's context, settings and per-apply state.
  * @returns the tool definitions, for the entry to register.
  */
-const DO_STEP_KINDS = ['open', 'tap', 'field', 'type', 'key', 'scroll', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot']
+const takeoverApprovalZh = (reason: string, instructions?: string): string => `请接管浏览器：${reason}（完成后点「允许一次」或侧栏「确认完成」）${instructions ? '\n' + instructions : ''}`
+const DO_STEP_KINDS = ['open', 'tap', 'input', 'field', 'type', 'key', 'scroll', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot']
 const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { open: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { tap: { type: 'json', required: true } } },
+  { type: 'object', additionalProperties: false, properties: { input: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { field: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { type: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { key: { type: 'json', required: true } } },
@@ -39,9 +43,9 @@ const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { check: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { snapshot: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: {
-    action: { type: 'string', required: true, enum: ['open', 'click', 'tap', 'fill', 'set_value', 'type', 'key', 'press', 'scroll', 'sleep', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot'] },
-    target: { type: 'json' }, text: { type: 'string' }, value: { type: 'string' }, key: { type: 'string' }, url: { type: 'string' },
-    deltaY: { type: 'number' }, ms: { type: 'number' }, script: { type: 'string' }, intervalMs: { type: 'number' },
+    action: { type: 'string', required: true, enum: ['open', 'click', 'tap', 'input', 'fill', 'set_value', 'type', 'key', 'press', 'scroll', 'sleep', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot'] },
+    target: { type: 'json' }, text: { type: 'json' }, value: { type: 'json' }, key: { type: 'string' }, url: { type: 'string' },
+    deltaY: { type: 'number' }, ms: { type: 'number' }, script: { type: 'string' }, intervalMs: { type: 'number' }, mode: { type: 'string', enum: ['replace', 'insert', 'key-events'] }, selectSuggestion: { type: 'string' }, submit: { type: 'boolean' },
     selector: { type: 'string' }, js: { type: 'string' },
   } },
 ] as const
@@ -58,79 +62,8 @@ function evidenceUrl(value: unknown): string {
 export function debugTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, takeovers, timeoutMs, maxWaitMs, execution } = scope
   const tools: ToolDefinition[] = []
-  tools.push(defineTool({
-    name: 'dsh_browser_request_takeover',
-    description: 'Hand the selected visible sidebar browser tab in this conversation to the human for a CAPTCHA/slider, login, 2FA or payment. Works on the Web iframe without CDP, including user-opened tabs: adopts the selected tab for this request only, without granting agent control. Never solve CAPTCHAs automatically. Requires an active turn; waits for the sidebar connection and the native card or sidebar Confirm/Skip. Repeated calls on the same tab share one request. Returns done/skipped/cancelled/unavailable plus a fresh page summary; inspect it before resuming. Never treat skipped/cancelled as success. unavailable means this host cannot reach a person at all: take the CHALLENGE banner fallback routes and report the block instead of retrying takeover or solving it yourself.',
-    parameters: {
-      reason: { type: 'string', required: true, description: 'Why the human must take over (1–1000 characters).' },
-      instructions: { type: 'string', description: 'Optional concise instructions for the human (up to 2000 characters).' },
-    },
-    output: { schema: { type: 'object', additionalProperties: false, properties: {
-      outcome: { type: 'string', required: true, enum: ['done', 'skipped', 'cancelled', 'unavailable'] },
-      page: { type: 'object', required: true, additionalProperties: false, properties: {
-        url: { type: 'string', required: true }, title: { type: 'string', required: true },
-        snapshotHint: { type: 'string', required: true }, fresh: { type: 'boolean', required: true },
-      } },
-    } }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
-    async execute(args, exec) {
-      if (!exec.agent?.session) throw new Error('Browser takeover requires an active agent turn.')
-      if (!args.reason.trim()) throw new Error('Browser takeover reason must not be empty.')
-      if (args.reason.length > 1000 || (args.instructions?.length ?? 0) > 2000) throw new Error('Browser takeover reason or instructions are too long.')
-      const owner = taskKey(exec)
-      const opening = state.pendingPanelOpens.get(owner)
-      if (opening) await opening
-      const open = getLastOpen()
-      const navigationUrl = open?.owner === owner && Date.now() - open.at < 10000 ? open.url : undefined
-      const page = await takeovers.adopt(owner, exec.signal, navigationUrl)
-      if (navigationUrl !== undefined && getLastOpen()?.owner === owner) clearLastOpen(open!.at)
-      const takeoverEnded = new AbortController()
-      await page.reveal?.(takeoverEnded.signal).catch(() => false)
-      return takeovers.run(page, args.reason.trim(), args.instructions, exec.signal, async (pending): Promise<{ outcome: TakeoverOutcome; page: TakeoverSummary }> => {
-        const approval = ctx.get('approval' as never) as unknown as { request(request: {
-          agent: ToolRunContext['agent']; toolName: string; reason: string; displayReason: { en: string; zh: string };
-          callId: ToolRunContext['callId']; signal: AbortSignal;
-        }): Promise<TakeoverDecision> } | undefined
-        let decision: TakeoverDecision = 'unavailable'
-        try {
-          if (approval) decision = await approval.request({ agent: exec.agent, toolName: TAKEOVER_TOOL, callId: exec.callId,
-            reason: pending.reason, displayReason: {
-              en: `Please take over the browser: ${pending.reason}. When finished, click Allow once or Confirm completion in the sidebar.${pending.instructions ? '\n' + pending.instructions : ''}`,
-              zh: `请接管浏览器：${pending.reason}（完成后点「允许一次」或侧栏「确认完成」）${pending.instructions ? '\n' + pending.instructions : ''}`,
-            }, signal: pending.controller.signal })
-        } finally { pending.controller.abort() }
-        // `unavailable` means no human can be reached at all; do not collapse it into a decision.
-        const outcome: TakeoverOutcome = decision === 'allowed-once' ? 'done'
-          : decision === 'rejected' ? 'skipped'
-            : decision === 'unavailable' ? 'unavailable'
-              : 'cancelled'
-        const unavailable = (error: unknown): TakeoverSummary => ({ url: page.url, title: '', snapshotHint: `Live page summary unavailable: ${String(error).slice(0, 300)}. Re-read the page before continuing.`, fresh: false })
-        if (exec.signal.aborted) return { outcome: 'cancelled', page: unavailable('turn stopped') }
-        pending.phase = 'summary'
-        let fresh: TakeoverSummary
-        try {
-          if (!page.pageId.startsWith('iframe:')) {
-            const browser = ctx.get('browser')!
-            const session = await browser.bindPanelPage(`session-${page.owner}`, page.pageId)
-            const snapshot = await browser.snapshot(session, AbortSignal.any([exec.signal, AbortSignal.timeout(5000)]))
-            fresh = { url: snapshot.url, title: (snapshot.title ?? '').slice(0, 1000), snapshotHint: formatSnapshot(snapshot, {}).slice(0, 1500), fresh: true }
-          } else {
-            fresh = await new Promise<TakeoverSummary>((resolve, reject) => {
-              const finish = (value?: TakeoverSummary, error?: unknown): void => {
-                clearTimeout(timer); exec.signal.removeEventListener('abort', abort)
-                if (error !== undefined) reject(error); else resolve(value!)
-              }
-              const abort = (): void => { finish(undefined, exec.signal.reason) }
-              const timer = setTimeout(() => { finish(undefined, new Error('sidebar summary timed out')) }, 8000)
-              exec.signal.addEventListener('abort', abort, { once: true })
-              void pending.summary.then(value => { finish(value) })
-              if (exec.signal.aborted) abort()
-            })
-          }
-        } catch (error) { fresh = unavailable(error) }
-        return { outcome: exec.signal.aborted ? 'cancelled' : outcome, page: fresh }
-      }).finally(() => takeoverEnded.abort())
-    },
-  }))
+  tools.push(takeoverTool(scope, takeoverApprovalZh))
+
   tools.push(defineTool({
     name: 'dsh_browser_restrict',
     description: 'Allow only the listed browser tools; any other dsh_browser_* call is refused. Empty list or omitted lifts it. Never blocked whatever the list says — the observing tools (snapshot/a11y/content/scrape/screenshot/get_value/wait/challenge/list_tabs/session/history/visited) and restrict/reset/reset_session — so a restriction can always be read around and undone. A SOFT guardrail against stray clicks, NOT a security boundary: you can lift it with an empty list.',
@@ -142,7 +75,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { restrictedTo: { type: 'array', required: true, items: { type: 'string' } } } },
+      schema: { type: 'object', additionalProperties: false, properties: { restrictedTo: { type: 'array', required: true, items: { type: 'string' } }, ...effectProperties } },
       render: (_args, value) => [{ type: 'text', text: (value.restrictedTo as string[]).length > 0 ? `Restricted to: ${(value.restrictedTo as string[]).join(', ')}` : 'Restriction lifted.' }],
     },
     timeoutMs,
@@ -161,7 +94,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (allowed.length === 0) state.restrictedByTask.delete(taskKey(exec))
       else state.restrictedByTask.set(taskKey(exec), [...allowed])
       const current = state.restrictedByTask.get(taskKey(exec))
-      return { restrictedTo: current === undefined ? [] : [...current] }
+      return { restrictedTo: current === undefined ? [] : [...current], ...mutationReceipt('restrict', { tools: current === undefined ? [] : [...current] }) }
     },
   }))
   tools.push(defineTool({
@@ -173,6 +106,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         filled: { type: 'boolean', required: true },
         fields: { type: 'array', items: { type: 'string' }, required: true },
         submitted: { type: 'boolean', required: true },
+        ...effectProperties,
       } },
       render: (_args, value) => [{ type: 'text', text: value.filled ? 'Filled the saved sign-in; the form was not submitted.' : 'Saved sign-in was not filled.' }],
     },
@@ -221,7 +155,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       if (!result.ok) throw new BrowserToolError(`browser: saved-password fill failed: ${String(result.exception).slice(0, 200)}`, 'BROWSER_CREDENTIAL_FILL_PAGE_UNSAFE')
       const value = typeof result.value === 'string' ? JSON.parse(result.value) as { filled?: number; username?: boolean; password?: boolean } : result.value as { filled?: number; username?: boolean; password?: boolean }
       if (value?.password !== true || Number(value.filled ?? 0) < 1) throw new BrowserToolError('browser: no usable login form was found on the exact-origin page', 'BROWSER_CREDENTIAL_FILL_PAGE_UNSAFE')
-      return { filled: true, fields: [value.username === true ? 'username' : undefined, 'password'].filter((field): field is string => field !== undefined), submitted: false }
+      return { filled: true, fields: [value.username === true ? 'username' : undefined, 'password'].filter((field): field is string => field !== undefined), submitted: false, ...mutationReceipt('fill_saved_login', { origin }) }
     },
   }))
   tools.push(defineTool({
@@ -243,6 +177,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           revocable: { type: 'boolean' },
           restored: { type: 'number' },
           revoked: { type: 'boolean' },
+          ...effectProperties,
         },
       },
       render: (_args, value) => [{ type: 'text', text: value.credentialHandle !== undefined ? `Exported ${value.cookieCount} cookies as an opaque credential handle (expires ${value.expiresAt}); cookie values were not exposed.` : value.revoked !== undefined ? value.revoked ? 'Revoked the credential handle.' : 'Credential handle was already unknown, expired, or revoked.' : `Restored ${value.restored} cookies from an opaque credential handle.` }],
@@ -263,12 +198,15 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       if (args.action === 'flush') {
         const cookies = await browser.flushAuth(session)
-        return credentialSurrogates.export(cookies)
+        return { ...credentialSurrogates.export(cookies), ...mutationReceipt('auth', { action: 'flush' }) }
       }
       if (typeof args.credentialHandle !== 'string' || args.credentialHandle === '') {
         throw new Error(`dsh_browser_auth: action "${args.action}" needs the opaque credentialHandle returned by action "flush"`)
       }
-      if (args.action === 'revoke') return { revoked: credentialSurrogates.revoke(args.credentialHandle) }
+      if (args.action === 'revoke') {
+        const revoked = credentialSurrogates.revoke(args.credentialHandle)
+        return { revoked, ...mutationReceipt('auth', { action: 'revoke' }, revoked) }
+      }
       let list
       try {
         list = credentialSurrogates.resolve(args.credentialHandle)
@@ -276,7 +214,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         throw new BrowserToolError(`browser: ${error instanceof Error ? error.message : String(error)}`, 'BROWSER_CREDENTIAL_HANDLE_INVALID')
       }
       const restored = await browser.restoreAuth(session, list as never)
-      return { restored }
+      return { restored, ...mutationReceipt('auth', { action: 'restore', count: restored }, restored > 0) }
     },
   }))
   // Observation, assertion and batch work share one page-side probe installed through execute.
@@ -292,7 +230,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       schema: {
         type: 'object',
         additionalProperties: false,
-        properties: { entries: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true } },
+        properties: { entries: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, ...effectProperties },
       },
       render: (_args, value) => {
         const rows = value.entries as Array<{ level?: string; text?: string }>
@@ -309,7 +247,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       await installProbe(browser, session, exec.signal)
       if (args.clear === true) await probe(browser, session, 'clear', ['console'], exec.signal)
       const entries = await probe<ProbeRow[]>(browser, session, 'read', ['console', args.filter ?? '', args.limit ?? 20], exec.signal)
-      return { entries }
+      return { entries, ...mutationReceipt(args.clear === true ? 'clear_console' : 'read_console', 'console') }
     },
   }))
   tools.push(defineTool({
@@ -331,7 +269,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       schema: {
         type: 'object',
         additionalProperties: false,
-        properties: { entries: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true } },
+        properties: { entries: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, ...effectProperties },
       },
       render: (args, value) => {
         const rows = value.entries as ProbeRow[]
@@ -408,7 +346,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         if (hasBodyCapture) projected.hasBodyCapture = true
         return projected
       }
-      return { entries: entries.slice(Math.max(0, entries.length - limit)).map(project) }
+      return { entries: entries.slice(Math.max(0, entries.length - limit)).map(project), ...mutationReceipt(args.captureBodies !== undefined ? 'configure_network_capture' : args.clear === true ? 'clear_network' : 'read_network', 'network') }
     },
   }))
   tools.push(defineTool({
@@ -455,6 +393,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         properties: {
           policy: { type: 'string', required: true },
           dialogs: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true },
+          ...effectProperties,
         },
       },
       render: (_args, value) => {
@@ -476,7 +415,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         ? await probe<string>(browser, session, 'dialogStatus', [], exec.signal)
         : await probe<string>(browser, session, 'setDialogPolicy', [args.policy], exec.signal)
       const dialogs = await probe<ProbeRow[]>(browser, session, 'read', ['dialogs', '', args.limit ?? 10], exec.signal)
-      return { policy, dialogs }
+      return { policy, dialogs, ...mutationReceipt(args.policy === undefined ? 'read_dialog_policy' : 'set_dialog_policy', { policy }) }
     },
   }))
 
@@ -622,10 +561,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     isConcurrencySafe: () => true,
     async execute(args) {
       const topics: Record<string, string> = {
-        recipes: 'Common flows: inspect = snapshot(diff after the first) or a11y -> click/type with semantic target -> wait/assert. Extract a repeated list = scrape with required/validate, then check validation coverage. Diagnose a failed submit = wait_for_response + network(waterfall when needed) + console. Login = auth/status first, exact-origin fill_saved_login only after fresh human approval; CAPTCHA/2FA = request_takeover, then re-read state. Download = download, keep its path/bytes/sha256 evidence, then call the delivery/upload tool separately. Shared control = state/diff warn on trusted human input; re-observe before acting on old refs.',
+        recipes: 'Common flows: inspect = snapshot(diff after the first) or a11y -> click/input with semantic target -> wait/assert. Extract a repeated list = scrape with required/validate, then check validation coverage. Diagnose a failed submit = wait_for_response + network(waterfall when needed) + console. Login = auth/status first, exact-origin fill_saved_login only after fresh human approval; CAPTCHA/2FA = request_takeover, then re-read state. Download = download, keep its path/bytes/sha256 evidence, then call the delivery/upload tool separately. Shared control = state/diff warn on trusted human input; re-observe before acting on old refs.',
         locate: 'Prefer dsh_browser_a11y (roles, names, states; use selector to scope large pages) or dsh_browser_snapshot (numbered elements), then act with {target:{ref:n}} or {target:{by:"text"|css|xpath, value, index?}}. Ambiguous visible text is refused rather than guessed; use the error candidates to pass index explicitly or narrow with CSS. Elements carry a stable CSS selector when one can be derived.',
         wait: 'dsh_browser_wait waits for load + an optional URL/selector. dsh_browser_wait_for_response waits for a server answer (that is the "did it submit" wait). dsh_browser_console/network then explain what the page did.',
-        batch: 'dsh_browser_do runs several steps in one call. Prefer canonical {action:"click"|"fill"|..., target:{ref:n}} steps; mutating steps return compact state.refs after page changes. Legacy open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check/snapshot forms also work. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
+        batch: 'dsh_browser_do runs several steps in one call. Prefer canonical {action:"click"|"input"|..., target:{ref:n}} steps; mutating steps return compact state.refs after page changes. Legacy open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check/snapshot forms also work. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
         code: 'dsh_browser_code is an advanced host-side JavaScript worker, not a page object environment. There is no page, browser, document, window or DOM object in the host cell. Use open_url(url), evaluate_page("...page JavaScript string..."), page_info(), list_tabs(), with_tab(tabId, fn), snapshot(), click({ref:3}), type({ref:3}, "text"), wait_for_text(text), fetch_json(url). evaluate_page and wait_until take JavaScript as a string; functions are not serializable. Object.keys(tools) lists callable dsh_browser_* bindings. Use it only for loops, branching, parallel read-only evidence gathering, or repeated extraction that deterministic tools cannot express; print findings as you go and call write_artifact(path, contents) for partial artifacts early.',
         dialogs: 'JavaScript dialogs are answered automatically (default: dismiss). dsh_browser_dialog reports them and can switch to "accept". A dialog from the browser itself (beforeunload, HTTP auth) is not covered — expect a stalled call there and reload.',
         network: 'dsh_browser_network lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). Only fetch/XHR rows carry a real status. waterfall adds timing/size evidence; format=har returns a HAR-like JSON trace without response bodies.',
@@ -645,7 +584,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_do',
-    description: 'Run several steps in ONE call and report one compact result: "click search, type a query, press Enter, wait for results" is one call instead of five. Steps run in order and stop at the first that cannot proceed. Prefer the model-friendly canonical form {action:"click", target:{ref:3}}; legacy one-key steps also work: open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check/snapshot. A tap whose target is covered by a cookie banner or modal dismisses it first. Waits know when the page has settled and return as soon as the condition holds. Canonical examples: {"action":"fill","target":{"by":"css","value":"#username"},"text":"tomsmith"} and {"action":"click","target":{"ref":3}}. target.ref comes from the latest snapshot/a11y and is fail-closed when stale. Mutating steps return compact state.refs when the page changes; use {action:"snapshot"} only when the full list is needed. Legacy examples: {"field": {"target": {"by": "css", "value": "#username"}, "text": "tomsmith"}} and {"tap": {"target": {"by": "css", "value": "button[type=submit]"}}}. A cancelled or timed-out run still reports the steps that already ran. wait_js, eval and check.js are gated legacy escape hatches; prefer deterministic steps when one exists.',
+    description: 'Run several steps in ONE call and report one compact result: "click search, type a query, press Enter, wait for results" is one call instead of five. Steps run in order and stop at the first that cannot proceed. Prefer the model-friendly canonical form {action:"click", target:{ref:3}}; legacy one-key steps also work: open/tap/field/type/key/scroll/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check/snapshot. A tap whose target is covered by a cookie banner or modal dismisses it first. Waits know when the page has settled and return as soon as the condition holds. Canonical examples: {"action":"input","target":{"by":"css","value":"#username"},"value":"tomsmith","mode":"replace"} and {"action":"click","target":{"ref":3}}. target.ref comes from the latest snapshot/a11y and is fail-closed when stale. Mutating steps return compact state.refs when the page changes; use {action:"snapshot"} only when the full list is needed. Legacy examples: {"field": {"target": {"by": "css", "value": "#username"}, "text": "tomsmith"}} and {"tap": {"target": {"by": "css", "value": "button[type=submit]"}}}. A cancelled or timed-out run still reports the steps that already ran. wait_js, eval and check.js are gated legacy escape hatches; prefer deterministic steps when one exists.',
     parameters: {
       steps: { type: 'array', items: { oneOf: DO_STEP_SCHEMAS }, required: true, description: 'Steps, in order (max 40). Prefer canonical objects such as {action:"click", target:{ref:3}}; legacy one-key step objects are also accepted.' },
       timeoutMs: { type: 'number', description: 'Budget for the whole batch (default 60000, capped by the tool timeout).' },
@@ -705,9 +644,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       // after the form had already been submitted and the message said nothing about it.
       let dispatched = false
       const dispatchable = new Set(['tap', 'key', 'eval'])
-      const challengeInputSteps = new Set(['tap', 'field', 'type', 'key', 'eval', 'check', 'wait_js', 'scroll'])
+      const challengeInputSteps = new Set(['tap', 'input', 'field', 'type', 'key', 'eval', 'check', 'wait_js', 'scroll'])
       const challengeMutationSteps = new Set(['open', ...challengeInputSteps])
-      const effectReceiptSteps = new Set(['open', 'tap', 'field', 'type', 'key', 'scroll', 'eval'])
+      const effectReceiptSteps = new Set(['open', 'tap', 'input', 'field', 'type', 'key', 'scroll', 'eval'])
       const kinds: readonly string[] = DO_STEP_KINDS
       const currentUrl = async (): Promise<string | null> => {
         try { return (await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { return null }
@@ -743,6 +682,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         const target = raw.target
         if (action === 'open') return { open: { url: raw.url ?? raw.value } }
         if (action === 'click' || action === 'tap') return { tap: { target } }
+        if (action === 'input') return { input: { target, text: raw.text ?? raw.value, mode: raw.mode, selectSuggestion: raw.selectSuggestion, submit: raw.submit } }
         if (action === 'fill' || action === 'set_value') return { field: { target, text: raw.text ?? raw.value } }
         if (action === 'type') return { type: { target, text: raw.text ?? raw.value } }
         if (action === 'key' || action === 'press') return { key: { key: raw.key ?? raw.value } }
@@ -781,6 +721,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         try {
           const effectBefore = effectReceiptSteps.has(kind) ? await pageFingerprint(browser, session) : undefined
           let detail = 'ok'
+          let stepOk = true
           let receiptTarget: unknown
           if (kind === 'open') {
             const url = typeof value === 'string' ? value : (value as { url?: unknown })?.url
@@ -811,6 +752,30 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             }
             receiptTarget = target
             await browser.click(session, { target }, exec.signal)
+          } else if (kind === 'input') {
+            const spec = value as { target?: unknown; text?: unknown; mode?: unknown; selectSuggestion?: unknown; submit?: unknown }
+            const inputValue = typeof value === 'string' ? value : (spec?.text ?? (spec as { value?: unknown }).value)
+            if (!isFillValue(inputValue)) throw new Error('input needs a string, number, or boolean value or {target, value, mode}')
+            const text = String(inputValue)
+            const requestedTarget = asTarget(spec?.target)
+            const mode = spec?.mode === 'replace' || spec?.mode === 'insert' || spec?.mode === 'key-events' ? spec.mode : (spec?.selectSuggestion !== undefined || requestedTarget === undefined) ? 'insert' : 'replace'
+            const resolvedTarget = requestedTarget === undefined ? undefined : await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
+            const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+            receiptTarget = target ?? 'active input'
+            if (mode === 'replace') {
+              if (target === undefined) throw new Error('input mode=replace needs a target (or use mode=insert/key-events for the focused editable element)')
+              const result = await browser.setValue(session, { target, value: inputValue, ...spec?.submit === true ? { submit: true } : {} }, exec.signal)
+              stepOk = spec?.submit !== true || result?.submitted === true
+              detail = `${target.value} ← ${result?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)}`
+            } else {
+              if (spec?.submit === true) throw new Error('input submit applies to mode=replace, not insert/key-events')
+              const typed = await browser.type(session, { text, keyEvents: mode === 'key-events', ...target !== undefined ? { target } : {} }, exec.signal)
+              detail = `${mode}: ${typed?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)}`
+              if (typeof spec?.selectSuggestion === 'string' && spec.selectSuggestion !== '') {
+                const suggestion = await selectAutocompleteSuggestion(browser as never, session as never, spec.selectSuggestion, exec.signal)
+                detail += `; selected "${suggestion.label}"`
+              }
+            }
           } else if (kind === 'field') {
             const spec = value as { target?: unknown; text?: unknown }
             const requestedTarget = asTarget(spec?.target)
@@ -920,8 +885,8 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             detail = text.length <= 4000 ? text : `${text.slice(0, 4000)}\n(snapshot step truncated; call dsh_browser_snapshot for the full ref list)`
           }
           if (dispatchable.has(kind)) dispatched = true
-          const effect = effectReceiptSteps.has(kind)
-            ? await interactionEffect(browser, state, exec, session, effectBefore, { action: kind, target: receiptTarget === undefined ? null : receiptTarget as never }, exec.signal)
+          const effect: Record<string, JsonValue> = effectReceiptSteps.has(kind)
+            ? await interactionEffect(browser, state, exec, session, effectBefore, { ok: stepOk, action: kind, target: receiptTarget === undefined ? null : receiptTarget as never }, exec.signal)
             : {}
           const fallbackUrl = await currentUrl()
           const url = typeof effect.url === 'string' ? effect.url : fallbackUrl

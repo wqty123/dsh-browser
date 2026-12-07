@@ -16,18 +16,18 @@ import { escalateHumanChallenge } from './challenge-escalation.ts'
 import { formatSnapshot } from './tools-observation.ts'
 import { blockRetryDelayMs } from '../browser/anti-bot.ts'
 import { referenceOwnerKey } from '../reference-owner.ts'
-import { effectProperties, effectText, pageFingerprint } from './probe-client.ts'
+import { effectProperties, effectText, mutationReceipt, receiptUrl, pageFingerprint } from './probe-client.ts'
 import { interactionEffect } from './interaction-effect.ts'
 
 /** Sleep, cut short by the call's cancellation. */
 
 const { url: _effectUrl, ...openEffectProperties } = effectProperties
 
-function openReceipt(url: string, dispatch: 'ok' | 'manual' = 'ok'): Record<string, unknown> {
+function openReceipt(url: string, dispatch: 'ok' | 'manual' = 'ok'): { ok: boolean; action: string; target: string; dispatch: string; verified?: boolean; pageChanged: boolean; navigated: boolean; url: string; outcome: string; next: string } {
   return {
-    action: 'open', target: 'navigation', dispatch,
+    ok: true, action: 'open', target: 'navigation', dispatch,
     ...dispatch === 'ok' ? { verified: true } : {},
-    pageChanged: true, navigated: true, url,
+    pageChanged: true, navigated: true, url: receiptUrl(url) ?? url,
     outcome: 'unknown', next: 'observe',
   }
 }
@@ -116,6 +116,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
             },
           },
           changed: { type: 'string', description: 'What the call changed: added <id>, removed <id>, or empty for list.' },
+          ...effectProperties,
         },
       },
       render: (_args, value) => {
@@ -134,17 +135,18 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       try {
         if (args.action === 'list') {
           const reading = startpageShortcuts.list()
-          return { shortcuts: reading.shortcuts.map(row => ({ ...row })), changed: '' }
+          return { shortcuts: reading.shortcuts.map(row => ({ ...row })), changed: '', ...mutationReceipt('shortcuts', { action: 'list' }) }
         }
         if (args.action === 'add') {
           const result = await startpageShortcuts.add({ title: args.title, url: args.url })
-          return { shortcuts: result.shortcuts.map(row => ({ ...row })), changed: `added ${result.shortcut.id}` }
+          return { shortcuts: result.shortcuts.map(row => ({ ...row })), changed: `added ${result.shortcut.id}`, ...mutationReceipt('shortcuts', { action: 'add', id: result.shortcut.id }) }
         }
         if (typeof args.id !== 'string' || args.id === '') throw new Error('remove needs the shortcut id')
         const result = await startpageShortcuts.remove(args.id)
         return {
           shortcuts: result.shortcuts.map(row => ({ ...row })),
           changed: result.removed ? `removed ${args.id}` : `${args.id} was not in the list`,
+          ...mutationReceipt('shortcuts', { action: 'remove', id: args.id }, result.removed),
         }
       } catch (error) {
         // The store reports refusals as typed errors; a tool must not answer with a stack.
@@ -242,7 +244,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
               exec.signal?.throwIfAborted()
               setLastOpen(args.url, Date.now(), key, 'panel')
               rememberSession(browser, state, key, agentOf(exec), undefined, args.url)
-              return { url: args.url, carrier: 'web-panel-manual', elements: [], truncated: false, ...openReceipt(args.url, 'manual') }
+              return { carrier: 'web-panel-manual', elements: [], truncated: false, ...openReceipt(args.url, 'manual') }
             }
             const unavailable = Object.assign(
               new Error('dsh-builtin-browser: this host has no controllable sidebar to place the page in; pass surface: "builtin" to open it in a browser window instead'),
@@ -255,7 +257,6 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           exec.signal?.throwIfAborted()
           rememberSession(browser, state, key, agentOf(exec), session, args.url)
           return {
-            url: snapshot.url,
             ...snapshot.title !== undefined ? { title: snapshot.title } : {},
             elements: snapshot.elements.map(el => projectElement(el)),
             truncated: snapshot.truncated,
@@ -294,7 +295,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         // Edge" means — it is simply not driveable, because their instance has no debugging port.
         const message = error instanceof Error ? error.message : String(error)
         if (!/exited immediately after launch \(exit code 0\)/u.test(message)) throw error
-        return { url: args.url, carrier: 'launched-user-profile', title: '', elements: [], truncated: false, ...openReceipt(args.url, 'manual') }
+        return { carrier: 'launched-user-profile', title: '', elements: [], truncated: false, ...openReceipt(args.url, 'manual') }
       }
       // Hand the page to the Web sidebar as well, except when the user explicitly selected an
       // installed Chrome/Edge channel (issue #106: do not double-open the page in the sidebar).
@@ -313,7 +314,6 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         const message = error instanceof Error ? error.message : String(error)
         if (!/exited immediately after launch \(exit code 0\)/u.test(message)) throw error
         return {
-          url: args.url,
           carrier: 'launched-user-profile',
           title: '',
           elements: [],
@@ -344,7 +344,6 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       }
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       return {
-        url: snapshot.url,
         carrier: String((globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier ?? 'bundled'),
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
         elements: snapshot.elements.map(el => projectElement(el)),
@@ -503,7 +502,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         tabId: { type: 'string', required: true, description: 'The tab id to switch to.' },
       },
       output: {
-        schema: { type: 'object', additionalProperties: false, properties: { switched: { type: 'boolean', required: true } } },
+        schema: { type: 'object', additionalProperties: false, properties: { switched: { type: 'boolean', required: true }, ...effectProperties } },
         render: (_args, value) => [{ type: 'text', text: value.switched ? 'Switched.' : 'Tab not found.' }],
       },
       timeoutMs,
@@ -515,7 +514,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
         const handle = resolveTabHandle(state.authority.handle(taskKey(exec), session), args.tabId)
         await browser.switchTab(session, tabWireId(handle))
-        return { switched: true }
+        return { switched: true, ...mutationReceipt('switch_tab', { tabId: args.tabId }) }
       },
     }))
 
@@ -526,7 +525,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         tabId: { type: 'string', required: true, description: 'The tab id to close.' },
       },
       output: {
-        schema: { type: 'object', additionalProperties: false, properties: { closed: { type: 'boolean', required: true } } },
+        schema: { type: 'object', additionalProperties: false, properties: { closed: { type: 'boolean', required: true }, ...effectProperties } },
         render: (_args, value) => [{ type: 'text', text: value.closed ? 'Closed.' : 'Tab not found.' }],
       },
       timeoutMs,
@@ -538,7 +537,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
         const handle = resolveTabHandle(state.authority.handle(taskKey(exec), session), args.tabId)
         await browser.closeTab(session, tabWireId(handle))
-        return { closed: true }
+        return { closed: true, ...mutationReceipt('close_tab', { tabId: args.tabId }) }
       },
     }))
 
@@ -547,7 +546,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       description: 'Close every tab in the shared browser and start fresh with one blank tab.',
       parameters: {},
       output: {
-        schema: { type: 'object', additionalProperties: false, properties: { reset: { type: 'boolean', required: true } } },
+        schema: { type: 'object', additionalProperties: false, properties: { reset: { type: 'boolean', required: true }, ...effectProperties } },
         render: (_args, value) => [{ type: 'text', text: value.reset ? 'Browser reset.' : 'Failed.' }],
       },
       timeoutMs,
@@ -558,7 +557,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
         const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
         await browser.reset(session)
-        return { reset: true }
+        return { reset: true, ...mutationReceipt('reset', 'browser') }
       },
     }))
   }
@@ -746,7 +745,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       seq: { type: 'number', required: true, description: 'The history entry sequence number to replay.' },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { replayed: { type: 'boolean', required: true } } },
+      schema: { type: 'object', additionalProperties: false, properties: { replayed: { type: 'boolean', required: true }, ...effectProperties } },
       render: (_args, value) => [{ type: 'text', text: value.replayed ? 'Replayed.' : 'Replay failed.' }],
     },
     timeoutMs,
@@ -757,7 +756,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       await browser.replay(session, args.seq)
-      return { replayed: true }
+      return { replayed: true, ...mutationReceipt('replay', { seq: args.seq }) }
     },
   }))
 
@@ -808,7 +807,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
     description: 'Reset THIS task\'s browser session: close it entirely so the next dsh_browser_* call starts a fresh session with one blank tab. Other tasks\' sessions are untouched. Use when a session is in a bad state or you want a clean slate.',
     parameters: {},
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { reset: { type: 'boolean', required: true } } },
+      schema: { type: 'object', additionalProperties: false, properties: { reset: { type: 'boolean', required: true }, ...effectProperties } },
       render: (_args, value) => [{ type: 'text', text: value.reset ? 'This task\'s browser session was closed; the next call starts fresh.' : 'Failed.' }],
     },
     timeoutMs,
@@ -823,7 +822,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       // keep-pages setting says. The mapping is detached before the close, so the next call opens a
       // fresh session even if the provider close throws (the session is half-closed).
       await state.authority.release(browser, key, 'reset', { releasePages: true })
-      return { reset: true }
+      return { reset: true, ...mutationReceipt('reset_session', 'session') }
     },
   }))
 

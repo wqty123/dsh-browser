@@ -48,7 +48,7 @@ test('provider reports when typed text lands in a password input', async () => {
 })
 
 test('unknown embedded editable focus is treated as sensitive', async () => {
-  const source = await import('node:fs/promises').then(fs => fs.readFile(new URL('../lib/browser-electron/provider-interaction.js', import.meta.url), 'utf8'))
+  const source = await import('node:fs/promises').then(fs => fs.readFile(new URL('../lib/browser-electron/focused-editable-script.js', import.meta.url), 'utf8'))
   assert.match(source, /if \(!inner\) return \{ editable: true, active: el\.tagName, sensitive: true \}/)
   assert.match(source, /tagName\.includes\('-'\)[^\n]+sensitive: true/)
 })

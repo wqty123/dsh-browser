@@ -139,7 +139,7 @@ test('default core and tools system prompts stay minimal while tool descriptions
   apply(toolsCtx.ctx, { surface: 'tools' })
   const toolsGuide = toolsSections.find(s => s.name === 'tool:dsh-builtin-browser')
   assert.ok(toolsGuide.text.length < 400, `tools routing guide should stay compact (got ${toolsGuide.text.length} chars)`)
-  for (const name of ['dsh_browser_fill', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_assert']) {
+  for (const name of ['dsh_browser_input', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_assert']) {
     assert.ok(toolsGuide.text.includes(name), `tools routing guide retains ${name}`)
   }
 })
@@ -727,7 +727,7 @@ test('interaction renderers expose success, failure, readback, and evidence bran
   assert.equal(render('dsh_browser_get_value', {}, {}), 'value: (none)')
   assert.match(render('dsh_browser_drag', {}, { ok: true, verified: true }), /^Dragged\. Visible change observed/)
   assert.match(render('dsh_browser_drag', {}, { ok: false, reason: 'blocked' }), /blocked/)
-  assert.match(render('dsh_browser_pointer', {}, { ok: true, action: 'move', x: 1, y: 2, held: true }), /Pointer move at 1,2; held=true/)
+  assert.match(render('dsh_browser_pointer', {}, { ok: true, action: 'pointer', phase: 'move', x: 1, y: 2, held: true }), /Pointer move at 1,2; held=true/)
   assert.match(render('dsh_browser_pointer', {}, { ok: false }), /Pointer failed: unknown/)
   assert.match(render('dsh_browser_file_grant', {}, { fileId: 'file-1', name: 'a.txt', size: 3, sha256: 'abcdef123456' }), /Granted a\.txt as file-1/)
   assert.match(render('dsh_browser_upload', {}, { ok: true, name: 'a.txt', size: 3 }), /Attached a\.txt \(3 bytes\)/)
@@ -752,10 +752,12 @@ test('targeted interaction tools fail closed on absent or malformed targets', as
 
 test('click and type execute semantic and coordinate success branches', async () => {
   const fingerprint = JSON.stringify(['https://example.com/', 'Example'])
+  const setValueCalls = []
   const browser = fakeBrowser({
     click: async () => ({}),
     type: async () => ({ readbackVerified: true }),
-    setValue: async () => ({ method: 'input', value: 'abc', readbackVerified: true, inputType: 'text' }),
+    setValue: async (_session, request) => { setValueCalls.push(request); return { method: 'input', value: 'abc', readbackVerified: true, inputType: 'text', submitted: request.submit === true } },
+    a11y: async () => ({ nodes: [{ role: 'option', name: 'ABC suggestion', selector: '#suggestion' }] }),
     execute: async () => ({ ok: true, value: fingerprint }),
   })
   const { ctx, tools } = makeContext({ browser })
@@ -773,6 +775,90 @@ test('click and type execute semantic and coordinate success branches', async ()
   const set = await tools.get('dsh_browser_set_value').execute({ target: { by: 'css', value: '#field' }, value: 'abc' }, exec)
   assert.equal(set.readbackVerified, true)
   assert.equal(set.inputType, 'text')
+  const input = await tools.get('dsh_browser_input').execute({ target: { by: 'css', value: '#field' }, value: 'abc', mode: 'replace' }, exec)
+  assert.equal(input.ok, true)
+  assert.equal(input.action, 'input')
+  assert.equal(input.readbackVerified, true)
+  const submittedInput = await tools.get('dsh_browser_input').execute({ target: { by: 'css', value: '#field' }, value: 'abc', mode: 'replace', submit: true }, exec)
+  assert.equal(submittedInput.ok, true)
+  assert.equal(submittedInput.submitted, true)
+  assert.equal(setValueCalls.at(-1).submit, true)
+  const inserted = await tools.get('dsh_browser_input').execute({ value: 'abc' }, exec)
+  assert.equal(inserted.ok, true)
+  assert.equal(inserted.mode, 'insert', 'a targetless input defaults to insertion at the focus')
+  assert.equal(inserted.action, 'input')
+  const suggested = await tools.get('dsh_browser_input').execute({ target: { by: 'css', value: '#field' }, value: 'abc', selectSuggestion: 'ABC suggestion' }, exec)
+  assert.equal(suggested.mode, 'insert', 'selectSuggestion declares insertion intent without a redundant mode')
+  assert.equal(suggested.suggestionSelected, 'ABC suggestion')
+  await assert.rejects(tools.get('dsh_browser_input').execute({ fields: [{ selector: '#field', value: 'x' }], value: 'x' }, exec), /either fields or target\+value/)
+  await assert.rejects(tools.get('dsh_browser_input').execute({ fields: [] }, exec), /at least one field/)
+  await assert.rejects(tools.get('dsh_browser_input').execute({ value: 'abc', submit: true }, exec), /submit applies to replace/)
+  await assert.rejects(tools.get('dsh_browser_input').execute({ value: 'abc', mode: 'replace' }, exec), /replace needs a target/)
+})
+
+
+test('dsh_browser_input fills a form through the single intent contract', async () => {
+  const fingerprint = JSON.stringify(['https://example.com/', 'Example'])
+  const calls = []
+  let submitted = true
+  const browser = fakeBrowser({
+    fillForm: async (_session, request) => {
+      calls.push(request)
+      return { fields: [{ ok: true, target: '#email', method: 'input', readbackVerified: true, inputType: 'email' }], submitted }
+    },
+    execute: async () => ({ ok: true, value: fingerprint }),
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'core' })
+  assert.equal(tools.has('dsh_browser_input'), true)
+  assert.equal(tools.has('dsh_browser_fill'), false, 'legacy batch primitive stays out of core')
+  assert.equal(tools.has('dsh_browser_type'), false, 'legacy typing primitive stays out of core')
+  assert.equal(tools.has('dsh_browser_set_value'), false, 'legacy setter primitive stays out of core')
+  const exec = { task: 'input-form' }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  const result = await tools.get('dsh_browser_input').execute({ fields: [{ selector: '#email', value: 'a@example.test' }], submit: true }, exec)
+  assert.equal(result.ok, true)
+  assert.equal(result.action, 'input')
+  assert.equal(result.submitted, true)
+  assert.equal(result.fields[0].readbackVerified, true)
+  assert.deepEqual(calls[0].fields, [{ selector: '#email', value: 'a@example.test' }])
+  await tools.get('dsh_browser_input').execute({ fields: [{ selector: '#terms', kind: 'checkbox', value: true }] }, exec)
+  assert.equal(calls[1].fields[0].value, true, 'checkbox intent passes a real boolean through the schema')
+  await assert.rejects(tools.get('dsh_browser_input').execute({ target: { by: 'css', value: '#field' }, value: { nested: true } }, exec), /string, number, or boolean/)
+  submitted = false
+  const unsubmitted = await tools.get('dsh_browser_input').execute({ fields: [{ selector: '#email', value: 'a@example.test' }], submit: true }, exec)
+  assert.equal(unsubmitted.ok, false, 'a requested submit that did not happen is not a successful mutation')
+  assert.equal(unsubmitted.dispatch, 'failed')
+})
+
+test('non-page browser mutations return the shared receipt shape', async () => {
+  const browser = fakeBrowser({
+    listTabs: async () => [{ id: 'tab-1', url: 'https://example.com/', active: true }],
+    switchTab: async () => {},
+    closeTab: async () => {},
+    reset: async () => {},
+    replay: async () => {},
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, { surface: 'tools' })
+  const exec = { task: 'mutation-receipts' }
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
+  const listed = await tools.get('dsh_browser_list_tabs').execute({}, exec)
+  const tabId = listed.tabs[0].id
+  for (const [name, args, key] of [
+    ['dsh_browser_switch_tab', { tabId }, 'switched'],
+    ['dsh_browser_close_tab', { tabId }, 'closed'],
+    ['dsh_browser_reset', {}, 'reset'],
+    ['dsh_browser_replay', { seq: 1 }, 'replayed'],
+  ]) {
+    const result = await tools.get(name).execute(args, exec)
+    assert.equal(result[key], true)
+    assert.equal(result.ok, true, `${name} ok`)
+    assert.equal(typeof result.action, 'string', `${name} action`)
+    assert.equal(result.dispatch, 'ok', `${name} dispatch`)
+    assert.equal(result.outcome, 'unknown', `${name} outcome`)
+    assert.equal(typeof result.next, 'string', `${name} next`)
+  }
 })
 
 

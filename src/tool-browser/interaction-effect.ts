@@ -41,9 +41,9 @@ export async function interactionEffect(
   exec: { agent?: { id?: string } } | undefined,
   session: Parameters<typeof latestObservationRefs>[2],
   before: string | undefined,
-  receipt?: { action?: string; target?: JsonValue },
+  receipt?: { ok?: boolean; action?: string; target?: JsonValue },
   signal?: AbortSignal,
-): Promise<Record<string, JsonValue>> {
+): Promise<{ ok: boolean } & Record<string, JsonValue>> {
   const effect = await observedEffect(browser, session, before, receipt)
   if (effect.pageChanged !== true || typeof browser.snapshot !== 'function') return effect
   try {

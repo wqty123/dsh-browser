@@ -8,36 +8,12 @@ import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, TARGET_SCRIPT_GRACE_MS, pagePollSlice, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
 import { ProviderObservation } from './provider-observation.ts'
 import { fillFormScript } from './fill-form-script.ts'
-import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
+import { FOCUSED_EDITABLE_SCRIPT } from './focused-editable-script.ts'
+import { setValueBody } from './set-value-script.ts'
 import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
 import { getValuePageOperation, type GetValueOperationHost } from './provider-get-value-operation.ts'
-const FOCUSED_EDITABLE_SCRIPT = `(() => {
-  const NON_TEXT_INPUTS = ['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']
-  let doc = document
-  let el = doc.activeElement
-  for (;;) {
-    if (el && el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; continue }
-    if (el && (el.tagName === 'IFRAME' || el.tagName === 'FRAME')) {
-      let inner = null
-      try { inner = el.contentDocument } catch {}
-      if (!inner) return { editable: true, active: el.tagName, sensitive: true }
-      doc = inner
-      el = inner.activeElement
-      continue
-    }
-    break
-  }
-  const active = el ? el.tagName : 'nothing'
-  const readback = (value, sensitive) => sensitive === true ? { valueLength: String(value || '').length, sensitive: true } : { value: String(value || ''), valueLength: String(value || '').length }
-  if (doc.designMode === 'on') return { editable: true, active, ...readback(doc.body ? doc.body.innerText : '', false) }
-  if (el && el.isContentEditable) return { editable: true, active, ...readback(el.innerText || '', false) }
-  if (el && el.tagName === 'TEXTAREA') return { editable: !el.readOnly && !el.disabled, active, ...readback(el.value, false) }
-  if (el && el.tagName === 'INPUT') { const sensitive = String(el.type || '').toLowerCase() === 'password'; return { editable: !el.readOnly && !el.disabled && !NON_TEXT_INPUTS.includes(String(el.type || '').toLowerCase()), active, ...readback(el.value, sensitive), ...(sensitive ? { sensitive: true } : {}) } }
-  if (el && el.tagName.includes('-') && !el.shadowRoot) return { editable: true, active, sensitive: true }
-  return { editable: false, active }
-})()`
 /** An in-page locate for one poll slice: `last` reports a miss, earlier slices answer `{ pending: true }`. */
 type TargetScript = (sliceMs: number, last: boolean) => string
 export abstract class ProviderInteraction extends ProviderObservation {
@@ -555,23 +531,30 @@ export abstract class ProviderInteraction extends ProviderObservation {
       await this.markAgentInput(handle, 'key')
       signal?.throwIfAborted()
       const characters = Array.from(text)
-      const last = characters.pop()
-      if (characters.length > 0) {
-        await withTimeout(
-          handle.sendCommand('Input.insertText', { text: characters.join('') } satisfies CdpInsertTextParams),
-          timeoutMs,
-          signal,
-          `browser: type timed out after ${timeoutMs}ms`,
-        )
-      }
-      if (last !== undefined) {
-        // The final character uses key events so autocomplete/date handlers observe real input.
-        const keyParams = { key: last, code: '', text: last, unmodifiedText: last }
-        await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: last, code: '' }), timeoutMs, signal, `browser: type keydown timed out after ${timeoutMs}ms`)
+      const dispatchCharacter = async (character: string): Promise<void> => {
+        const keyParams = { key: character, code: '', text: character, unmodifiedText: character }
+        await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: character, code: '' }), timeoutMs, signal, `browser: type keydown timed out after ${timeoutMs}ms`)
         try {
           await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', { type: 'char', ...keyParams }), timeoutMs, signal, `browser: type character timed out after ${timeoutMs}ms`)
         } finally {
-          void handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: last, code: '' }).catch(() => {})
+          void handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: character, code: '' }).catch(() => {})
+        }
+      }
+      if (request.keyEvents === true) {
+        for (const character of characters) await dispatchCharacter(character)
+      } else {
+        const last = characters.pop()
+        if (characters.length > 0) {
+          await withTimeout(
+            handle.sendCommand('Input.insertText', { text: characters.join('') } satisfies CdpInsertTextParams),
+            timeoutMs,
+            signal,
+            `browser: type timed out after ${timeoutMs}ms`,
+          )
+        }
+        if (last !== undefined) {
+          // The final character uses key events so autocomplete/date handlers observe real input.
+          await dispatchCharacter(last)
         }
       }
     } catch (error) {
@@ -798,60 +781,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
     const timeoutMs = request.timeoutMs ?? PROVIDER_TIMEOUTS.interaction
-    const body = `
-      const value = ${JSON.stringify(String(request.value))}
-      const setNative = (el, proto, v) => {
-        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
-        if (setter) setter.call(el, v)
-        else el.value = v
-      }
-      ${EDITABLE_RETARGET_SOURCE}
-      const beforeTag = el.tagName
-      const directControl = el.isContentEditable === true || beforeTag === 'TEXTAREA' || beforeTag === 'SELECT' || beforeTag === 'INPUT'
-      if (!directControl) {
-        const retarget = retargetEditableInput(el, true)
-        if (retarget.error !== undefined) return { ok: false, error: retarget.error, errorClass: retarget.errorClass }
-        el = retarget.el
-      }
-      const tag = el.tagName
-      const type = (el.type || '').toLowerCase()
-      ${TYPED_INPUT_VALIDATION_SOURCE}
-      if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && el.disabled === true) return { ok: false, error: 'not_enabled: target is disabled; enable it or choose another control', errorClass: 'not_enabled', inputType: type || tag.toLowerCase() }
-      if ((tag === 'INPUT' || tag === 'TEXTAREA') && el.readOnly === true) return { ok: false, error: 'not_editable: target is read-only; choose an editable input', errorClass: 'not_editable', inputType: type || tag.toLowerCase() }
-      if (tag === 'INPUT') {
-        const invalid = typedValueError(el, type, value)
-        if (invalid !== '') return { ok: false, error: invalid, errorClass: 'invalid_typed_value', inputType: type || 'input' }
-      }
-      if (tag === 'SELECT') {
-        const wanted = value
-        let opt = [...el.options].find(o => o.value === wanted)
-        if (!opt) opt = [...el.options].find(o => (o.textContent || '').trim() === wanted)
-        if (!opt) return { ok: false, error: 'option not found: ' + wanted }
-        setNative(el, HTMLSelectElement.prototype, opt.value)
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-        el.dispatchEvent(new Event('change', { bubbles: true }))
-        return { ok: true, method: 'select', value: String(el.value ?? ''), readbackVerified: String(el.value ?? '') === opt.value, inputType: 'select', sensitive: false }
-      }
-      if (el.isContentEditable) {
-        el.textContent = value
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-        const actual = String(el.textContent ?? '')
-        return { ok: true, method: 'contenteditable', value: actual, readbackVerified: actual === value, inputType: 'contenteditable', sensitive: false }
-      }
-      if (tag === 'TEXTAREA') {
-        setNative(el, HTMLTextAreaElement.prototype, value)
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-        el.dispatchEvent(new Event('change', { bubbles: true }))
-        const actual = String(el.value ?? '')
-        return { ok: true, method: 'textarea', value: actual, readbackVerified: actual === value, inputType: 'textarea', sensitive: false }
-      }
-      setNative(el, HTMLInputElement.prototype, value)
-      el.dispatchEvent(new Event('input', { bubbles: true }))
-      el.dispatchEvent(new Event('change', { bubbles: true }))
-      const actual = String(el.value ?? '')
-      const sensitive = type === 'password'
-      return { ok: true, method: 'input', value: sensitive ? '' : actual, readbackVerified: sensitive ? actual.length === value.length : actual === value, inputType: type || 'input', sensitive }
-    `
+    const body = setValueBody(String(request.value), request.submit === true)
     const script = this.buildTargetScript(request.target, timeoutMs, body)
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_SET_VALUE_FAILED', 'browser: setValue')
     const cursorPoint = scriptPoint(out)
@@ -863,6 +793,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       value: sensitive ? `<${String(request.value).length} characters, hidden>` : out.value as string,
       ...typeof out.readbackVerified === 'boolean' ? { readbackVerified: out.readbackVerified } : {},
       ...typeof out.inputType === 'string' ? { inputType: out.inputType } : {},
+      ...typeof out.submitted === 'boolean' ? { submitted: out.submitted } : {},
       ...sensitive ? { sensitive: true } : {},
     }
   }

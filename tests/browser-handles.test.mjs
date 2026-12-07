@@ -57,14 +57,30 @@ test('registered tools round-trip listed tab handles, refuse foreign/stale handl
   const id = listed.tabs[0].id
   assert.deepEqual((await run('session')).tabs, listed.tabs)
   assert.match((await run('session')).session, /^dsh-session:v1:/)
-  assert.deepEqual(await run('switch_tab', { tabId: id }), { switched: true })
+  assert.deepEqual(await run('switch_tab', { tabId: id }), {
+    switched: true,
+    ok: true,
+    action: 'switch_tab',
+    target: { tabId: id },
+    dispatch: 'ok',
+    outcome: 'unknown',
+    next: 'continue',
+  })
   assert.deepEqual(calls, [['switch', 'owner:1', id]])
   await assert.rejects(run('switch_tab', { tabId: id }, 'other'), /owner\/session/)
   await assert.rejects(run('close_tab', { tabId: 'page:42' }), /invalid tab handle/)
   assert.equal(calls.length, 1, 'refused handles never reach the provider')
   await assert.rejects(run('close_tab', { tabId: id }), /native close refused/)
   browser.closeTab = async (...args) => { calls.push(['close', ...args]) }
-  assert.deepEqual(await run('close_tab', { tabId: id }), { closed: true })
+  assert.deepEqual(await run('close_tab', { tabId: id }), {
+    closed: true,
+    ok: true,
+    action: 'close_tab',
+    target: { tabId: id },
+    dispatch: 'ok',
+    outcome: 'unknown',
+    next: 'continue',
+  })
   browser.listTabs = async () => []
   assert.deepEqual(await run('list_tabs'), { tabs: [] })
   revision++
