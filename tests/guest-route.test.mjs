@@ -150,8 +150,7 @@ before(async () => {
 })
 
 after(async () => {
-  globalThis.fetch = nativeFetch
-  dns.lookup = nativeLookup
+  globalThis.fetch = nativeFetch; dns.lookup = nativeLookup
   await Promise.all([new Promise(resolve => proxy.close(resolve)), new Promise(resolve => upstream.close(resolve))])
 })
 
@@ -211,11 +210,13 @@ test('validates DNS on redirect targets and again when the next hop is requested
   resolved.set('redirect.example', ['93.184.216.34'])
   const redirect = await call(path, { headers: { 'x-dsh-guest-sub': '1' } })
   assert.equal(redirect.status, 302)
-  resolved.set('redirect.example', ['192.168.1.1'])
+  resolved.set('redirect-private.example', ['192.168.1.1'])
   const count = forwarded.length
-  assert.equal((await call(redirect.headers.location)).status, 403)
+  const privateHop = redirect.headers.location.replace('redirect.example', 'redirect-private.example')
+  assert.equal((await call(privateHop)).status, 403)
   assert.equal(forwarded.length, count)
   resolved.delete('redirect.example')
+  resolved.delete('redirect-private.example')
 })
 
 test('unresolvable DSH host falls back to textual self comparison without relaxing target DNS validation', async () => {
@@ -646,6 +647,11 @@ test('GET and HEAD deep links warm the root once and reuse root cookies and refe
   }
 })
 
+test('a cookie-less warm root does not add another upstream RTT to every nearby deep link', async () => {
+  const before = forwarded.length; await call(guestPath('https://empty.example/first')); await call(guestPath('https://empty.example/second'))
+  assert.deepEqual(forwarded.slice(before).map(item => item.target), ['https://empty.example/', 'https://empty.example/first', 'https://empty.example/second'])
+})
+
 test('GET challenge warms once and retries once, merging challenge, root and inbound cookies', async () => {
   const before = forwarded.length
   await call(guestPath('https://challenge.example/challenge'), {
@@ -907,8 +913,7 @@ test('a server-side guest resource fetch keeps the proxy target rules', async ()
 
 test('a target named like the DSH Host header is blocked by name, with or without a trailing dot', async () => {
   const options = { headers: { host: 'client-only.example:3102', 'x-dsh-guest-sub': '1' } }
-  const count = forwarded.length
-  for (const target of ['https://client-only.example/a.png', 'https://CLIENT-ONLY.example./a.png']) {
+  const count = forwarded.length;  for (const target of ['https://client-only.example/a.png', 'https://CLIENT-ONLY.example./a.png']) {
     assert.equal((await call(guestPath(target), options)).status, 403, target)
   }
   assert.equal(forwarded.length, count)
@@ -916,12 +921,9 @@ test('a target named like the DSH Host header is blocked by name, with or withou
 
 test('a bracketed IPv6 image URL is looked up unbracketed and loopback is refused as unsafe', async () => {
   await assert.rejects(fetchGuestResource('http://[::1]/a.png', { maxBytes: 1024 }), /not allowed/u)
-  const mocked = dns.lookup
-  const names = []
+  const mocked = dns.lookup, names = []
   dns.lookup = async (hostname, options) => { names.push(hostname); return [{ address: '::1', family: 6 }] }
-  try {
-    await assert.rejects(fetchGuestResource('http://[2606:4700::1]/a.png', { maxBytes: 1024 }), /not allowed/u)
-  } finally { dns.lookup = mocked }
+  try { await assert.rejects(fetchGuestResource('http://[2606:4700::1]/a.png', { maxBytes: 1024 }), /not allowed/u) } finally { dns.lookup = mocked }
   assert.deepEqual(names, ['2606:4700::1'])
 })
 
@@ -929,7 +931,6 @@ test('a server-side guest resource fetch refuses the DSH Host it was reached on'
   await assert.rejects(fetchGuestResource('https://client-only.example/a.png', { dshHost: 'client-only.example:3102', maxBytes: 1024 }), /not allowed/u)
   await assert.rejects(fetchGuestResource('https://dsh.example/a.png', { dshHost: 'DSH.example.:3180', maxBytes: 1024 }), /not allowed/u)
 })
-
 test('download-marked guest navigations answer as attachments and survive redirects', async () => {
   const named = await call(guestPath('https://ordinary.example/download/report.pdf') + `&${GUEST_DOWNLOAD_PARAM}=` + encodeURIComponent('report final.pdf'))
   assert.equal(named.status, 200)
@@ -937,8 +938,7 @@ test('download-marked guest navigations answer as attachments and survive redire
 
   const redirect = await call(guestPath('https://ordinary.example/login') + `&${GUEST_DOWNLOAD_PARAM}=`, { method: 'POST', body: 'login=1' })
   assert.equal(redirect.status, 303)
-  const location = new URL(String(redirect.headers.location), 'https://dsh.example')
-  assert.equal(location.searchParams.has(GUEST_DOWNLOAD_PARAM), true)
+  const location = new URL(String(redirect.headers.location), 'https://dsh.example'); assert.equal(location.searchParams.has(GUEST_DOWNLOAD_PARAM), true)
   const downloaded = await call(location.pathname + location.search)
   assert.equal(downloaded.status, 200)
   assert.equal(downloaded.headers['content-disposition'], "attachment; filename=\"account\"; filename*=UTF-8''account")
