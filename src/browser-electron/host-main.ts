@@ -461,6 +461,7 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
             downloadWithElectronNetwork(net, entry.webContentsView.webContents.session, url, savePath, {
               maxBytes: MAX_DOWNLOAD_BYTES,
               signal: controller.signal,
+              referrerUrl: entry.webContentsView.webContents.getURL(),
             }),
             COMMAND_TIMEOUT_MS,
             'download network read',

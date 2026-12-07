@@ -58,6 +58,7 @@ async function withDownload(run, duringFetch = () => {}) {
       webContentsView: { webContents: {
         debugger: { sendCommand: async () => ({}) },
         session: { marker: 'guest-session' },
+        getURL: () => 'https://page.example.test/inbox',
       } },
     }]]) }),
     reply: (_id, value) => { response = value },
@@ -114,6 +115,7 @@ test('download leaves an existing .part hard link and its outside target untouch
     assert.equal(requests[0].credentials, 'include')
     assert.equal(requests[0].redirect, 'manual')
     assert.equal(requests[0].session?.marker, 'guest-session')
+    assert.deepEqual(requests[0].headers, { referer: 'https://page.example.test/' })
     assert.equal(fs.readFileSync(outside, 'utf8'), 'keep outside data')
     assert.equal(fs.readFileSync(target + '.part', 'utf8'), 'keep outside data')
     assert.equal(fs.readFileSync(target, 'utf8'), 'downloaded bytes')

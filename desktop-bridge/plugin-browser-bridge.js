@@ -398,7 +398,11 @@ async function downloadGuest(guest, url, savePath) {
   const timer = setTimeout(() => controller.abort(), 55_000)
   const limit = 256 * 1024 * 1024
   try {
-    return await downloadWithElectronNetwork(net, guest.session, url, savePath, { maxBytes: limit, signal: controller.signal })
+    return await downloadWithElectronNetwork(net, guest.session, url, savePath, {
+      maxBytes: limit,
+      signal: controller.signal,
+      referrerUrl: typeof guest.getURL === 'function' ? guest.getURL() : undefined,
+    })
   } finally {
     controller.abort()
     clearTimeout(timer)
