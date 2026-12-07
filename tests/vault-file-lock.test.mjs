@@ -94,6 +94,18 @@ test('a fresh lock held by a live process is never broken early', async t => {
   first.release()
 })
 
+test('a live holder is never treated as stale, even past the stale window', { timeout: 20_000 }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-vault-heartbeat-lock-'))
+  t.after(() => { rmSync(directory, { recursive: true, force: true }) })
+  const file = join(directory, 'vault.json')
+  const lock = await acquireSharedFileLock(file, 2_000)
+  await new Promise(resolve => setTimeout(resolve, 11_000))
+  await assert.rejects(acquireSharedFileLock(file, 400), /busy/, 'a heartbeating live holder keeps the lock past the stale window')
+  lock.release()
+  const competitor = await acquireSharedFileLock(file, 2_000)
+  competitor.release()
+})
+
 test('file-key migration protects the replacement key while holding the vault lock', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-vault-migration-lock-'))
   t.after(() => { rmSync(directory, { recursive: true, force: true }) })

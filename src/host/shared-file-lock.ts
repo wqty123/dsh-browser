@@ -1,22 +1,63 @@
 /**
  * Best-effort cross-process mutex for local browser-state mutations.
  *
- * The lock is deliberately small and owner-only. Every mutation under it finishes in
- * milliseconds, so a lock older than the stale window is proof of a crashed or stuck writer:
- * recovery must not depend on process-id liveness, because a dead owner's pid can be reused by
- * an unrelated process (routine on Windows) and would keep the orphan lock busy forever. A
- * single breaker token prevents two recovery attempts from deleting a lock that a normal
- * writer has just acquired in between.
+ * The lock is deliberately small and owner-only. Liveness is proven by a heartbeat, never by
+ * process-id lookup: a dead owner's pid can be reused by an unrelated process (routine on
+ * Windows), which would keep an orphan lock busy forever, while a slow but live writer must
+ * never have its lock broken. Every holder refreshes the lock file's mtime once per second
+ * from a worker thread, so the heartbeat survives even a main thread blocked inside a long
+ * synchronous mutation. A lock whose mtime ages past the stale window therefore proves its
+ * owner is gone. A single breaker token prevents two recovery attempts from deleting a lock
+ * that a normal writer has just acquired in between.
  * @module dsh-browser/host/shared-file-lock
  */
 import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { Worker } from 'node:worker_threads'
 
 const LOCK_TIMEOUT_MS = 5_000
 const LOCK_STALE_MS = 10_000
 const BREAKER_STALE_MS = 60_000
 const LOCK_POLL_MS = 20
+const HEARTBEAT_MS = 1_000
+
+/**
+ * One lazily started worker per process refreshes the mtime of every held lock. Running off
+ * the main thread is the point: a holder blocked in a slow synchronous write still proves
+ * liveness, so its lock is never broken underneath it. Both the worker and its interval are
+ * unref'd, so a process holding no other work exits normally.
+ */
+const HEARTBEAT_SCRIPT = `
+  const { parentPort } = require('node:worker_threads')
+  const { utimesSync } = require('node:fs')
+  const paths = new Set()
+  parentPort.on('message', message => {
+    if (typeof message !== 'object' || message === null) return
+    if (typeof message.add === 'string') paths.add(message.add)
+    if (typeof message.remove === 'string') paths.delete(message.remove)
+  })
+  setInterval(() => {
+    for (const path of paths) {
+      try {
+        const now = new Date()
+        utimesSync(path, now, now)
+      } catch { /* A released or broken lock needs no heartbeat. */ }
+    }
+  }, ${HEARTBEAT_MS}).unref()
+`
+
+let heartbeatWorker: Worker | undefined
+
+function heartbeat(add: string | undefined, remove: string | undefined): void {
+  try {
+    if (heartbeatWorker === undefined) {
+      heartbeatWorker = new Worker(HEARTBEAT_SCRIPT, { eval: true, execArgv: [] })
+      heartbeatWorker.unref()
+    }
+    heartbeatWorker.postMessage({ ...(add === undefined ? {} : { add }), ...(remove === undefined ? {} : { remove }) })
+  } catch { /* A missing heartbeat degrades to the pre-heartbeat recovery semantics; the lock itself still works. */ }
+}
 
 interface LockOwner {
   readonly pid: number
@@ -87,11 +128,8 @@ function sameSnapshot(left: FileSnapshot | undefined, right: FileSnapshot | unde
 }
 
 function staleSnapshot(snapshot: FileSnapshot | undefined, staleMs: number): boolean {
-  if (snapshot === undefined || Date.now() - snapshot.mtimeMs < staleMs) return false
-  if (snapshot.owner === undefined) return true
-  const written = Date.parse(snapshot.owner.at)
-  if (!Number.isFinite(written)) return true
-  return Date.now() - written >= staleMs
+  if (snapshot === undefined) return false
+  return Date.now() - snapshot.mtimeMs >= staleMs
 }
 
 function removeDeadBreakFile(path: string): boolean {
@@ -147,9 +185,13 @@ export async function acquireSharedFileLock(file: string, timeoutMs = LOCK_TIMEO
   for (;;) {
     try {
       writeOwner(lockPath, owner)
+      heartbeat(lockPath, undefined)
       return {
         path: lockPath,
-        release() { removeOwnedFile(lockPath, owner.token) },
+        release() {
+          heartbeat(undefined, lockPath)
+          removeOwnedFile(lockPath, owner.token)
+        },
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
@@ -187,9 +229,13 @@ export function acquireSharedFileLockSync(file: string, timeoutMs = LOCK_TIMEOUT
   for (;;) {
     try {
       writeOwner(lockPath, owner)
+      heartbeat(lockPath, undefined)
       return {
         path: lockPath,
-        release() { removeOwnedFile(lockPath, owner.token) },
+        release() {
+          heartbeat(undefined, lockPath)
+          removeOwnedFile(lockPath, owner.token)
+        },
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
