@@ -862,6 +862,9 @@ export async function handleGuest(
         const body = Buffer.from(await upstream.arrayBuffer())
         writeHead(upstream.status, Object.fromEntries(out))
         response.end(htmlDocument ? Buffer.from(stripDocumentPolicies(body.toString('latin1')), 'latin1') : body)
+      } else if (!htmlDocument) {
+        writeHead(upstream.status, Object.fromEntries(out))
+        await pipeCapturedBody(upstreamCapture, response)
       } else {
         const body = await bufferedCapturedBody(upstreamCapture)
         writeHead(upstream.status, Object.fromEntries(out))

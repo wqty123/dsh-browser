@@ -38,6 +38,9 @@ before(async () => {
     } else if (req.url === '/large') {
       res.writeHead(200, { 'content-type': 'text/html' })
       res.end(compressedLargeHtml)
+    } else if (req.url === '/html-fragment') {
+      res.writeHead(200, { 'content-type': 'text/html-fragment' })
+      res.end(policyMeta + '<b>literal markup</b>')
     } else if (req.url === '/legacy-download') {
       res.writeHead(200, { 'content-type': 'text/html' })
       res.end(Buffer.concat([Buffer.from('<html><body>caf'), Buffer.from([0xe9]), Buffer.from('</body></html>')]))
@@ -152,4 +155,10 @@ test('POST bodies are buffered within the request limit and forwarded unchanged'
   const result = await call(guestPath('https://zip.example/echo'), { method: 'POST', body: 'x=1&y=2', headers: { 'x-dsh-guest-sub': '1' } })
   assert.equal(result.status, 200)
   assert.equal(JSON.parse(result.body).body, 'x=1&y=2')
+})
+
+test('HTML-like non-document types probed for challenges stay byte-for-byte literal', async () => {
+  const result = await call(guestPath('https://zip.example/html-fragment'))
+  assert.equal(result.status, 200)
+  assert.equal(result.body, policyMeta + '<b>literal markup</b>')
 })
