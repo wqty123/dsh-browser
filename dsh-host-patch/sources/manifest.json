@@ -217,14 +217,14 @@
   },
   "main/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
     "bytes": 18948,
-    "sha256": "77dcca89312dea2571963351675ce1094ada0cbc010505ee55c42a781bd367fb"
+    "sha256": "c80399e6a07dc2a221918ba4d2d7feee8e3252a4633c6ced461984038eeddf0f"
   },
   "rc3/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
     "bytes": 18948,
-    "sha256": "e31a25c42a10743d03e927f3215262e2306bc9ff944d758f2d17a6bb71f5f073"
+    "sha256": "e7fb7741642d87438c4f363a497c24f4c8a92d7021e1773709005e4b47602585"
   },
   "rc5/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
     "bytes": 18948,
-    "sha256": "ac1d2befa1479a45ecbb4cf275f5dcb79c81ca1e88ffc2a9233c01e94d892265"
+    "sha256": "8d2179011c14a4a3930cd24552cab867c2228611ff9d6d4095f33a0417558285"
   }
 }

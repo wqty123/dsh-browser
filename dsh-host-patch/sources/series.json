@@ -3,7 +3,7 @@
   "releases": {
     "main": {
       "baseCommit": "2e39e70496aa02986ca6a820c5d497e816b69d7e",
-      "sourceCommit": "c5a55dfd9aba8fd78de86b95a6eb29901e9c5bbb",
+      "sourceCommit": "afc72358c61cb8ab232d0c11e8943edb5c94ae3e",
       "patches": [
         {
           "file": "main/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -79,7 +79,7 @@
         },
         {
           "file": "main/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz",
-          "commit": "c5a55dfd9aba8fd78de86b95a6eb29901e9c5bbb"
+          "commit": "afc72358c61cb8ab232d0c11e8943edb5c94ae3e"
         }
       ],
       "fixture": {
@@ -92,7 +92,7 @@
     },
     "rc3": {
       "baseCommit": "38a6a5c965aa99ab525161efb7cc5cf1fe62fced",
-      "sourceCommit": "8d56ac90c091e7e62b873d3cb00d41cd78860865",
+      "sourceCommit": "adbd465099a083c4f2f48a66036ef530f079f016",
       "patches": [
         {
           "file": "rc3/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -168,7 +168,7 @@
         },
         {
           "file": "rc3/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz",
-          "commit": "8d56ac90c091e7e62b873d3cb00d41cd78860865"
+          "commit": "adbd465099a083c4f2f48a66036ef530f079f016"
         }
       ],
       "fixture": {
@@ -181,7 +181,7 @@
     },
     "rc5": {
       "baseCommit": "9c2670d3bce5275e0d1610272958121af87787bb",
-      "sourceCommit": "2b2c0d330d39bcca6f61fc275104e782dce9b615",
+      "sourceCommit": "5c681b857118d3f3d218c33615f5d373477fa19f",
       "patches": [
         {
           "file": "rc5/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -257,7 +257,7 @@
         },
         {
           "file": "rc5/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz",
-          "commit": "2b2c0d330d39bcca6f61fc275104e782dce9b615"
+          "commit": "5c681b857118d3f3d218c33615f5d373477fa19f"
         }
       ],
       "fixture": {
