@@ -93,12 +93,11 @@ test('fixed operations leave semantic sanitized history, never generated execute
     assert.equal(entries[1].params.method, 'POST')
     assert.equal(entries[1].params.headerCount, 2)
     assert.equal(entries[1].params.bodyChars, 11)
-    assert.match(String(entries[1].params.url), /^https:\/\/example\.test\/api\?/u)
-    assert.match(String(entries[1].params.url), /token=%5Bredacted%5D/u)
-    assert.equal(entries[2].params.url, 'api/private?token=[redacted]', 'a page-relative reference keeps its relative form instead of becoming root-relative')
-    assert.equal(entries[3].params.url, '[redacted-url]', 'credential-shaped pasted text is never retained as a relative path')
-    assert.equal(entries[4].params.url, '/@babel%2fcore', 'an ordinary scoped-package path keeps its endpoint')
-    assert.equal(entries[5].params.url, '[redacted-url]', 'backslash scheme-relative userinfo is redacted')
+    assert.equal(entries[1].params.endpoint, 'https://example.test')
+    assert.equal(entries[2].params.endpoint, '[page-relative-url]', 'a page-relative reference does not expose its raw path or query')
+    assert.equal(entries[3].params.endpoint, '[page-relative-url]', 'credential-shaped pasted text is never retained as a relative path')
+    assert.equal(entries[4].params.endpoint, '[page-relative-url]', 'a scoped-package path is treated as page-relative evidence')
+    assert.equal(entries[5].params.endpoint, '//example.test', 'backslash scheme-relative evidence keeps only the host')
   } finally {
     await provider.close(session)
   }

@@ -12,20 +12,11 @@ export interface FixedOperationJournalSpec {
   readonly params: Record<string, unknown>
 }
 
-function redactQueryAndHash(value: string): string {
-  const path = String(value).split('#', 1)[0] ?? ''
-  const queryAt = path.indexOf('?')
-  if (queryAt === -1) return path
-  const query = path.slice(queryAt + 1).split('&').map(part => `${part.split('=', 1)[0]}=[redacted]`).join('&')
-  return `${path.slice(0, queryAt)}?${query}`
-}
-
-function hasCredentialShapedText(input: string): boolean {
-  const beforeQuery = input.split(/[?#]/u, 1)[0] ?? ''
-  return /[\\/]{2}[^/?#\\]*@/u.test(beforeQuery)
-    || /[^\s/?#@\\]+:[^\s/?#@\\]*@/u.test(beforeQuery)
-}
-
+/**
+ * Coarse endpoint evidence. A fetch URL is caller-controlled text whose path, query and
+ * userinfo can all carry secrets; because fetch entries are not replayable, the journal keeps
+ * only the host evidence needed for audit instead of trying to redact a raw URL string.
+ */
 function evidenceUrl(value: string): string {
   // Match URL parser preprocessing before deciding what the reference is: leading/trailing
   // C0 controls and spaces vanish, and ASCII tab/newline/carriage-return are removed everywhere.
@@ -33,22 +24,16 @@ function evidenceUrl(value: string): string {
     .replace(/^[\u0000-\u0020]+/u, '')
     .replace(/[\u0000-\u0020]+$/u, '')
     .replace(/[\t\n\r]/gu, '')
-  const absolute = /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(input) || input.startsWith('//')
-  if (!absolute) {
-    // A pasted absolute URL with a unicode-space prefix is a relative reference to the URL
-    // parser, but its text can still carry the pasted userinfo. Never retain credential-shaped
-    // text merely because the reference did not resolve as an authority.
-    return hasCredentialShapedText(input) ? '[redacted-url]' : redactQueryAndHash(input)
-  }
+  const schemeRelative = /^[\\/]{2}/u.test(input)
+  const absolute = schemeRelative || /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(input)
+  if (!absolute) return '[page-relative-url]'
   try {
     const url = new URL(input, 'https://journal.invalid')
-    url.username = ''
-    url.password = ''
-    url.hash = ''
-    for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
-    return url.toString()
+    if (schemeRelative) return `//${url.host}`
+    if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin
+    return '[non-http-url]'
   } catch {
-    return hasCredentialShapedText(input) ? '[redacted-url]' : redactQueryAndHash(input)
+    return '[invalid-url]'
   }
 }
 
@@ -67,7 +52,7 @@ export function fixedOperationJournal(request: BrowserPageOperationRequest): Fix
     return {
       action: 'fetch',
       params: {
-        url: evidenceUrl(request.url),
+        endpoint: evidenceUrl(request.url),
         method: request.init.method ?? 'GET',
         headerCount: Object.keys(request.init.headers ?? {}).length,
         ...request.init.body !== undefined ? { bodyChars: request.init.body.length } : {},
