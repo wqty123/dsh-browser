@@ -49,9 +49,14 @@ test('fixed operations leave semantic sanitized history, never generated execute
         body: 'body-secret',
       },
     })
+    await provider.pageOperation(session, {
+      operation: 'fetch',
+      url: 'api/private?token=relative-secret#relative-fragment',
+      init: {},
+    })
 
     const entries = provider.operationJournal.entries(session)
-    assert.deepEqual(entries.map(entry => entry.action), ['upload', 'fetch'])
+    assert.deepEqual(entries.map(entry => entry.action), ['upload', 'fetch', 'fetch'])
     const serialized = JSON.stringify(entries)
     for (const forbidden of [
       uploadBase64,
@@ -61,6 +66,7 @@ test('fixed operations leave semantic sanitized history, never generated execute
       'query-secret',
       'header-secret',
       'body-secret',
+      'relative-secret',
       'fragment',
     ]) {
       assert.equal(serialized.includes(forbidden), false, `history must not contain ${forbidden}`)
@@ -72,6 +78,7 @@ test('fixed operations leave semantic sanitized history, never generated execute
     assert.equal(entries[1].params.bodyChars, 11)
     assert.match(String(entries[1].params.url), /^https:\/\/example\.test\/api\?/u)
     assert.match(String(entries[1].params.url), /token=%5Bredacted%5D/u)
+    assert.equal(entries[2].params.url, 'api/private?token=[redacted]', 'a page-relative reference keeps its relative form instead of becoming root-relative')
   } finally {
     await provider.close(session)
   }

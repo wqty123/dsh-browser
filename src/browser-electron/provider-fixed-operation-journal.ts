@@ -12,21 +12,26 @@ export interface FixedOperationJournalSpec {
   readonly params: Record<string, unknown>
 }
 
+function redactQueryAndHash(value: string): string {
+  const path = String(value).split('#', 1)[0] ?? ''
+  const queryAt = path.indexOf('?')
+  if (queryAt === -1) return path
+  const query = path.slice(queryAt + 1).split('&').map(part => `${part.split('=', 1)[0]}=[redacted]`).join('&')
+  return `${path.slice(0, queryAt)}?${query}`
+}
+
 function evidenceUrl(value: string): string {
+  const absolute = /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(value) || value.startsWith('//')
+  if (!absolute) return redactQueryAndHash(value)
   try {
     const url = new URL(value, 'https://journal.invalid')
     url.username = ''
     url.password = ''
     url.hash = ''
     for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
-    if (/^[A-Za-z][A-Za-z0-9+.-]*:/u.test(value) || value.startsWith('//')) return url.toString()
-    return `${url.pathname}${url.search}`
+    return url.toString()
   } catch {
-    const path = String(value).split('#', 1)[0] ?? ''
-    const queryAt = path.indexOf('?')
-    if (queryAt === -1) return path
-    const query = path.slice(queryAt + 1).split('&').map(part => `${part.split('=', 1)[0]}=[redacted]`).join('&')
-    return `${path.slice(0, queryAt)}?${query}`
+    return redactQueryAndHash(value)
   }
 }
 
