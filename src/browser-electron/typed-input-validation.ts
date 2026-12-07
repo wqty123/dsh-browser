@@ -24,9 +24,13 @@ const typedValueError = (el, type, value) => {
     // the requested one; reject it the same way out-of-range values are rejected.
     const step = el.step === 'any' ? NaN : Number(el.step === '' ? '1' : el.step)
     if (Number.isFinite(step) && step > 0) {
-      const base = Number.isFinite(min) ? min : 0
+      // The step base is min when set, else the value content attribute, else zero.
+      const attr = el.getAttribute('value')
+      const base = Number.isFinite(min) ? min : (attr !== null && attr !== '' && Number.isFinite(Number(attr)) ? Number(attr) : 0)
       const ratio = (number - base) / step
-      if (Math.abs(ratio - Math.round(ratio)) > 1e-9) return type + ' value ' + number + ' is not a multiple of step ' + String(el.step === '' ? '1' : el.step) + '; choose a value the control can actually hold'
+      // The rounding error grows with the step count, so the tolerance scales with it.
+      const tolerance = 1e-12 * Math.max(1, Math.abs(ratio))
+      if (Math.abs(ratio - Math.round(ratio)) > tolerance) return type + ' value ' + number + ' is not a multiple of step ' + String(el.step === '' ? '1' : el.step) + '; choose a value the control can actually hold'
     }
     return ''
   }
