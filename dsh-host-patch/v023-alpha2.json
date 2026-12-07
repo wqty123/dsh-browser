@@ -1,5 +1,5 @@
 {
-  "native": true,
+  "native": false,
   "version": "0.2.3-alpha.2",
   "targets": [
     {

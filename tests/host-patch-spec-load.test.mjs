@@ -62,10 +62,10 @@ test('an uncompressed spec reads without gzip', t => {
   const url = w.write('r2.json', Buffer.from(JSON.stringify({ revision: 2 }), 'utf8'))
   assert.deepEqual(readSpec(url), { revision: 2 })
 })
-test('alpha4 spec keeps exact native targets and release hashes', () => {
+test('alpha4 spec keeps patch-needed metadata, exact targets and release hashes', () => {
   const spec = JSON.parse(readFileSync(new URL('../dsh-host-patch/v023-alpha4.json', import.meta.url), 'utf8'))
   assert.equal(spec.version, '0.2.3-alpha.4')
-  assert.equal(spec.native, true)
+  assert.equal(spec.native, false)
   assert.deepEqual(spec.targets.map(target => target.id), ['client', 'main', 'preload'])
   assert.equal(spec.targets.find(target => target.id === 'main').sha256, 'f355d6896094bd17d3f9fedeb2afd0fb0844d782b56987a8518272de6f881018')
   assert.equal(spec.targets.find(target => target.id === 'preload').sha256, '2e6c749ec60ff7109dcd344f673d29457d57fb83acfa4a7ded94bb68e775b358')

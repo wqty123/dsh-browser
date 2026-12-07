@@ -11,7 +11,7 @@ import { gunzipSync } from 'node:zlib'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { BrowserToolError, toBrowserToolError } from '../src/tool-browser/errors.ts'
 import { readSurface } from '../src/tool-browser/state.ts'
-import { patchText } from '../dsh-host-patch/apply.mjs'
+import { hostPatchNeeded, patchText } from '../dsh-host-patch/apply.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 const manifest = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'))
@@ -69,6 +69,7 @@ for (const version of ['0.2.3-alpha.3', '0.2.3-alpha.4']) test(`the host patch r
   try {
     const pkg = JSON.stringify({ name: '@deepseek-ai/dsh-client-ui-sidebar-right', version })
     writeFileSync(join(dir, 'package.json'), pkg)
+    assert.equal(hostPatchNeeded(dir), true, `${version} does not ship the native sidebar contract upstream`)
     const script = join(repo, 'dsh-host-patch', 'apply.mjs')
     const run = command => {
       try {
