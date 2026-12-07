@@ -30,6 +30,10 @@ const typedValueError = (el, type, value) => {
     probe.setAttribute('type', type)
     for (const name of ['min', 'max', 'step', 'value']) { const v = el.getAttribute(name); if (v !== null) probe.setAttribute(name, v) }
     probe.value = String(value)
+    // HTML number syntax is stricter than Number() (no leading plus, no whitespace), so a
+    // string Number() accepts can still sanitize to empty, and empty is never a step mismatch;
+    // writing it would silently clear the field, which is exactly what validation exists to prevent.
+    if (probe.value === '') return type + ' value ' + JSON.stringify(String(value)) + ' is not valid for a ' + type + ' control; choose a value the control can actually hold'
     if (type === 'number') {
       if (probe.validity.stepMismatch === true) return 'number value ' + number + ' is not a multiple of step ' + String(el.step === '' ? '1' : el.step) + '; choose a value the control can actually hold'
     } else if (probe.value !== '' && Number(probe.value) !== number) {
