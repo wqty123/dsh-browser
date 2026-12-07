@@ -3,54 +3,13 @@ import { Buffer } from 'node:buffer'
 /** Download cap: the body crosses CDP as base64 JSON; bound renderer and host memory. */
 export const MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024
 
-/**
- * Page-context download expression shared by carriers that expose authenticated fetches but no
- * browser-native download pipeline. `credentials: 'include'` is the point of running inside the
- * page: the carrier's login state travels with the request. CORS remains a documented boundary.
- */
-export function pageFetchDownloadExpression(url: string, maxBytes = MAX_DOWNLOAD_BYTES): string {
-  return `(async () => {
-    const r = await fetch(${JSON.stringify(url)}, { credentials: 'include' })
-    if (!r.ok) throw new Error('HTTP ' + r.status)
-    const declared = Number(r.headers.get('content-length') || 0)
-    if (declared > ${String(maxBytes)}) throw new Error('download too large (limit ' + ${String(maxBytes)} + ' bytes, declared ' + declared + ')')
-    if (!r.body || typeof r.body.getReader !== 'function') {
-      const b = await r.arrayBuffer()
-      const bytes = new Uint8Array(b)
-      if (bytes.length > ${String(maxBytes)}) throw new Error('download too large (limit ' + ${String(maxBytes)} + ' bytes, got ' + bytes.length + ')')
-      let bin = ''
-      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
-      return btoa(bin)
-    }
-    const reader = r.body.getReader()
-    const chunks = []
-    let total = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.length
-      if (total > ${String(maxBytes)}) {
-        await reader.cancel()
-        throw new Error('download too large (limit ' + ${String(maxBytes)} + ' bytes, got ' + total + ')')
-      }
-      chunks.push(value)
-    }
-    const bytes = new Uint8Array(total)
-    let off = 0
-    for (const c of chunks) { bytes.set(c, off); off += c.length }
-    let bin = ''
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))
-    return btoa(bin)
-  })()`
-}
-
-
 /** Raw bytes per download chunk; base64 keeps every CDP reply far below browser websocket caps. */
 export const DOWNLOAD_JOB_CHUNK_BYTES = 4 * 1024 * 1024
 
 /**
- * Start an authenticated download inside the page without holding one CDP call open for the
- * network transfer. The page owns the in-flight job; the host polls it and then reads bounded
+ * Start an authenticated download in the caller-chosen JavaScript execution context without
+ * holding one CDP call open for the network transfer. Security-sensitive carriers pass a fresh
+ * isolated world; the context owns the in-flight job, the host polls it and then reads bounded
  * chunks, so slow downloads do not look like hung CDP commands and large downloads do not cross
  * the websocket as one frame.
  */
@@ -59,7 +18,7 @@ export function pageDownloadStartExpression(url: string, jobId: string, maxBytes
     const id = ${JSON.stringify(jobId)}
     const jobs = window.__dshBrowserDownloads ??= new Map()
     const controller = new AbortController()
-    const job = { status: 'running', size: 0, error: '', blob: null, controller }
+    const job = { status: 'running', size: 0, error: '', blob: null, controller, responseUrl: '', httpStatus: 0, redirected: false }
     jobs.set(id, job)
     ;(async () => {
       const r = await fetch(${JSON.stringify(url)}, { credentials: 'include', signal: controller.signal })
@@ -86,6 +45,9 @@ export function pageDownloadStartExpression(url: string, jobId: string, maxBytes
           parts.push(value)
         }
       }
+      job.responseUrl = typeof r.url === 'string' ? r.url : ''
+      job.httpStatus = Number(r.status)
+      job.redirected = r.redirected === true
       job.blob = new Blob(parts)
       job.size = total
       job.status = 'ready'
@@ -101,8 +63,8 @@ export function pageDownloadStartExpression(url: string, jobId: string, maxBytes
 export function pageDownloadStatusExpression(jobId: string): string {
   return `(() => {
     const job = window.__dshBrowserDownloads?.get(${JSON.stringify(jobId)})
-    if (!job) return { status: 'missing', size: 0, error: '' }
-    return { status: job.status, size: job.size, error: job.error }
+    if (!job) return { status: 'missing', size: 0, error: '', responseUrl: '', httpStatus: 0, redirected: false }
+    return { status: job.status, size: job.size, error: job.error, responseUrl: job.responseUrl, httpStatus: job.httpStatus, redirected: job.redirected }
   })()`
 }
 
@@ -147,6 +109,26 @@ export interface PageDownloadStatus {
   readonly status: 'running' | 'ready' | 'error' | 'missing'
   readonly size: number
   readonly error: string
+  readonly responseUrl?: string
+  readonly httpStatus?: number
+  readonly redirected?: boolean
+}
+
+/** Validate the response facts a download job reports before they become provenance evidence. */
+export function pageDownloadResponseFacts(status: PageDownloadStatus): { finalOrigin: string; status: number; redirected: boolean } {
+  let finalOrigin = ''
+  try {
+    const finalUrl = new URL(String(status.responseUrl ?? ''))
+    if (finalUrl.protocol === 'http:' || finalUrl.protocol === 'https:') finalOrigin = finalUrl.origin
+  } catch {
+    // Refused below.
+  }
+  if (finalOrigin === '') throw new Error('download failed: the response did not expose an HTTP(S) final origin')
+  if (!Number.isInteger(status.httpStatus) || status.httpStatus! < 100 || status.httpStatus! > 599) {
+    throw new Error('download failed: the response did not expose a valid HTTP status')
+  }
+  if (typeof status.redirected !== 'boolean') throw new Error('download failed: the response did not expose redirect evidence')
+  return { finalOrigin, status: status.httpStatus!, redirected: status.redirected }
 }
 
 /** Validate the page-reported ready size before it can determine host work or allocation. */

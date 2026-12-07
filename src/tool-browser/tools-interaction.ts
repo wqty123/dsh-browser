@@ -672,7 +672,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_download',
-    description: 'Download a URL to a local file, keeping the browser session\'s cookies and login state. Use for fetching files behind authentication or from the current page context. Requires a carrier with an authenticated download path; unsupported carriers report that explicitly.',
+    description: 'Download a URL to a local file through the browser session\'s network stack, keeping cookies and login state. Use for fetching files behind authentication or from the current page context. The SHA-256 identifies the committed file bytes; provenance metadata names the browser network path and final response origin when the carrier verifies they match. Requires a carrier with an authenticated download path; unsupported carriers report that explicitly.',
     parameters: {
       url: { type: 'string', required: true, description: 'The URL to download.' },
       savePath: { type: 'string', required: true, description: 'Absolute path of the file to write. Must resolve inside the configured downloadDir (default: the system Downloads folder, localized names such as ~/下载 included); an existing file is never overwritten.' },
@@ -685,6 +685,17 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           path: { type: 'string', required: true },
           bytes: { type: 'number' },
           sha256: { type: 'string' },
+          provenance: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              mechanism: { type: 'string', required: true },
+              finalOrigin: { type: 'string', required: true },
+              status: { type: 'number', required: true },
+              redirected: { type: 'boolean', required: true },
+              networkVerified: { type: 'boolean', required: true },
+            },
+          },
           handoff: { type: 'object', additionalProperties: true },
           remoteError: { type: 'string' },
           remoteResult: { type: 'object', additionalProperties: true },
@@ -692,7 +703,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       },
       render: (_args, value) => {
         const lines = [`Downloaded to ${value.path}.`]
-        if (typeof value.bytes === 'number' && typeof value.sha256 === 'string') lines.push(`Evidence: ${value.bytes} bytes, sha256 ${value.sha256}.`)
+        if (typeof value.bytes === 'number' && typeof value.sha256 === 'string') lines.push(`Artifact evidence: ${value.bytes} bytes, sha256 ${value.sha256}.`)
+        const provenance = value.provenance as Record<string, unknown> | undefined
+        if (provenance !== undefined) lines.push(`Network provenance: HTTP ${String(provenance.status)} from ${String(provenance.finalOrigin)} via ${String(provenance.mechanism)}${provenance.redirected === true ? ' after redirect' : ''}; response bytes match the artifact.`)
         if (value.handoff !== undefined) lines.push(`Handed to ${String((value.handoff as Record<string, unknown>).tool)}: ${String((value.handoff as Record<string, unknown>).result ?? 'ok')}`)
         if (value.remoteError !== undefined) lines.push(`The local file is intact; the remote side did not take it: ${String(value.remoteError)}`)
         return [{ type: 'text', text: lines.join('\n') }]
@@ -709,6 +722,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const evidence = {
         ...typeof result.bytes === 'number' ? { bytes: result.bytes } : {},
         ...typeof result.sha256 === 'string' ? { sha256: result.sha256 } : {},
+        ...(result.provenance === undefined ? {} : { provenance: result.provenance }),
       }
       const plan = planDownloadHandoff(args.url as string, result.path, executionSnapshotFor(exec, execution).preferences.delivery)
       if (plan === undefined) return { path: result.path, ...evidence }

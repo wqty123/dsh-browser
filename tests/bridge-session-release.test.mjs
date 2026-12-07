@@ -95,6 +95,8 @@ async function loadBridge () {
   writeFileSync(file, src)
   writeFileSync(join(folder, 'guest-proxy.mjs'), readFileSync(new URL('../desktop-bridge/guest-proxy.mjs', import.meta.url)))
   writeFileSync(join(folder, 'native-guests.mjs'), readFileSync(new URL('../desktop-bridge/native-guests.mjs', import.meta.url)))
+writeFileSync(join(folder, 'download-commit.mjs'), readFileSync(new URL('../desktop-bridge/download-commit.mjs', import.meta.url)))
+writeFileSync(join(folder, 'download-electron-network.mjs'), readFileSync(new URL('../desktop-bridge/download-electron-network.mjs', import.meta.url)))
   await import('file:///' + file.replace(/\\/g, '/'))
   return { handle: globalThis.__bridge_handle__, handles: globalThis.__bridge_handles__ }
 }

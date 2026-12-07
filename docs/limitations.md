@@ -40,10 +40,10 @@ Screenshots and sizing depend on the selected carrier. The Desktop sidebar may r
 
 ## Downloads and save paths
 
-- `dsh_browser_download` uses `fetch` inside the page context (with login state), is constrained by same-origin/CORS, and permits only HTTP(S) targets.
+- `dsh_browser_download` permits only HTTP(S) targets and carries the browser session's login state. Electron carriers use Chromium's session network stack directly; system-browser carriers use `fetch` in a fresh isolated JavaScript world, so the page cannot monkey-patch the download path but browser origin/CORS rules still apply there. Redirect evidence is carried explicitly, and non-HTTP(S) redirects are refused.
 - `savePath` must be an **absolute path** inside `downloadDir` (default: the system Downloads directory, recognizing `Downloads`/`下载`/`下載` and `XDG_DOWNLOAD_DIR`; override with `downloadDir`) and **never overwrites an existing file**; `dsh_browser_screenshot`'s `savePath` uses the same admission gate.
 - The single-file limit is **256MB** (streaming, with early refusal by Content-Length); files are written directly by the browser child process. Downloads and screenshots use exclusive random temporary files and never overwrite existing `.part` or final files; filesystems supporting hard links commit atomically, otherwise an exclusive copy is used, and that fallback can leave an incomplete new file after a process crash.
-- Admission also resolves a path's **real ownership**: symlinks inside `downloadDir` cannot redirect writes outside the directory, and dangling links are refused (interpreted as “name already occupied”, not “path free”).
+- Admission also resolves a path's **real ownership**: symlinks inside `downloadDir` cannot redirect writes outside the directory, and dangling links are refused (interpreted as “name already occupied”, not “path free”). Final filenames that Windows would silently reinterpret are refused on every platform: trailing dots/spaces, alternate data streams or other Windows-invalid characters, reserved device names, and names whose meaning changes between slash and backslash separator parsing.
 
 ## Local-browser window mode
 

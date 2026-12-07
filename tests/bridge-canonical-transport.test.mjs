@@ -71,6 +71,8 @@ test('registered tools retain canonical identity through runtime, provider, host
   writeFileSync(join(directory, 'bridge.mjs'), source)
   writeFileSync(join(directory, 'guest-proxy.mjs'), readFileSync(new URL('../desktop-bridge/guest-proxy.mjs', import.meta.url)))
   writeFileSync(join(directory, 'native-guests.mjs'), readFileSync(new URL('../desktop-bridge/native-guests.mjs', import.meta.url)))
+writeFileSync(join(directory, 'download-commit.mjs'), readFileSync(new URL('../desktop-bridge/download-commit.mjs', import.meta.url)))
+writeFileSync(join(directory, 'download-electron-network.mjs'), readFileSync(new URL('../desktop-bridge/download-electron-network.mjs', import.meta.url)))
   const bridge = await import(pathToFileURL(join(directory, 'bridge.mjs')))
   const server = bridge.start()
   t.after(() => bridge.stop())
