@@ -164,6 +164,27 @@ test('a switch flipped while the plugin runs applies to the very next command', 
   }
 })
 
+
+test('download admission refuses Windows-normalized executable names, alternate streams, and device names before transfer', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-download-windows-names-'))
+  const host = makeHost()
+  const provider = new ElectronBrowserProvider(host, { downloadDir: dir })
+  const session = await provider.open('download-windows-names')
+  try {
+    for (const name of ['evil.exe.', 'evil.exe ', 'payload.txt:stream', 'CON.txt', 'NUL']) {
+      await assert.rejects(
+        () => provider.download(session, { url: 'https://a.example/program', savePath: join(dir, name) }),
+        error => error.code === 'BROWSER_DOWNLOAD_BLOCKED' && /Windows|alternate data stream|device name/.test(error.message),
+        name,
+      )
+    }
+    assert.deepEqual(host.downloads, [], 'no admitted Windows-ambiguous path reaches the carrier')
+  } finally {
+    await provider.close(session)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('download file-type policy blocks executables and extensions outside the allowlist before transfer', async () => {
   const settings = {
     ...DEFAULT_SETTINGS,

@@ -49,6 +49,9 @@ test('credential gate changes unregister and restore the auth tool without resta
     await waitFor(() => mounted.tools.has('dsh_browser_auth'), 'dsh_browser_auth re-registration')
     const auth = mounted.tools.get('dsh_browser_auth')
     assert.ok(auth !== undefined)
+    assert.match(auth.description, /in-memory handle/)
+    assert.match(auth.description, /do not survive a host restart/)
+    assert.doesNotMatch(auth.description, /restore[^\n]*after the host restarted/)
 
     await writeFile(settingsFile, JSON.stringify({ credentials: { allowRead: false }, actions: { allowCredentialWrite: false } }))
     await waitFor(() => !mounted.tools.has('dsh_browser_auth'), 'dsh_browser_auth unregistration')

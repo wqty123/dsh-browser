@@ -50,6 +50,16 @@ test('adoption compares navigation URLs in canonical form', async () => {
   state.dispose()
 })
 
+test('adoption rejects an invalid navigation URL as a typed takeover input error', async () => {
+  const state = new BrowserTakeovers(), controller = new AbortController()
+  await assert.rejects(state.adopt('owner', controller.signal, 'not a url'), error => {
+    assert.equal(error instanceof TypeError, false)
+    assert.equal(error.message, 'invalid takeover navigation URL')
+    return true
+  })
+  state.dispose()
+})
+
 test('adoption fails closed on empty, ambiguous, stopped or disposed sidebar connections', async () => {
   const state = new BrowserTakeovers(), controller = new AbortController()
   await assert.rejects(state.adopt('empty', controller.signal, undefined, 1), /active, connected/)

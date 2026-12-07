@@ -69,8 +69,7 @@ import { validateFrozenCapture } from '../browser-reference/page-script.ts'
 import { createInterface } from 'node:readline'
 import { createConnection } from 'node:net'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { writeFileNoReplace } from './file-write.ts'
-import { pageDownloadBase64, pageFetchDownloadExpression } from './page-download.ts'
+import { downloadSystemBrowserPage } from './system-browser-download.ts'
 import { electronRuntimeDiagnosticLines } from './runtime-diagnostics.ts'
 import { createRpcLineReader } from './rpc-input.ts'
 import { tmpdir } from 'node:os'
@@ -450,32 +449,25 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         const win = windowOfView(viewId)
         const entry = win?.views.get(viewId)
         if (win === undefined || entry === undefined) throw new Error(`download: unknown view ${viewId}`)
-        // Fetch the URL inside the page context (keeps cookies/login), read
-        // the body as base64, and write the file HERE — the body never
-        // crosses the RPC line protocol, so large downloads cannot balloon
-        // the parent's memory or hit the single-line cap. This also avoids
-        // Electron's download pipeline entirely (CDP debugger attach can
-        // interfere with will-download).
-        // Bounded like every other op. The evaluate awaits a page-side fetch, so a slow or
-        // unresponsive server held the serial queue open forever: handle() never settled,
-        // every later op queued behind it, and the parent's plain timeout does not restart
-        // the host.
-        const result = await withTimeout(
-          entry.webContentsView.webContents.debugger.sendCommand('Runtime.evaluate', {
-          // Stream the body through a reader so the size cap is enforced as
-          // bytes arrive — never buffer an unbounded download into memory
-          // before checking the limit (a huge URL would otherwise OOM the
-          // renderer). The declared Content-Length short-circuits large files
-          // before any body is read.
-          expression: pageFetchDownloadExpression(url),
-          awaitPromise: true,
-          returnByValue: true,
-          }) as Promise<{ result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } }>,
-          COMMAND_TIMEOUT_MS,
-          'download evaluate',
-        )
-        writeFileNoReplace(savePath, Buffer.from(pageDownloadBase64(result as Record<string, unknown>), 'base64'))
-        reply(msg.id, { ok: true, result: { path: savePath } })
+        // Fetch in a fresh isolated JavaScript world. That keeps hostile main-world monkey-patching
+        // out of the transfer while preserving the document's own browser fetch semantics exactly:
+        // cookies, CORS, redirects and its referrer policy all remain Chromium's responsibility.
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(new Error('download timed out')), COMMAND_TIMEOUT_MS)
+        const debuggerHost = entry.webContentsView.webContents.debugger
+        try {
+          const transfer = await withTimeout(
+            downloadSystemBrowserPage({
+              sendCommand: async (method, params) => await debuggerHost.sendCommand(method, params ?? {}) as Record<string, unknown>,
+            }, url, savePath, { signal: controller.signal }),
+            COMMAND_TIMEOUT_MS,
+            'download network read',
+          )
+          reply(msg.id, { ok: true, result: { path: savePath, transfer } })
+        } finally {
+          clearTimeout(timer)
+          controller.abort()
+        }
         return
       }
       case 'flushAuth': {

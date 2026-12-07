@@ -37,6 +37,20 @@ export { READ_ONLY_TOOLS, internals } from './state.ts'
 // live host is actually running, instead of inferring it from behaviour.
 try { console.log('[tool-browser] registered, surface=' + readSurface()) } catch { /* logging only */ }
 
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.keys(value as Record<string, unknown>).sort().map(key => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'undefined'
+}
+
+function failureSignature(error: unknown): string {
+  const row = error as { code?: unknown; errorClass?: unknown; message?: unknown } | undefined
+  return `${String(row?.code ?? '')}\0${String(row?.errorClass ?? '')}\0${String(row?.message ?? error)}`
+}
+
 /** Plugin name used by loader diagnostics. */
 export const name = 'tool-browser'
 /** The tool registry, browser seam, and system-prompt registry this tool layer consumes. */
@@ -67,14 +81,10 @@ export const LOAD_TOOL = 'dsh_browser_load_tools'
 
 /** Tools the model sees from the start on the default `core` surface. */
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
-  'dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_click', 'dsh_browser_type', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch',
-  'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_select', 'dsh_browser_fill', 'dsh_browser_wait',
-  'dsh_browser_content', 'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_scrape', 'dsh_browser_screenshot',
-  'dsh_browser_do', 'dsh_browser_state', 'dsh_browser_challenge',
-  'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_answer',
-  'dsh_browser_list_tabs', 'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_back',
-  'dsh_browser_reference_capture', 'dsh_browser_reference_reveal', 'dsh_browser_reference_list',
-  'dsh_browser_request_takeover', 'dsh_browser_login_status', 'dsh_browser_help',
+  'dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot',
+  'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait',
+  'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact',
+  'dsh_browser_request_takeover', 'dsh_browser_help',
 ])
 
 /**
@@ -83,11 +93,24 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
  * prompt-prefix cacheability. Any tool not named here or in CORE_TOOLS belongs to `more`.
  */
 export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
-  forms: ['dsh_browser_checkout_evidence', 'dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_hover', 'dsh_browser_dialog', 'dsh_browser_click_sequence'],
-  navigation: ['dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_download'],
-  debug: ['dsh_browser_execute', 'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor'],
-  session: ['dsh_browser_task_question', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_shortcuts'],
+  interaction: ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_type', 'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_fill', 'dsh_browser_check', 'dsh_browser_select', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_hover', 'dsh_browser_click_sequence', 'dsh_browser_pointer', 'dsh_browser_drag'],
+  locate: ['dsh_browser_find', 'dsh_browser_locate'],
+  forms: ['dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_dialog', 'dsh_browser_checkout_evidence'],
+  navigation: ['dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_list_tabs', 'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_download'],
+  debug: ['dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor', 'dsh_browser_challenge'],
+  session: ['dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_answer', 'dsh_browser_task_question', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_shortcuts', 'dsh_browser_reference_capture', 'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_login_status'],
   more: [],
+}
+
+/** Short model-facing meaning of each loadable group; exact names are returned after loading. */
+const TOOL_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
+  interaction: 'click/type/form/pointer input',
+  locate: 'text/visual lookup',
+  forms: 'uploads/dialogs/checkout evidence',
+  navigation: 'tabs/history/downloads',
+  debug: 'console/network/assertions',
+  session: 'tasks/sign-in/references/permissions',
+  more: 'rest',
 }
 
 /**
@@ -95,10 +118,10 @@ export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
  * description, runtime CHALLENGE banners, and SKILL.md so unrelated conversations do not pay for
  * a long global manual or inherit cross-plugin behavior rules.
  */
-const CORE_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Batch fixed steps with dsh_browser_do; use dsh_browser_code for loops/branching/parallel reads (under PTC, call it through run_code). For long work use dsh_browser_task_start/status/steer/stop. Load extra groups via dsh_browser_load_tools and follow any CHALLENGE banner.'
+const CORE_PROMPT = 'Use dsh_browser_snapshot or dsh_browser_a11y refs in dsh_browser_do; after actions reuse state.refs. Use dsh_browser_web_fetch for public URLs without login state. Use dsh_browser_code only when deterministic tools fail (help topic=code). Write partial artifacts early as evidence, not deliverables. Load extras with dsh_browser_load_tools; follow CHALLENGE banners.'
 
 /** Minimal static routing hint for the `tools` surface. */
-const TOOLS_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Prefer dsh_browser_a11y or dsh_browser_snapshot to locate targets, dsh_browser_fill for forms, dsh_browser_scrape for lists, dsh_browser_do for multi-step runs, and dsh_browser_assert or dsh_browser_console/network to verify; follow any CHALLENGE banner.'
+const TOOLS_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Prefer dsh_browser_a11y or dsh_browser_snapshot to locate targets, dsh_browser_input for forms, dsh_browser_scrape for lists, dsh_browser_do for multi-step runs, and dsh_browser_assert or dsh_browser_console/network to verify; use returned state.refs before re-observing after actions; follow any CHALLENGE banner.'
 
 /** Register all browser tools with `ctx.tools`. */
 export function apply(ctx: Context, config: Config = {}): void {
@@ -281,13 +304,34 @@ export function apply(ctx: Context, config: Config = {}): void {
               throw new BrowserToolError('Browser tab is awaiting human takeover. Agent browser actions are refused until the human confirms completion or skips the request.', 'BROWSER_TAKEOVER_PENDING')
             }
           }
+          const repeatKey = `${owner}\0${name}`
+          const argsKey = canonicalJson(args)
+          const priorFailure = state.repeatedFailuresByTaskTool.get(repeatKey)
+          if (priorFailure !== undefined && priorFailure.count >= 2 && priorFailure.signature.startsWith(argsKey + '\0')) {
+            (() => {
+              const error = new BrowserToolError(`repeated_failure: ${name} already failed twice with identical arguments and the same error. Do not retry it unchanged; re-observe the page, change the target/input, or ask the human. Previous error: ${priorFailure.message}`, 'BROWSER_REPEATED_FAILURE')
+              Object.defineProperty(error, 'errorClass', { value: 'repeated_failure', configurable: true })
+              throw error
+            })()
+          }
           try {
             const value = await execute(args, withExecutionSnapshot(exec, invocationSnapshot))
+            if (['dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_find'].includes(name)) {
+              for (const key of [...state.repeatedFailuresByTaskTool.keys()]) if (key.startsWith(`${owner}\0`)) state.repeatedFailuresByTaskTool.delete(key)
+            }
+            state.repeatedFailuresByTaskTool.delete(repeatKey)
             const failure = resultFailure(value)
             await finish(failure === undefined ? 'ok' : 'error', failure)
             return value
           } catch (error) {
             const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
+            const signature = `${argsKey}\0${failureSignature(converted)}`
+            const prior = state.repeatedFailuresByTaskTool.get(repeatKey)
+            if (!(converted instanceof Error && converted.message.includes('stale_observation:'))) state.repeatedFailuresByTaskTool.set(repeatKey, {
+              signature,
+              count: prior?.signature === signature ? prior.count + 1 : 1,
+              message: converted instanceof Error ? converted.message : String(converted),
+            })
             await finish('error', converted)
             throw converted
           }
@@ -402,12 +446,12 @@ export function apply(ctx: Context, config: Config = {}): void {
   if (surface === 'core') {
     const grouped = new Set(Object.values(TOOL_GROUPS).flat())
     const members = (group: string): string[] => group === 'more'
-      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name) && compatibleVisible(name)).sort()
+      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name)).sort()
       : (TOOL_GROUPS[group] ?? []).filter(name => catalog.has(name))
     try {
       const loader = defineTool({
         name: LOAD_TOOL,
-        description: `Load more browser tools by group; they stay available for the rest of the run. Groups: ${Object.entries(TOOL_GROUPS).map(([group, names]) => `${group} (${group === 'more' ? 'every other browser tool' : names.map(name => name.slice('dsh_browser_'.length)).join(', ')})`).join('; ')}. dsh_browser_code can call catalog actions without loading them, subject to the same compatibility and settings gates.`,
+        description: `Load optional browser tool groups for the rest of the run: ${Object.keys(TOOL_GROUPS).map(group => `${group}=${TOOL_GROUP_SUMMARIES[group] ?? group}`).join('; ')}. dsh_browser_code can still call gated catalog actions.`,
         parameters: {
           groups: { type: 'array', items: { type: 'string', enum: Object.keys(TOOL_GROUPS) }, required: true, description: 'Groups to load.' },
         },

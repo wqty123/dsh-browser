@@ -1,7 +1,7 @@
 /**
  * Page-side DOM traversal shared by every page script that looks elements up.
  *
- * Browser Use reads into same-origin iframes and open shadow roots; a lookup that only asks
+ * Page lookup reads into same-origin iframes and open shadow roots; a lookup that only asks
  * `document` misses what the snapshot just listed. Inject {@link DEEP_DOM_SOURCE} at the top of a
  * page script, then use `__dshRoots()`, `__dshQuery(selector)` and `__dshQueryAll(selector)`.
  * Cross-origin frames and closed shadow roots stay opaque, as the browser requires.

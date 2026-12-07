@@ -7,7 +7,6 @@ import { createRequire } from 'node:module'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join } from 'node:path'
-import ts from 'typescript'
 import { handleGuest } from '../src/host/guest-route.ts'
 import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
 import { GuestStorage } from '../src/host/guest-storage.ts'
@@ -42,11 +41,6 @@ test('real Chromium opaque Web guest: human login, sidebar completion, fresh sna
         const css = await readFile(id, 'utf8')
         const names = Object.fromEntries([...css.matchAll(/\.([a-zA-Z][\w-]*)/gu)].map(match => [match[1], match[1]]))
         return { code: `const style=document.createElement('style');style.textContent=${JSON.stringify(css)};document.head.append(style);export default ${JSON.stringify(names)}`, moduleType: 'js' }
-      },
-      transform(code, id) {
-        if (id.endsWith('.tsx')) return ts.transpileModule(code, { compilerOptions: {
-          jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
-        } }).outputText
       },
     }],
   })

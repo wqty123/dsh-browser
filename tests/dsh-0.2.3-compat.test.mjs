@@ -25,9 +25,9 @@ test('tool failures carry a stable HarnessError code; cancellations and existing
   const wrapped = toBrowserToolError(new TypeError('page closed'))
   assert.ok(wrapped instanceof HarnessError)
   assert.equal(wrapped.code, 'BROWSER_TOOL_FAILED')
-  assert.equal(wrapped.message, 'page closed', 'the model sees the same message')
+  assert.ok(wrapped.message.startsWith('page closed\nerrorEvidence='), 'the model keeps the original message first and gets machine-readable recovery evidence')
   assert.ok(wrapped.cause instanceof TypeError)
-  assert.equal(toBrowserToolError('plain').message, 'plain')
+  assert.ok(toBrowserToolError('plain').message.startsWith('plain\nerrorEvidence='))
   const coded = toBrowserToolError(Object.assign(new Error('old bridge'), { code: 'BROWSER_BRIDGE_VERSION_MISMATCH' }))
   assert.ok(coded instanceof HarnessError)
   assert.equal(coded.code, 'BROWSER_BRIDGE_VERSION_MISMATCH', 'an existing code is kept')
@@ -173,7 +173,7 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     assert.equal(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'), original, 'restore is byte-identical')
 
     const target = join(copy, 'lib', 'client.js')
-    for (const revision of [1, 2, 3, 4, 6, 7]) {
+    for (const revision of [1, 2, 3, 4, 6, 7, 8]) {
       const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', `v023-alpha3-revision${revision}.json.gz`))).toString('utf8'))
       const previousTarget = previous.targets.find(item => item.id === 'client')
       writeFileSync(target, patchText(original, previousTarget))

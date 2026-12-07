@@ -91,6 +91,8 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         const source = init && requestInit.some(name => init[name] !== undefined) ? init : isRequest ? input : {};
         refererHeaders((name, value) => headers.set(name, value), source.referrer === '' ? 'no-referrer' : source.referrerPolicy || '');
         const options = Object.assign({}, init, { headers, mode: 'cors', credentials: 'omit' });
+        const body = init && init.body !== undefined ? init.body : isRequest ? input : undefined;
+        credentialNetwork((init && init.method) || (isRequest ? input.method : undefined) || source.method || 'GET', body);
         return nativeFetch(isRequest ? new Request(new URL(url, location.href), input) : url, options);
       } catch (error) { return Promise.reject(error); }
     };
@@ -100,9 +102,11 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     const send = XMLHttpRequest.prototype.send;
     const header = XMLHttpRequest.prototype.setRequestHeader;
     const names = new WeakMap();
+    const methods = new WeakMap();
     XMLHttpRequest.prototype.open = function(method, url, ...args) {
       const result = open.call(this, method, toProxy(url), ...args);
       names.set(this, new Set());
+      methods.set(this, String(method || 'GET').toUpperCase());
       attempt(() => this.setRequestHeader('x-dsh-guest-sub', '1'));
       attempt(() => refererHeaders((name, value) => this.setRequestHeader(name, value)));
       return result;
@@ -115,6 +119,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     };
     XMLHttpRequest.prototype.send = function(...args) {
       this.withCredentials = false;
+      credentialNetwork(methods.get(this) || 'GET', args[0]);
       header.call(this, 'x-dsh-guest-headers', [...(names.get(this) || [])].join(','));
       return send.apply(this, args);
     };
@@ -440,6 +445,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     rewriteTree(document.documentElement);
   });
   attempt(() => document.addEventListener('click', event => {
+    attempt(() => noteCredentialIntent(event.target));
     attempt(() => {
       let node = event.target;
       while (node && node.tagName !== 'A') node = node.parentNode;
@@ -466,26 +472,152 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       location.assign(toProxy(href));
     });
   }, true));
-  const captureCredential = form => {
+  let credentialIntent;
+  let lastCredentialCapture;
+  const credentialInputs = scope => {
+    const root = scope && typeof scope.querySelectorAll === 'function' ? scope : document;
+    if (!root || typeof root.querySelectorAll !== 'function') return [];
+    const inputs = [...root.querySelectorAll('input')];
+    try {
+      if (root !== document && root.elements) for (const input of root.elements) if (!inputs.includes(input)) inputs.push(input);
+    } catch { /* A form-like object without iterable elements still uses its tree inputs. */ }
+    return inputs;
+  };
+  const credentialSnapshot = scope => {
+    const inputs = credentialInputs(scope);
+    const passwords = inputs.filter(input => String(input.type || '').toLowerCase() === 'password' && !input.disabled && !input.readOnly && input.value !== '');
+    if (passwords.length !== 1) return undefined;
+    const password = passwords[0];
+    if (autoFilledPasswords.has(password)) return undefined;
+    const textish = input => {
+      const type = String(input.type || 'text').toLowerCase();
+      return !input.disabled && !input.readOnly && !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(type);
+    };
+    const hint = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').toLowerCase();
+    const hinted = input => /user|email|account|login/.test(hint(input));
+    const usable = inputs.filter(textish);
+    let user = usable.find(hinted) || usable[0];
+    if (user === undefined && scope !== document && typeof document.querySelectorAll === 'function') {
+      const outside = [...document.querySelectorAll('input')].filter(input => !inputs.includes(input) && textish(input));
+      user = outside.find(hinted) || outside[0];
+    }
+    const username = String(user && user.value || '').trim();
+    const secret = String(password.value || '');
+    if (username === '' || secret === '' || username.length > 512 || secret.length > 1024) return undefined;
+    return { username, secret };
+  };
+  const captureCredential = (scope, stored) => {
     try {
       // A nested guest's parent is another embedder, not the browser chrome. Forwarding a
       // password upward there would disclose it to that embedder, so nested logins are not captured.
       if (parent !== top) return;
-      const passwords = [...form.querySelectorAll('input[type="password"]')].filter(input => !input.disabled && !input.readOnly && input.value !== '');
-      if (passwords.length !== 1) return;
-      const password = passwords[0];
-      if (autoFilledPasswords.has(password)) return;
-      const textish = input => {
-        const type = String(input.type || 'text').toLowerCase();
-        return !input.disabled && !input.readOnly && !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(type);
-      };
-      const hint = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').toLowerCase();
-      const inputs = [...form.querySelectorAll('input')].filter(textish);
-      const user = inputs.find(input => /user|email|account|login/.test(hint(input))) || inputs[0];
-      const username = String(user && user.value || '').trim();
-      const secret = String(password.value || '');
-      if (username === '' || secret === '' || username.length > 512 || secret.length > 1024) return;
-      parent.postMessage({ type: 'dsh.browser.guest.credentials.candidate', loadId, documentId, url: real, username, password: secret }, '*');
+      const credential = stored || credentialSnapshot(scope);
+      if (credential === undefined) return;
+      const now = Date.now();
+      if (lastCredentialCapture && lastCredentialCapture.username === credential.username
+        && lastCredentialCapture.secret === credential.secret && now - lastCredentialCapture.at < 2000) return;
+      lastCredentialCapture = { username: credential.username, secret: credential.secret, at: now };
+      parent.postMessage({ type: 'dsh.browser.guest.credentials.candidate', loadId, documentId, url: real, username: credential.username, password: credential.secret }, '*');
+    } catch { /* Credential capture is best-effort and must never break login. */ }
+  };
+  const credentialScope = control => {
+    let node = control;
+    for (let depth = 0; node && depth < 12; depth += 1) {
+      if (node.tagName === 'FORM') return node;
+      node = node.parentNode;
+    }
+    return document;
+  };
+  const credentialActivator = target => {
+    let node = target;
+    for (let depth = 0; node && depth < 8; depth += 1) {
+      const tag = String(node.tagName || '').toUpperCase();
+      const type = String(node.type || '').toLowerCase();
+      const role = String((node.getAttribute && node.getAttribute('role')) || '').toLowerCase();
+      if (!(tag === 'BUTTON' || tag === 'A' || role === 'button' || (tag === 'INPUT' && ['submit', 'button', 'image'].includes(type)))) {
+        node = node.parentNode;
+        continue;
+      }
+      const label = [node.textContent, node.value, node.name, node.id, node.title, typeof node.className === 'string' ? node.className : '', node.getAttribute && node.getAttribute('aria-label')].join(' ');
+      const words = label.toLowerCase();
+      const confident = ['submit', 'image'].includes(type) || ['login', 'log in', 'signin', 'sign in', 'continue', 'next', 'submit', '\u767b\u5f55', '\u767b\u5165', '\u767b\u9646'].some(word => words.includes(word));
+      return { control: node, confident };
+    }
+    return undefined;
+  };
+  const noteCredentialIntent = target => {
+    try {
+      const activation = credentialActivator(target);
+      if (activation === undefined) return;
+      const scope = credentialScope(activation.control);
+      const credential = credentialSnapshot(scope);
+      if (credential === undefined) return;
+      credentialIntent = { credential, confident: activation.confident, at: Date.now() };
+    } catch { /* Credential capture is best-effort and must never break login. */ }
+  };
+  const noteCredentialKey = event => {
+    try {
+      if (!event || !['Enter', 'NumpadEnter'].includes(String(event.key || ''))) return;
+      const target = event.target;
+      const tag = String(target && target.tagName || '').toUpperCase();
+      if (!['INPUT', 'TEXTAREA'].includes(tag)) return;
+      const scope = credentialScope(target);
+      const credential = credentialSnapshot(scope);
+      if (credential === undefined) return;
+      credentialIntent = { credential, confident: true, at: Date.now() };
+    } catch { /* Credential capture is best-effort and must never break login. */ }
+  };
+  const credentialBodyText = body => {
+    try {
+      if (typeof body === 'string') return body;
+      if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return body.toString();
+      if (typeof FormData !== 'undefined' && body instanceof FormData) return [...body.entries()].map(([, value]) => typeof value === 'string' ? value : '').join(' ');
+      if (typeof ArrayBuffer !== 'undefined' && body instanceof ArrayBuffer && typeof TextDecoder !== 'undefined') return new TextDecoder().decode(body);
+      if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(body) && typeof TextDecoder !== 'undefined') return new TextDecoder().decode(body);
+    } catch { /* Unsupported bodies simply cannot confirm the credential. */ }
+    return '';
+  };
+  const credentialBodyConfirms = (body, credential) => {
+    const text = credentialBodyText(body);
+    if (text === '') return false;
+    const encoded = value => {
+      const escaped = encodeURIComponent(value);
+      return [value, escaped, escaped.replace(/%20/g, '+')];
+    };
+    return encoded(credential.secret).some(value => value !== '' && text.includes(value))
+      || encoded(credential.username).some(value => value !== '' && text.includes(value));
+  };
+  const credentialNetwork = (method, body) => {
+    try {
+      if (!['POST', 'PUT', 'PATCH'].includes(String(method || 'GET').toUpperCase())) return;
+      const intent = credentialIntent;
+      if (intent === undefined || Date.now() - intent.at > 5000) return;
+      if (intent.confident) {
+        credentialIntent = undefined;
+        captureCredential(undefined, intent.credential);
+        return;
+      }
+      if (credentialBodyConfirms(body, intent.credential)) {
+        credentialIntent = undefined;
+        captureCredential(undefined, intent.credential);
+        return;
+      }
+      // A Request body is stream-shaped and cannot be inspected synchronously. Clone it before
+      // fetch consumes it, then keep the click intent unless the body really carries the login.
+      if ((typeof Request !== 'undefined' && body instanceof Request && typeof body.clone === 'function')
+        || (body && typeof body.text === 'function')) {
+        const readable = typeof Request !== 'undefined' && body instanceof Request ? body.clone() : body;
+        try {
+          readable.text().then(text => {
+            try {
+              if (credentialIntent !== intent || Date.now() - intent.at > 5000) return;
+              if (!credentialBodyConfirms(text, intent.credential)) return;
+              credentialIntent = undefined;
+              captureCredential(undefined, intent.credential);
+            } catch { /* Credential capture is best-effort and must never break login. */ }
+          }, () => {});
+        } catch { /* Unsupported bodies simply cannot confirm the credential. */ }
+      }
     } catch { /* Credential capture is best-effort and must never break login. */ }
   };
   const prepareForm = (form, submitter) => {
@@ -515,6 +647,9 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     if (submitter && submitter.hasAttribute('formtarget')) submitter.setAttribute('formtarget', '_self');
     return false;
   };
+  attempt(() => document.addEventListener('keydown', event => {
+    attempt(() => noteCredentialKey(event));
+  }, true));
   attempt(() => document.addEventListener('submit', event => {
     attempt(() => {
       if (!event.target || event.target.tagName !== 'FORM') return;

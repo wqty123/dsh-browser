@@ -92,7 +92,7 @@ import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
 import { registerCompatibilityHostProbes } from '../compat/host-probes.ts'
 import { electronCompatibilityHostProbes } from './compatibility-probes.ts'
 import { SettingsExecutionAuthority } from '../compat/execution-authority.ts'
-import { compatibilityInventory, notifyCompatibilityFactsChanged } from '../compat/tool-runtime.ts'
+import { compatibilityHashReader, notifyCompatibilityFactsChanged } from '../compat/tool-runtime.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
 import { createShortcutStore, type ShortcutSettings } from '../host/startpage-shortcuts.ts'
 import { createReferenceService, setReferenceCaptureActionHandler } from '../browser-reference/service.ts'
@@ -197,7 +197,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     persistentAudit.append(receipt)
     persistentAudit.prune()
   })
-  const execution = new SettingsExecutionAuthority({ settings: () => settings.get(), capabilityHash: compatibilityInventory()?.cacheKey ?? 'capability-probe-unavailable' })
+  const capabilityHash = compatibilityHashReader()
+  ctx.effect(() => () => capabilityHash.dispose(), 'dsh-builtin-browser: compatibility capability hash')
+  const execution = new SettingsExecutionAuthority({ settings: () => settings.get(), capabilityHash: capabilityHash.read })
 
   /**
    * The provider currently serving `ctx.browser`, kept for diagnostics only.
@@ -409,7 +411,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           // a silent sidebar tab made the person act on an unrelated page (issue #103), and a bare
           // "no target" made the caller retry a takeover that cannot succeed (issue #115).
           unavailableReason: () => adoptedCarrier === host && host.headlessView(target.tabId)
-            ? 'Browser takeover needs a visible window, but this Chrome/Edge session is running headless. Launch it with a window (browser.headless = windowed) and retry.'
+            ? 'Browser takeover needs a visible window, but this Chrome/Edge session is running headless. Do not retry takeover here: use browser-outside public fetch, site APIs, search/archive/reader copies, or other fallback evidence and report the block. In an interactive deployment, launch with a window (browser.headless = windowed).'
             : undefined,
         })), { exclusive: false })
       } else if (host instanceof RemoteElectronViewHost) {

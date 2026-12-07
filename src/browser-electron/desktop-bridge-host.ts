@@ -6,7 +6,7 @@ import { bridgeEndpointPath } from '../host/paths.ts'
 import { randomUUID } from 'node:crypto'
 import { readTabHandle, resolveSessionHandle, resolveTabHandle, sessionWireId, tabWireId, type BrowserSessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import type { CommandOptions, ElectronBrowserViewHost, ElectronViewHandle, BrowserUserAction } from './provider.ts'
-import type { CarrierPage, CarrierLossReason } from '../browser/types.ts'
+import type { BrowserDownloadNetworkEvidence, CarrierPage, CarrierLossReason } from '../browser/types.ts'
 import { BridgeVersionError, bridgePackageError, isBridgeVersionMismatch } from '../bridge-compatibility.ts'
 
 export { bridgeEndpointPath }
@@ -165,6 +165,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
         await this.guestFor(id)
         const answer = await this.connection.call({ op: 'download', handle: id, url, savePath }, CARRIER_DOWNLOAD_TIMEOUT_MS)
         if (answer.ok !== true) throw new Error(`dsh-builtin-browser: sidebar download failed: ${String(answer.error)}`)
+        return answer.transfer as BrowserDownloadNetworkEvidence | undefined
       },
       sendCommand: async (method, params, options) => {
         const url = method === 'Page.navigate' ? String(params?.url ?? '') : undefined

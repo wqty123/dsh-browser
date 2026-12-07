@@ -3,7 +3,7 @@ import './helpers/register-fixture-compat-probes.mjs'
 // every helper goes through the same registered tool (gates, sessions, rendering) as before.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -51,13 +51,14 @@ function mount(overrides = {}, config = {}, services = {}) {
 
 test('the default surface is the core tools, the loader and the code tool', async () => {
   const { tools, exec } = mount()
-  for (const name of ['dsh_browser_open', 'dsh_browser_click', 'dsh_browser_do', 'dsh_browser_reference_capture', 'dsh_browser_request_takeover', 'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_code', 'dsh_browser_load_tools']) assert.ok(tools.has(name), name)
-  assert.equal(tools.has('dsh_browser_network'), false)
+  for (const name of ['dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot', 'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact', 'dsh_browser_request_takeover', 'dsh_browser_help', 'dsh_browser_code', 'dsh_browser_load_tools']) assert.ok(tools.has(name), name)
+  for (const name of ['dsh_browser_click', 'dsh_browser_type', 'dsh_browser_network', 'dsh_browser_task_start', 'dsh_browser_reference_capture']) assert.equal(tools.has(name), false, `${name} stays out of the default core`)
   const value = await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)
   assert.ok(value.loaded.includes('dsh_browser_network') && tools.has('dsh_browser_network'))
   assert.deepEqual((await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)).loaded, [])
-  const more = await tools.get('dsh_browser_load_tools').execute({ groups: ['forms', 'navigation', 'session', 'more'] }, exec)
+  const more = await tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'locate', 'forms', 'navigation', 'session', 'more'] }, exec)
   assert.ok(more.available.length > 0)
+  assert.ok(tools.has('dsh_browser_click') && tools.has('dsh_browser_task_start') && tools.has('dsh_browser_reference_capture'))
   const { tools: all } = mount({}, { surface: 'tools' })
   for (const name of all.keys()) assert.ok(tools.has(name), `${name} is reachable by loading a group`)
   await assert.rejects(tools.get('dsh_browser_load_tools').execute({ groups: ['nope'] }, exec), /must be one of|unknown tool group/)
@@ -132,7 +133,8 @@ test('one code call batches open, click, type, press, read and js', async () => 
   // Action tools also probe the page through execute to verify effects; the order of the actions is what matters.
   assert.deepEqual(calls.map(([name]) => name).filter(name => name !== 'execute'), ['openUrl', 'click', 'type', 'key', 'content'])
   assert.deepEqual(calls.find(([name]) => name === 'click')[1].target, { by: 'text', value: 'Sign in' })
-  assert.match(calls.at(-1)[1].script, /return \(1 \+ 1\)/)
+  const userExecutes = calls.filter(([name, request]) => name === 'execute' && request?.trustedInternal !== true)
+  assert.match(userExecutes.at(-1)[1].script, /return \(1 \+ 1\)/)
   assert.match(value.output, /read # Example/)
   assert.match(value.output, /"data"/)
 })
@@ -201,6 +203,16 @@ test('dsh_browser_do stops before later input when a step reaches a challenge', 
 })
 
 
+test('dsh_browser_do treats an attempted input step as a possible side effect when it fails', async () => {
+  const { tools, exec } = mount({
+    click: async () => { throw new Error('click acknowledgement timed out') },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({ steps: [{ tap: 'Go' }] }, exec)
+  assert.equal(value.ok, false)
+  assert.equal(value.sideEffectMayHaveHappened, true)
+})
+
 test('dsh_browser_do stops when the challenge probe consumes the remaining batch budget', async () => {
   let clicks = 0
   const { tools, exec } = mount({
@@ -212,6 +224,148 @@ test('dsh_browser_do stops when the challenge probe consumes the remaining batch
   assert.equal(value.ok, false)
   assert.equal(clicks, 0)
   assert.match(value.reason, /budget .* exhausted/)
+})
+
+
+test('dsh_browser_read_artifact reads bounded workspace windows and refuses outside paths', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'dsh-artifact-window-'))
+  mkdirSync(join(cwd, '.dsh-browser'), { recursive: true })
+  writeFileSync(join(cwd, '.dsh-browser', 'artifact.txt'), 'abcdefghijklmnopqrstuvwxyz')
+  const { tools } = mount()
+  const exec = { agent: { id: 'artifact-owner', session: { header: { cwd } } } }
+  const first = await tools.get('dsh_browser_read_artifact').execute({ path: '.dsh-browser/artifact.txt', offsetChars: 2, maxChars: 200 }, exec)
+  assert.equal(first.content, 'cdefghijklmnopqrstuvwxyz')
+  assert.equal(first.truncated, false)
+  const windowed = await tools.get('dsh_browser_read_artifact').execute({ path: '.dsh-browser/artifact.txt', offsetChars: 0, maxChars: 200 }, exec)
+  assert.equal(windowed.totalChars, 26)
+  await assert.rejects(tools.get('dsh_browser_read_artifact').execute({ path: '../outside.txt' }, exec), /path_outside_workspace/)
+})
+
+test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for later steps', async () => {
+  const { tools, exec, calls } = mount({
+    setValue: async (_session, request) => { calls.push(['setValue', request]); return { method: 'input', value: request.value, readbackVerified: true, submitted: request.submit === true } },
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'snapshot' }, { action: 'click', target: { ref: 1 } }],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.equal(value.log[0].kind, 'snapshot')
+  assert.match(value.log[0].detail, /\[1\] button: Go/)
+  assert.deepEqual(calls.find(([name]) => name === 'click')[1].target, { by: 'css', value: '#go' })
+
+  const typed = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'snapshot' }, { action: 'type', target: { ref: 1 }, text: 'abc' }],
+  }, exec)
+  assert.equal(typed.ok, true, typed.reason)
+  assert.deepEqual(calls.find(([name]) => name === 'type')[1].target, { by: 'css', value: '#go' })
+
+  const input = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'snapshot' }, { action: 'input', target: { ref: 1 }, value: 'abc', mode: 'replace' }],
+  }, exec)
+  assert.equal(input.ok, true, input.reason)
+  assert.deepEqual(calls.find(([name]) => name === 'setValue')[1].target, { by: 'css', value: '#go' })
+
+  const targetless = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'input', value: 'abc' }],
+  }, exec)
+  assert.equal(targetless.ok, true, targetless.reason)
+  const typeRequest = [...calls].reverse().find(([name]) => name === 'type')[1]
+  assert.equal('target' in typeRequest, false, 'a targetless canonical input defaults to insertion into the focused editable element')
+  assert.equal(typeRequest.keyEvents, false)
+
+  const submitted = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'snapshot' }, { action: 'input', target: { ref: 1 }, value: 'abc', mode: 'replace', submit: true }],
+  }, exec)
+  assert.equal(submitted.ok, true, submitted.reason)
+  const submitRequest = [...calls].reverse().find(([name]) => name === 'setValue')[1]
+  assert.equal(submitRequest.submit, true)
+  assert.equal(submitted.log.at(-1).ok, true)
+})
+
+
+test('dsh_browser_do stops when a requested input submission does not happen', async () => {
+  let types = 0
+  const { tools, exec } = mount({
+    setValue: async () => ({ method: 'input', value: 'abc', readbackVerified: true, submitted: false }),
+    type: async () => { types += 1; return { typed: true } },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [
+      { action: 'input', target: { by: 'css', value: '#email' }, value: 'abc', mode: 'replace', submit: true },
+      { action: 'input', value: 'later' },
+    ],
+  }, exec)
+  assert.equal(value.ok, false)
+  assert.equal(value.stoppedAt, 1)
+  assert.equal(value.completed, 0)
+  assert.equal(value.log.length, 1)
+  assert.equal(value.log[0].done, false)
+  assert.match(value.reason, /input mutation did not complete/)
+  assert.equal(types, 0, 'a failed mutation stops the batch before later input')
+})
+
+test('dsh_browser_do warns that a submitted form may have acted when a later check fails', async () => {
+  const { tools, exec } = mount({
+    setValue: async () => ({ method: 'input', value: 'abc', readbackVerified: true, submitted: true }),
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'text') return { ok: true, value: 'false' }
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [
+      { action: 'input', target: { by: 'css', value: '#email' }, value: 'abc', mode: 'replace', submit: true },
+      { action: 'check', text: 'done' },
+    ],
+  }, exec)
+  assert.equal(value.ok, false)
+  assert.equal(value.sideEffectMayHaveHappened, true)
+})
+
+test('dsh_browser_do rejects an explicitly invalid input target instead of typing into focus', async () => {
+  let types = 0
+  const { tools, exec } = mount({ type: async () => { types += 1; return { typed: true } } })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'input', target: { by: 'css', value: '' }, value: 'abc', mode: 'insert' }],
+  }, exec)
+  assert.equal(value.ok, false)
+  assert.match(value.reason, /input target must be/)
+  assert.equal(types, 0, 'an empty explicit target is not treated as targetless input')
+})
+
+test('dsh_browser_do returns compact post-action refs without an explicit snapshot step', async () => {
+  let generation = 0
+  const { tools, exec } = mount({
+    execute: async () => {
+      generation += 1
+      return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, generation, 100]) }
+    },
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'click', target: 'Go' }],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.equal(value.log[0].pageChanged, true)
+  assert.equal(value.log[0].state.refs[0].ref, 1)
+  assert.equal(value.log[0].state.refs[0].change, 'new')
+  assert.match(value.log[0].detail, /refs e1 new button "Go"/)
 })
 
 test('dsh_browser_do does not run wait_js or scroll on a challenged page', async () => {
@@ -396,6 +550,26 @@ test('a cell past its soft deadline continues, preserves variables, and an empty
   assert.equal((await code.execute({ code: 'heldValue' }, exec)).output, '42')
 })
 
+test('cancelling after the soft deadline hard-stops the continuing cell', async () => {
+  const { tools } = mount()
+  const code = tools.get('dsh_browser_code')
+  const controller = new AbortController()
+  const exec = { agent: { id: 'continuation-cancel-owner' }, signal: controller.signal }
+  const first = await code.execute({
+    code: `const discardedState = 7\nprint('before-loop')\nwhile (true) {}`,
+    timeoutMs: 1000,
+  }, exec)
+  assert.equal(first.ok, true)
+  assert.match(first.output, /soft deadline but is still running/)
+  controller.abort()
+  const collected = await code.execute({ code: '' }, { agent: exec.agent })
+  assert.equal(collected.ok, false)
+  assert.match(collected.output, /before-loop/)
+  assert.match(collected.output, /cell cancelled; the REPL was restarted/)
+  const restarted = await code.execute({ code: 'typeof discardedState' }, { agent: exec.agent })
+  assert.equal(restarted.output, 'undefined')
+})
+
 test('a cell past its deadline keeps its output and reports the calls it completed', async () => {
   const { tools } = mount()
   const value = await tools.get('dsh_browser_code').execute({
@@ -471,7 +645,7 @@ test('scroll(x, y, dy) targets the scrollable container at (x, y) and type rejec
   await run(`await call('open', { url: 'https://example.test/', surface: 'builtin' })`)
   const scrolled = await run('await scroll(120, 240, 300)')
   assert.equal(scrolled.ok, true, scrolled.output)
-  const actionScripts = scripts.filter(script => !script.includes('__dshProbe'))
+  const actionScripts = scripts.filter(script => !script.includes('__dshProbe') && !script.includes('__dsh_agent_cursor__'))
   assert.match(actionScripts.at(-1), /elementFromPoint\(120, 240\)/)
   assert.match(actionScripts.at(-1), /top: 300/)
   const badType = await run('await type({ css: "#q" })')
@@ -492,7 +666,7 @@ test('js() treats an expression with nested returns as an expression', async () 
   await run(`await call('open', { url: 'https://example.test/', surface: 'builtin' })`)
   const value = await run('await js("[1,2].map(x => { return x * 2 })")')
   assert.equal(value.output, '[2,4]')
-  assert.match(scripts.filter(script => !script.includes('__dshProbe')).at(-1), /return \(\[1,2\]\.map/)
+  assert.match(scripts.filter(script => !script.includes('__dshProbe') && !script.includes('__dsh_agent_cursor__')).at(-1), /return \(\[1,2\]\.map/)
 })
 
 test('a call cancelled while its REPL starts runs no browser action', async () => {
@@ -520,6 +694,40 @@ test('the REPL that replaces a hard-cancelled one keeps its variables', async ()
   assert.equal((await code.execute({ code: 'fresh' }, exec)).output, '7')
 })
 
+
+test('host-runtime mistakes return exact corrective guidance', async () => {
+  const { run } = mount()
+  const page = await run('page.evaluate(() => document.title)')
+  assert.equal(page.ok, false)
+  assert.match(page.output, /no page object/)
+  assert.match(page.output, /evaluate_page\("/)
+  const win = await run('window.location.href')
+  assert.equal(win.ok, false)
+  assert.match(win.output, /window exists only inside the string/)
+  const fn = await run('await evaluate_page(() => document.title)')
+  assert.equal(fn.ok, false)
+  assert.match(fn.output, /expects the page JavaScript as a string/)
+})
+
+test('Object.keys(tools) exposes the registered browser bindings', async () => {
+  const { run } = mount()
+  const value = await run('Object.keys(tools).filter(name => name === "dsh_browser_open").length')
+  assert.equal(value.output, '1')
+})
+
+test('write_artifact writes bounded task deliverables inside the workspace', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'dsh-artifact-workspace-'))
+  const { tools } = mount()
+  const exec = { agent: { id: 'artifact-owner', session: { header: { cwd: workspace } } } }
+  const value = await tools.get('dsh_browser_code').execute({ code: 'await write_artifact("deliverables/result.json", { rows: [1, 2] }); "done"' }, exec)
+  assert.equal(value.ok, true, value.output)
+  assert.match(readFileSync(join(workspace, 'deliverables', 'result.json'), 'utf8'), /"rows": \[/)
+  const escape = await tools.get('dsh_browser_code').execute({ code: 'await write_artifact("../outside.txt", "bad")' }, exec)
+  assert.equal(escape.ok, false)
+  assert.match(escape.output, /inside the task workspace/)
+})
+
+
 test('cells become REPL cells: declarations persist and the last expression is the value', () => {
   const vars = prepare('const a = 1\nlet b = 2\na + b')
   assert.match(vars, /var a = 1/)
@@ -545,4 +753,10 @@ test('string targets map to text, CSS or XPath locators', () => {
   assert.deepEqual(targetArgs('//a[1]'), { target: { by: 'xpath', value: '//a[1]' } })
   assert.deepEqual(targetArgs({ css: '.item', index: 2 }), { target: { by: 'css', value: '.item', index: 2 } })
   assert.deepEqual(targetArgs({ x: 5, y: 6 }), { x: 5, y: 6 })
+  assert.deepEqual(targetArgs('e12'), { target: { ref: 12 } })
+  assert.deepEqual(targetArgs('ref=e3'), { target: { ref: 3 } })
+  assert.deepEqual(targetArgs('@3'), { target: { ref: 3 } })
+  assert.deepEqual(targetArgs('[ref=3]'), { target: { ref: 3 } })
+  assert.deepEqual(targetArgs('[ e3 ]'), { target: { ref: 3 } })
+  assert.deepEqual(targetArgs({ ref: 4 }), { target: { ref: 4 } })
 })

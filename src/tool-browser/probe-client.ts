@@ -4,12 +4,66 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { JsonValue } from './download-handoff.ts'
 import { CURSOR_ID } from '../browser/page-overlay.ts'
 import type { BrowserSessionId, BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
 
 export const effectProperties = {
+  ok: { type: 'boolean' as const, required: true as const, description: 'Whether the requested operation itself succeeded. For mutating tools this is the mutation; task-level outcome remains separate.' },
+  action: { type: 'string' as const, description: 'Canonical action name that produced this receipt.' },
+  target: { type: 'json' as const, description: 'Bounded evidence about the resolved target; never secret input values.' },
   verified: { type: 'boolean' as const, description: 'Whether a visible change was observed. Absent when it could not be checked.' },
+  dispatch: { type: 'string' as const, description: 'Dispatch status; dispatch=ok does not mean the task-level outcome succeeded.' },
+  pageChanged: { type: 'boolean' as const, description: 'Whether the page fingerprint changed.' },
+  navigated: { type: 'boolean' as const, description: 'Whether the page URL changed.' },
+  url: { type: 'string' as const, description: 'Current URL with credentials, fragment and query values redacted.' },
+  outcome: { type: 'string' as const, description: 'Task outcome evidence; usually unknown until observed or verified.' },
+  next: { type: 'string' as const, description: 'Machine-readable next step hint.' },
   note: { type: 'string' as const, description: 'Why the effect is uncertain.' },
+  state: {
+    type: 'object' as const,
+    additionalProperties: false,
+    description: 'Compact post-action observation: up to 8 new/changed actionable refs with kind/label/selector evidence. Present only when the page observably changed and a fresh snapshot succeeded.',
+    properties: {
+      refs: {
+        type: 'array' as const,
+        required: true as const,
+        items: {
+          type: 'object' as const,
+          additionalProperties: false,
+          properties: {
+            ref: { type: 'number' as const, required: true as const, description: 'Fresh actionable snapshot ref, immediately valid as a later target.ref.' },
+            kind: { type: 'string' as const, required: true as const },
+            label: { type: 'string' as const, required: true as const },
+            change: { type: 'string' as const, required: true as const, enum: ['new', 'changed'] },
+            selector: { type: 'string' as const },
+            frame: { type: 'boolean' as const },
+          },
+        },
+      },
+      truncated: { type: 'boolean' as const, required: true as const, description: 'True when the snapshot or the 8-ref compact diff omitted further evidence.' },
+    },
+  },
+}
+
+function fingerprintUrl(fingerprint: string | undefined): string | undefined {
+  if (fingerprint === undefined) return undefined
+  try {
+    const parsed = JSON.parse(fingerprint) as unknown
+    return Array.isArray(parsed) && typeof parsed[0] === 'string' ? parsed[0] : undefined
+  } catch { return undefined }
+}
+
+export function receiptUrl(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  try {
+    const url = new URL(value)
+    url.username = ''
+    url.password = ''
+    url.hash = ''
+    for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
+    return url.toString()
+  } catch { return value }
 }
 
 export async function pageFingerprint(browser: NonNullable<Context['browser']>, session: BrowserSessionId): Promise<string | undefined> {
@@ -38,16 +92,44 @@ export async function pageFingerprint(browser: NonNullable<Context['browser']>, 
   }
 }
 
-export async function observedEffect(browser: NonNullable<Context['browser']>, session: BrowserSessionId, before: string | undefined): Promise<{ verified?: boolean; note?: string }> {
-  const after = await pageFingerprint(browser, session)
-  if (before === undefined || after === undefined) return { note: 'The effect could not be checked.' }
-  return before !== after
-    ? { verified: true }
-    : { verified: false, note: 'No visible change observed; the effect is uncertain.' }
+/** Shared receipt for browser mutations that have no meaningful page fingerprint diff. */
+export function mutationReceipt(action: string, target: JsonValue, ok = true): { ok: boolean; action: string; target: JsonValue; dispatch: string; outcome: string; next: string } {
+  return {
+    ok,
+    action,
+    target,
+    dispatch: ok ? 'ok' : 'failed',
+    outcome: 'unknown',
+    next: ok ? 'continue' : 're-observe-or-change-target',
+  }
 }
 
-export function effectText(value: { verified?: boolean; note?: string }): string {
-  return value.verified === true ? ' Visible change observed.' : ` ${value.note ?? 'The effect could not be checked.'}`
+export async function observedEffect(browser: NonNullable<Context['browser']>, session: BrowserSessionId, before: string | undefined, receipt?: { ok?: boolean; action?: string; target?: JsonValue }): Promise<{ ok: boolean; verified?: boolean; dispatch?: string; pageChanged?: boolean; navigated?: boolean; url?: string; outcome?: string; next?: string; note?: string; action?: string; target?: JsonValue }> {
+  const ok = receipt?.ok !== false
+  const after = await pageFingerprint(browser, session)
+  if (before === undefined || after === undefined) return { ...receipt, ok, dispatch: ok ? 'ok' : 'failed', outcome: 'unknown', next: ok ? 'observe' : 're-observe-or-change-target', note: 'The effect could not be checked.' }
+  const changed = before !== after
+  const beforeUrl = fingerprintUrl(before)
+  const afterUrl = fingerprintUrl(after)
+  return {
+    ...receipt,
+    ok,
+    verified: changed,
+    dispatch: ok ? 'ok' : 'failed',
+    pageChanged: changed,
+    ...beforeUrl !== undefined && afterUrl !== undefined ? { navigated: beforeUrl !== afterUrl } : {},
+    ...afterUrl !== undefined ? { url: receiptUrl(afterUrl) } : {},
+    outcome: 'unknown',
+    next: !ok ? 're-observe-or-change-target' : changed ? 'observe' : 're-observe-or-verify-target',
+    ...changed ? {} : { note: 'No visible change observed; the effect is uncertain.' },
+  }
+}
+
+export function effectText(value: { verified?: boolean; note?: string; next?: string; state?: { refs?: unknown } }): string {
+  const base = value.verified === true ? ` Visible change observed. next=${value.next ?? 'observe'}` : ` ${value.note ?? 'The effect could not be checked.'} next=${value.next ?? 'observe'}`
+  const refs = Array.isArray(value.state?.refs) ? value.state.refs as Array<{ ref?: unknown; change?: unknown; kind?: unknown; label?: unknown }> : []
+  if (refs.length === 0) return base
+  return `${base}; refs ${refs.map(row => `e${String(row.ref)} ${String(row.change ?? 'new')} ${String(row.kind ?? 'element')} "${String(row.label ?? '').slice(0, 40)}"`).join(', ')}`
 }
 
 /** Run a script in the page and return its value as text. */

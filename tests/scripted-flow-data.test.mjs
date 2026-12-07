@@ -12,6 +12,7 @@ import { once } from 'node:events'
 import { apply } from '../lib/tool-browser/index.js'
 import { actionSummary } from '../lib/tool-browser/code-tool.js'
 import { formatDataSources } from '../lib/tool-browser/tools-debug.js'
+import { redactJsonSecrets } from '../lib/tool-browser/tools-fetch-json.js'
 import { PROBE_INSTALL_SCRIPT, probeCallScript, pageOperationScript } from '../src/browser/page-probe.ts'
 import { poll } from '../src/tool-browser/probe-client.ts'
 import { chromiumPage } from './fixtures/chromium-page.mjs'
@@ -250,4 +251,10 @@ test('Chromium: data sources, the page pulse and same-origin fetches on a real p
   await chrome.evaluate(`document.head.append(Object.assign(document.createElement('base'), { href: '/v2/' }))`)
   const based = JSON.parse(await chrome.evaluate(pageOperationScript({ operation: 'fetch', url: 'me', init: {} })))
   assert.deepEqual([based.ok, based.body], [true, '{"base":true}'], 'relative URLs resolve against <base href> as the page\'s own fetch does')
+})
+
+test('fetch_json redacts obvious JSON secret fields without deleting evidence', () => {
+  const out = redactJsonSecrets({ token: 'abc', apiKey: 'ak', clientSecret: 'cs', privateKey: 'pk', note: 'Bearer bearer-secret', nested: { access_key: 'xyz', rows: [{ password: 'pw', safe: 1 }] }, keep: 'ok' })
+  assert.equal(out.redacted, true)
+  assert.deepEqual(out.value, { token: '[redacted]', apiKey: '[redacted]', clientSecret: '[redacted]', privateKey: '[redacted]', note: 'Bearer [redacted]', nested: { access_key: '[redacted]', rows: [{ password: '[redacted]', safe: 1 }] }, keep: 'ok' })
 })

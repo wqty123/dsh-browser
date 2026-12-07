@@ -112,6 +112,7 @@ export class GuestCookieJar {
   private readonly changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void
   private readonly dirtyKeys = new Set<string>()
   private readonly beginTransaction?: () => GuestCookieTransaction
+  private expiryTimer: ReturnType<typeof setTimeout> | undefined
   constructor(changed?: (cookies: readonly StoredCookie[], changedKeys: readonly string[]) => readonly StoredCookie[] | void, saved: readonly StoredCookie[] = [], beginTransaction?: () => GuestCookieTransaction) {
     this.changed = changed
     this.beginTransaction = beginTransaction
@@ -121,16 +122,65 @@ export class GuestCookieJar {
         this.store.set(String(this.store.size), cookie)
       }
     }
+    this.scheduleExpirySweep()
   }
 
+  /**
+   * Expired records are kept here on purpose: dropping them at merge time would erase the
+   * only in-memory evidence that they exist in the backing file, and no later sweep could
+   * remove their values from it. The next sweep scrubs or evicts them and persists that.
+   */
   private replaceCookies(cookies: readonly StoredCookie[]): void {
     this.store.clear()
     for (const value of cookies) {
       const cookie = normalizeStoredCookie(value)
-      if (cookie !== undefined && (cookie.expiresAt === undefined || cookie.expiresAt > Date.now())) {
+      if (cookie !== undefined) {
         this.store.set(String(this.store.size), cookie)
       }
     }
+  }
+
+  /**
+   * Scrub or evict expired records in place, mirroring what the read path already did lazily.
+   * Returns true when memory changed, so the caller can persist the eviction instead of
+   * leaving expired values in the backing file until restart.
+   */
+  private sweepExpired(now: number): boolean {
+    let mutated = false
+    let expiredRecords = 0
+    for (const [key, value] of this.store) {
+      const cookie = normalizeStoredCookie(value)
+      if (cookie === undefined) {
+        this.store.delete(key)
+        continue
+      }
+      if (cookie.expiresAt === undefined || cookie.expiresAt > now) continue
+      expiredRecords++
+      if (expiredRecords > MAX_EXPIRED_COOKIE_RECORDS) {
+        this.store.delete(key)
+        mutated = true
+      } else if (cookie.value !== '') {
+        this.store.set(key, { ...cookie, value: '' })
+        mutated = true
+      }
+    }
+    return mutated
+  }
+
+  private scheduleExpirySweep(): void {
+    if (this.expiryTimer !== undefined) clearTimeout(this.expiryTimer)
+    this.expiryTimer = undefined
+    let nearest: number | undefined
+    for (const value of this.store.values()) {
+      if (value.expiresAt !== undefined && value.expiresAt > Date.now() && (nearest === undefined || value.expiresAt < nearest)) nearest = value.expiresAt
+    }
+    if (nearest === undefined) return
+    this.expiryTimer = setTimeout(() => {
+      this.expiryTimer = undefined
+      if (this.sweepExpired(Date.now())) this.save()
+      this.scheduleExpirySweep()
+    }, Math.min(nearest - Date.now() + 500, 2_147_483_647))
+    ;(this.expiryTimer as { unref?: () => void }).unref?.()
   }
 
   private save(): boolean {
@@ -138,9 +188,9 @@ export class GuestCookieJar {
     const changedKeys = [...this.dirtyKeys]
     const merged = this.changed([...this.store.values()].filter(cookie => cookie.expiresAt === undefined || cookie.expiresAt > Date.now()), changedKeys)
     for (const key of changedKeys) this.dirtyKeys.delete(key)
-    if (merged === undefined) return false
-    this.replaceCookies(merged)
-    return true
+    if (merged !== undefined) this.replaceCookies(merged)
+    this.scheduleExpirySweep()
+    return merged !== undefined
   }
 
   setCookies(target: URL, values: readonly string[], script = false): void {
@@ -254,20 +304,12 @@ export class GuestCookieJar {
 
   getCookieHeader(target: URL, script = false, context?: { readonly site: URL; readonly topLevel: boolean; readonly method: string }): string | undefined {
     const now = Date.now()
+    if (this.sweepExpired(now)) this.save()
     const matched: StoredCookie[] = []
-    let expiredRecords = 0
-    for (const [key, value] of this.store) {
+    for (const [, value] of this.store) {
       const cookie = normalizeStoredCookie(value)
-      if (cookie === undefined) {
-        this.store.delete(key)
-        continue
-      }
-      if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) {
-        expiredRecords++
-        if (expiredRecords > MAX_EXPIRED_COOKIE_RECORDS) this.store.delete(key)
-        else if (cookie.value !== '') this.store.set(key, { ...cookie, value: '' })
-        continue
-      }
+      if (cookie === undefined) continue
+      if (cookie.expiresAt !== undefined && cookie.expiresAt <= now) continue
       if ((cookie.hostOnly ? cookie.domain !== target.hostname : !domainMatches(target.hostname, cookie.domain))
         || (cookie.secure && target.protocol !== 'https:')
         || (script && cookie.httpOnly)

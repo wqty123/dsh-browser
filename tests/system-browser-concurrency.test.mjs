@@ -50,7 +50,32 @@ test('different tasks concurrently claim different browser targets', async () =>
     await Promise.all([a, b, c].map(session => provider.execute(session, { script: '1' })))
     assert.equal(browser.attached.length, 3)
     assert.equal(new Set(browser.attached).size, 3, 'no page belongs to two tasks')
-    assert.equal(browser.created.length, 2, 'the one startup page is adopted exactly once')
+    assert.equal(browser.created.length, 3, 'every task receives its own fresh page')
+  } finally {
+    host.dispose()
+    await browser.kill()
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test('an attached browser never makes its personal page the implicit automation context', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'dsh-attach-personal-page-'))
+  const personal = { targetId: 'personal-page', type: 'page', url: 'https://personal.example/account' }
+  const browser = createFakeBrowser({ browserName: 'Chrome/156', pages: [personal] })
+  await browser.listen()
+  writeFileSync(join(folder, 'DevToolsActivePort'), String(browser.port) + '\n')
+  const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'never-spawned' }, folder)
+  try {
+    await host.listPages()
+    await host.createView().sendCommand('Runtime.evaluate', { expression: '1' })
+    assert.equal(browser.created.length, 1, 'the agent receives its own blank page')
+    assert.deepEqual(browser.attached, [browser.created[0]])
+    assert.equal(browser.attached.includes(personal.targetId), false, 'the personal page is untouched')
+
+    const explicit = tabWireId({ owner: 'task-a', session: 'main', tab: `page:${personal.targetId}` })
+    const adopted = await host.adoptPage(explicit)
+    assert.equal(browser.attached.includes(personal.targetId), true, 'an explicit handoff still adopts the personal page')
+    host.destroyView(adopted)
   } finally {
     host.dispose()
     await browser.kill()
@@ -81,7 +106,7 @@ test('an ephemeral profile with unverified process ownership is retained even af
   }
 })
 
-test('a refused attach does not block the next task or permanently claim the blank page', async () => {
+test('a refused attach does not block the next task or reuse a pre-existing page', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'dsh-refused-attach-'))
   const browser = createFakeBrowser({ browserName: 'Chrome/156', blanks: ['startup-blank'], failAttaches: 1 })
   await browser.listen()
@@ -96,8 +121,8 @@ test('a refused attach does not block the next task or permanently claim the bla
     assert.equal(results[0].status, 'rejected')
     assert.match(results[0].reason.message, /attach refused/)
     assert.equal(results[1].status, 'fulfilled')
-    assert.deepEqual(browser.attached, ['startup-blank', 'startup-blank'])
-    assert.deepEqual(browser.created, [])
+    assert.equal(browser.created.length, 2, 'each attempt creates a fresh target; no pre-existing blank is reused')
+    assert.deepEqual(browser.attached, browser.created)
   } finally {
     host.dispose()
     await browser.kill()

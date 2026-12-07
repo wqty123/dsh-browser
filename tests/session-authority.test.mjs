@@ -231,8 +231,24 @@ test('tools: agent dispose closes the task session and reads then require an exp
 test('tools: repeated reset_session closes once with pages released', async () => {
   const { run, calls } = mount()
   await run('open', { url: 'https://example.com/', surface: 'builtin' })
-  assert.deepEqual(await run('reset_session'), { reset: true })
-  assert.deepEqual(await run('reset_session'), { reset: true })
+  assert.deepEqual(await run('reset_session'), {
+    reset: true,
+    ok: true,
+    action: 'reset_session',
+    target: 'session',
+    dispatch: 'ok',
+    outcome: 'unknown',
+    next: 'continue',
+  })
+  assert.deepEqual(await run('reset_session'), {
+    reset: true,
+    ok: true,
+    action: 'reset_session',
+    target: 'session',
+    dispatch: 'ok',
+    outcome: 'unknown',
+    next: 'continue',
+  })
   assert.deepEqual(calls.filter(call => call.name === 'close'), [{ name: 'close', session: 'browser:1', request: { releasePages: true } }])
 })
 

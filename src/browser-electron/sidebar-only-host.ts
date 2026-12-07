@@ -65,7 +65,7 @@ export class SidebarOnlyHost implements ElectronBrowserViewHost {
         this.assertView(view)
         this.assertLease(bound.lease)
         if (bound.handle.download === undefined) throw new Error('dsh-builtin-browser: update the desktop bridge for sidebar downloads')
-        await bound.handle.download(url, savePath, options)
+        return await bound.handle.download(url, savePath, options)
       },
     }
     const view: SidebarView = { handle, scope }
@@ -141,7 +141,7 @@ export class SidebarOnlyHost implements ElectronBrowserViewHost {
         this.assertView(view)
         this.assertLease(bound.lease)
         if (bound.handle.download === undefined) throw new Error('dsh-builtin-browser: update the desktop bridge for sidebar downloads')
-        await bound.handle.download(url, savePath, options)
+        return await bound.handle.download(url, savePath, options)
       },
     }
     const view: SidebarView = { handle, scope, bound: { lease, handle: adopted }, adoptedId: id }

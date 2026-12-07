@@ -42,7 +42,7 @@ test('native TCP bridge requires committed acknowledgement, retains holds and di
   const source = readFileSync(new URL('../desktop-bridge/plugin-browser-bridge.js', import.meta.url), 'utf8')
     .replace(/import \{([^}]+)\} from ['"]electron['"]/, 'const {$1} = globalThis.__nativeTransportElectron')
   writeFileSync(join(directory, 'bridge.mjs'), source)
-  for (const file of ['guest-proxy.mjs', 'native-guests.mjs']) {
+  for (const file of ['guest-proxy.mjs', 'native-guests.mjs', 'download-commit.mjs', 'download-electron-network.mjs']) {
     writeFileSync(join(directory, file), readFileSync(new URL('../desktop-bridge/' + file, import.meta.url)))
   }
   const bridge = await import(pathToFileURL(join(directory, 'bridge.mjs')))

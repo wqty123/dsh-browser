@@ -91,7 +91,7 @@ for (const legacy of [false, true]) test(`browser-like login GET preserves the u
   for (const call of forwarded) {
     assert.equal(call.method, 'GET'); assert.equal(call.body, undefined); assert.equal(call.redirect, 'manual')
     assert.equal(call.headers.get('accept'), browserHeaders.accept)
-    assert.equal(call.headers.get('accept-encoding'), 'identity')
+    assert.equal(call.headers.get('accept-encoding'), 'br, gzip, deflate')
     assert.equal(call.headers.get('accept-language'), browserHeaders['accept-language'])
     assert.equal(call.headers.get('sec-fetch-mode'), 'navigate')
     assert.equal(call.headers.get('sec-fetch-dest'), 'document')

@@ -17,6 +17,8 @@ import type { GuestCookieJar } from './guest-cookie-jar.ts'
 import { localGuestCookies } from './guest-cookie-store.ts'
 import { rewriteCss } from './guest-css.ts'
 import { GuestStorage, localGuestStorage } from './guest-storage.ts'
+import { captureBody, pipeCapturedBody, type CapturedBody } from './guest-body.ts'
+import { DocumentPolicyStripStream, decodeHtmlAttribute, stripDocumentPolicies } from './guest-html-stream.ts'
 
 /** Captured at load time so production uses undici's matching fetch while tests mocking globalThis.fetch still work. */
 const defaultGlobalFetch = globalThis.fetch
@@ -76,6 +78,140 @@ async function blockedResolvedTarget(url: URL, host: string, ownAddresses: reado
   return await vettedAddress(url, host, ownAddresses) === undefined
 }
 
+interface VettedConnection {
+  addresses: LookupAddress[]
+  expiresAt: number
+  dispatcher?: Agent
+}
+
+const VETTED_CONNECTION_TTL_MS = 30_000
+const VETTED_CONNECTION_LIMIT = 64
+const vettedConnections = new Map<string, VettedConnection>()
+const pendingVettedConnections = new Map<string, Promise<VettedConnection>>()
+
+const WARM_ROOT_SUCCESS_TTL_MS = 60_000
+const WARM_ROOT_FAILURE_TTL_MS = 5_000
+const WARM_ROOT_ORIGIN_LIMIT = 256
+const warmRootAttempts = new WeakMap<GuestCookieJar, Map<string, number>>()
+
+function pruneWarmRoots(attempts: Map<string, number>, now: number): void {
+  for (const [origin, expiresAt] of attempts) if (expiresAt <= now) attempts.delete(origin)
+  while (attempts.size > WARM_ROOT_ORIGIN_LIMIT) {
+    const oldest = attempts.keys().next().value
+    if (oldest === undefined) return
+    attempts.delete(oldest)
+  }
+}
+
+function warmRootRecently(jar: GuestCookieJar, origin: string): boolean {
+  const attempts = warmRootAttempts.get(jar)
+  const expiresAt = attempts?.get(origin)
+  if (attempts === undefined || expiresAt === undefined) return false
+  if (expiresAt <= Date.now()) {
+    attempts.delete(origin)
+    return false
+  }
+  attempts.delete(origin)
+  attempts.set(origin, expiresAt)
+  return true
+}
+
+function rememberWarmRoot(jar: GuestCookieJar, origin: string, ttlMs: number): void {
+  let attempts = warmRootAttempts.get(jar)
+  if (attempts === undefined) {
+    attempts = new Map()
+    warmRootAttempts.set(jar, attempts)
+  }
+  attempts.delete(origin)
+  attempts.set(origin, Date.now() + ttlMs)
+  pruneWarmRoots(attempts, Date.now())
+}
+
+function guestConnectionKey(url: URL, host: string, ownAddresses: readonly string[]): string {
+  const hostname = url.hostname.toLowerCase().replace(/\.$/u, '')
+  const port = url.port || (url.protocol === 'https:' ? '443' : '80')
+  return `${url.protocol}//${hostname}:${port}|${host}|${[...ownAddresses].sort().join(',')}`
+}
+
+function addressFingerprint(addresses: readonly LookupAddress[]): string {
+  return addresses.map(record => `${record.address}:${record.family}`).sort().join(',')
+}
+
+function closeDispatcher(dispatcher: Agent): void {
+  try { void dispatcher.close().catch(() => {}) } catch { /* A closed dispatcher must not fail a newer request. */ }
+}
+
+function evictVettedConnections(): void {
+  while (vettedConnections.size > VETTED_CONNECTION_LIMIT) {
+    const oldest = vettedConnections.keys().next().value
+    if (oldest === undefined) return
+    const entry = vettedConnections.get(oldest)
+    vettedConnections.delete(oldest)
+    if (entry?.dispatcher !== undefined) closeDispatcher(entry.dispatcher)
+  }
+}
+
+async function vettedConnection(url: URL, host: string, ownAddresses: readonly string[]): Promise<VettedConnection> {
+  const key = guestConnectionKey(url, host, ownAddresses)
+  const existing = vettedConnections.get(key)
+  if (existing !== undefined && existing.expiresAt > Date.now()) {
+    vettedConnections.delete(key)
+    vettedConnections.set(key, existing)
+    return existing
+  }
+  let pending = pendingVettedConnections.get(key)
+  if (pending === undefined) {
+    pending = (async () => {
+      const closePrevious = (): void => {
+        const previous = vettedConnections.get(key)
+        if (previous?.dispatcher !== undefined) closeDispatcher(previous.dispatcher)
+        vettedConnections.delete(key)
+      }
+      let addresses: LookupAddress[] | undefined
+      try {
+        addresses = await vettedAddress(url, host, ownAddresses)
+      } catch (error) {
+        closePrevious()
+        throw error
+      }
+      if (addresses === undefined) {
+        closePrevious()
+        throw new UnsafeGuestTargetError('local and DSH host targets are not allowed')
+      }
+      const previous = vettedConnections.get(key)
+      const sameAddresses = previous !== undefined && addressFingerprint(previous.addresses) === addressFingerprint(addresses)
+      if (previous !== undefined && !sameAddresses && previous.dispatcher !== undefined) closeDispatcher(previous.dispatcher)
+      const entry: VettedConnection = {
+        addresses,
+        expiresAt: Date.now() + VETTED_CONNECTION_TTL_MS,
+        ...sameAddresses && previous?.dispatcher !== undefined ? { dispatcher: previous.dispatcher } : {},
+      }
+      vettedConnections.delete(key)
+      vettedConnections.set(key, entry)
+      evictVettedConnections()
+      return entry
+    })().finally(() => pendingVettedConnections.delete(key))
+    pendingVettedConnections.set(key, pending)
+  }
+  return await pending
+}
+
+function pinnedDispatcher(entry: VettedConnection): Agent {
+  if (entry.dispatcher !== undefined) return entry.dispatcher
+  const addresses = entry.addresses
+  entry.dispatcher = new Agent({
+    connect: {
+      lookup: (_hostname: string, options: unknown, callback?: (...args: unknown[]) => void) => {
+        const done = typeof options === 'function' ? options as (...args: unknown[]) => void : callback!
+        const all = typeof options === 'object' && options !== null && (options as { all?: boolean }).all === true
+        if (all) done(null, addresses.map(record => ({ ...record })))
+        else done(null, addresses[0]?.address, addresses[0]?.family)
+      },
+    } as never,
+  })
+  return entry.dispatcher
+}
+
 /**
  * Whether the guest proxy would both admit and be able to resolve this target.
  * Passing no host/address list uses every local interface, which is the strict preflight a caller
@@ -91,45 +227,44 @@ export async function guestTargetAllowed(target: URL, host = '', ownAddresses?: 
 }
 
 /**
- * Connect to the address that was vetted, so a second DNS answer (rebinding) never picks the peer.
+ * Connect to the address set that was vetted, so a second DNS answer (rebinding) never picks the
+ * peer. Connections stay pooled for a short DNS-verified lifetime; without that, every sidebar
+ * subresource pays a fresh DNS/TCP/TLS setup through a one-shot Agent.
  *
  * Uses `undici`'s own `fetch` alongside its `Agent` so the dispatcher protocol stays paired across
  * Node major versions (e.g. Node 24 vs Node 26+). When a test replaces `globalThis.fetch`, defer
  * to that mock without injecting an external `undici` dispatcher into it.
  */
 async function fetchVetted(url: URL, init: RequestInit, host: string, ownAddresses: readonly string[]): Promise<Response> {
-  const addresses = await vettedAddress(url, host, ownAddresses)
-  if (addresses === undefined) throw new UnsafeGuestTargetError('local and DSH host targets are not allowed')
+  const connection = await vettedConnection(url, host, ownAddresses)
   if (globalThis.fetch !== defaultGlobalFetch) {
     return await globalThis.fetch(url, init)
   }
-  const dispatcher = new Agent({
-    connect: {
-      lookup: (_hostname: string, options: unknown, callback?: (...args: unknown[]) => void) => {
-        const done = typeof options === 'function' ? options as (...args: unknown[]) => void : callback!
-        const all = typeof options === 'object' && options !== null && (options as { all?: boolean }).all === true
-        if (all) done(null, addresses.map(record => ({ ...record })))
-        else done(null, addresses[0]?.address, addresses[0]?.family)
-      },
-    } as never,
-  })
   const headers = init.headers === undefined ? undefined : Array.from(new Headers(init.headers))
-  try {
-    return await undiciFetch(url, {
-      ...init,
-      ...(headers === undefined ? {} : { headers }),
-      dispatcher,
-    } as Parameters<typeof undiciFetch>[1]) as unknown as Response
-  } finally {
-    void dispatcher.close().catch(() => {})
-  }
+  return await undiciFetch(url, {
+    ...init,
+    ...(headers === undefined ? {} : { headers }),
+    dispatcher: pinnedDispatcher(connection),
+  } as Parameters<typeof undiciFetch>[1]) as unknown as Response
 }
 
 class UnsafeGuestTargetError extends Error {}
 
 /** HTML responses larger than this pass through without rewriting. */
 const MAX_REWRITE_BYTES = 4 * 1024 * 1024
+/**
+ * Pass-through responses are read this far before headers so small or immediately failing upstream bodies
+ * can still become a clean 502; beyond this bounded prefix they stream rather than being materialized.
+ */
+const MAX_PASSTHROUGH_PREFETCH_BYTES = 256 * 1024
 const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
+
+/** Only identity bodies have a decoded length before capture; compressed bytes can expand or shrink. */
+function definitelyOverRewriteCap(headers: Headers): boolean {
+  const encoding = headers.get('content-encoding')
+  if (encoding !== null && encoding.trim().toLowerCase() !== 'identity') return false
+  return Number(headers.get('content-length') ?? '0') > MAX_REWRITE_BYTES
+}
 
 const UPSTREAM_ERROR_CODES = new Set([
   'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT',
@@ -171,6 +306,12 @@ const REWRITABLE = /^(text\/|application\/(json|javascript|xhtml\+xml|xml|rss\+x
 
 /** A desktop Chrome identity; several sites refuse a request without one. */
 const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+/** Compression this proxy can decode before rewriting or forwarding; byte ranges must stay identity-encoded. */
+function upstreamAcceptEncoding(target: URL, ranged = false): string {
+  if (ranged) return 'identity'
+  return target.protocol === 'https:' ? 'br, gzip, deflate' : 'gzip, deflate'
+}
 
 /** Only site request metadata may leave the app; never forward DSH cookies or internal headers. */
 const SAFE_REQUEST_HEADERS = new Set([
@@ -247,15 +388,6 @@ export function guestTarget(rawUrl: string): URL | undefined {
   }
 }
 
-function decodeAttribute(value: string): string {
-  const named: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }
-  return value.replace(/&(?:#(x[\da-f]+|\d+);?|(amp|quot|apos|lt|gt);)/giu, (match, numeric?: string, name?: string) => {
-    if (numeric === undefined) return named[name?.toLowerCase() ?? ''] ?? match
-    const point = /^x/iu.test(numeric) ? Number.parseInt(numeric.slice(1), 16) : Number(numeric)
-    return point === 0 || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff) ? '\ufffd' : String.fromCodePoint(point)
-  })
-}
-
 function escapeAttribute(value: string, quote: string): string {
   return value.replace(/[&<>"'`=\s]/gu, char => {
     if (char === '&') return '&amp;'
@@ -287,24 +419,9 @@ function downloadReference(rewritten: string | undefined, downloadName: string |
 function tagDownloadName(tag: string): string | undefined {
   if (!/^<a\b/iu.test(tag)) return undefined
   for (const attribute of tag.matchAll(/\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu)) {
-    if (attribute[1]?.toLowerCase() === 'download') return decodeAttribute(attribute[2] ?? attribute[3] ?? attribute[4] ?? '')
+    if (attribute[1]?.toLowerCase() === 'download') return decodeHtmlAttribute(attribute[2] ?? attribute[3] ?? attribute[4] ?? '')
   }
   return undefined
-}
-
-function stripDocumentPolicies(html: string): string {
-  return html.replace(
-    /<!--[\s\S]*?-->|<(script|style|textarea|title)\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/\1\s*>|<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu,
-    tag => {
-      if (!/^<meta\s/iu.test(tag)) return tag
-      for (const attribute of tag.matchAll(/\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu)) {
-        if (attribute[1]?.toLowerCase() !== 'http-equiv') continue
-        const policy = decodeAttribute(attribute[2] ?? attribute[3] ?? attribute[4] ?? '').trim().toLowerCase()
-        return policy === 'content-security-policy' || policy === 'content-security-policy-report-only' ? '' : tag
-      }
-      return tag
-    },
-  )
 }
 
 /**
@@ -314,7 +431,7 @@ function stripDocumentPolicies(html: string): string {
  * @param accessToken - opaque-guest capability to preserve in every rewritten reference.
  * @returns the rewritten document.
  */
-export function rewriteDocument(html: string, base: URL, accessToken = ''): string {
+export function rewriteDocument(html: string, base: URL, accessToken = '', xml = false): string {
   const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken)
   const attributes = (tag: string): string => {
     const isLink = /^<link\b/iu.test(tag)
@@ -322,7 +439,7 @@ export function rewriteDocument(html: string, base: URL, accessToken = ''): stri
     return tag.replace(
       /(\s+)([^\s"'<>/=]+)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+))/gu,
       (match, space: string, name: string, equals: string, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
-        const value = decodeAttribute(doubleQuoted ?? singleQuoted ?? bare ?? '')
+        const value = decodeHtmlAttribute(doubleQuoted ?? singleQuoted ?? bare ?? '')
         const attribute = name.toLowerCase()
         if (isLink && attribute === 'integrity') return ''
         if (attribute === 'crossorigin' && value.trim().toLowerCase() === 'use-credentials') {
@@ -348,7 +465,7 @@ export function rewriteDocument(html: string, base: URL, accessToken = ''): stri
       },
     )
   }
-  return stripDocumentPolicies(html).replace(
+  return stripDocumentPolicies(html, xml).replace(
     /<!--[\s\S]*?-->|(<(script|style|textarea|title|xmp|iframe|noembed|noframes)\b(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/\2\s*>|$)|<[a-z][a-z\d:-]*\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu,
     (markup, open: string | undefined, kind: string | undefined, content: string, close: string) => {
       if (markup.startsWith('<!--')) return markup
@@ -538,6 +655,10 @@ export async function handleGuest(
     || (typeof destination === 'string' && destination !== 'document' && destination !== 'iframe')
   const failUpstream = (kind: 'request' | 'response' | 'target', error: unknown): void => {
     const message = kind === 'target' ? 'guest proxy: target is not allowed' : `guest proxy: upstream ${kind} failed`
+    if (response.headersSent || response.writableEnded || response.destroyed) {
+      if (!response.destroyed) response.destroy()
+      return
+    }
     writeHead(kind === 'target' ? 403 : 502, {
       'content-type': subRequest ? 'text/plain; charset=utf-8' : 'text/html; charset=utf-8',
       'cache-control': 'no-store',
@@ -562,7 +683,7 @@ export async function handleGuest(
     headers.delete('if-none-match')
     headers.delete('if-modified-since')
   }
-  headers.set('accept-encoding', 'identity')
+  headers.set('accept-encoding', upstreamAcceptEncoding(target, headers.has('range') || headers.has('if-range')))
   headers.set('user-agent', DESKTOP_UA)
   if (!headers.has('accept-language')) headers.set('accept-language', 'zh-CN,zh;q=0.9,en;q=0.8')
   // An in-page navigation's Referer is our own proxy address (the previous page inside the iframe),
@@ -628,17 +749,23 @@ export async function handleGuest(
       cookieJar.setCookies(root, warm.headers.getSetCookie?.() ?? [])
       await warm.body?.cancel()
       headers.set('referer', root.href)
+      rememberWarmRoot(cookieJar, target.origin, WARM_ROOT_SUCCESS_TTL_MS)
+    } catch (error) {
+      rememberWarmRoot(cookieJar, target.origin, WARM_ROOT_FAILURE_TTL_MS)
+      throw error
     } finally { refreshCookies() }
   }
   // Deep-link warm-up: when directly fetching a page such as `https://host/s?…`, the site sees a first
   // hit without its cookies, and Baidu returns “security verification”. Fetch the site root first, keep
   // server-set cookies in our jar, and point Referer at that root; the navigation then becomes normal
   // same-site navigation. Do this once only when the jar has no cookie for the site and the target is
-  // not the root path.
-  if (safeNavigation && !headers.has('cookie') && target.pathname !== '/' && !headers.has('referer')) {
+  // not the root path, then suppress duplicate warm-ups briefly so a cookie-less site cannot add an RTT
+  // to every navigation.
+  if (safeNavigation && !headers.has('cookie') && target.pathname !== '/' && !headers.has('referer') && !warmRootRecently(cookieJar, target.origin)) {
     try { await warmRoot() } catch { /* If warm-up fails, send the original request unchanged. */ }
   }
   let upstream: Response
+  let upstreamCapture: CapturedBody | undefined
   try {
     let body: Buffer | undefined
     if (method !== 'GET' && method !== 'HEAD') {
@@ -675,17 +802,19 @@ export async function handleGuest(
     // as Referer. If it still fails, hand the original page upward (in-page detection recommends takeover
     // or another route); network/IP blocks are not retried.
     if (safeNavigation && target.pathname !== '/' && /^text\/html/iu.test(upstream.headers.get('content-type') ?? '')
-      && Number(upstream.headers.get('content-length') ?? '0') <= MAX_REWRITE_BYTES) {
-      const probe = await upstream.clone().text()
-      const verdict = classifyBlock({ status: upstream.status, text: probe.slice(0, 64 * 1024) })
-      if (verdict.blocked && verdict.recovery !== 'environment') {
-        try {
-          await new Promise(resolve => setTimeout(resolve, blockRetryDelayMs()))
-          await warmRoot()
-          const retried = await fetchTarget(target, { method, headers, redirect: 'manual' })
-          await upstream.body?.cancel()
-          upstream = retried
-        } catch { /* If retrying fails, use the first response. */ }
+      && !definitelyOverRewriteCap(upstream.headers)) {
+      upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
+      if (!upstreamCapture.oversized) {
+        const probe = Buffer.concat(upstreamCapture.chunks).toString('utf8')
+        const verdict = classifyBlock({ status: upstream.status, text: probe.slice(0, 64 * 1024) })
+        if (verdict.blocked && verdict.recovery !== 'environment') {
+          try {
+            await new Promise(resolve => setTimeout(resolve, blockRetryDelayMs()))
+            await warmRoot()
+            upstream = await fetchTarget(target, { method, headers, redirect: 'manual' })
+            upstreamCapture = undefined
+          } catch { /* If retrying fails, use the first response. */ }
+        }
       }
     }
   } catch (error) {
@@ -719,20 +848,25 @@ export async function handleGuest(
       out.set('content-disposition', attachmentDisposition(upstreamName ?? downloadName, target))
     }
     const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
-    const length = Number(upstream.headers.get('content-length') ?? '0')
     if (method === 'HEAD' || upstream.body === null) {
       writeHead(upstream.status, Object.fromEntries(out))
       response.end()
       return
     }
     if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
-      const bytes = Buffer.from(await upstream.arrayBuffer())
+      upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
       writeHead(upstream.status, Object.fromEntries(out))
-      response.end(bytes)
+      await pipeCapturedBody(upstreamCapture, response)
       return
     }
     if (/^text\/css(?:;|$)/iu.test(type) && !(upstream.status >= 300 && upstream.status < 400)) {
-      const bytes = Buffer.from(await upstream.arrayBuffer())
+      const cssCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
+      if (cssCapture.oversized) {
+        writeHead(upstream.status, Object.fromEntries(out))
+        await pipeCapturedBody(cssCapture, response)
+        return
+      }
+      const bytes = Buffer.concat(cssCapture.chunks)
       const decoded = decodeCssBytes(bytes, type)
       if (decoded === undefined) {
         writeHead(upstream.status, Object.fromEntries(out))
@@ -747,22 +881,26 @@ export async function handleGuest(
       response.end(css)
       return
     }
-    if (subRequest || !REWRITABLE.test(type) || !/^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
-      || length > MAX_REWRITE_BYTES || (upstream.status >= 300 && upstream.status < 400)) {
-      const body = Buffer.from(await upstream.arrayBuffer())
+    const htmlDocument = /^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
+    const xmlDocument = /^application\/xhtml\+xml(?:;|$)/iu.test(type)
+    const redirect = upstream.status >= 300 && upstream.status < 400
+    const rewriteCandidate = !subRequest && htmlDocument && !redirect && REWRITABLE.test(type)
+    if (rewriteCandidate && upstreamCapture === undefined && !definitelyOverRewriteCap(upstream.headers)) upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
+    if (!rewriteCandidate || upstreamCapture === undefined || upstreamCapture.oversized) {
+      upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
       writeHead(upstream.status, Object.fromEntries(out))
-      response.end(/^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
-        ? Buffer.from(stripDocumentPolicies(body.toString('latin1')), 'latin1') : body)
+      const transform = htmlDocument ? new DocumentPolicyStripStream(xmlDocument) : undefined
+      await pipeCapturedBody(upstreamCapture, response, transform)
       return
     }
-    const raw = await upstream.text()
+    const raw = Buffer.concat(upstreamCapture.chunks).toString('utf8')
     // Fetch metadata is browser-controlled: scripts must not fetch another site's storage capability.
     const context = query.get('storage-context') ?? randomUUID()
     const storageConfig = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
       && /^[\w:-]{16,128}$/u.test(context)
       ? { token: (storage ?? localGuestStorage()).issue(target.origin, context), context, cookies: cookieJar.getDocumentCookie(target), accessToken } : undefined
     const runtime = '<script data-dsh-guest-runtime="1">' + guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken) + '</script>'
-    let body = rewriteDocument(raw, target, accessToken)
+    let body = rewriteDocument(raw, target, accessToken, xmlDocument)
     if (/<head\b[^>]*>/iu.test(body)) body = body.replace(/<head\b[^>]*>/iu, match => match + runtime)
     else if (/<html\b[^>]*>/iu.test(body)) body = body.replace(/<html\b[^>]*>/iu, match => match + '<head>' + runtime + '</head>')
     else body = runtime + body
@@ -809,7 +947,7 @@ export async function fetchGuestResource(raw: string, options: {
   try { jar = options.cookies ?? localGuestCookies() } catch { jar = undefined }
   for (let hop = 0; hop <= 5; hop++) {
     const headers = new Headers({
-      'user-agent': DESKTOP_UA, accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8', 'accept-encoding': 'identity',
+      'user-agent': DESKTOP_UA, accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8', 'accept-encoding': upstreamAcceptEncoding(url),
     })
     const cookie = jar?.getCookieHeader(url)
     if (cookie !== undefined && cookie !== '') headers.set('cookie', cookie)

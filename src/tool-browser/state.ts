@@ -123,6 +123,10 @@ export interface ToolBrowserState {
   fileGrantsByTask: Map<string, Map<string, BrowserFileGrant>>
   /** Last trusted-human-input generation observed by dsh_browser_state for one task. */
   humanGenerationByTask: Map<string, number>
+  /** Last failure signature per task/tool, used to stop unchanged repeated failures after one retry. */
+  repeatedFailuresByTaskTool: Map<string, { signature: string; count: number; message: string }>
+  /** Latest snapshot/a11y ref generation per task/session. */
+  observationRefs: Map<string, unknown>
 }
 
 export function createState(authority?: SessionAuthority): ToolBrowserState {
@@ -131,15 +135,20 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
     observe: event => {
       if (event.step !== 'detach' || event.key === undefined) return
       state.snapshotCostByTask.delete(event.key)
-      state.presentationByTask.delete(event.key)
+      // Surface switches and challenge retries replace the carrier inside one logical open;
+      // the caller's presentation intent carries across that replacement. Other session ends
+      // reset it so unrelated later work starts visible again.
+      if (event.reason !== 'switch-surface' && event.reason !== 'retry') state.presentationByTask.delete(event.key)
       state.humanGenerationByTask.delete(event.key)
       state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
       state.fileGrantsByTask.delete(event.key)
+      state.observationRefs.delete(`${event.key}\0${String(event.session)}`)
+      for (const key of [...state.repeatedFailuresByTaskTool.keys()]) if (key.startsWith(`${event.key}\0`)) state.repeatedFailuresByTaskTool.delete(key)
     },
   })
   state = {
     authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(), humanGenerationByTask: new Map(),
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(), humanGenerationByTask: new Map(), observationRefs: new Map(), repeatedFailuresByTaskTool: new Map(),
   }
   return state
 }
@@ -327,7 +336,7 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_request_takeover', 'dsh_browser_shortcuts', 'dsh_browser_open', 'dsh_browser_snapshot',
   'dsh_browser_a11y', 'dsh_browser_challenge', 'dsh_browser_wait', 'dsh_browser_execute',
   'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_click', 'dsh_browser_click_sequence',
-  'dsh_browser_type', 'dsh_browser_scroll', 'dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh',
+  'dsh_browser_input', 'dsh_browser_type', 'dsh_browser_scroll', 'dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh',
   'dsh_browser_key', 'dsh_browser_fill', 'dsh_browser_set_value', 'dsh_browser_check', 'dsh_browser_select',
   'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_screenshot', 'dsh_browser_list_tabs',
   'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_reset', 'dsh_browser_history',
@@ -336,7 +345,7 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_dialog', 'dsh_browser_wait_for_response', 'dsh_browser_assert',
   'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_file_grant', 'dsh_browser_upload',
   'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_state', 'dsh_browser_task_status', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence', 'dsh_browser_reference_capture',
-  'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_fetch_json',
+  'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_fetch_json', 'dsh_browser_read_artifact',
   'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_question', 'dsh_browser_task_answer',
 ]
 

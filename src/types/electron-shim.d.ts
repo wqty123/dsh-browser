@@ -130,6 +130,9 @@ declare module 'electron' {
     setPath(name: string, path: string): void
   }
   export const session: { readonly defaultSession: Session }
+  export const net: {
+    request(options: Record<string, unknown>): unknown
+  }
   export const Menu: {
     buildFromTemplate(template: Array<{ type?: 'separator'; role?: string; label?: string; id?: string; click?: () => void }>): { popup(): void }
   }

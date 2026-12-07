@@ -37,7 +37,7 @@ import { withTimeoutShared } from './timing.ts'
 import { browserHostLogPath, dshHome } from '../host/paths.ts'
 import { fileURLToPath } from 'node:url'
 import type { BrowserUserAction, ElectronBrowserViewHost, ElectronViewHandle, PresentOptions, ScreenshotOptions } from './provider.ts'
-import type { ExportedCookie } from '../browser/types.ts'
+import type { BrowserDownloadNetworkEvidence, ExportedCookie } from '../browser/types.ts'
 import { readTabHandle, tabWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { electronPathInternals, resolveElectronPath } from './electron-paths.ts'
 import { appendHostLog, ElectronChildClient, HostGoneError, hostStamp, READY_TIMEOUT_MS } from './remote-child-client.ts'
@@ -69,11 +69,11 @@ class RemoteView implements ElectronViewHandle {
   }
 
   /** Ask the child to download a URL to a local file (keeps cookies/login). */
-  async download(url: string, savePath: string): Promise<void> {
-    // The child writes the file itself (temp + rename); only a small
-    // confirmation crosses the RPC, so large downloads never balloon the
-    // parent's memory or hit the single-line cap.
-    await this.client.call<{ path: string }>('download', { viewId: this.id, url, savePath })
+  async download(url: string, savePath: string): Promise<BrowserDownloadNetworkEvidence | undefined> {
+    // The child writes the file itself (temp + rename); only small provenance
+    // metadata crosses the RPC, so large downloads never balloon the parent's memory.
+    const result = await this.client.call<{ path: string; transfer?: BrowserDownloadNetworkEvidence }>('download', { viewId: this.id, url, savePath })
+    return result.transfer
   }
 
   /** Native capturePage snapshot of the view (base64 + mime). */
@@ -693,7 +693,7 @@ class DeferredRemoteView implements ElectronViewHandle {
     return this.withRecovery(view => view.sendCommand(method, params))
   }
 
-  async download(url: string, savePath: string): Promise<void> {
+  async download(url: string, savePath: string): Promise<BrowserDownloadNetworkEvidence | void> {
     return this.withRecovery(view => view.download(url, savePath))
   }
 

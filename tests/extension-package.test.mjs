@@ -13,6 +13,9 @@ test('pack includes the extension and dependency-free native host; extract-only 
   assert.deepEqual(readFileSync(sourceManifest), before, 'pack must not rewrite the checkout manifest')
   assert.equal(statSync(sourceManifest, { bigint: true }).mtimeNs, modified, 'even transient manifest rewrites must stay in staging')
   assert.ok(manifest.files.includes('browser-extension')); assert.ok(manifest.files.includes('native-host'))
+  for (const helper of ['download-commit.mjs', 'download-electron-network.mjs']) {
+    assert.equal(existsSync(join(pkg, 'desktop-bridge', helper)), true, `${helper} must ship beside the desktop bridge that imports it`)
+  }
   const directory = join(root, 'native'), extensionId = 'a'.repeat(32)
   assert.equal(existsSync(join(pkg, 'node_modules')), false)
   const extension = JSON.parse(readFileSync(join(pkg, 'browser-extension/manifest.json'), 'utf8'))

@@ -8,6 +8,9 @@ import { createReferenceService, summarizeReference, type BrowserReferenceServic
 import type { BrowserReferenceCarrier } from '../browser-reference/types.ts'
 import { resolveSessionHandle, sessionWireId } from '../browser/handles.ts'
 import { agentOf, taskKey, ensureSession, panelBound, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
+import { effectProperties, mutationReceipt } from './probe-client.ts'
+
+const { note: _receiptNote, ...effectPropertiesWithoutNote } = effectProperties
 
 /**
  * Define this module's tools for one apply.
@@ -43,7 +46,7 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_reference_capture',
-    description: 'Capture what the human has selected in the shared-browser page as a durable reference, so it can be quoted and found again later. The reference keeps the selected text with enough surrounding context to relocate it, any images selected with their real bytes, and any table as a structural snapshot. Tool-only captures are stored for later dsh_browser_reference_reveal or export and do not create a chat capsule; do not emit dsh-browser-ref: URIs, reference markers, or synthetic source links in the reply. Re-capturing the same region creates a NEW reference, because a stored reference is an immutable snapshot.',
+    description: 'Capture what the human has selected in the current page as a durable reference, so it can be quoted and found again later. The reference keeps the selected text with enough surrounding context to relocate it, any images selected with their real bytes, and any table as a structural snapshot. Tool-only captures are stored for later dsh_browser_reference_reveal or export and do not create a chat capsule; do not emit dsh-browser-ref: URIs, reference markers, or synthetic source links in the reply. Re-capturing the same region creates a NEW reference, because a stored reference is an immutable snapshot.',
     parameters: {
       allowPartial: { type: 'boolean', description: 'Commit the fragments that succeeded when another fragment failed (default false: a group with a broken image or oversized table is refused as a whole).' },
       tableSelector: { type: 'string', description: 'Capture this table whole (CSS selector) even when the selection does not touch it.' },
@@ -54,7 +57,6 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
         type: 'object',
         additionalProperties: false,
         properties: {
-          ok: { type: 'boolean', required: true },
           referenceId: { type: 'string' },
           pageUrl: { type: 'string' },
           title: { type: 'string' },
@@ -71,6 +73,7 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
               },
             },
           },
+          ...effectProperties,
           failures: {
             type: 'array',
             required: true,
@@ -118,10 +121,9 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
         ...args.excerptText !== undefined ? { excerptText: args.excerptText } : {},
       }, exec.signal)
       const failures = outcome.failures.map(failure => ({ kind: failure.kind, reason: failure.reason }))
-      if (outcome.reference === undefined) return { ok: false, parts: [], failures }
+      if (outcome.reference === undefined) return { parts: [], failures, ...mutationReceipt('reference_capture', 'reference-library', false) }
       const summary = summarizeReference(outcome.reference)
       return {
-        ok: true,
         referenceId: summary.referenceId,
         pageUrl: summary.pageUrl,
         title: summary.title,
@@ -129,6 +131,7 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
         // so the parts are projected into plain objects rather than cast away.
         parts: summary.parts.map(part => ({ partId: part.partId, type: part.type, preview: part.preview })),
         failures,
+        ...mutationReceipt('reference_capture', { referenceId: summary.referenceId }),
       }
     },
   }))
@@ -149,6 +152,7 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
           pageUrl: { type: 'string', required: true },
           currentUrl: { type: 'string' },
           note: { type: 'string' },
+          ...effectPropertiesWithoutNote,
           parts: {
             type: 'array',
             required: true,
@@ -204,6 +208,7 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
           ...part.collapsed !== undefined ? { collapsed: part.collapsed } : {},
           ...part.note !== undefined ? { note: part.note } : {},
         })),
+        ...mutationReceipt('reference_reveal', { referenceId, ...partId !== undefined ? { partId } : {} }, outcome.status === 'revealed'),
       }
     },
   }))

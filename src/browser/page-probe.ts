@@ -25,19 +25,16 @@
  * Idempotent by version: installing twice keeps the buffers that already exist.
  * @module dsh-browser/browser/page-probe
  */
-
 import type { BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 import { fetchScript } from './page-probe-fetch.ts'
 import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
-
+import { BODY_REDACTION_SOURCE } from './body-redaction.ts'
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 18
-
+export const PROBE_VERSION = 22
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
-
 /**
  * The installer, as one expression that returns the installed version.
  *
@@ -72,7 +69,6 @@ ${TARGET_RESOLUTION_SOURCE}
     target[key] = value
     restore.push(() => { if (target[key] === value) target[key] = original })
   }
-
   const state = {
     version: VERSION,
     startedAt: Date.now(),
@@ -83,8 +79,10 @@ ${TARGET_RESOLUTION_SOURCE}
     networkSequence: 0,
     networkBodyCapture: false,
     pending: 0,
+    pendingStarts: [],
     lastNetworkAt: Date.now(),
-    lastMutationAt: Date.now(),
+    lastMutationAt: 0,
+    mutationGeneration: 0,
     human: { generation: 0, kind: '', at: 0 },
     agentMouseAt: 0,
     agentKeyAt: 0,
@@ -104,15 +102,15 @@ ${TARGET_RESOLUTION_SOURCE}
       return raw === null || raw === '' ? 0 : positive(raw)
     } catch (error) { return 0 }
   }
-
-  const redactBody = (value) => String(value == null ? '' : value)
-    .replace(/("(password|passwd|token|access_token|refresh_token|secret|authorization|cookie)"\\s*:\\s*")[^"]*/gi, '$1[redacted]').replace(/(bearer\\s+)[a-z0-9._~+\/-]+/ig, '$1[redacted]')
-  const bodySnippet = (value, limit) => {
+${BODY_REDACTION_SOURCE}
+  const bodyText = (value) => {
     if (value == null) return ''; if (typeof value !== 'string') {
       try { value = JSON.stringify(value) } catch (error) { value = String(value) }
     }
-    return short(redactBody(value), limit || 4000)
+    return redactBodyText(value)
   }
+  const bodyCapture = (value, limit) => bodyText(value).slice(0, limit || 65536)
+  const bodySnippet = (value, limit) => short(bodyText(value), limit || 4000)
   const captureResponseBody = (response, entry) => {
     if (!state.networkBodyCapture || !response || typeof response.clone !== 'function') return
     try { const copy = response.clone(); if (!copy.body || typeof copy.body.getReader !== 'function') return
@@ -126,19 +124,18 @@ ${TARGET_RESOLUTION_SOURCE}
             if (part.done) break
             total += part.value.byteLength
             chunks.push(part.value)
-            if (total > 4096) { try { await reader.cancel() } catch (error) {} break }
+            if (total > 65536) { try { await reader.cancel() } catch (error) {} break }
           }
-          const bytes = new Uint8Array(Math.min(total, 4096)); let offset = 0
+          const bytes = new Uint8Array(Math.min(total, 65536)); let offset = 0
           for (const chunk of chunks) {
             const slice = chunk.subarray(0, Math.max(0, Math.min(chunk.byteLength, bytes.byteLength - offset)))
             bytes.set(slice, offset); offset += slice.byteLength
             if (offset >= bytes.byteLength) break
           }
-          entry.responseBodySnippet = bodySnippet(new TextDecoder().decode(bytes), 4000); entry.responseBodyTruncated = total > 4096
+          const responseBody = bodyCapture(new TextDecoder().decode(bytes), 65536); entry.responseBodySnippet = bodySnippet(responseBody, 4000); entry.responseBody = responseBody; entry.responseBodyTruncated = total > 65536
         } catch (error) { /* body capture is optional evidence */ }
       })()
     } catch (error) { /* a locked/consumed response still has metadata */ } }
-
   const humanEvent = (event) => {
     if (!event || event.isTrusted !== true) return
     // CDP Input.* is trusted too. Carrier actions mark the probe immediately before dispatch;
@@ -183,7 +180,6 @@ ${TARGET_RESOLUTION_SOURCE}
       }
     }
   })
-
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
     const original = console[level]
     if (typeof original !== 'function') continue
@@ -194,10 +190,8 @@ ${TARGET_RESOLUTION_SOURCE}
       return original.apply(this, arguments)
     })
   }
-
   /* network instrumentation */
   ${NETWORK_INSTRUMENTATION_SOURCE}
-
   if (typeof PerformanceObserver === 'function') {
     try {
       const seen = new Set()
@@ -227,7 +221,6 @@ ${TARGET_RESOLUTION_SOURCE}
       restore.push(() => observer.disconnect())
     } catch (error) { /* a page with no resource timing still has fetch and XHR */ }
   }
-
   const nativeDialogs = {}
   const dialogWrappers = {}
   for (const kind of ['alert', 'confirm', 'prompt']) {
@@ -243,25 +236,71 @@ ${TARGET_RESOLUTION_SOURCE}
     dialogWrappers[kind] = wrapper
     restore.push(() => { if (globalThis[kind] === wrapper) globalThis[kind] = nativeDialogs[kind] })
   }
-
+  let scanMutationRoots = () => {}
   try {
-    const observer = new MutationObserver(() => { state.lastMutationAt = Date.now(); scanHumanDocuments() })
-    observer.observe(document.documentElement || document, { subtree: true, childList: true, attributes: true })
+    const cursorId = '__dsh_agent_cursor__'
+    const ownCursorNode = (node) => {
+      const el = node && node.nodeType === 1 ? node : node && node.parentElement
+      return el && (el.id === cursorId || (typeof el.closest === 'function' && el.closest('#' + cursorId) !== null))
+    }
+    const relevantMutation = (mutation) => {
+      if (mutation.type === 'attributes') return !ownCursorNode(mutation.target)
+      const nodes = [...(mutation.addedNodes || []), ...(mutation.removedNodes || [])]
+      return !ownCursorNode(mutation.target) && !nodes.every(ownCursorNode)
+    }
+    const observer = new MutationObserver((mutations) => {
+      if (!mutations.some(relevantMutation)) return
+      state.lastMutationAt = Date.now(); state.mutationGeneration += 1; scanHumanDocuments(); scanMutationRoots()
+    })
+    const observedRoots = []
+    const rootIds = new WeakMap()
+    let nextRootId = 1
+    let rootSignature = ''
+    const idForRoot = root => {
+      if (!rootIds.has(root)) {
+        nextRootId += 1
+        rootIds.set(root, nextRootId)
+      }
+      return rootIds.get(root)
+    }
+    scanMutationRoots = () => {
+      const roots = __dshRoots()
+      const signature = roots.map(idForRoot).join('.')
+      if (rootSignature !== '' && signature !== rootSignature) {
+        state.lastMutationAt = Date.now()
+        state.mutationGeneration += 1
+      }
+      rootSignature = signature
+      const active = new Set(roots)
+      if (observedRoots.some(root => !active.has(root))) {
+        observer.disconnect()
+        observedRoots.length = 0
+      }
+      for (const root of roots) {
+        if (observedRoots.indexOf(root) !== -1) continue
+        observedRoots.push(root)
+        observer.observe(root, { subtree: true, childList: true, attributes: true })
+      }
+    }
+    scanMutationRoots()
     restore.push(() => observer.disconnect())
   } catch (error) { /* no observer: quiet time falls back to network only */ }
-
   const describe = (node) => {
     if (!node || !node.tagName) return 'unknown'
     const name = (node.getAttribute && (node.getAttribute('aria-label') || node.getAttribute('name'))) || ''
     const text = short((node.innerText || '').trim().replace(/\\s+/g, ' '), 60)
     return node.tagName.toLowerCase() + (name ? '[' + name + ']' : '') + (text ? ' "' + text + '"' : '')
   }
-
   state.settle = function () {
+    const now = Date.now()
     const quietFrom = Math.max(state.lastNetworkAt, state.lastMutationAt)
-    return { pending: state.pending, quietMs: Date.now() - quietFrom, readyState: String(document.readyState) }
+    const starts = Array.isArray(state.pendingStarts) ? state.pendingStarts : []
+    // A request older than five seconds is evidence, not a reason to block forever: long-poll
+    // and streaming endpoints otherwise make every wait_idle time out. They remain in the
+    // network buffer and in longPollPending, while ordinary slow requests still count.
+    const active = starts.filter(started => now - Number(started.at || 0) < 5000).length
+    return { pending: active, longPollPending: Math.max(0, starts.length - active), quietMs: now - quietFrom, readyState: String(document.readyState) }
   }
-
   state.find = function (target, scroll) {
     if (!target) return null
     const spec = target.css !== undefined ? { by: 'css', value: String(target.css) }
@@ -270,6 +309,7 @@ ${TARGET_RESOLUTION_SOURCE}
       : null
     if (spec === null) return null
     if (target.index !== undefined) spec.index = target.index
+    if (target.rootIndex !== undefined) spec.rootIndex = target.rootIndex
     let node = null
     try { node = __dshResolveTarget(spec) } catch (error) { return { error: String((error && error.message) || error) } }
     if (!node) return null
@@ -279,7 +319,6 @@ ${TARGET_RESOLUTION_SOURCE}
     state.lastFound = node
     return { x: Math.round(offset.x + rect.left + rect.width / 2), y: Math.round(offset.y + rect.top + rect.height / 2), w: Math.round(rect.width), h: Math.round(rect.height), described: describe(node) }
   }
-
   const composedParent = (node) => {
     if (node.parentElement) return node.parentElement
     if (node.parentNode && node.parentNode.host) return node.parentNode.host
@@ -336,7 +375,6 @@ ${TARGET_RESOLUTION_SOURCE}
     }
     return false
   }
-
   const DISMISS = /(accept|agree|allow|continue|close|got it|dismiss|ok|agree|同意|接受|允许|继续|关闭|知道了|我知道了|我同意)/i
 
   state.overlayAt = function (x, y) {
@@ -462,7 +500,13 @@ ${TARGET_RESOLUTION_SOURCE}
     return fired > 0
   }
 
+  state.scanRoots = function () {
+    scanMutationRoots()
+    return { lastMutationAt: Number(state.lastMutationAt) || 0, mutationGeneration: Number(state.mutationGeneration) || 0 }
+  }
+
   state.summary = function () {
+    scanMutationRoots()
     const body = document.body ? document.body.innerText : ''
     const query = (selector) => { try { return document.querySelectorAll(selector).length } catch (error) { return 0 } }
     const settled = state.settle()
@@ -471,6 +515,7 @@ ${TARGET_RESOLUTION_SOURCE}
       title: String(document.title || ''),
       readyState: settled.readyState,
       pending: settled.pending,
+      longPollPending: settled.longPollPending,
       quietMs: settled.quietMs,
       inputs: query('input, textarea, select'),
       buttons: query('button, [role=button]'),
@@ -485,6 +530,8 @@ ${TARGET_RESOLUTION_SOURCE}
       winWidth: Math.round(globalThis.outerWidth || 0),
       winHeight: Math.round(globalThis.outerHeight || 0),
       probeStartedAt: Number(state.startedAt) || 0,
+      lastMutationAt: Number(state.lastMutationAt) || 0,
+      mutationGeneration: Number(state.mutationGeneration) || 0,
       humanGeneration: state.human.generation,
       humanKind: state.human.kind,
       humanMs: state.human.at > 0 ? Date.now() - state.human.at : 0,
@@ -695,7 +742,7 @@ ${TARGET_RESOLUTION_SOURCE}
         x: Math.round(offset.x + rect.left + rect.width / 2),
         y: Math.round(offset.y + rect.top + rect.height / 2),
         width: Math.round(rect.width), height: Math.round(rect.height),
-        described: describe(node), score,
+        described: describe(node), targetText: short(__dshTargetText(node) || '', 120), score,
       })
     }
     rows.sort((a, b) => b.score - a.score)
@@ -877,7 +924,7 @@ export function dragScript(
  * @returns a script value: `{ ok: true, name, size }` or `{ ok: false, reason }`.
  */
 export function uploadScript(
-  target: { readonly by: 'css' | 'text' | 'xpath'; readonly value: string; readonly index?: number },
+  target: { readonly by: 'css' | 'text' | 'xpath'; readonly value: string; readonly index?: number; readonly rootIndex?: number },
   file: { readonly name: string; readonly mime: string; readonly base64: string },
 ): string {
   const spec = JSON.stringify({ target, file })
@@ -943,7 +990,7 @@ export function pageOperationScript(request: BrowserPageOperationRequest): strin
     case 'drag': return dragScript(request.from, request.to, request.steps)
     case 'upload': return uploadScript(request.target, request.file)
     case 'probe': {
-      const methods: readonly BrowserProbeMethod[] = ['read', 'clear', 'settle', 'find', 'overlayAt', 'summary',
+      const methods: readonly BrowserProbeMethod[] = ['read', 'clear', 'settle', 'find', 'overlayAt', 'summary', 'scanRoots',
         'findText', 'hoverAt', 'setDialogPolicy', 'dialogStatus', 'setNetworkBodyCapture', 'networkCursor', 'dataSources', 'loginStatus', 'checkoutEvidence', 'locate']
       if (!methods.includes(request.method)) throw new Error('browser: unsupported fixed page operation')
       return probeCallScript(request.method, request.args)
