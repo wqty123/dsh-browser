@@ -41,6 +41,42 @@ function quoteContextAt(text: string, end: number): string {
   return quote
 }
 
+function enclosedEnd(text: string, start: number): number {
+  const open = text[start]
+  if (open === '"' || open === "'") {
+    let at = start + 1
+    while (at < text.length) {
+      if (text[at] === '\\') at += 2
+      else if (text[at] === open) return at + 1
+      else at += 1
+    }
+    return text.length
+  }
+  const stack = [open === '[' ? ']' : '}']
+  let quote = ''
+  let escaped = false
+  let at = start + 1
+  while (at < text.length) {
+    const char = text[at]
+    if (quote !== '') {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === quote) quote = ''
+      at += 1
+      continue
+    }
+    if (char === '"' || char === "'") quote = char
+    else if (char === '[') stack.push(']')
+    else if (char === '{') stack.push('}')
+    else if (char === stack[stack.length - 1]) {
+      stack.pop()
+      if (stack.length === 0) return at + 1
+    }
+    at += 1
+  }
+  return text.length
+}
+
 function redactFormLikeCredentials(text: string): string {
   const structuralJson = /^\s*[[{]/.test(text)
   const assignment = /(^|[?&#\s;])([^=&#\s;,'"\[\]{}]+)=/g
@@ -65,8 +101,12 @@ function redactFormLikeCredentials(text: string): string {
           finish += 1
           continue
         }
-        if (/\s/.test(char) || '&;#\'"`[]{}'.includes(char)) break
+        if (/\s/.test(char) || '&;#`'.includes(char)) break
         if (structuralJson && ',}]'.includes(char)) break
+        if (char === '"' || char === "'" || char === '[' || char === '{') {
+          finish = enclosedEnd(text, finish)
+          continue
+        }
         finish += 1
       }
     }
@@ -148,6 +188,7 @@ export function redactBodyText(value: unknown): string {
 export const BODY_REDACTION_SOURCE = [
   sensitiveBodyKey.toString(),
   quoteContextAt.toString(),
+  enclosedEnd.toString(),
   redactFormLikeCredentials.toString(),
   redactTextOnly.toString(),
   redactJsonLikeKeys.toString(),

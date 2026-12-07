@@ -439,6 +439,9 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText('{"url":"https://example.test/?token=abc","safe":1}'), '{"url":"https://example.test/?token=[redacted]","safe":1}')
   assert.equal(redactBodyText('{"url":"https://example.test/?token=abc,def","safe":1}'), '{"url":"https://example.test/?token=[redacted]","safe":1}')
   assert.equal(redactBodyText('token=abc,def&safe=1'), 'token=[redacted]&safe=1')
+  assert.equal(redactBodyText('token=[abc123]&safe=1'), 'token=[redacted]&safe=1')
+  assert.equal(redactBodyText('token="abc123"&safe=1'), 'token=[redacted]&safe=1')
+  assert.equal(redactBodyText('token={"k":"v"}&safe=1'), 'token=[redacted]&safe=1')
   const preciseIds = '{"apiKey":"secret","id":9007199254740993}'
   assert.equal(redactBodyText(preciseIds), '{"apiKey":"[redacted]","id":9007199254740993}')
   assert.equal(redactBodyText('{"password":"secret-prefix').includes('secret-prefix'), false)
