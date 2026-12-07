@@ -28,7 +28,7 @@ export function sensitiveBodyKey(key: unknown): boolean {
 
 function redactTextOnly(text: string): string {
   return text
-    .replace(/(^|[?&#\s;])([^=&#\s;]+)=([^&#\s;]*)/g, (whole, prefix: string, key: string) => sensitiveBodyKey(key) ? `${prefix}${key}=[redacted]` : whole)
+    .replace(/(^|[?&#\s;])([^=&#\s;]+)=((?:\[[^\]\s&#,'"{]*\])|[^&#\s;,'"\[\]{}]*)/g, (whole, prefix: string, key: string) => sensitiveBodyKey(key) ? `${prefix}${key}=[redacted]` : whole)
     .replace(/\b(authorization|proxy-authorization|cookie|x-api-key|x-auth-token)(\s*:\s*)([^\r\n,;&]+)/gi, '$1$2[redacted]')
     .replace(/(bearer\s+)[a-z0-9._~+/-]+/gi, '$1[redacted]')
 }
