@@ -91,7 +91,8 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         const source = init && requestInit.some(name => init[name] !== undefined) ? init : isRequest ? input : {};
         refererHeaders((name, value) => headers.set(name, value), source.referrer === '' ? 'no-referrer' : source.referrerPolicy || '');
         const options = Object.assign({}, init, { headers, mode: 'cors', credentials: 'omit' });
-        credentialNetwork((init && init.method) || (isRequest ? input.method : undefined) || source.method || 'GET', init && init.body);
+        const body = init && init.body !== undefined ? init.body : isRequest ? input : undefined;
+        credentialNetwork((init && init.method) || (isRequest ? input.method : undefined) || source.method || 'GET', body);
         return nativeFetch(isRequest ? new Request(new URL(url, location.href), input) : url, options);
       } catch (error) { return Promise.reject(error); }
     };
@@ -590,10 +591,33 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     try {
       if (!['POST', 'PUT', 'PATCH'].includes(String(method || 'GET').toUpperCase())) return;
       const intent = credentialIntent;
-      credentialIntent = undefined;
       if (intent === undefined || Date.now() - intent.at > 5000) return;
-      if (!intent.confident && !credentialBodyConfirms(body, intent.credential)) return;
-      captureCredential(undefined, intent.credential);
+      if (intent.confident) {
+        credentialIntent = undefined;
+        captureCredential(undefined, intent.credential);
+        return;
+      }
+      if (credentialBodyConfirms(body, intent.credential)) {
+        credentialIntent = undefined;
+        captureCredential(undefined, intent.credential);
+        return;
+      }
+      // A Request body is stream-shaped and cannot be inspected synchronously. Clone it before
+      // fetch consumes it, then keep the click intent unless the body really carries the login.
+      if ((typeof Request !== 'undefined' && body instanceof Request && typeof body.clone === 'function')
+        || (body && typeof body.text === 'function')) {
+        const readable = typeof Request !== 'undefined' && body instanceof Request ? body.clone() : body;
+        try {
+          readable.text().then(text => {
+            try {
+              if (credentialIntent !== intent || Date.now() - intent.at > 5000) return;
+              if (!credentialBodyConfirms(text, intent.credential)) return;
+              credentialIntent = undefined;
+              captureCredential(undefined, intent.credential);
+            } catch { /* Credential capture is best-effort and must never break login. */ }
+          }, () => {});
+        } catch { /* Unsupported bodies simply cannot confirm the credential. */ }
+      }
     } catch { /* Credential capture is best-effort and must never break login. */ }
   };
   const prepareForm = (form, submitter) => {

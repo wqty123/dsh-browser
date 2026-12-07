@@ -406,6 +406,28 @@ test('a telemetry post after an unlabelled button click does not capture credent
   listeners.get('click')({ target: show, preventDefault() {} })
   await context.fetch('/api/telemetry', { method: 'POST', body: JSON.stringify({ event: 'show-password' }) })
   assert.equal(sent.some(data => data.type === 'dsh.browser.guest.credentials.candidate'), false)
+  await context.fetch('/api/login', { method: 'POST', body: JSON.stringify({ email: user.value, password: secret.value }) })
+  const candidate = sent.find(data => data.type === 'dsh.browser.guest.credentials.candidate')
+  assert.equal(candidate.username, 'person@example.com')
+})
+
+test('an unlabelled sign-in button is confirmed through a Request body', async () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  const input = (type, value, name) => ({ type, value, name, id: '', placeholder: '', autocomplete: '',
+    disabled: false, readOnly: false, getAttribute: () => null })
+  const user = input('email', 'person@example.com', 'email')
+  const secret = input('password', 'correct horse', 'password')
+  context.document.querySelectorAll = selector => selector === 'input' ? [user, secret] : []
+  const button = { tagName: 'BUTTON', type: 'button', getAttribute: () => null }
+  listeners.get('click')({ target: button, preventDefault() {} })
+  await context.fetch(new Request('https://ordinary.example/api/login', {
+    method: 'POST', body: JSON.stringify({ email: user.value, password: secret.value }) }))
+  await new Promise(resolve => setImmediate(resolve))
+  const candidate = sent.find(data => data.type === 'dsh.browser.guest.credentials.candidate')
+  assert.equal(candidate.username, 'person@example.com')
+  assert.equal(candidate.password, 'correct horse')
 })
 
 test('an unhinted form username is preferred over an unrelated hinted email elsewhere', async () => {
