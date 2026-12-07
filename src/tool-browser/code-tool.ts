@@ -530,7 +530,6 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
             const soften = () => {
               continuing = true
               clearTimeout(timer)
-              exec.signal?.removeEventListener('abort', onAbort)
               const continuation: Continuation = { worker, controller, lines, images, trace, running, completion }
               continuations.set(key, continuation)
               void completion.then(() => {

@@ -92,7 +92,7 @@ import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
 import { registerCompatibilityHostProbes } from '../compat/host-probes.ts'
 import { electronCompatibilityHostProbes } from './compatibility-probes.ts'
 import { SettingsExecutionAuthority } from '../compat/execution-authority.ts'
-import { compatibilityInventory, notifyCompatibilityFactsChanged } from '../compat/tool-runtime.ts'
+import { compatibilityHashReader, notifyCompatibilityFactsChanged } from '../compat/tool-runtime.ts'
 import { createShortcutRouteHandlers, SHORTCUT_ADD_ROUTE, SHORTCUT_REMOVE_ROUTE, SHORTCUTS_ROUTE } from './shortcuts-route.ts'
 import { createShortcutStore, type ShortcutSettings } from '../host/startpage-shortcuts.ts'
 import { createReferenceService, setReferenceCaptureActionHandler } from '../browser-reference/service.ts'
@@ -197,7 +197,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     persistentAudit.append(receipt)
     persistentAudit.prune()
   })
-  const execution = new SettingsExecutionAuthority({ settings: () => settings.get(), capabilityHash: compatibilityInventory()?.cacheKey ?? 'capability-probe-unavailable' })
+  const capabilityHash = compatibilityHashReader()
+  ctx.effect(() => () => capabilityHash.dispose(), 'dsh-builtin-browser: compatibility capability hash')
+  const execution = new SettingsExecutionAuthority({ settings: () => settings.get(), capabilityHash: capabilityHash.read })
 
   /**
    * The provider currently serving `ctx.browser`, kept for diagnostics only.

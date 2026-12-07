@@ -25,6 +25,28 @@ export function notifyCompatibilityFactsChanged(): void {
   }
 }
 
+/** Subscribe to host/carrier facts-change notifications. */
+export function watchCompatibilityFacts(listener: () => void): () => void {
+  compatibilityFactListeners.add(listener)
+  return () => { compatibilityFactListeners.delete(listener) }
+}
+
+export interface CompatibilityHashReader {
+  readonly read: () => string
+  readonly dispose: () => void
+}
+
+/**
+ * A capability hash that follows facts-change notifications without probing the machine on every
+ * execution decision. The initial probe failure stays fail-closed until the next facts change.
+ */
+export function compatibilityHashReader(fallback = 'capability-probe-unavailable'): CompatibilityHashReader {
+  let hash = compatibilityInventory()?.cacheKey ?? fallback
+  const refresh = () => { hash = compatibilityInventory()?.cacheKey ?? fallback }
+  const dispose = watchCompatibilityFacts(refresh)
+  return { read: () => hash, dispose }
+}
+
 export function compatibilityInventory(): CapabilityInventory | undefined {
   try {
     return compileCapabilityInventory(collectCompatibilityFacts())
