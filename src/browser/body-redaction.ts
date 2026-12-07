@@ -27,9 +27,58 @@ export function sensitiveBodyKey(key: unknown): boolean {
   return keyAt > 0 && words.slice(0, keyAt).some(word => ['api', 'access', 'private', 'auth', 'client', 'encryption', 'signing', 'session'].includes(word))
 }
 
+function quoteContextAt(text: string, end: number): string {
+  let quote = ''
+  let escaped = false
+  for (let at = 0; at < end; at += 1) {
+    const char = text[at]
+    if (quote !== '') {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === quote) quote = ''
+    } else if (char === '"' || char === "'") quote = char
+  }
+  return quote
+}
+
+function redactFormLikeCredentials(text: string): string {
+  const structuralJson = /^\s*[[{]/.test(text)
+  const assignment = /(^|[?&#\s;])([^=&#\s;,'"\[\]{}]+)=/g
+  let out = ''
+  let copied = 0
+  let match: RegExpExecArray | null
+  while ((match = assignment.exec(text)) !== null) {
+    const key = match[2]
+    if (!sensitiveBodyKey(key)) continue
+    const start = match.index + match[0].length
+    const quote = quoteContextAt(text, start)
+    let finish = start
+    if (text.slice(start, start + 10) === '[redacted]') finish = start + 10
+    else {
+      let escaped = false
+      while (finish < text.length) {
+        const char = text[finish]
+        if (quote !== '') {
+          if (escaped) { escaped = false; finish += 1; continue }
+          if (char === '\\') { escaped = true; finish += 1; continue }
+          if (char === quote || /[&;#\s]/.test(char)) break
+          finish += 1
+          continue
+        }
+        if (/\s/.test(char) || '&;#\'"`[]{}'.includes(char)) break
+        if (structuralJson && ',}]'.includes(char)) break
+        finish += 1
+      }
+    }
+    out += text.slice(copied, start) + '[redacted]'
+    copied = finish
+    assignment.lastIndex = finish
+  }
+  return out + text.slice(copied)
+}
+
 function redactTextOnly(text: string): string {
-  return text
-    .replace(/(^|[?&#\s;])([^=&#\s;]+)=((?:\[[^\]\s&#,'"{]*\])|[^&#\s;,'"\[\]{}]*)/g, (whole, prefix: string, key: string) => sensitiveBodyKey(key) ? `${prefix}${key}=[redacted]` : whole)
+  return redactFormLikeCredentials(text)
     .replace(/\b(authorization|proxy-authorization|cookie|x-api-key|x-auth-token)(\s*:\s*)([^\r\n,;&]+)/gi, '$1$2[redacted]')
     .replace(/(bearer(?:\s|\\u00(?:20|09|0a|0d))+)[a-z0-9._~+/-]+/gi, '$1[redacted]')
 }
@@ -98,6 +147,8 @@ export function redactBodyText(value: unknown): string {
 /** Page-probe source for the same implementation, assembled after TypeScript compilation. */
 export const BODY_REDACTION_SOURCE = [
   sensitiveBodyKey.toString(),
+  quoteContextAt.toString(),
+  redactFormLikeCredentials.toString(),
   redactTextOnly.toString(),
   redactJsonLikeKeys.toString(),
   redactBodyText.toString(),
