@@ -486,7 +486,10 @@ export class CredentialVault {
       'electron-safe-storage': ['Electron safeStorage', 'os-login'],
       'file-key': ['Owner-only key file', 'file-only'],
     } as const
-    const [displayName, securityLevel] = descriptions[protector.kind]
+    // A vault written by a newer version (or hand-edited) can name a kind this build does not
+    // know; rendering diagnostics must not crash on it.
+    const [displayName, securityLevel] = (descriptions as Record<string, readonly [string, 'os-user' | 'os-login' | 'file-only']>)[protector.kind]
+      ?? ([String(protector.kind), 'file-only'] as const)
     return {
       backend: protector.kind,
       displayName,

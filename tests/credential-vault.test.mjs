@@ -32,3 +32,20 @@ test('credential use requires the complete scheme, host and port origin to match
     await assert.rejects(vault.use(entry.id, wrong), /origin does not match/)
   }
 })
+
+
+test('protection diagnostics survive an unknown protector kind from a newer vault', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-credential-vault-'))
+  t.after(() => { rmSync(directory, { recursive: true, force: true }) })
+  const file = join(directory, 'vault.json')
+  const vault = await CredentialVault.open(file, join(directory, 'vault.key'))
+  await vault.add({ origin: 'https://example.com', username: 'user', password: 'secret' })
+  const { readFileSync, writeFileSync } = await import('node:fs')
+  const document = JSON.parse(readFileSync(file, 'utf8'))
+  document.protector = { kind: 'future-keychain', data: 'opaque' }
+  writeFileSync(file, JSON.stringify(document, null, 2), { mode: 0o600 })
+  const info = vault.protection()
+  assert.equal(info.backend, 'future-keychain')
+  assert.equal(info.displayName, 'future-keychain')
+  assert.equal(info.securityLevel, 'file-only')
+})
