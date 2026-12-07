@@ -76,6 +76,105 @@ async function blockedResolvedTarget(url: URL, host: string, ownAddresses: reado
   return await vettedAddress(url, host, ownAddresses) === undefined
 }
 
+interface VettedConnection {
+  addresses: LookupAddress[]
+  expiresAt: number
+  dispatcher?: Agent
+}
+
+const VETTED_CONNECTION_TTL_MS = 30_000
+const VETTED_CONNECTION_LIMIT = 64
+const vettedConnections = new Map<string, VettedConnection>()
+const pendingVettedConnections = new Map<string, Promise<VettedConnection>>()
+
+const WARM_ROOT_SUCCESS_TTL_MS = 60_000
+const WARM_ROOT_FAILURE_TTL_MS = 5_000
+const warmRootAttempts = new WeakMap<GuestCookieJar, Map<string, number>>()
+
+function warmRootRecently(jar: GuestCookieJar, origin: string): boolean {
+  return (warmRootAttempts.get(jar)?.get(origin) ?? 0) > Date.now()
+}
+
+function rememberWarmRoot(jar: GuestCookieJar, origin: string, ttlMs: number): void {
+  let attempts = warmRootAttempts.get(jar)
+  if (attempts === undefined) {
+    attempts = new Map()
+    warmRootAttempts.set(jar, attempts)
+  }
+  attempts.set(origin, Date.now() + ttlMs)
+}
+
+function guestConnectionKey(url: URL, host: string, ownAddresses: readonly string[]): string {
+  const hostname = url.hostname.toLowerCase().replace(/\.$/u, '')
+  const port = url.port || (url.protocol === 'https:' ? '443' : '80')
+  return `${url.protocol}//${hostname}:${port}|${host}|${[...ownAddresses].sort().join(',')}`
+}
+
+function addressFingerprint(addresses: readonly LookupAddress[]): string {
+  return addresses.map(record => `${record.address}:${record.family}`).sort().join(',')
+}
+
+function closeDispatcher(dispatcher: Agent): void {
+  try { void dispatcher.close().catch(() => {}) } catch { /* A closed dispatcher must not fail a newer request. */ }
+}
+
+function evictVettedConnections(): void {
+  while (vettedConnections.size > VETTED_CONNECTION_LIMIT) {
+    const oldest = vettedConnections.keys().next().value
+    if (oldest === undefined) return
+    const entry = vettedConnections.get(oldest)
+    vettedConnections.delete(oldest)
+    if (entry?.dispatcher !== undefined) closeDispatcher(entry.dispatcher)
+  }
+}
+
+async function vettedConnection(url: URL, host: string, ownAddresses: readonly string[]): Promise<VettedConnection> {
+  const key = guestConnectionKey(url, host, ownAddresses)
+  const existing = vettedConnections.get(key)
+  if (existing !== undefined && existing.expiresAt > Date.now()) {
+    vettedConnections.delete(key)
+    vettedConnections.set(key, existing)
+    return existing
+  }
+  let pending = pendingVettedConnections.get(key)
+  if (pending === undefined) {
+    pending = (async () => {
+      const addresses = await vettedAddress(url, host, ownAddresses)
+      if (addresses === undefined) throw new UnsafeGuestTargetError('local and DSH host targets are not allowed')
+      const previous = vettedConnections.get(key)
+      const sameAddresses = previous !== undefined && addressFingerprint(previous.addresses) === addressFingerprint(addresses)
+      if (previous !== undefined && !sameAddresses && previous.dispatcher !== undefined) closeDispatcher(previous.dispatcher)
+      const entry: VettedConnection = {
+        addresses,
+        expiresAt: Date.now() + VETTED_CONNECTION_TTL_MS,
+        ...sameAddresses && previous?.dispatcher !== undefined ? { dispatcher: previous.dispatcher } : {},
+      }
+      vettedConnections.delete(key)
+      vettedConnections.set(key, entry)
+      evictVettedConnections()
+      return entry
+    })().finally(() => pendingVettedConnections.delete(key))
+    pendingVettedConnections.set(key, pending)
+  }
+  return await pending
+}
+
+function pinnedDispatcher(entry: VettedConnection): Agent {
+  if (entry.dispatcher !== undefined) return entry.dispatcher
+  const addresses = entry.addresses
+  entry.dispatcher = new Agent({
+    connect: {
+      lookup: (_hostname: string, options: unknown, callback?: (...args: unknown[]) => void) => {
+        const done = typeof options === 'function' ? options as (...args: unknown[]) => void : callback!
+        const all = typeof options === 'object' && options !== null && (options as { all?: boolean }).all === true
+        if (all) done(null, addresses.map(record => ({ ...record })))
+        else done(null, addresses[0]?.address, addresses[0]?.family)
+      },
+    } as never,
+  })
+  return entry.dispatcher
+}
+
 /**
  * Whether the guest proxy would both admit and be able to resolve this target.
  * Passing no host/address list uses every local interface, which is the strict preflight a caller
@@ -91,38 +190,25 @@ export async function guestTargetAllowed(target: URL, host = '', ownAddresses?: 
 }
 
 /**
- * Connect to the address that was vetted, so a second DNS answer (rebinding) never picks the peer.
+ * Connect to the address set that was vetted, so a second DNS answer (rebinding) never picks the
+ * peer. Connections stay pooled for a short DNS-verified lifetime; without that, every sidebar
+ * subresource pays a fresh DNS/TCP/TLS setup through a one-shot Agent.
  *
  * Uses `undici`'s own `fetch` alongside its `Agent` so the dispatcher protocol stays paired across
  * Node major versions (e.g. Node 24 vs Node 26+). When a test replaces `globalThis.fetch`, defer
  * to that mock without injecting an external `undici` dispatcher into it.
  */
 async function fetchVetted(url: URL, init: RequestInit, host: string, ownAddresses: readonly string[]): Promise<Response> {
-  const addresses = await vettedAddress(url, host, ownAddresses)
-  if (addresses === undefined) throw new UnsafeGuestTargetError('local and DSH host targets are not allowed')
+  const connection = await vettedConnection(url, host, ownAddresses)
   if (globalThis.fetch !== defaultGlobalFetch) {
     return await globalThis.fetch(url, init)
   }
-  const dispatcher = new Agent({
-    connect: {
-      lookup: (_hostname: string, options: unknown, callback?: (...args: unknown[]) => void) => {
-        const done = typeof options === 'function' ? options as (...args: unknown[]) => void : callback!
-        const all = typeof options === 'object' && options !== null && (options as { all?: boolean }).all === true
-        if (all) done(null, addresses.map(record => ({ ...record })))
-        else done(null, addresses[0]?.address, addresses[0]?.family)
-      },
-    } as never,
-  })
   const headers = init.headers === undefined ? undefined : Array.from(new Headers(init.headers))
-  try {
-    return await undiciFetch(url, {
-      ...init,
-      ...(headers === undefined ? {} : { headers }),
-      dispatcher,
-    } as Parameters<typeof undiciFetch>[1]) as unknown as Response
-  } finally {
-    void dispatcher.close().catch(() => {})
-  }
+  return await undiciFetch(url, {
+    ...init,
+    ...(headers === undefined ? {} : { headers }),
+    dispatcher: pinnedDispatcher(connection),
+  } as Parameters<typeof undiciFetch>[1]) as unknown as Response
 }
 
 class UnsafeGuestTargetError extends Error {}
@@ -171,6 +257,11 @@ const REWRITABLE = /^(text\/|application\/(json|javascript|xhtml\+xml|xml|rss\+x
 
 /** A desktop Chrome identity; several sites refuse a request without one. */
 const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+/** Compression this proxy can decode before rewriting or forwarding; keep it close to a desktop browser. */
+function upstreamAcceptEncoding(target: URL): string {
+  return target.protocol === 'https:' ? 'br, gzip, deflate' : 'gzip, deflate'
+}
 
 /** Only site request metadata may leave the app; never forward DSH cookies or internal headers. */
 const SAFE_REQUEST_HEADERS = new Set([
@@ -562,7 +653,7 @@ export async function handleGuest(
     headers.delete('if-none-match')
     headers.delete('if-modified-since')
   }
-  headers.set('accept-encoding', 'identity')
+  headers.set('accept-encoding', upstreamAcceptEncoding(target))
   headers.set('user-agent', DESKTOP_UA)
   if (!headers.has('accept-language')) headers.set('accept-language', 'zh-CN,zh;q=0.9,en;q=0.8')
   // An in-page navigation's Referer is our own proxy address (the previous page inside the iframe),
@@ -628,17 +719,23 @@ export async function handleGuest(
       cookieJar.setCookies(root, warm.headers.getSetCookie?.() ?? [])
       await warm.body?.cancel()
       headers.set('referer', root.href)
+      rememberWarmRoot(cookieJar, target.origin, WARM_ROOT_SUCCESS_TTL_MS)
+    } catch (error) {
+      rememberWarmRoot(cookieJar, target.origin, WARM_ROOT_FAILURE_TTL_MS)
+      throw error
     } finally { refreshCookies() }
   }
   // Deep-link warm-up: when directly fetching a page such as `https://host/s?…`, the site sees a first
   // hit without its cookies, and Baidu returns “security verification”. Fetch the site root first, keep
   // server-set cookies in our jar, and point Referer at that root; the navigation then becomes normal
   // same-site navigation. Do this once only when the jar has no cookie for the site and the target is
-  // not the root path.
-  if (safeNavigation && !headers.has('cookie') && target.pathname !== '/' && !headers.has('referer')) {
+  // not the root path, then suppress duplicate warm-ups briefly so a cookie-less site cannot add an RTT
+  // to every navigation.
+  if (safeNavigation && !headers.has('cookie') && target.pathname !== '/' && !headers.has('referer') && !warmRootRecently(cookieJar, target.origin)) {
     try { await warmRoot() } catch { /* If warm-up fails, send the original request unchanged. */ }
   }
   let upstream: Response
+  let upstreamText: string | undefined
   try {
     let body: Buffer | undefined
     if (method !== 'GET' && method !== 'HEAD') {
@@ -676,15 +773,14 @@ export async function handleGuest(
     // or another route); network/IP blocks are not retried.
     if (safeNavigation && target.pathname !== '/' && /^text\/html/iu.test(upstream.headers.get('content-type') ?? '')
       && Number(upstream.headers.get('content-length') ?? '0') <= MAX_REWRITE_BYTES) {
-      const probe = await upstream.clone().text()
-      const verdict = classifyBlock({ status: upstream.status, text: probe.slice(0, 64 * 1024) })
+      upstreamText = await upstream.text()
+      const verdict = classifyBlock({ status: upstream.status, text: upstreamText.slice(0, 64 * 1024) })
       if (verdict.blocked && verdict.recovery !== 'environment') {
         try {
           await new Promise(resolve => setTimeout(resolve, blockRetryDelayMs()))
           await warmRoot()
-          const retried = await fetchTarget(target, { method, headers, redirect: 'manual' })
-          await upstream.body?.cancel()
-          upstream = retried
+          upstream = await fetchTarget(target, { method, headers, redirect: 'manual' })
+          upstreamText = undefined
         } catch { /* If retrying fails, use the first response. */ }
       }
     }
@@ -726,7 +822,7 @@ export async function handleGuest(
       return
     }
     if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
-      const bytes = Buffer.from(await upstream.arrayBuffer())
+      const bytes = upstreamText === undefined ? Buffer.from(await upstream.arrayBuffer()) : Buffer.from(upstreamText)
       writeHead(upstream.status, Object.fromEntries(out))
       response.end(bytes)
       return
@@ -749,13 +845,13 @@ export async function handleGuest(
     }
     if (subRequest || !REWRITABLE.test(type) || !/^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
       || length > MAX_REWRITE_BYTES || (upstream.status >= 300 && upstream.status < 400)) {
-      const body = Buffer.from(await upstream.arrayBuffer())
+      const body = upstreamText === undefined ? Buffer.from(await upstream.arrayBuffer()) : Buffer.from(upstreamText)
       writeHead(upstream.status, Object.fromEntries(out))
       response.end(/^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
         ? Buffer.from(stripDocumentPolicies(body.toString('latin1')), 'latin1') : body)
       return
     }
-    const raw = await upstream.text()
+    const raw = upstreamText ?? await upstream.text()
     // Fetch metadata is browser-controlled: scripts must not fetch another site's storage capability.
     const context = query.get('storage-context') ?? randomUUID()
     const storageConfig = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
@@ -809,7 +905,7 @@ export async function fetchGuestResource(raw: string, options: {
   try { jar = options.cookies ?? localGuestCookies() } catch { jar = undefined }
   for (let hop = 0; hop <= 5; hop++) {
     const headers = new Headers({
-      'user-agent': DESKTOP_UA, accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8', 'accept-encoding': 'identity',
+      'user-agent': DESKTOP_UA, accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8', 'accept-encoding': upstreamAcceptEncoding(url),
     })
     const cookie = jar?.getCookieHeader(url)
     if (cookie !== undefined && cookie !== '') headers.set('cookie', cookie)
