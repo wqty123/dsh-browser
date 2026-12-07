@@ -615,7 +615,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     } catch (error) { readbackVerified = undefined }
     // Store the full text so replay re-issues the same input; the history
     // tool truncates long values when rendering.
-    this.record(s, 'type', { text, ...hasTarget ? { target: request.target } : {} }, true)
+    this.record(s, 'type', { text, ...request.keyEvents === true ? { keyEvents: true } : {}, ...hasTarget ? { target: request.target } : {} }, true)
     return { ...focused?.sensitive === true ? { sensitive: true } : {}, ...readbackVerified !== undefined ? { readbackVerified } : {}, ...actualValue !== undefined ? { actualValue } : {} }
   }
   /** Compare a bounded editable readback with the requested text without exposing password values. */
@@ -630,7 +630,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const beforeValue = typeof before?.value === 'string' ? before.value : ''
     if (afterValue === beforeValue && text !== '') return false
     if (!afterValue.includes(text)) return false
-    return afterLength === beforeLength + text.length || afterValue === text || afterValue.includes(text)
+    return afterLength === beforeLength + text.length || afterValue === text
   }
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */
   protected async scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void> {

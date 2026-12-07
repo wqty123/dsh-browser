@@ -777,7 +777,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             if (mode === 'replace') {
               if (target === undefined) throw new Error('input mode=replace needs a target (or use mode=insert/key-events for the focused editable element)')
               const result = await browser.setValue(session, { target, value: inputValue, ...spec?.submit === true ? { submit: true } : {} }, exec.signal)
-              stepOk = spec?.submit !== true || result?.submitted === true
+              stepOk = result?.readbackVerified !== false && (spec?.submit !== true || result?.submitted === true)
               if (result?.submitted === true) dispatched = true
               detail = `${target.value} ← ${result?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)}`
             } else {
