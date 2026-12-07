@@ -263,16 +263,19 @@ function redactHeaderLikeCredentials(text: string): string {
     }
     out += field[1] + field[2] + field[3] + '[redacted]' + line.slice(bare.length)
     const indent = field[1].length
+    const multiline = bare.slice(field[0].length).trim() === ''
+    let blank = false
     at += 1
     while (at < lines.length) {
       const continuation = lines[at].replace(/(\r\n|\r|\n)$/, '')
       if (continuation === '') {
         out += lines[at]
+        blank = true
         at += 1
         continue
       }
       const continuationIndent = (/^[ \t]*/.exec(continuation) || [''])[0].length
-      if (continuationIndent <= indent) break
+      if (continuationIndent <= indent || (blank && !multiline)) break
       at += 1
     }
   }
