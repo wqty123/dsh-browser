@@ -41,8 +41,14 @@ function evidenceUrl(value: unknown): string {
   const raw = String(value)
   const input = raw.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu, '')
   try {
-    const absolute = /^[A-Za-z][A-Za-z\d+.-]*:/u.test(input) || input.startsWith('//')
-    const url = new URL(input, 'https://dsh-redacted.invalid')
+    let url: URL
+    let absolute = true
+    try {
+      url = new URL(input)
+    } catch {
+      url = new URL(input, 'https://dsh-redacted.invalid')
+      absolute = url.host !== 'dsh-redacted.invalid'
+    }
     url.username = ''
     url.password = ''
     url.hash = ''
