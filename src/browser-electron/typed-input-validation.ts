@@ -14,11 +14,19 @@ const typedValueError = (el, type, value) => {
   }
   if (type === 'number' || type === 'range') {
     if (String(value).trim() === '' || !Number.isFinite(Number(value))) return type + ' value must be numeric; got ' + JSON.stringify(String(value))
+    const min = el.min === '' ? NaN : Number(el.min)
+    const number = Number(value)
     if (type === 'range') {
-      const min = el.min === '' ? NaN : Number(el.min)
       const max = el.max === '' ? NaN : Number(el.max)
-      const number = Number(value)
       if ((Number.isFinite(min) && number < min) || (Number.isFinite(max) && number > max)) return 'range value ' + number + ' is outside min/max ' + String(el.min || 0) + '/' + String(el.max || 100) + '; choose a value the control can actually hold'
+    }
+    // An off-step value is silently rounded by the control, so the accepted value would not be
+    // the requested one; reject it the same way out-of-range values are rejected.
+    const step = el.step === 'any' ? NaN : Number(el.step === '' ? '1' : el.step)
+    if (Number.isFinite(step) && step > 0) {
+      const base = Number.isFinite(min) ? min : 0
+      const ratio = (number - base) / step
+      if (Math.abs(ratio - Math.round(ratio)) > 1e-9) return type + ' value ' + number + ' is not a multiple of step ' + String(el.step === '' ? '1' : el.step) + '; choose a value the control can actually hold'
     }
     return ''
   }
