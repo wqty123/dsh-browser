@@ -321,6 +321,18 @@ test('dsh_browser_do warns that a submitted form may have acted when a later che
   assert.equal(value.sideEffectMayHaveHappened, true)
 })
 
+test('dsh_browser_do rejects an explicitly invalid input target instead of typing into focus', async () => {
+  let types = 0
+  const { tools, exec } = mount({ type: async () => { types += 1; return { typed: true } } })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'input', target: { by: 'css', value: '' }, value: 'abc', mode: 'insert' }],
+  }, exec)
+  assert.equal(value.ok, false)
+  assert.match(value.reason, /input target must be/)
+  assert.equal(types, 0, 'an empty explicit target is not treated as targetless input')
+})
+
 test('dsh_browser_do returns compact post-action refs without an explicit snapshot step', async () => {
   let generation = 0
   const { tools, exec } = mount({

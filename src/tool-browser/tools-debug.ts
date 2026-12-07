@@ -758,6 +758,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             if (!isFillValue(inputValue)) throw new Error('input needs a string, number, or boolean value or {target, value, mode}')
             const text = String(inputValue)
             const requestedTarget = asTarget(spec?.target)
+            if (spec?.target !== undefined && requestedTarget === undefined) throw new Error('input target must be visible text, {by, value, index?}, or {ref}')
             const mode = spec?.mode === 'replace' || spec?.mode === 'insert' || spec?.mode === 'key-events' ? spec.mode : (spec?.selectSuggestion !== undefined || requestedTarget === undefined) ? 'insert' : 'replace'
             const resolvedTarget = requestedTarget === undefined ? undefined : await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
             const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
@@ -791,6 +792,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const text = typeof value === 'string' ? value : spec?.text
             if (typeof text !== 'string') throw new Error('type needs a text string or {text}')
             const requestedTarget = asTarget(spec?.target)
+            if (spec?.target !== undefined && requestedTarget === undefined) throw new Error('type target must be visible text, {by, value, index?}, or {ref}')
             const resolvedTarget = requestedTarget === undefined ? undefined : await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
             const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
             receiptTarget = target ?? 'active input'
