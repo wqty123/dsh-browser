@@ -1,5 +1,5 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotRequest, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
+import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotRequest, BrowserSnapshotResult, BrowserWaitCondition, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { challengeDetectSource } from '../browser/anti-bot.ts'
@@ -14,23 +14,31 @@ const SNAPSHOT_LABEL_MAX = 120
 
 export abstract class ProviderObservation extends ProviderNavigation {
   /**
-   * Poll until the active tab's page is ready (and optional URL/selector
-   * match), or the budget runs out. Returns a verdict instead of throwing on
-   * timeout — the caller (model) decides what a miss means. Polling evaluates
-   * in the CURRENT document, so after a navigation the old document may
-   * briefly answer; pass the expected `url` to disambiguate.
+   * Poll until the active tab satisfies text, URL, selector or fixed-time conditions.
+   * Returns a verdict instead of throwing on timeout — the caller (model) decides what
+   * a miss means. Polling evaluates in the CURRENT document, so after a navigation the
+   * old document may briefly answer; pass the expected `url` to disambiguate.
    */
   protected async waitForOperation(session: BrowserSessionId, request: BrowserWaitRequest, signal?: AbortSignal): Promise<BrowserWaitResult> {
     const tab = this.activeTab(this.session(session))
     signal?.throwIfAborted()
     const timeoutMs = request.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS
-    const deadline = Date.now() + timeoutMs
+    const startedAt = Date.now()
+    const deadline = startedAt + timeoutMs
     const url = request.url ?? ''
     const selector = request.selector ?? ''
-    const checkLoaded = request.loaded !== false
+    const text = request.text ?? ''
+    const textGone = request.textGone ?? ''
+    const timeMs = request.timeMs ?? 0
+    const hasTime = request.timeMs !== undefined
+    const match = request.match ?? 'all'
+    const hasCondition = url !== '' || selector !== '' || text !== '' || textGone !== '' || hasTime
+    const checkLoaded = request.loaded ?? !hasCondition
     const expression = `(() => {${DEEP_DOM_SOURCE}
       const wantUrl = ${JSON.stringify(url)}
       const wantSelector = ${JSON.stringify(selector)}
+      const wantText = ${JSON.stringify(text)}
+      const wantGone = ${JSON.stringify(textGone)}
       const inDoc = (_doc, sel) => { try { return __dshQuery(sel) !== null } catch { return false } }
       const href = location.href
       // Exact match wins; otherwise prefix-match within the SAME origin only,
@@ -44,10 +52,43 @@ export abstract class ProviderObservation extends ProviderNavigation {
           urlOk = want.origin === got.origin && href.startsWith(wantUrl)
         } catch { urlOk = false }
       }
+      const visibleText = (() => {
+        const parts = []
+        const visit = (doc) => {
+          if (doc.body) parts.push(String(doc.body.innerText || ''))
+          for (const frame of doc.querySelectorAll('iframe,frame')) {
+            try { if (frame.contentDocument) visit(frame.contentDocument) } catch { /* cross-origin */ }
+          }
+        }
+        visit(document)
+        return parts.join('\\n')
+      })()
       const loadedOk = document.readyState === 'complete' || document.readyState === 'interactive'
       const foundOk = wantSelector === '' || inDoc(document, wantSelector)
-      return { urlOk, loadedOk, foundOk }
+      const textPresent = wantText === '' ? false : visibleText.indexOf(wantText) !== -1
+      const gonePresent = wantGone === '' ? false : visibleText.indexOf(wantGone) !== -1
+      return { urlOk, loadedOk, foundOk, textPresent, gonePresent, href, readyState: document.readyState }
     })()`
+
+    const positive = (kind: 'text' | 'textGone' | 'url' | 'selector' | 'time' | 'load', expected: string): string => {
+      if (kind === 'text') return `text "${expected}" appeared`
+      if (kind === 'textGone') return `text "${expected}" disappeared`
+      if (kind === 'url') return `url matched "${expected}"`
+      if (kind === 'selector') return `selector "${expected}" matched`
+      if (kind === 'time') return `${expected} passed`
+      return 'page load completed'
+    }
+    const negative = (kind: 'text' | 'textGone' | 'url' | 'selector' | 'time' | 'load', expected: string, actual?: string): string => {
+      const suffix = actual === undefined || actual === '' ? '' : ` (actual: ${actual})`
+      if (kind === 'text') return `text "${expected}" did not appear`
+      if (kind === 'textGone') return `text "${expected}" did not disappear`
+      if (kind === 'url') return `url did not match "${expected}"${suffix}`
+      if (kind === 'selector') return `selector "${expected}" was not found`
+      if (kind === 'time') return `${expected} had not passed${suffix}`
+      return `page load did not complete${suffix}`
+    }
+
+    let firstPoll = true
     for (;;) {
       const result = await withTimeout(
         handleSendEvaluate(tab.handle, expression),
@@ -59,24 +100,58 @@ export abstract class ProviderObservation extends ProviderNavigation {
       if (!result.ok) {
         throw new BrowserError(`browser: wait failed: ${result.exception}`, 'BROWSER_WAIT_FAILED')
       }
-      const state = result.value as { urlOk: boolean; loadedOk: boolean; foundOk: boolean }
-      const urlOk = url === '' || state.urlOk === true
+      const state = result.value as { urlOk: boolean; loadedOk: boolean; foundOk: boolean; textPresent: boolean; gonePresent: boolean; href: string; readyState: string }
+      const elapsedMs = Date.now() - startedAt
       const loadedOk = !checkLoaded || state.loadedOk === true
-      const foundOk = selector === '' || state.foundOk === true
-      if (urlOk && loadedOk && foundOk) {
-        return { ready: true, reason: 'condition met' }
+      const conditions: BrowserWaitCondition[] = []
+      if (checkLoaded) conditions.push({ kind: 'load', expected: 'interactive or complete', satisfied: loadedOk, actual: state.readyState })
+      if (url !== '') conditions.push({ kind: 'url', expected: url, satisfied: state.urlOk === true, actual: state.href })
+      if (selector !== '') conditions.push({ kind: 'selector', expected: selector, satisfied: state.foundOk === true, actual: state.foundOk === true ? 'found' : 'not found' })
+      if (text !== '') conditions.push({ kind: 'text', expected: text, satisfied: state.textPresent === true, actual: state.textPresent === true ? 'present' : 'absent' })
+      if (textGone !== '') conditions.push({ kind: 'textGone', expected: textGone, satisfied: state.gonePresent !== true, actual: state.gonePresent === true ? 'present' : 'absent' })
+      if (hasTime) conditions.push({ kind: 'time', expected: `${timeMs}ms`, satisfied: elapsedMs >= timeMs, actual: `${elapsedMs}ms` })
+
+      const dynamic = conditions.filter(condition => condition.kind !== 'load')
+      const byKind = (kind: 'text' | 'textGone' | 'url' | 'selector' | 'time') => dynamic.find(condition => condition.kind === kind)?.satisfied === true
+      const requirements: boolean[] = []
+      if (text !== '' && textGone !== '') requirements.push(byKind('text') || byKind('textGone'))
+      else {
+        if (text !== '') requirements.push(byKind('text'))
+        if (textGone !== '') requirements.push(byKind('textGone'))
       }
-      if (Date.now() >= deadline) {
-        const misses: string[] = []
-        if (!urlOk) misses.push(`url not yet "${url}"`)
-        if (!loadedOk) misses.push('page not loaded')
-        if (!foundOk) misses.push(`selector "${selector}" not found`)
-        return { ready: false, reason: misses.join('; ') }
+      if (url !== '') requirements.push(byKind('url'))
+      if (selector !== '') requirements.push(byKind('selector'))
+      if (hasTime) requirements.push(byKind('time'))
+      const dynamicReady = requirements.length === 0
+        ? true
+        : match === 'any'
+          ? requirements.some(Boolean)
+          : requirements.every(Boolean)
+      const ready = loadedOk && dynamicReady
+      const textPairSatisfied = text !== '' && textGone !== '' && (byKind('text') || byKind('textGone'))
+      const satisfied = conditions.filter(condition => condition.satisfied).map(condition => positive(condition.kind, condition.expected))
+      const missing = conditions.filter(condition => {
+        if (condition.satisfied) return false
+        if (textPairSatisfied && (condition.kind === 'text' || condition.kind === 'textGone')) return false
+        return true
+      }).map(condition => negative(condition.kind, condition.expected, condition.actual))
+      const evidence = { satisfied, missing, conditions }
+      const expired = Date.now() >= deadline
+      // A zero-budget wait is its first immediate check; with any positive budget the deadline
+      // wins over a late poll, so fixed time beyond timeoutMs cannot report as met.
+      if (ready && ((firstPoll && timeoutMs === 0) || !expired)) {
+        const detail = satisfied.length === 0 ? 'condition met' : `condition met: ${satisfied.join('; ')}`
+        return { ready: true, reason: detail, ...evidence }
       }
-      // Sleep between polls, abortable by the caller.
-      // Sleep between polls; delay() removes its abort listener on both paths, which the
-      // hand-rolled version here did not — a 30s wait leaked about 150 of them.
-      await delay(200, signal)
+      if (expired) {
+        return { ready: false, reason: missing.length === 0 ? 'condition not met' : missing.join('; '), ...evidence }
+      }
+      firstPoll = false
+      // Sleep between polls; a fixed-time condition schedules its next check at its own
+      // boundary instead of inheriting the 200ms text/DOM polling granularity.
+      const pollMs = hasTime && elapsedMs < timeMs ? Math.min(200, Math.max(1, timeMs - elapsedMs)) : 200
+      const nextPollMs = Math.max(1, Math.min(pollMs, deadline - Date.now()))
+      await delay(nextPollMs, signal)
     }
   }
 

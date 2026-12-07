@@ -113,7 +113,7 @@ test('the prompt section coexists with another browser plugin in either registra
   }
 })
 
-test('default core and tools system prompts stay minimal while tool descriptions retain key behaviours', () => {
+test('default core and tools system prompts stay minimal while tool descriptions retain key behaviours', async () => {
   const { ctx, tools } = makeContext()
   const sections = []
   ctx.systemPrompt.section = section => { sections.push(section) }
@@ -125,10 +125,14 @@ test('default core and tools system prompts stay minimal while tool descriptions
   assert.match(guide.text, /dsh_browser_code/)
   assert.match(guide.text, /dsh_browser_load_tools/)
   assert.equal(sections.some(s => /Never attempt automatic CAPTCHA/i.test(s.text)), false, 'takeover guidance must not leak globally')
+  const loaderDescription = tools.get('dsh_browser_load_tools').description
+  assert.ok(loaderDescription.length < 400, `group-loader description stays compact (${loaderDescription.length} chars)`)
+  assert.ok(!loaderDescription.includes('dsh_browser_click'), 'group loader summarizes instead of listing every tool')
   assert.match(tools.get('dsh_browser_request_takeover').description, /CAPTCHA/i, 'takeover guidance lives on the takeover tool')
   // Key behaviours moved out of global systemPrompt must live on the tools that own them.
   assert.match(tools.get('dsh_browser_code').description, /already printed/i, 'code tool keeps partial-output guidance')
   assert.match(tools.get('dsh_browser_do').description, /cancelled or timed-out run still reports/i, 'do tool keeps partial-step guidance')
+  await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, { task: 'test' })
   assert.match(tools.get('dsh_browser_challenge').description, /sitemap/i, 'challenge tool keeps fallback-route guidance')
   assert.match(tools.get('dsh_browser_challenge').description, /tied to its source/i, 'challenge tool keeps source-attribution guidance')
   assert.match(tools.get('dsh_browser_open').description, /CHALLENGE banner.*sitemap/i, 'open tool points blocked pages to fallback routes')
@@ -142,6 +146,31 @@ test('default core and tools system prompts stay minimal while tool descriptions
   for (const name of ['dsh_browser_fill', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_assert']) {
     assert.ok(toolsGuide.text.includes(name), `tools routing guide retains ${name}`)
   }
+})
+
+test('dsh_browser_wait forwards its conditions and renders met/missing evidence', async () => {
+  let request
+  const browser = fakeBrowser({
+    waitFor: async (_session, value) => {
+      request = value
+      return {
+        ready: false,
+        reason: 'text "Done" did not appear',
+        satisfied: ['url matched "https://example.com/"'],
+        missing: ['text "Done" did not appear'],
+        conditions: [{ kind: 'text', expected: 'Done', satisfied: false, actual: 'absent' }],
+      }
+    },
+  })
+  const { ctx, tools } = makeContext({ browser })
+  apply(ctx, {})
+  await open(tools)
+  const value = await tools.get('dsh_browser_wait').execute({
+    text: 'Done', textGone: 'Loading', url: 'https://example.com/', selector: '#done', timeMs: 500, match: 'any', loaded: false, timeoutMs: 1000,
+  }, { task: 'test' })
+  assert.deepEqual(request, { timeoutMs: 1000, url: 'https://example.com/', selector: '#done', text: 'Done', textGone: 'Loading', timeMs: 500, match: 'any', loaded: false })
+  assert.deepEqual(value.missing, ['text "Done" did not appear'])
+  assert.match(tools.get('dsh_browser_wait').output.render({}, value)[0].text, /Wait timed out: text "Done" did not appear/)
 })
 
 test('load_tools explains gated tools instead of pretending they loaded', async () => {
@@ -768,6 +797,7 @@ test('click and type execute semantic and coordinate success branches', async ()
   assert.equal(xy.clicked, true)
   const typed = await tools.get('dsh_browser_type').execute({ text: 'abc', target: { by: 'css', value: '#field' } }, exec)
   assert.equal(typed.readbackVerified, true)
+  assert.equal(typed.method, 'batch-insert+final-key-events')
   const focused = await tools.get('dsh_browser_type').execute({ text: 'abc' }, exec)
   assert.equal(focused.typed, true)
   const set = await tools.get('dsh_browser_set_value').execute({ target: { by: 'css', value: '#field' }, value: 'abc' }, exec)

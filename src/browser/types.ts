@@ -314,7 +314,7 @@ export interface BrowserFillResult {
   readonly submitted: boolean
 }
 
-/** Wait request: poll until the page is ready (and optional URL/selector). */
+/** Wait request: poll until text/URL/selector/time conditions are met. */
 export interface BrowserWaitRequest {
   /** Maximum wait in ms. Default 30000. */
   readonly timeoutMs?: number
@@ -326,8 +326,24 @@ export interface BrowserWaitRequest {
   readonly url?: string
   /** Optional CSS selector that must exist (top document or same-origin frames). */
   readonly selector?: string
-  /** Wait for the page load (readyState complete). Default true. */
+  /** Optional visible text that must appear. */
+  readonly text?: string
+  /** Optional visible text that must disappear. When `text` is also present, either text outcome completes the text condition. */
+  readonly textGone?: string
+  /** Fixed time that must pass, in ms. */
+  readonly timeMs?: number
+  /** How several unrelated conditions combine. Default all: every supplied condition must be met. */
+  readonly match?: 'all' | 'any'
+  /** Also wait for page load (readyState interactive/complete). Default true only when no other condition is supplied. */
   readonly loaded?: boolean
+}
+
+/** One wait condition's final evidence. */
+export interface BrowserWaitCondition {
+  readonly kind: 'text' | 'textGone' | 'url' | 'selector' | 'time' | 'load'
+  readonly expected: string
+  readonly satisfied: boolean
+  readonly actual?: string
 }
 
 /** Outcome of a wait: whether the condition was met before the budget ran out. */
@@ -335,6 +351,12 @@ export interface BrowserWaitResult {
   readonly ready: boolean
   /** Why the wait ended: 'condition met' or a short explanation of the miss. */
   readonly reason: string
+  /** Human-readable conditions that were met. */
+  readonly satisfied?: readonly string[]
+  /** Human-readable conditions still missing when the wait ended. */
+  readonly missing?: readonly string[]
+  /** Per-condition evidence. */
+  readonly conditions?: readonly BrowserWaitCondition[]
 }
 
 /**
