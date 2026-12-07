@@ -101,7 +101,7 @@ export class DocumentPolicyStripStream {
 
   private process(final: boolean): string {
     let output = ''
-    while (this.pending.length > 0) {
+    while (this.pending.length > 0 || this.state === 'metadecide') {
       if (this.state === 'comment') {
         const close = this.pending.indexOf('-->')
         if (close === -1) {

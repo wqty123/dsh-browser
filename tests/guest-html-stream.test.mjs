@@ -91,6 +91,11 @@ test('an unclosed XHTML policy meta passes through instead of consuming the page
   assert.equal(transform(html, 3, true).toString('latin1'), html)
 })
 
+test('an XHTML policy meta at end of stream passes through literally', () => {
+  const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
+  assert.equal(transform(policy, 3, true).toString('latin1'), policy)
+})
+
 test('an unfinished XHTML policy end tag is bounded and passes through literally', () => {
   const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
   const unfinished = '</meta' + 'x'.repeat(1024)
