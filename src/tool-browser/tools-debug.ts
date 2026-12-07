@@ -39,7 +39,7 @@ const DO_STEP_SCHEMAS = [
 
 function evidenceUrl(value: unknown): string {
   const raw = String(value)
-  const input = raw.trim()
+  const input = raw.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu, '')
   try {
     const absolute = /^[A-Za-z][A-Za-z\d+.-]*:/u.test(input) || input.startsWith('//')
     const url = new URL(input, 'https://dsh-redacted.invalid')
@@ -52,7 +52,7 @@ function evidenceUrl(value: unknown): string {
     const queryStart = hashless.indexOf('?')
     const relativePath = queryStart >= 0 ? hashless.slice(0, queryStart) : hashless
     return `${relativePath}${url.search}`
-  } catch { return raw }
+  } catch { return '<redacted-url>' }
 }
 
 export function debugTools(scope: ToolScope): ToolDefinition[] {
