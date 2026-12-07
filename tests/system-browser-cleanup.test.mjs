@@ -308,20 +308,6 @@ test('automatic teardown detaches; only explicit close can close an agent-create
   assert.equal(s.killed, 0)
 })
 
-for (const detach of [false, true]) test(`automatically adopted blank targets are owned across detach (${detach})`, async t => {
-  const { browser, host, view, scope, id } = await carrier(t, { adopted: true, blanks: ['startup-blank'] })
-  assert.deepEqual(browser.created, [])
-  assert.deepEqual(browser.attached, ['startup-blank'])
-  if (detach) {
-    host.destroyView(view)
-    await until(() => browser.commands.some(command => command.method === 'Target.detachFromTarget'))
-    assert.deepEqual(browser.closed, [])
-  }
-  await host.closePage(detach ? tabWireId({ owner: 'task-a', session: 'main', tab: 'page:startup-blank' }) : id, scope)
-  assert.deepEqual(browser.closed, ['startup-blank'])
-  assert.equal(browser.commands.some(command => ['Page.bringToFront', 'Input.dispatchMouseEvent', 'Browser.setWindowBounds'].includes(command.method)), false)
-})
-
 test('explicitly adopted personal blank targets remain detach-only', async t => {
   const { browser, host, scope } = await carrier(t, { adopted: true })
   const id = tabWireId({ owner: 'task-a', session: 'main', tab: 'page:personal-blank' })

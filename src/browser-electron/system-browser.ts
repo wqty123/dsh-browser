@@ -26,8 +26,6 @@ import {
   QUIET_PARK_LEFT_TOLERANCE,
   QUIET_PARK_TOP_TOLERANCE,
   QUIET_REVEAL_INSET,
-  isBlankUrl,
-  isBrowserProduct,
   resolveLaunchMode,
   windowGeometry,
   type BrowserLauncher,
@@ -527,14 +525,13 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
     this.targetBuilds.set(client, building)
     await previous
     try {
-      const adopted = await this.adoptBlankTarget(client)
-      const targetId = adopted ?? await this.createTarget(client, viewId)
+      // A pre-existing page is never safe implicit context, even when its current URL is blank:
+      // a blank tab can be a popup or document the user is about to use. Attach-time sessions
+      // therefore always receive a fresh agent-owned blank target.
+      const targetId = await this.createTarget(client, viewId)
       const attached = await client.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: string }
       const sessionId = attached?.sessionId
       if (typeof sessionId !== 'string') throw new Error('dsh-builtin-browser: the browser did not attach to the new page')
-      // A blank startup tab carries no user document, so legacy ownership semantics still apply:
-      // the session may explicitly close it. User pages are never adopted implicitly.
-      if (adopted !== undefined) this.rememberTarget(client, targetId, viewId)
       await this.clearDisplays(client, sessionId, targetId)
       await this.presentAsChrome(client, sessionId)
       this.sessions.set(sessionId, targetId)
@@ -569,28 +566,6 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
     this.sessions.set(sessionId, targetId)
     this.views.set(handle.id, { session: sessionId, client })
     return handle
-  }
-
-  /**
-   * Choose the implicit automation context. Attaching a browser is transport consent only:
-   * pre-existing user content is never adopted here, because reading or driving it would expose
-   * a page the person did not hand to the agent. User content enters a session only through
-   * {@link adoptPage}, reached by an explicit tab selection; a blank startup page may be reused,
-   * and otherwise the caller creates a fresh blank target.
-   */
-  private async adoptBlankTarget(client: CdpClient): Promise<string | undefined> {
-    const listed = await client.send('Target.getTargets', {}) as {
-      targetInfos?: Array<{ targetId?: string; type?: string; url?: string }>
-    }
-    if (!Array.isArray(listed?.targetInfos)) throw new Error('dsh-builtin-browser: the browser did not acknowledge its target inventory')
-    const claimed = new Set(this.sessions.values())
-    for (const entry of listed.targetInfos) {
-      if (entry.type !== 'page' || typeof entry.targetId !== 'string') continue
-      if (!isBlankUrl(entry.url)) continue
-      if (claimed.has(entry.targetId)) continue
-      return entry.targetId
-    }
-    return undefined
   }
 
   /** Create one page, refusing to go on without an id. */

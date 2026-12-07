@@ -182,21 +182,6 @@ export function resolveLaunchMode(
     : { headless: true, why: 'no DISPLAY or WAYLAND_DISPLAY' }
 }
 
-/**
- * Whether a target URL is one of the blanks a browser opens by itself.
- *
- * Deliberately narrow: `about:blank` and Chrome's own new-tab pages, and nothing else. A wider
- * test ("has no path", "starts with chrome://") would sooner or later match a page the user is
- * reading, and the caller closes what this returns.
- * @param url - the target's reported URL.
- */
-export function isBlankUrl(url: unknown): boolean {
-  if (typeof url !== 'string') return false
-  return url === 'about:blank'
-    || url.startsWith('chrome://newtab')
-    || url.startsWith('chrome://new-tab-page')
-}
-
 export function expandLocation(location: string, env: NodeJS.ProcessEnv): string {
   return location.replace(/%([^%]+)%/g, (whole, name: string) =>
     env[name] ?? env[name.toUpperCase()] ?? env[name.toLowerCase()] ?? whole)

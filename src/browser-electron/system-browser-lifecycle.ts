@@ -26,7 +26,6 @@ import {
   QUIET_PARK_LEFT_TOLERANCE,
   QUIET_PARK_TOP_TOLERANCE,
   QUIET_REVEAL_INSET,
-  isBlankUrl,
   isBrowserProduct,
   resolveLaunchMode,
   windowGeometry,
