@@ -227,7 +227,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
   }))
   tools.push(defineTool({
     name: 'dsh_browser_auth',
-    description: 'Export or restore the session\'s cookies (login state) through an opaque credential handle: "flush" returns a short-lived handle without exposing cookie names or values, "restore" imports that handle (e.g. after the host restarted), and "revoke" invalidates it. Works on all carriers. Refused when the credential switch is off.',
+    description: 'Export or restore the session\'s cookies (login state) through an opaque credential handle: "flush" returns a short-lived in-memory handle without exposing cookie names or values, "restore" imports that handle while the same host process is still running, and "revoke" invalidates it. Handles do not survive a host restart; cross-restart sign-in persistence belongs to the browser profile. Works on all carriers. Refused when the credential switch is off.',
     parameters: {
       action: { type: 'string', required: true, enum: ['flush', 'restore', 'revoke'], description: 'flush = export an opaque handle; restore = import that handle; revoke = invalidate it.' },
       credentialHandle: { type: 'string', description: 'Opaque handle returned by flush (required when action=restore or revoke).' },

@@ -4,13 +4,37 @@
     "targets": 10,
     "edits": 95,
     "anchorBytes": 49046,
-    "replacementBytes": 257679,
-    "netAddedBytes": 208646
+    "replacementBytes": 280014,
+    "netAddedBytes": 230981
   },
   "specs": {
-    "rc3.json": { "targets": 3, "edits": 28, "anchorBytes": 18999, "replacementBytes": 85974, "netAddedBytes": 66975 },
-    "rc5.json": { "targets": 3, "edits": 28, "anchorBytes": 18999, "replacementBytes": 85974, "netAddedBytes": 66975 },
-    "v023-alpha3.json": { "targets": 3, "edits": 33, "anchorBytes": 10690, "replacementBytes": 77199, "netAddedBytes": 66509 },
-    "tauri.json": { "targets": 1, "edits": 6, "anchorBytes": 358, "replacementBytes": 8532, "netAddedBytes": 8187 }
+    "rc3.json": {
+      "targets": 3,
+      "edits": 28,
+      "anchorBytes": 18999,
+      "replacementBytes": 93419,
+      "netAddedBytes": 74420
+    },
+    "rc5.json": {
+      "targets": 3,
+      "edits": 28,
+      "anchorBytes": 18999,
+      "replacementBytes": 93419,
+      "netAddedBytes": 74420
+    },
+    "v023-alpha3.json": {
+      "targets": 3,
+      "edits": 33,
+      "anchorBytes": 10690,
+      "replacementBytes": 84644,
+      "netAddedBytes": 73954
+    },
+    "tauri.json": {
+      "targets": 1,
+      "edits": 6,
+      "anchorBytes": 358,
+      "replacementBytes": 8532,
+      "netAddedBytes": 8187
+    }
   }
 }
