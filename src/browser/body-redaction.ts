@@ -171,19 +171,72 @@ function redactFormLikeCredentials(text: string): string {
 }
 
 function redactXmlLikeCredentials(text: string): string {
-  const element = /(<([A-Za-z0-9_:-]+)(?:\s[^>]*)?>)([\s\S]*?)(<\/\2>)/gi
-  let out = ''
-  let copied = 0
-  let match: RegExpExecArray | null
-  while ((match = element.exec(text)) !== null) {
-    const key = match[2]
-    if (!sensitiveBodyKey(key)) {
-      element.lastIndex = match.index + 1
+  const frames: Array<{ key: string; lower: string; contentStart: number }> = []
+  const ranges: Array<{ start: number; end: number }> = []
+  const voidTags = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']
+  let at = 0
+  while (at < text.length) {
+    const tagStart = text.indexOf('<', at)
+    if (tagStart === -1) break
+    if (text.startsWith('<!--', tagStart)) {
+      const endComment = text.indexOf('-->', tagStart + 4)
+      at = endComment === -1 ? text.length : endComment + 3
       continue
     }
-    out += text.slice(copied, match.index) + match[1] + '[redacted]' + match[4]
-    copied = match.index + match[0].length
-    element.lastIndex = copied
+    if (text.startsWith('<![CDATA[', tagStart)) {
+      const endData = text.indexOf(']]>', tagStart + 9)
+      at = endData === -1 ? text.length : endData + 3
+      continue
+    }
+    let cursor = tagStart + 1
+    const closing = text[cursor] === '/'
+    if (closing) cursor += 1
+    while (cursor < text.length && /\s/.test(text[cursor])) cursor += 1
+    const nameStart = cursor
+    while (cursor < text.length && /[A-Za-z0-9_:-]/.test(text[cursor])) cursor += 1
+    if (cursor === nameStart) { at = tagStart + 1; continue }
+    const key = text.slice(nameStart, cursor)
+    let quote = ''
+    let escaped = false
+    let end = cursor
+    while (end < text.length) {
+      const char = text[end]
+      if (quote !== '') {
+        if (escaped) escaped = false
+        else if (char === '\\') escaped = true
+        else if (char === quote) quote = ''
+      } else {
+        if (char === '"' || char === "'") quote = char
+        else if (char === '>') break
+      }
+      end += 1
+    }
+    if (end >= text.length) break
+    const lower = key.toLowerCase()
+    if (closing) {
+      for (let frameAt = frames.length - 1; frameAt >= 0; frameAt -= 1) {
+        if (frames[frameAt].lower !== lower) continue
+        for (let nested = frameAt; nested < frames.length; nested += 1) {
+          if (sensitiveBodyKey(frames[nested].key)) ranges.push({ start: frames[nested].contentStart, end: tagStart })
+        }
+        frames.length = frameAt
+        break
+      }
+    } else {
+      let beforeEnd = end - 1
+      while (beforeEnd > cursor && /\s/.test(text[beforeEnd])) beforeEnd -= 1
+      if (text[beforeEnd] !== '/' && !voidTags.includes(lower)) frames.push({ key, lower, contentStart: end + 1 })
+    }
+    at = end + 1
+  }
+  if (ranges.length === 0) return text
+  ranges.sort((left, right) => left.start - right.start || right.end - left.end)
+  let out = ''
+  let copied = 0
+  for (const range of ranges) {
+    if (range.start < copied || range.end < range.start) continue
+    out += text.slice(copied, range.start) + '[redacted]'
+    copied = range.end
   }
   return out + text.slice(copied)
 }
