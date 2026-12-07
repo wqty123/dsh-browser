@@ -447,6 +447,7 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(sensitiveBodyKey('APIKey'), true)
   assert.equal(sensitiveBodyKey('apikey'), true)
   assert.equal(sensitiveBodyKey('JSESSIONID'), true)
+  assert.equal(redactBodyText('{"note":"Bearer\\u0020escaped-secret"}'), '{"note":"Bearer\\u0020[redacted]"}')
 })
 
 test('fetch and resource rows carry safe waterfall metadata without bodies', async () => {
@@ -854,7 +855,7 @@ test('fixed operations reject JavaScript methods and serialize text as data', ()
 
 test('probe secret redaction keeps whitespace escapes in generated page code', () => {
   assert.ok(PROBE_INSTALL_SCRIPT.includes('\\s*:\\s*'))
-  assert.ok(PROBE_INSTALL_SCRIPT.includes('bearer\\s+'))
+  assert.ok(PROBE_INSTALL_SCRIPT.includes('bearer(?:\\s'))
 })
 
 test('mutation observation includes open shadow roots', () => {
