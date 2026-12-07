@@ -203,6 +203,16 @@ test('dsh_browser_do stops before later input when a step reaches a challenge', 
 })
 
 
+test('dsh_browser_do treats an attempted input step as a possible side effect when it fails', async () => {
+  const { tools, exec } = mount({
+    click: async () => { throw new Error('click acknowledgement timed out') },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({ steps: [{ tap: 'Go' }] }, exec)
+  assert.equal(value.ok, false)
+  assert.equal(value.sideEffectMayHaveHappened, true)
+})
+
 test('dsh_browser_do stops when the challenge probe consumes the remaining batch budget', async () => {
   let clicks = 0
   const { tools, exec } = mount({
