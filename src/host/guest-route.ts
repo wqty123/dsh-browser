@@ -7,7 +7,6 @@ import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM, GUEST_ROUTE, RELAXED_BROWSER_
  * @module dsh-builtin-browser/host/guest-route
  */
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
-import { once } from 'node:events'
 import { promises as dns, type LookupAddress } from 'node:dns'
 import { Agent, undiciFetch } from './undici-runtime.ts'
 import { networkInterfaces } from 'node:os'
@@ -18,6 +17,7 @@ import type { GuestCookieJar } from './guest-cookie-jar.ts'
 import { localGuestCookies } from './guest-cookie-store.ts'
 import { rewriteCss } from './guest-css.ts'
 import { GuestStorage, localGuestStorage } from './guest-storage.ts'
+import { captureBody, pipeCapturedBody, type CapturedBody } from './guest-body.ts'
 
 /** Captured at load time so production uses undici's matching fetch while tests mocking globalThis.fetch still work. */
 const defaultGlobalFetch = globalThis.fetch
@@ -217,42 +217,6 @@ class UnsafeGuestTargetError extends Error {}
 /** HTML responses larger than this pass through without rewriting. */
 const MAX_REWRITE_BYTES = 4 * 1024 * 1024
 const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
-
-interface CapturedBody {
-  chunks: Uint8Array[]
-  oversized: boolean
-  reader?: ReadableStreamDefaultReader<Uint8Array>
-}
-
-/** Read at most the rewrite cap plus one chunk, keeping the live reader so oversized bodies can still stream through. */
-async function captureBody(response: Response, maxBytes: number): Promise<CapturedBody> {
-  const reader = response.body?.getReader()
-  if (reader === undefined) return { chunks: [], oversized: false }
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) return { chunks, oversized: false }
-    size += value.byteLength
-    chunks.push(value)
-    if (size > maxBytes) return { chunks, oversized: true, reader }
-  }
-}
-
-async function writeResponseChunk(response: ServerResponse, chunk: Uint8Array): Promise<void> {
-  if (chunk.byteLength !== 0 && !response.write(chunk)) await once(response, 'drain')
-}
-
-async function pipeCapturedBody(captured: CapturedBody, response: ServerResponse): Promise<void> {
-  for (const chunk of captured.chunks) await writeResponseChunk(response, chunk)
-  captured.chunks.length = 0
-  while (captured.reader !== undefined) {
-    const { done, value } = await captured.reader.read()
-    if (done) break
-    await writeResponseChunk(response, value)
-  }
-  response.end()
-}
 
 const UPSTREAM_ERROR_CODES = new Set([
   'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT',
