@@ -7,6 +7,7 @@ import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM, GUEST_ROUTE, RELAXED_BROWSER_
  * @module dsh-builtin-browser/host/guest-route
  */
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
+import { once } from 'node:events'
 import { promises as dns, type LookupAddress } from 'node:dns'
 import { Agent, undiciFetch } from './undici-runtime.ts'
 import { networkInterfaces } from 'node:os'
@@ -216,6 +217,42 @@ class UnsafeGuestTargetError extends Error {}
 /** HTML responses larger than this pass through without rewriting. */
 const MAX_REWRITE_BYTES = 4 * 1024 * 1024
 const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
+
+interface CapturedBody {
+  chunks: Uint8Array[]
+  oversized: boolean
+  reader?: ReadableStreamDefaultReader<Uint8Array>
+}
+
+/** Read at most the rewrite cap plus one chunk, keeping the live reader so oversized bodies can still stream through. */
+async function captureBody(response: Response, maxBytes: number): Promise<CapturedBody> {
+  const reader = response.body?.getReader()
+  if (reader === undefined) return { chunks: [], oversized: false }
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return { chunks, oversized: false }
+    size += value.byteLength
+    chunks.push(value)
+    if (size > maxBytes) return { chunks, oversized: true, reader }
+  }
+}
+
+async function writeResponseChunk(response: ServerResponse, chunk: Uint8Array): Promise<void> {
+  if (chunk.byteLength !== 0 && !response.write(chunk)) await once(response, 'drain')
+}
+
+async function pipeCapturedBody(captured: CapturedBody, response: ServerResponse): Promise<void> {
+  for (const chunk of captured.chunks) await writeResponseChunk(response, chunk)
+  captured.chunks.length = 0
+  while (captured.reader !== undefined) {
+    const { done, value } = await captured.reader.read()
+    if (done) break
+    await writeResponseChunk(response, value)
+  }
+  response.end()
+}
 
 const UPSTREAM_ERROR_CODES = new Set([
   'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT',
@@ -736,7 +773,7 @@ export async function handleGuest(
     try { await warmRoot() } catch { /* If warm-up fails, send the original request unchanged. */ }
   }
   let upstream: Response
-  let upstreamBytes: Buffer | undefined
+  let upstreamCapture: CapturedBody | undefined
   try {
     let body: Buffer | undefined
     if (method !== 'GET' && method !== 'HEAD') {
@@ -774,15 +811,18 @@ export async function handleGuest(
     // or another route); network/IP blocks are not retried.
     if (safeNavigation && target.pathname !== '/' && /^text\/html/iu.test(upstream.headers.get('content-type') ?? '')
       && Number(upstream.headers.get('content-length') ?? '0') <= MAX_REWRITE_BYTES) {
-      upstreamBytes = Buffer.from(await upstream.arrayBuffer())
-      const verdict = classifyBlock({ status: upstream.status, text: upstreamBytes.toString('utf8').slice(0, 64 * 1024) })
-      if (verdict.blocked && verdict.recovery !== 'environment') {
-        try {
-          await new Promise(resolve => setTimeout(resolve, blockRetryDelayMs()))
-          await warmRoot()
-          upstream = await fetchTarget(target, { method, headers, redirect: 'manual' })
-          upstreamBytes = undefined
-        } catch { /* If retrying fails, use the first response. */ }
+      upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES)
+      if (!upstreamCapture.oversized) {
+        const probe = Buffer.concat(upstreamCapture.chunks).toString('utf8')
+        const verdict = classifyBlock({ status: upstream.status, text: probe.slice(0, 64 * 1024) })
+        if (verdict.blocked && verdict.recovery !== 'environment') {
+          try {
+            await new Promise(resolve => setTimeout(resolve, blockRetryDelayMs()))
+            await warmRoot()
+            upstream = await fetchTarget(target, { method, headers, redirect: 'manual' })
+            upstreamCapture = undefined
+          } catch { /* If retrying fails, use the first response. */ }
+        }
       }
     }
   } catch (error) {
@@ -823,9 +863,14 @@ export async function handleGuest(
       return
     }
     if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
-      const bytes = upstreamBytes ?? Buffer.from(await upstream.arrayBuffer())
-      writeHead(upstream.status, Object.fromEntries(out))
-      response.end(bytes)
+      if (upstreamCapture === undefined) {
+        const bytes = Buffer.from(await upstream.arrayBuffer())
+        writeHead(upstream.status, Object.fromEntries(out))
+        response.end(bytes)
+      } else {
+        writeHead(upstream.status, Object.fromEntries(out))
+        await pipeCapturedBody(upstreamCapture, response)
+      }
       return
     }
     if (/^text\/css(?:;|$)/iu.test(type) && !(upstream.status >= 300 && upstream.status < 400)) {
@@ -844,15 +889,23 @@ export async function handleGuest(
       response.end(css)
       return
     }
-    if (subRequest || !REWRITABLE.test(type) || !/^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
+    const htmlDocument = /^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
+    if (!subRequest && htmlDocument && length <= MAX_REWRITE_BYTES && !(upstream.status >= 300 && upstream.status < 400)
+      && upstreamCapture === undefined) upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES)
+    if (subRequest || !REWRITABLE.test(type) || !htmlDocument || upstreamCapture?.oversized === true
       || length > MAX_REWRITE_BYTES || (upstream.status >= 300 && upstream.status < 400)) {
-      const body = upstreamBytes ?? Buffer.from(await upstream.arrayBuffer())
-      writeHead(upstream.status, Object.fromEntries(out))
-      response.end(/^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
-        ? Buffer.from(stripDocumentPolicies(body.toString('latin1')), 'latin1') : body)
+      if (upstreamCapture === undefined) {
+        const body = Buffer.from(await upstream.arrayBuffer())
+        writeHead(upstream.status, Object.fromEntries(out))
+        response.end(htmlDocument ? Buffer.from(stripDocumentPolicies(body.toString('latin1')), 'latin1') : body)
+      } else {
+        writeHead(upstream.status, Object.fromEntries(out))
+        if (!htmlDocument || upstreamCapture.oversized) await pipeCapturedBody(upstreamCapture, response)
+        else response.end(Buffer.from(stripDocumentPolicies(Buffer.concat(upstreamCapture.chunks).toString('latin1')), 'latin1'))
+      }
       return
     }
-    const raw = upstreamBytes === undefined ? await upstream.text() : upstreamBytes.toString('utf8')
+    const raw = upstreamCapture === undefined ? await upstream.text() : Buffer.concat(upstreamCapture.chunks).toString('utf8')
     // Fetch metadata is browser-controlled: scripts must not fetch another site's storage capability.
     const context = query.get('storage-context') ?? randomUUID()
     const storageConfig = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'

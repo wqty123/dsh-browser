@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { createServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { promises as dns } from 'node:dns'
+import { gzipSync } from 'node:zlib'
 import { handleGuest, guestPath } from '../src/host/guest-route.ts'
 import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
-import { GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
+import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../assets/browser-policy.mjs'
 
 const nativeFetch = globalThis.fetch
 const nativeLookup = dns.lookup
@@ -15,7 +16,13 @@ let upstream, proxy, proxyPort
 before(async () => {
   dns.lookup = async hostname => [{ address: hostname === 'dsh.example' ? '93.184.216.35' : '93.184.216.34', family: 4 }]
   upstream = createServer((req, res) => {
-    if (req.url === '/legacy-download') {
+    if (req.url === '/gzip-doc') {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' })
+      res.end(gzipSync('<html><body><a href="/raw">zip</a></body></html>'))
+    } else if (req.url === '/gzip-large') {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' })
+      res.end(gzipSync('<a href="/raw">' + 'x'.repeat(4 * 1024 * 1024) + '</a>'))
+    } else if (req.url === '/legacy-download') {
       res.writeHead(200, { 'content-type': 'text/html' })
       res.end(Buffer.concat([Buffer.from('<html><body>caf'), Buffer.from([0xe9]), Buffer.from('</body></html>')]))
     } else {
@@ -62,6 +69,22 @@ test('range requests stay identity-encoded so byte ranges remain valid', async (
   assert.equal(result.status, 200)
   assert.equal(forwarded.at(-1).headers.get('accept-encoding'), 'identity')
   assert.equal(JSON.parse(result.body).headers.range, 'bytes=0-10')
+})
+
+test('small compressed HTML is decoded once and rewritten', async () => {
+  const result = await call(guestPath('https://zip.example/gzip-doc'))
+  assert.equal(result.status, 200)
+  assert.ok(result.body.includes(guestPath('https://zip.example/raw')))
+  assert.match(result.body, /dsh-guest-runtime/u)
+  assert.equal(result.headers['content-encoding'], undefined)
+})
+
+test('compressed HTML over the rewrite limit passes through instead of being rewritten', async () => {
+  const result = await call(guestPath('https://zip.example/gzip-large'))
+  assert.equal(result.status, 200)
+  assert.equal(result.body, '<a href="/raw">' + 'x'.repeat(4 * 1024 * 1024) + '</a>')
+  assert.equal(result.body.includes(GUEST_ROUTE), false)
+  assert.equal(result.body.includes('dsh-guest-runtime'), false)
 })
 
 test('a probed HTML download preserves non-UTF-8 bytes exactly', async () => {
