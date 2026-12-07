@@ -1,7 +1,7 @@
 const MAX_TAG_CHARS = 64 * 1024
 const RAW_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'])
 
-type ScanState = 'data' | 'comment' | 'rawtext'
+type ScanState = 'data' | 'comment' | 'tag' | 'rawtext'
 
 export function decodeHtmlAttribute(value: string): string {
   const named: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }
@@ -39,6 +39,19 @@ function policyMetaTag(tag: string): boolean {
   return false
 }
 
+function incompleteTagScan(text: string): { quote: string | undefined, lastNonSpace: string } {
+  let quote: string | undefined
+  let lastNonSpace = ''
+  for (let index = 1; index < text.length; index++) {
+    const character = text[index]!
+    if (quote !== undefined) {
+      if (character === quote) quote = undefined
+    } else if (character === '"' || character === "'") quote = character
+    else if (!/\s/u.test(character)) lastNonSpace = character
+  }
+  return { quote, lastNonSpace }
+}
+
 function rawCloseIndex(text: string, name: string): number {
   const lower = text.toLowerCase()
   const needle = '</' + name
@@ -52,13 +65,9 @@ function rawCloseIndex(text: string, name: string): number {
   }
 }
 
-function tooMuchMarkup(): Error {
-  return new Error('guest proxy: HTML markup token exceeds 64 KiB')
-}
-
 /** Remove browser-enforced meta policies from a complete document without touching literal markup. */
-export function stripDocumentPolicies(html: string): string {
-  const stream = new DocumentPolicyStripStream()
+export function stripDocumentPolicies(html: string, xml = false): string {
+  const stream = new DocumentPolicyStripStream(xml)
   return Buffer.concat([stream.write(Buffer.from(html, 'utf8')), stream.end()]).toString('utf8')
 }
 
@@ -71,6 +80,14 @@ export class DocumentPolicyStripStream {
   private pending = ''
   private state: ScanState = 'data'
   private rawName = ''
+  private tagQuote: string | undefined
+  private tagRawName = ''
+  private tagLastNonSpace = ''
+  private readonly xml: boolean
+
+  constructor(xml = false) {
+    this.xml = xml
+  }
 
   write(chunk: Uint8Array): Uint8Array {
     this.pending += Buffer.from(chunk).toString('latin1')
@@ -107,10 +124,17 @@ export class DocumentPolicyStripStream {
         }
         const end = findTagEnd(this.pending, close)
         if (end === -1) {
-          if (this.pending.length - close > MAX_TAG_CHARS) throw tooMuchMarkup()
           if (final) {
             output += this.pending
             this.pending = ''
+          } else if (this.pending.length - close > MAX_TAG_CHARS) {
+            const scan = incompleteTagScan(this.pending.slice(close))
+            output += this.pending
+            this.pending = ''
+            this.state = 'tag'
+            this.tagQuote = scan.quote
+            this.tagLastNonSpace = scan.lastNonSpace
+            this.tagRawName = ''
           }
           break
         }
@@ -118,6 +142,33 @@ export class DocumentPolicyStripStream {
         this.pending = this.pending.slice(end)
         this.state = 'data'
         this.rawName = ''
+        continue
+      }
+      if (this.state === 'tag') {
+        let end = -1
+        for (let index = 0; index < this.pending.length; index++) {
+          const character = this.pending[index]!
+          if (this.tagQuote !== undefined) {
+            if (character === this.tagQuote) this.tagQuote = undefined
+          } else if (character === '"' || character === "'") this.tagQuote = character
+          else if (character === '>') {
+            end = index + 1
+            break
+          } else if (!/\s/u.test(character)) this.tagLastNonSpace = character
+        }
+        if (end === -1) {
+          output += this.pending
+          this.pending = ''
+          break
+        }
+        output += this.pending.slice(0, end)
+        this.pending = this.pending.slice(end)
+        const selfClosing = this.xml && this.tagLastNonSpace === '/'
+        this.state = this.tagRawName !== '' && !selfClosing ? 'rawtext' : 'data'
+        this.rawName = this.state === 'rawtext' ? this.tagRawName : ''
+        this.tagRawName = ''
+        this.tagQuote = undefined
+        this.tagLastNonSpace = ''
         continue
       }
       const open = this.pending.indexOf('<')
@@ -140,18 +191,27 @@ export class DocumentPolicyStripStream {
       if (next !== undefined && (/[a-z/?!]/iu.test(next))) {
         const end = findTagEnd(this.pending, 0)
         if (end === -1) {
-          if (this.pending.length > MAX_TAG_CHARS) throw tooMuchMarkup()
           if (final) {
             output += this.pending
             this.pending = ''
+          } else if (this.pending.length > MAX_TAG_CHARS) {
+            const scan = incompleteTagScan(this.pending)
+            const parts = tagParts(this.pending)
+            output += this.pending
+            this.pending = ''
+            this.state = 'tag'
+            this.tagQuote = scan.quote
+            this.tagLastNonSpace = scan.lastNonSpace
+            this.tagRawName = parts !== undefined && !parts.closing && RAW_TEXT_ELEMENTS.has(parts.name) ? parts.name : ''
           }
           break
         }
         const tag = this.pending.slice(0, end)
         this.pending = this.pending.slice(end)
         const parts = tagParts(tag)
-        if (!policyMetaTag(tag)) output += tag
-        if (parts !== undefined && !parts.closing && RAW_TEXT_ELEMENTS.has(parts.name)) {
+        if (end > MAX_TAG_CHARS || !policyMetaTag(tag)) output += tag
+        const selfClosing = this.xml && /\/\s*>$/u.test(tag)
+        if (parts !== undefined && !parts.closing && !selfClosing && RAW_TEXT_ELEMENTS.has(parts.name)) {
           this.state = 'rawtext'
           this.rawName = parts.name
         }

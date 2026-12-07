@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DocumentPolicyStripStream } from '../lib/host/guest-html-stream.js'
 
-function transform(input, chunkSize) {
+function transform(input, chunkSize, xml = false) {
   const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input, 'latin1')
-  const stream = new DocumentPolicyStripStream()
+  const stream = new DocumentPolicyStripStream(xml)
   const parts = []
   for (let index = 0; index < bytes.length; index += chunkSize) parts.push(stream.write(bytes.subarray(index, index + chunkSize)))
   parts.push(stream.end())
@@ -43,9 +43,22 @@ test('non-policy meta tags and non-UTF8 bytes keep their exact bytes', () => {
   assert.deepEqual(output, input)
 })
 
-test('an unbounded markup token fails instead of growing memory with the response', () => {
-  const stream = new DocumentPolicyStripStream()
-  assert.throws(() => stream.write(Buffer.from('<meta http-equiv="Content-Security-Policy" content="' + 'x'.repeat(64 * 1024 + 1), 'latin1')), /exceeds 64 KiB/u)
+test('an oversized markup token passes through instead of breaking the response', () => {
+  const meta = '<meta http-equiv="Content-Security-Policy" content="' + 'x'.repeat(64 * 1024 + 1) + '">'
+  assert.equal(transform(meta, 1024).toString('latin1'), meta)
+})
+
+test('a long image tag split across streams passes through byte-for-byte', () => {
+  const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
+  const image = '<img src="/pixel.png" alt="' + 'x'.repeat(70 * 1024) + '">'
+  const html = '<p>before</p>' + image + policy + '<p>after</p>'
+  for (const size of [977, 4096]) assert.equal(transform(html, size).toString('latin1'), html.replace(policy, ''))
+})
+
+test('XHTML self-closing raw-text tags do not swallow the following policy meta', () => {
+  const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none"/>'
+  const html = `<script type="text/javascript" src="/x.js"></script><script/>${policy}<p>ok</p>`
+  assert.equal(transform(html, 3, true).toString('latin1'), html.replace(policy, ''))
 })
 
 test('incomplete markup at end of stream passes through literally', () => {

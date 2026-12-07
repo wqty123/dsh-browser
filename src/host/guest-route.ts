@@ -431,7 +431,7 @@ function tagDownloadName(tag: string): string | undefined {
  * @param accessToken - opaque-guest capability to preserve in every rewritten reference.
  * @returns the rewritten document.
  */
-export function rewriteDocument(html: string, base: URL, accessToken = ''): string {
+export function rewriteDocument(html: string, base: URL, accessToken = '', xml = false): string {
   const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken)
   const attributes = (tag: string): string => {
     const isLink = /^<link\b/iu.test(tag)
@@ -465,7 +465,7 @@ export function rewriteDocument(html: string, base: URL, accessToken = ''): stri
       },
     )
   }
-  return stripDocumentPolicies(html).replace(
+  return stripDocumentPolicies(html, xml).replace(
     /<!--[\s\S]*?-->|(<(script|style|textarea|title|xmp|iframe|noembed|noframes)\b(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/\2\s*>|$)|<[a-z][a-z\d:-]*\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu,
     (markup, open: string | undefined, kind: string | undefined, content: string, close: string) => {
       if (markup.startsWith('<!--')) return markup
@@ -882,13 +882,14 @@ export async function handleGuest(
       return
     }
     const htmlDocument = /^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
+    const xmlDocument = /^application\/xhtml\+xml(?:;|$)/iu.test(type)
     const redirect = upstream.status >= 300 && upstream.status < 400
     const rewriteCandidate = !subRequest && htmlDocument && !redirect && REWRITABLE.test(type)
     if (rewriteCandidate && upstreamCapture === undefined && !definitelyOverRewriteCap(upstream.headers)) upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
     if (!rewriteCandidate || upstreamCapture === undefined || upstreamCapture.oversized) {
       upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
       writeHead(upstream.status, Object.fromEntries(out))
-      const transform = htmlDocument ? new DocumentPolicyStripStream() : undefined
+      const transform = htmlDocument ? new DocumentPolicyStripStream(xmlDocument) : undefined
       await pipeCapturedBody(upstreamCapture, response, transform)
       return
     }
@@ -899,7 +900,7 @@ export async function handleGuest(
       && /^[\w:-]{16,128}$/u.test(context)
       ? { token: (storage ?? localGuestStorage()).issue(target.origin, context), context, cookies: cookieJar.getDocumentCookie(target), accessToken } : undefined
     const runtime = '<script data-dsh-guest-runtime="1">' + guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken) + '</script>'
-    let body = rewriteDocument(raw, target, accessToken)
+    let body = rewriteDocument(raw, target, accessToken, xmlDocument)
     if (/<head\b[^>]*>/iu.test(body)) body = body.replace(/<head\b[^>]*>/iu, match => match + runtime)
     else if (/<html\b[^>]*>/iu.test(body)) body = body.replace(/<html\b[^>]*>/iu, match => match + '<head>' + runtime + '</head>')
     else body = runtime + body

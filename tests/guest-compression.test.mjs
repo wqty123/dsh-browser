@@ -15,6 +15,7 @@ let upstream, proxy, proxyPort, proxyWriteHeads = 0, finishStreamedLarge
 const proxyErrors = []
 const policyMeta = '<meta http-equiv="Content-Security-Policy" content="font-src &#39;none&#39;">'
 const compressedLargeHtml = '<html><head>' + policyMeta + '</head><body><a href="/raw">' + 'x'.repeat(4 * 1024 * 1024) + '</a></body></html>'
+const xhtmlLarge = '<html xmlns="http://www.w3.org/1999/xhtml"><head><script/>' + policyMeta + '</head><body>' + 'x'.repeat(4 * 1024 * 1024) + '</body></html>'
 const largeCss = '.logo{background:url(/img.png)}' + ' '.repeat(4 * 1024 * 1024)
 const boundaryRandom = Buffer.alloc(4 * 1024 * 1024 - 500)
 let boundarySeed = 123456789
@@ -55,6 +56,9 @@ before(async () => {
     } else if (req.url === '/deflate.css') {
       res.writeHead(200, { 'content-type': 'text/css', 'content-encoding': 'deflate' })
       res.end(deflateSync('.logo{background:url(/img.png)}'))
+    } else if (req.url === '/xhtml-large') {
+      res.writeHead(200, { 'content-type': 'application/xhtml+xml', 'content-encoding': 'gzip' })
+      res.end(gzipSync(xhtmlLarge))
     } else if (req.url === '/gzip-stream-large') {
       res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' })
       const gzip = createGzip()
@@ -199,6 +203,12 @@ test('rewrite decisions use decoded bytes rather than the compressed content len
   const result = await call(guestPath('https://zip.example/gzip-boundary'))
   assert.equal(result.status, 200)
   assert.match(result.body, /dsh-guest-runtime/u)
+})
+
+test('streaming XHTML does not treat a self-closing script as raw text', async () => {
+  const result = await call(guestPath('https://zip.example/xhtml-large'))
+  assert.equal(result.status, 200)
+  assert.equal(result.body.includes('Content-Security-Policy'), false)
 })
 
 test('oversized compressed HTML reaches the guest before the upstream body finishes', async () => {
