@@ -253,8 +253,8 @@ export async function acquireSharedFileLock(file: string, timeoutMs = LOCK_TIMEO
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
-    if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS)) await breakStaleLock(lockPath)
     if (Date.now() >= deadline) throw new Error('shared browser state is busy in another process; retry the operation')
+    if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS) && await breakStaleLock(lockPath)) continue
     await delay(LOCK_POLL_MS)
   }
 }
@@ -297,8 +297,8 @@ export function acquireSharedFileLockSync(file: string, timeoutMs = LOCK_TIMEOUT
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
-    if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS)) breakStaleLockSync(lockPath)
     if (Date.now() >= deadline) throw new Error('shared browser state is busy in another process; retry the operation')
+    if (staleSnapshot(readSnapshot(lockPath), LOCK_STALE_MS) && breakStaleLockSync(lockPath)) continue
     waitSync(LOCK_POLL_MS)
   }
 }
