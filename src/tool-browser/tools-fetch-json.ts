@@ -12,6 +12,7 @@ import { installProbe, pageOperationValue, probe, probeLive, type ProbeRow } fro
 import { workspaceFor } from './tools-web-fetch.ts'
 import { codedError } from './errors.ts'
 import type { JsonValue } from './download-handoff.ts'
+import { redactBodyText, sensitiveBodyKey } from '../browser/body-redaction.ts'
 
 
 function fetchJsonCode(kind: string): string {
@@ -67,9 +68,7 @@ async function uncertainMutationEvidence(browser: never, session: never, started
 
 
 export function redactTextSecrets(value: string): string {
-  return value
-    .replace(/("(password|passwd|token|access_token|refresh_token|accessToken|refreshToken|secret|authorization|cookie)"\s*:\s*")[^"]*/gi, '$1[redacted]')
-    .replace(/(bearer\s+)[a-z0-9._~+/-]+/gi, '$1[redacted]')
+  return redactBodyText(value)
 }
 
 export function redactJsonSecrets(value: unknown): { value: unknown; redacted: boolean } {
@@ -86,7 +85,7 @@ export function redactJsonSecrets(value: unknown): { value: unknown; redacted: b
     let changed = false
     const out: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (/(^|[-_])(token|secret|password|passwd|authorization|cookie|session|api[-_]?key|apikey|access[-_]?key|accesskey|refresh[-_]?token|refreshtoken|private[-_]?key|privatekey)([-_]|$)/i.test(key)) {
+      if (sensitiveBodyKey(key)) {
         out[key] = '[redacted]'
         changed ||= item !== '[redacted]'
       } else {
@@ -96,6 +95,10 @@ export function redactJsonSecrets(value: unknown): { value: unknown; redacted: b
       }
     }
     return { value: out, redacted: changed }
+  }
+  if (typeof value === 'string') {
+    const redacted = redactBodyText(value)
+    return { value: redacted, redacted: redacted !== value }
   }
   return { value, redacted: false }
 }

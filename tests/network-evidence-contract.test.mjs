@@ -56,6 +56,7 @@ test('network list hides full bodies, marks capture evidence, and filters source
   assert.equal(value.entries.length, 3)
   assert.equal(value.entries[0].hasBodyCapture, true)
   assert.equal(value.entries[0].responseBody, undefined)
+  assert.equal(value.entries[0].responseBodySnippet, '{"secret":"[redacted]"}')
   const xhrOnly = await tools.get('dsh_browser_network').execute({ source: 'xhr', includeStatic: true }, exec)
   assert.deepEqual(xhrOnly.entries.map(row => row.sequence), [3])
   const har = tools.get('dsh_browser_network').output.render({ format: 'har', includeStatic: true }, value)[0].text

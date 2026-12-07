@@ -30,8 +30,9 @@ import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 import { fetchScript } from './page-probe-fetch.ts'
 import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
+import { BODY_REDACTION_SOURCE } from './body-redaction.ts'
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 21
+export const PROBE_VERSION = 22
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
 /**
@@ -101,13 +102,12 @@ ${TARGET_RESOLUTION_SOURCE}
       return raw === null || raw === '' ? 0 : positive(raw)
     } catch (error) { return 0 }
   }
-  const redactBody = (value) => String(value == null ? '' : value)
-    .replace(/("(password|passwd|token|access_token|refresh_token|secret|authorization|cookie)"\\s*:\\s*")[^"]*/gi, '$1[redacted]').replace(/(bearer\\s+)[a-z0-9._~+\/-]+/ig, '$1[redacted]')
+${BODY_REDACTION_SOURCE}
   const bodyText = (value) => {
     if (value == null) return ''; if (typeof value !== 'string') {
       try { value = JSON.stringify(value) } catch (error) { value = String(value) }
     }
-    return redactBody(value)
+    return redactBodyText(value)
   }
   const bodyCapture = (value, limit) => bodyText(value).slice(0, limit || 65536)
   const bodySnippet = (value, limit) => short(bodyText(value), limit || 4000)

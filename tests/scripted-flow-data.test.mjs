@@ -254,7 +254,7 @@ test('Chromium: data sources, the page pulse and same-origin fetches on a real p
 })
 
 test('fetch_json redacts obvious JSON secret fields without deleting evidence', () => {
-  const out = redactJsonSecrets({ token: 'abc', nested: { access_key: 'xyz', rows: [{ password: 'pw', safe: 1 }] }, keep: 'ok' })
+  const out = redactJsonSecrets({ token: 'abc', apiKey: 'ak', clientSecret: 'cs', privateKey: 'pk', note: 'Bearer bearer-secret', nested: { access_key: 'xyz', rows: [{ password: 'pw', safe: 1 }] }, keep: 'ok' })
   assert.equal(out.redacted, true)
-  assert.deepEqual(out.value, { token: '[redacted]', nested: { access_key: '[redacted]', rows: [{ password: '[redacted]', safe: 1 }] }, keep: 'ok' })
+  assert.deepEqual(out.value, { token: '[redacted]', apiKey: '[redacted]', clientSecret: '[redacted]', privateKey: '[redacted]', note: 'Bearer [redacted]', nested: { access_key: '[redacted]', rows: [{ password: '[redacted]', safe: 1 }] }, keep: 'ok' })
 })
