@@ -1,5 +1,5 @@
 import './helpers/register-fixture-compat-probes.mjs'
-// Browser Use P0 on the code surface: post-action summaries, wait_for_new_tab, with_tab,
+// Scripted-flow P0 on the code surface: post-action summaries, wait_for_new_tab, with_tab,
 // annotated screenshots, and lookups that reach open shadow roots and same-origin iframes.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'

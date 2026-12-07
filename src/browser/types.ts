@@ -110,6 +110,8 @@ export interface BrowserElementTarget {
   readonly value: string
   /** 0-based index of the match to use. CSS/XPath default to 0; text needs it when ambiguous. */
   readonly index?: number
+  /** Internal observation citation: index of the document/shadow root captured with the selector. */
+  readonly rootIndex?: number
 }
 
 /** Set the value of one input/textarea/select/contenteditable. */
@@ -130,12 +132,20 @@ export interface BrowserSetValueResult {
   readonly value: string
   /** True when the target is a password input. */
   readonly sensitive?: boolean
+  /** Whether the value read back after input/change matched the requested value; passwords compare length only. */
+  readonly readbackVerified?: boolean
+  /** The input type or control kind that was read back, when known. */
+  readonly inputType?: string
 }
 
 /** Result of inserting text. */
 export interface BrowserTypeResult {
   /** True when the focused target is a password input. */
   readonly sensitive?: boolean
+  /** Whether bounded readback evidence matched the typed text. Omitted when the field shape cannot be read. */
+  readonly readbackVerified?: boolean
+  /** Read-back editable value when it is safe to expose; password values are never returned. */
+  readonly actualValue?: string
 }
 
 /** Check/uncheck one checkbox or radio. */
@@ -168,6 +178,21 @@ export interface BrowserSelectResult {
   readonly value: string
   /** The selected option's visible text. */
   readonly text: string
+}
+
+
+/** Result of clearing one control. */
+export interface BrowserClearResult {
+  /** Whether the clear operation completed. */
+  readonly cleared: boolean
+  /** The control kind used for the clear. */
+  readonly method?: string
+  /** Whether post-clear readback matched the expected empty/unchecked state. */
+  readonly readbackVerified?: boolean
+  /** Read-back empty value or boolean state when safe to expose. */
+  readonly actualValue?: string
+  /** The input type or control kind that was read back, when known. */
+  readonly inputType?: string
 }
 
 /** Clear one input/textarea/contenteditable (or uncheck a checkbox/radio). */
@@ -243,6 +268,10 @@ export interface BrowserFillField {
   readonly placeholder?: string
   /** Field kind; defaults to text. */
   readonly kind?: 'text' | 'textarea' | 'checkbox' | 'radio' | 'select'
+  /** Internal observation citation: deep-DOM root index that owns selector/name evidence. */
+  readonly rootIndex?: number
+  /** Internal observation citation: 0-based occurrence among equivalent matches in that root. */
+  readonly index?: number
   /** Value to set: string, number, or boolean (checkbox/radio). For a
    *  multi-select or radio group, the option value (or visible text). */
   readonly value: string | number | boolean
@@ -267,6 +296,14 @@ export interface BrowserFillFieldResult {
   readonly method?: string
   /** Error text when the field could not be filled. */
   readonly error?: string
+  /** Stable error class when one is known, such as invalid_typed_value/not_enabled/not_editable. */
+  readonly errorClass?: string
+  /** Whether post-input readback matched the requested value; passwords compare length only. */
+  readonly readbackVerified?: boolean
+  /** Read-back value or boolean state when safe to expose; password values are omitted. */
+  readonly actualValue?: string
+  /** The input type or control kind that was read back, when known. */
+  readonly inputType?: string
 }
 
 /** Outcome of a batch form fill. */
@@ -413,7 +450,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'text'; readonly text: string }
   | { readonly operation: 'url' }
   | { readonly operation: 'pulse' }
-  | { readonly operation: 'snapshot' }
+  | ({ readonly operation: 'snapshot' } & BrowserSnapshotRequest)
   | { readonly operation: 'detectChallenge' }
   | { readonly operation: 'pageEpoch' }
   | { readonly operation: 'fillSavedLogin'; readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }
@@ -442,7 +479,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'forward' }
 
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
-export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary'
+export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary' | 'scanRoots'
   | 'findText' | 'hoverAt' | 'setDialogPolicy' | 'dialogStatus' | 'setNetworkBodyCapture' | 'networkCursor' | 'dataSources' | 'loginStatus' | 'checkoutEvidence' | 'locate'
 
 /**
@@ -475,6 +512,18 @@ export interface BrowserSnapshotElement {
    * element via `iframe.contentDocument` in dsh_browser_execute.
    */
   readonly frame?: boolean
+  /** Internal observation citation: deep-DOM root index that owns selector. Not model-facing output. */
+  readonly rootIndex?: number
+}
+
+/** Bounded scope for the fixed snapshot operation. */
+export interface BrowserSnapshotRequest {
+  /** CSS selector limiting collection to matching region(s), including open-shadow/iframe traversal. */
+  readonly selector?: string
+  /** Internal observation citation: deep-DOM root index in which selector is scoped. */
+  readonly rootIndex?: number
+  /** Maximum DOM depth below the scoped root; omitted means unlimited. */
+  readonly depth?: number
 }
 
 /**
@@ -490,6 +539,8 @@ export interface BrowserSnapshotResult {
   readonly elements: readonly BrowserSnapshotElement[]
   /** True when the snapshot was truncated (element cap reached). */
   readonly truncated: boolean
+  /** Probe mutation generation captured atomically with these rows, when available. */
+  readonly mutationGeneration?: number
   /** Human-verification challenge blocking the page, when one is detected. */
   readonly challenge?: BrowserChallenge
   /**
@@ -556,10 +607,14 @@ export interface BrowserA11yNode {
   readonly y: number
   /** True when the node lives inside a same-origin iframe. */
   readonly frame?: boolean
+  /** Internal observation citation: deep-DOM root index that owns selector. Not model-facing output. */
+  readonly rootIndex?: number
 }
 
 /** A11y tree request: what to include, where to look, and how many nodes to return. */
 export interface BrowserA11yRequest {
+  /** Internal observation citation: deep-DOM root index in which selector is scoped. */
+  readonly rootIndex?: number
   /** Include hidden elements (display:none, hidden, aria-hidden). Default false. */
   readonly includeHidden?: boolean
   /** Maximum nodes returned. Default 500; clamped to 10-5000. */
@@ -580,6 +635,8 @@ export interface BrowserA11yResult {
   readonly nodes: readonly BrowserA11yNode[]
   /** True when the result was truncated (maxNodes reached). */
   readonly truncated: boolean
+  /** Probe mutation generation captured atomically with these nodes, when available. */
+  readonly mutationGeneration?: number
 }
 
 /**

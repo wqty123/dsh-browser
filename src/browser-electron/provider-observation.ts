@@ -1,5 +1,5 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
+import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotRequest, BrowserSnapshotResult, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { challengeDetectSource } from '../browser/anti-bot.ts'
@@ -81,7 +81,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
   }
 
   /** Produce an AI-friendly snapshot of the active tab. */
-  protected async snapshotOperation(session: BrowserSessionId, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
+  protected async snapshotOperation(session: BrowserSessionId, request: BrowserSnapshotRequest = {}, signal?: AbortSignal): Promise<BrowserSnapshotResult> {
     const s = this.session(session)
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
@@ -105,7 +105,10 @@ export abstract class ProviderObservation extends ProviderNavigation {
           : 'the page is about:blank — nothing has been opened in this browser, so there is nothing to read or drive',
       }
     }
-    const script = `(() => {
+    const script = `(() => {${DEEP_DOM_SOURCE}
+      const scopeSelector = ${JSON.stringify(request.selector ?? '')}
+      const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
+      const depthLimit = ${JSON.stringify(request.depth)}
       const cap = ${String(this.snapshotMaxElements)}
       const url = location.href
       const title = document.title || undefined
@@ -114,7 +117,11 @@ export abstract class ProviderObservation extends ProviderNavigation {
       // browser forbids reading them, and so does this snapshot). Elements
       // inside iframes carry a frame flag so the model knows DOM selectors
       // are frame-scoped; coordinates below are always top-document.
+      const probeMutationGeneration = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.mutationGeneration === 'number' ? value.mutationGeneration : null } catch { return null } }
+      const beforeMutationGeneration = probeMutationGeneration()
       const SELECTOR = 'input, textarea, select, button, a[href], [role="button"], [role="searchbox"], [contenteditable="true"]'
+      const rootIndexes = new Map(__dshRoots().map((root, index) => [root, index]))
+      const rootIndexFor = el => rootIndexes.get(el.getRootNode())
       const els = []
       const seen = new Set()
       const collect = (doc, inFrame) => {
@@ -145,9 +152,42 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         return { x, y, w: r.width, h: r.height }
       }
+      const selectorFor = (el) => {
+        const parts = []
+        for (let node = el; node && node.nodeType === 1 && node.tagName !== 'HTML'; node = node.parentElement) {
+          let part = node.tagName.toLowerCase()
+          if (node === el && node.name) part += '[name=' + JSON.stringify(node.name) + ']'
+          const parent = node.parentElement || (node.parentNode && node.parentNode.nodeType === 11 ? node.parentNode : null)
+          if (parent) {
+            const same = Array.from(parent.children).filter(child => child.tagName === node.tagName)
+            if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')'
+          }
+          parts.unshift(part)
+        }
+        if (parts.length === 0) return ':scope'
+        const anchor = el.getRootNode && el.getRootNode().nodeType === 11 ? ':host>' : ':scope>'
+        return anchor + parts.join('>')
+      }
       const out = []
+      const scopeSearchRoots = typeof scopeRootIndex === 'number' && Number.isInteger(scopeRootIndex) && scopeRootIndex >= 0 ? __dshRoots().slice(scopeRootIndex, scopeRootIndex + 1) : __dshRoots()
+      const scopes = scopeSelector === '' ? [document] : scopeSearchRoots.flatMap(root => [...root.querySelectorAll(scopeSelector)])
+      if (scopeSelector !== '' && scopes.length === 0) return { url, title, elements: [], truncated: false, note: 'snapshot selector matched no region; re-observe or broaden selector' }
+      const inScope = el => scopes.some(root => root === document ? true : root === el || root.contains(el) || depthWithin(el, root) >= 0 || (root.contentDocument && el.ownerDocument === root.contentDocument))
+      const depthWithin = (el, root) => {
+        const stop = root === document ? el.ownerDocument.documentElement : root
+        let depth = 0, node = el
+        while (node && node !== stop && depth < 1000) {
+          node = node.parentNode || (node.getRootNode && node.getRootNode().host) || null
+          depth += 1
+        }
+        return node === stop ? depth : -1
+      }
       for (const { el, inFrame } of els) {
         if (out.length >= cap) break
+        if (!inScope(el)) continue
+        const scope = scopes.find(root => root === document ? true : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument))
+        const scopedDepth = scope === undefined ? -1 : depthWithin(el, scope)
+        if (typeof depthLimit === 'number' && (scopedDepth < 0 || scopedDepth > depthLimit)) continue
         const r = el.getBoundingClientRect()
         // Cheap layout check first; only force style recalc when it passes.
         if (r.width < 4 || r.height < 4) continue
@@ -172,7 +212,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
           ref: out.length + 1,
           kind,
           label,
-          selector: el.id ? '#' + CSS.escape(el.id) : (el.name ? '[name=' + JSON.stringify(el.name) + ']' : ''),
+          selector: selectorFor(el),
+          rootIndex: rootIndexFor(el),
           x: Math.round(a.x + a.w / 2),
           y: Math.round(a.y + a.h / 2),
           ...inFrame ? { frame: true } : {},
@@ -202,10 +243,13 @@ export abstract class ProviderObservation extends ProviderNavigation {
         const view = window.innerWidth * window.innerHeight
         if (count > 0 && view > 0 && area / view >= 0.1) canvas = true
       }
+      const afterMutationGeneration = probeMutationGeneration()
+      if (beforeMutationGeneration !== null && afterMutationGeneration !== null && beforeMutationGeneration !== afterMutationGeneration) throw new Error('stale_observation: the DOM changed while the snapshot was captured; retry observation')
       return {
         url,
         title,
         elements: out,
+        ...afterMutationGeneration !== null ? { mutationGeneration: afterMutationGeneration } : {},
         truncated: out.length >= cap,
         challenge,
         ...blankPage === true
@@ -274,14 +318,19 @@ export abstract class ProviderObservation extends ProviderNavigation {
       // characters — 10k-13k tokens for a single call. A caller that needs more asks for it.
       const maxNodes = Math.max(10, Math.min(5000, Math.floor(request.maxNodes ?? 150)))
     const selector = typeof request.selector === 'string' && request.selector.trim() !== '' ? request.selector : undefined
-    const script = `(() => {
+    const script = `(() => {${DEEP_DOM_SOURCE}
       const includeHidden = ${String(includeHidden)}
       const maxNodes = ${String(maxNodes)}
       const scopeSelector = ${JSON.stringify(selector ?? '')}
+      const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
+      const probeMutationGeneration = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.mutationGeneration === 'number' ? value.mutationGeneration : null } catch { return null } }
+      const beforeMutationGeneration = probeMutationGeneration()
       const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE'])
       const ACTIONABLE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'slider', 'spinbutton', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'switch', 'option', 'summary', 'treeitem', 'scrollbar'])
       const CONTENT_NAMED = new Set(['button', 'link', 'heading', 'summary', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'treeitem', 'option', 'listitem', 'switch', 'checkbox', 'radio', 'searchbox', 'textbox'])
       const out = []
+      const rootIndexes = new Map(__dshRoots().map((root, index) => [root, index]))
+      const rootIndexFor = el => rootIndexes.get(el.getRootNode())
       const seen = new Set()
       const labelMaps = new WeakMap()
       const visibleNameText = (el) => String(el.textContent || '').replace(/\\s+/g, ' ').trim()
@@ -305,7 +354,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const roleOf = (el) => {
         const computed = el.computedRole
         if (typeof computed === 'string' && computed && computed !== 'none' && computed !== 'generic') return computed
-        const tag = el.tagName.toLowerCase()
+        const tag = String(el.tagName || '').toLowerCase()
         if (el instanceof HTMLAnchorElement) return el.hasAttribute('href') ? 'link' : 'generic'
         if (tag === 'button') return 'button'
         if (tag === 'textarea') return 'textbox'
@@ -324,7 +373,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (tag === 'dialog') return 'dialog'
         if (tag === 'summary') return 'button'
         if (tag === 'input') {
-          const t = el.type
+          const t = String(el.type || '').toLowerCase()
           if (t === 'checkbox') return 'checkbox'
           if (t === 'radio') return 'radio'
           if (t === 'range') return 'slider'
@@ -414,6 +463,22 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         return { x, y, w: r.width, h: r.height }
       }
+      const selectorFor = (el) => {
+        const parts = []
+        for (let node = el; node && node.nodeType === 1 && node.tagName !== 'HTML'; node = node.parentElement) {
+          let part = node.tagName.toLowerCase()
+          if (node === el && node.name) part += '[name=' + JSON.stringify(node.name) + ']'
+          const parent = node.parentElement || (node.parentNode && node.parentNode.nodeType === 11 ? node.parentNode : null)
+          if (parent) {
+            const same = Array.from(parent.children).filter(child => child.tagName === node.tagName)
+            if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')'
+          }
+          parts.unshift(part)
+        }
+        if (parts.length === 0) return ':scope'
+        const anchor = el.getRootNode && el.getRootNode().nodeType === 11 ? ':host>' : ':scope>'
+        return anchor + parts.join('>')
+      }
       const emitted = new Set()
       const consider = (el, inFrame, baseDepth, stopAt) => {
         if (out.length >= maxNodes || emitted.has(el)) return
@@ -432,12 +497,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
           value: valueOf(el),
           states: statesOf(el),
           depth: baseDepth + depthOf(el, stopAt),
-          // Same derivation as the snapshot collector: an id or a name is what makes a node
-          // something the caller can point at without guessing at its text. The tool-layer
-          // schema declared this field before this line existed, so the schema was promising
-          // a value the tool never sent.
-          selector: el.id ? '#' + CSS.escape(el.id) : (el.name ? '[name=' + JSON.stringify(el.name) + ']' : ''),
-          tag: el.tagName.toLowerCase(),
+          selector: selectorFor(el),
+          rootIndex: rootIndexFor(el),
+          tag: String(el.tagName || '').toLowerCase(),
           x: Math.round(a.x + a.w / 2),
           y: Math.round(a.y + a.h / 2),
           ...inFrame ? { frame: true } : {},
@@ -462,7 +524,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         // Validate once against the top document: a selector that cannot parse is a bad argument,
         // not an empty tree. Collection below evaluates it inside every reachable root as well.
         document.querySelectorAll(scopeSelector)
-        const entries = []
+        let entries = []
         const collectRoots = (root, inFrame, baseDepth) => {
           if (seen.has(root)) return
           seen.add(root)
@@ -475,6 +537,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           }
         }
         collectRoots(document, false, 0)
+        if (typeof scopeRootIndex === 'number' && Number.isInteger(scopeRootIndex) && scopeRootIndex >= 0) entries = entries.filter(entry => rootIndexes.get(entry.root) === scopeRootIndex)
         seen.clear()
         const scopes = []
         for (const entry of entries) {
@@ -487,7 +550,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
       } else {
         walkWithin(document, false, 0)
       }
-      return { url: location.href, title: document.title || undefined, count: out.length, nodes: out, truncated: out.length >= maxNodes }
+      const afterMutationGeneration = probeMutationGeneration()
+      if (beforeMutationGeneration !== null && afterMutationGeneration !== null && beforeMutationGeneration !== afterMutationGeneration) throw new Error('stale_observation: the DOM changed while accessibility capture ran; retry observation')
+      return { url: location.href, title: document.title || undefined, count: out.length, nodes: out, truncated: out.length >= maxNodes, ...afterMutationGeneration !== null ? { mutationGeneration: afterMutationGeneration } : {} }
     })()`
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     let result: { ok: true; value: unknown } | { ok: false; exception: string }

@@ -353,6 +353,7 @@ test('locate uses the requested control type to break ties', () => {
   const found = probe.locate('search button', 5)
   assert.equal(found.status, 'found')
   assert.equal(found.candidates[0].described.includes('Search'), true)
+  assert.equal(found.candidates[0].targetText, 'Search')
 })
 
 test('locate type words prefer controls without erasing exact non-control labels', () => {
@@ -568,6 +569,22 @@ test('settle reports what it can see, and clears a buffer without touching the o
   probe.clear('console')
   assert.equal(probe.read('console', '', 5).length, 0)
   assert.equal(Array.isArray(probe.read('network', '', 5)), true, 'the other buffers are untouched')
+})
+
+
+test('settle excludes old long-poll requests while keeping them visible as evidence', () => {
+  const { probe } = install()
+  probe.pendingStarts.push({ at: Date.now() - 6000 })
+  probe.pending = 1
+  const settled = probe.settle()
+  assert.equal(settled.pending, 0)
+  assert.equal(settled.longPollPending, 1)
+
+  probe.pendingStarts.push({ at: Date.now() })
+  probe.pending = 2
+  const active = probe.settle()
+  assert.equal(active.pending, 1)
+  assert.equal(active.longPollPending, 1)
 })
 
 test('find resolves text to a centre point, and says what it found', () => {
@@ -807,4 +824,42 @@ test('fixed operations reject JavaScript methods and serialize text as data', ()
 test('probe secret redaction keeps whitespace escapes in generated page code', () => {
   assert.ok(PROBE_INSTALL_SCRIPT.includes('\\s*:\\s*'))
   assert.ok(PROBE_INSTALL_SCRIPT.includes('bearer\\s+'))
+})
+
+test('mutation observation includes open shadow roots', () => {
+  const observed = []
+  class CapturingMutationObserver {
+    constructor(callback) { this.callback = callback }
+    observe(target) { observed.push(target) }
+    disconnect() {}
+  }
+  const page = makePage({ MutationObserver: CapturingMutationObserver })
+  const shadow = { nodeType: 11, querySelectorAll: () => [] }
+  const host = { tagName: 'DIV', shadowRoot: shadow, querySelectorAll: () => [] }
+  page.document.querySelectorAll = selector => selector === '*' ? [host] : []
+  vm.runInNewContext(PROBE_INSTALL_SCRIPT, page, { filename: 'page-probe.js' })
+  assert.ok(observed.includes(page.document), 'the top document is observed')
+  assert.ok(observed.includes(shadow), 'the open shadow root is observed')
+})
+
+test('summary rescans deep root identity and invalidates after a shadow root appears', () => {
+  const observed = []
+  const active = []
+  class CapturingMutationObserver {
+    constructor(callback) { this.callback = callback }
+    observe(target) { observed.push(target); if (!active.includes(target)) active.push(target) }
+    disconnect() { active.length = 0 }
+  }
+  const page = makePage({ MutationObserver: CapturingMutationObserver })
+  const host = { tagName: 'DIV', querySelectorAll: () => [] }
+  page.document.querySelectorAll = selector => selector === '*' ? [host] : []
+  vm.runInNewContext(PROBE_INSTALL_SCRIPT, page, { filename: 'page-probe.js' })
+  const before = page.__dshProbe.summary().mutationGeneration
+  host.shadowRoot = { nodeType: 11, querySelectorAll: () => [] }
+  const after = page.__dshProbe.summary()
+  assert.equal(after.mutationGeneration, before + 1)
+  assert.ok(observed.includes(host.shadowRoot), 'the newly discovered root is observed for later mutations')
+  host.shadowRoot = undefined
+  page.__dshProbe.summary()
+  assert.deepEqual(active, [page.document], 'detached shadow trees stop being retained')
 })

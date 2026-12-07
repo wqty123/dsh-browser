@@ -123,6 +123,10 @@ export interface ToolBrowserState {
   fileGrantsByTask: Map<string, Map<string, BrowserFileGrant>>
   /** Last trusted-human-input generation observed by dsh_browser_state for one task. */
   humanGenerationByTask: Map<string, number>
+  /** Last failure signature per task/tool, used to stop unchanged repeated failures after one retry. */
+  repeatedFailuresByTaskTool: Map<string, { signature: string; count: number; message: string }>
+  /** Latest snapshot/a11y ref generation per task/session. */
+  observationRefs: Map<string, unknown>
 }
 
 export function createState(authority?: SessionAuthority): ToolBrowserState {
@@ -135,11 +139,13 @@ export function createState(authority?: SessionAuthority): ToolBrowserState {
       state.humanGenerationByTask.delete(event.key)
       state.snapshotBaselines.delete(`${event.key}\0${String(event.session)}`)
       state.fileGrantsByTask.delete(event.key)
+      state.observationRefs.delete(`${event.key}\0${String(event.session)}`)
+      for (const key of [...state.repeatedFailuresByTaskTool.keys()]) if (key.startsWith(`${event.key}\0`)) state.repeatedFailuresByTaskTool.delete(key)
     },
   })
   state = {
     authority: ownedAuthority, snapshotBaselines: new Map(), configRestrictedTo: undefined,
-    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(), humanGenerationByTask: new Map(),
+    restrictedByTask: new Map(), pendingPanelOpens: new Map(), snapshotCostByTask: new Map(), presentationByTask: new Map(), fileGrantsByTask: new Map(), humanGenerationByTask: new Map(), observationRefs: new Map(), repeatedFailuresByTaskTool: new Map(),
   }
   return state
 }
@@ -336,7 +342,7 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_dialog', 'dsh_browser_wait_for_response', 'dsh_browser_assert',
   'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_file_grant', 'dsh_browser_upload',
   'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_state', 'dsh_browser_task_status', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence', 'dsh_browser_reference_capture',
-  'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_fetch_json',
+  'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_fetch_json', 'dsh_browser_read_artifact',
   'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_question', 'dsh_browser_task_answer',
 ]
 

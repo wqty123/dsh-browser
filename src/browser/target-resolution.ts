@@ -110,7 +110,10 @@ const __dshTargetCandidates = spec => {
   if (spec.index !== undefined && (!Number.isInteger(matchIndex) || matchIndex < 0)) {
     throw new Error('target.index must be a non-negative integer, got ' + JSON.stringify(spec.index))
   }
-  const roots = __dshRoots()
+  const allRoots = __dshRoots()
+  const roots = typeof spec.rootIndex === 'number' && Number.isInteger(spec.rootIndex) && spec.rootIndex >= 0
+    ? allRoots.slice(spec.rootIndex, spec.rootIndex + 1)
+    : allRoots
   let els = []
   if (by === 'css') {
     try { document.querySelectorAll(value) }
