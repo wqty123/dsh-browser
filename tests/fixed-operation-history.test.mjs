@@ -64,9 +64,14 @@ test('fixed operations leave semantic sanitized history, never generated execute
       url: '/@babel%2fcore',
       init: {},
     })
+    await provider.pageOperation(session, {
+      operation: 'fetch',
+      url: '\\\\user:password@example.test/backslash',
+      init: {},
+    })
 
     const entries = provider.operationJournal.entries(session)
-    assert.deepEqual(entries.map(entry => entry.action), ['upload', 'fetch', 'fetch', 'fetch', 'fetch'])
+    assert.deepEqual(entries.map(entry => entry.action), ['upload', 'fetch', 'fetch', 'fetch', 'fetch', 'fetch'])
     const serialized = JSON.stringify(entries)
     for (const forbidden of [
       uploadBase64,
@@ -93,6 +98,7 @@ test('fixed operations leave semantic sanitized history, never generated execute
     assert.equal(entries[2].params.url, 'api/private?token=[redacted]', 'a page-relative reference keeps its relative form instead of becoming root-relative')
     assert.equal(entries[3].params.url, '[redacted-url]', 'credential-shaped pasted text is never retained as a relative path')
     assert.equal(entries[4].params.url, '/@babel%2fcore', 'an ordinary scoped-package path keeps its endpoint')
+    assert.equal(entries[5].params.url, '[redacted-url]', 'backslash scheme-relative userinfo is redacted')
   } finally {
     await provider.close(session)
   }
