@@ -442,6 +442,8 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText('{"password":"secret-prefix').includes('secret-prefix'), false)
   assert.equal(redactBodyText('{"privateKey":{"d":"secret"},"keep":"ok"'), '{"privateKey":"[redacted]","keep":"ok"')
   assert.equal(sensitiveBodyKey('passwordRequired'), false)
+  assert.equal(sensitiveBodyKey('apiKeyRequired'), false)
+  assert.equal(sensitiveBodyKey('sessionIdLength'), false)
   assert.equal(sensitiveBodyKey('sessionTimeoutSeconds'), false)
   assert.equal(sensitiveBodyKey('sessionId'), true)
   assert.equal(sensitiveBodyKey('APIKey'), true)
