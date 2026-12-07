@@ -15,6 +15,7 @@ import type { JsonValue } from './download-handoff.ts'
 import { formatSnapshot } from './tools-observation.ts'
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { projectElement } from './element-fields.ts'
+import { redactBodyText } from '../browser/body-redaction.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
 /**
  * Define this module's tools for one apply.
@@ -404,8 +405,8 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 100))
       const project = (row: ProbeRow) => {
         const projected = { ...row }, hasBodyCapture = projected.requestBody !== undefined || projected.responseBody !== undefined || projected.requestBodySnippet !== undefined || projected.responseBodySnippet !== undefined
-        delete projected.requestBody; delete projected.responseBody
-        if (hasBodyCapture) projected.hasBodyCapture = true
+        delete projected.requestBody; delete projected.responseBody; if (hasBodyCapture) projected.hasBodyCapture = true
+        for (const key of ['requestBodySnippet', 'responseBodySnippet']) if (typeof projected[key] === 'string') projected[key] = redactBodyText(projected[key])
         return projected
       }
       return { entries: entries.slice(Math.max(0, entries.length - limit)).map(project) }

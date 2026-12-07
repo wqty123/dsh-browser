@@ -10,12 +10,15 @@ import { join } from 'node:path'
 import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
 import { installProbe, probe, type ProbeRow } from './probe-client.ts'
 import type { JsonValue } from './download-handoff.ts'
+import { redactBodyText } from '../browser/body-redaction.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
 
 function compactEntry(row: ProbeRow, includeBodies = false): Record<string, JsonValue> {
   const out: Record<string, JsonValue> = {}
   for (const key of ['sequence', 'kind', 'method', 'status', 'type', 'url', 'finalUrl', 'ms', 'bytes', 'transferSize', 'decodedBytes', 'responseType', 'redirected', 'requestHeadersSnippet', 'responseHeadersSnippet', 'requestBodySnippet', 'requestBody', 'requestBodyTruncated', 'responseBodySnippet', 'responseBody', 'responseBodyTruncated']) {
-    if (row[key] !== undefined && row[key] !== '') out[key] = row[key] as JsonValue
+    if (row[key] !== undefined && row[key] !== '') {
+      out[key] = /(?:request|response)Body(?:Snippet)?$/.test(key) && typeof row[key] === 'string' ? redactBodyText(row[key]) : row[key] as JsonValue
+    }
   }
   if (!includeBodies) {
     delete out.requestBody

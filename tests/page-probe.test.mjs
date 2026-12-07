@@ -412,10 +412,22 @@ test('explicit network body capture is opt-in, bounded and redacted', async () =
   let row = page.__dshProbe.read('network', 'private', 5).at(-1)
   assert.equal(row.requestBodySnippet, undefined, 'bodies are not captured by default')
   assert.equal(page.__dshProbe.setNetworkBodyCapture(true), true)
-  await page.fetch('https://api.test/private', { method: 'POST', body: JSON.stringify({ password: 'secret-token' }) })
+  await page.fetch('https://api.test/private', { method: 'POST', body: JSON.stringify({
+    password: 'secret-token',
+    apiKey: 'api-key-secret',
+    nested: { clientSecret: 'client-secret-value', privateKey: 'private-key-value' },
+    keep: 'visible',
+  }) })
   row = page.__dshProbe.read('network', 'private', 5).at(-1)
   assert.match(row.requestBodySnippet, /\[redacted\]/u)
-  assert.equal(row.requestBodySnippet.includes('secret-token'), false)
+  for (const leaked of ['secret-token', 'api-key-secret', 'client-secret-value', 'private-key-value']) assert.equal(row.requestBodySnippet.includes(leaked), false, leaked)
+  assert.match(row.requestBodySnippet, /visible/u)
+
+  await page.fetch('https://api.test/private', { method: 'POST', body: 'apiKey=form-api-secret&clientSecret=form-client-secret&keep=visible' })
+  row = page.__dshProbe.read('network', 'private', 5).at(-1)
+  assert.equal(row.requestBodySnippet.includes('form-api-secret'), false)
+  assert.equal(row.requestBodySnippet.includes('form-client-secret'), false)
+  assert.match(row.requestBodySnippet, /keep=visible/u)
 })
 
 test('fetch and resource rows carry safe waterfall metadata without bodies', async () => {
