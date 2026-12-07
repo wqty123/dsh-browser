@@ -170,8 +170,26 @@ function redactFormLikeCredentials(text: string): string {
   return out + text.slice(copied)
 }
 
+function redactXmlLikeCredentials(text: string): string {
+  const element = /(<([A-Za-z0-9_:-]+)(?:\s[^>]*)?>)([\s\S]*?)(<\/\2>)/gi
+  let out = ''
+  let copied = 0
+  let match: RegExpExecArray | null
+  while ((match = element.exec(text)) !== null) {
+    const key = match[2]
+    if (!sensitiveBodyKey(key)) {
+      element.lastIndex = match.index + 1
+      continue
+    }
+    out += text.slice(copied, match.index) + match[1] + '[redacted]' + match[4]
+    copied = match.index + match[0].length
+    element.lastIndex = copied
+  }
+  return out + text.slice(copied)
+}
+
 function redactTextOnly(text: string): string {
-  return redactFormLikeCredentials(redactMultipartCredentials(text))
+  return redactXmlLikeCredentials(redactFormLikeCredentials(redactMultipartCredentials(text)))
     .replace(/(^|[\r\n])([A-Za-z0-9_-]+)(\s*:\s*)[^\r\n]*/g, (whole: string, lineStart: string, key: string, separator: string) => sensitiveBodyKey(key) ? `${lineStart}${key}${separator}[redacted]` : whole)
     .replace(/(bearer(?:\s|\\u00(?:20|09|0a|0d))+)[a-z0-9._~+/-]+/gi, '$1[redacted]')
 }
@@ -244,6 +262,7 @@ export const BODY_REDACTION_SOURCE = [
   enclosedEnd.toString(),
   redactMultipartCredentials.toString(),
   redactFormLikeCredentials.toString(),
+  redactXmlLikeCredentials.toString(),
   redactTextOnly.toString(),
   redactJsonLikeKeys.toString(),
   redactBodyText.toString(),
