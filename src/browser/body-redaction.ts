@@ -452,7 +452,7 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
       at = replacedNested ? finish : end
       continue
     }
-    out += text.slice(copied, start) + '"[redacted]"'
+    out += text.slice(copied, start) + (text[start] === "'" ? "'[redacted]'" : '"[redacted]"')
     copied = finish
     at = finish
   }
