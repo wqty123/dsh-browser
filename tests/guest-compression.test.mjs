@@ -11,7 +11,8 @@ import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../assets/browser-policy.mjs'
 const nativeFetch = globalThis.fetch
 const nativeLookup = dns.lookup
 const forwarded = []
-let upstream, proxy, proxyPort
+let upstream, proxy, proxyPort, proxyWriteHeads = 0
+const proxyErrors = []
 const policyMeta = '<meta http-equiv="Content-Security-Policy" content="font-src &#39;none&#39;">'
 const compressedLargeHtml = '<html><head>' + policyMeta + '</head><body><a href="/raw">' + 'x'.repeat(4 * 1024 * 1024) + '</a></body></html>'
 
@@ -55,10 +56,22 @@ before(async () => {
     forwarded.push({ target: String(target), headers: new Headers(options.headers) })
     const url = new URL(target)
     assert.equal(url.hostname, 'zip.example')
+    if (url.pathname === '/fragment-fail') {
+      let pulls = 0
+      return new Response(new ReadableStream({
+        pull(controller) {
+          pulls++
+          if (pulls <= 5) controller.enqueue(new Uint8Array(1024 * 1024))
+          else controller.error(new Error('fragment upstream failed'))
+        },
+      }), { status: 200, headers: { 'content-type': 'text/html-fragment' } })
+    }
     return nativeFetch(upstreamOrigin + url.pathname + url.search, { ...options, headers: options.headers })
   }
   proxy = createServer((req, res) => {
-    void handleGuest(req, res, '', 'owner', new GuestCookieJar()).catch(error => res.destroy(error))
+    const writeHead = res.writeHead.bind(res)
+    res.writeHead = (...args) => { proxyWriteHeads++; return writeHead(...args) }
+    void handleGuest(req, res, '', 'owner', new GuestCookieJar()).catch(error => { proxyErrors.push(error); res.destroy(error) })
   }).listen(0, '127.0.0.1')
   await once(proxy, 'listening')
   proxyPort = proxy.address().port
@@ -161,4 +174,20 @@ test('HTML-like non-document types probed for challenges stay byte-for-byte lite
   const result = await call(guestPath('https://zip.example/html-fragment'))
   assert.equal(result.status, 200)
   assert.equal(result.body, policyMeta + '<b>literal markup</b>')
+})
+
+test('a failed probed fragment stream closes the partial response instead of writing a second header block', async () => {
+  proxyWriteHeads = 0
+  proxyErrors.length = 0
+  await new Promise(resolve => {
+    const req = httpRequest({ hostname: '127.0.0.1', port: proxyPort, path: guestPath('https://zip.example/fragment-fail'), headers: { host: 'dsh.example:3102' } }, res => {
+      res.on('data', () => {})
+      res.on('error', () => resolve())
+      res.on('close', () => resolve())
+    })
+    req.on('error', () => resolve())
+    req.end()
+  })
+  assert.equal(proxyWriteHeads, 1)
+  assert.equal(proxyErrors.length, 0)
 })

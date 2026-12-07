@@ -631,6 +631,10 @@ export async function handleGuest(
     || (typeof destination === 'string' && destination !== 'document' && destination !== 'iframe')
   const failUpstream = (kind: 'request' | 'response' | 'target', error: unknown): void => {
     const message = kind === 'target' ? 'guest proxy: target is not allowed' : `guest proxy: upstream ${kind} failed`
+    if (response.headersSent || response.writableEnded || response.destroyed) {
+      if (!response.destroyed) response.destroy()
+      return
+    }
     writeHead(kind === 'target' ? 403 : 502, {
       'content-type': subRequest ? 'text/plain; charset=utf-8' : 'text/html; charset=utf-8',
       'cache-control': 'no-store',
