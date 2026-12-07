@@ -20,19 +20,20 @@ const typedValueError = (el, type, value) => {
       const max = el.max === '' ? NaN : Number(el.max)
       if ((Number.isFinite(min) && number < min) || (Number.isFinite(max) && number > max)) return 'range value ' + number + ' is outside min/max ' + String(el.min || 0) + '/' + String(el.max || 100) + '; choose a value the control can actually hold'
     }
-    // An off-step value is silently rounded by the control, so the accepted value would not be
-    // the requested one; reject it the same way out-of-range values are rejected.
-    const step = el.step === 'any' ? NaN : Number(el.step === '' ? '1' : el.step)
-    if (Number.isFinite(step) && step > 0) {
-      // The step base is min when set, else the value content attribute, else zero.
-      const attr = el.getAttribute('value')
-      const base = Number.isFinite(min) ? min : (attr !== null && attr !== '' && Number.isFinite(Number(attr)) ? Number(attr) : 0)
-      // Compare in value space: dividing by a tiny step amplifies the subtraction's rounding
-      // error past any fixed ratio tolerance, while the reconstruction error stays within a
-      // few ulp of the magnitudes involved.
-      const nearest = base + Math.round((number - base) / step) * step
-      const tolerance = 8 * 2.220446049250313e-16 * Math.max(Math.abs(nearest), Math.abs(base), 1)
-      if (Math.abs(number - nearest) > tolerance) return type + ' value ' + number + ' is not a multiple of step ' + String(el.step === '' ? '1' : el.step) + '; choose a value the control can actually hold'
+    // An off-step value is silently rounded by a slider or makes a number field invalid for
+    // submission; reject it the same way out-of-range values are rejected. Float arithmetic
+    // cannot decide step alignment (the rounding error grows past any fixed tolerance), so a
+    // probe element answers with the browser's own decimal step math: assigning the requested
+    // string keeps its decimal fidelity, stepMismatch is exact for number fields, and a range
+    // probe rounds at assignment, so any change to the held value means the request was off-grid.
+    const probe = document.createElement('input')
+    probe.setAttribute('type', type)
+    for (const name of ['min', 'max', 'step', 'value']) { const v = el.getAttribute(name); if (v !== null) probe.setAttribute(name, v) }
+    probe.value = String(value)
+    if (type === 'number') {
+      if (probe.validity.stepMismatch === true) return 'number value ' + number + ' is not a multiple of step ' + String(el.step === '' ? '1' : el.step) + '; choose a value the control can actually hold'
+    } else if (probe.value !== '' && Number(probe.value) !== number) {
+      return 'range value ' + number + ' is not a multiple of step ' + String(el.step === '' ? '1' : el.step) + '; choose a value the control can actually hold'
     }
     return ''
   }
