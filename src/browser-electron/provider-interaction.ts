@@ -11,6 +11,7 @@ import { fillFormScript } from './fill-form-script.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { FOCUSED_EDITABLE_SCRIPT } from './focused-editable-script.ts'
 import { setValueBody } from './set-value-script.ts'
+import { fixedOperationEvidence, fixedOperationJournal } from './provider-fixed-operation-journal.ts'
 import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
 import { getValuePageOperation, type GetValueOperationHost } from './provider-get-value-operation.ts'
@@ -86,7 +87,29 @@ export abstract class ProviderInteraction extends ProviderObservation {
       const point = { x: Number(request.args?.[0]), y: Number(request.args?.[1]) }
       return this.dispatchPointer(session, point, undefined, 1, signal)
     }
-    return this.evaluatePage(session, { script }, signal)
+    return this.evaluateFixedPageOperation(session, request, script, signal)
+  }
+
+  /**
+   * Evaluate the script that implements a fixed operation without treating that generated
+   * script as the user's operation. User-level fixed operations append semantic evidence;
+   * probe/read infrastructure stays out of history entirely.
+   */
+  private async evaluateFixedPageOperation(
+    session: BrowserSessionId,
+    request: BrowserPageOperationRequest,
+    script: string,
+    signal?: AbortSignal,
+  ): Promise<BrowserExecuteResult> {
+    const result = await this.evaluatePage(session, { script, trustedInternal: true }, signal)
+    const journal = fixedOperationJournal(request)
+    if (journal !== undefined) {
+      const evidence = result.ok
+        ? fixedOperationEvidence(request, result.value)
+        : { ok: false, error: result.exception.slice(0, 500) }
+      this.record(this.session(session), journal.action, journal.params, evidence.ok, evidence)
+    }
+    return result
   }
   /** Run one continuous trusted-pointer operation without falling back to synthetic page events. */
   private async continuousPointer(
