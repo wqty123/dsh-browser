@@ -41,8 +41,7 @@ function evidenceUrl(value: unknown): string {
   const raw = String(value)
   const input = raw.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu, '')
   try {
-    let url: URL
-    let absolute = true
+    let url: URL, absolute = true
     try {
       url = new URL(input)
     } catch {
