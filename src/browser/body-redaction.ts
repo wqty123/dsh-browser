@@ -152,11 +152,11 @@ function redactFormLikeCredentials(text: string): string {
         if (quote !== '') {
           if (escaped) { escaped = false; finish += 1; continue }
           if (char === '\\') { escaped = true; finish += 1; continue }
-          if (char === quote || /[&;#\s]/.test(char)) break
+          if (char === quote || /[&;]/.test(char)) break
           finish += 1
           continue
         }
-        if (/\s/.test(char) || '&;#`'.includes(char)) break
+        if ('&;`'.includes(char)) break
         if (structuralJson && ',}]'.includes(char)) break
         if ((finish === start && (char === '"' || char === "'")) || char === '[' || char === '{') {
           const enclosed = enclosedEnd(text, finish)
