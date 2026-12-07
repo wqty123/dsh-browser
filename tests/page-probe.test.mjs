@@ -481,6 +481,8 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText('{"n":1e-9999,"token":"secret"}'), '{"n":1e-9999,"token":"[redacted]"}')
   assert.equal(redactBodyText('<x data=\'{"token":"secret"}\'></x>'), '<x data=\'{"token":"[redacted]"}\'></x>')
   assert.equal(redactBodyText('<x data="{\'token\':\'secret\'}"></x>'), '<x data="{\'token\':\'[redacted]\'}"></x>')
+  assert.equal(redactBodyText('[info] password=secret'), '[info] password=[redacted]')
+  assert.equal(redactBodyText('{"payload":"password=secret').includes('password=secret'), false)
   assert.equal(redactBodyText('Authorization: Bearer abc123=='), 'Authorization: [redacted]')
   assert.equal(redactBodyText('prefix Bearer abc123=='), 'prefix Bearer [redacted]')
   assert.equal(redactBodyText('<x a="\\"><password>secret</password></x>'), '<x a="\\"><password>[redacted]</password></x>')

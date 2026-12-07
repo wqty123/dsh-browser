@@ -413,7 +413,7 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
       if (depth < 4) {
         let scalar = text.slice(at + 1, Math.max(at + 1, end - 1))
         if (text[at] === '"') {
-          try { scalar = JSON.parse(text.slice(at, end)) as string } catch { scalar = '' }
+          try { scalar = JSON.parse(text.slice(at, end)) as string } catch { /* scan the truncated raw string */ }
         }
         const redactedScalar = redactBodyText(scalar, depth + 1)
         if (scalar !== '' && redactedScalar !== scalar) {
@@ -440,7 +440,7 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
       if (depth < 4 && (text[start] === '"' || text[start] === "'") && finish > start + 1) {
         let nested = text.slice(start + 1, finish - 1)
         if (text[start] === '"') {
-          try { nested = JSON.parse(text.slice(start, finish)) as string } catch { nested = '' }
+          try { nested = JSON.parse(text.slice(start, finish)) as string } catch { /* scan the truncated raw string */ }
         }
         const redactedNested = redactBodyText(nested, depth + 1)
         if (nested !== '' && redactedNested !== nested) {
@@ -462,7 +462,14 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
 /** Redact credential material in JSON, form-encoded, and header-like text bodies. */
 export function redactBodyText(value: unknown, depth = 0): string {
   const text = String(value == null ? '' : value)
-  if (/^\s*[[{]/.test(text)) return redactJsonLikeKeys(text, depth)
+  if (/^\s*[[{]/.test(text)) {
+    try {
+      JSON.parse(text)
+      return redactJsonLikeKeys(text, depth)
+    } catch {
+      return redactJsonLikeKeys(redactTextOnly(text, depth), depth)
+    }
+  }
   return redactJsonLikeKeys(redactTextOnly(text, depth), depth)
 }
 
