@@ -438,9 +438,27 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
   return out + text.slice(copied)
 }
 
+function redactJsonData(value: unknown, depth: number): unknown {
+  if (typeof value === 'string') return redactBodyText(value, depth + 1)
+  if (Array.isArray(value)) return value.map((entry) => redactJsonData(entry, depth))
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
+      key,
+      sensitiveBodyKey(key) ? '[redacted]' : redactJsonData(entry, depth),
+    ]))
+  }
+  return value
+}
+
 /** Redact credential material in JSON, form-encoded, and header-like text bodies. */
 export function redactBodyText(value: unknown, depth = 0): string {
-  return redactJsonLikeKeys(redactTextOnly(String(value == null ? '' : value)), depth)
+  const text = String(value == null ? '' : value)
+  if (depth < 4 && /^\s*[[{]/.test(text) && !/\b\d{16,}\b/.test(text)) {
+    try {
+      return JSON.stringify(redactJsonData(JSON.parse(text) as unknown, depth))
+    } catch { /* fall through to the textual scanners for truncated or invalid JSON */ }
+  }
+  return redactJsonLikeKeys(redactTextOnly(text), depth)
 }
 
 /** Page-probe source for the same implementation, assembled after TypeScript compilation. */
@@ -455,5 +473,6 @@ export const BODY_REDACTION_SOURCE = [
   redactHeaderLikeCredentials.toString(),
   redactTextOnly.toString(),
   redactJsonLikeKeys.toString(),
+  redactJsonData.toString(),
   redactBodyText.toString(),
 ].join('\n')
