@@ -451,6 +451,7 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText('<root><password>secret</password><safe>ok</safe></root>'), '<root><password>[redacted]</password><safe>ok</safe></root>')
   assert.equal(redactBodyText('<root><password/><safe>ok</safe></root>'), '<root><password/><safe>ok</safe></root>')
   assert.equal(redactBodyText('<html><input><br><safe>ok</safe></html>'), '<html><input><br><safe>ok</safe></html>')
+  assert.equal(redactBodyText('<x a="\\"><password>secret</password></x>'), '<x a="\\"><password>[redacted]</password></x>')
   const manySignedUrls = JSON.stringify({ urls: Array.from({ length: 200 }, (_, index) => `https://example.test/${index}?token=sig-${index},suffix`) })
   assert.equal(redactBodyText(manySignedUrls).includes('sig-'), false)
   const preciseIds = '{"apiKey":"secret","id":9007199254740993}'

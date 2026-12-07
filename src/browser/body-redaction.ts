@@ -199,14 +199,11 @@ function redactXmlLikeCredentials(text: string): string {
     if (cursor === nameStart) { at = tagStart + 1; continue }
     const key = text.slice(nameStart, cursor)
     let quote = ''
-    let escaped = false
     let end = cursor
     while (end < text.length) {
       const char = text[end]
       if (quote !== '') {
-        if (escaped) escaped = false
-        else if (char === '\\') escaped = true
-        else if (char === quote) quote = ''
+        if (char === quote) quote = ''
       } else {
         if (char === '"' || char === "'") quote = char
         else if (char === '>') break
