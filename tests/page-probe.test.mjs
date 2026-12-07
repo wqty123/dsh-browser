@@ -468,6 +468,7 @@ test('body redaction is stable, precise and fail-closed on truncated credentials
   assert.equal(redactBodyText('<textarea name="password">secret</textarea>'), '<textarea name="password">[redacted]</textarea>')
   assert.equal(redactBodyText('<!-- password=secret -->'), '<!-- password=[redacted]-->')
   assert.equal(redactBodyText('<![CDATA[password=secret]]>'), '<![CDATA[password=[redacted]]]>')
+  assert.equal(typeof redactBodyText('<![CDATA['.repeat(12) + 'password=secret' + ']]>'.repeat(12)), 'string')
   assert.equal(redactBodyText('<x apiKey="secret" safe="ok"></x>'), '<x apiKey="[redacted]" safe="ok"></x>')
   assert.equal(redactBodyText('<div password="abc def"><b>ok</b></div>'), '<div password="[redacted]"><b>ok</b></div>')
   assert.equal(redactBodyText('<x apiKey="secret'), '<x apiKey=[redacted]')

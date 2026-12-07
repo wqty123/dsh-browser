@@ -421,7 +421,7 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
     const end = quotedEnd(at)
     const colon = skipSpace(end)
     if (text[colon] !== ':') {
-      if (depth < 4) {
+      if (depth < 8) {
         let scalar = text.slice(at + 1, Math.max(at + 1, end - 1))
         if (text[at] === '"') {
           try { scalar = JSON.parse(text.slice(at, end)) as string } catch { /* scan the truncated raw string */ }
@@ -437,7 +437,7 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
     }
     let key = text.slice(at + 1, Math.max(at + 1, end - 1))
     if (text[at] === '"') try { key = JSON.parse(text.slice(at, end)) as string } catch { /* use the raw key */ }
-    if (depth < 4) {
+    if (depth < 8) {
       const redactedKey = redactBodyText(key, depth + 1)
       if (redactedKey !== key) {
         out += text.slice(copied, at) + JSON.stringify(redactedKey)
@@ -448,7 +448,7 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
     const finish = valueEnd(start)
     if (!sensitiveBodyKey(key)) {
       let replacedNested = false
-      if (depth < 4 && (text[start] === '"' || text[start] === "'") && finish > start + 1) {
+      if (depth < 8 && (text[start] === '"' || text[start] === "'") && finish > start + 1) {
         let nested = text.slice(start + 1, finish - 1)
         if (text[start] === '"') {
           try { nested = JSON.parse(text.slice(start, finish)) as string } catch { /* scan the truncated raw string */ }
@@ -473,6 +473,7 @@ function redactJsonLikeKeys(text: string, depth = 0): string {
 /** Redact credential material in JSON, form-encoded, and header-like text bodies. */
 export function redactBodyText(value: unknown, depth = 0): string {
   const text = String(value == null ? '' : value)
+  if (depth >= 8) return text
   if (/^\s*[[{]/.test(text)) {
     try {
       JSON.parse(text)
