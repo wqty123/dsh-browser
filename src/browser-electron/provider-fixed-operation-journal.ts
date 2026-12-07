@@ -21,7 +21,12 @@ function redactQueryAndHash(value: string): string {
 }
 
 function evidenceUrl(value: string): string {
-  const input = value.trim()
+  // Match URL parser preprocessing before deciding what the reference is: leading/trailing
+  // C0 controls and spaces vanish, and ASCII tab/newline/carriage-return are removed everywhere.
+  const input = value
+    .replace(/^[\u0000-\u0020]+/u, '')
+    .replace(/[\u0000-\u0020]+$/u, '')
+    .replace(/[\t\n\r]/gu, '')
   const absolute = /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(input) || input.startsWith('//')
   if (!absolute) return redactQueryAndHash(input)
   try {

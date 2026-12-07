@@ -42,7 +42,7 @@ test('fixed operations leave semantic sanitized history, never generated execute
     })
     await provider.pageOperation(session, {
       operation: 'fetch',
-      url: '  https://user:password@example.test/api?token=query-secret&ok=1#fragment  ',
+      url: '\u0000  ht\ntps://user:password@example.test/api?token=query-secret&ok=1#fragment  ',
       init: {
         method: 'POST',
         headers: { authorization: 'Bearer header-secret', 'x-test': 'yes' },
