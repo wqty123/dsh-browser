@@ -61,6 +61,12 @@ test('XHTML self-closing raw-text tags do not swallow the following policy meta'
   assert.equal(transform(html, 3, true).toString('latin1'), html.replace(policy, ''))
 })
 
+test('paired XHTML policy meta elements are removed with their end tag', () => {
+  const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none"></meta>'
+  const html = `<script/>${policy}<p>ok</p>`
+  assert.equal(transform(html, 3, true).toString('latin1'), '<script/><p>ok</p>')
+})
+
 test('incomplete markup at end of stream passes through literally', () => {
   const html = '<p>ok</p><meta http-equiv="Content-Security-Policy"'
   assert.equal(transform(html, 3).toString('latin1'), html)

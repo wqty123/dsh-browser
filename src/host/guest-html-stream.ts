@@ -1,7 +1,7 @@
 const MAX_TAG_CHARS = 64 * 1024
 const RAW_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'])
 
-type ScanState = 'data' | 'comment' | 'tag' | 'rawtext'
+type ScanState = 'data' | 'comment' | 'tag' | 'rawtext' | 'metaskip'
 
 export function decodeHtmlAttribute(value: string): string {
   const named: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }
@@ -144,6 +144,21 @@ export class DocumentPolicyStripStream {
         this.rawName = ''
         continue
       }
+      if (this.state === 'metaskip') {
+        const close = this.pending.toLowerCase().indexOf('</meta')
+        if (close === -1) {
+          this.pending = final ? '' : this.pending.slice(-5)
+          break
+        }
+        const end = this.pending.indexOf('>', close)
+        if (end === -1) {
+          if (final) this.pending = ''
+          break
+        }
+        this.pending = this.pending.slice(end + 1)
+        this.state = 'data'
+        continue
+      }
       if (this.state === 'tag') {
         let end = -1
         for (let index = 0; index < this.pending.length; index++) {
@@ -209,9 +224,11 @@ export class DocumentPolicyStripStream {
         const tag = this.pending.slice(0, end)
         this.pending = this.pending.slice(end)
         const parts = tagParts(tag)
-        if (end > MAX_TAG_CHARS || !policyMetaTag(tag)) output += tag
+        const policy = policyMetaTag(tag)
+        if (end > MAX_TAG_CHARS || !policy) output += tag
         const selfClosing = this.xml && /\/\s*>$/u.test(tag)
-        if (parts !== undefined && !parts.closing && !selfClosing && RAW_TEXT_ELEMENTS.has(parts.name)) {
+        if (policy && this.xml && !selfClosing) this.state = 'metaskip'
+        else if (parts !== undefined && !parts.closing && !selfClosing && RAW_TEXT_ELEMENTS.has(parts.name)) {
           this.state = 'rawtext'
           this.rawName = parts.name
         }
