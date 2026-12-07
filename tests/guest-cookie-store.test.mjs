@@ -253,3 +253,29 @@ test('empty, corrupt and unwritable stores remain usable without disclosing stor
   assert.equal(loadGuestCookies(directory).getCookieHeader(new URL('https://site.example/')), undefined)
   assert.deepEqual(readdirSync(directory), [basename(file)])
 })
+
+test('an expired cookie value leaves the backing file on the next read, without a restart', async t => {
+  const directory = fixture(t)
+  const jar = loadGuestCookies(directory)
+  const url = new URL('https://site.example/')
+  jar.setCookies(url, ['EXPIRING=secret-value; Max-Age=1; Path=/'])
+  const file = join(directory, 'cookies.json')
+  assert.equal(readFileSync(file, 'utf8').includes('secret-value'), true)
+  await new Promise(resolve => setTimeout(resolve, 1100))
+  assert.equal(jar.getCookieHeader(url), undefined)
+  assert.equal(readFileSync(file, 'utf8').includes('secret-value'), false, 'the read-triggered eviction is persisted instead of memory-only')
+})
+
+test('an expired cookie value leaves the backing file even when nothing reads it again', async t => {
+  const directory = fixture(t)
+  const jar = loadGuestCookies(directory)
+  const url = new URL('https://site.example/')
+  jar.setCookies(url, ['UNREAD=secret-value; Max-Age=1; Path=/'])
+  const file = join(directory, 'cookies.json')
+  assert.equal(readFileSync(file, 'utf8').includes('secret-value'), true)
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline && readFileSync(file, 'utf8').includes('secret-value')) {
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  assert.equal(readFileSync(file, 'utf8').includes('secret-value'), false, 'the expiry sweep persists the eviction without waiting for a read or a restart')
+})

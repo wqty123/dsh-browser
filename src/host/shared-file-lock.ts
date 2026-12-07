@@ -1,10 +1,12 @@
 /**
  * Best-effort cross-process mutex for local browser-state mutations.
  *
- * The lock is deliberately small and owner-only. A crashed writer leaves the lock behind, so a
- * later writer may break it only after proving that the recorded process is gone. A single
- * breaker token prevents two recovery attempts from deleting a lock that a normal writer has
- * just acquired in between.
+ * The lock is deliberately small and owner-only. Every mutation under it finishes in
+ * milliseconds, so a lock older than the stale window is proof of a crashed or stuck writer:
+ * recovery must not depend on process-id liveness, because a dead owner's pid can be reused by
+ * an unrelated process (routine on Windows) and would keep the orphan lock busy forever. A
+ * single breaker token prevents two recovery attempts from deleting a lock that a normal
+ * writer has just acquired in between.
  * @module dsh-browser/host/shared-file-lock
  */
 import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -74,18 +76,6 @@ function readSnapshot(path: string): FileSnapshot | undefined {
   } catch { return undefined }
 }
 
-function processAlive(pid: number): boolean {
-  if (pid === process.pid) return true
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ESRCH') return false
-    return true
-  }
-}
-
 function removeOwnedFile(path: string, token: string): void {
   try {
     if (readSnapshot(path)?.owner?.token === token) unlinkSync(path)
@@ -100,8 +90,8 @@ function staleSnapshot(snapshot: FileSnapshot | undefined, staleMs: number): boo
   if (snapshot === undefined || Date.now() - snapshot.mtimeMs < staleMs) return false
   if (snapshot.owner === undefined) return true
   const written = Date.parse(snapshot.owner.at)
-  if (!Number.isFinite(written) || Date.now() - written < staleMs) return false
-  return !processAlive(snapshot.owner.pid)
+  if (!Number.isFinite(written)) return true
+  return Date.now() - written >= staleMs
 }
 
 function removeDeadBreakFile(path: string): boolean {
