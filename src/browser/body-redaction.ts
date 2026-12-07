@@ -245,25 +245,30 @@ function redactXmlLikeCredentials(text: string): string {
 }
 
 function redactHeaderLikeCredentials(text: string): string {
-  const header = /(^|[\r\n])([ \t]*)([A-Za-z0-9_-]+)([ \t]*:[ \t]*)[^\r\n]*((?:(?:\r\n|\r|\n)[ \t]+[^\r\n]*)*)/g
+  const lines = text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || []
   let out = ''
-  let copied = 0
-  let match: RegExpExecArray | null
-  while ((match = header.exec(text)) !== null) {
-    const continuation = match[5]
-    const baseLength = match[0].length - continuation.length
-    const baseEnd = match.index + baseLength
-    out += text.slice(copied, match.index)
-    if (sensitiveBodyKey(match[3])) {
-      out += match[1] + match[2] + match[3] + match[4] + '[redacted]'
-      copied = match.index + match[0].length
-    } else {
-      out += text.slice(match.index, baseEnd)
-      copied = baseEnd
-      header.lastIndex = baseEnd
+  let at = 0
+  while (at < lines.length) {
+    const line = lines[at]
+    const bare = line.replace(/(\r\n|\r|\n)$/, '')
+    const field = /^([ \t]*)([A-Za-z0-9_-]+)([ \t]*:[ \t]*)/.exec(bare)
+    if (!field || !sensitiveBodyKey(field[2])) {
+      out += line
+      at += 1
+      continue
+    }
+    out += field[1] + field[2] + field[3] + '[redacted]' + line.slice(bare.length)
+    const indent = field[1].length
+    at += 1
+    while (at < lines.length) {
+      const continuation = lines[at].replace(/(\r\n|\r|\n)$/, '')
+      if (continuation === '') { at += 1; continue }
+      const continuationIndent = (/^[ \t]*/.exec(continuation) || [''])[0].length
+      if (continuationIndent <= indent) break
+      at += 1
     }
   }
-  return out + text.slice(copied)
+  return out
 }
 
 function redactTextOnly(text: string): string {
