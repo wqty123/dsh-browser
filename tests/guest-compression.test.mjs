@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { promises as dns } from 'node:dns'
-import { gzipSync } from 'node:zlib'
+import { brotliCompressSync, createGzip, deflateSync, gzipSync } from 'node:zlib'
 import { handleGuest, guestPath } from '../lib/host/guest-route.js'
 import { GuestCookieJar } from '../lib/host/guest-cookie-jar.js'
 import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../assets/browser-policy.mjs'
@@ -11,10 +11,23 @@ import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../assets/browser-policy.mjs'
 const nativeFetch = globalThis.fetch
 const nativeLookup = dns.lookup
 const forwarded = []
-let upstream, proxy, proxyPort, proxyWriteHeads = 0
+let upstream, proxy, proxyPort, proxyWriteHeads = 0, finishStreamedLarge
 const proxyErrors = []
 const policyMeta = '<meta http-equiv="Content-Security-Policy" content="font-src &#39;none&#39;">'
 const compressedLargeHtml = '<html><head>' + policyMeta + '</head><body><a href="/raw">' + 'x'.repeat(4 * 1024 * 1024) + '</a></body></html>'
+const largeCss = '.logo{background:url(/img.png)}' + ' '.repeat(4 * 1024 * 1024)
+const boundaryRandom = Buffer.alloc(4 * 1024 * 1024 - 500)
+let boundarySeed = 123456789
+for (let index = 0; index < boundaryRandom.length; index++) {
+  boundarySeed ^= boundarySeed << 13
+  boundarySeed >>>= 0
+  boundarySeed ^= boundarySeed >>> 17
+  boundarySeed ^= boundarySeed << 5
+  boundarySeed >>>= 0
+  boundaryRandom[index] = boundarySeed >>> 24
+}
+const boundaryHtml = Buffer.concat([Buffer.from('<html><head></head><body>'), boundaryRandom, Buffer.from('</body></html>')])
+const boundaryHtmlGzip = gzipSync(boundaryHtml)
 
 before(async () => {
   dns.lookup = async hostname => [{ address: hostname === 'dsh.example' ? '93.184.216.35' : '93.184.216.34', family: 4 }]
@@ -30,6 +43,32 @@ before(async () => {
     } else if (req.url === '/rich-doc') {
       res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' })
       res.end(gzipSync('<html><head><meta http-equiv="Content-Security-Policy" content="font-src &#39;none&#39;"><style>.x{background:url(/theme.png)}</style><link href="/x.css" integrity="sha256-x" crossorigin="use-credentials"></head><body><a href="/next" download="report.pdf">go</a><img src="/pic.png" srcset="/a.png 1x, /b.png 2x" style="background:url(/inline.png)"><script>if(location)go()</script></body></html>'))
+    } else if (req.url === '/br-doc') {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'br' })
+      res.end(brotliCompressSync('<html><body><a href="/raw">br</a></body></html>'))
+    } else if (req.url === '/deflate-doc') {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'deflate' })
+      res.end(deflateSync('<html><body><a href="/raw">deflate</a></body></html>'))
+    } else if (req.url === '/br.css') {
+      res.writeHead(200, { 'content-type': 'text/css', 'content-encoding': 'br' })
+      res.end(brotliCompressSync('.logo{background:url(/img.png)}'))
+    } else if (req.url === '/deflate.css') {
+      res.writeHead(200, { 'content-type': 'text/css', 'content-encoding': 'deflate' })
+      res.end(deflateSync('.logo{background:url(/img.png)}'))
+    } else if (req.url === '/gzip-stream-large') {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' })
+      const gzip = createGzip()
+      gzip.pipe(res)
+      gzip.write('<html><head>' + policyMeta + '</head><body>')
+      gzip.write('x'.repeat(4 * 1024 * 1024))
+      gzip.flush()
+      finishStreamedLarge = () => gzip.end('</body></html>')
+    } else if (req.url === '/gzip-boundary') {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip', 'content-length': String(boundaryHtmlGzip.byteLength) })
+      res.end(boundaryHtmlGzip)
+    } else if (req.url === '/gzip-large.css') {
+      res.writeHead(200, { 'content-type': 'text/css', 'content-encoding': 'gzip' })
+      res.end(gzipSync(largeCss))
     } else if (req.url === '/gzip.css') {
       res.writeHead(200, { 'content-type': 'text/css', 'content-encoding': 'gzip' })
       res.end(gzipSync('.logo{background:url(/img.png)}'))
@@ -55,7 +94,10 @@ before(async () => {
   globalThis.fetch = (target, options) => {
     forwarded.push({ target: String(target), headers: new Headers(options.headers) })
     const url = new URL(target)
-    assert.equal(url.hostname, 'zip.example')
+    assert.ok(['zip.example', 'expiry.example'].includes(url.hostname) || /^cap-\d+\.example$/u.test(url.hostname))
+    if (/^cap-\d+\.example$/u.test(url.hostname)) {
+      return new Response('<html><body>cap</body></html>', { headers: { 'content-type': 'text/html' } })
+    }
     if (url.pathname === '/fragment-fail') {
       let pulls = 0
       return new Response(new ReadableStream({
@@ -68,10 +110,11 @@ before(async () => {
     }
     return nativeFetch(upstreamOrigin + url.pathname + url.search, { ...options, headers: options.headers })
   }
+  const jar = new GuestCookieJar()
   proxy = createServer((req, res) => {
     const writeHead = res.writeHead.bind(res)
     res.writeHead = (...args) => { proxyWriteHeads++; return writeHead(...args) }
-    void handleGuest(req, res, '', 'owner', new GuestCookieJar()).catch(error => { proxyErrors.push(error); res.destroy(error) })
+    void handleGuest(req, res, '', 'owner', jar).catch(error => { proxyErrors.push(error); res.destroy(error) })
   }).listen(0, '127.0.0.1')
   await once(proxy, 'listening')
   proxyPort = proxy.address().port
@@ -129,11 +172,69 @@ test('a probed HTML download preserves non-UTF-8 bytes exactly', async () => {
   assert.match(result.headers['content-disposition'], /legacy\.html/u)
 })
 
+test('brotli and deflate HTML are decoded and rewritten like gzip', async () => {
+  for (const path of ['/br-doc', '/deflate-doc']) {
+    const result = await call(guestPath('https://zip.example' + path))
+    assert.equal(result.status, 200)
+    assert.ok(result.body.includes(guestPath('https://zip.example/raw')))
+    assert.match(result.body, /dsh-guest-runtime/u)
+    assert.equal(result.headers['content-encoding'], undefined)
+  }
+})
+
 test('compressed CSS is decoded and rewritten through the same proxied references', async () => {
-  const result = await call(guestPath('https://zip.example/gzip.css'), { headers: { 'sec-fetch-dest': 'style' } })
+  for (const path of ['/gzip.css', '/br.css', '/deflate.css']) {
+    const result = await call(guestPath('https://zip.example' + path), { headers: { 'sec-fetch-dest': 'style' } })
+    assert.equal(result.status, 200)
+    assert.equal(result.body, `.logo{background:url("${guestPath('https://zip.example/img.png')}")}`)
+    assert.equal(result.headers['content-encoding'], undefined)
+  }
+})
+
+test('rewrite decisions use decoded bytes rather than the compressed content length', async () => {
+  const compressed = gzipSync(boundaryHtml)
+  assert.ok(compressed.byteLength > 4 * 1024 * 1024)
+  assert.equal(compressed.byteLength, boundaryHtmlGzip.byteLength)
+  assert.ok(boundaryHtml.byteLength < 4 * 1024 * 1024)
+  const result = await call(guestPath('https://zip.example/gzip-boundary'))
   assert.equal(result.status, 200)
-  assert.equal(result.body, `.logo{background:url("${guestPath('https://zip.example/img.png')}")}`)
-  assert.equal(result.headers['content-encoding'], undefined)
+  assert.match(result.body, /dsh-guest-runtime/u)
+})
+
+test('oversized compressed HTML reaches the guest before the upstream body finishes', async () => {
+  let resolveFirst, ended = false
+  const firstChunk = new Promise(resolve => { resolveFirst = resolve })
+  const completed = new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: '127.0.0.1', port: proxyPort, path: guestPath('https://zip.example/gzip-stream-large') }, res => {
+      let prefix = ''
+      res.on('data', chunk => {
+        if (prefix.length < 64) {
+          prefix += chunk.toString()
+          if (prefix.length >= 64) resolveFirst(prefix)
+        }
+      })
+      res.on('end', () => { ended = true; resolve() })
+      res.on('error', reject)
+    })
+    req.on('error', reject)
+    req.end()
+  })
+  try {
+    const first = await firstChunk
+    assert.equal(ended, false)
+    assert.match(first, /<html><head><\/head><body>/u)
+    assert.equal(first.includes('Content-Security-Policy'), false)
+  } finally {
+    finishStreamedLarge?.()
+  }
+  await completed
+})
+
+test('oversized decoded CSS streams unchanged instead of being buffered for rewriting', async () => {
+  const result = await call(guestPath('https://zip.example/gzip-large.css'), { headers: { 'sec-fetch-dest': 'style' } })
+  assert.equal(result.status, 200)
+  assert.equal(result.body, largeCss)
+  assert.equal(result.body.includes(GUEST_ROUTE), false)
 })
 
 test('redirects, HEAD responses, raw HTML subrequests and uncompressed large HTML keep their established behavior', async () => {
@@ -174,6 +275,32 @@ test('HTML-like non-document types probed for challenges stay byte-for-byte lite
   const result = await call(guestPath('https://zip.example/html-fragment'))
   assert.equal(result.status, 200)
   assert.equal(result.body, policyMeta + '<b>literal markup</b>')
+})
+
+test('an expired warm-root suppression is evicted instead of suppressing forever', async () => {
+  const before = forwarded.length
+  const realNow = Date.now
+  let offset = 0
+  Date.now = () => realNow() + offset
+  try {
+    await call(guestPath('https://expiry.example/first'))
+    await call(guestPath('https://expiry.example/second'))
+    offset = 61_000
+    await call(guestPath('https://expiry.example/third'))
+  } finally {
+    Date.now = realNow
+  }
+  assert.deepEqual(forwarded.slice(before).map(item => item.target), [
+    'https://expiry.example/', 'https://expiry.example/first', 'https://expiry.example/second',
+    'https://expiry.example/', 'https://expiry.example/third',
+  ])
+})
+
+test('warm-root suppression is capped instead of retaining every origin', async () => {
+  await call(guestPath('https://cap-0.example/first'))
+  for (let index = 1; index <= 256; index++) await call(guestPath(`https://cap-${index}.example/first`))
+  await call(guestPath('https://cap-0.example/again'))
+  assert.equal(forwarded.filter(item => item.target === 'https://cap-0.example/').length, 2)
 })
 
 test('a failed probed fragment stream closes the partial response instead of writing a second header block', async () => {

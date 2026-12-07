@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import dns from 'node:dns'
+import net from 'node:net'
 import { createServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -49,6 +50,56 @@ test('a guest request whose name rebinds to loopback after the check never reach
   client.destroy()
   assert.ok(target.checks.includes('rebind.test'))
   assert.equal(target.hits(), 0)
+})
+
+test('the pinned undici agent reuses one real keep-alive upstream connection', async t => {
+  const upstream = createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'application/octet-stream', connection: 'keep-alive' })
+    response.end(request.url === '/one.png' ? 'one' : 'two')
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  const remotePorts = []
+  upstream.on('connection', socket => remotePorts.push(socket.remotePort))
+  const host = `reuse-${randomUUID()}.test`
+  const promised = dns.promises.lookup
+  const originalConnect = net.connect
+  const pinnedLookups = []
+  let vettingLookups = 0
+  dns.promises.lookup = async () => { vettingLookups++; return [{ address: '192.0.2.10', family: 4 }] }
+  net.connect = function (...args) {
+    const options = args[0]
+    if (typeof options === 'object' && options !== null && options.host === host && typeof options.lookup === 'function') {
+      const pinnedLookup = options.lookup
+      options.lookup = (hostname, lookupOptions, callback) => {
+        const done = typeof lookupOptions === 'function' ? lookupOptions : callback
+        const all = typeof lookupOptions === 'object' && lookupOptions !== null && lookupOptions.all === true
+        pinnedLookup(hostname, lookupOptions, (error, address, family) => {
+          if (error) return done(error)
+          pinnedLookups.push(address)
+          if (all) done(null, [{ address: '127.0.0.1', family: 4 }])
+          else done(null, '127.0.0.1', 4)
+        })
+      }
+    }
+    return originalConnect.apply(this, args)
+  }
+  t.after(() => {
+    dns.promises.lookup = promised
+    net.connect = originalConnect
+    upstream.closeAllConnections()
+    upstream.close()
+  })
+
+  const port = upstream.address().port
+  const first = await fetchGuestResource(`http://${host}:${port}/one.png`, { maxBytes: 1024 })
+  await delay(20)
+  const second = await fetchGuestResource(`http://${host}:${port}/two.png`, { maxBytes: 1024 })
+  assert.equal(first.toString(), 'one')
+  assert.equal(second.toString(), 'two')
+  assert.equal(vettingLookups, 1)
+  assert.equal(remotePorts.length, 1, 'both upstream responses arrive on one pooled socket')
+  assert.ok(pinnedLookups.flat().some(entry => entry === '192.0.2.10' || entry?.address === '192.0.2.10'))
 })
 
 test('overridden globalThis.fetch receives clean init while repeated same-origin fetches reuse vetted DNS', async t => {

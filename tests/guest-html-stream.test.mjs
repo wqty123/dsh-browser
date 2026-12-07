@@ -1,0 +1,54 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { DocumentPolicyStripStream } from '../lib/host/guest-html-stream.js'
+
+function transform(input, chunkSize) {
+  const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input, 'latin1')
+  const stream = new DocumentPolicyStripStream()
+  const parts = []
+  for (let index = 0; index < bytes.length; index += chunkSize) parts.push(stream.write(bytes.subarray(index, index + chunkSize)))
+  parts.push(stream.end())
+  return Buffer.concat(parts)
+}
+
+test('meta CSP removal is stable across chunk boundaries', () => {
+  const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
+  const reportOnly = '<meta http-equiv="Content-Security-Policy-Report-Only" content="font-src none">'
+  const html = `<html><head><meta charset="utf-8">${policy}${reportOnly}</head><body>ok</body></html>`
+  const expected = html.replace(policy, '').replace(reportOnly, '')
+  for (const size of [1, 2, 3, 7, 64, 4096]) assert.equal(transform(html, size).toString('latin1'), expected)
+})
+
+test('meta markup inside comments and raw-text elements passes through unchanged', () => {
+  const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
+  for (const html of [
+    `<!-- ${policy} --><p>ok</p>`,
+    `<script>${policy}</script><p>ok</p>`,
+    `<style>${policy}</style><p>ok</p>`,
+    `<textarea>${policy}</textarea><p>ok</p>`,
+  ]) {
+    for (const size of [1, 5, 4096]) assert.equal(transform(html, size).toString('latin1'), html)
+  }
+})
+
+test('non-policy meta tags and non-UTF8 bytes keep their exact bytes', () => {
+  const legacyPolicy = '<meta http-equiv="X-Content-Security-Policy" content="x">'
+  const charset = '<meta charset="utf-8">'
+  const input = Buffer.concat([
+    Buffer.from(legacyPolicy + charset + '<p>caf', 'latin1'),
+    Buffer.from([0xe9, 0xff, 0x00]),
+    Buffer.from('</p>', 'latin1'),
+  ])
+  const output = transform(input, 2)
+  assert.deepEqual(output, input)
+})
+
+test('an unbounded markup token fails instead of growing memory with the response', () => {
+  const stream = new DocumentPolicyStripStream()
+  assert.throws(() => stream.write(Buffer.from('<meta http-equiv="Content-Security-Policy" content="' + 'x'.repeat(64 * 1024 + 1), 'latin1')), /exceeds 64 KiB/u)
+})
+
+test('incomplete markup at end of stream passes through literally', () => {
+  const html = '<p>ok</p><meta http-equiv="Content-Security-Policy"'
+  assert.equal(transform(html, 3).toString('latin1'), html)
+})
