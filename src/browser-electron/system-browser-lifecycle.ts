@@ -28,7 +28,6 @@ import {
   QUIET_REVEAL_INSET,
   isBlankUrl,
   isBrowserProduct,
-  isInternalTargetUrl,
   resolveLaunchMode,
   windowGeometry,
   type BrowserLauncher,
@@ -77,8 +76,6 @@ export abstract class SystemBrowserLifecycle {
    * answering.
    */
   protected clientSuspect = false
-  /** Whether the live CDP client belongs to a browser that already existed, rather than one this host launched. */
-  protected attachedExistingBrowser = false
   protected child: ChildProcess | undefined
   protected launchParked = false
   protected profileLease: ProfileLease | undefined
@@ -128,17 +125,8 @@ export abstract class SystemBrowserLifecycle {
   /** Serialises page selection/creation and attachment for each browser connection. */
   protected readonly targetBuilds = new WeakMap<CdpClient, Promise<void>>()
 
-  /** owner/session pairs that have already minted their first view. */
-  protected readonly viewSessions = new Set<string>()
-
-  /** Additional tabs in a session, which must never inherit a prepared browser page. */
-  protected readonly freshTargetViews = new Set<string>()
-
   /** sessionId -> targetId, so a destroyed view can close the right page. */
   protected readonly sessions = new Map<string, string>()
-
-  /** Prepared personal content targets inherited at attach time, keyed by CDP target id. */
-  protected readonly preparedContentTargets = new Map<string, { readonly viewId: string; readonly url: string }>()
 
   get carrierName(): string { return this.browser.kind }
 
@@ -284,7 +272,6 @@ export abstract class SystemBrowserLifecycle {
   protected forgetBrowserState(): void {
     this.views.clear()
     this.sessions.clear()
-    this.preparedContentTargets.clear()
     this.quietParked.clear()
     this.parkedTargets.clear()
     this.quietFront = undefined
@@ -386,7 +373,6 @@ export abstract class SystemBrowserLifecycle {
       if (this.disposed || Date.now() >= deadline) { client.close(); return undefined }
       this.launchParked = false
       this.client = client
-      this.attachedExistingBrowser = true
       this.placeOpenedWindows(client)
       this.plainUserAgent = undefined
       return client
@@ -705,7 +691,6 @@ export abstract class SystemBrowserLifecycle {
               if (this.disposed) { client.close(); break }
               client.headless = launch.headless
               this.client = client
-              this.attachedExistingBrowser = false
               this.placeOpenedWindows(client)
               this.plainUserAgent = undefined
               return client

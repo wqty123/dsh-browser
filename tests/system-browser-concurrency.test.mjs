@@ -58,6 +58,31 @@ test('different tasks concurrently claim different browser targets', async () =>
   }
 })
 
+test('an attached browser never makes its personal page the implicit automation context', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'dsh-attach-personal-page-'))
+  const personal = { targetId: 'personal-page', type: 'page', url: 'https://personal.example/account' }
+  const browser = createFakeBrowser({ browserName: 'Chrome/156', pages: [personal] })
+  await browser.listen()
+  writeFileSync(join(folder, 'DevToolsActivePort'), String(browser.port) + '\n')
+  const host = new SystemBrowserViewHost({ kind: 'chrome', path: 'never-spawned' }, folder)
+  try {
+    await host.listPages()
+    await host.createView().sendCommand('Runtime.evaluate', { expression: '1' })
+    assert.equal(browser.created.length, 1, 'the agent receives its own blank page')
+    assert.deepEqual(browser.attached, [browser.created[0]])
+    assert.equal(browser.attached.includes(personal.targetId), false, 'the personal page is untouched')
+
+    const explicit = tabWireId({ owner: 'task-a', session: 'main', tab: `page:${personal.targetId}` })
+    const adopted = await host.adoptPage(explicit)
+    assert.equal(browser.attached.includes(personal.targetId), true, 'an explicit handoff still adopts the personal page')
+    host.destroyView(adopted)
+  } finally {
+    host.dispose()
+    await browser.kill()
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
 test('an ephemeral profile with unverified process ownership is retained even after its launcher exits', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'dsh-ephemeral-exit-'))
   writeFileSync(join(folder, 'Cookies'), 'sample')

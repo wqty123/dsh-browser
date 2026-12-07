@@ -197,22 +197,6 @@ export function isBlankUrl(url: unknown): boolean {
     || url.startsWith('chrome://new-tab-page')
 }
 
-/**
- * Whether a page is browser chrome rather than user content.
- *
- * Used only for ATTACHMENT choice, never for closing. It is deliberately broader than
- * {@link isBlankUrl}: chrome://settings is not a page automation should silently take over,
- * while a loose blank-only rule would count it as user content and block single-page attach.
- */
-export function isInternalTargetUrl(url: unknown): boolean {
-  if (typeof url !== 'string' || url === '') return true
-  return url.startsWith('about:')
-    || url.startsWith('chrome://')
-    || url.startsWith('edge://')
-    || url.startsWith('chrome-extension://')
-    || url.startsWith('devtools://')
-}
-
 export function expandLocation(location: string, env: NodeJS.ProcessEnv): string {
   return location.replace(/%([^%]+)%/g, (whole, name: string) =>
     env[name] ?? env[name.toUpperCase()] ?? env[name.toLowerCase()] ?? whole)

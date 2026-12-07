@@ -28,7 +28,6 @@ import {
   QUIET_REVEAL_INSET,
   isBlankUrl,
   isBrowserProduct,
-  isInternalTargetUrl,
   resolveLaunchMode,
   windowGeometry,
   type BrowserLauncher,
@@ -135,12 +134,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
 
   createView(identity?: BrowserTabWireId): ElectronViewHandle {
     const viewId = identity ?? tabWireId({ owner: 'standalone', session: randomUUID(), tab: randomUUID() })
-    const handleIdentity = readTabHandle(viewId)
-    const sessionKey = `${handleIdentity.owner}\0${handleIdentity.session}`
-    // The first view a session materializes may inherit a prepared single-page browser. Every
-    // later view is an explicit additional/replacement tab and must get its own target instead.
-    if (this.viewSessions.has(sessionKey)) this.freshTargetViews.add(viewId)
-    else this.viewSessions.add(sessionKey)
+    readTabHandle(viewId)
     const handle: ElectronViewHandle = {
       id: viewId,
       // This is the real browser, not Electron: CDP's JPEG encoder works here, so the
@@ -193,8 +187,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
        */
       const sendWithAttach = async (target: string): Promise<Record<string, unknown>> => {
         try {
-          const command = await this.navigationTargetForCommand(client, viewId, target, method, params)
-          const result = command.response ?? await client.send(method, params, command.sessionId)
+          const result = await client.send(method, params, target)
           return (result ?? {}) as Record<string, unknown>
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
@@ -301,17 +294,13 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
   destroyView(handle: ElectronViewHandle, _options?: { readonly keepPage?: boolean }): void {
     const cachedView = this.views.get(handle.id)
     this.views.delete(handle.id)
-    this.freshTargetViews.delete(handle.id)
     if (cachedView === undefined) return
     const session = cachedView.session
     const targetId = this.sessions.get(session)
     this.sessions.delete(session)
     // Nothing to close if the browser was never started. The view itself only
     // detaches; closing its page is releasePage's explicit, ownership-gated job.
-    if (targetId !== undefined) {
-      this.preparedContentTargets.delete(targetId)
-      void cachedView.client.send('Target.detachFromTarget', { sessionId: session }).catch(() => undefined)
-    }
+    if (targetId !== undefined) void cachedView.client.send('Target.detachFromTarget', { sessionId: session }).catch(() => undefined)
   }
 
   /**
@@ -353,7 +342,6 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       this.views.delete(viewId)
       const targetId = this.sessions.get(view.session)
       if (this.sessions.delete(view.session)) {
-        if (targetId !== undefined) this.preparedContentTargets.delete(targetId)
         await view.client.send('Target.detachFromTarget', { sessionId: view.session }).catch(() => undefined)
       }
     }
@@ -539,19 +527,14 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
     this.targetBuilds.set(client, building)
     await previous
     try {
-      const freshTarget = this.freshTargetViews.has(viewId)
-      const prepared = this.attachedExistingBrowser && !freshTarget
-        ? await this.adoptSingleContentTarget(client)
-        : undefined
-      const adopted = prepared?.targetId ?? await this.adoptBlankTarget(client)
+      const adopted = await this.adoptBlankTarget(client)
       const targetId = adopted ?? await this.createTarget(client, viewId)
       const attached = await client.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId?: string }
       const sessionId = attached?.sessionId
       if (typeof sessionId !== 'string') throw new Error('dsh-builtin-browser: the browser did not attach to the new page')
       // A blank startup tab carries no user document, so legacy ownership semantics still apply:
-      // the session may explicitly close it. A prepared content page remains detach-only.
-      if (adopted !== undefined && prepared === undefined) this.rememberTarget(client, targetId, viewId)
-      if (prepared !== undefined) this.preparedContentTargets.set(targetId, { viewId, url: prepared.url })
+      // the session may explicitly close it. User pages are never adopted implicitly.
+      if (adopted !== undefined) this.rememberTarget(client, targetId, viewId)
       await this.clearDisplays(client, sessionId, targetId)
       await this.presentAsChrome(client, sessionId)
       this.sessions.set(sessionId, targetId)
@@ -561,40 +544,6 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       release()
       if (this.targetBuilds.get(client) === building) this.targetBuilds.delete(client)
     }
-  }
-
-  /**
-   * A prepared personal page is attach-only context, not a navigation target. If the first
-   * automation navigation names another URL, move this view onto its own blank target and leave
-   * the prepared page (and any unsaved input in it) untouched.
-   */
-  private async navigationTargetForCommand(client: CdpClient, viewId: string, sessionId: string, method: string, params?: Record<string, unknown>): Promise<{ readonly sessionId: string; readonly response?: Record<string, unknown> }> {
-    if (method !== 'Page.navigate' || typeof params?.url !== 'string') return { sessionId }
-    const url = params.url
-    const targetId = this.sessions.get(sessionId)
-    if (targetId === undefined) return { sessionId }
-    const prepared = this.preparedContentTargets.get(targetId)
-    if (prepared === undefined || prepared.viewId !== viewId) return { sessionId }
-    const listed = await client.send('Target.getTargets', {}).catch(() => undefined) as { targetInfos?: Array<{ targetId?: string; url?: string }> } | undefined
-    const tree = await client.send('Page.getFrameTree', undefined, sessionId).catch(() => undefined) as { frameTree?: { frame?: { id?: string; loaderId?: string; url?: string } } } | undefined
-    const frame = tree?.frameTree?.frame
-    const currentUrl = listed?.targetInfos?.find(entry => entry.targetId === targetId)?.url ?? frame?.url ?? prepared.url
-    if (currentUrl === url && typeof frame?.id === 'string' && typeof frame.loaderId === 'string') {
-      this.preparedContentTargets.delete(targetId)
-      return { sessionId, response: { frameId: frame.id, loaderId: frame.loaderId } }
-    }
-    const replacementTarget = await this.createTarget(client, viewId)
-    const attached = await client.send('Target.attachToTarget', { targetId: replacementTarget, flatten: true }) as { sessionId?: string }
-    const replacementSession = attached?.sessionId
-    if (typeof replacementSession !== 'string') throw new Error('dsh-builtin-browser: the browser did not attach to the replacement page')
-    await client.send('Target.detachFromTarget', { sessionId }).catch(() => undefined)
-    this.sessions.delete(sessionId)
-    this.sessions.set(replacementSession, replacementTarget)
-    this.views.set(viewId, { session: replacementSession, client })
-    this.preparedContentTargets.delete(targetId)
-    await this.clearDisplays(client, replacementSession, replacementTarget)
-    await this.presentAsChrome(client, replacementSession)
-    return { sessionId: replacementSession }
   }
 
   private async presentAsChrome(client: CdpClient, sessionId: string): Promise<void> {
@@ -623,27 +572,12 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
   }
 
   /**
-   * Adopt the one user-content page an attached browser already has.
-   *
-   * This mirrors browser-use's CDP attach semantics: when the operator pointed us at a browser
-   * with exactly one real page, that page is the prepared context and a fresh blank tab would hide
-   * it. Two or more content pages are ambiguous, so this returns undefined and the normal blank /
-   * created target path leaves the choice to `list_tabs` instead of guessing.
+   * Choose the implicit automation context. Attaching a browser is transport consent only:
+   * pre-existing user content is never adopted here, because reading or driving it would expose
+   * a page the person did not hand to the agent. User content enters a session only through
+   * {@link adoptPage}, reached by an explicit tab selection; a blank startup page may be reused,
+   * and otherwise the caller creates a fresh blank target.
    */
-  private async adoptSingleContentTarget(client: CdpClient): Promise<{ readonly targetId: string; readonly url: string } | undefined> {
-    const listed = await client.send('Target.getTargets', {}) as {
-      targetInfos?: Array<{ targetId?: string; type?: string; url?: string }>
-    }
-    if (!Array.isArray(listed?.targetInfos)) throw new Error('dsh-builtin-browser: the browser did not acknowledge its target inventory')
-    const claimed = new Set(this.sessions.values())
-    const content = listed.targetInfos.filter(entry => entry.type === 'page'
-      && typeof entry.targetId === 'string'
-      && !isInternalTargetUrl(entry.url))
-    if (content.length !== 1) return undefined
-    const targetId = content[0]?.targetId
-    return targetId !== undefined && !claimed.has(targetId) ? { targetId, url: content[0]?.url ?? '' } : undefined
-  }
-
   private async adoptBlankTarget(client: CdpClient): Promise<string | undefined> {
     const listed = await client.send('Target.getTargets', {}) as {
       targetInfos?: Array<{ targetId?: string; type?: string; url?: string }>
