@@ -357,11 +357,16 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_wait',
-    description: 'Wait until page load is complete, optionally requiring an expected URL and/or CSS selector. Returns ready plus a short reason; a miss is evidence, not an error. Use after navigation on slow sites instead of snapshotting a blank page.',
+    description: 'Wait for text to appear or disappear, a URL or selector to match, or a fixed time to pass. Returns the satisfied condition or what was still missing; a miss is evidence, not an error.',
     parameters: {
       timeoutMs: { type: 'number', description: 'Maximum wait in ms (default 30000).' },
-      url: { type: 'string', description: 'Expected page URL (exact or prefix), e.g. the URL you opened.' },
+      text: { type: 'string', description: 'Visible text that must appear.' },
+      textGone: { type: 'string', description: 'Visible text that must disappear. When text is also supplied, either text outcome satisfies the text condition.' },
+      url: { type: 'string', description: 'Expected page URL (exact or same-origin prefix), e.g. the URL you opened.' },
       selector: { type: 'string', description: 'CSS selector that must exist.' },
+      timeMs: { type: 'number', description: 'Fixed time that must pass, in ms.' },
+      match: { type: 'string', enum: ['all', 'any'], description: 'all (default): every unrelated supplied condition must be met; any: finish at the first satisfied condition.' },
+      loaded: { type: 'boolean', description: 'Also require the page load to reach interactive/complete. Default true only when no other condition is supplied.' },
     },
     output: {
       schema: {
@@ -370,15 +375,32 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         properties: {
           ready: { type: 'boolean', required: true },
           reason: { type: 'string', required: true },
+          satisfied: { type: 'array', items: { type: 'string' } },
+          missing: { type: 'array', items: { type: 'string' } },
+          conditions: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
+            kind: { type: 'string', enum: ['text', 'textGone', 'url', 'selector', 'time', 'load'], required: true },
+            expected: { type: 'string', required: true },
+            satisfied: { type: 'boolean', required: true },
+            actual: { type: 'string' },
+          } } },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: value.ready ? 'Page ready.' : `Wait timed out: ${value.reason}` }],
+      render: (_args, value) => [{ type: 'text', text: value.ready
+        ? `Wait satisfied: ${Array.isArray(value.satisfied) && value.satisfied.length > 0 ? value.satisfied.join('; ') : value.reason}`
+        : `Wait timed out: ${Array.isArray(value.missing) && value.missing.length > 0 ? value.missing.join('; ') : value.reason}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
+      for (const [name, value] of [['timeoutMs', args.timeoutMs], ['timeMs', args.timeMs]] as const) {
+        if (value !== undefined && (!Number.isFinite(value) || value < 0)) throw new Error(`dsh_browser_wait: ${name} must be a non-negative finite number`)
+      }
+      if (args.text !== undefined && args.text === '') throw new Error('dsh_browser_wait: text must not be empty')
+      if (args.textGone !== undefined && args.textGone === '') throw new Error('dsh_browser_wait: textGone must not be empty')
+      const hasCondition = args.text !== undefined || args.textGone !== undefined || args.url !== undefined || args.selector !== undefined || args.timeMs !== undefined
+      if (args.loaded === false && !hasCondition) throw new Error('dsh_browser_wait: pass a text, textGone, url, selector or timeMs condition when loaded is false')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const result = await browser.waitFor(session, {
         // Capped so an over-budget argument returns the documented verdict (see maxWaitMs)
@@ -386,14 +408,25 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         ...args.timeoutMs !== undefined ? { timeoutMs: Math.min(args.timeoutMs, maxWaitMs) } : {},
         ...args.url !== undefined ? { url: args.url } : {},
         ...args.selector !== undefined ? { selector: args.selector } : {},
+        ...args.text !== undefined ? { text: args.text } : {},
+        ...args.textGone !== undefined ? { textGone: args.textGone } : {},
+        ...args.timeMs !== undefined ? { timeMs: args.timeMs } : {},
+        ...args.match !== undefined ? { match: args.match } : {},
+        ...args.loaded !== undefined ? { loaded: args.loaded } : {},
       }, exec.signal)
-      return { ready: result.ready, reason: result.reason }
+      return {
+        ready: result.ready,
+        reason: result.reason,
+        ...result.satisfied !== undefined ? { satisfied: [...result.satisfied] } : {},
+        ...result.missing !== undefined ? { missing: [...result.missing] } : {},
+        ...result.conditions !== undefined ? { conditions: result.conditions.map(condition => ({ ...condition })) } : {},
+      }
     },
   }))
 
   tools.push(defineTool({
     name: 'dsh_browser_back',
-    description: 'Go back one step in the shared-browser page history. A no-op when there is no previous entry.',
+    description: 'Go back one step in the current browser page history. A no-op when there is no previous entry.',
     parameters: {},
     output: {
       schema: { type: 'object', additionalProperties: false, properties: { back: { type: 'boolean', required: true }, ...effectProperties } },
@@ -414,7 +447,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_forward',
-    description: 'Go forward one step in the shared-browser page history. A no-op when there is no next entry.',
+    description: 'Go forward one step in the current browser page history. A no-op when there is no next entry.',
     parameters: {},
     output: {
       schema: { type: 'object', additionalProperties: false, properties: { forward: { type: 'boolean', required: true }, ...effectProperties } },
@@ -435,7 +468,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_refresh',
-    description: 'Reload the current page in the shared browser (like a browser\'s refresh button). Use after a page got stuck, to apply script changes, or to re-fetch a page.',
+    description: 'Reload the current page (like a browser\'s refresh button). Use after a page got stuck, to apply script changes, or to re-fetch a page.',
     parameters: {},
     output: {
       schema: { type: 'object', additionalProperties: false, properties: { refreshed: { type: 'boolean', required: true }, ...effectProperties } },
@@ -457,7 +490,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
   if (config.tabTools !== false) {
     tools.push(defineTool({
       name: 'dsh_browser_list_tabs',
-      description: 'List the shared-browser session\'s tabs with their URLs and which is active.',
+      description: 'List the browser session\'s tabs with their URLs and which is active.',
       parameters: {},
       output: {
         schema: {
@@ -498,7 +531,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
     tools.push(defineTool({
       name: 'dsh_browser_switch_tab',
-      description: 'Switch the shared browser to a tab by id (from dsh_browser_list_tabs).',
+      description: 'Switch the browser session to a tab by id (from dsh_browser_list_tabs).',
       parameters: {
         tabId: { type: 'string', required: true, description: 'The tab id to switch to.' },
       },
@@ -521,7 +554,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
     tools.push(defineTool({
       name: 'dsh_browser_close_tab',
-      description: 'Close a tab in the shared browser by id. Closing the active tab activates the next.',
+      description: 'Close a browser tab by id. Closing the active tab activates the next.',
       parameters: {
         tabId: { type: 'string', required: true, description: 'The tab id to close.' },
       },
@@ -544,7 +577,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
     tools.push(defineTool({
       name: 'dsh_browser_reset',
-      description: 'Close every tab in the shared browser and start fresh with one blank tab.',
+      description: 'Close every tab in this browser session and start fresh with one blank tab.',
       parameters: {},
       output: {
         schema: { type: 'object', additionalProperties: false, properties: { reset: { type: 'boolean', required: true } } },
@@ -565,7 +598,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_history',
-    description: 'List the shared browser session\'s recorded operation history (navigate/execute/click/type), newest last, with per-step success/error. Use to understand what the agent did and to pick a step to replay.',
+    description: 'List the browser session\'s recorded operation history (navigate/execute/click/type), newest last, with per-step success/error. Use to understand what the agent did and to pick a step to replay.',
     parameters: {
       verbose: { type: 'boolean', description: "Include each operation's parameters (default false). They are what you just sent, so they are omitted unless asked for." },
     },
@@ -662,7 +695,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_visited',
-    description: 'List pages the shared browser has visited, newest first, from the PERSISTENT browsing history: it survives closing the browser and restarting DSH, so it is how you (or the human) find a page again afterwards. Reopen one by passing its url to dsh_browser_open. Not to be confused with dsh_browser_history, which is only the current session\'s operation log (navigate/click/type) and disappears with the session.',
+    description: 'List pages the browser has visited, newest first, from the PERSISTENT browsing history: it survives closing the browser and restarting DSH, so it is how you (or the human) find a page again afterwards. Reopen one by passing its url to dsh_browser_open. Not to be confused with dsh_browser_history, which is only the current session\'s operation log (navigate/click/type) and disappears with the session.',
     parameters: {
       limit: { type: 'number', description: 'Maximum entries to return (default 30, capped at 200).' },
       domain: { type: 'string', description: 'Only visits whose hostname contains this text (case-insensitive).' },

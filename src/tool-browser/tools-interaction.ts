@@ -114,7 +114,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   })
   tools.push(defineTool({
     name: 'dsh_browser_execute',
-    description: 'Execute JavaScript in the shared-browser page context. This is a gated legacy/debug escape hatch, not the primary path. Prefer deterministic tools, dsh_browser_do, or dsh_browser_code helpers; use it only when no deterministic tool can express the operation. A single evaluation cannot cross a document navigation: split navigation/clicking from post-navigation extraction. Returns the evaluation result by value, or the exception text; string results are capped at 50000 characters with explicit truncation evidence.',
+    description: 'Execute JavaScript in the current page context. This is a gated legacy/debug escape hatch, not the primary path. Prefer deterministic tools, dsh_browser_do, or dsh_browser_code helpers; use it only when no deterministic tool can express the operation. A single evaluation cannot cross a document navigation: split navigation/clicking from post-navigation extraction. Returns the evaluation result by value, or the exception text; string results are capped at 50000 characters with explicit truncation evidence.',
     parameters: {
       script: { type: 'string', required: true, description: 'The JavaScript expression to evaluate in the page context.' },
       args: { type: 'array', items: { type: 'string' }, description: 'Optional arguments injected into the script scope as arguments[0..n].' },
@@ -184,7 +184,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         description: 'Element to click, preferably as a ref from the latest snapshot/a11y/find/locate; css/text/xpath are explicit fallbacks.',
       },
-      x: { type: 'number', description: 'Viewport x coordinate (CSS px), taken from a dsh_browser_screenshot read by a vision model. Prefer a semantic target — it works without image input.' },
+      x: { type: 'number', description: 'Viewport x coordinate (CSS px), taken from a dsh_browser_screenshot read by a vision model. Prefer a ref or role target — it works without image input.' },
       y: { type: 'number', description: 'Viewport y coordinate (CSS px), taken from the same screenshot as x.' },
     },
     output: {
@@ -278,7 +278,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   }))
   tools.push(defineTool({
     name: 'dsh_browser_type',
-    description: 'Type text into the focused editable element, or focus a target first. Use for autocomplete, key handlers, or fields that depend on keyboard input; use fill or set_value to replace a targeted field value. Returns readback verification when available.',
+    description: 'Type text into the focused editable element, or focus a target first. All characters except the final one are inserted at the caret in one batch; the final character is sent as key events so autocomplete and keyboard handlers fire; use fill or set_value to replace a targeted field value. Returns readback verification when available.',
     parameters: {
       text: { type: 'string', required: true, description: 'The text to insert.' },
       selectSuggestion: { type: 'string', description: 'Optional visible autocomplete suggestion text. After typing, wait briefly and click exactly one matching option/menuitem/list item/calendar cell; absence or ambiguity fails closed after the text insertion.' },
@@ -325,16 +325,16 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           },
         }, exec.signal)
         const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
-        return { typed: true, method: 'key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
+        return { typed: true, method: 'batch-insert+final-key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
       }
       const typed = await browser.type(session, { text: args.text }, exec.signal)
       const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
-      return { typed: true, method: 'key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
+      return { typed: true, method: 'batch-insert+final-key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
     },
   }))
   tools.push(defineTool({
     name: 'dsh_browser_scroll',
-    description: 'Scroll the shared-browser page: by pixel deltas (deltaX/deltaY), to a CSS selector\'s element, or to the top/bottom. Use to reveal below-the-fold content before snapshotting or clicking.',
+    description: 'Scroll the current page: by pixel deltas (deltaX/deltaY), to a CSS selector\'s element, or to the top/bottom. Use to reveal below-the-fold content before snapshotting or clicking.',
     parameters: {
       deltaX: { type: 'number', description: 'Horizontal scroll delta in CSS pixels.' },
       deltaY: { type: 'number', description: 'Vertical scroll delta in CSS pixels.' },
@@ -366,7 +366,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   }))
   tools.push(defineTool({
     name: 'dsh_browser_key',
-    description: 'Press one named key in the shared-browser page (Enter, Tab, Escape, Backspace, Delete, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, Space). Use after focusing an input to submit a chat box (Enter), move focus (Tab), or navigate a list (arrows).',
+    description: 'Press one named key in the focused page (Enter, Tab, Escape, Backspace, Delete, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, Space). Use after focusing an input to submit a chat box (Enter), move focus (Tab), or navigate a list (arrows).',
     parameters: {
       key: { type: 'string', required: true, enum: ['Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Space'], description: 'The key to press.' },
     },
@@ -388,7 +388,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   }))
   tools.push(defineTool({
     name: 'dsh_browser_fill',
-    description: 'Fill one or more form fields by intent. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the executor chooses the control-specific setter and fires input/change events so controlled inputs update. Use a one-item fields array for a single field, type for key-by-key/autocomplete behavior, and set_value only when you specifically need the single-control native-setter primitive. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
+    description: 'Fill one or more form fields by intent. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the executor chooses the control-specific setter and fires input/change events so controlled inputs update. Use a one-item fields array for a single field, type for caret insertion/autocomplete key behavior, and set_value only when you specifically need the single-control native-setter primitive. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
     parameters: {
       fields: {
         type: 'array',

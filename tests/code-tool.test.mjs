@@ -51,13 +51,14 @@ function mount(overrides = {}, config = {}, services = {}) {
 
 test('the default surface is the core tools, the loader and the code tool', async () => {
   const { tools, exec } = mount()
-  for (const name of ['dsh_browser_open', 'dsh_browser_click', 'dsh_browser_do', 'dsh_browser_reference_capture', 'dsh_browser_request_takeover', 'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_code', 'dsh_browser_load_tools']) assert.ok(tools.has(name), name)
-  assert.equal(tools.has('dsh_browser_network'), false)
+  for (const name of ['dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot', 'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact', 'dsh_browser_request_takeover', 'dsh_browser_help', 'dsh_browser_code', 'dsh_browser_load_tools']) assert.ok(tools.has(name), name)
+  for (const name of ['dsh_browser_click', 'dsh_browser_type', 'dsh_browser_network', 'dsh_browser_task_start', 'dsh_browser_reference_capture']) assert.equal(tools.has(name), false, `${name} stays out of the default core`)
   const value = await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)
   assert.ok(value.loaded.includes('dsh_browser_network') && tools.has('dsh_browser_network'))
   assert.deepEqual((await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)).loaded, [])
-  const more = await tools.get('dsh_browser_load_tools').execute({ groups: ['forms', 'navigation', 'session', 'more'] }, exec)
+  const more = await tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'locate', 'forms', 'navigation', 'session', 'more'] }, exec)
   assert.ok(more.available.length > 0)
+  assert.ok(tools.has('dsh_browser_click') && tools.has('dsh_browser_task_start') && tools.has('dsh_browser_reference_capture'))
   const { tools: all } = mount({}, { surface: 'tools' })
   for (const name of all.keys()) assert.ok(tools.has(name), `${name} is reachable by loading a group`)
   await assert.rejects(tools.get('dsh_browser_load_tools').execute({ groups: ['nope'] }, exec), /must be one of|unknown tool group/)

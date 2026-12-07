@@ -12,7 +12,7 @@ export function makeHost(overrides = {}) {
   const groupCalls = []
   const events = { terminate: 0, move: 0, press: 0, release: 0, keyDown: 0, keyUp: 0, focus: 0, order: [], navigateHistory: 0, reload: 0, history: { entries: [], currentIndex: -1 }, insertText: '', keyDownParams: null, evaluates: [] }
   const mouseSequence = []
-  const page = { url: 'about:blank', wait: { urlOk: true, loadedOk: true, foundOk: true } }
+  const page = { url: 'about:blank', wait: { urlOk: true, loadedOk: true, foundOk: true, textPresent: false, gonePresent: false, href: 'about:blank', readyState: 'complete' } }
   let userActionHandler = null
   const host = {
     views,
