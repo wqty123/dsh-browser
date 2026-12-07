@@ -38,14 +38,17 @@ const DO_STEP_SCHEMAS = [
 ] as const
 
 function evidenceUrl(value: unknown): string {
+  const raw = String(value)
   try {
-    const url = new URL(String(value))
+    const absolute = /^[A-Za-z][A-Za-z\d+.-]*:/u.test(raw) || raw.startsWith('//')
+    const url = new URL(raw, 'https://dsh-redacted.invalid')
     url.username = ''
     url.password = ''
     url.hash = ''
     for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
-    return url.toString()
-  } catch { return String(value) }
+    if (absolute) return url.toString()
+    return `${url.pathname}${url.search}`
+  } catch { return raw }
 }
 
 export function debugTools(scope: ToolScope): ToolDefinition[] {

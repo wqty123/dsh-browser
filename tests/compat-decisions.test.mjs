@@ -147,3 +147,14 @@ test('compat report is JSON-serializable and redacts private paths by default', 
   assert.equal(report.summary.available + report.summary.degraded + report.summary.unavailable + report.summary.unknown, decisions.length)
   assert.deepEqual(JSON.parse(serialized).policy.revision, policy.revision)
 })
+
+test('compat report redacts private paths embedded in diagnostic sentences', () => {
+  const { inventory, policy } = fixture()
+  const decisions = compileCompatibilityDecisions(inventory, policy)
+  const withPath = decisions.map((decision, index) => index === 0
+    ? { ...decision, evidence: [{ source: 'test', confidence: 'verified', detail: 'executable detected at /home/alice/.local/share/dsh/host' }] }
+    : decision)
+  const report = compileCompatReport({ inventory, policy, decisions: withPath, generatedAt: '2026-01-01T00:00:02.000Z' })
+  assert.equal(report.decisions[0].evidence[0].detail, 'executable detected at <path>')
+  assert.doesNotMatch(JSON.stringify(report), /alice|\/home\//u)
+})

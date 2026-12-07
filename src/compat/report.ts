@@ -18,6 +18,7 @@ export interface CompatReport {
 
 function sanitizeDetail(detail: string, root: string | undefined): string {
   let out = root === undefined || root === '' ? detail : detail.split(root).join('<host-root>')
+  out = out.replace(/(?:[A-Za-z]:[\\/]|\/(?:home|Users|root|tmp|var|opt|usr|etc)(?:[\\/]))[^\s"'<>]*/gu, '<path>')
   if (/^(?:[A-Za-z]:[\\/]|\/)/u.test(out)) out = '<path>'
   return out
 }

@@ -423,6 +423,13 @@ test('network waterfall rendering adds only metadata on demand', () => {
   assert.equal(redirectTrace.response._dsh.redirected, true)
   assert.equal(redirectTrace.response.transferSize, -1)
   assert.equal(redirectTrace.response.content.size, 0)
+
+  const relativeTrace = JSON.parse(network.output.render({ format: 'har' }, { entries: [{
+    at: Date.UTC(2026, 0, 1), method: 'GET', status: 200, kind: 'fetch', ms: 4,
+    url: '/api?token=relative-secret&clientSecret=also-secret#fragment', bytes: 0,
+  }] })[0].text).log.entries[0]
+  assert.equal(relativeTrace.request.url, '/api?token=%5Bredacted%5D&clientSecret=%5Bredacted%5D')
+  assert.doesNotMatch(JSON.stringify(relativeTrace), /relative-secret|also-secret/u)
 })
 
 test('snapshot diffs warn when trusted human input follows a full-snapshot baseline', async () => {
