@@ -130,3 +130,67 @@ test('fillForm submit reflects validation instead of requestSubmit returning nor
     assert.equal(form.submitCalls, 1)
   }
 })
+
+function textareaClass() {
+  class HTMLTextAreaElement {}
+  Object.defineProperty(HTMLTextAreaElement.prototype, 'value', {
+    configurable: true,
+    get() { return this._value ?? '' },
+    set(value) { this._value = String(value).replace(/\r\n?/g, '\n') },
+  })
+  return HTMLTextAreaElement
+}
+
+function textareaFor(HTMLTextAreaElement, form) {
+  const el = Object.create(HTMLTextAreaElement.prototype)
+  return Object.assign(el, {
+    tagName: 'TEXTAREA',
+    type: '',
+    disabled: false,
+    readOnly: false,
+    isContentEditable: false,
+    form,
+    closest: () => form,
+    dispatchEvent: () => true,
+    getRootNode: () => form.getRootNode(),
+    getBoundingClientRect: () => ({ width: 20, height: 20 }),
+    shadowRoot: null,
+  })
+}
+
+test('setValue accepts browser-normalized textarea newlines and still submits', () => {
+  const HTMLTextAreaElement = textareaClass()
+  const { root, form } = submitHarness(true)
+  const el = textareaFor(HTMLTextAreaElement, form)
+  const result = vm.runInNewContext(`(() => { ${setValueBody('a\r\nb', true)} })()`, { el, HTMLTextAreaElement, document: root, Event: FakeEvent })
+  assert.equal(result.value, 'a\nb')
+  assert.equal(result.readbackVerified, true)
+  assert.equal(result.submitted, true)
+  assert.equal(form.submitCalls, 1)
+})
+
+test('fillForm accepts browser-normalized textarea newlines and still submits', () => {
+  const HTMLTextAreaElement = textareaClass()
+  const { root, form } = submitHarness(true)
+  const area = textareaFor(HTMLTextAreaElement, form)
+  const document = Object.assign(root, {
+    querySelectorAll(selector) {
+      if (selector === '#notes') return [area]
+      if (selector === 'input, textarea, select, [contenteditable="true"]') return [area]
+      return []
+    },
+    querySelector: () => null,
+  })
+  const sandbox = {
+    document,
+    HTMLInputElement: class {},
+    HTMLTextAreaElement,
+    HTMLSelectElement: class {},
+    getComputedStyle: () => ({ visibility: 'visible', display: 'block', opacity: '1' }),
+    Event: FakeEvent,
+  }
+  const result = vm.runInNewContext(fillFormScript({ fields: [{ selector: '#notes', value: 'a\r\nb' }], submit: true }), sandbox)
+  assert.equal(result.fields[0].readbackVerified, true)
+  assert.equal(result.submitted, true)
+  assert.equal(form.submitCalls, 1)
+})

@@ -5,6 +5,7 @@
 import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { REQUEST_SUBMIT_SOURCE } from './form-submit-script.ts'
+import { TEXTAREA_READBACK_SOURCE } from './textarea-readback-script.ts'
 
 /** Build the in-page setter body for one already stringified value. */
 export function setValueBody(value: string, submit: boolean | undefined): string {
@@ -12,6 +13,7 @@ export function setValueBody(value: string, submit: boolean | undefined): string
       const value = ${JSON.stringify(value)}
       const submitRequested = ${submit === true}
       ${REQUEST_SUBMIT_SOURCE}
+      ${TEXTAREA_READBACK_SOURCE}
       const finish = (row) => {
         if (!submitRequested) return row
         if (row.readbackVerified === false) return { ...row, submitted: false }
@@ -77,7 +79,7 @@ export function setValueBody(value: string, submit: boolean | undefined): string
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
         const actual = String(el.value ?? '')
-        return finish({ ok: true, method: 'textarea', value: actual, readbackVerified: actual === value, inputType: 'textarea', sensitive: false })
+        return finish({ ok: true, method: 'textarea', value: actual, readbackVerified: textareaValueMatches(actual, value), inputType: 'textarea', sensitive: false })
       }
       setNative(el, HTMLInputElement.prototype, value)
       el.dispatchEvent(new Event('input', { bubbles: true }))

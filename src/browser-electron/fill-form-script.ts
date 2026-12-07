@@ -2,6 +2,7 @@ import type { BrowserFillRequest } from '../browser/types.ts'
 import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { REQUEST_SUBMIT_SOURCE } from './form-submit-script.ts'
+import { TEXTAREA_READBACK_SOURCE } from './textarea-readback-script.ts'
 
 export function fillFormScript(request: BrowserFillRequest): string {
     const specs = JSON.stringify(request.fields.map(f => ({
@@ -25,6 +26,7 @@ export function fillFormScript(request: BrowserFillRequest): string {
       const specs = ${specs}
       const out = []
       ${REQUEST_SUBMIT_SOURCE}
+      ${TEXTAREA_READBACK_SOURCE}
       const setNative = (el, proto, value) => {
         const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
         if (setter) setter.call(el, value)
@@ -193,7 +195,7 @@ export function fillFormScript(request: BrowserFillRequest): string {
             setNative(el, HTMLTextAreaElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'textarea', target: describe(spec), readbackVerified: String(el.value ?? '') === String(spec.value), actualValue: String(el.value ?? ''), inputType: 'textarea' })
+            out.push({ ok: true, method: 'textarea', target: describe(spec), readbackVerified: textareaValueMatches(String(el.value ?? ''), String(spec.value)), actualValue: String(el.value ?? ''), inputType: 'textarea' })
           } else {
             setNative(el, HTMLInputElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
