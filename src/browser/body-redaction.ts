@@ -212,7 +212,7 @@ function redactFormLikeCredentials(text: string): string {
 }
 
 function redactXmlLikeCredentials(text: string, depth = 0): string {
-  const frames: Array<{ key: string; lower: string; contentStart: number }> = []
+  const frames: Array<{ key: string; lower: string; contentStart: number; sensitive: boolean }> = []
   const ranges: Array<{ start: number; end: number; replacement?: string }> = []
   const voidTags = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']
   let at = 0
@@ -221,11 +221,17 @@ function redactXmlLikeCredentials(text: string, depth = 0): string {
     if (tagStart === -1) break
     if (text.startsWith('<!--', tagStart)) {
       const endComment = text.indexOf('-->', tagStart + 4)
+      const contentEnd = endComment === -1 ? text.length : endComment
+      const redactedComment = redactBodyText(text.slice(tagStart + 4, contentEnd), depth + 1)
+      if (redactedComment !== text.slice(tagStart + 4, contentEnd)) ranges.push({ start: tagStart + 4, end: contentEnd, replacement: redactedComment })
       at = endComment === -1 ? text.length : endComment + 3
       continue
     }
     if (text.startsWith('<![CDATA[', tagStart)) {
       const endData = text.indexOf(']]>', tagStart + 9)
+      const contentEnd = endData === -1 ? text.length : endData
+      const redactedData = redactBodyText(text.slice(tagStart + 9, contentEnd), depth + 1)
+      if (redactedData !== text.slice(tagStart + 9, contentEnd)) ranges.push({ start: tagStart + 9, end: contentEnd, replacement: redactedData })
       at = endData === -1 ? text.length : endData + 3
       continue
     }
@@ -252,6 +258,7 @@ function redactXmlLikeCredentials(text: string, depth = 0): string {
     if (end >= text.length) break
     const lower = key.toLowerCase()
     const attributes: Array<{ key: string; value: string; start: number; end: number }> = []
+    let credentialField = false
     if (!closing) {
       let attrAt = cursor
       while (attrAt < end) {
@@ -285,9 +292,13 @@ function redactXmlLikeCredentials(text: string, depth = 0): string {
           attrAt = valueEndAt
         }
       }
-      const inputPassword = lower === 'input' && attributes.some((attribute) => attribute.key.toLowerCase() === 'type' && attribute.value.toLowerCase() === 'password')
+      credentialField = ['input', 'textarea', 'select'].includes(lower) && attributes.some((attribute) => {
+        const attributeKey = attribute.key.toLowerCase()
+        return (attributeKey === 'type' && attribute.value.toLowerCase() === 'password')
+          || (['name', 'id', 'autocomplete'].includes(attributeKey) && sensitiveBodyKey(attribute.value))
+      })
       for (const attribute of attributes) {
-        if (sensitiveBodyKey(attribute.key) || (inputPassword && attribute.key.toLowerCase() === 'value')) {
+        if (sensitiveBodyKey(attribute.key) || (credentialField && attribute.key.toLowerCase() === 'value')) {
           ranges.push({ start: attribute.start, end: attribute.end })
           continue
         }
@@ -299,7 +310,7 @@ function redactXmlLikeCredentials(text: string, depth = 0): string {
       for (let frameAt = frames.length - 1; frameAt >= 0; frameAt -= 1) {
         if (frames[frameAt].lower !== lower) continue
         for (let nested = frameAt; nested < frames.length; nested += 1) {
-          if (sensitiveBodyKey(frames[nested].key)) ranges.push({ start: frames[nested].contentStart, end: tagStart })
+          if (frames[nested].sensitive) ranges.push({ start: frames[nested].contentStart, end: tagStart })
         }
         frames.length = frameAt
         break
@@ -307,12 +318,12 @@ function redactXmlLikeCredentials(text: string, depth = 0): string {
     } else {
       let beforeEnd = end - 1
       while (beforeEnd > cursor && /\s/.test(text[beforeEnd])) beforeEnd -= 1
-      if (text[beforeEnd] !== '/' && !voidTags.includes(lower)) frames.push({ key, lower, contentStart: end + 1 })
+      if (text[beforeEnd] !== '/' && !voidTags.includes(lower)) frames.push({ key, lower, contentStart: end + 1, sensitive: sensitiveBodyKey(key) || credentialField })
     }
     at = end + 1
   }
   for (const frame of frames) {
-    if (sensitiveBodyKey(frame.key)) ranges.push({ start: frame.contentStart, end: text.length })
+    if (frame.sensitive) ranges.push({ start: frame.contentStart, end: text.length })
   }
   if (ranges.length === 0) return text
   ranges.sort((left, right) => left.start - right.start || right.end - left.end)
