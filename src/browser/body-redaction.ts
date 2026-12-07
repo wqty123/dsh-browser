@@ -263,7 +263,8 @@ function redactHeaderLikeCredentials(text: string): string {
     }
     out += field[1] + field[2] + field[3] + '[redacted]' + line.slice(bare.length)
     const indent = field[1].length
-    const multiline = bare.slice(field[0].length).trim() === ''
+    const inlineValue = bare.slice(field[0].length).trim()
+    const multiline = inlineValue === '' || /^[|>][+-]?\d*$/.test(inlineValue)
     let blank = false
     at += 1
     while (at < lines.length) {
