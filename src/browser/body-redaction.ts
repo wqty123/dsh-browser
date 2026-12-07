@@ -162,6 +162,7 @@ function redactFormLikeCredentials(text: string): string {
           const enclosed = enclosedEnd(text, finish)
           if (enclosed < text.length) {
             finish = enclosed
+            if (char === '"' || char === "'") break
             continue
           }
         }
