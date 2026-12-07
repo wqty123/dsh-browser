@@ -258,8 +258,9 @@ const REWRITABLE = /^(text\/|application\/(json|javascript|xhtml\+xml|xml|rss\+x
 /** A desktop Chrome identity; several sites refuse a request without one. */
 const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
-/** Compression this proxy can decode before rewriting or forwarding; keep it close to a desktop browser. */
-function upstreamAcceptEncoding(target: URL): string {
+/** Compression this proxy can decode before rewriting or forwarding; byte ranges must stay identity-encoded. */
+function upstreamAcceptEncoding(target: URL, ranged = false): string {
+  if (ranged) return 'identity'
   return target.protocol === 'https:' ? 'br, gzip, deflate' : 'gzip, deflate'
 }
 
@@ -653,7 +654,7 @@ export async function handleGuest(
     headers.delete('if-none-match')
     headers.delete('if-modified-since')
   }
-  headers.set('accept-encoding', upstreamAcceptEncoding(target))
+  headers.set('accept-encoding', upstreamAcceptEncoding(target, headers.has('range') || headers.has('if-range')))
   headers.set('user-agent', DESKTOP_UA)
   if (!headers.has('accept-language')) headers.set('accept-language', 'zh-CN,zh;q=0.9,en;q=0.8')
   // An in-page navigation's Referer is our own proxy address (the previous page inside the iframe),
