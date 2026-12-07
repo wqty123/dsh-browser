@@ -766,6 +766,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
               if (target === undefined) throw new Error('input mode=replace needs a target (or use mode=insert/key-events for the focused editable element)')
               const result = await browser.setValue(session, { target, value: inputValue, ...spec?.submit === true ? { submit: true } : {} }, exec.signal)
               stepOk = spec?.submit !== true || result?.submitted === true
+              if (result?.submitted === true) dispatched = true
               detail = `${target.value} ← ${result?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)}`
             } else {
               if (spec?.submit === true) throw new Error('input submit applies to mode=replace, not insert/key-events')
@@ -892,8 +893,11 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           const url = typeof effect.url === 'string' ? effect.url : fallbackUrl
           const pageChanged = typeof effect.pageChanged === 'boolean' ? effect.pageChanged : url !== null && previousUrl !== null ? url !== previousUrl : null
           const receiptDetail = Object.keys(effect).length === 0 ? '' : effectText(effect).trim()
-          log.push({ index: index + 1, kind, detail: receiptDetail === '' ? detail : `${detail}; ${receiptDetail}`, ...effect, done: true, pageChanged, url, reason: null })
+          log.push({ index: index + 1, kind, detail: receiptDetail === '' ? detail : `${detail}; ${receiptDetail}`, ...effect, done: stepOk, pageChanged, url, reason: stepOk ? null : 'the requested input mutation did not complete' })
           previousUrl = fallbackUrl
+          if (!stepOk) {
+            return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: 'the requested input mutation did not complete', sideEffectMayHaveHappened: dispatched, log }
+          }
           if (challengeMutationSteps.has(kind)) {
             const blocked = await challengeReason('after')
             if (blocked !== undefined) {

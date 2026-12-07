@@ -277,6 +277,50 @@ test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for la
   assert.equal(submitted.log.at(-1).ok, true)
 })
 
+
+test('dsh_browser_do stops when a requested input submission does not happen', async () => {
+  let types = 0
+  const { tools, exec } = mount({
+    setValue: async () => ({ method: 'input', value: 'abc', readbackVerified: true, submitted: false }),
+    type: async () => { types += 1; return { typed: true } },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [
+      { action: 'input', target: { by: 'css', value: '#email' }, value: 'abc', mode: 'replace', submit: true },
+      { action: 'input', value: 'later' },
+    ],
+  }, exec)
+  assert.equal(value.ok, false)
+  assert.equal(value.stoppedAt, 1)
+  assert.equal(value.completed, 0)
+  assert.equal(value.log.length, 1)
+  assert.equal(value.log[0].done, false)
+  assert.match(value.reason, /input mutation did not complete/)
+  assert.equal(types, 0, 'a failed mutation stops the batch before later input')
+})
+
+test('dsh_browser_do warns that a submitted form may have acted when a later check fails', async () => {
+  const { tools, exec } = mount({
+    setValue: async () => ({ method: 'input', value: 'abc', readbackVerified: true, submitted: true }),
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'text') return { ok: true, value: 'false' }
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [
+      { action: 'input', target: { by: 'css', value: '#email' }, value: 'abc', mode: 'replace', submit: true },
+      { action: 'check', text: 'done' },
+    ],
+  }, exec)
+  assert.equal(value.ok, false)
+  assert.equal(value.sideEffectMayHaveHappened, true)
+})
+
 test('dsh_browser_do returns compact post-action refs without an explicit snapshot step', async () => {
   let generation = 0
   const { tools, exec } = mount({
