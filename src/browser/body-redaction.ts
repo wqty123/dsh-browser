@@ -27,20 +27,6 @@ export function sensitiveBodyKey(key: unknown): boolean {
   return keyAt > 0 && words.slice(0, keyAt).some(word => ['api', 'access', 'private', 'auth', 'client', 'encryption', 'signing', 'session'].includes(word))
 }
 
-function quoteContextAt(text: string, end: number): string {
-  let quote = ''
-  let escaped = false
-  for (let at = 0; at < end; at += 1) {
-    const char = text[at]
-    if (quote !== '') {
-      if (escaped) escaped = false
-      else if (char === '\\') escaped = true
-      else if (char === quote) quote = ''
-    } else if (char === '"' || char === "'") quote = char
-  }
-  return quote
-}
-
 function enclosedEnd(text: string, start: number): number {
   const open = text[start]
   if (open === '"' || open === "'") {
@@ -80,6 +66,19 @@ function enclosedEnd(text: string, start: number): number {
 function redactFormLikeCredentials(text: string): string {
   const structuralJson = /^\s*[[{]/.test(text)
   const assignment = /(^|[?&#\s;])([^=&#\s;,'"\[\]{}]+)=/g
+  const quoteContexts = new Array(text.length + 1)
+  let contextQuote = ''
+  let contextEscaped = false
+  for (let at = 0; at <= text.length; at += 1) {
+    quoteContexts[at] = contextQuote
+    if (at === text.length) break
+    const char = text[at]
+    if (contextQuote !== '') {
+      if (contextEscaped) contextEscaped = false
+      else if (char === '\\') contextEscaped = true
+      else if (char === contextQuote) contextQuote = ''
+    } else if (char === '"' || char === "'") contextQuote = char
+  }
   let out = ''
   let copied = 0
   let match: RegExpExecArray | null
@@ -87,7 +86,7 @@ function redactFormLikeCredentials(text: string): string {
     const key = match[2]
     if (!sensitiveBodyKey(key)) continue
     const start = match.index + match[0].length
-    const quote = quoteContextAt(text, start)
+    const quote = quoteContexts[start]
     let finish = start
     if (text.slice(start, start + 10) === '[redacted]') finish = start + 10
     else {
@@ -187,7 +186,6 @@ export function redactBodyText(value: unknown): string {
 /** Page-probe source for the same implementation, assembled after TypeScript compilation. */
 export const BODY_REDACTION_SOURCE = [
   sensitiveBodyKey.toString(),
-  quoteContextAt.toString(),
   enclosedEnd.toString(),
   redactFormLikeCredentials.toString(),
   redactTextOnly.toString(),
