@@ -1,7 +1,7 @@
 const MAX_TAG_CHARS = 64 * 1024
 const RAW_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'])
 
-type ScanState = 'data' | 'comment' | 'tag' | 'rawtext' | 'metaend'
+type ScanState = 'data' | 'comment' | 'tag' | 'rawtext' | 'metadecide'
 
 export function decodeHtmlAttribute(value: string): string {
   const named: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }
@@ -83,6 +83,7 @@ export class DocumentPolicyStripStream {
   private tagQuote: string | undefined
   private tagRawName = ''
   private tagLastNonSpace = ''
+  private metaOpen = ''
   private readonly xml: boolean
 
   constructor(xml = false) {
@@ -144,40 +145,28 @@ export class DocumentPolicyStripStream {
         this.rawName = ''
         continue
       }
-      if (this.state === 'metaend') {
+      if (this.state === 'metadecide') {
         let index = 0
         while (index < this.pending.length && /\s/u.test(this.pending[index]!)) index++
-        output += this.pending.slice(0, index)
         const rest = this.pending.slice(index)
-        if (rest === '') {
-          this.pending = ''
-          break
-        }
         const lower = rest.toLowerCase()
         const closeNeedle = '</meta'
-        if (closeNeedle.startsWith(lower) && lower.length < closeNeedle.length) {
-          if (final) {
-            output += rest
-            this.pending = ''
-            this.state = 'data'
-          } else this.pending = rest
-          break
-        }
-        if (!lower.startsWith(closeNeedle)) {
-          this.pending = rest
+        let pairedEnd = -1
+        let decisionNeeded = rest === '' && !final
+        if (rest !== '' && lower.startsWith(closeNeedle)) {
+          const end = rest.indexOf('>', closeNeedle.length)
+          if (end !== -1 && /^<\/meta\s*>$/iu.test(rest.slice(0, end + 1))) pairedEnd = end + 1
+          else if (end === -1 && !final && rest.length <= 64) decisionNeeded = true
+        } else if (rest !== '' && closeNeedle.startsWith(lower) && !final) decisionNeeded = true
+        if (pairedEnd !== -1) {
+          this.pending = rest.slice(pairedEnd)
+          this.metaOpen = ''
           this.state = 'data'
           continue
         }
-        const end = rest.indexOf('>', closeNeedle.length)
-        if (end === -1) {
-          if (final || rest.length > 64) {
-            output += rest
-            this.pending = ''
-            this.state = 'data'
-          } else this.pending = rest
-          break
-        }
-        this.pending = rest.slice(end + 1)
+        if (decisionNeeded && this.pending.length <= 1024) break
+        output += this.metaOpen
+        this.metaOpen = ''
         this.state = 'data'
         continue
       }
@@ -249,8 +238,10 @@ export class DocumentPolicyStripStream {
         const policy = policyMetaTag(tag)
         if (end > MAX_TAG_CHARS || !policy) output += tag
         const selfClosing = this.xml && /\/\s*>$/u.test(tag)
-        if (policy && end <= MAX_TAG_CHARS && this.xml && !selfClosing) this.state = 'metaend'
-        else if (parts !== undefined && !parts.closing && !selfClosing && RAW_TEXT_ELEMENTS.has(parts.name)) {
+        if (policy && end <= MAX_TAG_CHARS && this.xml && !selfClosing) {
+          this.metaOpen = tag
+          this.state = 'metadecide'
+        } else if (parts !== undefined && !parts.closing && !selfClosing && RAW_TEXT_ELEMENTS.has(parts.name)) {
           this.state = 'rawtext'
           this.rawName = parts.name
         }

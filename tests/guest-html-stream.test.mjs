@@ -67,22 +67,35 @@ test('paired XHTML policy meta elements are removed with their end tag', () => {
   assert.equal(transform(html, 3, true).toString('latin1'), '<script/><p>ok</p>')
 })
 
+test('whitespace-padded paired XHTML policy metas are removed across chunks', () => {
+  const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
+  const html = `${policy} \n\t</meta  ><p>ok</p>`
+  assert.equal(transform(html, 2, true).toString('latin1'), '<p>ok</p>')
+})
+
+test('XHTML policy metas with content stay intact instead of orphaning their end tag', () => {
+  const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
+  const html = `${policy}<!-- note --></meta><p>ok</p>`
+  assert.equal(transform(html, 3, true).toString('latin1'), html)
+})
+
 test('an oversized paired XHTML policy meta passes through with its end tag', () => {
   const open = '<meta http-equiv="Content-Security-Policy" content="' + 'x'.repeat(64 * 1024 + 1) + '">'
   const html = open + '</meta><p>ok</p>'
   assert.equal(transform(html, 1024, true).toString('latin1'), html)
 })
 
-test('an unclosed XHTML policy meta does not consume the rest of the page', () => {
+test('an unclosed XHTML policy meta passes through instead of consuming the page', () => {
   const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
   const html = `${policy}<p>ok</p>`
-  assert.equal(transform(html, 3, true).toString('latin1'), '<p>ok</p>')
+  assert.equal(transform(html, 3, true).toString('latin1'), html)
 })
 
-test('an unfinished XHTML policy end tag is bounded and passed through literally', () => {
+test('an unfinished XHTML policy end tag is bounded and passes through literally', () => {
   const policy = '<meta http-equiv="Content-Security-Policy" content="font-src none">'
   const unfinished = '</meta' + 'x'.repeat(1024)
-  assert.equal(transform(policy + unfinished + '<p>ok</p>', 17, true).toString('latin1'), unfinished + '<p>ok</p>')
+  const html = policy + unfinished + '<p>ok</p>'
+  assert.equal(transform(html, 17, true).toString('latin1'), html)
 })
 
 test('incomplete markup at end of stream passes through literally', () => {
