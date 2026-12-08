@@ -33,16 +33,18 @@ export function sanitizeRenderBlocks(blocks: readonly unknown[]): readonly unkno
   })
 }
 
-/** Truncate by Unicode code point, never by UTF-16 unit. */
-export function truncateCodepoints(value: string, limit: number, suffix = ''): string {
-  if (!Number.isFinite(limit) || limit < 0) throw new RangeError('a non-negative codepoint limit is required')
+/** Truncate to a UTF-16 unit budget without splitting a surrogate pair. */
+export function truncateUtf16(value: string, limit: number, suffix = ''): string {
+  if (!Number.isFinite(limit) || limit < 0) throw new RangeError('a non-negative UTF-16 unit limit is required')
   let end = 0
-  let count = 0
-  while (end < value.length && count < limit) {
+  let used = 0
+  while (end < value.length) {
     const code = value.charCodeAt(end)
     const next = end + 1 < value.length ? value.charCodeAt(end + 1) : 0
-    end += code >= 0xd800 && code <= 0xdbff && next >= 0xdc00 && next <= 0xdfff ? 2 : 1
-    count += 1
+    const width = code >= 0xd800 && code <= 0xdbff && next >= 0xdc00 && next <= 0xdfff ? 2 : 1
+    if (used + width > limit) break
+    end += width
+    used += width
   }
   return end >= value.length ? value : value.slice(0, end) + suffix
 }

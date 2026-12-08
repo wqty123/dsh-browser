@@ -2,7 +2,7 @@ import './helpers/register-fixture-compat-probes.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { apply } from '../lib/tool-browser/index.js'
-import { sanitizeUnicodeText, truncateCodepoints } from '../lib/tool-browser/unicode-text.js'
+import { sanitizeUnicodeText, truncateUtf16 } from '../lib/tool-browser/unicode-text.js'
 import { BrowserToolError, toBrowserToolError } from '../lib/tool-browser/errors.js'
 
 test('registered tool renderers replace lone surrogates before text enters the transcript', () => {
@@ -18,8 +18,9 @@ test('registered tool renderers replace lone surrogates before text enters the t
   assert.equal(rendered, '[log] before�after')
 })
 
-test('unicode helpers preserve pairs and replace only isolated surrogates', () => {
-  assert.equal(truncateCodepoints(`${'x'.repeat(399)}😀tail`, 400, '…'), `${'x'.repeat(399)}😀…`)
+test('unicode helpers preserve the UTF-16 budget without splitting pairs', () => {
+  assert.equal(truncateUtf16(`${'x'.repeat(399)}😀tail`, 400, '…'), `${'x'.repeat(399)}…`)
+  assert.equal(truncateUtf16(`${'x'.repeat(399)}😀tail`, 401, '…'), `${'x'.repeat(399)}😀…`)
   assert.equal(sanitizeUnicodeText('\ud83cok\udc00ok😀'), '�ok�ok😀')
 })
 

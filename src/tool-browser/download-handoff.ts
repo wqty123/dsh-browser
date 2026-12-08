@@ -9,7 +9,7 @@
 
 import { statSync } from 'node:fs'
 import type { RuntimePreferencesSnapshot } from '../compat/contracts.ts'
-import { truncateCodepoints } from './unicode-text.ts'
+import { truncateUtf16 } from './unicode-text.ts'
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 
@@ -137,7 +137,7 @@ function summariseToolResult(answer: unknown): string {
   const failure = deliveryFailure(outcome.value)
   if (failure !== undefined) throw new Error(failure)
   const text = typeof outcome.value === 'string' ? outcome.value : JSON.stringify(outcome.value)
-  return truncateCodepoints(text, 200, '…')
+  return truncateUtf16(text, 200, '…')
 }
 
 /** Read explicit failure markers in common MCP structured or JSON text responses. */

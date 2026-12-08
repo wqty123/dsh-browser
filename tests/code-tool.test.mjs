@@ -9,6 +9,7 @@ import { join } from 'node:path'
 
 import { apply } from '../lib/tool-browser/index.js'
 import { targetArgs, prepare } from '../lib/tool-browser/code-worker.js'
+import { sanitizeUnicodeText } from '../lib/tool-browser/unicode-text.js'
 
 const executeHome = mkdtempSync(join(tmpdir(), 'dsh-execute-enabled-'))
 process.env.DSH_HOME = executeHome
@@ -425,6 +426,15 @@ test('the REPL exposes standard timer globals', async () => {
   const value = await run('(async () => {\n  const timeout = setTimeout(() => { throw new Error("must be cleared") }, 1)\n  clearTimeout(timeout)\n  const interval = setInterval(() => {}, 1000)\n  clearInterval(interval)\n  await new Promise(resolve => setTimeout(resolve, 5))\n  return "ready"\n})()')
   assert.equal(value.ok, true, value.output)
   assert.equal(value.output, 'ready')
+})
+
+test('the output cap keeps its UTF-16 budget without splitting emoji', async () => {
+  const { run } = mount()
+  const value = await run(`print('😀'.repeat(7000))`)
+  assert.equal(value.ok, true, value.output)
+  assert.match(value.output, /\[output truncated at 12000 chars/)
+  assert.equal(value.output.length <= 12000, true, `output length was ${value.output.length}`)
+  assert.equal(sanitizeUnicodeText(value.output), value.output)
 })
 
 test('the REPL persists destructured bindings, hoisted functions and multiline template literals', async () => {
