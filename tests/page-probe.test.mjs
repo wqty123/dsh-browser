@@ -11,59 +11,8 @@ import vm from 'node:vm'
 
 import { dragScript, PROBE_INSTALL_SCRIPT, PROBE_VERSION, probeCallScript, pageOperationScript } from '../lib/browser/page-probe.js'
 import { redactBodyText, sensitiveBodyKey } from '../lib/browser/body-redaction.js'
+import { install, makePage } from './helpers/page-probe-fixture.mjs'
 
-/** A page just complete enough for the probe: no real DOM, but the same entry points. */
-function makePage(overrides = {}) {
-  const dispatched = []
-  const element = {
-    tagName: 'DIV',
-    innerText: 'Agree and continue',
-    textContent: 'Agree and continue',
-    childNodes: [{ nodeType: 3, textContent: 'Agree and continue' }],
-    getAttribute: () => null,
-    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 20 }),
-    dispatchEvent: event => { dispatched.push(event.type); return true },
-    querySelectorAll: () => [],
-    parentElement: null,
-  }
-  const sandbox = {
-    console: { log: () => {}, info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
-    document: {
-      readyState: 'complete',
-      documentElement: {},
-      body: { innerText: 'hello world' },
-      elementFromPoint: () => element,
-      querySelector: () => null,
-      querySelectorAll: selector => selector === '#missing' ? [] : [element],
-      evaluate: () => ({ singleNodeValue: null }),
-      _listeners: {},
-      addEventListener(type, listener) { (this._listeners[type] ??= []).push(listener) },
-      removeEventListener(type, listener) { this._listeners[type] = (this._listeners[type] ?? []).filter(item => item !== listener) },
-    },
-    getComputedStyle: () => ({ position: 'static', zIndex: '0' }),
-    performance: { timeOrigin: Date.now() },
-    URL,
-    location: { href: 'https://fixture.test/' },
-    MutationObserver: class { observe() {} },
-    PointerEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init || {}) } },
-    MouseEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init || {}) } },
-    fetch: async () => ({ status: 200 }),
-    alert: () => 'native-alert',
-    confirm: () => 'native-confirm',
-    prompt: () => 'native-prompt',
-    ...overrides,
-  }
-  sandbox.globalThis = sandbox
-  sandbox.dispatched = dispatched
-  return sandbox
-}
-
-/** Install the probe in a fresh page and return the page plus its probe object. */
-function install(overrides = {}) {
-  const page = makePage(overrides)
-  vm.runInNewContext(PROBE_INSTALL_SCRIPT, page, { filename: 'page-probe.js' })
-  return { page, probe: page.__dshProbe }
-}
 
 test('installing twice keeps the buffers the first install collected', () => {
   const { page, probe } = install()
@@ -109,6 +58,13 @@ test('summary and findText normalize whitespace without deleting lowercase s', (
   assert.equal(probe.summary().text, '')
 })
 
+
+
+test('summary truncates inside the UTF-16 budget without splitting a surrogate pair', () => {
+  const { page, probe } = install()
+  page.document.body.innerText = `${'x'.repeat(399)}😀tail`
+  assert.equal(probe.summary().text, `${'x'.repeat(399)}…`)
+})
 
 test('loginStatus classifies visible sign-in controls without exposing values', () => {
   const node = (tag, attrs = {}, text = '') => ({
@@ -429,6 +385,16 @@ test('explicit network body capture is opt-in, bounded and redacted', async () =
   assert.equal(row.requestBodySnippet.includes('form-api-secret'), false)
   assert.equal(row.requestBodySnippet.includes('form-client-secret'), false)
   assert.match(row.requestBodySnippet, /keep=visible/u)
+
+  const exact = '😀'.repeat(4096)
+  await page.fetch('https://api.test/private', { method: 'POST', body: exact })
+  row = page.__dshProbe.read('network', 'private', 5).at(-1)
+  assert.equal(row.requestBody, exact)
+  assert.equal(row.requestBodyTruncated, false)
+  await page.fetch('https://api.test/private', { method: 'POST', body: `${exact}x` })
+  row = page.__dshProbe.read('network', 'private', 5).at(-1)
+  assert.equal(row.requestBody, exact)
+  assert.equal(row.requestBodyTruncated, true)
 })
 
 test('body redaction is stable, precise and fail-closed on truncated credentials', () => {
@@ -608,6 +574,39 @@ test('XHR relative URLs are normalized before redirect reporting', () => {
   direct.responseURL = 'https://fixture.test/app/api'
   direct.send()
   assert.equal(page.__dshProbe.read('network', 'api', 5).at(-1).finalUrl, '', 'document base resolution is not a redirect')
+})
+
+test('XHR body capture keeps UTF-16 truncation flags aligned at emoji boundaries', () => {
+  class XHR {
+    constructor() { this.listeners = {}; this.status = 200; this.responseText = '' }
+    open(method, url) { this.opened = [method, url] }
+    addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener) }
+    removeEventListener(type, listener) { this.listeners[type] = (this.listeners[type] ?? []).filter(item => item !== listener) }
+    getResponseHeader() { return null }
+    getAllResponseHeaders() { return '' }
+    send() { for (const listener of this.listeners.loadend ?? []) listener.call(this) }
+  }
+  const { page, probe } = install({ XMLHttpRequest: XHR })
+  probe.setNetworkBodyCapture(true)
+  const exact = '😀'.repeat(32768)
+  const xhr = new page.XMLHttpRequest()
+  xhr.open('POST', '/api')
+  xhr.responseText = exact
+  xhr.send(exact)
+  const row = probe.read('network', '/api', 5).at(-1)
+  assert.equal(row.requestBody.length, 8192)
+  assert.equal(row.requestBodyTruncated, true)
+  assert.equal(row.responseBody, exact)
+  assert.equal(row.responseBodyTruncated, false)
+
+  const overflow = new page.XMLHttpRequest()
+  overflow.open('POST', '/api')
+  overflow.responseText = '😀'.repeat(33000)
+  overflow.send('')
+  const truncated = probe.read('network', '/api', 5).at(-1)
+  assert.equal(truncated.responseBody.length, 65536)
+  assert.equal(truncated.responseBody.endsWith('😀'), true)
+  assert.equal(truncated.responseBodyTruncated, true)
 })
 
 test('restricted resource timing omits unavailable phases and cache entries use encoded size', () => {

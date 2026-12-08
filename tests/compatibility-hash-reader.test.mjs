@@ -34,6 +34,22 @@ test('compatibility hash reader refreshes after facts change and unsubscribes on
   }
 })
 
+test('startup readers share one machine probe before the first facts change', () => {
+  let chromeDetected = false
+  const electronProbes = { count: 0 }
+  const disposeProbes = registerCompatibilityHostProbes(fixtureProbes(() => chromeDetected, electronProbes))
+  const first = compatibilityHashReader()
+  const second = compatibilityHashReader()
+  try {
+    assert.equal(electronProbes.count, 1, 'two startup readers must not scan the machine twice')
+    assert.equal(first.read(), second.read())
+  } finally {
+    first.dispose()
+    second.dispose()
+    disposeProbes()
+  }
+})
+
 test('one facts-change notification shares its machine probe across refreshing runtimes', () => {
   let chromeDetected = false
   const electronProbes = { count: 0 }

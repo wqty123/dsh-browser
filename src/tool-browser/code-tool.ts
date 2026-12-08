@@ -17,6 +17,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { CODE_TOOL_DEFAULT_TIMEOUT_MS as DEFAULT_TIMEOUT_MS, CODE_TOOL_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
+import { truncateUtf16 } from './unicode-text.ts'
 
 export const CODE_TOOL = 'dsh_browser_code'
 const PREFIX = 'dsh_browser_'
@@ -154,7 +155,7 @@ export interface PagePulse {
   readonly probe: number
 }
 
-const quoted = (text: string, limit: number): string => JSON.stringify(text.length > limit ? `${text.slice(0, limit)}\u2026` : text)
+const quoted = (text: string, limit: number): string => JSON.stringify(truncateUtf16(text, limit, '\u2026'))
 
 /** The title after a move or a retitle, alert regions that were not there before, and dialogs answered meanwhile. */
 function pageChanges(was: PagePulse | undefined, now: PagePulse | undefined, moved: boolean): string[] {
@@ -298,7 +299,7 @@ function render(value: { readonly output: string; readonly images: readonly Imag
 /** The calls a failed cell made, so the model knows which actions already happened before it retries. */
 function summarize(trace: readonly TraceEntry[]): string {
   const shown = trace.slice(-20)
-  const parts = shown.map(entry => `${entry.tool.slice(PREFIX.length)} ${entry.status}${entry.error === undefined ? '' : ` (${entry.error.slice(0, 120)})`}`)
+  const parts = shown.map(entry => `${entry.tool.slice(PREFIX.length)} ${entry.status}${entry.error === undefined ? '' : ` (${truncateUtf16(entry.error, 120)})`}`)
   const head = trace.length > shown.length ? `${trace.length - shown.length} earlier, then ` : ''
   const interrupted = trace.some(entry => entry.status === 'interrupted')
     ? '; an interrupted action may still have taken effect, so check the page before repeating it'
@@ -323,7 +324,7 @@ function composeCellResult(lines: readonly string[], ok: boolean, trace: readonl
   const truncation = `\n[output truncated at ${MAX_OUTPUT_CHARS} chars; print less or slice it]`
   if (output.length + suffix.length > MAX_OUTPUT_CHARS) {
     const budget = MAX_OUTPUT_CHARS - suffix.length - truncation.length
-    output = `${output.slice(0, Math.max(0, budget))}${truncation}`
+    output = `${truncateUtf16(output, Math.max(0, budget))}${truncation}`
   }
   output += suffix
   if (!ok && trace.length > 0) output += `\n${summarize(trace)}`

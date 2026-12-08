@@ -59,7 +59,6 @@ for (const target of spec.targets) {
 
 test('native credential capture commands are lease-scoped, expiring and source-backed', () => {
   const main = spec.targets.find(target => target.id === 'main')
-  assert.equal(main.marker, 'credentialNetwork')
   const inserted = main.edits.map(edit => edit.after).join('\n')
   for (const method of ['DshBrowser.armCredentialCapture', 'DshBrowser.pollCredentialCapture', 'DshBrowser.disarmCredentialCapture']) assert.ok(inserted.includes(`"${method}"`), method)
   for (const required of ['Runtime.addBinding', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.bindingCalled', '__dshBrowserCredentialCapture']) assert.ok(inserted.includes(required), required)
@@ -74,6 +73,14 @@ test('native credential capture commands are lease-scoped, expiring and source-b
   assert.doesNotMatch(inserted, /credentialCapture.*writeFile|localStorage|sessionStorage|indexedDB/, 'no plaintext persistence side channel')
   const patch = gunzipSync(fs.readFileSync(new URL(`../dsh-host-patch/sources/${release}/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz`, import.meta.url))).toString('utf8')
   for (const required of ['credentialCaptureScript', 'validCredentialPayload', 'Runtime.addBinding', 'DshBrowser.armCredentialCapture', 'credentialNetwork', 'XMLHttpRequest.prototype.send', 'window.fetch']) assert.ok(patch.includes(required), required)
+})
+
+test('the sidebar shutdown watchdog stays referenced so it can fire during quit', () => {
+  const main = spec.targets.find(target => target.id === 'main')
+  const quit = main.edits.find(edit => edit.after.includes('browserGuests.shutdown()'))
+  assert.ok(quit, 'the sidebar-storage will-quit edit is present')
+  assert.equal(quit.after.includes('force.unref'), false, 'an unreferenced watchdog can be starved by quit teardown')
+  assert.ok(quit.after.includes('force.ref()'), 'the explicitly referenced watchdog is also the revision marker')
 })
 
 test('sidebar hashes are resolved from the target, including the laptop prefix and other modules', () => {
@@ -124,7 +131,7 @@ test('a mismatched preload refuses the whole Desktop/sidebar plan without writes
   for (const id of ['client', 'main']) assert.equal(fs.readFileSync(file(id), 'utf8'), fixture(id, 'before'))
 })
 
-for (const revision of [2, 3, 4, 5, 6, 7, 8, 9, 10]) for (const extraEdit of [false, true]) test(`revision ${revision} upgrades transactionally and restores originals (${extraEdit})`, t => {
+for (const revision of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) for (const extraEdit of [false, true]) test(`revision ${revision} upgrades transactionally and restores originals (${extraEdit})`, t => {
   const { packages, file } = setup(t)
   const previous = JSON.parse(revision >= 3
     ? gunzipSync(fs.readFileSync(new URL(`../dsh-host-patch/${release}-revision${revision}.json.gz`, import.meta.url))).toString('utf8')
