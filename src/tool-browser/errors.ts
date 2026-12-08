@@ -8,6 +8,7 @@
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { BROWSER_ERROR_TAXONOMY, type BrowserErrorTaxonomyEntry } from '../compat/error-codes.ts'
 import { BrowserError } from '../browser/types.ts'
+import { sanitizeUnicodeText } from './unicode-text.ts'
 
 
 const taxonomyByCode = new Map(BROWSER_ERROR_TAXONOMY.map(entry => [entry.code, entry] as const))
@@ -41,7 +42,7 @@ export class BrowserToolError extends HarnessError {
   readonly retryable?: boolean
   readonly recovery?: string
   constructor(message: string, code: BrowserToolErrorCode, options?: ErrorOptions) {
-    super(message, code, options)
+    super(sanitizeUnicodeText(message), code, options)
     this.name = 'BrowserToolError'
     const taxonomy = browserErrorTaxonomy(code)
     if (taxonomy !== undefined) {

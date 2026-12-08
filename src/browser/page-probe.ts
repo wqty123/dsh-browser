@@ -28,11 +28,12 @@
 import type { BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
+import { UNICODE_TEXT_SOURCE } from './unicode-text-source.ts'
 import { fetchScript } from './page-probe-fetch.ts'
 import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
 import { BODY_REDACTION_SOURCE } from './body-redaction.ts'
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 22
+export const PROBE_VERSION = 23
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
 /**
@@ -42,7 +43,7 @@ const PROBE_KEY = '__dshProbe'
  * a page may be older than the harness.
  */
 export const PROBE_INSTALL_SCRIPT = `(() => {${DEEP_DOM_SOURCE}
-${TARGET_RESOLUTION_SOURCE}
+${TARGET_RESOLUTION_SOURCE}${UNICODE_TEXT_SOURCE}
   const frameOffset = (node) => {
     let x = 0, y = 0
     let doc = node && node.ownerDocument
@@ -91,7 +92,6 @@ ${TARGET_RESOLUTION_SOURCE}
   const asText = (value) => {
     try { return typeof value === 'string' ? value : JSON.stringify(value) } catch (error) { return String(value) }
   }
-  const short = (value, limit) => { const text = String(value == null ? '' : value); return text.length > limit ? text.slice(0, limit) + '…' : text }
   const positive = (value) => {
     const number = Number(value)
     return Number.isFinite(number) && number > 0 ? Math.round(number) : 0
@@ -109,7 +109,7 @@ ${BODY_REDACTION_SOURCE}
     }
     return redactBodyText(value)
   }
-  const bodyCapture = (value, limit) => bodyText(value).slice(0, limit || 65536)
+  const bodyCapture = (value, limit) => truncateText(bodyText(value), limit || 65536, '')
   const bodySnippet = (value, limit) => short(bodyText(value), limit || 4000)
   const captureResponseBody = (response, entry) => {
     if (!state.networkBodyCapture || !response || typeof response.clone !== 'function') return
@@ -653,8 +653,8 @@ ${BODY_REDACTION_SOURCE}
         const actionParts = [String(node.innerText || node.textContent || ''), String((node.getAttribute && node.getAttribute('aria-label')) || ''), String((node.getAttribute && node.getAttribute('title')) || ''), (tag === 'input' && ['submit','button'].indexOf(String((node.getAttribute && node.getAttribute('type')) || '').toLowerCase()) !== -1 ? String((node.getAttribute && node.getAttribute('value')) || '') : '')].map(part => part.replace(/\\s+/g, ' ').trim().toLowerCase()).filter(part => part !== '')
         const paymentLabel = actionParts.find(part => part === 'pay' || part.indexOf('pay ') === 0 || part.indexOf('pay:') === 0 || /(?:^|[^a-z0-9_-])(?:place order|complete purchase|confirm payment|buy now)(?=[^a-z0-9_-]|$)/.test(part))
         const checkoutLabel = actionParts.find(part => /checkout|continue to payment|review order/.test(part))
-        if (paymentLabel !== undefined) paymentButtons.push(point(node, { label: paymentLabel.slice(0, 120) }))
-        else if (checkoutLabel !== undefined) checkoutButtons.push(point(node, { label: checkoutLabel.slice(0, 120) }))
+        if (paymentLabel !== undefined) paymentButtons.push(point(node, { label: truncateText(paymentLabel, 120, '') }))
+        else if (checkoutLabel !== undefined) checkoutButtons.push(point(node, { label: truncateText(checkoutLabel, 120, '') }))
       }
     }
     const totals = []
@@ -963,18 +963,18 @@ ${TARGET_RESOLUTION_SOURCE}
  * and the dialogs the probe answered. Read before and after each action for the post-action line.
  * It never installs the probe, so observing an action leaves the page as it was.
  */
-const PULSE_SCRIPT = `(() => {
+const PULSE_SCRIPT = `(() => {${UNICODE_TEXT_SOURCE}
   const probe = globalThis[${JSON.stringify(PROBE_KEY)}]
   const alerts = []
   try {
     for (const node of Array.from(document.querySelectorAll('[role=alert], [role=alertdialog], [aria-live=assertive]')).slice(0, 20)) {
-      const text = String(node.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 160)
+      const text = truncateText(String(node.innerText || '').replace(/\\s+/g, ' ').trim(), 160, '')
       if (text !== '' && node.getClientRects().length > 0 && alerts.indexOf(text) === -1) alerts.push(text)
       if (alerts.length >= 5) break
     }
   } catch (error) { /* a document without a body still has a title */ }
   const dialogs = probe && Array.isArray(probe.dialogs)
-    ? probe.dialogs.slice(-5).map(entry => ({ at: entry.at, kind: entry.kind, message: String(entry.message).slice(0, 160), answered: entry.answered }))
+    ? probe.dialogs.slice(-5).map(entry => ({ at: entry.at, kind: entry.kind, message: truncateText(String(entry.message), 160, ''), answered: entry.answered }))
     : []
   return JSON.stringify({ title: String(document.title || ''), alerts: alerts, dialogs: dialogs, probe: probe ? Number(probe.startedAt) || 0 : 0 })
 })()`

@@ -11,6 +11,7 @@
  */
 
 import type { BrowserChallenge } from './types.ts'
+import { UNICODE_TEXT_SOURCE } from './unicode-text-source.ts'
 
 /** What the agent should do about a blocked page. */
 export type BlockRecovery =
@@ -119,7 +120,7 @@ export function classifyBlock(evidence: BlockEvidence): BrowserChallenge {
  * @returns a JavaScript expression evaluating to a {@link BrowserChallenge}.
  */
 export function challengeDetectSource(): string {
-  return `(() => {
+  return `(() => {${UNICODE_TEXT_SOURCE}
   try {
     const visible = el => { if (!el) return false; const r = el.getBoundingClientRect(); if (r.width < 30 || r.height < 30) return false; const cs = getComputedStyle(el); return cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.05 }
     let extra = ''
@@ -130,7 +131,7 @@ export function challengeDetectSource(): string {
       if (seen.has(doc)) return
       seen.add(doc)
       for (const el of doc.querySelectorAll('*')) {
-        if (el.shadowRoot) { extra += '\\n' + (el.shadowRoot.textContent || '').slice(0, 2000); scan(el.shadowRoot) }
+        if (el.shadowRoot) { extra += '\\n' + truncateText(el.shadowRoot.textContent || '', 2000, ''); scan(el.shadowRoot) }
         if (el.tagName === 'IFRAME') {
           const src = el.src || ''
           frames.push(src)
@@ -139,7 +140,7 @@ export function challengeDetectSource(): string {
             if (/recaptcha\\/(?:api2|enterprise)\\/(?:anchor|bframe)/i.test(src)) widgets.add('recaptcha')
             if (/challenges\\.cloudflare\\.com/i.test(src)) widgets.add('turnstile')
           }
-          try { const d = el.contentDocument; if (d) { extra += '\\n' + ((d.body && d.body.innerText) || '').slice(0, 2000); scan(d) } } catch { /* cross-origin */ }
+          try { const d = el.contentDocument; if (d) { extra += '\\n' + truncateText((d.body && d.body.innerText) || '', 2000, ''); scan(d) } } catch { /* cross-origin */ }
         }
       }
     }
@@ -150,7 +151,7 @@ export function challengeDetectSource(): string {
     if (document.querySelector('#challenge-running, #challenge-stage, #cf-chl-container, #cf-challenge-running')) widgets.add('cloudflare')
     const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0]
     const status = nav && typeof nav.responseStatus === 'number' ? nav.responseStatus : 0
-    const evidence = { status, title: document.title || '', text: ((document.body && document.body.innerText) || '').slice(0, 4000) + extra.slice(0, 4000), frames: frames.join(' '), widgets: [...widgets] }
+    const evidence = { status, title: document.title || '', text: truncateText((document.body && document.body.innerText) || '', 4000, '') + truncateText(extra, 4000, ''), frames: frames.join(' '), widgets: [...widgets] }
     return (${classify.toString()})(evidence, ${JSON.stringify(SIGNATURE_DATA)})
   } catch { return { blocked: false } }
 })()`

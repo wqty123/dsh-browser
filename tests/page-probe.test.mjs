@@ -110,6 +110,13 @@ test('summary and findText normalize whitespace without deleting lowercase s', (
 })
 
 
+
+test('summary truncates by code point and never splits a surrogate pair', () => {
+  const { page, probe } = install()
+  page.document.body.innerText = `${'x'.repeat(399)}😀tail`
+  assert.equal(probe.summary().text, `${'x'.repeat(399)}😀…`)
+})
+
 test('loginStatus classifies visible sign-in controls without exposing values', () => {
   const node = (tag, attrs = {}, text = '') => ({
     tagName: tag,

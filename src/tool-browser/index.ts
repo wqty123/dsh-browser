@@ -29,6 +29,7 @@ import { referenceTools } from './tools-reference.ts'
 import { browserTaskTools } from './tools-tasks.ts'
 import { createToolRuntime, registerTool, type ToolProjectionEntry } from '../compat/tool-runtime.ts'
 import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
+import { sanitizeRenderBlocks } from './unicode-text.ts'
 
 export { READ_ONLY_TOOLS, internals } from './state.ts'
 
@@ -49,6 +50,13 @@ function canonicalJson(value: unknown): string {
 function failureSignature(error: unknown): string {
   const row = error as { code?: unknown; errorClass?: unknown; message?: unknown } | undefined
   return `${String(row?.code ?? '')}\0${String(row?.errorClass ?? '')}\0${String(row?.message ?? error)}`
+}
+
+function withUnicodeSafeRender<T>(definition: T): T {
+  const output = (definition as { output?: { render?: (args: never, value: never) => readonly unknown[] } }).output
+  if (output?.render === undefined) return definition
+  const render = output.render
+  return { ...(definition as object), output: { ...output, render: (args: never, value: never) => sanitizeRenderBlocks(render(args, value)) } } as T
 }
 
 /** Plugin name used by loader diagnostics. */
@@ -223,6 +231,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
   const registerSafely = (definition: ReturnType<typeof defineTool>): void => {
     try {
+      definition = withUnicodeSafeRender(definition)
       const execute = definition.execute.bind(definition)
       const name = definition.name
       const originalDescription = definition.description
@@ -419,7 +428,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       // Browser batching is browser-owned in every executor. Under PTC the host may expose only
       // run_code as transport, but this registration remains bound inside programs instead of
       // depending on PTC's own batching semantics.
-      const tracedCodeTool = { ...code.tool, execute: traceOrchestration(CODE_TOOL, code.tool.execute.bind(code.tool)) }
+      const tracedCodeTool = withUnicodeSafeRender({ ...code.tool, execute: traceOrchestration(CODE_TOOL, code.tool.execute.bind(code.tool)) })
       workerCodeTool = tracedCodeTool as unknown as CatalogTool
       syncCodeTool = () => {
         const shouldRegister = surface !== 'tools' && projectionFor(CODE_TOOL)?.visible !== false
@@ -499,7 +508,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           return { loaded: [...new Set(fresh)], available: names.filter(name => registrations.has(name)), unavailable }
         },
       })
-      ctx.tools.register({ ...loader, execute: traceOrchestration(LOAD_TOOL, loader.execute.bind(loader)) })
+      ctx.tools.register(withUnicodeSafeRender({ ...loader, execute: traceOrchestration(LOAD_TOOL, loader.execute.bind(loader)) }))
     } catch (error) {
       ctx.logger?.warn?.(`dsh-builtin-browser: could not register ${LOAD_TOOL} (${String(error)}).`)
     }
