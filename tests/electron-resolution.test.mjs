@@ -112,9 +112,14 @@ test('resolveElectronPath order: override > managed > bundled > anchors > bare h
     assert.equal(impl({ inElectron: true, execPath: bareExe, anchored: () => 'anchored-exe' }), 'anchored-exe')
     // 4. In-process host reuse only for a BARE electron.
     assert.equal(impl({ inElectron: true, execPath: bareExe }), bareExe)
-    // 5. A PACKAGED host is skipped -> falls through to ancestry.
-    assert.equal(impl({ inElectron: true, execPath: packagedExe, ancestry: () => 'ancestor-exe' }), 'ancestor-exe')
-    // 6. Not in electron + packaged execPath + no ancestry -> nothing left.
+    // 5. A packaged in-process host does not probe ancestry: that can only rediscover the same
+    //    unspawnable app executable, while costing one process-tree query per hop.
+    let ancestryCalls = 0
+    assert.throws(() => impl({ inElectron: true, execPath: packagedExe, ancestry: () => { ancestryCalls += 1; return 'ancestor-exe' } }), /cannot locate/)
+    assert.equal(ancestryCalls, 0)
+    // 6. A child Node process may still use a bare-Electron ancestor.
+    assert.equal(impl({ inElectron: false, ancestry: () => 'ancestor-exe' }), 'ancestor-exe')
+    // 7. Not in electron + packaged execPath + no ancestry -> nothing left.
     assert.throws(() => impl({}), /cannot locate/)
   } finally {
     rmSync(dir, { recursive: true, force: true })

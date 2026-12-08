@@ -126,10 +126,14 @@ function resolveElectronPathImpl(inputs: ElectronPathInputs): string {
     const exe = inputs.execPath
     if (typeof exe === 'string' && exe.length > 0 && existsSync(exe) && isBareElectron(exe)) return exe
   }
-  // 5. Last resort for bare-Electron hosts: walk the process ancestry (the
-  //    plugin may run in a child Node process of an Electron main process).
-  const hostExe = inputs.ancestry()
-  if (hostExe !== undefined) return hostExe
+  // 5. Last resort for child Node processes of bare-Electron hosts. When this process already
+  //    is Electron, step 4 has given the only relevant answer: walking ancestors can rediscover
+  //    the same packaged executable but never make it spawnable, and on Windows each hop is a
+  //    PowerShell CIM query.
+  if (!inputs.inElectron) {
+    const hostExe = inputs.ancestry()
+    if (hostExe !== undefined) return hostExe
+  }
   throw new Error(
     'dsh-builtin-browser: cannot locate a spawnable Electron binary. ' +
     'The standalone Electron channel prepares that binary automatically when selected; right after ' +

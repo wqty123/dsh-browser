@@ -5,6 +5,7 @@ import { declaredBrowserSurface } from '../host/surface-state.ts'
 import { compileCapabilityInventory } from './capability-inventory.ts'
 import type { CapabilityInventory } from './contracts.ts'
 import { collectCompatibilityFacts } from './collect-facts.ts'
+import { compatibilityHostProbes } from './host-probes.ts'
 import { compileCompatibilityDecisions } from './decision-compiler.ts'
 import { readSettingsFacts } from './settings-facts.ts'
 import { SettingsExecutionAuthority, type ExecutionAuthority } from './execution-authority.ts'
@@ -17,34 +18,37 @@ export type { ToolProjectionEntry } from './tool-projection.ts'
 
 
 const compatibilityFactListeners = new Set<() => void>()
-let factsNotificationDepth = 0
-let factsNotificationInventoryComputed = false
-let factsNotificationInventory: CapabilityInventory | undefined
+let factsGeneration = 0
+let factsInventoryKey: { readonly generation: number; readonly probes: unknown } | undefined
+let factsInventoryComputed = false
+let factsInventory: CapabilityInventory | undefined
 
-/** One machine probe shared by every runtime refreshing for the same facts-change notification. */
+/**
+ * Machine facts have one owner per generation. Every runtime already treats them as unchanged
+ * until the next facts-change notification, so independent startup readers must share one probe
+ * rather than repeat the same process-tree/filesystem scan once per consumer.
+ */
 function compatibilityInventoryForFactsRefresh(): CapabilityInventory | undefined {
-  if (factsNotificationDepth === 0) return compatibilityInventory()
-  if (!factsNotificationInventoryComputed) {
-    factsNotificationInventory = compatibilityInventory()
-    factsNotificationInventoryComputed = true
+  const probes = compatibilityHostProbes()
+  if (factsInventoryKey?.generation !== factsGeneration || factsInventoryKey.probes !== probes) {
+    factsInventoryKey = { generation: factsGeneration, probes }
+    factsInventoryComputed = false
+    factsInventory = undefined
   }
-  return factsNotificationInventory
+  if (!factsInventoryComputed) {
+    factsInventory = compatibilityInventory()
+    factsInventoryComputed = true
+  }
+  return factsInventory
 }
 
 /** Notify registered tool runtimes that host/carrier facts may have changed after startup. */
 export function notifyCompatibilityFactsChanged(): void {
-  factsNotificationDepth++
-  if (factsNotificationDepth === 1) factsNotificationInventoryComputed = false
-  try {
-    for (const listener of [...compatibilityFactListeners]) {
-      try { listener() } catch { /* One runtime must not prevent the others from refreshing. */ }
-    }
-  } finally {
-    factsNotificationDepth--
-    if (factsNotificationDepth === 0) {
-      factsNotificationInventoryComputed = false
-      factsNotificationInventory = undefined
-    }
+  factsGeneration += 1
+  factsInventoryComputed = false
+  factsInventory = undefined
+  for (const listener of [...compatibilityFactListeners]) {
+    try { listener() } catch { /* One runtime must not prevent the others from refreshing. */ }
   }
 }
 
