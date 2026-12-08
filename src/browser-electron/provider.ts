@@ -37,24 +37,23 @@ const DEAD_REFERENCE_TAB_RETRY_MS = 15_000
  * behind a busy loop or a never-settling promise; terminating kills the
  * running script so subsequent commands are not stuck forever. The promise is
  * returned so recovery can sequence its probe after the interrupt; callers that
- * only need a best-effort interrupt may ignore it. Capped at
- * MAX_PENDING_TERMINATIONS per view to prevent unbounded pending entries
- * when the child is truly stuck.
+ * only need a best-effort interrupt may ignore it. A view shares one in-flight
+ * interrupt rather than queueing duplicates.
  * @param handle - the view handle to terminate in.
  * @returns settlement of the best-effort termination attempt; interrupt failure is contained.
  */
-const pendingTerminations = new WeakMap<ElectronViewHandle, number>()
-
-const MAX_PENDING_TERMINATIONS = 3
+const pendingTerminations = new WeakMap<ElectronViewHandle, Promise<void>>()
 
 function terminatePage(handle: ElectronViewHandle): Promise<void> {
-  const count = pendingTerminations.get(handle) ?? 0
-  if (count >= MAX_PENDING_TERMINATIONS) return Promise.resolve()
-  pendingTerminations.set(handle, count + 1)
-  const termination = handle.sendCommand('Runtime.terminateExecution', undefined, { present: false, initialize: false }).finally(() => {
-    pendingTerminations.set(handle, Math.max(0, (pendingTerminations.get(handle) ?? 1) - 1))
+  const pending = pendingTerminations.get(handle)
+  if (pending !== undefined) return pending
+  const termination = handle.sendCommand('Runtime.terminateExecution', undefined, { present: false, initialize: false })
+    .then(() => undefined, () => undefined)
+  pendingTerminations.set(handle, termination)
+  void termination.finally(() => {
+    if (pendingTerminations.get(handle) === termination) pendingTerminations.delete(handle)
   })
-  return termination.then(() => undefined, () => undefined)
+  return termination
 }
 
 /**
