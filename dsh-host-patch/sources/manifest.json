@@ -71,6 +71,22 @@
     "bytes": 4592,
     "sha256": "50de8256c62dece57d6f2bdc3e1fc00dab5200255b893e3ab0a2cf3d688e0306"
   },
+  "main/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
+    "bytes": 18948,
+    "sha256": "c80399e6a07dc2a221918ba4d2d7feee8e3252a4633c6ced461984038eeddf0f"
+  },
+  "main/0020-fix-desktop-bound-sidebar-guest-renderer-teardown.patch": {
+    "bytes": 3353,
+    "sha256": "1e8cfb5ddab14faefa1786f6e53388878e60ecb91e7b91190d386786ba8361d1"
+  },
+  "main/0021-fix-desktop-recover-wedged-native-sidebar-views.patch": {
+    "bytes": 7894,
+    "sha256": "2436099989a3b837e2af03b21a43a9c5f42e8cce6cc44681b9684dd0ea6b700e"
+  },
+  "main/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch": {
+    "bytes": 1582,
+    "sha256": "ad7febc43a932a01008da4422f32ed1c90bb1b723ed52ae2e267683411877c61"
+  },
   "rc3/0001-feat-sidebar-right-add-session-rendering-holds.patch": {
     "bytes": 38912,
     "sha256": "6cb2454dbc8b521020dc0ab2d86fb9cc3525c879fcfb6448630428ca1cd1fd06"
@@ -142,6 +158,22 @@
   "rc3/0018-fix-sidebar-right-follow-animated-native-slot-placem.patch": {
     "bytes": 4592,
     "sha256": "04791b3c7166855d101891784d1cf8f5ec3e6c1b47e4aa707a8605e646f817a7"
+  },
+  "rc3/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
+    "bytes": 18948,
+    "sha256": "e7fb7741642d87438c4f363a497c24f4c8a92d7021e1773709005e4b47602585"
+  },
+  "rc3/0020-fix-desktop-bound-sidebar-guest-renderer-teardown.patch": {
+    "bytes": 3353,
+    "sha256": "09ea61c3cb65873458c23173f2d3048f73d437cb972b5b61296ba276fca72bb9"
+  },
+  "rc3/0021-fix-desktop-recover-wedged-native-sidebar-views.patch": {
+    "bytes": 7894,
+    "sha256": "0a7d3f0bed44d5ef9f6564fb100fbd1046f1e33a7811bd7e4eb9dca1b6fb5d7e"
+  },
+  "rc3/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch": {
+    "bytes": 1582,
+    "sha256": "5636d40acfed209a19281dce3b9204013ae1afc64444d87550dec4c69f31d4f9"
   },
   "rc5/0001-feat-sidebar-right-add-session-rendering-holds.patch": {
     "bytes": 38912,
@@ -215,16 +247,20 @@
     "bytes": 4592,
     "sha256": "b2f528e28f8016d2763e1cbc705f2c38fdc0956184861173874e7f36d1a67f5c"
   },
-  "main/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
-    "bytes": 18948,
-    "sha256": "c80399e6a07dc2a221918ba4d2d7feee8e3252a4633c6ced461984038eeddf0f"
-  },
-  "rc3/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
-    "bytes": 18948,
-    "sha256": "e7fb7741642d87438c4f363a497c24f4c8a92d7021e1773709005e4b47602585"
-  },
   "rc5/0019-feat-desktop-capture-native-sidebar-credential-candi.patch": {
     "bytes": 18948,
     "sha256": "8d2179011c14a4a3930cd24552cab867c2228611ff9d6d4095f33a0417558285"
+  },
+  "rc5/0020-fix-desktop-bound-sidebar-guest-renderer-teardown.patch": {
+    "bytes": 3353,
+    "sha256": "497b46feedbac8c38f32d4e92aeb95806f164da3230d1cd974af66396b5af5db"
+  },
+  "rc5/0021-fix-desktop-recover-wedged-native-sidebar-views.patch": {
+    "bytes": 7894,
+    "sha256": "35d64aa0b569b0fdbab26baf4f80c9379075f9d572514e03e92ff04b1df968d6"
+  },
+  "rc5/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch": {
+    "bytes": 1582,
+    "sha256": "106ba742429eb44f318130a1a820206801b87bab853084f35ea6a782f6daeda2"
   }
 }

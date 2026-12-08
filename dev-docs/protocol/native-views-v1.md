@@ -73,7 +73,7 @@ export interface DesktopNativeViews {
 | `attach(lease, slot)` | Method | Binds the acquired `lease` to the admitted `SidebarNativeSlot`. Host validates renderer identity, Session admission, matching slot, and live lease. |
 | `command(lease, method, params?)` | Method | Executes an allowlisted CDP command against the leased native view. Host rejects disallowed commands and stale document generations before CDP dispatch. |
 | `onState(lease, listener)` | Method | Subscribes to `DesktopNativeState` transitions for `lease`. Returns an unsubscribe function `() => void`. |
-| `release(lease)` | Method | Destroys the native guest and revokes `lease`. Must resolve after destruction and be idempotent. |
+| `release(lease)` | Method | Detaches ownership and revokes `lease` immediately, publishes `closed`, and resolves once that logical release is complete. Physical renderer teardown continues in the background and must not gate logical recovery; its failures are host diagnostics. Must be idempotent. |
 
 ### Optional Members
 
@@ -120,8 +120,9 @@ For adopted native child tabs (`childTabs` protocol 2), an observed URL of `'abo
 | `Page.getNavigationHistory` | none | Read `{ currentIndex, entries: { id: number }[] }` for back/forward state and history navigation. |
 | `Page.navigateToHistoryEntry` | `{ entryId: number }` | Implement `goBack()` and `goForward()`. |
 | `Runtime.evaluate` | `{ expression: string, returnByValue: true, awaitPromise?: true }` | Observe `{ url, title }` on `'document'` events and drive the reference overlay. |
+| `Runtime.terminateExecution` | none | Recovery control plane. It is admitted before document acknowledgement, is not generation-bound, and is not serialized behind the page execution it interrupts. |
 
-On the main-process side, the host's CDP allowlist additionally supports `Storage.setCookies` translated to `Network.setCookies` on the native guest's debugger session for scoped auth restoration (denying cross-workspace browser-context selectors and malformed envelopes; `dev-docs/pr64-native-views.md`).
+Ordinary native commands remain serialized per lease until their underlying debugger effect settles, even when the caller-visible command has already timed out; a late page effect must not overtake recovery or a later operation. On the main-process side, the host's CDP allowlist additionally supports `Storage.setCookies` translated to `Network.setCookies` on the native guest's debugger session for scoped auth restoration (denying cross-workspace browser-context selectors and malformed envelopes; `dev-docs/pr64-native-views.md`).
 
 ## 6. Main-Extension Scoped Guest Capability (`browserGuests`)
 

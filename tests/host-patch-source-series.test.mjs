@@ -27,7 +27,7 @@ test('main upstream patch series is manifest-verified, renumbered and capability
   assert.equal(metadata.patches.length, series.releases.main.patches.length)
   assert.deepEqual(metadata.patches.map(patch => patch.capabilityLevel), [
     'L1', 'L1', 'L1', 'L3', 'L1', 'L3', 'L2', 'L4', 'L4', 'L1',
-    'L2', 'L2', 'L2', 'L2', 'L2', 'L2', 'L2', 'L3', 'L5',
+    'L2', 'L2', 'L2', 'L2', 'L2', 'L2', 'L2', 'L3', 'L5', 'L1', 'L3', 'L2',
   ])
   assert.equal(metadata.patches[2].subject, 'feat(desktop): report resolved and running main-extension status')
   const total = metadata.patches.length
@@ -35,6 +35,15 @@ test('main upstream patch series is manifest-verified, renumbered and capability
     const text = readFileSync(join(output, patch.file), 'utf8')
     assert.ok(text.includes(`Subject: [PATCH ${String(index + 1).padStart(2, '0')}/${total}]`), patch.file)
     assert.ok(!text.includes(`/18]`), 'stale total must not survive renumbering')
+  }
+})
+
+test('every source series carries the lifecycle recovery fixes represented in the runtime patch', () => {
+  for (const [release, entry] of Object.entries(series.releases)) {
+    const text = entry.patches.map(patch => gunzipSync(readFileSync(new URL(patch.file, root))).toString('utf8')).join('\n')
+    for (const required of ['force.ref()', 'forcefullyCrashRenderer', 'documentIndependentMethods', 'Logical closure must not wait for renderer teardown']) {
+      assert.ok(text.includes(required), `${release} source series carries ${required}`)
+    }
   }
 })
 

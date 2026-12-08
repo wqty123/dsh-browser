@@ -3,7 +3,7 @@
   "releases": {
     "main": {
       "baseCommit": "2e39e70496aa02986ca6a820c5d497e816b69d7e",
-      "sourceCommit": "afc72358c61cb8ab232d0c11e8943edb5c94ae3e",
+      "sourceCommit": "818c2114439e66c4f430cb9d1e6c6c8a52cd6fe3",
       "patches": [
         {
           "file": "main/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -80,6 +80,18 @@
         {
           "file": "main/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz",
           "commit": "afc72358c61cb8ab232d0c11e8943edb5c94ae3e"
+        },
+        {
+          "file": "main/0020-fix-desktop-bound-sidebar-guest-renderer-teardown.patch.gz",
+          "commit": "1800871779ee360fe553e7bbc279de7a0622f0cc"
+        },
+        {
+          "file": "main/0021-fix-desktop-recover-wedged-native-sidebar-views.patch.gz",
+          "commit": "c60c8bf7e9082d03b9f7108998f003f4b3a0418c"
+        },
+        {
+          "file": "main/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch.gz",
+          "commit": "818c2114439e66c4f430cb9d1e6c6c8a52cd6fe3"
         }
       ],
       "fixture": {
@@ -88,11 +100,11 @@
         "sha256": "214c7503cd3ed3a6ec760c0dab93308e1035f52c48004f8d19a08489b19f5ca9"
       },
       "baseTree": "4fbe028266d089667f10986bffed8780826f19c6",
-      "sourceTree": "2039e8c3146ec4f1aa7187a8a07f2b0f27ba9206"
+      "sourceTree": "9c1b96bba3ddbfa92e56228e3e269df0ef085fd3"
     },
     "rc3": {
       "baseCommit": "38a6a5c965aa99ab525161efb7cc5cf1fe62fced",
-      "sourceCommit": "adbd465099a083c4f2f48a66036ef530f079f016",
+      "sourceCommit": "cab0b3fe56dd80e1fc1307c0dcbe09b06675a89c",
       "patches": [
         {
           "file": "rc3/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -169,6 +181,18 @@
         {
           "file": "rc3/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz",
           "commit": "adbd465099a083c4f2f48a66036ef530f079f016"
+        },
+        {
+          "file": "rc3/0020-fix-desktop-bound-sidebar-guest-renderer-teardown.patch.gz",
+          "commit": "8cc97f91c47cc0d53f9ba208193243d3bf189028"
+        },
+        {
+          "file": "rc3/0021-fix-desktop-recover-wedged-native-sidebar-views.patch.gz",
+          "commit": "ebd537b35dff201df6376aa095379070f5f61c4a"
+        },
+        {
+          "file": "rc3/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch.gz",
+          "commit": "cab0b3fe56dd80e1fc1307c0dcbe09b06675a89c"
         }
       ],
       "fixture": {
@@ -177,11 +201,11 @@
         "sha256": "bc597312bb8097636604398e866af0869c9feeff2cc808a14b853ffdd4d4a5f1"
       },
       "baseTree": "77ab54bbce37988207baa603b1d39aa9db9aeaaa",
-      "sourceTree": "0ef1dd6db57dc13bc825374e5f6769620a65543d"
+      "sourceTree": "de6bf4e8040b89f30ce2492c7586d475517dab3f"
     },
     "rc5": {
       "baseCommit": "9c2670d3bce5275e0d1610272958121af87787bb",
-      "sourceCommit": "5c681b857118d3f3d218c33615f5d373477fa19f",
+      "sourceCommit": "41b35b75da62a8d3f5ff871fe6a077f34b102441",
       "patches": [
         {
           "file": "rc5/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -258,6 +282,18 @@
         {
           "file": "rc5/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz",
           "commit": "5c681b857118d3f3d218c33615f5d373477fa19f"
+        },
+        {
+          "file": "rc5/0020-fix-desktop-bound-sidebar-guest-renderer-teardown.patch.gz",
+          "commit": "78962367d1a5183de2f0909da944d0fea1fb2614"
+        },
+        {
+          "file": "rc5/0021-fix-desktop-recover-wedged-native-sidebar-views.patch.gz",
+          "commit": "729e8ac2fda39384540f45742294a05018713e5d"
+        },
+        {
+          "file": "rc5/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch.gz",
+          "commit": "41b35b75da62a8d3f5ff871fe6a077f34b102441"
         }
       ],
       "fixture": {
@@ -266,7 +302,7 @@
         "sha256": "4d56b235a252f3e877b50ad63d4b3a4f3b6ecb122d6493d531f7747bac7f2da1"
       },
       "baseTree": "6ec0fcdcaf38bdf8ffa6675e30b036dc104a1ece",
-      "sourceTree": "d799c2471577df61c15a4a478a7ccb3405da5742"
+      "sourceTree": "da00843ead8f25a6d3873f505134993ad7f949a2"
     }
   }
 }

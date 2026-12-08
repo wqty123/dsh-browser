@@ -19,6 +19,7 @@ export interface DesktopNativeViews {
   attach(lease: DesktopNativeLease, slot: SidebarNativeSlot): Promise<void>
   command(lease: DesktopNativeLease, method: string, params?: object): Promise<object>
   onState(lease: DesktopNativeLease, listener: (state: DesktopNativeState) => void): () => void
+  /** Logically revokes the lease and publishes closure; physical renderer teardown is asynchronous. */
   release(lease: DesktopNativeLease): Promise<void>
 }
 
