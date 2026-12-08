@@ -3,7 +3,7 @@
   "releases": {
     "main": {
       "baseCommit": "2e39e70496aa02986ca6a820c5d497e816b69d7e",
-      "sourceCommit": "8402a26f786c043fd0afcabb5ebd91950f2c16b6",
+      "sourceCommit": "787c8b3f806f90d964bfcd61caa443b8f3ed1a5b",
       "patches": [
         {
           "file": "main/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -83,15 +83,15 @@
         },
         {
           "file": "main/0020-fix-desktop-separate-sidebar-guest-release-from-teardown.patch.gz",
-          "commit": "0acfc981a9977dcf3140e4dafbd580a34c0b8b9f"
+          "commit": "92dc79a2e4493a7a2bf2d0d468d6ba3e4b9a55ab"
         },
         {
           "file": "main/0021-fix-desktop-recover-wedged-native-sidebar-views.patch.gz",
-          "commit": "6ab5b46dc45b24ee63a94f2ea4b138b709bfbbdd"
+          "commit": "a93a380b7393d3e11de74277ca860d2eee39992b"
         },
         {
           "file": "main/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch.gz",
-          "commit": "8402a26f786c043fd0afcabb5ebd91950f2c16b6"
+          "commit": "787c8b3f806f90d964bfcd61caa443b8f3ed1a5b"
         }
       ],
       "fixture": {
@@ -100,11 +100,11 @@
         "sha256": "214c7503cd3ed3a6ec760c0dab93308e1035f52c48004f8d19a08489b19f5ca9"
       },
       "baseTree": "4fbe028266d089667f10986bffed8780826f19c6",
-      "sourceTree": "f714faf3445bcfa9f6ba24465c5c78f848d36456"
+      "sourceTree": "c67b2ee303fd2fe18bed96a5e377acaca5058f3c"
     },
     "rc3": {
       "baseCommit": "38a6a5c965aa99ab525161efb7cc5cf1fe62fced",
-      "sourceCommit": "28dd5914009fb1825693261c095c75ff4d4e9d77",
+      "sourceCommit": "29a08d147b6e60056a4e9f141635cb7a9bb94a12",
       "patches": [
         {
           "file": "rc3/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -184,15 +184,15 @@
         },
         {
           "file": "rc3/0020-fix-desktop-separate-sidebar-guest-release-from-teardown.patch.gz",
-          "commit": "867d40333b1e98a5b45dbf51dc2febbf77c3afc7"
+          "commit": "b279cd36fa55e4e595f5091d2c47b0921580d8f2"
         },
         {
           "file": "rc3/0021-fix-desktop-recover-wedged-native-sidebar-views.patch.gz",
-          "commit": "a17df0c5503930d4b3ab4726cc7f5b61137de644"
+          "commit": "a19fef04aff0740ff5a568e92d10031ea33b2eb0"
         },
         {
           "file": "rc3/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch.gz",
-          "commit": "28dd5914009fb1825693261c095c75ff4d4e9d77"
+          "commit": "29a08d147b6e60056a4e9f141635cb7a9bb94a12"
         }
       ],
       "fixture": {
@@ -201,11 +201,11 @@
         "sha256": "bc597312bb8097636604398e866af0869c9feeff2cc808a14b853ffdd4d4a5f1"
       },
       "baseTree": "77ab54bbce37988207baa603b1d39aa9db9aeaaa",
-      "sourceTree": "5bb420e9e802ed83c553fe5ccba6b48eed3a37e6"
+      "sourceTree": "568a248a03515c8e01d307c440008e3b755f6c7d"
     },
     "rc5": {
       "baseCommit": "9c2670d3bce5275e0d1610272958121af87787bb",
-      "sourceCommit": "e89330e491f5d9a829442b100cb87f952f075b17",
+      "sourceCommit": "0474ce7a67217bcda152e367c9bc16d37415c2c4",
       "patches": [
         {
           "file": "rc5/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -285,15 +285,15 @@
         },
         {
           "file": "rc5/0020-fix-desktop-separate-sidebar-guest-release-from-teardown.patch.gz",
-          "commit": "80b6f734561a2485ea8afc89abf06a9486dde70a"
+          "commit": "8504988b8bf87cd6c3aeb2dc01e786ac038f22d3"
         },
         {
           "file": "rc5/0021-fix-desktop-recover-wedged-native-sidebar-views.patch.gz",
-          "commit": "16c2e8e2d8377d2fb487345c5c4b655a12f3b00b"
+          "commit": "5aa56c7a2f027f9bb815a046dbffb43a9c80c99d"
         },
         {
           "file": "rc5/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch.gz",
-          "commit": "e89330e491f5d9a829442b100cb87f952f075b17"
+          "commit": "0474ce7a67217bcda152e367c9bc16d37415c2c4"
         }
       ],
       "fixture": {
@@ -302,7 +302,7 @@
         "sha256": "4d56b235a252f3e877b50ad63d4b3a4f3b6ecb122d6493d531f7747bac7f2da1"
       },
       "baseTree": "6ec0fcdcaf38bdf8ffa6675e30b036dc104a1ece",
-      "sourceTree": "e5874e12dca2d5e02f5a68cc638c94e618f533dd"
+      "sourceTree": "d19430c0bdb02bd31d7082f11ad0389276e28004"
     }
   }
 }

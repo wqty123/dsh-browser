@@ -76,16 +76,16 @@
     "sha256": "c80399e6a07dc2a221918ba4d2d7feee8e3252a4633c6ced461984038eeddf0f"
   },
   "main/0020-fix-desktop-separate-sidebar-guest-release-from-teardown.patch": {
-    "bytes": 2725,
-    "sha256": "e7b61acb90229dc2f9093270c7bb3f9459c213f4097f0a63ad31df9e7cd337a8"
+    "bytes": 3194,
+    "sha256": "a9e6dcdbfd3de12b0bd9198283303c8f22041e9eea245340a85a6516f8e0fe0e"
   },
   "main/0021-fix-desktop-recover-wedged-native-sidebar-views.patch": {
     "bytes": 7894,
-    "sha256": "5b6ba3e9cea055b5e66d13f82baedc1f0f31b06050fcde2f9d9d3ec92295bbf6"
+    "sha256": "d5bb14bfc7e5cd10824097968b49e09e74f334cbd3ffd14615d9ca96fbbd8c51"
   },
   "main/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch": {
     "bytes": 1582,
-    "sha256": "501a054add14ef5369b4aafbbbe6f0686371afb2b5beeafb44920f8df2e16ba9"
+    "sha256": "8198462fcd6d18942db1a3b60bae9da5715ee69bd96792b272e2ee1f290ac2f5"
   },
   "rc3/0001-feat-sidebar-right-add-session-rendering-holds.patch": {
     "bytes": 38912,
@@ -164,16 +164,16 @@
     "sha256": "e7fb7741642d87438c4f363a497c24f4c8a92d7021e1773709005e4b47602585"
   },
   "rc3/0020-fix-desktop-separate-sidebar-guest-release-from-teardown.patch": {
-    "bytes": 2725,
-    "sha256": "7bff76fc62a861124572b24a2e7378d851d59b4479f8007fabc46f7bbb306aba"
+    "bytes": 3194,
+    "sha256": "2912a2feab3037f3294ef1685ffe3642c6b38d5969e46a85d2c33040adf26f72"
   },
   "rc3/0021-fix-desktop-recover-wedged-native-sidebar-views.patch": {
     "bytes": 7894,
-    "sha256": "7f663a0f791b3140501f023738d476521c79e73b2b3d17c35bd5f1687cd4ee70"
+    "sha256": "15b73e85272f8eedf5346470ae5650a0aba4fc7920d070ce0b7d0cf2710146d0"
   },
   "rc3/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch": {
     "bytes": 1582,
-    "sha256": "d83d6e828e76f62b99a4e21b0169d705bfd65abae6a65fe6bfd8fc6ac0b0e837"
+    "sha256": "16872eb5e2b5c1fbc5a612d195f8704d3003c20c6e69c94e6c4b82712d0fcffd"
   },
   "rc5/0001-feat-sidebar-right-add-session-rendering-holds.patch": {
     "bytes": 38912,
@@ -252,15 +252,15 @@
     "sha256": "8d2179011c14a4a3930cd24552cab867c2228611ff9d6d4095f33a0417558285"
   },
   "rc5/0020-fix-desktop-separate-sidebar-guest-release-from-teardown.patch": {
-    "bytes": 2725,
-    "sha256": "92a0dd0b4430b1615c1d831c38646c198fbd0e70364eeddabd86ae9a0b7f65e5"
+    "bytes": 3194,
+    "sha256": "d8cc55930f96e16c72767a6f847d1e2d8704c18a8d10ebc1751be07a7f7cc76f"
   },
   "rc5/0021-fix-desktop-recover-wedged-native-sidebar-views.patch": {
     "bytes": 7894,
-    "sha256": "79c52c03c35143506db6f7288241408afe940799c4d83759fad3444038ead167"
+    "sha256": "8573157fe70cdb669cd5c9294d8dbb5816216246b18aebe4c378153a93b60962"
   },
   "rc5/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch": {
     "bytes": 1582,
-    "sha256": "3485c19a816ed1e5e77d911c9c0e8867faf759529f7a5edbcab46e4e0d9c086d"
+    "sha256": "e435557b7761b3b027d00b4f0f065ebb0787299698f1c5e34ceca6031f3d49aa"
   }
 }
