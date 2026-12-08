@@ -155,6 +155,30 @@ test('late command effects cannot overwrite a later command on the same page', a
   }
 })
 
+test('a queued command whose deadline expires is never dispatched', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+  const { guest, seen } = page(77)
+  let finishFirst
+  guest.debugger.sendCommand = (method, params) => {
+    seen.cdp.push({ method, params })
+    if (params?.expression === 'first') return new Promise(resolve => { finishFirst = () => resolve({}) })
+    return Promise.resolve({})
+  }
+  const first = sendCdp(77, 'Runtime.evaluate', { expression: 'first' }, undefined, Date.now() + 60_000)
+  const expired = sendCdp(77, 'Runtime.evaluate', { expression: 'expired' }, undefined, Date.now() + 10_000)
+  await Promise.resolve()
+  await Promise.resolve()
+  t.mock.timers.tick(10_000)
+  finishFirst()
+  await first
+  await assert.rejects(expired, error => {
+    assert.equal(error.code, 'BROWSER_CDP_TIMEOUT')
+    assert.match(error.message, /expired while queued and was not dispatched/)
+    return true
+  })
+  assert.deepEqual(seen.cdp.map(entry => entry.params.expression), ['first'])
+})
+
 test('terminateExecution bypasses a hung page command so quarantine recovery can complete', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const { guest, seen } = page(76)

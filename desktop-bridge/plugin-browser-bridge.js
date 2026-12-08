@@ -366,6 +366,9 @@ async function sendCdp(id, method, params, checkCurrent, deadline) {
     checkCurrent?.()
     const current = guestById(id)
     if (current !== guest || current.isDestroyed()) throw new Error(`guest ${id} is not available`)
+    if (Number.isFinite(deadline) && Date.now() >= deadline) {
+      throw codedError('BROWSER_CDP_TIMEOUT', `cdp command ${method} on guest ${id} expired while queued and was not dispatched`)
+    }
     const running = dispatchCdp(current, method, params)
     effect = running.catch(() => undefined)
     return await answerCdp(id, method, running, deadline)
