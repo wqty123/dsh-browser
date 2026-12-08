@@ -37,3 +37,27 @@ test('a terminated page that answers again leaves quarantine without replacing i
   assert.deepEqual((await provider.listTabs(session))[0], before)
   await provider.close(session)
 })
+
+test('the quarantine probe starts only after the termination interrupt settles', async () => {
+  let finishTermination
+  const host = makeHost({
+    command: method => method === 'Runtime.terminateExecution'
+      ? new Promise(resolve => { finishTermination = () => resolve({}) })
+      : undefined,
+    evaluate: (_method, params) => params.expression.includes('while (true)') ? new Promise(() => {}) : undefined,
+  })
+  const provider = new ElectronBrowserProvider(host)
+  const session = await provider.open()
+  await provider.navigate(session, { url: 'https://example.com/' })
+
+  await assert.rejects(provider.execute(session, { script: 'while (true) {}', timeoutMs: 5 }), { code: 'BROWSER_EXECUTE_TIMEOUT' })
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve))
+  assert.equal(host.events.evaluates.includes('1'), false)
+
+  finishTermination()
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve))
+  assert.equal(host.events.evaluates.includes('1'), true)
+  const snapshot = await snapshotPage(provider, session)
+  assert.equal(snapshot.url, 'https://example.com/')
+  await provider.close(session)
+})

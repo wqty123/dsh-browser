@@ -35,23 +35,26 @@ const DEAD_REFERENCE_TAB_RETRY_MS = 15_000
  * Best-effort interrupt of a wedged page-script evaluation. `Runtime.evaluate`
  * with `awaitPromise` can hold the renderer (and the target's debugger queue)
  * behind a busy loop or a never-settling promise; terminating kills the
- * running script so subsequent commands are not stuck forever. Fire-and-forget:
- * if the interrupt itself hangs, it is ignored. Capped at
+ * running script so subsequent commands are not stuck forever. The promise is
+ * returned so recovery can sequence its probe after the interrupt; callers that
+ * only need a best-effort interrupt may ignore it. Capped at
  * MAX_PENDING_TERMINATIONS per view to prevent unbounded pending entries
  * when the child is truly stuck.
  * @param handle - the view handle to terminate in.
+ * @returns settlement of the best-effort termination attempt; interrupt failure is contained.
  */
 const pendingTerminations = new WeakMap<ElectronViewHandle, number>()
 
 const MAX_PENDING_TERMINATIONS = 3
 
-function terminatePage(handle: ElectronViewHandle): void {
+function terminatePage(handle: ElectronViewHandle): Promise<void> {
   const count = pendingTerminations.get(handle) ?? 0
-  if (count >= MAX_PENDING_TERMINATIONS) return
+  if (count >= MAX_PENDING_TERMINATIONS) return Promise.resolve()
   pendingTerminations.set(handle, count + 1)
-  void handle.sendCommand('Runtime.terminateExecution', undefined, { present: false, initialize: false }).finally(() => {
+  const termination = handle.sendCommand('Runtime.terminateExecution', undefined, { present: false, initialize: false }).finally(() => {
     pendingTerminations.set(handle, Math.max(0, (pendingTerminations.get(handle) ?? 1) - 1))
-  }).catch(() => {})
+  })
+  return termination.then(() => undefined, () => undefined)
 }
 
 /**
@@ -409,9 +412,13 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
       if (tab === undefined || tab.failure !== undefined) continue
       const failure = new BrowserError('browser: this guest stopped acknowledging operations and is quarantined while its responsiveness is verified; retry shortly, or close this tab or explicitly reset the session if it persists', 'BROWSER_GUEST_QUARANTINED')
       tab.failure = failure
-      terminatePage(handle)
-      const probe = handle.sendCommand('Runtime.evaluate', { expression: '1', returnByValue: true }, { present: false, initialize: false })
-      void withTimeout(probe, PROVIDER_TIMEOUTS.evaluation, undefined, 'browser: quarantine recovery probe timed out')
+      void terminatePage(handle)
+        .then(() => withTimeout(
+          handle.sendCommand('Runtime.evaluate', { expression: '1', returnByValue: true }, { present: false, initialize: false }),
+          PROVIDER_TIMEOUTS.evaluation,
+          undefined,
+          'browser: quarantine recovery probe timed out',
+        ))
         .then(() => { if (tab.failure === failure) tab.failure = undefined })
         .catch(() => {})
     }
