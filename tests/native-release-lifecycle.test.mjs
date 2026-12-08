@@ -42,7 +42,7 @@ function nativeViewsClass(timerApi = { setTimeout, clearTimeout }) {
   return patchedRegion('native-views', context, 'DesktopNativeViews').DesktopNativeViews
 }
 
-function browserGuestsClass(setTimeoutImpl) {
+function browserGuestsClass(setTimeoutImpl = setTimeout) {
   const context = vm.createContext({
     HarnessError: harnessError(),
     console,
@@ -111,45 +111,25 @@ test('native release closes the lease before wedged renderer teardown settles', 
   await assert.rejects(service.release({ isDestroyed: () => false }, lease), /BROWSER_OWNER_UNKNOWN/)
 })
 
-test('guest release force-crashes only a renderer that ignores close', async () => {
-  let forceClose
-  const DesktopBrowserGuests = browserGuestsClass((callback, delay) => {
-    assert.equal(delay, 1e3)
-    forceClose = callback
-    return {}
-  })
+test('guest release revokes the lease without waiting for renderer destruction', async () => {
+  const DesktopBrowserGuests = browserGuestsClass()
   const owner = {}
-  let destroyed = false
-  let destroyListener
   const guest = {
     closes: 0,
-    crashes: 0,
-    isDestroyed: () => destroyed,
-    once: (event, listener) => { if (event === 'destroyed') destroyListener = listener },
+    isDestroyed: () => false,
+    once: () => {},
     close: options => {
       assert.equal(options?.waitForBeforeUnload, false)
       guest.closes += 1
     },
-    forcefullyCrashRenderer: () => { guest.crashes += 1 },
   }
   const service = new DesktopBrowserGuests(() => undefined)
   service.leases.set('lease', { owner, partition: 'partition', attached: true, guest })
 
-  let settled = false
-  const release = service.release(owner, 'lease').then(() => { settled = true })
-  await Promise.resolve()
+  await service.release(owner, 'lease')
+
   assert.equal(service.leases.has('lease'), false)
   assert.equal(guest.closes, 1)
-  assert.equal(guest.crashes, 0)
-  assert.equal(settled, false)
-
-  forceClose()
-  assert.equal(guest.crashes, 1)
-  assert.equal(guest.closes, 2)
-  destroyed = true
-  destroyListener()
-  await release
-  assert.equal(settled, true)
 })
 
 test('native terminateExecution is recovery control plane before document acknowledgement', async () => {

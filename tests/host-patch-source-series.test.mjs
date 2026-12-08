@@ -41,9 +41,10 @@ test('main upstream patch series is manifest-verified, renumbered and capability
 test('every source series carries the lifecycle recovery fixes represented in the runtime patch', () => {
   for (const [release, entry] of Object.entries(series.releases)) {
     const text = entry.patches.map(patch => gunzipSync(readFileSync(new URL(patch.file, root))).toString('utf8')).join('\n')
-    for (const required of ['force.ref()', 'forcefullyCrashRenderer', 'documentIndependentMethods', 'Logical closure must not wait for renderer teardown']) {
+    for (const required of ['force.ref()', 'documentIndependentMethods', 'Logical closure must not wait for renderer teardown', 'release revokes the lease without waiting for renderer destruction']) {
       assert.ok(text.includes(required), `${release} source series carries ${required}`)
     }
+    assert.equal(text.includes('forcefullyCrashRenderer'), false, `${release} never crashes a shared renderer process to close one lease`)
   }
 })
 

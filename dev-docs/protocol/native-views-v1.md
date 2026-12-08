@@ -131,7 +131,7 @@ When a desktop host integrates with `desktop-bridge/plugin-browser-bridge.js`, m
 - `snapshot()`: returns active native guest records `{ lease, scope, url, title, state }`.
 - `command(scope, lease, method, params)`: sends a scoped CDP command.
 - `fetch(scope, lease, url, signal)`: performs a scoped fetch within the guest's session.
-- `release(scope, lease)`: releases the guest.
+- `release(scope, lease)`: logically revokes the guest lease; physical teardown is asynchronous.
 
 ## 7. Lease Revocation, Retries, and Error Semantics
 

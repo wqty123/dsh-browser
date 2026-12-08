@@ -35,6 +35,8 @@ interface SidebarBrowserHost {
 
 `SidebarGuestLease` is an opaque branded value. `acquire` must bind the lease to an authenticated primary application frame, a workspace identity chosen by the host, and a storage partition chosen by the host. Renderer input may identify the workspace, but must not choose raw partition strings or file paths.
 
+`release` is logical ownership revocation, not a promise that a renderer process has already exited. It must revoke the lease and resolve once close has been initiated; physical teardown continues under host ownership. A host must never force-crash a renderer process shared with another live page merely to close one lease, because that would destroy the unrelated page with it.
+
 Errors must be structured and stable (`BROWSER_GUEST_CLOSED`, `BROWSER_PERSISTENT_SESSION_UNAVAILABLE`, capability-specific unavailable codes). Exceptions alone are not a compatibility contract.
 
 ## Rendering holds
@@ -67,7 +69,7 @@ Credential capture and fill are high-risk capabilities and must not be part of L
 `protocolVersion` is additive-only within a major version. Removing a member, changing synchronous denial semantics, or weakening authentication requires a new major version. Hosts should publish machine-readable conformance results covering:
 
 - lease isolation across workspaces and `DSH_HOME` values;
-- release and crash cleanup;
+- logical release completion, crash cleanup, and shared-process ownership;
 - rendering-hold release on errors;
 - persistent storage restore before first use;
 - child-tab denial without window creation;

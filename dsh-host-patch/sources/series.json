@@ -3,7 +3,7 @@
   "releases": {
     "main": {
       "baseCommit": "2e39e70496aa02986ca6a820c5d497e816b69d7e",
-      "sourceCommit": "818c2114439e66c4f430cb9d1e6c6c8a52cd6fe3",
+      "sourceCommit": "8402a26f786c043fd0afcabb5ebd91950f2c16b6",
       "patches": [
         {
           "file": "main/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -82,16 +82,16 @@
           "commit": "afc72358c61cb8ab232d0c11e8943edb5c94ae3e"
         },
         {
-          "file": "main/0020-fix-desktop-bound-sidebar-guest-renderer-teardown.patch.gz",
-          "commit": "1800871779ee360fe553e7bbc279de7a0622f0cc"
+          "file": "main/0020-fix-desktop-separate-sidebar-guest-release-from-teardown.patch.gz",
+          "commit": "0acfc981a9977dcf3140e4dafbd580a34c0b8b9f"
         },
         {
           "file": "main/0021-fix-desktop-recover-wedged-native-sidebar-views.patch.gz",
-          "commit": "c60c8bf7e9082d03b9f7108998f003f4b3a0418c"
+          "commit": "6ab5b46dc45b24ee63a94f2ea4b138b709bfbbdd"
         },
         {
           "file": "main/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch.gz",
-          "commit": "818c2114439e66c4f430cb9d1e6c6c8a52cd6fe3"
+          "commit": "8402a26f786c043fd0afcabb5ebd91950f2c16b6"
         }
       ],
       "fixture": {
@@ -100,11 +100,11 @@
         "sha256": "214c7503cd3ed3a6ec760c0dab93308e1035f52c48004f8d19a08489b19f5ca9"
       },
       "baseTree": "4fbe028266d089667f10986bffed8780826f19c6",
-      "sourceTree": "9c1b96bba3ddbfa92e56228e3e269df0ef085fd3"
+      "sourceTree": "f714faf3445bcfa9f6ba24465c5c78f848d36456"
     },
     "rc3": {
       "baseCommit": "38a6a5c965aa99ab525161efb7cc5cf1fe62fced",
-      "sourceCommit": "cab0b3fe56dd80e1fc1307c0dcbe09b06675a89c",
+      "sourceCommit": "28dd5914009fb1825693261c095c75ff4d4e9d77",
       "patches": [
         {
           "file": "rc3/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -183,16 +183,16 @@
           "commit": "adbd465099a083c4f2f48a66036ef530f079f016"
         },
         {
-          "file": "rc3/0020-fix-desktop-bound-sidebar-guest-renderer-teardown.patch.gz",
-          "commit": "8cc97f91c47cc0d53f9ba208193243d3bf189028"
+          "file": "rc3/0020-fix-desktop-separate-sidebar-guest-release-from-teardown.patch.gz",
+          "commit": "867d40333b1e98a5b45dbf51dc2febbf77c3afc7"
         },
         {
           "file": "rc3/0021-fix-desktop-recover-wedged-native-sidebar-views.patch.gz",
-          "commit": "ebd537b35dff201df6376aa095379070f5f61c4a"
+          "commit": "a17df0c5503930d4b3ab4726cc7f5b61137de644"
         },
         {
           "file": "rc3/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch.gz",
-          "commit": "cab0b3fe56dd80e1fc1307c0dcbe09b06675a89c"
+          "commit": "28dd5914009fb1825693261c095c75ff4d4e9d77"
         }
       ],
       "fixture": {
@@ -201,11 +201,11 @@
         "sha256": "bc597312bb8097636604398e866af0869c9feeff2cc808a14b853ffdd4d4a5f1"
       },
       "baseTree": "77ab54bbce37988207baa603b1d39aa9db9aeaaa",
-      "sourceTree": "de6bf4e8040b89f30ce2492c7586d475517dab3f"
+      "sourceTree": "5bb420e9e802ed83c553fe5ccba6b48eed3a37e6"
     },
     "rc5": {
       "baseCommit": "9c2670d3bce5275e0d1610272958121af87787bb",
-      "sourceCommit": "41b35b75da62a8d3f5ff871fe6a077f34b102441",
+      "sourceCommit": "e89330e491f5d9a829442b100cb87f952f075b17",
       "patches": [
         {
           "file": "rc5/0001-feat-sidebar-right-add-session-rendering-holds.patch.gz",
@@ -284,16 +284,16 @@
           "commit": "5c681b857118d3f3d218c33615f5d373477fa19f"
         },
         {
-          "file": "rc5/0020-fix-desktop-bound-sidebar-guest-renderer-teardown.patch.gz",
-          "commit": "78962367d1a5183de2f0909da944d0fea1fb2614"
+          "file": "rc5/0020-fix-desktop-separate-sidebar-guest-release-from-teardown.patch.gz",
+          "commit": "80b6f734561a2485ea8afc89abf06a9486dde70a"
         },
         {
           "file": "rc5/0021-fix-desktop-recover-wedged-native-sidebar-views.patch.gz",
-          "commit": "729e8ac2fda39384540f45742294a05018713e5d"
+          "commit": "16c2e8e2d8377d2fb487345c5c4b655a12f3b00b"
         },
         {
           "file": "rc5/0022-fix-desktop-bound-sidebar-storage-shutdown-during-quit.patch.gz",
-          "commit": "41b35b75da62a8d3f5ff871fe6a077f34b102441"
+          "commit": "e89330e491f5d9a829442b100cb87f952f075b17"
         }
       ],
       "fixture": {
@@ -302,7 +302,7 @@
         "sha256": "4d56b235a252f3e877b50ad63d4b3a4f3b6ecb122d6493d531f7747bac7f2da1"
       },
       "baseTree": "6ec0fcdcaf38bdf8ffa6675e30b036dc104a1ece",
-      "sourceTree": "da00843ead8f25a6d3873f505134993ad7f949a2"
+      "sourceTree": "e5874e12dca2d5e02f5a68cc638c94e618f533dd"
     }
   }
 }

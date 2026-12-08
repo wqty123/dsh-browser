@@ -81,7 +81,7 @@ export interface DesktopBrowserBridge {
   readonly sidebarCompanion?: { readonly protocolVersion: 1; readonly methods: readonly string[] }
   /** @param workspace - resolved storage account. @returns one approved guest reservation. */
   acquire(workspace: string, persistent?: boolean): Promise<DesktopBrowserReservation>
-  /** @param lease - the caller's reservation. @returns after its guest has been destroyed. */
+  /** @param lease - the caller's reservation. @returns after logical revocation; physical teardown is asynchronous. */
   release(lease: DesktopBrowserLeaseId): Promise<void>
   /** Legacy URL-only notifications. These do not promise a child WindowProxy or opener. */
   onOpenRequested(lease: DesktopBrowserLeaseId, listener: (url: string) => void): () => void
