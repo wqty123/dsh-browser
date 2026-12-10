@@ -239,7 +239,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
             this.quarantine(handle)
             throw new BrowserError('browser: document readiness deadline expired', 'BROWSER_DOCUMENT_TIMEOUT')
           }
-        })
+        }, Math.min(1_000, Math.max(0, deadline - Date.now())))
       })(), remaining, signal, 'browser: document readiness timed out', timedOut => {
         try { checkCurrent?.() } catch { return }
         this.interrupt(handle, timedOut)

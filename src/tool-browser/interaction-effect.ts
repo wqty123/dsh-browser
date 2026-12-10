@@ -17,17 +17,19 @@ type CompactActionRef = {
   readonly frame?: boolean
 }
 
-function sameRowIdentity(before: { readonly kind?: string; readonly role?: string; readonly label?: string; readonly name?: string; readonly selector?: string; readonly rootIndex?: number }, after: { readonly kind: string; readonly label: string; readonly selector?: string; readonly rootIndex?: number }): 'same' | 'changed' | 'new' {
-  if (typeof before.rootIndex === 'number' && typeof after.rootIndex === 'number' && before.rootIndex !== after.rootIndex) return 'new'
-  const beforeKind = before.kind
-  const beforeLabel = String(before.label ?? before.name ?? '').replace(/\s+/g, ' ').trim()
-  const afterLabel = after.label.replace(/\s+/g, ' ').trim()
-  const sameKind = beforeKind === undefined || beforeKind === after.kind
-  if (before.selector !== undefined && before.selector !== '' && after.selector !== undefined && after.selector !== '' && before.selector === after.selector) {
-    return sameKind && beforeLabel === afterLabel ? 'same' : 'changed'
-  }
-  if ((before.selector === undefined || before.selector === '') && (after.selector === undefined || after.selector === '') && sameKind && beforeLabel === afterLabel) return 'same'
-  return 'new'
+function normalizeLabel(value: unknown): string {
+  return String(value ?? '').replace(/\s+/g, ' ').trim()
+}
+
+interface IndexedPriorRow {
+  readonly ref: number
+  readonly kind?: string
+  readonly label: string
+  readonly rootIndex?: number
+}
+
+function sameRoot(beforeRoot: number | undefined, afterRoot: number | undefined): boolean {
+  return !(typeof beforeRoot === 'number' && typeof afterRoot === 'number' && beforeRoot !== afterRoot)
 }
 
 /**
@@ -48,25 +50,61 @@ export async function interactionEffect(
   if (effect.pageChanged !== true || typeof browser.snapshot !== 'function') return effect
   try {
     const prior = latestObservationRefs(state, taskKey(exec), session)
-    const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, signal).catch(() => undefined)
-    const snapshot = await browser.snapshot(session, signal)
+    const [epoch, snapshot] = await Promise.all([
+      browser.pageEpoch === undefined ? Promise.resolve(undefined) : browser.pageEpoch(session, signal).catch(() => undefined),
+      browser.snapshot(session, signal),
+    ])
     // Keep ref numbers stable for controls that survived the action. Raw snapshots always number
     // rows from 1, so copying those numbers after an insertion would silently reassign a citation the
     // model had already been shown. Surviving rows keep their prior number; genuinely new or
     // post-navigation rows receive numbers above the previous generation's maximum.
     const priorRows = prior?.url === snapshot.url ? prior.rows : []
+    const priorBySelector = new Map<string, IndexedPriorRow[]>()
+    const priorByNoSelectorLabel = new Map<string, IndexedPriorRow[]>()
+    for (const old of priorRows) {
+      const indexed: IndexedPriorRow = {
+        ref: old.ref,
+        ...old.kind === undefined ? {} : { kind: old.kind },
+        label: normalizeLabel(old.label ?? old.name),
+        ...typeof old.rootIndex === 'number' ? { rootIndex: old.rootIndex } : {},
+      }
+      if (old.selector !== undefined && old.selector !== '') {
+        let bucket = priorBySelector.get(old.selector)
+        if (bucket === undefined) { bucket = []; priorBySelector.set(old.selector, bucket) }
+        bucket.push(indexed)
+      } else {
+        let bucket = priorByNoSelectorLabel.get(indexed.label)
+        if (bucket === undefined) { bucket = []; priorByNoSelectorLabel.set(indexed.label, bucket) }
+        bucket.push(indexed)
+      }
+    }
     const canUseProviderRefs = prior === undefined || prior.rows.length === 0
     const allocated = new Set<number>()
     let nextRef = Math.max(0, ...((prior?.rows ?? []).map(row => row.ref))) + 1
     const rememberedRows = []
     const allChanges: CompactActionRef[] = []
     for (const row of snapshot.elements) {
+      const afterLabel = normalizeLabel(row.label)
       let best: 'same' | 'changed' | 'new' = 'new'
       let matched: { readonly ref: number } | undefined
-      for (const old of priorRows ?? []) {
-        const comparison = sameRowIdentity(old, row)
-        if (comparison === 'same') { best = 'same'; matched = old; break }
-        if (comparison === 'changed' && matched === undefined) { best = 'changed'; matched = old }
+      if (row.selector !== undefined && row.selector !== '') {
+        const candidates = priorBySelector.get(row.selector)
+        if (candidates !== undefined) {
+          for (const old of candidates) {
+            if (!sameRoot(old.rootIndex, row.rootIndex)) continue
+            const sameKind = old.kind === undefined || old.kind === row.kind
+            if (sameKind && old.label === afterLabel) { best = 'same'; matched = old; break }
+            if (matched === undefined) { best = 'changed'; matched = old }
+          }
+        }
+      } else {
+        const candidates = priorByNoSelectorLabel.get(afterLabel)
+        if (candidates !== undefined) {
+          for (const old of candidates) {
+            if (!sameRoot(old.rootIndex, row.rootIndex)) continue
+            if (old.kind === undefined || old.kind === row.kind) { best = 'same'; matched = old; break }
+          }
+        }
       }
       let ref = matched !== undefined && !allocated.has(matched.ref) ? matched.ref : (canUseProviderRefs ? row.ref : nextRef)
       if (matched !== undefined && allocated.has(matched.ref)) best = 'new'

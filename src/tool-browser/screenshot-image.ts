@@ -16,8 +16,14 @@ export function screenshotBytes(dataUrl: string): { data: Buffer; mediaType: 'im
   }
   const match = /^data:(image\/png|image\/jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl)
   if (!match) throw new Error('Screenshot must contain a PNG or JPEG base64 image.')
-  const data = Buffer.from(match[2]!, 'base64')
-  if (data.length === 0 || data.toString('base64') !== match[2]) throw new Error('Screenshot contains invalid base64.')
+  const b64 = match[2]!
+  if (b64.length % 4 !== 0
+    || (b64.endsWith('==') && !'AQgw'.includes(b64[b64.length - 3]!))
+    || (!b64.endsWith('==') && b64.endsWith('=') && !'AEIMQUYcgkosw048'.includes(b64[b64.length - 2]!))) {
+    throw new Error('Screenshot contains invalid base64.')
+  }
+  const data = Buffer.from(b64, 'base64')
+  if (data.length === 0) throw new Error('Screenshot contains invalid base64.')
   if (data.length > SCREENSHOT_MAX_BYTES) throw new Error('Screenshot exceeds the 4 MiB image limit; retry with smaller maxWidth/maxHeight.')
   return { data, mediaType: match[1] as 'image/png' | 'image/jpeg' }
 }
