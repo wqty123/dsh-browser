@@ -11,19 +11,24 @@ import { readSpec, readSpecs } from './spec-load.mjs'
 const specNames = ['rc3', 'rc5', 'tauri', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4']
 const specs = readSpecs(specNames.map(name => new URL(`./${name}.json`, import.meta.url)))
 const revisions = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
-const previousSpecs = ['rc3', 'rc5'].flatMap(name => revisions.flatMap(revision => {
-  // Revision 3 and later shipped gzipped; earlier ones are plain JSON.
-  const url = new URL(`./${name}-revision${revision}.json${revision >= 3 ? '.gz' : ''}`, import.meta.url)
-  const spec = readSpec(url, { gzip: revision >= 3 })
-  return spec === undefined ? [] : [spec]
-}))
-  .concat(readSpecs([new URL('./tauri-revision1.json', import.meta.url)]))
-  // rev5 never shipped (the re-quit watchdog was superseded by the rev6 direct exit before
-  // release), so no install can carry it: previous specs jump straight from rev4 to rev6.
-  .concat([9, 8, 7, 6, 4, 3, 2, 1].flatMap(revision => {
-    const spec = readSpec(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url), { gzip: true })
-    return spec === undefined ? [] : [Object.assign(spec, { alpha3: revision })]
+let cachedPreviousSpecs
+function getPreviousSpecs() {
+  if (cachedPreviousSpecs !== undefined) return cachedPreviousSpecs
+  cachedPreviousSpecs = ['rc3', 'rc5'].flatMap(name => revisions.flatMap(revision => {
+    // Revision 3 and later shipped gzipped; earlier ones are plain JSON.
+    const url = new URL(`./${name}-revision${revision}.json${revision >= 3 ? '.gz' : ''}`, import.meta.url)
+    const spec = readSpec(url, { gzip: revision >= 3 })
+    return spec === undefined ? [] : [spec]
   }))
+    .concat(readSpecs([new URL('./tauri-revision1.json', import.meta.url)]))
+    // rev5 never shipped (the re-quit watchdog was superseded by the rev6 direct exit before
+    // release), so no install can carry it: previous specs jump straight from rev4 to rev6.
+    .concat([9, 8, 7, 6, 4, 3, 2, 1].flatMap(revision => {
+      const spec = readSpec(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url), { gzip: true })
+      return spec === undefined ? [] : [Object.assign(spec, { alpha3: revision })]
+    }))
+  return cachedPreviousSpecs
+}
 const suffix = '.before-dsh-host-patch'
 const digest = value => createHash('sha256').update(value).digest('hex')
 
@@ -134,7 +139,7 @@ function plan(packages, restoring, io) {
         if (restoring && original === undefined) throw new Error('no backup for this already patched host')
         return { path, backup, text, output: restoring ? original : text, applied, held, mode: io.statSync(path).mode }
       }
-      const previousSpec = previousSpecs.find(item => item.version === version && item.targets.some(candidate =>
+      const previousSpec = getPreviousSpecs().find(item => item.version === version && item.targets.some(candidate =>
         candidate.id === target.id && candidate.marker !== target.marker && text.includes(candidate.marker)))
       const previousTarget = previousSpec?.targets.find(item => item.id === target.id && item.marker !== target.marker && text.includes(item.marker))
       const previous = previousTarget !== undefined && text.includes(previousTarget.marker)
