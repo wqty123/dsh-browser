@@ -666,8 +666,9 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 emitProgress({ type: 'call', tool: target.name, status: 'started' })
                 // list_tabs never starts a browser, so reading it around an action has no side effects.
                 const summarized = !concurrencySafe(name, toolArgs) && !WATCHERS.has(target.name) && catalog.has(LIST_TABS)
-                const before = summarized ? await tabsOf(resolve(LIST_TABS), runContext) : undefined
-                const pageBefore = summarized ? await pulse?.(runContext) : undefined
+                const [before, pageBefore] = summarized
+                  ? await Promise.all([tabsOf(resolve(LIST_TABS), runContext), pulse?.(runContext)])
+                  : [undefined, undefined]
                 const value = await target.execute(toolArgs as never, { ...exec, signal: controller.signal, ...armed !== undefined ? { armed } : {} } as never)
                 entry.status = 'ok'
                 emitProgress({ type: 'call', tool: target.name, status: 'ok' })
@@ -678,8 +679,10 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                     throw new Error(guardReason)
                   }
                 }
-                const after = summarized ? await tabsOf(resolve(LIST_TABS), runContext) : undefined
-                const pageAfter = after !== undefined ? await pulse?.(runContext) : undefined
+                const [after, rawPageAfter] = summarized
+                  ? await Promise.all([tabsOf(resolve(LIST_TABS), runContext), pulse?.(runContext)])
+                  : [undefined, undefined]
+                const pageAfter = after !== undefined ? rawPageAfter : undefined
                 const blocks = (target.output?.render?.(toolArgs as never, value as never) ?? [{ type: 'text', text: format(value) }]) as readonly Block[]
                 for (const block of blocks) {
                   if (block.type === 'image' && block.attachment !== undefined && images.length < MAX_IMAGES) images.push(block.attachment as ImageAttachment)
