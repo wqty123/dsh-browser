@@ -1315,9 +1315,11 @@ export function start(api) {
   const server = createServer(socket => {
     sockets.add(socket)
     const controller = new AbortController()
-    let buffer = ''
+    const MAX_AUTHED_FRAME_BYTES = 32 * 1024 * 1024
+    const MAX_UNAUTHED_FRAME_BYTES = 64 * 1024
+    let pendingChunks = []
+    let pendingBytes = 0
     let authed = false
-    socket.setEncoding('utf8')
     const authenticationDeadline = setTimeout(() => socket.destroy(), 5_000)
     authenticationDeadline.unref?.()
     socket.on('close', () => {
@@ -1326,20 +1328,27 @@ export function start(api) {
       controller.abort(codedError('bridge-request-abandoned', 'the bridge client disconnected'))
     })
     socket.on('data', chunk => {
-      if (Buffer.byteLength(buffer, 'utf8') + Buffer.byteLength(chunk, 'utf8') > 32 * 1024 * 1024) {
+      if (pendingBytes + chunk.length > MAX_AUTHED_FRAME_BYTES) {
         socket.destroy()
         return
       }
-      buffer += chunk
-      let newline = buffer.indexOf('\n')
-      while (newline !== -1) {
-        const line = buffer.slice(0, newline).trim()
-        if (Buffer.byteLength(line, 'utf8') > (authed ? 32 * 1024 * 1024 : 64 * 1024)) {
+      let offset = 0
+      while (offset < chunk.length) {
+        const newline = chunk.indexOf(0x0a, offset)
+        if (newline === -1) break
+        const tail = chunk.subarray(offset, newline)
+        const frameBytes = pendingBytes + tail.length
+        if (frameBytes > (authed ? MAX_AUTHED_FRAME_BYTES : MAX_UNAUTHED_FRAME_BYTES)) {
           socket.destroy()
           return
         }
-        buffer = buffer.slice(newline + 1)
-        newline = buffer.indexOf('\n')
+        const frame = pendingChunks.length === 0
+          ? tail
+          : Buffer.concat([...pendingChunks, tail], frameBytes)
+        pendingChunks = []
+        pendingBytes = 0
+        offset = newline + 1
+        const line = frame.toString('utf8').trim()
         if (line === '') continue
         let request
         try { request = JSON.parse(line) } catch {
@@ -1382,9 +1391,14 @@ export function start(api) {
             bridgeRequestId: request.bridgeRequestId,
           }) + '\n'))
       }
+      if (offset < chunk.length) {
+        const rest = offset === 0 ? chunk : chunk.subarray(offset)
+        pendingChunks.push(rest)
+        pendingBytes += rest.length
+      }
       // Authentication may share a TCP chunk with the first real (larger) command. Apply the
       // unauthenticated cap to that frame, not to bytes belonging to an authenticated successor.
-      if (Buffer.byteLength(buffer, 'utf8') > (authed ? 32 * 1024 * 1024 : 64 * 1024)) socket.destroy()
+      if (pendingBytes > (authed ? MAX_AUTHED_FRAME_BYTES : MAX_UNAUTHED_FRAME_BYTES)) socket.destroy()
     })
     socket.on('error', () => { /* client went away */ })
   })
