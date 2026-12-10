@@ -158,9 +158,40 @@ async function resolveProxy(value: string | undefined): Promise<ProxySpec | unde
   return { url, addresses }
 }
 
-/** Fetch through the DNS answers already vetted for this redirect hop, preventing rebinding between validation and connect. */
-async function fetchPinned(url: URL, init: RequestInit, addresses: readonly { address: string; family: number }[], proxy?: ProxySpec): Promise<Response> {
-  if (globalThis.fetch !== defaultGlobalFetch) return await globalThis.fetch(url, init)
+const DISPATCHER_TTL_MS = 30_000
+const MAX_PINNED_DISPATCHERS = 32
+interface PooledDispatcher {
+  readonly dispatcher: Agent | ProxyAgent
+  expiresAt: number
+}
+const pinnedDispatchers = new Map<string, PooledDispatcher>()
+
+function acquirePinnedDispatcher(addresses: readonly { address: string; family: number }[], proxy?: ProxySpec): Agent | ProxyAgent {
+  const now = Date.now()
+  for (const [key, entry] of pinnedDispatchers) {
+    if (entry.expiresAt <= now) {
+      pinnedDispatchers.delete(key)
+      void entry.dispatcher.close().catch(() => {})
+    }
+  }
+  const key = proxy === undefined
+    ? `direct:${addresses.map(item => `${item.family}:${item.address}`).join(',')}`
+    : `proxy:${proxy.url.href}:${proxy.addresses.map(item => `${item.family}:${item.address}`).join(',')}`
+  const cached = pinnedDispatchers.get(key)
+  if (cached !== undefined) {
+    cached.expiresAt = now + DISPATCHER_TTL_MS
+    pinnedDispatchers.delete(key)
+    pinnedDispatchers.set(key, cached)
+    return cached.dispatcher
+  }
+  if (pinnedDispatchers.size >= MAX_PINNED_DISPATCHERS) {
+    const oldestKey = pinnedDispatchers.keys().next().value
+    if (oldestKey !== undefined) {
+      const oldest = pinnedDispatchers.get(oldestKey)
+      pinnedDispatchers.delete(oldestKey)
+      void oldest?.dispatcher.close().catch(() => {})
+    }
+  }
   const dispatcher = proxy === undefined
     ? new Agent({ connect: { lookup: pinnedLookup(addresses) } as never })
     : new ProxyAgent({
@@ -170,16 +201,20 @@ async function fetchPinned(url: URL, init: RequestInit, addresses: readonly { ad
       // proxy host while the trusted proxy performs the final origin resolution by design.
       proxyTls: { lookup: pinnedLookup(proxy.addresses) } as never,
     })
+  pinnedDispatchers.set(key, { dispatcher, expiresAt: now + DISPATCHER_TTL_MS })
+  return dispatcher
+}
+
+/** Fetch through the DNS answers already vetted for this redirect hop, preventing rebinding between validation and connect. */
+async function fetchPinned(url: URL, init: RequestInit, addresses: readonly { address: string; family: number }[], proxy?: ProxySpec): Promise<Response> {
+  if (globalThis.fetch !== defaultGlobalFetch) return await globalThis.fetch(url, init)
+  const dispatcher = acquirePinnedDispatcher(addresses, proxy)
   const headers = init.headers === undefined ? undefined : Array.from(new Headers(init.headers))
-  try {
-    return await undiciFetch(url, {
-      ...init,
-      ...headers === undefined ? {} : { headers },
-      dispatcher,
-    } as Parameters<typeof undiciFetch>[1]) as unknown as Response
-  } finally {
-    void dispatcher.close().catch(() => {})
-  }
+  return await undiciFetch(url, {
+    ...init,
+    ...headers === undefined ? {} : { headers },
+    dispatcher,
+  } as Parameters<typeof undiciFetch>[1]) as unknown as Response
 }
 
 function safeHeaders(headers: Headers): Record<string, string> {
