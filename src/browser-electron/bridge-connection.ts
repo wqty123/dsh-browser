@@ -188,36 +188,24 @@ export class BridgeConnection {
    * @returns the bridge's answer.
    */
   async call(request: BridgeRequest, timeoutMs = 20_000): Promise<Record<string, unknown>> {
-    this.refreshEndpoint()
-    if (this.lostNotified) {
-      throw new Error(
-        'dsh-builtin-browser: the desktop shell that backed this browser has exited '
-        + '(its published endpoint stopped being refreshed)',
-      )
-    }
-    const hadSocket = this.socket !== undefined
-    try {
-      return await this.sendOnce(request, timeoutMs)
-    } catch (error) {
-      // Idempotent read-only probes can safely retry once when a reused socket dropped
-      // or the bridge moved to a new ephemeral port mid-flight.
-      if (!isIdempotentRead(request) || this.lostNotified || !isTransientSocketFailure(error)) {
-        throw error
-      }
-      const moved = this.refreshEndpoint()
-      if (this.lostNotified || (!moved && !hadSocket)) throw error
-      return await this.sendOnce(request, timeoutMs)
-    }
-  }
-
-  /** Send one attempt on the current socket without automatic retry. */
-  private async sendOnce(request: BridgeRequest, timeoutMs: number): Promise<Record<string, unknown>> {
     // One re-dial, and only for the case this exists for: a socket that has already carried
     // an id-less answer cannot have a second request in flight, because two outstanding
     // requests would be matched by position — the swap this correlation prevents. It is a
     // straight-line re-dial rather than a retry loop: an earlier revision re-entered call()
     // from inside its own promise executor, which left an orphaned pending entry behind and,
     // when the condition could not clear, spun until the process ran out of heap.
+    // Follow the shell if its bridge moved to a new port (see refreshEndpoint).
+    this.refreshEndpoint()
+    // The shell behind this connection is gone, and the endpoint file says so. Refusing here is
+    // what turns a permanent ECONNREFUSED into one named error the surface can act on — by
+    // falling back to the browser it hosts itself, instead of dialling a dead port until DSH is
+    // restarted.
+    if (this.lostNotified) {
+      throw new Error(
+        'dsh-builtin-browser: the desktop shell that backed this browser has exited '
+        + '(its published endpoint stopped being refreshed)',
+      )
+    }
     let socket = this.ensureSocket()
     if (this.serialisable && this.queue.length > 0) {
       this.reset(new Error('dsh-builtin-browser: bridge connection reopened so replies stay attributable'))
@@ -391,17 +379,4 @@ function echoOf(line: string): number | undefined {
     // reports the parse failure itself.
     return undefined
   }
-}
-
-/** Whether a request is side-effect-free and safe to replay once after a transport drop. */
-function isIdempotentRead(request: BridgeRequest): boolean {
-  return request.op === 'version' || request.op === 'list'
-}
-
-/** Whether an error reflects a dropped or rotated transport rather than a timeout or protocol error. */
-function isTransientSocketFailure(error: unknown): boolean {
-  if (!(error instanceof Error)) return false
-  const code = (error as NodeJS.ErrnoException).code
-  if (code === 'ECONNRESET' || code === 'EPIPE' || code === 'ECONNREFUSED') return true
-  return /bridge connection closed|the bridge moved/u.test(error.message)
 }

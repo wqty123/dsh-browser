@@ -12,17 +12,12 @@ export const DEEP_DOM_SOURCE = `
 const __dshRoots = (start) => {
   const roots = []
   const seen = new Set()
-  const closed = globalThis.__dshClosedShadows
   const visit = (root) => {
     if (!root || seen.has(root)) return
     seen.add(root)
     roots.push(root)
     for (const el of root.querySelectorAll('*')) {
       if (el.shadowRoot) visit(el.shadowRoot)
-      else if (closed && typeof closed.get === 'function') {
-        const hidden = closed.get(el)
-        if (hidden) visit(hidden)
-      }
       if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
         try { const d = el.contentDocument; if (d) visit(d) } catch (error) { /* cross-origin */ }
       }
