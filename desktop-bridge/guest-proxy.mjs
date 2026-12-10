@@ -107,3 +107,34 @@ export function sidebarProxyConfig({ mode = 'direct', resolved = '', bypass = DE
   if (!parsed) return undefined
   return { mode: 'fixed_servers', proxyRules: parsed.rules, proxyBypassRules: bypass }
 }
+
+/**
+ * Build Chromium Client Hints (`Sec-CH-UA` / `Emulation.setUserAgentOverride`)
+ * metadata aligned with a normalized Chrome User-Agent, omitting Electron/app brands.
+ *
+ * @param {string} cleanUa - a normalized Chrome-shaped User-Agent string.
+ * @param {string} [platform] - Node `process.platform` value.
+ * @returns {{ brands: Array<{ brand: string, version: string }>, fullVersionList: Array<{ brand: string, version: string }>, fullVersion: string, platform: string, mobile: boolean } | undefined}
+ */
+export function guestUserAgentMetadata(cleanUa, platform = process.platform) {
+  const match = /Chrome\/(\d+(?:\.\d+){0,3})/u.exec(String(cleanUa ?? ''))
+  if (!match) return undefined
+  const fullVersion = match[1]
+  const major = fullVersion.split('.')[0]
+  const chPlatform = platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : 'Linux'
+  return {
+    brands: [
+      { brand: 'Chromium', version: major },
+      { brand: 'Google Chrome', version: major },
+      { brand: 'Not-A.Brand', version: '99' },
+    ],
+    fullVersionList: [
+      { brand: 'Chromium', version: fullVersion },
+      { brand: 'Google Chrome', version: fullVersion },
+      { brand: 'Not-A.Brand', version: '99.0.0.0' },
+    ],
+    fullVersion,
+    platform: chPlatform,
+    mobile: false,
+  }
+}

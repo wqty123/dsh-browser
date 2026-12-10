@@ -350,6 +350,11 @@ async function sendCdp(id, method, params, checkCurrent, deadline) {
             // Refuse this page until the command settles and its effects are known.
             timedOutGuests.add(current)
             running.then(() => timedOutGuests.delete(current), () => timedOutGuests.delete(current))
+            // Best-effort detach so a wedged CDP session can unwind and settle `running`
+            // instead of keeping this guest locked in `timedOutGuests` until it is closed.
+            try {
+              if (!current.isDestroyed() && current.debugger.isAttached()) current.debugger.detach()
+            } catch { /* best-effort recovery */ }
             reject(codedError('BROWSER_CDP_TIMEOUT', `cdp command ${method} on guest ${id} did not answer within ${timeoutMs}ms; the page takes commands again once it finishes, or close and reopen it`))
           }, timeoutMs)
           timer.unref?.()
