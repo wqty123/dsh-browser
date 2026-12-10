@@ -1,7 +1,7 @@
 import { AUTH_TIMEOUT_MS, HOST_OPERATION_TIMEOUT_MS, KEEPALIVE_INTERVAL_MS, MAX_IN_FLIGHT, MAX_ID_LENGTH, MAX_PEERS, NATIVE_FILES } from '../browser-extension/constants.mjs'
 import { createServer } from 'node:net'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { readFileSync, writeFileSync, renameSync, openSync, closeSync, unlinkSync, watch } from 'node:fs'
+import { chmodSync, readFileSync, statSync, writeFileSync, renameSync, openSync, closeSync, unlinkSync, watch } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { decoder, send, chunkMessage, Reassembler } from './protocol.mjs'
@@ -14,13 +14,28 @@ export function saveConfiguration(path, value) {
   finally { try { unlinkSync(temporary) } catch {} }
 }
 
-const equal = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length
-  && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+const PAIR_LOCK_STALE_MS = 30_000
+
+const equal = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string') return false
+  const left = Buffer.from(a, 'utf8'), right = Buffer.from(b, 'utf8')
+  return left.length === right.length && timingSafeEqual(left, right)
+}
 
 export function pair(path, token, installId) {
   if (typeof token !== 'string' || token.length > MAX_ID_LENGTH || !/^[a-f0-9-]{36}$/.test(installId ?? '')) throw Error('invalid pairing request')
   const lock = join(dirname(path), 'pair.lock')
-  const fd = openSync(lock, 'wx', 0o600)
+  let fd
+  try {
+    fd = openSync(lock, 'wx', 0o600)
+  } catch (error) {
+    if (error?.code !== 'EEXIST') throw error
+    let stale = false
+    try { stale = Date.now() - statSync(lock).mtimeMs > PAIR_LOCK_STALE_MS } catch {}
+    if (!stale) throw error
+    try { unlinkSync(lock) } catch {}
+    fd = openSync(lock, 'wx', 0o600)
+  }
   try {
     const config = JSON.parse(readFileSync(path, 'utf8'))
     const digest = createHash('sha256').update(token).digest('hex')
@@ -110,6 +125,7 @@ export async function serve({ input, output, configPath, origin, keepaliveInterv
       })
     })
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(endpoint, resolve) })
+    if (process.platform !== 'win32') { try { chmodSync(endpoint, 0o600) } catch {} }
     if (stopped) { stop(); return }
     saveConfiguration(join(dirname(configPath), NATIVE_FILES.relay), { endpoint, epoch })
     status('connected', `Connected ${config.browser}: ${config.label}`)
