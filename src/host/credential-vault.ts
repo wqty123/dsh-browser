@@ -672,7 +672,7 @@ export class CredentialVault {
           throw existsError
         }
       } else renameSync(temporary, this.#file)
-      noteVaultWrite(this.#file, this.#keyFile)
+      invalidateVaultWrite(this.#file, this.#keyFile)
     } catch (error) {
       try { rmSync(temporary, { force: true }) } catch {}
       throw error
@@ -682,8 +682,8 @@ export class CredentialVault {
 
 interface CachedVault {
   readonly keyProtection: KeyProtectionPreference
-  fileStamp: string
-  keyFileStamp: string
+  readonly fileStamp: string
+  readonly keyFileStamp: string
   readonly backend?: KeyEnvelope['kind']
   readonly vault: Promise<CredentialVault>
 }
@@ -697,11 +697,8 @@ function fileStamp(path: string): string {
   }
 }
 
-function noteVaultWrite(file: string, keyFile: string): void {
-  const entry = vaults.get(`${file}\n${keyFile}`)
-  if (entry === undefined) return
-  entry.fileStamp = fileStamp(file)
-  entry.keyFileStamp = fileStamp(keyFile)
+function invalidateVaultWrite(file: string, keyFile: string): void {
+  vaults.delete(`${file}\n${keyFile}`)
 }
 
 const vaults = new Map<string, CachedVault>()

@@ -125,13 +125,28 @@ test('serialized vault opens cannot overwrite entries with a late empty setup', 
   assert.deepEqual(second.list().map(entry => entry.origin), ['https://overlap.example'])
 })
 
-test('an unchanged vault cache survives writes made through the cached instance', async () => {
+test('an unchanged vault cache is reused until any write invalidates it', async () => {
   const { file, keyFile } = await fixture()
+  await openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
   const first = await openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
+  const unchanged = await openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
+  assert.equal(unchanged, first)
   await first.add({ origin: 'https://cached.example', username: 'alice', password: 'cached-secret' })
-  const second = await openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
-  assert.equal(second, first)
-  assert.equal((await second.use(first.list()[0].id, 'https://cached.example')).password, 'cached-secret')
+  const afterWrite = await openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
+  assert.notEqual(afterWrite, first)
+  assert.equal((await afterWrite.use(first.list()[0].id, 'https://cached.example')).password, 'cached-secret')
+})
+
+test('a stale cached vault write invalidates its protection state', async () => {
+  const { file, keyFile } = await fixture()
+  await openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
+  const first = await openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
+  const external = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
+  await external.add({ origin: 'https://external-writer.example', username: 'alice', password: 'external-writer-secret' })
+  await first.add({ origin: 'https://stale-writer.example', username: 'alice', password: 'stale-writer-secret' })
+  const reopened = await openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
+  assert.notEqual(reopened, first)
+  assert.deepEqual(reopened.list().map(entry => entry.origin).sort(), ['https://external-writer.example', 'https://stale-writer.example'])
 })
 
 test('a mismatched file key cannot add logins encrypted under the wrong key', async () => {

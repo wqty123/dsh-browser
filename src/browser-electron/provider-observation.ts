@@ -199,11 +199,21 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const rootIndexes = new Map(roots.map((root, index) => [root, index]))
       const rootIndexFor = el => rootIndexes.get(el.getRootNode())
       const els = []
-      for (const root of roots) {
-        const ownerDoc = root.nodeType === 9 ? root : root.ownerDocument
-        const inFrame = ownerDoc !== document
-        for (const el of root.querySelectorAll(SELECTOR)) els.push({ el, inFrame })
+      const seen = new Set()
+      const collect = (doc, inFrame) => {
+        if (seen.has(doc)) return
+        seen.add(doc)
+        const hosts = []
+        for (const el of doc.querySelectorAll('*')) {
+          if (el.matches(SELECTOR)) els.push({ el, inFrame })
+          if (el.shadowRoot) hosts.push({ doc: el.shadowRoot, inFrame })
+          if (el.tagName === 'IFRAME') {
+            try { const d = el.contentDocument; if (d) hosts.push({ doc: d, inFrame: true }) } catch { /* cross-origin */ }
+          }
+        }
+        for (const h of hosts) collect(h.doc, h.inFrame)
       }
+      collect(document, false)
       // Absolute viewport coordinates in the TOP document: iframe content is
       // offset by each ancestor iframe's rect, so coordinate clicks land on
       // the right element no matter which frame it lives in.
