@@ -787,7 +787,7 @@ test('interaction renderers expose success, failure, readback, and evidence bran
   assert.equal(render('dsh_browser_scroll', {}, { scrolled: false }), 'Scroll failed.')
   assert.match(render('dsh_browser_set_value', {}, { method: 'input', verified: true }), /^Set via input \(outcome unverified\)\./)
   assert.match(render('dsh_browser_set_value', {}, { method: 'input', readbackVerified: true }), /^Set via input \(outcome unverified\)\. Readback verified\./)
-  assert.match(render('dsh_browser_set_value', {}, { method: 'input', readbackVerified: false }), /READBACK MISMATCH/)
+  assert.match(render('dsh_browser_set_value', {}, { method: 'input', readbackVerified: false }), /Readback did not match/)
   assert.match(render('dsh_browser_check', {}, { checked: true, verified: true }), /^Checked\./)
   assert.match(render('dsh_browser_check', {}, { checked: false }), /^Unchecked\./)
   assert.match(render('dsh_browser_select', {}, { text: 'Option', verified: true }), /^Selected "Option"\./)
