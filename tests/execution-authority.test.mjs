@@ -80,6 +80,7 @@ test('malformed settings reach the authority through the store as closed gates',
   assert.equal(execution.policy.gates.download, false)
   assert.equal(execution.policy.gates.credentialRead, false)
   assert.equal(execution.policy.gates.credentialWrite, false)
+  assert.equal(execution.preferences.network.webFetchAllowPrivateNetwork, false)
 })
 
 test('a live capability hash reader changes the execution revision when carrier facts change', t => {

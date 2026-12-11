@@ -2,9 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectJson, runWebFetch, webFetchTools } from '../lib/tool-browser/tools-web-fetch.js'
+import { noProxyMatches, resolveWebFetchProxy, webFetchProxyDiagnostics, clearWebFetchProxyCacheForTests } from '../lib/tool-browser/web-fetch-proxy.js'
+import { DEFAULT_SETTINGS } from '../lib/browser/settings.js'
 
 async function serve(handler) {
   const server = http.createServer(handler)
@@ -24,6 +26,263 @@ const spec = url => ({
   followRedirects: true,
   output: 'inline',
   allowPrivateNetwork: true,
+})
+
+
+function preserveProxyEnv(t, values) {
+  const keys = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy', 'DSH_BROWSER_DISABLE_SYSTEM_PROXY']
+  const old = Object.fromEntries(keys.map(key => [key, process.env[key]]))
+  for (const key of keys) delete process.env[key]
+  Object.assign(process.env, values)
+  clearWebFetchProxyCacheForTests()
+  t.after(() => {
+    for (const key of keys) {
+      if (old[key] === undefined) delete process.env[key]
+      else process.env[key] = old[key]
+    }
+    clearWebFetchProxyCacheForTests()
+  })
+}
+
+test('settings default allows private web_fetch while keeping proxy configurable', () => {
+  assert.equal(DEFAULT_SETTINGS.network.webFetchAllowPrivateNetwork, true)
+  assert.equal(DEFAULT_SETTINGS.network.webFetchProxyUrl, '')
+})
+
+test('NO_PROXY matching covers exact hosts, suffixes, wildcard, localhost and CIDR entries', () => {
+  assert.equal(noProxyMatches('example.com', 443, 'example.com'), true)
+  assert.equal(noProxyMatches('www.example.com', 443, '.example.com'), true)
+  assert.equal(noProxyMatches('example.com', 443, '.example.com'), true)
+  assert.equal(noProxyMatches('badexample.com', 443, 'example.com'), false)
+  assert.equal(noProxyMatches('anything.test', undefined, '*'), true)
+  assert.equal(noProxyMatches('localhost', 80, 'localhost'), true)
+  assert.equal(noProxyMatches('127.0.0.1', 8080, '127.0.0.0/8'), true)
+  assert.equal(noProxyMatches('127.0.0.1', 8080, '127.0.0.0/8:8080'), true)
+  assert.equal(noProxyMatches('127.0.0.1', 8081, '127.0.0.0/8:8080'), false)
+  assert.equal(noProxyMatches('[::1]', 80, '::1'), true)
+  assert.equal(noProxyMatches('intranet', 80, '<local>'), true)
+  assert.equal(noProxyMatches('intranet.example.com', 80, '<local>'), false)
+})
+
+test('HTTPS_PROXY is selected for HTTPS targets', async t => {
+  const proxy = await serve((req, res) => res.end())
+  preserveProxyEnv(t, { HTTPS_PROXY: proxy.url, DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    const resolved = await resolveWebFetchProxy(new URL('https://93.184.216.34/'), undefined)
+    assert.equal(resolved.source, 'environment')
+    assert.equal(resolved.url.href, `${proxy.url}/`)
+  } finally { await proxy.close() }
+})
+
+test('inherited IPv6 literal proxy addresses resolve without bracketed DNS input', async t => {
+  preserveProxyEnv(t, { HTTP_PROXY: 'http://[::1]:8080', DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  const resolved = await resolveWebFetchProxy(new URL('http://93.184.216.34/'), undefined)
+  assert.equal(resolved.source, 'environment')
+  assert.deepEqual(resolved.addresses[0], { address: '::1', family: 6 })
+})
+
+test('web_fetch inherits HTTP_PROXY for a matching target and reports the inherited lane', async t => {
+  let proxyHits = 0
+  const proxy = await serve((req, res) => {
+    proxyHits += 1
+    assert.match(String(req.url), /^http:\/\/93\.184\.216\.34\//)
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('through-env-proxy')
+  })
+  preserveProxyEnv(t, { HTTP_PROXY: proxy.url, DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    const out = await runWebFetch({ ...spec('http://93.184.216.34/'), allowPrivateNetwork: false })
+    assert.equal(out.status, 200)
+    assert.equal(out.text, 'through-env-proxy')
+    assert.equal(out.proxyMode, 'environment-pinned')
+    assert.equal(proxyHits, 1)
+  } finally { await proxy.close() }
+})
+
+test('web_fetch lets a trusted inherited proxy resolve a proxy-only hostname', async t => {
+  let proxyHits = 0
+  const proxy = await serve((req, res) => {
+    proxyHits += 1
+    assert.equal(req.url, 'http://intranet-only.invalid/')
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('resolved-by-proxy')
+  })
+  preserveProxyEnv(t, { HTTP_PROXY: proxy.url, DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    const out = await runWebFetch({ ...spec('http://intranet-only.invalid/'), allowPrivateNetwork: false })
+    assert.equal(out.text, 'resolved-by-proxy')
+    assert.equal(out.proxyMode, 'environment-pinned')
+    assert.equal(proxyHits, 1)
+  } finally { await proxy.close() }
+})
+
+test('web_fetch honors NO_PROXY instead of the inherited environment proxy', async t => {
+  let proxyHits = 0
+  const proxy = await serve((req, res) => {
+    proxyHits += 1
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('proxy')
+  })
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('direct-private')
+  })
+  preserveProxyEnv(t, { HTTP_PROXY: proxy.url, NO_PROXY: '127.0.0.0/8', DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    const out = await runWebFetch(spec(fixture.url))
+    assert.equal(out.text, 'direct-private')
+    assert.equal(out.proxyMode, undefined)
+    assert.equal(proxyHits, 0)
+  } finally { await proxy.close(); await fixture.close() }
+})
+
+test('explicit webFetchProxyUrl overrides an inherited environment proxy', async t => {
+  let explicitHits = 0
+  let inheritedHits = 0
+  const explicitProxy = await serve((req, res) => {
+    explicitHits += 1
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('through-explicit-proxy')
+  })
+  const inheritedProxy = await serve((req, res) => {
+    inheritedHits += 1
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('through-inherited-proxy')
+  })
+  preserveProxyEnv(t, { HTTP_PROXY: inheritedProxy.url, DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    const out = await runWebFetch({ ...spec('http://93.184.216.34/'), proxyUrl: explicitProxy.url, allowPrivateNetwork: false })
+    assert.equal(out.text, 'through-explicit-proxy')
+    assert.equal(out.proxyMode, 'operator-static-pinned')
+    assert.equal(explicitHits, 1)
+    assert.equal(inheritedHits, 0)
+  } finally { await explicitProxy.close(); await inheritedProxy.close() }
+})
+
+test('web_fetch does not silently use direct egress for an invalid explicit proxy', async t => {
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('direct')
+  })
+  preserveProxyEnv(t, { DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    await assert.rejects(runWebFetch({ ...spec(fixture.url), proxyUrl: 'not a proxy url' }), error => {
+      assert.equal(error.errorClass, 'invalid_proxy')
+      return true
+    })
+    await assert.rejects(runWebFetch({ ...spec('http://93.184.216.34/'), proxyUrl: 'http://127.0.0.1:1', timeoutMs: 500 }), error => {
+      assert.equal(error.errorClass, 'network_failed')
+      return true
+    })
+  } finally { await fixture.close() }
+})
+
+test('web_fetch blocks a local-interface alias for the DSH control listener', async t => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('control-plane')
+  })
+  await new Promise(resolve => server.listen(0, '0.0.0.0', resolve))
+  const port = server.address().port
+  const lan = Object.values(networkInterfaces()).flat().find(entry => entry && entry.family === 'IPv4' && !entry.internal)?.address
+  const old = process.env.DSH_WEB_URL
+  process.env.DSH_WEB_URL = `http://127.0.0.1:${port}`
+  t.after(() => {
+    if (old === undefined) delete process.env.DSH_WEB_URL
+    else process.env.DSH_WEB_URL = old
+  })
+  try {
+    if (lan !== undefined) {
+      await assert.rejects(runWebFetch(spec(`http://${lan}:${port}/`)), error => {
+        assert.equal(error.errorClass, 'dsh_control_origin_blocked')
+        return true
+      })
+    }
+  } finally { await new Promise(resolve => server.close(resolve)) }
+})
+
+test('malformed inherited proxy falls back with a doctor diagnostic rather than failing the request', async t => {
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('direct-after-diagnostic')
+  })
+  preserveProxyEnv(t, { HTTP_PROXY: 'not a proxy url', DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    const out = await runWebFetch(spec(fixture.url))
+    assert.equal(out.text, 'direct-after-diagnostic')
+    assert.ok(webFetchProxyDiagnostics().some(line => line.includes('inherited proxy ignored')))
+  } finally { await fixture.close() }
+})
+
+test('web_fetch blocks a public-to-private redirect even when private fetch is allowed', async t => {
+  const privateTarget = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('must-not-be-fetchable')
+  })
+  const proxy = await serve((req, res) => {
+    res.writeHead(302, { location: `${privateTarget.url}/metadata` })
+    res.end()
+  })
+  preserveProxyEnv(t, { HTTP_PROXY: proxy.url, DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    await assert.rejects(runWebFetch({ ...spec('http://93.184.216.34/start'), allowPrivateNetwork: true }), error => {
+      assert.equal(error.errorClass, 'private_redirect_blocked')
+      assert.equal(error.code, 'BROWSER_WEB_FETCH_PRIVATE_REDIRECT_BLOCKED')
+      return true
+    })
+  } finally { await proxy.close(); await privateTarget.close() }
+})
+
+test('web_fetch blocks the DSH host control origin even when private access is allowed', async t => {
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('control-plane')
+  })
+  const old = process.env.DSH_WEB_URL
+  process.env.DSH_WEB_URL = fixture.url
+  t.after(() => {
+    if (old === undefined) delete process.env.DSH_WEB_URL
+    else process.env.DSH_WEB_URL = old
+  })
+  try {
+    await assert.rejects(runWebFetch(spec(fixture.url)), error => {
+      assert.equal(error.errorClass, 'dsh_control_origin_blocked')
+      return true
+    })
+  } finally { await fixture.close() }
+})
+
+test('web_fetch blocks a private redirect after a private-to-public redirect chain', async t => {
+  const privateTarget = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('must-not-be-fetchable')
+  })
+  const start = await serve((req, res) => {
+    res.writeHead(302, { location: 'http://93.184.216.34/public' })
+    res.end()
+  })
+  const proxy = await serve((req, res) => {
+    res.writeHead(302, { location: `${privateTarget.url}/metadata` })
+    res.end()
+  })
+  preserveProxyEnv(t, { HTTP_PROXY: proxy.url, NO_PROXY: '127.0.0.0/8', DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    await assert.rejects(runWebFetch({ ...spec(`${start.url}/start`), allowPrivateNetwork: true }), error => {
+      assert.equal(error.errorClass, 'private_redirect_blocked')
+      return true
+    })
+  } finally { await proxy.close(); await start.close(); await privateTarget.close() }
+})
+
+test('cloud metadata addresses stay blocked when private network access is allowed', async () => {
+  await assert.rejects(runWebFetch({ ...spec('http://169.254.169.254/latest/meta-data'), allowPrivateNetwork: true }), error => {
+    assert.equal(error.errorClass, 'metadata_blocked')
+    return true
+  })
+  await assert.rejects(runWebFetch({ ...spec('http://[fd00:ec2::254]/latest/meta-data'), allowPrivateNetwork: true }), error => {
+    assert.equal(error.errorClass, 'metadata_blocked')
+    return true
+  })
 })
 
 test('web_fetch auto-detects JSON and keeps non-2xx status as evidence', async () => {

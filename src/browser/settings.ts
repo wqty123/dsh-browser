@@ -158,9 +158,9 @@ export interface BrowserSettings {
   }
   /** Browser-outside public web-fetch network controls. */
   readonly network: {
-    /** Allow browser-outside web_fetch to reach private/local network addresses. Default false. */
+    /** Allow browser-outside web_fetch to reach private/local network addresses. Default true; metadata endpoints stay blocked. */
     readonly webFetchAllowPrivateNetwork: boolean
-    /** Optional static HTTP/HTTPS egress proxy origin for browser-outside web_fetch. Empty means direct egress. */
+    /** Optional static HTTP/HTTPS egress proxy origin for browser-outside web_fetch. Empty inherits environment/OS proxy settings before direct egress. */
     readonly webFetchProxyUrl: string
   }
   /** File-type policy for downloads, applied before any bytes are fetched. */
@@ -225,7 +225,7 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   remoteView: { enabled: false },
   bridge: { autoInstall: false },
   actions: { allowExecute: false, allowDownload: true, allowCredentialWrite: true },
-  network: { webFetchAllowPrivateNetwork: false, webFetchProxyUrl: '' },
+  network: { webFetchAllowPrivateNetwork: true, webFetchProxyUrl: '' },
   downloads: { allowExecutables: false, allowedExtensions: [] },
   // Local by default: the file lands in downloadDir and nothing leaves the machine until the user
   // names a tool here. {file_path} is the argument name both Feishu's and Netdisk's upload tools use.
@@ -277,6 +277,7 @@ export const SETTINGS_WHEN_UNREADABLE: BrowserSettings = {
   ...DEFAULT_SETTINGS,
   credentials: { allowRead: false, agentPasswordFill: 'off', keyProtection: 'auto' },
   actions: { allowExecute: false, allowDownload: false, allowCredentialWrite: false },
+  network: { webFetchAllowPrivateNetwork: false, webFetchProxyUrl: '' },
   downloads: { allowExecutables: false, allowedExtensions: [] },
 }
 
