@@ -56,8 +56,9 @@ function proxyOrigin(value: string, label: string): URL {
 async function proxySpec(value: string, source: ProxySpec['source'], label: string): Promise<ProxySpec> {
   const url = proxyOrigin(value, label)
   let addresses
-  try { addresses = await lookup(url.hostname, { all: true, verbatim: true }) } catch (error) {
-    throw new ProxyResolutionError(`DNS lookup failed for configured proxy ${url.hostname}: ${error instanceof Error ? error.message : String(error)}`, 'network')
+  const lookupHost = url.hostname.replace(/^\[|\]$/g, '')
+  try { addresses = await lookup(lookupHost, { all: true, verbatim: true }) } catch (error) {
+    throw new ProxyResolutionError(`DNS lookup failed for configured proxy ${lookupHost}: ${error instanceof Error ? error.message : String(error)}`, 'network')
   }
   if (addresses.length === 0) throw new ProxyResolutionError(`DNS returned no address for configured proxy ${url.hostname}`, 'network')
   return { url, addresses, source }

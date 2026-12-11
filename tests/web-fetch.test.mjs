@@ -72,6 +72,13 @@ test('HTTPS_PROXY is selected for HTTPS targets', async t => {
   } finally { await proxy.close() }
 })
 
+test('inherited IPv6 literal proxy addresses resolve without bracketed DNS input', async t => {
+  preserveProxyEnv(t, { HTTP_PROXY: 'http://[::1]:8080', DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  const resolved = await resolveWebFetchProxy(new URL('http://93.184.216.34/'), undefined)
+  assert.equal(resolved.source, 'environment')
+  assert.deepEqual(resolved.addresses[0], { address: '::1', family: 6 })
+})
+
 test('web_fetch inherits HTTP_PROXY for a matching target and reports the inherited lane', async t => {
   let proxyHits = 0
   const proxy = await serve((req, res) => {
