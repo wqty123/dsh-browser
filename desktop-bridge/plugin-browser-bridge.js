@@ -22,7 +22,7 @@
  * any user configuration.
  */
 import { createServer, connect as netConnect } from 'node:net'
-import { randomBytes, createHash } from 'node:crypto'
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { writeFileSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, dirname, isAbsolute, resolve } from 'node:path'
@@ -92,8 +92,25 @@ const queues = new Map()
  * by the plugin; an entry is dropped when its guest disappears so a closed tab can be reused.
  */
 const handles = new Map()
+const MAX_RETIRED_IDS = 4096
 const retiredHandles = new Set()
 const retiredSessions = new Set()
+
+function addBounded(set, value, max = MAX_RETIRED_IDS) {
+  if (set.has(value)) return
+  if (set.size >= max) {
+    const oldest = set.values().next().value
+    if (oldest !== undefined) set.delete(oldest)
+  }
+  set.add(value)
+}
+
+function tokensEqual(candidate, expected) {
+  if (typeof candidate !== 'string' || typeof expected !== 'string') return false
+  const left = Buffer.from(candidate, 'utf8')
+  const right = Buffer.from(expected, 'utf8')
+  return left.length === right.length && timingSafeEqual(left, right)
+}
 // Only pending URL opens participate. A passive guest lookup never cancels a navigation.
 const pendingSidebarOpens = new Map()
 // Cancels that arrived while the open's shell resolution was still in flight (the probe is
@@ -745,7 +762,7 @@ function wireHandle(wire, kind) {
 
 function retireHandle(handle) {
   handles.delete(handle)
-  retiredHandles.add(handle)
+  addBounded(retiredHandles, handle)
 }
 
 function boundGuest(handle) {
@@ -872,7 +889,7 @@ async function dispatch(request, checkCurrent, hooks) {
         catch (error) { failures.push(String(error?.message ?? error)) }
       }
     }
-    retiredSessions.add(request.handle)
+    addBounded(retiredSessions, request.handle)
     for (const [key, entry] of handles) {
       if (entry.owner === owner && entry.session === scope.session) retireHandle(key)
     }
@@ -1336,7 +1353,7 @@ export function start(api) {
           return
         }
         if (!authed) {
-          if (request.token !== token) { socket.write(JSON.stringify({ ok: false, error: 'bad token' }) + '\n'); socket.destroy(); return }
+          if (!tokensEqual(request.token, token)) { socket.write(JSON.stringify({ ok: false, error: 'bad token' }) + '\n'); socket.destroy(); return }
           authed = true
           clearTimeout(authenticationDeadline)
           // The authenticating message is NOT a command: a client that sends the

@@ -52,10 +52,49 @@ function mappedIpv4Hex(normalized: string): string | undefined {
   return `${(high >> 8) & 255}.${high & 255}.${(low >> 8) & 255}.${low & 255}`
 }
 
+function ipv6Groups(ip: string): number[] | undefined {
+  const zoneless = ip.split('%', 1)[0]
+  const halves = zoneless.split('::')
+  if (halves.length > 2) return undefined
+  const parseGroup = (group: string): number[] | undefined => {
+    if (/^[0-9a-f]{1,4}$/.test(group)) return [parseInt(group, 16)]
+    const dotted = group.split('.').map(Number)
+    if (dotted.length === 4 && dotted.every(part => Number.isInteger(part) && part >= 0 && part <= 255)) {
+      return [(dotted[0] << 8) | dotted[1], (dotted[2] << 8) | dotted[3]]
+    }
+    return undefined
+  }
+  const parseHalf = (half: string): number[] | undefined => {
+    if (half === '') return []
+    const groups: number[] = []
+    for (const part of half.split(':')) {
+      const parsed = parseGroup(part)
+      if (parsed === undefined) return undefined
+      groups.push(...parsed)
+    }
+    return groups
+  }
+  const left = parseHalf(halves[0])
+  const right = parseHalf(halves[1] ?? '')
+  if (left === undefined || right === undefined) return undefined
+  if (halves.length === 1) return left.length === 8 ? left : undefined
+  const missing = 8 - left.length - right.length
+  if (missing < 1) return undefined
+  return [...left, ...Array(missing).fill(0), ...right]
+}
+
+function nat64WellKnownIpv4(groups: number[] | undefined): string | undefined {
+  if (groups === undefined) return undefined
+  if (!groups.slice(0, 6).every((group, index) => group === [0x64, 0xff9b, 0, 0, 0, 0][index])) return undefined
+  return `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`
+}
+
 function privateIp(ip: string): boolean {
   const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '')
   const mappedHex = mappedIpv4Hex(normalized)
   if (mappedHex !== undefined) return privateIp(mappedHex)
+  const nat64 = nat64WellKnownIpv4(ipv6Groups(normalized))
+  if (nat64 !== undefined) return privateIp(nat64)
   const mapped = normalized.startsWith('::ffff:') ? normalized.slice(7) : normalized
   if (/^10\./.test(mapped) || /^192\.168\./.test(mapped) || /^127\./.test(mapped) || /^169\.254\./.test(mapped) || /^0\./.test(mapped)) return true
   const parts = mapped.split('.').map(Number)
@@ -65,7 +104,15 @@ function privateIp(ip: string): boolean {
     if (parts[0] >= 224) return true
     return false
   }
-  return mapped === '::1' || mapped === '::' || mapped.startsWith('fc') || mapped.startsWith('fd') || mapped.startsWith('fe80:')
+  return mapped === '::1'
+    || mapped === '::'
+    || mapped.startsWith('fc')
+    || mapped.startsWith('fd')
+    || /^fe[89ab][0-9a-f]:/.test(mapped)
+    || /^ff[0-9a-f]{2}:/.test(mapped)
+    || /^64:ff9b:/.test(mapped)
+    || /^::ffff:0:/.test(mapped)
+    || /^(?:0+:){4}ffff:0:/.test(mapped)
 }
 
 async function publicAddresses(url: URL, allowPrivate: boolean): Promise<{ address: string; family: number }[]> {
@@ -184,14 +231,17 @@ function pathParts(path: string): Array<string | number> {
   return parts
 }
 
+const UNSAFE_PROJECTION_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 export function projectJson(value: unknown, schema: Record<string, unknown>): Record<string, JsonValue> {
   const out: Record<string, JsonValue> = {}
   for (const [key, spec] of Object.entries(schema)) {
+    if (UNSAFE_PROJECTION_KEYS.has(key)) fail('invalid_schema', `schema key ${key} is not allowed`)
     if (typeof spec !== 'string') fail('invalid_schema', `schema.${key} must be a dot/bracket JSON path string`)
     let current: unknown = value
     for (const part of pathParts(spec)) {
       if (typeof part === 'number') current = Array.isArray(current) ? current[part] : undefined
-      else current = current !== null && typeof current === 'object' ? (current as Record<string, unknown>)[part] : undefined
+      else current = current !== null && typeof current === 'object' && Object.hasOwn(current, part) ? (current as Record<string, unknown>)[part] : undefined
     }
     out[key] = (current ?? null) as JsonValue
   }
@@ -330,6 +380,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     const redirected = [301, 302, 303, 307, 308].includes(response.status)
     if (!redirected) break
     if (!spec.followRedirects) break
+    await response.body?.cancel().catch(() => undefined)
     if (redirects >= REDIRECT_MAX) fail('redirect_blocked', `more than ${REDIRECT_MAX} redirects`)
     const location = response.headers.get('location')
     if (location === null || location === '') fail('redirect_blocked', `${response.status} redirect without a Location header`)
@@ -344,7 +395,10 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
   const maxBytes = Math.min(spec.maxBytes, HARD_MAX_BYTES)
   const declared = Number(response.headers.get('content-length') ?? 0)
-  if (declared > maxBytes) fail('too_large', `content-length ${declared} exceeds maxBytes ${maxBytes}`)
+  if (declared > maxBytes) {
+    await response.body?.cancel().catch(() => undefined)
+    fail('too_large', `content-length ${declared} exceeds maxBytes ${maxBytes}`)
+  }
   const chunks: Uint8Array[] = []
   let total = 0
   const bodyStream = response.body

@@ -178,9 +178,16 @@ export async function handleSettingsRequest(
     // Retention and persistence of forensic evidence are machine-local security controls. A
     // forwarded operator may change ordinary settings remotely, but must not erase or suppress
     // the audit trail of the machine that actually ran the actions.
-    if (typeof patch === 'object' && patch !== null && Object.prototype.hasOwnProperty.call(patch, 'audit') && !isDirectLoopback(request)) {
-      json(403, { ok: false, error: 'audit-settings-require-local-request' })
-      return
+    if (typeof patch === 'object' && patch !== null && !isDirectLoopback(request)) {
+      if (Object.prototype.hasOwnProperty.call(patch, 'audit')) {
+        json(403, { ok: false, error: 'audit-settings-require-local-request' })
+        return
+      }
+      const localSecurityKeys = ['remoteView', 'actions', 'network', 'credentials', 'downloads', 'delivery']
+      if (localSecurityKeys.some(key => Object.prototype.hasOwnProperty.call(patch, key))) {
+        json(403, { ok: false, error: 'security-settings-require-local-request' })
+        return
+      }
     }
     const before = carrierSettingsKey(settings.get())
     const updated = settings.update(patch)

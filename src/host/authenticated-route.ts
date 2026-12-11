@@ -102,7 +102,7 @@ export function pairedRoute(
  * @returns true for direct loopback requests.
  */
 export function isDirectLoopback(request: IncomingMessage): boolean {
-  const address = request.socket.remoteAddress
+  const address = request.socket?.remoteAddress
   const local = address === '::1' || address === '127.0.0.1' || address === '::ffff:127.0.0.1'
   return local && !['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip']
     .some(name => request.headers[name] !== undefined)

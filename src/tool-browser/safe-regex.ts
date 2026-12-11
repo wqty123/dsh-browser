@@ -14,12 +14,17 @@ const WORKER_SOURCE = `
 /** Match values in a worker so a pathological pattern cannot monopolize the plugin event loop. */
 export async function regexMatchesBounded(pattern: string, values: readonly string[], timeoutMs = 250): Promise<boolean[]> {
   return await new Promise<boolean[]>((resolve, reject) => {
-    const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { pattern, values: [...values] } })
+    const worker = new Worker(WORKER_SOURCE, { eval: true, execArgv: [], workerData: { pattern, values: [...values] } })
+    let settled = false
     const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
       void worker.terminate()
       reject(new Error('pattern evaluation timed out; use a simpler regex or a substring filter'))
     }, timeoutMs)
     worker.once('message', message => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
       void worker.terminate()
       const out = message as { matches?: boolean[]; error?: string }
@@ -27,8 +32,16 @@ export async function regexMatchesBounded(pattern: string, values: readonly stri
       else reject(new Error(out.error ?? 'invalid regex'))
     })
     worker.once('error', error => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
       reject(error)
+    })
+    worker.once('exit', code => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(new Error(`regex worker exited unexpectedly (code ${code})`))
     })
   })
 }
