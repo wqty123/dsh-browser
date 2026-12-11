@@ -30,7 +30,7 @@ test('the DSH range is declared where DSH reads it', () => {
 
 test('engines.dsh covers every DSH line this plugin verifies', () => {
   // 0.2.2-rc.3 is the oldest line CI assembles a workspace for, and the official desktop ships
-  // 0.2.2-rc.5; 0.2.3-alpha.3 is the current line. All three must install, and nothing older may:
+  // 0.2.2-rc.5; 0.2.3-alpha.4 is the current line. All four must install, and nothing older may:
   // the authentication path below rc.3 has no evidence behind it.
   assert.equal(manifest.engines.dsh, '>=0.2.2-rc.3 <0.3.0', 'engines.dsh covers the verified DSH lines')
 
@@ -63,7 +63,7 @@ test('DSH itself agrees, when the checkout is available', async () => {
   }
   const { evaluatePluginCompatibility } = await import(`file:///${checker}`)
 
-  for (const supported of ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.3']) {
+  for (const supported of ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.3', '0.2.3-alpha.4']) {
     assert.equal(evaluatePluginCompatibility(manifest, {}, supported), undefined,
       `${supported} must be accepted`)
   }

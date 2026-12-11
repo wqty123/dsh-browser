@@ -27,6 +27,10 @@ const LINE_FEATURES = {
     ranges: { '@deepseek-ai/cordis': '~4.2.0-alpha.2', '@deepseek-ai/schemastery': '~3.20.0-alpha.2' },
     react19Client: true,
   },
+  '0.2.3-alpha.4': {
+    ranges: { '@deepseek-ai/cordis': '~4.2.0-alpha.3', '@deepseek-ai/schemastery': '~3.20.0-alpha.3' },
+    react19Client: true,
+  },
 }
 const LINE = LINE_FEATURES[DSH_VERSION] ?? LINE_FEATURES[DSH_VERSION.split('-')[0]]
 if (!LINE) {
@@ -61,7 +65,7 @@ const ROOT_DEV_DEPENDENCIES = {
   '@local/tsdown-plugin-cordis': 'workspace:*',
   ...pick(['@types/node', 'rolldown', 'tsdown', 'typescript']),
   ...REACT_19_CLIENT ? {} : pick(['@types/react', '@types/react-dom', 'react', 'react-dom']),
-  // DSH 0.2.3-alpha.3's client module table is React 19; the build workspace must type and
+  // DSH 0.2.3-alpha.3 and alpha.4 client module tables are React 19; the build workspace must type and
   // bundle against that runtime even while the upstream build-plugin monorepo still pins React 18.
   ...REACT_19_CLIENT ? {
     '@types/react': '~19.3.2',
@@ -98,7 +102,7 @@ for (const [name, range] of Object.entries(manifest.peerDependencies ?? {})) {
   }
 }
 if (!REACT_19_CLIENT) {
-  // The package now types against alpha.3's React 19 runtime. Older-line CI still verifies
+  // The package now types against the alpha.3/alpha.4 React 19 runtime. Older-line CI still verifies
   // the plugin against the React 18 runtime those hosts actually load.
   Object.assign(manifest.devDependencies, pick(['@types/react', '@types/react-dom', 'react', 'react-dom']))
 }
