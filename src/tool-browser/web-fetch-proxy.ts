@@ -191,16 +191,16 @@ async function linuxSystemProxy(target: URL): Promise<{ value: string; noProxy?:
   if (process.env.XDG_CURRENT_DESKTOP === undefined && process.env.DESKTOP_SESSION === undefined) return undefined
   const mode = unquoteGsettings(await commandOutput('gsettings', ['get', 'org.gnome.system.proxy', 'mode']))
   if (mode !== 'manual') return undefined
-  let scheme = target.protocol === 'https:' ? 'https' : 'http'
-  let host = unquoteGsettings(await commandOutput('gsettings', ['get', `org.gnome.system.proxy.${scheme}`, 'host']))
-  const sameProxy = unquoteGsettings(await commandOutput('gsettings', ['get', 'org.gnome.system.proxy', 'use-same-proxy'])) === 'true'
-  if (host === '' && scheme === 'https' && sameProxy) {
-    scheme = 'http'
-    host = unquoteGsettings(await commandOutput('gsettings', ['get', `org.gnome.system.proxy.${scheme}`, 'host']))
+  const readProxy = async (scheme: string): Promise<{ host: string; port: number }> => {
+    const host = unquoteGsettings(await commandOutput('gsettings', ['get', `org.gnome.system.proxy.${scheme}`, 'host']))
+    const port = Number(unquoteGsettings(await commandOutput('gsettings', ['get', `org.gnome.system.proxy.${scheme}`, 'port'])))
+    return { host, port }
   }
-  const portText = unquoteGsettings(await commandOutput('gsettings', ['get', `org.gnome.system.proxy.${scheme}`, 'port']))
-  const port = Number(portText)
-  if (host === '' || !Number.isInteger(port) || port <= 0 || port > 65535) return undefined
+  const usable = (proxy: { host: string; port: number }): boolean => proxy.host !== '' && Number.isInteger(proxy.port) && proxy.port > 0 && proxy.port <= 65535
+  let proxy = await readProxy(target.protocol === 'https:' ? 'https' : 'http')
+  if (!usable(proxy) && target.protocol === 'https:') proxy = await readProxy('http')
+  if (!usable(proxy)) return undefined
+  const { host, port } = proxy
   const ignoreText = await commandOutput('gsettings', ['get', 'org.gnome.system.proxy', 'ignore-hosts'])
   const ignore = ignoreText === undefined ? undefined : [...ignoreText.matchAll(/'([^']+)'/g)].map(match => match[1]).join(',')
   return { value: `http://${host}:${port}`, ...(ignore === undefined || ignore === '' ? {} : { noProxy: ignore }) }
