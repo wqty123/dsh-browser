@@ -531,7 +531,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   }
   return [defineTool({
     name: 'dsh_browser_web_fetch',
-    description: 'GET a public URL without opening the browser or sending browser cookies (static pages, public APIs, docs). Formats: markdown, json, bytes; use output=artifact for large payloads (artifacts are evidence inputs, not deliverables). Supports byte ranges and short-lived per-task caching. Refuses private/local addresses unless webFetchAllowPrivateNetwork is enabled; honors operator-configured webFetchProxyUrl (DNS-pinned, no URL credentials). Failures return BROWSER_WEB_FETCH_* codes.',
+    description: 'GET a public URL without opening the browser or sending browser cookies (static pages, public APIs, docs). Formats: markdown, json, bytes; use output=artifact for large payloads (artifacts are evidence inputs, not deliverables). GET only; it cannot submit or mutate. Supports byte ranges and short-lived per-task caching. Refuses private/local addresses unless webFetchAllowPrivateNetwork is enabled; honors operator-configured webFetchProxyUrl (DNS-pinned, no URL credentials). Failures return BROWSER_WEB_FETCH_* codes; batch rows also expose errorClass/errorCode.',
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
       format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },

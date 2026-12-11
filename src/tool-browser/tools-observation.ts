@@ -340,7 +340,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_a11y',
-    description: 'Read a bounded accessibility tree (role, name, value, states) of interactive nodes. Prefer over dsh_browser_snapshot for page structure; pass returned refs as target.ref or as ref to scope to a subtree. Traverses same-origin iframes and open shadow roots.',
+    description: 'Read a bounded accessibility tree (role, name, value, states) of interactive nodes. Prefer over dsh_browser_snapshot for page structure; pass returned refs as target.ref or as ref to scope to a subtree. Traverses same-origin iframes and open shadow roots; cross-origin frames and closed shadow roots stay opaque.',
     parameters: {
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
       maxNodes: { type: 'number', description: 'Maximum nodes (default 150, range 10-5000).' },
@@ -497,7 +497,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_scrape',
-    description: 'Extract structured items using container CSS selector (item) and field map (name -> selector or selector@attr; a@href resolves absolute URLs). Static CSS only, no page JS. Prefer over custom scripts for lists, cards, and tables.',
+    description: 'Extract structured items using container CSS selector (item) and field map (name -> selector or selector@attr; a@href resolves absolute URLs). Returns one object per item. Static CSS only, no page JS. Prefer over custom scripts for lists, cards, and tables.',
     parameters: {
       item: { type: 'string', required: true, description: 'CSS selector of each result container (e.g. "div.card").' },
       fields: {

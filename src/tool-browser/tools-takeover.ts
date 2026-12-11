@@ -18,7 +18,7 @@ export function takeoverTool(scope: ToolScope, approvalZh: (reason: string, inst
   const { ctx, state, takeovers } = scope
   return defineTool({
     name: 'dsh_browser_request_takeover',
-    description: 'Hand the visible sidebar tab to the human for CAPTCHA/slider, login, 2FA, or payment (also works on Web iframe without CDP). Never solve CAPTCHAs automatically. Waits for Confirm/Skip and deduplicates repeated calls on the same tab. Returns done/skipped/cancelled/unavailable plus a fresh page summary; never treat skipped/cancelled as success. On unavailable, use CHALLENGE banner fallback routes and report the block instead of retrying.',
+    description: 'Hand the visible sidebar tab to the human for CAPTCHA/slider, login, 2FA, or payment (also works on Web iframe without CDP, adopting the selected tab for this request only, without granting agent control). Never solve CAPTCHAs automatically. Requires an active turn. Waits for Confirm/Skip and deduplicates repeated calls on the same tab. Returns done/skipped/cancelled/unavailable plus a fresh page summary; inspect it before resuming. Never treat skipped/cancelled as success. On unavailable, use CHALLENGE banner fallback routes and report the block instead of retrying.',
     parameters: {
       reason: { type: 'string', required: true, description: 'Why the human must take over (1–1000 characters).' },
       instructions: { type: 'string', description: 'Optional concise instructions for the human (up to 2000 characters).' },
