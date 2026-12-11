@@ -1,0 +1,135 @@
+/**
+ * Manual anonymous telemetry sink. This endpoint stores only the fixed aggregate schema after
+ * strict unknown-key rejection; it is not a general event ingest API.
+ */
+
+const MAX_BODY_BYTES = 32 * 1024
+const MAX_UPLOADS_PER_HOUR = 5
+const WINDOW_MS = 60 * 60 * 1000
+const SCHEMA = 'dsh-browser.telemetry-snapshot/v1'
+
+interface D1RunResult {
+  readonly meta?: { readonly changes?: number }
+}
+
+interface D1PreparedStatement {
+  bind(...args: unknown[]): {
+    run(): Promise<D1RunResult>
+    first<T>(): Promise<T | undefined>
+  }
+}
+
+interface D1DatabaseLike {
+  prepare(sql: string): D1PreparedStatement
+}
+
+interface Env {
+  TELEMETRY_DB: D1DatabaseLike
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  })
+}
+
+function token(value: unknown, max = 80): boolean {
+  return typeof value === 'string' && value.length > 0 && value.length <= max && /^[A-Za-z0-9_.:-]+$/u.test(value)
+}
+
+function finite(value: unknown): boolean {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function keysOnly(value: object, allowed: readonly string[]): boolean {
+  const set = new Set(allowed)
+  return Object.keys(value).every(key => set.has(key))
+}
+
+function validTool(value: unknown): boolean {
+  return token(value, 100) && /^(?:dsh_browser_|write_artifact|load_tools|code)/u.test(String(value))
+}
+
+function validSnapshot(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const row = value as Record<string, unknown>
+  if (!keysOnly(row, ['schema', 'generatedAt', 'windowDays', 'recordingEnabled', 'pluginVersion', 'carrier', 'surface', 'environment', 'totalCalls', 'okCalls', 'errorCalls', 'rates', 'perTool', 'topErrorCodes', 'topErrorClasses', 'truncated'])) return false
+  if (row.schema !== SCHEMA || typeof row.generatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/u.test(row.generatedAt) || !finite(row.windowDays)
+    || typeof row.recordingEnabled !== 'boolean' || !token(row.pluginVersion, 40)
+    || !['builtin', 'system', 'mixed', 'unknown'].includes(String(row.carrier))
+    || !['core', 'code', 'tools', 'mixed', 'unknown'].includes(String(row.surface))
+    || !finite(row.totalCalls) || !finite(row.okCalls) || !finite(row.errorCalls)
+    || typeof row.truncated !== 'boolean') return false
+  if (typeof row.environment !== 'object' || row.environment === null || Array.isArray(row.environment)) return false
+  const env = row.environment as Record<string, unknown>
+  if (!keysOnly(env, ['osFamily', 'nodeMajor', 'electronMajor']) || !token(env.osFamily, 32) || !finite(env.nodeMajor)
+    || (env.electronMajor !== undefined && !finite(env.electronMajor))) return false
+  if (typeof row.rates !== 'object' || row.rates === null || Array.isArray(row.rates)) return false
+  const rates = row.rates as Record<string, unknown>
+  if (!keysOnly(rates, ['error', 'staleRef', 'repeatedFailure', 'takeover', 'artifactWritten'])
+    || Object.values(rates).some(item => !finite(item) || Number(item) > 1)) return false
+  if (typeof row.perTool !== 'object' || row.perTool === null || Array.isArray(row.perTool)) return false
+  for (const [tool, aggregate] of Object.entries(row.perTool as Record<string, unknown>)) {
+    if (!validTool(tool) || typeof aggregate !== 'object' || aggregate === null || Array.isArray(aggregate)) return false
+    const stats = aggregate as Record<string, unknown>
+    if (!keysOnly(stats, ['total', 'ok', 'error', 'staleRef', 'repeatedFailure', 'takeoverTriggered', 'artifactWritten', 'outputBytes', 'p50Ms', 'p95Ms'])) return false
+    if (Object.values(stats).some(item => !finite(item))) return false
+  }
+  const validRankedRows = (rows: unknown, labelKey: 'code' | 'name'): boolean => {
+    if (!Array.isArray(rows) || rows.length > 20) return false
+    for (const item of rows) {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) return false
+      const record = item as Record<string, unknown>
+      if (!keysOnly(record, [labelKey, 'count']) || !token(record[labelKey]) || !finite(record.count)) return false
+    }
+    return true
+  }
+  if (!validRankedRows(row.topErrorCodes, 'code') || !validRankedRows(row.topErrorClasses, 'name')) return false
+  return true
+}
+
+async function allowUpload(db: D1DatabaseLike, ip: string): Promise<boolean> {
+  const windowStart = Math.floor(Date.now() / WINDOW_MS) * WINDOW_MS
+  await db.prepare('INSERT OR IGNORE INTO upload_windows (ip, window_start, count) VALUES (?, ?, 0)').bind(ip, windowStart).run()
+  const updated = await db.prepare('UPDATE upload_windows SET count = count + 1 WHERE ip = ? AND window_start = ? AND count < ?')
+    .bind(ip, windowStart, MAX_UPLOADS_PER_HOUR)
+    .run()
+  await db.prepare('DELETE FROM upload_windows WHERE window_start < ?').bind(windowStart - 2 * WINDOW_MS).run()
+  return (updated.meta?.changes ?? 0) > 0
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url)
+    if (url.pathname !== '/v1/report') return json({ ok: false, error: 'not-found' }, 404)
+    if (request.method !== 'POST') return json({ ok: false, error: 'method-not-allowed' }, 405)
+    const contentType = request.headers.get('content-type') ?? ''
+    if (!contentType.toLowerCase().startsWith('application/json')) return json({ ok: false, error: 'content-type-required' }, 415)
+    const length = Number(request.headers.get('content-length') ?? 0)
+    if (length > MAX_BODY_BYTES) return json({ ok: false, error: 'payload-too-large' }, 413)
+    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
+    if (!(await allowUpload(env.TELEMETRY_DB, ip))) return json({ ok: false, error: 'rate-limited' }, 429)
+    const text = await request.text()
+    if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) return json({ ok: false, error: 'payload-too-large' }, 413)
+    let body: unknown
+    try { body = JSON.parse(text) } catch { return json({ ok: false, error: 'invalid-json' }, 400) }
+    if (!validSnapshot(body)) return json({ ok: false, error: 'invalid-schema' }, 400)
+    const reportId = crypto.randomUUID()
+    const snapshot = body as Record<string, unknown>
+    await env.TELEMETRY_DB.prepare('INSERT INTO telemetry_reports (id, received_at, plugin_version, os_family, carrier, surface, window_days, total_calls, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(
+        reportId,
+        new Date().toISOString(),
+        String(snapshot.pluginVersion),
+        String((snapshot.environment as Record<string, unknown>).osFamily),
+        String(snapshot.carrier),
+        String(snapshot.surface),
+        Number(snapshot.windowDays),
+        Number(snapshot.totalCalls),
+        JSON.stringify(snapshot),
+      )
+      .run()
+    return json({ ok: true, reportId })
+  },
+}

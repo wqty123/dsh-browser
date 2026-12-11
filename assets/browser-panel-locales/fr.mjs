@@ -317,4 +317,20 @@ export const fr = {
   "cookies.assessment.detail.path-blocked": "Au moins un cookie est limité à un chemin différent.",
   "cookies.assessment.detail.secure-and-path-blocked": "Les cookies sont bloqués à la fois par la livraison sécurisée uniquement et par la portée du chemin.",
   "cookies.assessment.detail.samesite-dependent": "Au moins un cookie envoyable utilise SameSite=Lax ou SameSite=Strict ; il peut ne pas être envoyé après une navigation intersites même lorsque la session est encore valide."
+,
+  "telemetry.title": "Diagnostic et télémétrie anonyme",
+  "telemetry.privacy": "Enregistre uniquement des métadonnées fixes des appels d’outils sur cet appareil : nom, résultat, durée et catégorie d’erreur. Jamais de texte de page, d’URL, de cookies, d’identifiants, de saisies ni de chemins personnels. Aucun envoi automatique.",
+  "telemetry.enabled": "Enregistrer les métriques locales des outils (sur cet appareil uniquement)",
+  "telemetry.enabled.hint": "L’enregistrement local est activé par défaut pour diagnostiquer les frictions réelles. Vous pouvez le désactiver ou l’effacer à tout moment.",
+  "telemetry.uploadEndpoint": "Point de terminaison des statistiques anonymes",
+  "telemetry.uploadEndpoint.hint": "URL facultative du Cloudflare Worker. Utilisée uniquement quand vous cliquez sur Envoyer les statistiques anonymes.",
+  "telemetry.preview": "Aperçu exact du payload anonyme avant envoi",
+  "telemetry.preview.loading": "Chargement du payload exact…",
+  "telemetry.upload": "Envoyer les statistiques anonymes",
+  "telemetry.uploading": "Envoi…",
+  "telemetry.uploaded": "Statistiques anonymes envoyées (rapport {reportId}).",
+  "telemetry.clear": "Effacer les données locales de télémétrie",
+  "telemetry.clearing": "Effacement…",
+  "telemetry.clear.confirm": "Supprimer toutes les données locales de télémétrie de cet appareil ?",
+  "telemetry.cleared": "Données locales de télémétrie effacées."
 }

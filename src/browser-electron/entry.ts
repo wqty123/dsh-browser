@@ -86,6 +86,8 @@ import { CARRIER_REFRESH_MIN_INTERVAL_MS, handleRuntimeProvision, handleRuntimeS
 import { COMPAT_REPORT_ROUTE, handleCompatReport } from './compat-route.ts'
 import { AUDIT_ROUTE, handleAudit } from './audit-route.ts'
 import { PersistentAuditStore } from './persistent-audit.ts'
+import { buildTelemetrySnapshot, sharedTelemetryStore, telemetryEventFromReceipt } from './telemetry-store.ts'
+import { registerTelemetrySummaryProvider } from '../browser/telemetry-link.ts'
 import { browserInvocations } from '../browser/invocation.ts'
 import { browserAudit } from '../browser/audit.ts'
 import { collectCompatibilityFacts } from '../compat/collect-facts.ts'
@@ -190,8 +192,15 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   const settings = new SettingsStore(undefined, message => ctx.logger?.warn?.(message))
   const persistentAudit = new PersistentAuditStore()
   persistentAudit.updateLimits(settings.get().audit)
+  const telemetry = sharedTelemetryStore()
+  ctx.effect(() => registerTelemetrySummaryProvider(() => buildTelemetrySnapshot(7, telemetry, settings.get().telemetry.enabled)), 'dsh-builtin-browser: telemetry summary')
   browserInvocations.setPersistence(receipt => {
-    const audit = settings.get().audit
+    const current = settings.get()
+    if (current.telemetry.enabled) {
+      const event = telemetryEventFromReceipt(receipt)
+      if (event !== undefined) telemetry.append(event)
+    }
+    const audit = current.audit
     if (!audit.persist || !browserAudit.isEnabled()) return
     persistentAudit.updateLimits(audit)
     persistentAudit.append(receipt)

@@ -317,4 +317,20 @@ export const ru = {
   "cookies.assessment.detail.path-blocked": "По крайней мере один файл cookie привязан к другому пути.",
   "cookies.assessment.detail.secure-and-path-blocked": "Файлы cookie блокируются как по безопасной доставке, так и по области пути.",
   "cookies.assessment.detail.samesite-dependent": "По крайней мере один отправляемый файл cookie использует SameSite=Lax или SameSite=Strict; он может не отправляться после межсайтового перехода, даже если сеанс ещё действителен."
+,
+  "telemetry.title": "Diagnostics & Anonymous Telemetry",
+  "telemetry.privacy": "Records only fixed metadata about tool calls on this device: tool name, outcome, timing and error category. It never records page text, URLs, cookies, credentials, input values or personal paths. Nothing is uploaded automatically.",
+  "telemetry.enabled": "Record local tool metrics (stored on this device only)",
+  "telemetry.enabled.hint": "Local recording is on by default so real tool friction can be diagnosed. Turn it off or clear the records at any time.",
+  "telemetry.uploadEndpoint": "Anonymous stats upload endpoint",
+  "telemetry.uploadEndpoint.hint": "Optional Cloudflare Worker report URL. Used only when you click Upload Anonymous Stats.",
+  "telemetry.preview": "Preview exact anonymous payload before sending",
+  "telemetry.preview.loading": "Loading the exact payload…",
+  "telemetry.upload": "Upload Anonymous Stats",
+  "telemetry.uploading": "Uploading…",
+  "telemetry.uploaded": "Uploaded anonymous stats (report {reportId}).",
+  "telemetry.clear": "Clear local telemetry records",
+  "telemetry.clearing": "Clearing…",
+  "telemetry.clear.confirm": "Delete all local telemetry records on this device?",
+  "telemetry.cleared": "Local telemetry records cleared."
 }

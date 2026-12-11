@@ -317,4 +317,20 @@ export const ja = {
   "cookies.assessment.detail.path-blocked": "少なくとも 1 つの Cookie のスコープが異なるパスに設定されています。",
   "cookies.assessment.detail.secure-and-path-blocked": "Cookie は、セキュアのみの配信とパス スコープの両方によってブロックされます。",
   "cookies.assessment.detail.samesite-dependent": "少なくとも 1 つの送信可能な Cookie が SameSite=Lax または SameSite=Strict を使用しています。セッションがまだ有効な場合でも、クロスサイト遷移では送信されないことがあります。"
+,
+  "telemetry.title": "診断と匿名テレメトリ",
+  "telemetry.privacy": "ツール名、結果、所要時間、エラー種別など固定メタデータのみをこのデバイスに記録します。ページ本文、URL、Cookie、認証情報、入力値、個人パスは記録しません。自動アップロードはありません。",
+  "telemetry.enabled": "ローカルツール指標を記録（このデバイスのみ）",
+  "telemetry.enabled.hint": "実際のツール摩擦を診断するため、ローカル記録は既定で有効です。いつでも無効化または削除できます。",
+  "telemetry.uploadEndpoint": "匿名統計のアップロード先",
+  "telemetry.uploadEndpoint.hint": "任意の Cloudflare Worker レポート URL。「匿名統計をアップロード」をクリックした時だけ使われます。",
+  "telemetry.preview": "送信前に正確な匿名ペイロードをプレビュー",
+  "telemetry.preview.loading": "正確なペイロードを読み込み中…",
+  "telemetry.upload": "匿名統計をアップロード",
+  "telemetry.uploading": "アップロード中…",
+  "telemetry.uploaded": "匿名統計をアップロードしました（レポート {reportId}）。",
+  "telemetry.clear": "ローカルテレメトリ記録を削除",
+  "telemetry.clearing": "削除中…",
+  "telemetry.clear.confirm": "このデバイス上のすべてのローカルテレメトリ記録を削除しますか？",
+  "telemetry.cleared": "ローカルテレメトリ記録を削除しました。"
 }

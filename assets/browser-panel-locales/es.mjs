@@ -317,4 +317,20 @@ export const es = {
   "cookies.assessment.detail.path-blocked": "Al menos una cookie tiene como ámbito una ruta diferente.",
   "cookies.assessment.detail.secure-and-path-blocked": "Las cookies están bloqueadas tanto por la entrega segura como por el alcance de la ruta.",
   "cookies.assessment.detail.samesite-dependent": "Al menos una cookie que se puede enviar utiliza SameSite=Lax o SameSite=Strict; puede no enviarse después de una navegación entre sitios incluso cuando la sesión aún es válida."
+,
+  "telemetry.title": "Diagnóstico y telemetría anónima",
+  "telemetry.privacy": "Solo registra metadatos fijos de llamadas de herramientas en este dispositivo: nombre, resultado, duración y categoría de error. Nunca registra texto de páginas, URL, cookies, credenciales, valores introducidos ni rutas personales. Nada se sube automáticamente.",
+  "telemetry.enabled": "Registrar métricas locales de herramientas (solo en este dispositivo)",
+  "telemetry.enabled.hint": "El registro local está activado por defecto para diagnosticar fricción real de herramientas. Puedes desactivarlo o borrarlo cuando quieras.",
+  "telemetry.uploadEndpoint": "Endpoint para subir estadísticas anónimas",
+  "telemetry.uploadEndpoint.hint": "URL opcional del Cloudflare Worker. Solo se usa al pulsar Subir estadísticas anónimas.",
+  "telemetry.preview": "Vista previa exacta del payload anónimo antes de enviar",
+  "telemetry.preview.loading": "Cargando el payload exacto…",
+  "telemetry.upload": "Subir estadísticas anónimas",
+  "telemetry.uploading": "Subiendo…",
+  "telemetry.uploaded": "Estadísticas anónimas subidas (informe {reportId}).",
+  "telemetry.clear": "Borrar registros locales de telemetría",
+  "telemetry.clearing": "Borrando…",
+  "telemetry.clear.confirm": "¿Eliminar todos los registros locales de telemetría de este dispositivo?",
+  "telemetry.cleared": "Registros locales de telemetría borrados."
 }

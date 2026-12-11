@@ -1,0 +1,302 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createServer, request as httpRequest } from 'node:http'
+import { once } from 'node:events'
+import { telemetryEvent, telemetryEventFromReceipt, TelemetryStore, buildTelemetrySnapshot, validTelemetrySnapshot, TELEMETRY_SNAPSHOT_MAX_BYTES } from '../lib/browser-electron/telemetry-store.js'
+import { InvocationLedger } from '../lib/browser/invocation.js'
+import { handleTelemetryUpload, handleTelemetryPreview } from '../lib/browser-electron/telemetry-route.js'
+import { DEFAULT_SETTINGS, resolveSettings } from '../lib/host/settings-store.js'
+import worker from '../tools/telemetry-worker/index.ts'
+
+function root() {
+  return mkdtempSync(join(tmpdir(), 'dsh-telemetry-'))
+}
+
+function input(overrides = {}) {
+  return {
+    ts: Date.now(),
+    carrier: 'builtin',
+    surface: 'core',
+    toolName: 'dsh_browser_snapshot',
+    durationMs: 12,
+    ok: true,
+    outputBytes: 30,
+    ...overrides,
+  }
+}
+
+function memoryDb() {
+  const rows = []
+  return {
+    rows,
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async run() {
+              if (sql.startsWith('INSERT OR IGNORE INTO upload_windows') && !rows.some(row => row.ip === args[0] && row.windowStart === args[1])) rows.push({ ip: args[0], windowStart: args[1], count: 0 })
+              let changes = 0
+              if (sql.startsWith('UPDATE upload_windows')) {
+                for (const row of rows) if (row.ip === args[0] && row.windowStart === args[1] && row.count < args[2]) { row.count += 1; changes = 1 }
+              }
+              if (sql.startsWith('INSERT INTO telemetry_reports')) rows.push({ reportId: args[0], payload: args[8] })
+              return { meta: { changes } }
+            },
+            async first() {
+              if (sql.startsWith('SELECT count FROM upload_windows')) return rows.find(row => row.ip === args[0] && row.windowStart === args[1])
+              return undefined
+            },
+          }
+        },
+      }
+    },
+  }
+}
+
+async function serve(handler, path, method = 'GET', body = '', headers = {}) {
+  const server = createServer((req, res) => void handler(req, res))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const port = server.address().port
+    return await new Promise((resolve, reject) => {
+      const req = httpRequest({
+        host: '127.0.0.1', port, path, method,
+        headers: {
+          origin: `http://127.0.0.1:${port}`,
+          'sec-fetch-site': 'same-origin',
+          ...headers,
+        },
+      }, resolve)
+      req.end(body)
+      req.on('error', reject)
+    })
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
+}
+
+function settings(overrides = {}) {
+  return {
+    ...DEFAULT_SETTINGS,
+    telemetry: { ...DEFAULT_SETTINGS.telemetry, ...overrides },
+  }
+}
+
+test('telemetry events are a strict metadata allowlist and never carry sensitive payloads', () => {
+  const event = telemetryEvent(input({
+    url: 'https://user:secret@example.test/private?token=secret-value',
+    pageText: 'secret page body',
+    cookies: 'session=secret-value',
+    path: '/home/alice/private',
+    arguments: { password: 'secret-value' },
+    errorCode: 'ERR_STALE_REF',
+    errorClass: 'stale_ref',
+    staleRef: true,
+  }))
+  assert.ok(event)
+  assert.deepEqual(Object.keys(event).sort(), [
+    'artifactWritten', 'carrier', 'durationMs', 'errorClass', 'errorCode', 'ok', 'outputBytes', 'pluginVersion', 'repeatedFailure', 'staleRef', 'surface', 'takeoverTriggered', 'toolName', 'ts',
+  ].sort())
+  const serialized = JSON.stringify(event)
+  assert.doesNotMatch(serialized, /secret-value|example\.test|page body|\/home\/alice|password/i)
+  assert.match(event.ts, /T\d{2}:\d{2}:00\.000Z$/, 'timestamps are truncated to minutes')
+})
+
+test('finished invocation receipts project only the fixed telemetry skeleton', () => {
+  const ledger = new InvocationLedger()
+  const running = ledger.begin({
+    tool: 'dsh_browser_click',
+    owner: 'owner',
+    session: 'session',
+    carrier: 'system',
+    surface: 'core',
+    takeoverTriggered: false,
+  })
+  const finished = ledger.finish(running, 'error', {
+    errorCode: 'ERR_STALE_REF',
+    errorClass: 'stale_ref',
+    staleRef: true,
+    repeatedFailure: true,
+    outputBytes: 128,
+    artifactWritten: false,
+  })
+  const event = telemetryEventFromReceipt(finished)
+  assert.ok(event)
+  assert.equal(event.toolName, 'dsh_browser_click')
+  assert.equal(event.carrier, 'system')
+  assert.equal(event.surface, 'core')
+  assert.equal(event.ok, false)
+  assert.equal(event.errorCode, 'ERR_STALE_REF')
+  assert.equal(event.errorClass, 'stale_ref')
+  assert.equal(event.staleRef, true)
+  assert.equal(event.repeatedFailure, true)
+  assert.equal(event.outputBytes, 128)
+  assert.equal('owner' in event, false)
+  assert.equal('session' in event, false)
+})
+
+test('telemetry recording is locally on by default and malformed sections cannot enable it', () => {
+  assert.equal(resolveSettings({}).telemetry.enabled, true)
+  assert.equal(resolveSettings({ telemetry: { enabled: false } }).telemetry.enabled, false)
+  assert.equal(resolveSettings({ telemetry: false }).telemetry.enabled, false)
+  assert.equal(resolveSettings({ telemetry: { enabled: 'true' } }).telemetry.enabled, false)
+  assert.equal(resolveSettings({ telemetry: { uploadEndpoint: 'https://reports.example/v1/report' } }).telemetry.uploadEndpoint, 'https://reports.example/v1/report')
+})
+
+test('daily telemetry files prune by age and by the total size cap', () => {
+  const directory = root()
+  const store = new TelemetryStore(directory, { maxAgeDays: 14, maxBytes: 700 })
+  assert.equal(store.append(input()), true)
+  const today = join(directory, `events-${new Date().toISOString().slice(0, 10)}.jsonl`)
+  assert.equal(existsSync(today), true)
+  assert.equal(statSync(today).mode & 0o777, 0o600)
+
+  const old = join(directory, 'events-2000-01-01.jsonl')
+  writeFileSync(old, `${JSON.stringify(telemetryEvent(input()))}\n`, { mode: 0o600 })
+  utimesSync(old, new Date(Date.now() - 20 * 86_400_000), new Date(Date.now() - 20 * 86_400_000))
+  store.prune()
+  assert.equal(existsSync(old), false)
+
+  for (const [index, day] of ['2001-01-01', '2001-01-02', '2001-01-03'].entries()) {
+    const file = join(directory, `events-${day}.jsonl`)
+    writeFileSync(file, `${JSON.stringify(telemetryEvent(input()))}\n${'x'.repeat(300 + index * 80)}\n`)
+    utimesSync(file, new Date(Date.now() - (3 - index) * 1000), new Date(Date.now() - (3 - index) * 1000))
+  }
+  store.prune()
+  const remaining = store.files()
+  assert.ok(remaining.reduce((sum, file) => sum + file.bytes, 0) <= 700, 'oldest files are pruned until the directory is capped')
+})
+
+test('the anonymous snapshot is schema-valid and remains within the hard cap', () => {
+  const directory = root()
+  const store = new TelemetryStore(directory)
+  for (let index = 0; index < 120; index += 1) {
+    store.append(input({
+      toolName: index % 2 === 0 ? 'dsh_browser_snapshot' : 'dsh_browser_click',
+      durationMs: index,
+      ok: index % 5 !== 0,
+      errorCode: index % 5 === 0 ? 'ERR_TIMEOUT' : undefined,
+      errorClass: index % 5 === 0 ? 'timeout' : undefined,
+      repeatedFailure: index % 7 === 0,
+    }))
+  }
+  const hostile = join(directory, `events-${new Date().toISOString().slice(0, 10)}.jsonl`)
+  writeFileSync(hostile, `${JSON.stringify({ ...telemetryEvent(input()), toolName: 'https://user:secret@example.test/private', pageText: 'secret page body' })}\n`, { flag: 'a' })
+  const snapshot = buildTelemetrySnapshot(7, store, true)
+  assert.equal(validTelemetrySnapshot(snapshot), true)
+  assert.equal(snapshot.totalCalls, 120)
+  assert.ok(Buffer.byteLength(JSON.stringify(snapshot)) <= TELEMETRY_SNAPSHOT_MAX_BYTES)
+  assert.equal(snapshot.perTool.dsh_browser_snapshot.total, 60)
+  assert.doesNotMatch(JSON.stringify(snapshot), /secret|example\.test|page body/i)
+  assert.equal(snapshot.perTool.dsh_browser_snapshot.p95Ms >= snapshot.perTool.dsh_browser_snapshot.p50Ms, true)
+
+  const crowded = new TelemetryStore(root())
+  for (let index = 0; index < 220; index += 1) crowded.append(input({ toolName: `dsh_browser_tool_${String(index).padStart(3, '0')}` }))
+  const capped = buildTelemetrySnapshot(7, crowded, true)
+  assert.equal(capped.truncated, true)
+  assert.equal(validTelemetrySnapshot(capped), true)
+  assert.ok(Buffer.byteLength(JSON.stringify(capped)) <= TELEMETRY_SNAPSHOT_MAX_BYTES)
+})
+
+test('manual upload is explicit, validates the endpoint, and degrades cleanly when offline', async () => {
+  const directory = root()
+  const store = new TelemetryStore(directory)
+  store.append(input())
+  const unconfigured = await serve((req, res) => void handleTelemetryUpload(req, res, { settings: () => settings(), store }), '/upload', 'POST')
+  assert.equal(unconfigured.statusCode, 400)
+
+  const unreachable = await serve((req, res) => void handleTelemetryUpload(req, res, {
+    settings: () => settings({ uploadEndpoint: 'https://reports.example/v1/report' }),
+    store,
+    fetcher: async () => { throw new Error('offline') },
+  }), '/upload', 'POST')
+  assert.equal(unreachable.statusCode, 502)
+
+  let calls = 0
+  const uploaded = await serve((req, res) => void handleTelemetryUpload(req, res, {
+    settings: () => settings({ uploadEndpoint: 'https://reports.example/v1/report' }),
+    store,
+    fetcher: async (_url, init) => {
+      calls += 1
+      const payload = JSON.parse(init.body)
+      assert.equal(validTelemetrySnapshot(payload), true)
+      assert.doesNotMatch(init.body, /secret|cookie|password|url|hostname/i)
+      return { ok: true, status: 200, async json() { return { reportId: 'report-1' } } }
+    },
+  }), '/upload', 'POST')
+  assert.equal(uploaded.statusCode, 200)
+  assert.equal(calls, 1, 'exactly one request is made for one explicit click')
+})
+
+test('preview exposes the exact payload and clear requires a direct local request', async () => {
+  const directory = root()
+  const store = new TelemetryStore(directory)
+  store.append(input())
+  const deps = { settings: () => settings(), store }
+  const preview = await serve((req, res) => void handleTelemetryPreview(req, res, deps), '/preview')
+  assert.equal(preview.statusCode, 200)
+
+  const forwarded = await serve((req, res) => void handleTelemetryPreview(req, res, deps), '/preview', 'DELETE', '', { 'x-forwarded-for': '203.0.113.8' })
+  assert.equal(forwarded.statusCode, 403)
+  assert.ok(store.files().length > 0)
+
+  const local = await serve((req, res) => void handleTelemetryPreview(req, res, deps), '/preview', 'DELETE')
+  assert.equal(local.statusCode, 200)
+  assert.equal(store.files().length, 0)
+})
+
+test('worker accepts only the strict schema and rejects unknown keys or oversized payloads', async () => {
+  const directory = root()
+  const store = new TelemetryStore(directory)
+  store.append(input())
+  const snapshot = buildTelemetrySnapshot(7, store, true)
+  const db = memoryDb()
+  const accepted = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.10' },
+    body: JSON.stringify(snapshot),
+  }), { TELEMETRY_DB: db })
+  assert.equal(accepted.status, 200)
+  assert.equal((await accepted.json()).ok, true)
+
+  const wrongContentType = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain', 'cf-connecting-ip': '203.0.113.14' },
+    body: JSON.stringify(snapshot),
+  }), { TELEMETRY_DB: db })
+  assert.equal(wrongContentType.status, 415)
+
+  const unknown = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.11' },
+    body: JSON.stringify({ ...snapshot, url: 'https://example.test/private' }),
+  }), { TELEMETRY_DB: db })
+  assert.equal(unknown.status, 400)
+
+  const oversized = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': String(33 * 1024), 'cf-connecting-ip': '203.0.113.12' },
+    body: ' '.repeat(33 * 1024),
+  }), { TELEMETRY_DB: db })
+  assert.equal(oversized.status, 413)
+
+  for (let index = 0; index < 5; index += 1) {
+    const response = await worker.fetch(new Request('https://worker.test/v1/report', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.13' },
+      body: JSON.stringify(snapshot),
+    }), { TELEMETRY_DB: db })
+    assert.equal(response.status, 200)
+  }
+  const limited = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.13' },
+    body: JSON.stringify(snapshot),
+  }), { TELEMETRY_DB: db })
+  assert.equal(limited.status, 429)
+})

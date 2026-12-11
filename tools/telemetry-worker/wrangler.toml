@@ -1,0 +1,8 @@
+name = "dsh-browser-telemetry"
+main = "index.ts"
+compatibility_date = "2026-12-11"
+
+[[d1_databases]]
+binding = "TELEMETRY_DB"
+database_name = "dsh-browser-telemetry"
+database_id = "00000000-0000-0000-0000-000000000000"
