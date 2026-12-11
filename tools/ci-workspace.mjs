@@ -31,6 +31,10 @@ const LINE_FEATURES = {
     ranges: { '@deepseek-ai/cordis': '~4.2.0-alpha.3', '@deepseek-ai/schemastery': '~3.20.0-alpha.3' },
     react19Client: true,
   },
+  '0.3.0-alpha.1': {
+    ranges: { '@deepseek-ai/cordis': '~4.2.0-alpha.4', '@deepseek-ai/schemastery': '~3.20.0-alpha.4' },
+    react19Client: true,
+  },
 }
 const LINE = LINE_FEATURES[DSH_VERSION] ?? LINE_FEATURES[DSH_VERSION.split('-')[0]]
 if (!LINE) {
@@ -65,8 +69,8 @@ const ROOT_DEV_DEPENDENCIES = {
   '@local/tsdown-plugin-cordis': 'workspace:*',
   ...pick(['@types/node', 'rolldown', 'tsdown', 'typescript']),
   ...REACT_19_CLIENT ? {} : pick(['@types/react', '@types/react-dom', 'react', 'react-dom']),
-  // DSH 0.2.3-alpha.3 and alpha.4 client module tables are React 19; the build workspace must type and
-  // bundle against that runtime even while the upstream build-plugin monorepo still pins React 18.
+  // React-19 DSH client module tables require the build workspace to type and bundle against that
+  // runtime even while the upstream build-plugin monorepo still pins React 18.
   ...REACT_19_CLIENT ? {
     '@types/react': '~19.3.2',
     '@types/react-dom': '~19.3.0',
@@ -102,8 +106,8 @@ for (const [name, range] of Object.entries(manifest.peerDependencies ?? {})) {
   }
 }
 if (!REACT_19_CLIENT) {
-  // The package now types against the alpha.3/alpha.4 React 19 runtime. Older-line CI still verifies
-  // the plugin against the React 18 runtime those hosts actually load.
+  // The package now types against the React 19 runtime of current alpha lines. Older-line CI still
+  // verifies the plugin against the React 18 runtime those hosts actually load.
   Object.assign(manifest.devDependencies, pick(['@types/react', '@types/react-dom', 'react', 'react-dom']))
 }
 // The pack tests stage a copy of the package beside its own node_modules, so the build tools the
@@ -115,7 +119,7 @@ writeJson(join(pkgDir, 'package.json'), manifest)
 
 // The monorepo's version pins (its `overrides`), minus links into its vendored upstream checkout.
 const overrides = Object.entries(readWorkspaceOverrides(join(pluginRepo, 'pnpm-workspace.yaml')))
-  // The build-plugin monorepo still pins the React 18 runtime. DSH 0.2.3-alpha.3 loads React 19,
+  // The build-plugin monorepo still pins the React 18 runtime. Current alpha lines load React 19,
   // so these four overrides must not win over the versions pinned in ROOT_DEV_DEPENDENCIES.
   .filter(([name, version]) => !version.startsWith('link:') && (!REACT_19_CLIENT || !['react', 'react-dom', '@types/react', '@types/react-dom'].includes(name)))
   .map(([name, version]) => `  ${JSON.stringify(name)}: ${JSON.stringify(version)}`)

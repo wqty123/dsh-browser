@@ -8,7 +8,7 @@ import { readSpec, readSpecs } from './spec-load.mjs'
 // Every spec is read tolerantly: a shipped tarball once carried five 0-byte alpha3 revisions, and a
 // module-level gunzip throw took the whole `browser-electron` fiber down with it (issue #188). A
 // revision that cannot be read is skipped; the carrier still starts and the readable specs still work.
-const specNames = ['rc3', 'rc5', 'tauri', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4']
+const specNames = ['rc3', 'rc5', 'tauri', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4', 'v030-alpha1']
 const specs = readSpecs(specNames.map(name => new URL(`./${name}.json`, import.meta.url)))
 const revisions = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 let cachedPreviousSpecs

@@ -5,7 +5,7 @@
 
 ## Host and installation
 
-- **DSH version requirement:** `1.0.x` requires DSH **`>=0.2.2-rc.3 <0.3.0`** (CI continuously validates `0.2.2-rc.3`, `0.2.2-rc.5`, and `0.2.3-alpha.3`). Desktop shells still embedding `0.2.2-rc.1` (such as `dataelement/dsh-desktop` 0.14.0) should wait for the shell to upgrade its base, or remain on `0.5.8` for now.
+- **DSH version requirement:** `1.0.x` requires DSH **`>=0.2.2-rc.3 <0.3.0`** (CI continuously validates `0.2.2-rc.3`, `0.2.2-rc.5`, `0.2.3-alpha.3`, `0.2.3-alpha.4`, and `0.3.0-alpha.1`; DSH evaluates prereleases inside this range). Desktop shells still embedding `0.2.2-rc.1` (such as `dataelement/dsh-desktop` 0.14.0) should wait for the shell to upgrade its base, or remain on `0.5.8` for now.
 - **Desktop:** Windows and macOS provide in-settings bridge maintenance. Available functionality depends on host-exposed interfaces and bridge state. Host patches are verified against supported DSH **0.2.2-rc.3 / rc.5** builds; arbitrary artifacts with the same version string are not promised to apply. The rc.5 Desktop patch baseline comes from a source build and does not mean every distributed package has been verified. Unrecognized files, backups, or conflicting modifications are refused rather than force-installed.
 - **Web:** manual browsing and references are available; Desktop CDP, native views, and opener semantics are not. The Web host patch does not upgrade an iframe into a native browser.
 - **No standalone fallback:** default and legacy `bundled` / `auto` values use only the sidebar; there is no path that automatically chooses an external browser. Standalone Electron starts only after explicit selection, and that selection triggers a one-time runtime download rather than a silent fallback.
