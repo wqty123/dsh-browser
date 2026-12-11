@@ -21,7 +21,7 @@ import { formatSnapshot } from './tools-observation.ts'
 import { readTelemetrySummary } from '../browser/telemetry-link.ts'
 import { takeoverTool } from './tools-takeover.ts'
 import { evidenceUrl, networkTool } from './tools-network-history.ts'
-import { webFetchProxyDiagnostics } from './web-fetch-proxy.ts'
+import { webFetchProxyDiagnostics } from '../host/web-fetch-proxy.ts'
 /**
  * Define this module's tools for one apply.
  * @param scope - the apply's context, settings and per-apply state.

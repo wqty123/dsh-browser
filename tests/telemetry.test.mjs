@@ -224,6 +224,19 @@ test('manual upload is explicit, validates the endpoint, and degrades cleanly wh
   }), '/upload', 'POST')
   assert.equal(unreachable.statusCode, 502)
 
+  let invalidProxyCalls = 0
+  const invalidProxy = await serve((req, res) => void handleTelemetryUpload(req, res, {
+    settings: () => ({
+      ...DEFAULT_SETTINGS,
+      telemetry: { ...DEFAULT_SETTINGS.telemetry, uploadEndpoint: 'https://reports.example/v1/report' },
+      network: { ...DEFAULT_SETTINGS.network, webFetchProxyUrl: 'not-a-url' },
+    }),
+    store,
+    fetcher: async () => { invalidProxyCalls += 1; throw new Error('must not fetch') },
+  }), '/upload', 'POST')
+  assert.equal(invalidProxy.statusCode, 502)
+  assert.equal(invalidProxyCalls, 0, 'an invalid configured proxy fails closed instead of direct egress')
+
   let calls = 0
   const uploaded = await serve((req, res) => void handleTelemetryUpload(req, res, {
     settings: () => settings({ uploadEndpoint: 'https://reports.example/v1/report' }),

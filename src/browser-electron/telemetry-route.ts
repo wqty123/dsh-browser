@@ -10,6 +10,7 @@ import { readTextBody } from '../host/http-body.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
 import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { undiciFetch, ProxyAgent } from '../host/undici-runtime.ts'
+import { ProxyResolutionError, resolveWebFetchProxy } from '../host/web-fetch-proxy.ts'
 import type { BrowserSettings } from '../browser/settings.ts'
 import {
   buildTelemetrySnapshot,
@@ -39,17 +40,6 @@ function endpointUrl(raw: string): URL | undefined {
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
     if (url.username !== '' || url.password !== '') return undefined
     if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '::1'].includes(url.hostname.replace(/^\[|\]$/gu, ''))) return undefined
-    return url
-  } catch { return undefined }
-}
-
-function proxyUrl(raw: string): URL | undefined {
-  if (raw.trim() === '') return undefined
-  try {
-    const url = new URL(raw)
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
-    if (url.username !== '' || url.password !== '') return undefined
-    if (url.pathname !== '/' || url.search !== '' || url.hash !== '') return undefined
     return url
   } catch { return undefined }
 }
@@ -136,7 +126,14 @@ export async function handleTelemetryUpload(
       json(response, 500, { ok: false, error: 'telemetry-snapshot-too-large' })
       return
     }
-    const proxy = proxyUrl(settings.network.webFetchProxyUrl)
+    let proxy
+    try {
+      proxy = await resolveWebFetchProxy(endpoint, settings.network.webFetchProxyUrl)
+    } catch (error) {
+      const invalid = error instanceof ProxyResolutionError && error.kind === 'invalid'
+      json(response, 502, { ok: false, error: invalid ? 'telemetry-proxy-invalid' : 'telemetry-proxy-unavailable' })
+      return
+    }
     const fetcher = deps.fetcher ?? undiciFetch
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 10_000)
@@ -147,7 +144,7 @@ export async function handleTelemetryUpload(
         body,
         redirect: 'manual',
         signal: controller.signal,
-        ...proxy === undefined ? {} : { dispatcher: new ProxyAgent(proxy.toString()) },
+        ...proxy === undefined ? {} : { dispatcher: new ProxyAgent(proxy.url.toString()) },
       } as Parameters<typeof undiciFetch>[1])
       let reportId: string | undefined
       try {

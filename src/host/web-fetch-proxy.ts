@@ -5,7 +5,7 @@
  * best-effort OS proxy configuration used by GUI-launched desktop applications. Inherited proxy
  * configuration is trusted once found: connection failures surface as fetch failures rather than
  * silently becoming direct egress.
- * @module dsh-browser/tool-browser/web-fetch-proxy
+ * @module dsh-browser/host/web-fetch-proxy
  */
 
 import { execFile } from 'node:child_process'
