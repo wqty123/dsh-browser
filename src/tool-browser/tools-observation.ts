@@ -165,7 +165,7 @@ function snapshotCost(state: ToolScope['state'], key: string, rendered: string, 
 const OBSERVATION_ARTIFACT_CHARS = 12_000
 const OBSERVATION_INLINE_ROWS = 80
 
-async function writeObservationArtifact(ctx: ToolScope['ctx'], exec: Parameters<ToolDefinition['execute']>[1], kind: 'snapshot' | 'a11y' | 'content' | 'scrape', text: string): Promise<{ artifactPath: string; artifactSha256: string; artifactBytes: number }> {
+async function writeObservationArtifact(ctx: ToolScope['ctx'], exec: Parameters<ToolDefinition['execute']>[1], kind: 'snapshot' | 'a11y' | 'content' | 'scrape' | 'find', text: string): Promise<{ artifactPath: string; artifactSha256: string; artifactBytes: number }> {
   const workspace = await workspaceFor(ctx, exec)
   const directory = join(workspace, '.dsh-browser', 'observations')
   await mkdir(directory, { recursive: true })
@@ -183,6 +183,10 @@ function artifactNote(value: { artifactPath?: unknown; artifactBytes?: unknown; 
   if (typeof value.artifactPath !== 'string') return ''
   const omitted = Number(value.omittedElements ?? value.omittedNodes ?? 0)
   return `\n(full observation artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes${omitted > 0 ? `; ${omitted} rows omitted inline` : ''}; read windows with dsh_browser_read_artifact)`
+}
+
+function formatFindHits(hits: Array<{ ref?: unknown; role?: unknown; name?: unknown; context?: unknown; x?: unknown; y?: unknown }>, truncated: boolean): string {
+  return [`${hits.length} accessibility hit(s):`, ...hits.map(hit => `  [${String(hit.ref ?? 0)}] ${String(hit.role ?? 'node')} "${String(hit.name ?? '')}" — ${String(hit.context ?? '')} @ ${String(hit.x)},${String(hit.y)}`)].join('\n') + (truncated ? '\n(truncated; use selector/maxResults or narrow the search)' : '')
 }
 
 function formatA11y(value: { url: string; title?: string; truncated?: boolean; nodes: readonly { ref: number; role: string; name: string; value?: string | null; states: string[]; depth: number; tag: string; x: number; y: number; frame?: boolean; selector?: string }[] }, options: { coords?: boolean } = {}): string {
@@ -206,7 +210,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_snapshot',
-    description: 'Capture a compact interaction snapshot to obtain element refs for later actions. Prefer dsh_browser_a11y for more complete hierarchy or element states. Pass printed refs back as target.ref; use screenshot coordinates only for visually located/canvas targets.',
+    description: 'Capture a compact interaction snapshot to obtain element refs for later actions. Prefer dsh_browser_a11y for more complete hierarchy or element states. Pass printed refs back as target.ref. Refs belong to the snapshot that produced them: navigation or DOM mutation invalidates them, so capture a new snapshot or use the state.refs returned by the last action before acting. Use screenshot coordinates only for visually located/canvas targets.',
     parameters: {
       coords: { type: 'boolean', description: 'Also print each element\'s viewport coordinates. Off by default; only useful when a vision pass is going to click a pixel position.' },
       diff: { type: 'boolean', description: 'Render only changes since this task\'s previous snapshot in the same browser session. The first diff snapshot is a full baseline; later ones are compact.' },
@@ -424,7 +428,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_challenge',
-    description: 'Check whether the current page is a bot wall: a human verification (CAPTCHA, slider, press-and-hold, Cloudflare Turnstile), a "Just a moment" interstitial, an access-denied/429 refusal, or a network (IP) block. Returns the kind, what to do (recovery: takeover | wait | retry | environment) and public fallback routes (site API, search results, archives). Never solve or retry a human verification: call dsh_browser_request_takeover. A blocked page (403, access denied, bot wall) is not the end of the task: try other pages of the site, its JSON/API endpoints or sitemap, search results, or archived/reader copies first, keep each value tied to its source, and report a blocker only once those routes are exhausted while delivering everything found.',
+    description: 'Check whether the current page is a bot wall: human verification (CAPTCHA, slider, Turnstile), a "Just a moment" interstitial, access-denied/429, or a network block. Returns the kind, the recovery (takeover | wait | retry | environment) and public fallback routes. Never solve a human verification: call dsh_browser_request_takeover. A blocked page is not the end of the task: try the site\'s JSON/API endpoints or sitemap, search results, or archived copies first, keep each value tied to its source, and report a blocker only once those routes are exhausted.',
     parameters: {},
     output: {
       schema: CHALLENGE_SCHEMA,
@@ -725,13 +729,15 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       all: { type: 'boolean', description: 'Compatibility form: return up to 50 matches when maxResults is omitted.' },
       selector: { type: 'string', description: 'CSS selector limiting the search to matching region(s), useful on large pages.' },
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
+      output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints hits; artifact writes the full rendered result inside the task workspace; auto does that when the rendered result is large (default auto).' },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, truncated: { type: 'boolean' }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true } } },
+      schema: { type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, truncated: { type: 'boolean' }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, artifactPath: { type: 'string' }, artifactSha256: { type: 'string' }, artifactBytes: { type: 'number' } } },
       render: (_args, value) => {
         const hits = value.hits as Array<{ ref?: unknown; role?: unknown; name?: unknown; context?: unknown; x?: unknown; y?: unknown }>
-        if (hits.length === 0) return [{ type: 'text', text: 'No accessibility-tree match. Broaden the text/regex or inspect dsh_browser_a11y.' }]
-        return [{ type: 'text', text: [`${hits.length} accessibility hit(s):`, ...hits.map(hit => `  [${String(hit.ref ?? 0)}] ${String(hit.role ?? 'node')} "${String(hit.name ?? '')}" — ${String(hit.context ?? '')} @ ${String(hit.x)},${String(hit.y)}`)].join('\n') + (value.truncated === true ? '\n(truncated; use selector/maxResults or narrow the search)' : '') }]
+        if (hits.length === 0) return [{ type: 'text', text: 'No accessibility-tree match. Broaden the text/regex or inspect dsh_browser_a11y.' + artifactNote(value) }]
+        if (typeof value.artifactPath === 'string') return [{ type: 'text', text: `${hits.length} accessibility hit(s).` + artifactNote(value) }]
+        return [{ type: 'text', text: formatFindHits(hits, value.truncated === true) }]
       },
     },
     timeoutMs,
@@ -803,7 +809,9 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }
       const cited = new Set(hits.map(hit => hit.ref))
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, cited, result.mutationGeneration)
-      return { count: hits.length, ...(result.truncated === true || totalMatches > hits.length ? { truncated: true } : {}), hits }
+      const truncated = result.truncated === true || totalMatches > hits.length
+      const artifact = artifactDecision(args.output, formatFindHits(hits, truncated).length) ? await writeObservationArtifact(ctx, exec, 'find', formatFindHits(hits, truncated)) : undefined
+      return { count: hits.length, ...(truncated ? { truncated: true } : {}), hits, ...artifact }
     },
   }))
   tools.push(defineTool({

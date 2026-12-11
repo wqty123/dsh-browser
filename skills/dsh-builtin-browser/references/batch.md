@@ -6,17 +6,19 @@ One call, one result, and it stops at the first step that cannot proceed:
 
 ```json
 {"steps": [
-  {"open": "https://example.com/search"},
-  {"field": {"target": {"by": "css", "value": "#q"}, "text": "invoice"}},
-  {"key": "Enter"},
-  {"wait_idle": {}},
-  {"check": {"text": "3 results"}}
+  {"action": "open", "url": "https://example.com/search"},
+  {"action": "input", "target": {"ref": 4}, "value": "invoice", "mode": "replace"},
+  {"action": "key", "key": "Enter"},
+  {"action": "wait_idle"},
+  {"action": "check", "text": "3 results"}
 ]}
 ```
 
-Rules that keep a batch honest:
+Canonical steps name the action in an `action` key and take their target as `target`, preferably
+a `{"ref": N}` from the latest snapshot/a11y/find. Legacy one-key steps (`{"open": ...}`,
+`{"field": ...}`, `{"tap": ...}`) are still accepted for backward compatibility.
 
-- Give each step exactly one key; anything else is refused before the first action runs.
+Rules that keep a batch honest:
 - Put a `check` after the steps that change server state — the batch then fails at the step where
   the outcome was already wrong, not three steps later.
 - `wait_idle` waits for in-flight requests to drain and the page to go quiet for 300 ms; use it

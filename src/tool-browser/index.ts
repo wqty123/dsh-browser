@@ -318,7 +318,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           const priorFailure = state.repeatedFailuresByTaskTool.get(repeatKey)
           if (priorFailure !== undefined && priorFailure.count >= 2 && priorFailure.signature.startsWith(argsKey + '\0')) {
             (() => {
-              const error = new BrowserToolError(`repeated_failure: ${name} already failed twice with identical arguments and the same error. Do not retry it unchanged; re-observe the page, change the target/input, or ask the human. Previous error: ${priorFailure.message}`, 'BROWSER_REPEATED_FAILURE')
+              const error = new BrowserToolError(`repeated_failure: ${name} already failed twice with identical arguments and the same error. Do not retry it unchanged; inspect dsh_browser_state (or dsh_browser_doctor when the debug group is loaded) to diagnose the page or session, re-observe the page, change the target/input, or ask the human. Previous error: ${priorFailure.message}`, 'BROWSER_REPEATED_FAILURE')
               Object.defineProperty(error, 'errorClass', { value: 'repeated_failure', configurable: true })
               throw error
             })()

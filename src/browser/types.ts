@@ -567,9 +567,9 @@ export interface BrowserSnapshotElement {
   readonly x: number
   readonly y: number
   /**
-   * True when the element lives inside an (same-origin) iframe: coordinates
-   * are still top-document, but DOM selectors are frame-scoped — reach the
-   * element via `iframe.contentDocument` in dsh_browser_execute.
+   * True when the element lives inside a same-origin iframe: coordinates are still
+   * top-document, and snapshot/a11y refs already resolve into the frame — pass the
+   * printed ref back as target.ref. Cross-origin frames fail closed and never appear.
    */
   readonly frame?: boolean
   /** Internal observation citation: deep-DOM root index that owns selector. Not model-facing output. */

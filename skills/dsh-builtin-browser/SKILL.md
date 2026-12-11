@@ -25,16 +25,24 @@ survive between cells. Call any browser tool with
 Independent reads may overlap under `Promise.all`; actions run in order. Print findings
 as you go; output printed before a deadline or mid-run cancellation is returned.
 
+The standard trajectory is ref-first: open, observe, act on the refs the observation printed,
+reuse the `state.refs` an action returns, and only fall back to `js()`/CSS when no ref applies:
+
 ```js
 await goto_url('https://example.com/search')
-await type('input[name=q]', 'wireless headphones', { submit: true })
+const snap = await snapshot()           // prints e3 searchbox "Search", e4 button "Go", ...
+await fill_input('e3', 'wireless headphones')
+await click('e4')                        // or type('e3', '...', { submit: true })
 await wait_for_element('.result')
 const rows = await js(`[...document.querySelectorAll('.result')].slice(0, 10).map(r => ({
   title: r.querySelector('h3')?.innerText, price: r.querySelector('.price')?.innerText }))`)
 rows.length
 ```
 
-The next cell can keep using `rows`.
+The next cell can keep using `rows`. Refs belong to the observation that produced them: navigation
+or DOM mutation invalidates them, so after a `stale_ref` error capture a fresh `snapshot()` —
+never retry an old number. When a page is a bot wall or its data is public, prefer
+`inspect_data_sources()`/`fetch_json()` or the site's API over DOM scraping.
 
 ## Helpers
 
