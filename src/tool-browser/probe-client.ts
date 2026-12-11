@@ -111,6 +111,18 @@ export async function observedEffect(browser: NonNullable<Context['browser']>, s
   const changed = before !== after
   const beforeUrl = fingerprintUrl(before)
   const afterUrl = fingerprintUrl(after)
+  let noChangeNote = 'No visible change observed; the effect is uncertain.'
+  if (!changed && ok) {
+    // No visible change can mean "nothing happened" or "the page is still loading its
+    // response". When requests are in flight the second is likely, and repeating the action
+    // double-submits; waiting for them to settle is the correct next step.
+    try {
+      const settled = await probeLive<{ pending?: unknown }>(browser, session, 'settle').catch(() => undefined)
+      if (typeof settled?.pending === 'number' && settled.pending > 0) {
+        noChangeNote = `No visible change observed, but ${settled.pending} request(s) are still in flight; wait for them to settle (wait_idle or wait_for_response) instead of repeating the action.`
+      }
+    } catch { /* no probe on this carrier: the plain uncertain note stands */ }
+  }
   return {
     ...receipt,
     ok,
@@ -121,12 +133,13 @@ export async function observedEffect(browser: NonNullable<Context['browser']>, s
     ...afterUrl !== undefined ? { url: receiptUrl(afterUrl) } : {},
     outcome: 'unknown',
     next: !ok ? 're-observe-or-change-target' : changed ? 'observe' : 're-observe-or-verify-target',
-    ...changed ? {} : { note: 'No visible change observed; the effect is uncertain.' },
+    ...changed ? {} : { note: noChangeNote },
   }
 }
 
-export function effectText(value: { verified?: boolean; note?: string; next?: string; state?: { refs?: unknown } }): string {
-  const base = value.verified === true ? ` Visible change observed. next=${value.next ?? 'observe'}` : ` ${value.note ?? 'The effect could not be checked.'} next=${value.next ?? 'observe'}`
+export function effectText(value: { verified?: boolean; note?: string; next?: string; state?: { refs?: unknown }; navigated?: boolean; url?: string }): string {
+  const navigation = value.navigated === true && typeof value.url === 'string' ? ` Navigated to ${value.url}.` : ''
+  const base = value.verified === true ? ` Visible change observed.${navigation} next=${value.next ?? 'observe'}` : ` ${value.note ?? 'The effect could not be checked.'}${navigation} next=${value.next ?? 'observe'}`
   const refs = Array.isArray(value.state?.refs) ? value.state.refs as Array<{ ref?: unknown; change?: unknown; kind?: unknown; label?: unknown }> : []
   if (refs.length === 0) return base
   return `${base}; refs ${refs.map(row => `e${String(row.ref)} ${String(row.change ?? 'new')} ${String(row.kind ?? 'element')} "${String(row.label ?? '').slice(0, 40)}"`).join(', ')}`

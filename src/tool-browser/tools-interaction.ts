@@ -144,7 +144,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   }))
   tools.push(defineTool({
     name: 'dsh_browser_click',
-    description: 'Click an element by ref (for example e12), selector, text, or XPath. Use refs from the latest snapshot/a11y when available; use x/y coordinates only for screenshot-derived or canvas targets. The element is located in the DOM, scrolled into view, and clicked at its centre. Provide exactly one of target or x/y.',
+    description: 'Click an element by ref (for example e12), selector, text, or XPath. Use refs from the latest snapshot/a11y when available; use x/y coordinates only for screenshot-derived or canvas targets. Do not click a native <select> to open it and then click options: use dsh_browser_select or dsh_browser_fill directly. The element is located in the DOM, scrolled into view, and clicked at its centre. Provide exactly one of target or x/y.',
     parameters: {
       target: {
         type: 'object',
@@ -309,8 +309,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     name: 'dsh_browser_scroll',
     description: 'Scroll the current page: by pixel deltas (deltaX/deltaY), to a CSS selector\'s element, or to the top/bottom. Use to reveal below-the-fold content before snapshotting or clicking.',
     parameters: {
-      deltaX: { type: 'number', description: 'Horizontal scroll delta in CSS pixels.' },
-      deltaY: { type: 'number', description: 'Vertical scroll delta in CSS pixels.' },
+      deltaX: { type: 'number', description: 'Horizontal scroll delta in CSS pixels; positive scrolls right, negative scrolls left.' },
+      deltaY: { type: 'number', description: 'Vertical scroll delta in CSS pixels; positive scrolls down, negative scrolls up.' },
       selector: { type: 'string', description: 'Scroll the element matching this CSS selector into view.' },
       toTop: { type: 'boolean', description: 'Scroll to the top of the page.' },
       toBottom: { type: 'boolean', description: 'Scroll to the bottom of the page.' },
@@ -361,7 +361,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   }))
   tools.push(defineTool({
     name: 'dsh_browser_fill',
-    description: 'Legacy form-fill primitive; prefer dsh_browser_input for new calls. Fill one or more form fields by intent. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the executor chooses the control-specific setter and fires input/change events so controlled inputs update. Checkbox values are booleans; select values are visible option text or option values. Use a one-item fields array for a single field, type for caret insertion/autocomplete key behavior, and set_value only when you specifically need the single-control native-setter primitive. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
+    description: 'Legacy form-fill primitive; prefer dsh_browser_input for new calls. Fill one or more form fields by intent. Each field takes a snapshot/a11y ref, CSS selector, or name/label/placeholder plus its value; the executor chooses the control-specific setter and fires input/change events so controlled inputs update. Checkbox values are booleans; select values are visible option text or option values. Use a one-item fields array for a single field, dsh_browser_type for inputs that depend on keyboard events or autocomplete, and dsh_browser_set_value only for exact replacement of a single control value. Use submit:true only when the form should be submitted after filling. Per-field failures are reported instead of throwing.',
     parameters: {
       fields: {
         type: 'array',

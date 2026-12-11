@@ -157,7 +157,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_open',
-    description: 'Open a URL on the active browser surface (default: panel) and return a live snapshot. Use presentation:"visible" (default) when the user wants to see the page, or "background" for silent scraping/automation (auto-escalates verification pages for takeover). On a Web iframe host without CDP, returns carrier "web-panel-manual" for manual navigation; automation tools then refuse explicitly instead of guessing. Reading tools never start another browser. newTab is optional on CDP surfaces. Bare DSH roots (http://127.0.0.1:<port>/) are refused; use the authenticated `dsh web` URL. On blocked pages (403/bot wall), follow any CHALLENGE banner or try the site\'s JSON/API, sitemap, search, or archives before reporting a blocker.',
+    description: 'Open a URL on the active browser surface (default: panel) and return a live snapshot. presentation:"visible" (default) when the user should watch, "background" for silent scraping/automation. On a Web iframe host without CDP, returns carrier "web-panel-manual" for manual navigation; automation tools then refuse explicitly. Bare DSH roots (http://127.0.0.1:<port>/) are refused; use the authenticated `dsh web` URL. On blocked pages (403/bot wall), follow any CHALLENGE banner or try the site\'s JSON/API, sitemap, search, or archives before reporting a blocker.',
     parameters: {
       url: { type: 'string', required: true, description: 'The URL to open (HTTP/HTTPS).' },
       newTab: { type: 'boolean', description: 'Open in a new tab instead of the active one.' },
