@@ -51,7 +51,7 @@ function makeHost({ url = 'https://example.com/', title = 'Example' } = {}) {
           if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 }
           if (method === 'Runtime.evaluate') {
             const expr = params.expression ?? ''
-            if (expr === 'document.readyState') return { result: { value: 'complete' } }
+            if (expr === 'document.readyState' || expr.includes('DOMContentLoaded')) return { result: { value: 'complete' } }
             if (expr.includes('document.title')) return { result: { value: `${url}\u0000${title}` } }
             if (expr.trim() === 'location.href') return { result: { value: url } }
             return { result: { value: { ok: true } } }

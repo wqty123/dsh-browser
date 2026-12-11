@@ -65,7 +65,7 @@ export function makeHost(overrides = {}) {
             // the only way to see the blank-tab short-circuit, since its whole effect is the round
             // trip that is never made.
             events.evaluates.push(expr)
-            if (expr === 'document.readyState') return { result: { value: overrides.readyState?.() ?? 'complete' } }
+            if (expr === 'document.readyState' || expr.includes('DOMContentLoaded')) return { result: { value: overrides.readyState?.() ?? 'complete' } }
             if (expr.includes('urlOk')) return { result: { value: page.wait } }
             // Only the bare URL probe (currentUrl) is exact; bigger scripts
             // merely CONTAIN location.href and must reach the overrides.

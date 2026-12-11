@@ -52,7 +52,7 @@ function makeHost() {
           if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 }
           if (method === 'Runtime.evaluate') {
             const expr = params.expression ?? ''
-            if (expr === 'document.readyState') return { result: { value: 'complete' } }
+            if (expr === 'document.readyState' || expr.includes('DOMContentLoaded')) return { result: { value: 'complete' } }
             if (expr.includes('document.title')) return { result: { value: `${current}\u0000Example` } }
             return { result: { value: { ok: true } } }
           }

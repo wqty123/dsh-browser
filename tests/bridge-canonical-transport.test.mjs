@@ -32,7 +32,7 @@ test('registered tools retain canonical identity through runtime, provider, host
         if (method === 'Page.getNavigationHistory') return { currentIndex: 0, entries: [{ id: 1, url: guest.getURL() }] }
         if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: `frame-${id}`, loaderId: `document-${id}`, url: guest.getURL() } } }
         if (method === 'Page.createIsolatedWorld') return { executionContextId: id }
-        if (method === 'Runtime.evaluate') return { result: { value: params.expression === 'document.readyState' ? 'complete'
+        if (method === 'Runtime.evaluate') return { result: { value: params.expression === 'document.readyState' || params.expression.includes('DOMContentLoaded') ? 'complete'
           : params.expression === 'location.href' ? guest.getURL() : { url: guest.getURL(), title: 'Page', elements: [], truncated: false } } }
         return {}
       } } })
@@ -180,7 +180,7 @@ writeFileSync(join(directory, 'download-electron-network.mjs'), readFileSync(new
   assert.equal((await wire.call({ op: 'list', handle: session })).code, 'BROWSER_HANDLE_STALE')
   assert.ok(commands.some(command => command.id === 3 && command.method === 'Runtime.evaluate'))
   assert.ok(commands.some(command => command.id === 2 && command.method === 'Page.getFrameTree'))
-  assert.ok(commands.some(command => command.id === 2 && command.method === 'Runtime.evaluate' && command.params.expression === 'document.readyState'))
+  assert.ok(commands.some(command => command.id === 2 && command.method === 'Runtime.evaluate' && command.params.expression.includes('document.readyState')))
   assert.ok(requests.some(request => request.op === 'releaseSession' && request.handle === session))
   for (const request of requests.filter(request => !Object.hasOwn(request, 'owner') && !bad.includes(request.handle))) {
     if (request.handle !== undefined) assert.match(request.handle, /^dsh-(?:tab|session):v1:/)
