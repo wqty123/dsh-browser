@@ -259,6 +259,23 @@ test('manual upload is explicit, validates the endpoint, and degrades cleanly wh
     fetcher: async () => ({ ok: true, status: 200, async json() { return { reportId: 'local' } } }),
   }), '/upload', 'POST')
   assert.equal(ipv6.statusCode, 200)
+
+  const priorHttpProxy = process.env.HTTP_PROXY
+  process.env.HTTP_PROXY = 'http://127.0.0.1:9'
+  try {
+    const localWithInheritedProxy = await serve((req, res) => void handleTelemetryUpload(req, res, {
+      settings: () => settings({ uploadEndpoint: 'http://127.0.0.1:9876/v1/report' }),
+      store,
+      fetcher: async (_url, init) => {
+        assert.equal(init.dispatcher, undefined, 'inherited proxies do not carry loopback uploads off the device')
+        return { ok: true, status: 200, async json() { return { reportId: 'loopback' } } }
+      },
+    }), '/upload', 'POST')
+    assert.equal(localWithInheritedProxy.statusCode, 200)
+  } finally {
+    if (priorHttpProxy === undefined) delete process.env.HTTP_PROXY
+    else process.env.HTTP_PROXY = priorHttpProxy
+  }
 })
 
 test('preview exposes the exact payload and clear requires a direct local request', async () => {

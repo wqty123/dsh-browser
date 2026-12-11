@@ -33,13 +33,22 @@ function json(response: ServerResponse, status: number, body: unknown): void {
   })
 }
 
+function endpointHostname(url: URL): string {
+  return url.hostname.replace(/^\[|\]$/gu, '').toLowerCase()
+}
+
+function loopbackEndpoint(url: URL): boolean {
+  const host = endpointHostname(url)
+  return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host.startsWith('127.')
+}
+
 function endpointUrl(raw: string): URL | undefined {
   if (raw === '') return undefined
   try {
     const url = new URL(raw)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
     if (url.username !== '' || url.password !== '') return undefined
-    if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '::1'].includes(url.hostname.replace(/^\[|\]$/gu, ''))) return undefined
+    if (url.protocol === 'http:' && !loopbackEndpoint(url)) return undefined
     return url
   } catch { return undefined }
 }
@@ -128,7 +137,9 @@ export async function handleTelemetryUpload(
     }
     let proxy
     try {
-      proxy = await resolveWebFetchProxy(endpoint, settings.network.webFetchProxyUrl)
+      proxy = loopbackEndpoint(endpoint) && settings.network.webFetchProxyUrl.trim() === ''
+        ? undefined
+        : await resolveWebFetchProxy(endpoint, settings.network.webFetchProxyUrl)
     } catch (error) {
       const invalid = error instanceof ProxyResolutionError && error.kind === 'invalid'
       json(response, 502, { ok: false, error: invalid ? 'telemetry-proxy-invalid' : 'telemetry-proxy-unavailable' })
