@@ -8,6 +8,7 @@ import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, ty
 import { regexMatchesBounded } from './safe-regex.ts'
 import { installProbe, probe, mutationReceipt, effectProperties, type ProbeRow } from './probe-client.ts'
 import { redactBodyText } from '../browser/body-redaction.ts'
+import { writeNetworkArtifact } from './network-artifact.ts'
 
 /** Redact query values and credentials from a URL shown as network evidence. */
 export function evidenceUrl(value: unknown): string {
@@ -124,6 +125,7 @@ function rowLine(row: ProbeRow, waterfall: boolean): string {
 /** Render network rows in compact rows or HAR-like JSON. */
 export function renderNetworkRows(args: Record<string, unknown>, value: Record<string, unknown>): Array<{ type: 'text'; text: string }> {
   const rows = value.entries as ProbeRow[]
+  const artifactLine = typeof value.artifactPath === 'string' ? `\n(full network artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read windows with dsh_browser_read_artifact)` : ''
   if (args.format === 'har') {
     const entries = rows.map(row => {
       const finalUrl = typeof row.finalUrl === 'string' && row.finalUrl !== '' ? evidenceUrl(row.finalUrl) : undefined
@@ -148,11 +150,11 @@ export function renderNetworkRows(args: Record<string, unknown>, value: Record<s
         timings: row.timing ?? {},
       }
     })
-    return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) }]
+    return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) + artifactLine }]
   }
   const degraded = typeof value.degradedReason === 'string' ? `Degraded network history: ${String(value.degradedReason)}\n` : ''
-  if (rows.length === 0) return [{ type: 'text', text: `${degraded}No responses recorded yet.` }]
-  return [{ type: 'text', text: degraded + rows.map(row => rowLine(row, args.waterfall === true)).join('\n') }]
+  if (rows.length === 0) return [{ type: 'text', text: `${degraded}No responses recorded yet.${artifactLine}` }]
+  return [{ type: 'text', text: degraded + rows.map(row => rowLine(row, args.waterfall === true)).join('\n') + artifactLine }]
 }
 
 /** Define dsh_browser_network for one apply scope. */
@@ -174,6 +176,7 @@ export function networkTool(scope: ToolScope): ToolDefinition {
       waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies require explicit captureBodies before the request happens; use dsh_browser_network_request for one row.' },
       format: { type: 'string', enum: ['rows', 'har'], description: 'rows = compact text; har = HAR-like JSON evidence with timings/sizes and no response bodies.' },
       captureBodies: { type: 'boolean', description: 'Enable bounded/redacted body capture for FUTURE fetch/XHR requests in this page. Existing rows are not backfilled; use dsh_browser_network_request(index) after the request completes.' },
+      output: { type: 'string', enum: ['inline', 'artifact'], description: 'inline prints rows; artifact additionally writes every matched row (beyond the inline limit) inside the task workspace and returns its path/hash. Use it for har evidence or large batches.' },
     },
     output: {
       schema: {
@@ -184,6 +187,9 @@ export function networkTool(scope: ToolScope): ToolDefinition {
           degraded: { type: 'boolean' },
           degradedReason: { type: 'string' },
           source: { type: 'string' },
+          artifactPath: { type: 'string' },
+          artifactSha256: { type: 'string' },
+          artifactBytes: { type: 'number' },
           ...effectProperties,
         },
       },
@@ -212,6 +218,7 @@ export function networkTool(scope: ToolScope): ToolDefinition {
       const substring = useRegex ? '' : typeof args.filter === 'string' ? args.filter : ''
       const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 100))
       const receipt = mutationReceipt(args.captureBodies !== undefined ? 'configure_network_capture' : args.clear === true ? 'clear_network' : 'read_network', 'network')
+      const artifactFor = async (projected: ProbeRow[]) => args.output === 'artifact' ? await writeNetworkArtifact(ctx, exec, projected) : {}
 
       if (args.all === true) {
         if (args.clear === true) {
@@ -224,12 +231,14 @@ export function networkTool(scope: ToolScope): ToolDefinition {
           : { supported: false, entries: [], reason: history.ok === false ? history.exception : 'the carrier returned no network history' }
         if (value.supported === true) {
           const filtered = await filterNetworkRows(cdpRows(value.entries ?? []), args as Record<string, unknown>, true)
-          return { entries: filtered.slice(Math.max(0, filtered.length - limit)).map(projectRow), source: 'cdp', ...receipt }
+          const projected = filtered.map(projectRow)
+          return { entries: projected.slice(Math.max(0, projected.length - limit)), ...await artifactFor(projected), source: 'cdp', ...receipt }
         }
         const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', substring, 300], exec.signal)
         const filtered = await filterNetworkRows(rows, args as Record<string, unknown>, false)
         return {
-          entries: filtered.slice(Math.max(0, filtered.length - limit)).map(row => projectRow(redactRow(row))),
+          entries: filtered.map(row => projectRow(redactRow(row))).slice(Math.max(0, filtered.length - limit)),
+          ...await artifactFor(filtered.map(row => projectRow(redactRow(row)))),
           degraded: true,
           degradedReason: `cross-navigation CDP history is unavailable on this carrier (${value.reason ?? 'the carrier did not provide it'}); showing only the current page probe buffer`,
           source: 'probe-degraded',
@@ -240,7 +249,8 @@ export function networkTool(scope: ToolScope): ToolDefinition {
       if (args.clear === true) await probe(browser, session, 'clear', ['network'], exec.signal)
       const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', substring, 300], exec.signal)
       const filtered = await filterNetworkRows(rows, args as Record<string, unknown>, false)
-      return { entries: filtered.slice(Math.max(0, filtered.length - limit)).map(projectRow), ...receipt }
+      const projected = filtered.map(projectRow)
+      return { entries: projected.slice(Math.max(0, projected.length - limit)), ...await artifactFor(projected), ...receipt }
     },
   })
 }

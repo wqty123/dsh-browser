@@ -16,6 +16,7 @@ import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
 import { getValuePageOperation, type GetValueOperationHost } from './provider-get-value-operation.ts'
 import { classifyReadbackMismatch } from './readback-classification.ts'
+import { networkHistoryOperation } from './provider-network-history.ts'
 /** An in-page locate for one poll slice: `last` reports a miss, earlier slices answer `{ pending: true }`. */
 type TargetScript = (sliceMs: number, last: boolean) => string
 export abstract class ProviderInteraction extends ProviderObservation {
@@ -54,18 +55,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (request.operation === 'detectChallenge') return { ok: true, value: await this.detectChallengeOperation(session, signal) }
     if (request.operation === 'pageEpoch') return { ok: true, value: await this.pageEpochOperation(session, signal) }
     if (request.operation === 'fillSavedLogin') return this.fillSavedLoginOperation(session, request, signal)
-    if (request.operation === 'getNetworkHistory') {
-      const tab = this.activeTab(this.session(session))
-      const read = tab.handle.getNetworkHistory
-      if (read === undefined) {
-        return { ok: true, value: { supported: false, entries: [], reason: 'this carrier does not expose a CDP Network event stream' } }
-      }
-      try {
-        return { ok: true, value: { supported: true, entries: await read.call(tab.handle, { reset: request.reset === true }) } }
-      } catch (error) {
-        return { ok: true, value: { supported: false, entries: [], reason: `CDP network history is unavailable: ${error instanceof Error ? error.message : String(error)}` } }
-      }
-    }
+    if (request.operation === 'getNetworkHistory') return networkHistoryOperation(this.activeTab(this.session(session)).handle, request.reset === true)
     if (request.operation === 'waitFor') return { ok: true, value: await this.waitForOperation(session, request, signal) }
     if (request.operation === 'a11y') return { ok: true, value: await this.a11yOperation(session, request, signal) }
     if (request.operation === 'setValue') return { ok: true, value: await this.setValue(session, request, signal) }
