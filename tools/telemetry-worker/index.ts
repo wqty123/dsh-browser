@@ -118,11 +118,17 @@ function validSnapshot(value: unknown): value is Record<string, unknown> {
   return true
 }
 
+async function ipRateLimitKey(ip: string, windowStart: number): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`dsh-browser-telemetry-ip/v1\0${windowStart}\0${ip}`))
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 async function allowUpload(db: D1DatabaseLike, ip: string): Promise<boolean> {
   const windowStart = Math.floor(Date.now() / WINDOW_MS) * WINDOW_MS
-  await db.prepare('INSERT OR IGNORE INTO upload_windows (ip, window_start, count) VALUES (?, ?, 0)').bind(ip, windowStart).run()
-  const updated = await db.prepare('UPDATE upload_windows SET count = count + 1 WHERE ip = ? AND window_start = ? AND count < ?')
-    .bind(ip, windowStart, MAX_UPLOADS_PER_HOUR)
+  const key = await ipRateLimitKey(ip, windowStart)
+  await db.prepare('INSERT OR IGNORE INTO upload_windows (ip_hash, window_start, count) VALUES (?, ?, 0)').bind(key, windowStart).run()
+  const updated = await db.prepare('UPDATE upload_windows SET count = count + 1 WHERE ip_hash = ? AND window_start = ? AND count < ?')
+    .bind(key, windowStart, MAX_UPLOADS_PER_HOUR)
     .run()
   await db.prepare('DELETE FROM upload_windows WHERE window_start < ?').bind(windowStart - 2 * WINDOW_MS).run()
   return (updated.meta?.changes ?? 0) > 0

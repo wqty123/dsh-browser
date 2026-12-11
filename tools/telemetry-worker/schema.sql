@@ -11,8 +11,8 @@ CREATE TABLE IF NOT EXISTS telemetry_reports (
 );
 
 CREATE TABLE IF NOT EXISTS upload_windows (
-  ip TEXT NOT NULL,
+  ip_hash TEXT NOT NULL,
   window_start INTEGER NOT NULL,
   count INTEGER NOT NULL,
-  PRIMARY KEY (ip, window_start)
+  PRIMARY KEY (ip_hash, window_start)
 );

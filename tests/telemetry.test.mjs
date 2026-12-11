@@ -324,6 +324,7 @@ test('worker accepts only the strict schema and rejects unknown keys or oversize
   }), { TELEMETRY_DB: db })
   assert.equal(accepted.status, 200)
   assert.equal((await accepted.json()).ok, true)
+  assert.equal(db.rows.some(row => row.ip === '203.0.113.10'), false, 'rate-limit state does not store a raw IP')
 
   const wrongContentType = await worker.fetch(new Request('https://worker.test/v1/report', {
     method: 'POST',
