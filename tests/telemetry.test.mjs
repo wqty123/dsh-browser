@@ -170,6 +170,13 @@ test('daily telemetry files prune by age and by the total size cap', () => {
   store.prune()
   const remaining = store.files()
   assert.ok(remaining.reduce((sum, file) => sum + file.bytes, 0) <= 700, 'oldest files are pruned until the directory is capped')
+
+  const idleDirectory = root()
+  const idleStore = new TelemetryStore(idleDirectory, { maxAgeDays: 2, maxBytes: 1024 })
+  writeFileSync(join(idleDirectory, 'events-2000-01-01.jsonl'), '')
+  assert.equal(idleStore.files().length, 1)
+  idleStore.readEvents(7)
+  assert.equal(idleStore.files().length, 0, 'retention still applies when recording has stopped')
 })
 
 test('the anonymous snapshot is schema-valid and remains within the hard cap', () => {
@@ -223,6 +230,7 @@ test('manual upload is explicit, validates the endpoint, and degrades cleanly wh
     store,
     fetcher: async (_url, init) => {
       calls += 1
+      assert.equal(init.redirect, 'manual')
       const payload = JSON.parse(init.body)
       assert.equal(validTelemetrySnapshot(payload), true)
       assert.doesNotMatch(init.body, /secret|cookie|password|url|hostname/i)
@@ -231,6 +239,13 @@ test('manual upload is explicit, validates the endpoint, and degrades cleanly wh
   }), '/upload', 'POST')
   assert.equal(uploaded.statusCode, 200)
   assert.equal(calls, 1, 'exactly one request is made for one explicit click')
+
+  const ipv6 = await serve((req, res) => void handleTelemetryUpload(req, res, {
+    settings: () => settings({ uploadEndpoint: 'http://[::1]:9876/v1/report' }),
+    store,
+    fetcher: async () => ({ ok: true, status: 200, async json() { return { reportId: 'local' } } }),
+  }), '/upload', 'POST')
+  assert.equal(ipv6.statusCode, 200)
 })
 
 test('preview exposes the exact payload and clear requires a direct local request', async () => {
@@ -304,6 +319,19 @@ test('worker accepts only the strict schema and rejects unknown keys or oversize
     body: ' '.repeat(33 * 1024),
   }), { TELEMETRY_DB: db })
   assert.equal(oversized.status, 413)
+
+  const chunkedOversized = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.17' },
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(33 * 1024))
+        controller.close()
+      },
+    }),
+    duplex: 'half',
+  }), { TELEMETRY_DB: db })
+  assert.equal(chunkedOversized.status, 413)
 
   for (let index = 0; index < 5; index += 1) {
     const response = await worker.fetch(new Request('https://worker.test/v1/report', {

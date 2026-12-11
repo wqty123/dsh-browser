@@ -56,6 +56,30 @@ function validTool(value: unknown): boolean {
   return token(value, 100) && /^(?:dsh_browser_|write_artifact|load_tools|code)/u.test(String(value))
 }
 
+async function readBoundedText(request: Request, maxBytes: number): Promise<string> {
+  if (request.body === null) return ''
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > maxBytes) {
+      await reader.cancel()
+      throw new Error('payload-too-large')
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(bytes)
+}
+
 function validSnapshot(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const row = value as Record<string, unknown>
@@ -115,8 +139,8 @@ export default {
     if (length > MAX_BODY_BYTES) return json({ ok: false, error: 'payload-too-large' }, 413)
     const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
     if (!(await allowUpload(env.TELEMETRY_DB, ip))) return json({ ok: false, error: 'rate-limited' }, 429)
-    const text = await request.text()
-    if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) return json({ ok: false, error: 'payload-too-large' }, 413)
+    let text: string
+    try { text = await readBoundedText(request, MAX_BODY_BYTES) } catch { return json({ ok: false, error: 'payload-too-large' }, 413) }
     let body: unknown
     try { body = JSON.parse(text) } catch { return json({ ok: false, error: 'invalid-json' }, 400) }
     if (!validSnapshot(body)) return json({ ok: false, error: 'invalid-schema' }, 400)
