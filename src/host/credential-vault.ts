@@ -672,6 +672,7 @@ export class CredentialVault {
           throw existsError
         }
       } else renameSync(temporary, this.#file)
+      noteVaultWrite(this.#file, this.#keyFile)
     } catch (error) {
       try { rmSync(temporary, { force: true }) } catch {}
       throw error
@@ -681,8 +682,9 @@ export class CredentialVault {
 
 interface CachedVault {
   readonly keyProtection: KeyProtectionPreference
-  readonly fileStamp: string
-  readonly keyFileStamp: string
+  fileStamp: string
+  keyFileStamp: string
+  readonly backend?: KeyEnvelope['kind']
   readonly vault: Promise<CredentialVault>
 }
 
@@ -695,7 +697,23 @@ function fileStamp(path: string): string {
   }
 }
 
+function noteVaultWrite(file: string, keyFile: string): void {
+  const entry = vaults.get(`${file}\n${keyFile}`)
+  if (entry === undefined) return
+  entry.fileStamp = fileStamp(file)
+  entry.keyFileStamp = fileStamp(keyFile)
+}
+
 const vaults = new Map<string, CachedVault>()
+const vaultOpenChains = new Map<string, Promise<void>>()
+
+function serializeVaultOpen(key: string, vault: Promise<CredentialVault>): void {
+  const chain = vault.then(() => undefined, () => undefined)
+  vaultOpenChains.set(key, chain)
+  void chain.then(() => {
+    if (vaultOpenChains.get(key) === chain) vaultOpenChains.delete(key)
+  })
+}
 
 export function openCredentialVault(file = credentialVaultPath(), keyFile = credentialVaultKeyPath(), options: CredentialVaultOpenOptions = {}): Promise<CredentialVault> {
   const merged = { keyProtection: 'auto' as const, ...options }
@@ -706,12 +724,14 @@ export function openCredentialVault(file = credentialVaultPath(), keyFile = cred
   const cached = vaults.get(key)
   if (!hasCustomHooks && cached !== undefined
     && cached.keyProtection === merged.keyProtection
+    && (cached.backend !== 'file-key' || merged.keyProtection === 'file-key')
     && cached.fileStamp === currentFileStamp
     && cached.keyFileStamp === currentKeyFileStamp) {
     return cached.vault
   }
-  const previous = (cached?.vault ?? Promise.resolve()).catch(() => undefined as never)
+  const previous = vaultOpenChains.get(key) ?? Promise.resolve()
   const vault = previous.then(() => CredentialVault.open(file, keyFile, merged))
+  serializeVaultOpen(key, vault)
   const entry: CachedVault = {
     keyProtection: merged.keyProtection,
     fileStamp: currentFileStamp,
@@ -721,12 +741,13 @@ export function openCredentialVault(file = credentialVaultPath(), keyFile = cred
   if (!hasCustomHooks) {
     vaults.set(key, entry)
     void vault.then(
-      () => {
+      opened => {
         if (vaults.get(key) === entry) {
           vaults.set(key, {
             keyProtection: merged.keyProtection,
             fileStamp: fileStamp(file),
             keyFileStamp: fileStamp(keyFile),
+            backend: opened.protection().backend,
             vault,
           })
         }

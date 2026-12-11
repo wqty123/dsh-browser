@@ -125,6 +125,15 @@ test('serialized vault opens cannot overwrite entries with a late empty setup', 
   assert.deepEqual(second.list().map(entry => entry.origin), ['https://overlap.example'])
 })
 
+test('an unchanged vault cache survives writes made through the cached instance', async () => {
+  const { file, keyFile } = await fixture()
+  const first = await openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
+  await first.add({ origin: 'https://cached.example', username: 'alice', password: 'cached-secret' })
+  const second = await openCredentialVault(file, keyFile, { keyProtection: 'file-key' })
+  assert.equal(second, first)
+  assert.equal((await second.use(first.list()[0].id, 'https://cached.example')).password, 'cached-secret')
+})
+
 test('a mismatched file key cannot add logins encrypted under the wrong key', async () => {
   const { file, keyFile } = await fixture()
   const original = await CredentialVault.open(file, keyFile, { keyProtection: 'file-key' })
