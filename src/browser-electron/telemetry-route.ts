@@ -38,7 +38,7 @@ function endpointUrl(raw: string): URL | undefined {
     const url = new URL(raw)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
     if (url.username !== '' || url.password !== '') return undefined
-    if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '::1'].includes(url.hostname)) return undefined
+    if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '::1'].includes(url.hostname.replace(/^\[|\]$/gu, ''))) return undefined
     return url
   } catch { return undefined }
 }
@@ -145,15 +145,19 @@ export async function handleTelemetryUpload(
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body,
+        redirect: 'manual',
         signal: controller.signal,
         ...proxy === undefined ? {} : { dispatcher: new ProxyAgent(proxy.toString()) },
       } as Parameters<typeof undiciFetch>[1])
-      clearTimeout(timeout)
       let reportId: string | undefined
       try {
         const payload = await result.json() as { reportId?: unknown }
         if (typeof payload.reportId === 'string' && /^[A-Za-z0-9_-]{1,100}$/u.test(payload.reportId)) reportId = payload.reportId
-      } catch { /* A report id is diagnostic only. */ }
+      } catch (error) {
+        if (controller.signal.aborted) throw error
+        /* A report id is diagnostic only; malformed success bodies do not invalidate the upload. */
+      }
+      clearTimeout(timeout)
       if (!result.ok) {
         json(response, 502, { ok: false, error: `telemetry-upload-http-${result.status}` })
         return
