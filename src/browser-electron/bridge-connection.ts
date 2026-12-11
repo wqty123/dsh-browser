@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs'
  */
 
 import { connect, type Socket } from 'node:net'
+import { performance } from 'node:perf_hooks'
 import type { BrowserSessionWireId, BrowserTabWireId } from '../browser/handles.ts'
 import { bridgePackageError } from '../bridge-compatibility.ts'
 
@@ -197,6 +198,8 @@ export class BridgeConnection {
       )
     }
     const hadSocket = this.socket !== undefined
+    const attemptedEndpoint = this.endpoint
+    const startedAt = performance.now()
     try {
       return await this.sendOnce(request, timeoutMs)
     } catch (error) {
@@ -205,9 +208,12 @@ export class BridgeConnection {
       if (!isIdempotentRead(request) || this.lostNotified || !isTransientSocketFailure(error)) {
         throw error
       }
-      const moved = this.refreshEndpoint()
-      if (this.lostNotified || (!moved && !hadSocket)) throw error
-      return await this.sendOnce(request, timeoutMs)
+      this.refreshEndpoint()
+      const rotated = this.endpoint !== attemptedEndpoint
+      if (this.lostNotified || (!rotated && !hadSocket)) throw error
+      const remainingMs = timeoutMs - (performance.now() - startedAt)
+      if (remainingMs <= 0) throw error
+      return await this.sendOnce(request, remainingMs)
     }
   }
 
