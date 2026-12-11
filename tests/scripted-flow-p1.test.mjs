@@ -324,6 +324,31 @@ JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map
   })
 })
 
+test('snapshot survives a form field named matches', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/named-matches'))})
+const snap = await tools.dsh_browser_snapshot({})
+JSON.stringify(snap.elements.map(el => el.label))`))
+  assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), ['Matches', 'Search'])
+})
+
+test('snapshot keeps legacy nested-root ordering at the element cap', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/root-order'))})
+await wait_until('document.getElementById("outer-host").shadowRoot.querySelector("iframe").contentDocument?.querySelectorAll("button").length === 58')
+const snap = await tools.dsh_browser_snapshot({})
+JSON.stringify({ count: snap.elements.length, truncated: snap.truncated, first: snap.elements.slice(0, 3).map(el => el.label), last: snap.elements.at(-1)?.label, sibling: snap.elements.some(el => el.label === 'sibling shadow control') })`))
+  assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), {
+    count: 60,
+    truncated: true,
+    first: ['top control', 'outer shadow control', 'frame 1'],
+    last: 'frame 58',
+    sibling: false,
+  })
+})
+
 test('Shadow DOM: read, find, type and click reach nested open shadow roots and slotted content', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)

@@ -9,7 +9,7 @@
  */
 import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import type { KeyProtectionPreference } from '../browser/settings.ts'
@@ -672,6 +672,7 @@ export class CredentialVault {
           throw existsError
         }
       } else renameSync(temporary, this.#file)
+      invalidateVaultWrite(this.#file, this.#keyFile)
     } catch (error) {
       try { rmSync(temporary, { force: true }) } catch {}
       throw error
@@ -679,13 +680,81 @@ export class CredentialVault {
   }
 }
 
-const vaults = new Map<string, Promise<CredentialVault>>()
+interface CachedVault {
+  readonly keyProtection: KeyProtectionPreference
+  readonly fileStamp: string
+  readonly keyFileStamp: string
+  readonly backend?: KeyEnvelope['kind']
+  readonly vault: Promise<CredentialVault>
+}
+
+function fileStamp(path: string): string {
+  try {
+    const stat = statSync(path)
+    return `${stat.mtimeMs}:${stat.size}`
+  } catch {
+    return 'missing'
+  }
+}
+
+function invalidateVaultWrite(file: string, keyFile: string): void {
+  vaults.delete(`${file}\n${keyFile}`)
+}
+
+const vaults = new Map<string, CachedVault>()
+const vaultOpenChains = new Map<string, Promise<void>>()
+
+function serializeVaultOpen(key: string, vault: Promise<CredentialVault>): void {
+  const chain = vault.then(() => undefined, () => undefined)
+  vaultOpenChains.set(key, chain)
+  void chain.then(() => {
+    if (vaultOpenChains.get(key) === chain) vaultOpenChains.delete(key)
+  })
+}
 
 export function openCredentialVault(file = credentialVaultPath(), keyFile = credentialVaultKeyPath(), options: CredentialVaultOpenOptions = {}): Promise<CredentialVault> {
   const merged = { keyProtection: 'auto' as const, ...options }
+  const hasCustomHooks = Object.keys(options).some(name => name !== 'keyProtection')
   const key = `${file}\n${keyFile}`
-  const previous = (vaults.get(key) ?? Promise.resolve()).catch(() => undefined as never)
+  const currentFileStamp = fileStamp(file)
+  const currentKeyFileStamp = fileStamp(keyFile)
+  const cached = vaults.get(key)
+  if (!hasCustomHooks && cached !== undefined
+    && cached.keyProtection === merged.keyProtection
+    && (cached.backend !== 'file-key' || merged.keyProtection === 'file-key')
+    && cached.fileStamp === currentFileStamp
+    && cached.keyFileStamp === currentKeyFileStamp) {
+    return cached.vault
+  }
+  const previous = vaultOpenChains.get(key) ?? Promise.resolve()
   const vault = previous.then(() => CredentialVault.open(file, keyFile, merged))
-  vaults.set(key, vault)
+  serializeVaultOpen(key, vault)
+  const entry: CachedVault = {
+    keyProtection: merged.keyProtection,
+    fileStamp: currentFileStamp,
+    keyFileStamp: currentKeyFileStamp,
+    vault,
+  }
+  if (!hasCustomHooks) {
+    vaults.set(key, entry)
+    void vault.then(
+      opened => {
+        if (vaults.get(key) === entry) {
+          vaults.set(key, {
+            keyProtection: merged.keyProtection,
+            fileStamp: fileStamp(file),
+            keyFileStamp: fileStamp(keyFile),
+            backend: opened.protection().backend,
+            vault,
+          })
+        }
+      },
+      () => {
+        if (vaults.get(key) === entry) vaults.delete(key)
+      },
+    )
+  } else {
+    vaults.delete(key)
+  }
   return vault
 }

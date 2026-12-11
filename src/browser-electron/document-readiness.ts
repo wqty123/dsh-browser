@@ -21,15 +21,34 @@ export function mainDocument(value: unknown, options?: { readonly allowErrorDocu
 }
 
 /** Check parse readiness in an isolated world bound to the acknowledged main frame. */
-export async function documentReady(handle: ElectronViewHandle, expected: DocumentIdentity, checkCurrent = (): void => {}): Promise<boolean> {
+export async function documentReady(
+  handle: ElectronViewHandle,
+  expected: DocumentIdentity,
+  checkCurrent = (): void => {},
+  waitMs = 0,
+): Promise<boolean> {
   checkCurrent()
   const world = await handle.sendCommand('Page.createIsolatedWorld', { frameId: expected.id, worldName: 'dsh-browser-readiness' }, { present: false, initialize: false }) as { executionContextId?: number }
   checkCurrent()
   if (!Number.isSafeInteger(world?.executionContextId) || world.executionContextId! <= 0) {
     throw new BrowserError('browser: the guest did not acknowledge a document execution context', 'BROWSER_DOCUMENT_UNACKNOWLEDGED')
   }
+  const boundedWaitMs = Number.isFinite(waitMs) && waitMs > 0 ? Math.floor(waitMs) : 0
+  const expression = boundedWaitMs === 0
+    ? 'document.readyState'
+    : `(() => {
+      if (document.readyState !== 'loading') return document.readyState;
+      return new Promise(resolve => {
+        const done = () => { clearTimeout(timer); resolve(document.readyState); };
+        const timer = setTimeout(() => { document.removeEventListener('DOMContentLoaded', done); resolve(document.readyState); }, ${boundedWaitMs});
+        document.addEventListener('DOMContentLoaded', done, { once: true });
+      });
+    })()`
   const result = await handle.sendCommand('Runtime.evaluate', {
-    expression: 'document.readyState', contextId: world.executionContextId, returnByValue: true,
+    expression,
+    contextId: world.executionContextId,
+    returnByValue: true,
+    ...boundedWaitMs > 0 ? { awaitPromise: true } : {},
   }, { present: false, initialize: false }) as { result?: { value?: unknown }; exceptionDetails?: unknown }
   checkCurrent()
   const after = mainDocument(await handle.sendCommand('Page.getFrameTree', undefined, { present: false, initialize: false }),

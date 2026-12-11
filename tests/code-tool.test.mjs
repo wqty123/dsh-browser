@@ -166,6 +166,29 @@ test('a detected challenge hard-stops browser automation after a mutation', asyn
 
 
 
+test('a failed post-action tab read does not spend a pulse round-trip', async () => {
+  let tabReads = 0
+  const operations = []
+  const { run, tools, exec } = mount({
+    listTabs: async () => {
+      tabReads += 1
+      if (tabReads % 2 === 1) return [{ id: 'tab-1', url: 'https://example.test/', active: true }]
+      throw new Error('tab read failed')
+    },
+    pageOperation: async (_session, request) => {
+      operations.push(request.operation)
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  tabReads = 0
+  operations.length = 0
+  const value = await run("await click('Go')")
+  assert.equal(value.ok, true, value.output)
+  assert.equal(tabReads, 2)
+  assert.deepEqual(operations.filter(operation => operation === 'pulse'), ['pulse'])
+})
+
 test('a document change resets the human-input baseline instead of comparing probe counters', async () => {
   let summaries = 0
   const { run } = mount({

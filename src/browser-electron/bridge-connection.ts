@@ -100,7 +100,8 @@ export const ENDPOINT_STALE_AFTER_MS = ENDPOINT_TTL_MS
  */
 export class BridgeConnection {
   private socket: Socket | undefined
-  private buffer = ''
+  private chunks: Buffer[] = []
+  private bufferedBytes = 0
   /** Outstanding requests by id. */
   private readonly pending = new Map<number, PendingCall>()
   /** Ids of the requests sent on the current socket, oldest first. */
@@ -253,14 +254,14 @@ export class BridgeConnection {
   private ensureSocket(): Socket {
     if (this.socket !== undefined) return this.socket
     const socket = connect({ host: LOOPBACK_IPV4, port: this.endpoint.port })
-    socket.setEncoding('utf8')
-    socket.on('data', chunk => this.onData(String(chunk)))
+    socket.on('data', chunk => this.onData(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8')))
     // Both handlers pass the socket they belong to, so a late event from a socket that was
     // already replaced cannot tear down its successor: 'close' still fires for a socket that
     // was removed mid-recycle, and acting on it there would kill a perfectly good connection.
     socket.on('error', error => this.socketFailed(socket, error))
     socket.on('close', () => this.socketFailed(socket, new Error('dsh-builtin-browser: bridge connection closed')))
-    this.buffer = ''
+    this.chunks = []
+    this.bufferedBytes = 0
     this.socket = socket
     socket.write(JSON.stringify({ token: this.endpoint.token }) + '\n')
     return socket
@@ -273,21 +274,39 @@ export class BridgeConnection {
   }
 
   /** Resolve queued requests by id, or in order when the bridge does not echo one. */
-  private onData(chunk: string): void {
-    this.buffer += chunk
+  private onData(chunk: Buffer): void {
+    if (chunk.length === 0) return
     // A peer that never sends a newline must not grow this buffer without bound. Failing
     // the connection is the honest outcome: the caller gets an error naming the cap, while
     // the next call dials a fresh socket.
-    if (this.buffer.length > MAX_BUFFER_BYTES) {
-      this.buffer = ''
+    if (this.bufferedBytes + chunk.length > MAX_BUFFER_BYTES) {
+      this.chunks = []
+      this.bufferedBytes = 0
       this.reset(new Error(`dsh-builtin-browser: bridge reply exceeded ${String(MAX_BUFFER_BYTES)} bytes`))
       return
     }
-    let newline = this.buffer.indexOf('\n')
+    const lines: string[] = []
+    let start = 0
+    let newline = chunk.indexOf(0x0a, start)
     while (newline !== -1) {
-      const line = this.buffer.slice(0, newline).trim()
-      this.buffer = this.buffer.slice(newline + 1)
-      newline = this.buffer.indexOf('\n')
+      const tail = chunk.subarray(start, newline)
+      if (this.chunks.length === 0) {
+        lines.push(tail.toString('utf8').trim())
+      } else {
+        this.chunks.push(tail)
+        lines.push(Buffer.concat(this.chunks, this.bufferedBytes + tail.length).toString('utf8').trim())
+        this.chunks = []
+        this.bufferedBytes = 0
+      }
+      start = newline + 1
+      newline = chunk.indexOf(0x0a, start)
+    }
+    if (start < chunk.length) {
+      const rest = start === 0 ? chunk : chunk.subarray(start)
+      this.chunks.push(rest)
+      this.bufferedBytes += rest.length
+    }
+    for (const line of lines) {
       if (line === '') continue
       const echoed = echoOf(line)
       if (echoed !== undefined) this.correlated = true
@@ -346,7 +365,8 @@ export class BridgeConnection {
       socket.removeAllListeners()
       socket.destroy()
     }
-    this.buffer = ''
+    this.chunks = []
+    this.bufferedBytes = 0
     this.queue.length = 0
     const pending = [...this.pending.values()]
     this.pending.clear()

@@ -37,6 +37,24 @@ test('only interactive or complete in the acknowledged document is ready', async
   }
 })
 
+test('a positive readiness wait stays inside the page until DOMContentLoaded', async () => {
+  let evaluation
+  const waitingHandle = { async sendCommand(method, params, options) {
+    assert.deepEqual(options, { present: false, initialize: false })
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: 42 }
+    if (method === 'Runtime.evaluate') {
+      evaluation = params
+      return { result: { value: 'interactive' } }
+    }
+    if (method === 'Page.getFrameTree') return { frameTree: { frame } }
+    throw new Error(method)
+  } }
+  assert.equal(await documentReady(waitingHandle, frame, undefined, 250), true)
+  assert.equal(evaluation.awaitPromise, true)
+  assert.match(evaluation.expression, /DOMContentLoaded/)
+  assert.match(evaluation.expression, /250/)
+})
+
 test('a loader replaced during evaluation cannot acknowledge readiness', async () => {
   await assert.rejects(documentReady(handle('complete', { ...frame, loaderId: 'document-two' }), frame), { code: 'BROWSER_NAVIGATION_SUPERSEDED' })
 })

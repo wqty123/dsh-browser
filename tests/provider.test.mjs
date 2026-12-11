@@ -483,7 +483,7 @@ test('an older readiness operation cannot acknowledge a newer navigation', async
   const waiting = new Promise(resolve => { entered = resolve })
   let first = true
   handle.sendCommand = async (method, params) => {
-    if (first && method === 'Runtime.evaluate' && params.expression === 'document.readyState') {
+    if (first && method === 'Runtime.evaluate' && params.expression.includes('document.readyState')) {
       first = false
       entered()
       await new Promise(resolve => { release = resolve })
