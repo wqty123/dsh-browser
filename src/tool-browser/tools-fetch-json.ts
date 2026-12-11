@@ -119,6 +119,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
       body: { type: 'string', description: 'Request body (e.g. JSON.stringify(payload)).' },
       allowMutation: { type: 'boolean', description: 'Required true for POST/PUT/PATCH/DELETE, confirming the task/user authorized a server-state change.' },
       verifyUrl: { type: 'string', description: 'Optional safe GET URL used only after an uncertain mutation timeout/network failure to gather server-state evidence before the error is returned.' },
+      redirect: { type: 'string', enum: ['follow', 'error'], description: 'Redirect handling (default follow). error fails with redirect_blocked instead of silently landing on a login/cross-origin page.' },
       timeoutMs: { type: 'number', description: 'Fetch timeout inside the page (default 15000).' },
       maxBytes: { type: 'number', description: 'Hard response body byte limit (default 1000000, max 10000000).' },
       maxChars: { type: 'number', description: 'Maximum body characters shown inline (default 50000).' },
@@ -147,6 +148,9 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
           headers: { type: 'object', additionalProperties: true },
           artifactPath: { type: 'string' },
           artifactSha256: { type: 'string' },
+          statusText: { type: 'string' },
+          redirected: { type: 'boolean', description: 'True when the answer came from a different URL than requested (a redirect was followed).' },
+          pageOrigin: { type: 'string', description: 'Origin of the page context the fetch ran in.' },
           requestId: { type: 'string', required: true },
           receipt: { type: 'object', additionalProperties: true, required: true },
         },
@@ -182,16 +186,18 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
         headers[key] = raw
       }
       const maxBytes = Math.max(1, Math.min(Number(args.maxBytes ?? 1_000_000), 10_000_000))
+      if (args.redirect !== undefined && args.redirect !== 'follow' && args.redirect !== 'error') failFetchJson('invalid_redirect', `unsupported redirect mode ${JSON.stringify(args.redirect)}; redirect must be "follow" or "error"`)
       const init = {
         ...method !== 'GET' ? { method } : {},
         ...Object.keys(headers).length > 0 ? { headers } : {},
         ...args.body !== undefined ? { body: args.body } : {},
+        ...args.redirect !== undefined ? { redirect: args.redirect as 'follow' | 'error' } : {},
         timeoutMs: Math.max(1000, Math.min(Number(args.timeoutMs ?? 15_000), timeoutMs)),
         maxBytes,
       }
       const startedAt = Date.now()
       const text = await pageOperationValue(browser, session, { operation: 'fetch', url: requestUrl, init }, exec.signal)
-      const out = JSON.parse(text) as { ok: boolean; errorClass?: string; error?: string; status: number; statusText: string; url: string; type: string; bytes: number; chars: number; truncated: boolean; body: string; headers?: Record<string, string> }
+      const out = JSON.parse(text) as { ok: boolean; errorClass?: string; error?: string; status: number; statusText: string; url: string; type: string; bytes: number; chars: number; truncated: boolean; body: string; headers?: Record<string, string>; redirected?: boolean; pageOrigin?: string }
       if (out.errorClass !== undefined) {
         const uncertain = !isReadMethod(method) && /timeout|abort|network_failed|failed/iu.test(out.errorClass)
         const verification = uncertain ? await uncertainMutationEvidence(browser as never, session as never, startedAt, requestUrl, out.url ?? '', typeof args.verifyUrl === 'string' ? args.verifyUrl : undefined) : ''
@@ -247,6 +253,9 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
         bodyText: args.output === 'artifact' ? '' : body,
         ...parsedJson ? { json: parsedValue as JsonValue } : {},
         ...out.ok !== true ? { errorClass: 'http_status' } : {},
+        statusText: out.statusText ?? '',
+        redirected: out.redirected === true,
+        ...typeof out.pageOrigin === 'string' && out.pageOrigin !== '' ? { pageOrigin: out.pageOrigin } : {},
         ...args.includeHeaders === true && out.headers !== undefined ? { headers: out.headers } : {},
         ...artifactPath !== undefined ? { artifactPath, artifactSha256 } : {},
         requestId,

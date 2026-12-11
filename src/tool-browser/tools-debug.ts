@@ -18,6 +18,7 @@ import { projectElement } from './element-fields.ts'
 import { redactBodyText } from '../browser/body-redaction.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
 import { formatSnapshot } from './tools-observation.ts'
+import { writeNetworkArtifact } from './network-artifact.ts'
 import { takeoverTool } from './tools-takeover.ts'
 /**
  * Define this module's tools for one apply.
@@ -274,15 +275,17 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies require explicit captureBodies before the request happens; use dsh_browser_network_request for one row.' },
       format: { type: 'string', enum: ['rows', 'har'], description: 'rows = compact text; har = HAR-like JSON evidence with timings/sizes and no response bodies.' },
       captureBodies: { type: 'boolean', description: 'Enable bounded/redacted body capture for FUTURE fetch/XHR requests in this page. Existing rows are not backfilled; use dsh_browser_network_request(index) after the request completes.' },
+      output: { type: 'string', enum: ['inline', 'artifact'], description: 'inline prints rows; artifact additionally writes every matched row (beyond the inline limit) inside the task workspace and returns its path/hash. Use it for har evidence or large batches.' },
     },
     output: {
       schema: {
         type: 'object',
         additionalProperties: false,
-        properties: { entries: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, ...effectProperties },
+        properties: { entries: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, artifactPath: { type: 'string' }, artifactSha256: { type: 'string' }, artifactBytes: { type: 'number' }, ...effectProperties },
       },
       render: (args, value) => {
         const rows = value.entries as ProbeRow[]
+        const artifactLine = typeof value.artifactPath === 'string' ? `\n(full network artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read windows with dsh_browser_read_artifact)` : ''
         if (args.format === 'har') {
           const entries = rows.map(row => {
             const finalUrl = typeof row.finalUrl === 'string' && row.finalUrl !== '' ? evidenceUrl(row.finalUrl) : undefined
@@ -305,10 +308,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
               timings: row.timing ?? {},
             }
           })
-          return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) }]
+          return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) + artifactLine }]
         }
-        if (rows.length === 0) return [{ type: 'text', text: 'No responses recorded yet.' }]
-        if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${Number(row.sequence) > 0 ? `#${String(row.sequence)} ` : ''}${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') }]
+        if (rows.length === 0) return [{ type: 'text', text: 'No responses recorded yet.' + artifactLine }]
+        if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${Number(row.sequence) > 0 ? `#${String(row.sequence)} ` : ''}${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') + artifactLine }]
         return [{ type: 'text', text: rows.map(row => {
           const parts = []
           if (row.type !== undefined && row.type !== '') parts.push(String(row.type))
@@ -356,7 +359,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         for (const key of ['requestBodySnippet', 'responseBodySnippet']) if (typeof projected[key] === 'string') projected[key] = redactBodyText(projected[key])
         return projected
       }
-      return { entries: entries.slice(Math.max(0, entries.length - limit)).map(project), ...mutationReceipt(args.captureBodies !== undefined ? 'configure_network_capture' : args.clear === true ? 'clear_network' : 'read_network', 'network') }
+      const projected = entries.map(project)
+      const artifact = args.output === 'artifact' ? await writeNetworkArtifact(ctx, exec, projected) : undefined
+      return { entries: projected.slice(Math.max(0, projected.length - limit)), ...(artifact ?? {}), ...mutationReceipt(args.captureBodies !== undefined ? 'configure_network_capture' : args.clear === true ? 'clear_network' : 'read_network', 'network') }
     },
   }))
   tools.push(defineTool({

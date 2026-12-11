@@ -251,6 +251,17 @@ export async function fixtureSite(t) {
     const html = (text, status = 200, headers = {}) => { response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...headers }); response.end(text) }
     const cookie = Object.fromEntries((request.headers.cookie ?? '').split(';').filter(Boolean).map(part => part.trim().split('=')))
     switch (url.pathname) {
+      case '/input-evidence':
+        return html(page('Input evidence', `<h1>Input evidence</h1>
+<label for="cm">Commit</label><input id="cm">
+<label for="flt">Digits only</label><input id="flt">
+<div id="otp"><input maxlength="1" aria-label="Digit 1"><input maxlength="1" aria-label="Digit 2"><input maxlength="1" aria-label="Digit 3"><input maxlength="1" aria-label="Digit 4"></div>
+<label for="solo">Solo code</label><input id="solo" maxlength="1">
+<script>
+  window.evlog = []
+  for (const name of ['input', 'change', 'focusout', 'blur']) cm.addEventListener(name, () => window.evlog.push(name))
+  flt.addEventListener('input', () => { const v = flt.value.replace(/[^0-9]/g, ''); if (v !== flt.value) flt.value = v })
+</script>`))
       case '/form':
         if (request.method === 'POST') {
           const fields = Object.fromEntries(new URLSearchParams(body.toString()))

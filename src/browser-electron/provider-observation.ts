@@ -410,6 +410,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const maxNodes = ${String(maxNodes)}
       const scopeSelector = ${JSON.stringify(selector ?? '')}
       const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
+      const depthLimit = ${JSON.stringify(request.depth ?? null)}
       const probeMutationGeneration = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.mutationGeneration === 'number' ? value.mutationGeneration : null } catch { return null } }
       const beforeMutationGeneration = probeMutationGeneration()
       const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE'])
@@ -570,6 +571,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const consider = (el, inFrame, baseDepth, stopAt) => {
         if (out.length >= maxNodes || emitted.has(el)) return
         if (SKIP.has(el.tagName)) return
+        const nodeDepth = baseDepth + depthOf(el, stopAt)
+        if (typeof depthLimit === 'number' && nodeDepth > depthLimit) return
         const role = roleOf(el)
         if (role === 'none' || role === 'presentation' || role === 'generic') return
         const name = nameOf(el, role)
@@ -583,7 +586,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           name: name.slice(0, 120),
           value: valueOf(el),
           states: statesOf(el),
-          depth: baseDepth + depthOf(el, stopAt),
+          depth: nodeDepth,
           selector: selectorFor(el),
           rootIndex: rootIndexFor(el),
           tag: String(el.tagName || '').toLowerCase(),

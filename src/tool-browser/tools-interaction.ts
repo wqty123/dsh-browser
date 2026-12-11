@@ -14,7 +14,7 @@ import { selectAutocompleteSuggestion } from './autocomplete.ts'
 import { codedError } from './errors.ts'
 import { inputTool } from './tools-input.ts'
 import { isFillValue, parseFillValue } from './form-values.ts'
-import { targetIndex, targetParam } from './target-param.ts'
+import { targetIndex, targetParam, targetEcho, readbackWarning } from './target-param.ts'
 
 
 /**
@@ -162,7 +162,10 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
     },
     output: {
       schema: { type: 'object', additionalProperties: false, properties: { clicked: { type: 'boolean', required: true }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: value.clicked ? 'Clicked.' + effectText(value) : 'Click failed.' }],
+      // Dispatched, not done: the click events landed, but whether the page acted on them is
+      // exactly what the effect evidence after it is for. The target echo and page URL keep the
+      // receipt readable without a second observation call.
+      render: (args, value) => [{ type: 'text', text: value.clicked ? `Click dispatched${targetEcho(args.target, args.x, args.y)}.${typeof value.url === 'string' ? ` Page: ${value.url}.` : ''}` + effectText(value) : 'Click dispatch failed.' }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -268,8 +271,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { typed: { type: 'boolean', required: true }, method: { type: 'string' }, readbackVerified: { type: 'boolean' }, valueMatches: { type: 'boolean' }, actualValue: { type: 'string' }, suggestionSelected: { type: 'string' }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: value.typed ? `Typed ${String(_args.text).length} chars.${typeof value.suggestionSelected === 'string' ? ` Selected suggestion "${String(value.suggestionSelected)}".` : ''}${value.readbackVerified === false ? ' Readback did not match; re-observe the field.' : value.readbackVerified === true ? ' Readback verified.' : ''}${typeof value.actualValue === 'string' ? ` actual="${String(value.actualValue).slice(0, 80)}"` : ''}` + effectText(value) : 'Type failed.' }],
+      schema: { type: 'object', additionalProperties: false, properties: { typed: { type: 'boolean', required: true }, method: { type: 'string' }, readbackVerified: { type: 'boolean' }, readbackMismatch: { type: 'string' }, valueMatches: { type: 'boolean' }, actualValue: { type: 'string' }, suggestionSelected: { type: 'string' }, ...effectProperties } },
+      render: (_args, value) => [{ type: 'text', text: value.typed ? `Typed ${String(_args.text).length} chars (outcome unverified).${typeof value.suggestionSelected === 'string' ? ` Selected suggestion "${String(value.suggestionSelected)}".` : ''}${value.readbackVerified === false ? readbackWarning(value.readbackMismatch) : value.readbackVerified === true ? ' Readback verified.' : ''}${typeof value.actualValue === 'string' ? ` actual="${String(value.actualValue).slice(0, 80)}"` : ''}` + effectText(value) : 'Type dispatch failed.' }],
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -298,11 +301,11 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           },
         }, exec.signal)
         const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
-        return { typed: true, method: 'batch-insert+final-key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
+        return { typed: true, method: 'batch-insert+final-key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.readbackMismatch === 'string' ? { readbackMismatch: typed.readbackMismatch } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
       }
       const typed = await browser.type(session, { text: args.text }, exec.signal)
       const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
-      return { typed: true, method: 'batch-insert+final-key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
+      return { typed: true, method: 'batch-insert+final-key-events', ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {}, ...typeof typed?.readbackMismatch === 'string' ? { readbackMismatch: typed.readbackMismatch } : {}, ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {}, ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'type', target }, exec.signal) }
     },
   }))
   tools.push(defineTool({
@@ -400,6 +403,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
                 error: { type: 'string' },
                 errorClass: { type: 'string', description: 'Stable field failure class such as invalid_typed_value/not_enabled/not_editable.' },
                 readbackVerified: { type: 'boolean', description: 'Whether post-input readback matched the requested value; passwords compare length only.' },
+                readbackMismatch: { type: 'string', description: 'Why a non-sensitive readback mismatched: filtered_or_truncated/reordered/mismatch.' },
                 valueMatches: { type: 'boolean', description: 'Alias of readbackVerified for input verification receipts.' },
                 actualValue: { type: 'string', description: 'Read-back value when it is safe to expose; password values are never returned.' },
                 inputType: { type: 'string', description: 'The input type or control kind read back.' },
@@ -413,9 +417,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       render: (_args, value) => [{
         type: 'text',
         text: (() => {
-          const fields = value.fields as { ok: boolean; target: string; method?: string; error?: string; errorClass?: string; readbackVerified?: boolean }[]
+          const fields = value.fields as { ok: boolean; target: string; method?: string; error?: string; errorClass?: string; readbackVerified?: boolean; readbackMismatch?: string }[]
           const failed = fields.filter(f => !f.ok)
-          const lines = fields.map(f => `${f.ok ? 'OK' : 'FAIL'} ${f.target}${f.ok ? ` (${f.method ?? 'input'}${f.readbackVerified === true ? ', readback ok' : f.readbackVerified === false ? ', READBACK MISMATCH' : ''})` : `: ${typeof f.errorClass === 'string' ? f.errorClass + ': ' : ''}${f.error ?? 'unknown error'}`}`)
+          const lines = fields.map(f => `${f.ok ? 'OK' : 'FAIL'} ${f.target}${f.ok ? ` (${f.method ?? 'input'}${f.readbackVerified === true ? ', readback ok' : f.readbackVerified === false ? `, READBACK MISMATCH${typeof f.readbackMismatch === 'string' ? `: ${f.readbackMismatch}` : ''}; do not re-fill blindly` : ''})` : `: ${typeof f.errorClass === 'string' ? f.errorClass + ': ' : ''}${f.error ?? 'unknown error'}`}`)
           const head = failed.length === 0
             ? `Filled ${fields.length}/${fields.length} fields${value.submitted ? ' and submitted the form' : ''}.`
             : `Filled ${fields.length - failed.length}/${fields.length} fields; ${failed.length} failed:`
@@ -473,7 +477,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         ...args.submit === true ? { submit: true } : {},
       }, exec.signal)
       return {
-        fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {}, ...f.errorClass !== undefined ? { errorClass: f.errorClass } : {}, ...f.readbackVerified !== undefined ? { readbackVerified: f.readbackVerified, valueMatches: f.readbackVerified } : {}, ...typeof f.actualValue === 'string' ? { actualValue: f.actualValue } : {}, ...f.inputType !== undefined ? { inputType: f.inputType } : {} })),
+        fields: result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {}, ...f.errorClass !== undefined ? { errorClass: f.errorClass } : {}, ...f.readbackVerified !== undefined ? { readbackVerified: f.readbackVerified, valueMatches: f.readbackVerified } : {}, ...typeof f.readbackMismatch === 'string' ? { readbackMismatch: f.readbackMismatch } : {}, ...typeof f.actualValue === 'string' ? { actualValue: f.actualValue } : {}, ...f.inputType !== undefined ? { inputType: f.inputType } : {} })),
         submitted: result.submitted,
         ...await interactionEffect(browser, state, exec, session, before, { ok: result.fields.every(f => f.ok) && (args.submit !== true || result.submitted === true), action: 'fill', target: { fields: fields.length, submit: args.submit === true } }, exec.signal),
       }
@@ -500,12 +504,13 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           method: { type: 'string', required: true, description: 'How the value was applied: input/textarea/select/contenteditable.' },
           value: { type: 'string', required: true },
           readbackVerified: { type: 'boolean', description: 'Whether post-input readback matched the requested value; passwords compare length only.' },
+          readbackMismatch: { type: 'string', description: 'Why a non-sensitive readback mismatched: filtered_or_truncated/reordered/mismatch.' },
           valueMatches: { type: 'boolean', description: 'Alias of readbackVerified for input verification receipts.' }, actualValue: { type: 'string', description: 'Read-back value when safe to expose; passwords are never returned.' },
           inputType: { type: 'string', description: 'The input type or control kind read back.' },
           ...effectProperties,
         },
       },
-      render: (_args, value) => [{ type: 'text', text: `Set via ${value.method}.${value.readbackVerified === true ? ' Readback verified.' : value.readbackVerified === false ? ' READBACK MISMATCH; verify before relying on the value.' : ''}${typeof value.actualValue === 'string' ? ` actual="${String(value.actualValue).slice(0, 80)}"` : ''}` + effectText(value) }],
+      render: (_args, value) => [{ type: 'text', text: `Set via ${value.method} (outcome unverified).${value.readbackVerified === true ? ' Readback verified.' : value.readbackVerified === false ? readbackWarning(value.readbackMismatch) : ''}${typeof value.actualValue === 'string' ? ` actual="${String(value.actualValue).slice(0, 80)}"` : ''}` + effectText(value) }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates a field; exclusive within a task
@@ -527,7 +532,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         value: parseFillValue(args.value),
       }, exec.signal)
-      return { method: result.method, value: result.value, ...result?.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {}, ...result.sensitive !== true ? { actualValue: result.value } : {}, ...result?.inputType !== undefined ? { inputType: result.inputType } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'set_value', target }, exec.signal) }
+      return { method: result.method, value: result.value, ...result?.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {}, ...typeof result?.readbackMismatch === 'string' ? { readbackMismatch: result.readbackMismatch } : {}, ...result.sensitive !== true ? { actualValue: result.value } : {}, ...result?.inputType !== undefined ? { inputType: result.inputType } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'set_value', target }, exec.signal) }
     },
   }))
 

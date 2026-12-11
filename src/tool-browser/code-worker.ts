@@ -631,7 +631,7 @@ const helpers = {
   },
   // Data first: what the page already holds, and its JSON APIs read with the page's own cookies.
   inspect_data_sources: () => value('data_sources'),
-  fetch_json: async (url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown; allowMutation?: boolean; timeoutMs?: number; maxBytes?: number; maxChars?: number } = {}): Promise<unknown> => {
+  fetch_json: async (url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown; allowMutation?: boolean; timeoutMs?: number; maxBytes?: number; maxChars?: number; endpoint?: unknown; verifyUrl?: string; output?: 'inline' | 'artifact'; redirect?: 'follow' | 'error'; includeHeaders?: boolean; expectJson?: boolean } = {}): Promise<unknown> => {
     const headers = { ...init.headers }
     let body = init.body
     if (body !== undefined && typeof body !== 'string') {
@@ -639,16 +639,29 @@ const helpers = {
       if (!Object.keys(headers).some(key => key.toLowerCase() === 'content-type')) headers['content-type'] = 'application/json'
     }
     const out = await value('fetch_json', {
-      url,
+      ...init.endpoint !== undefined ? { endpoint: init.endpoint } : { url },
       ...init.method !== undefined ? { method: init.method } : {},
       ...Object.keys(headers).length > 0 ? { headers } : {},
       ...body !== undefined ? { body } : {},
       ...init.allowMutation === true ? { allowMutation: true } : {},
+      ...init.verifyUrl !== undefined ? { verifyUrl: init.verifyUrl } : {},
+      ...init.output !== undefined ? { output: init.output } : {},
+      ...init.redirect !== undefined ? { redirect: init.redirect } : {},
+      ...init.includeHeaders !== undefined ? { includeHeaders: init.includeHeaders } : {},
+      ...init.expectJson !== undefined ? { expectJson: init.expectJson } : {},
       ...init.timeoutMs !== undefined ? { timeoutMs: init.timeoutMs } : {},
       ...init.maxBytes !== undefined ? { maxBytes: init.maxBytes } : {},
       ...init.maxChars !== undefined ? { maxChars: init.maxChars } : {},
-    }) as { body: string; json?: unknown }
-    return out.json !== undefined ? out.json : JSON.parse(out.body)
+    }) as { body: string; json?: unknown; artifactPath?: string }
+    if (out.json !== undefined) return out.json
+    if (typeof out.artifactPath === 'string' && out.body === '') return out
+    return JSON.parse(out.body)
+  },
+  web_fetch: async (url: string, init: { format?: string; headers?: Record<string, string>; timeoutMs?: number; maxBytes?: number; maxChars?: number; followRedirects?: boolean; output?: 'inline' | 'artifact' | 'auto'; schema?: Record<string, unknown>; range?: string; cache?: 'off' | 'reuse' | 'refresh'; cacheTtlMs?: number } = {}): Promise<unknown> => {
+    const out = await value('web_fetch', { url, ...init }) as { text?: string; extracted?: unknown; artifactPath?: string }
+    if (out.extracted !== undefined) return out.extracted
+    if (typeof out.text === 'string') return out.text
+    return out
   },
   upload_file: (selector: string, path: string) => text('upload', { target: { by: 'css', value: selector }, path }),
   // Semantic helpers over the dsh tools.

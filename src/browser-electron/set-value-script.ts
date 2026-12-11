@@ -6,6 +6,7 @@ import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { REQUEST_SUBMIT_SOURCE } from './form-submit-script.ts'
 import { TEXTAREA_READBACK_SOURCE } from './textarea-readback-script.ts'
+import { COMMIT_EVENTS_SOURCE, OTP_GUARD_SOURCE, READBACK_CLASSIFICATION_SOURCE } from './readback-classification.ts'
 
 /** Build the in-page setter body for one already stringified value. */
 export function setValueBody(value: string, submit: boolean | undefined): string {
@@ -14,6 +15,9 @@ export function setValueBody(value: string, submit: boolean | undefined): string
       const submitRequested = ${submit === true}
       ${REQUEST_SUBMIT_SOURCE}
       ${TEXTAREA_READBACK_SOURCE}
+      ${READBACK_CLASSIFICATION_SOURCE}
+      ${OTP_GUARD_SOURCE}
+      ${COMMIT_EVENTS_SOURCE}
       const finish = (row) => {
         if (!submitRequested) return row
         if (row.readbackVerified === false) return { ...row, submitted: false }
@@ -66,24 +70,33 @@ export function setValueBody(value: string, submit: boolean | undefined): string
         setNative(el, HTMLSelectElement.prototype, opt.value)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
-        return finish({ ok: true, method: 'select', value: String(el.value ?? ''), readbackVerified: String(el.value ?? '') === opt.value, inputType: 'select', sensitive: false })
+        __dshCommitEvents(el)
+        const selectActual = String(el.value ?? '')
+        const selectReadback = selectActual === opt.value
+        return finish({ ok: true, method: 'select', value: selectActual, readbackVerified: selectReadback, ...selectReadback === false ? { readbackMismatch: 'mismatch' } : {}, inputType: 'select', sensitive: false })
       }
       if (el.isContentEditable) {
         el.textContent = value
         el.dispatchEvent(new Event('input', { bubbles: true }))
+        __dshCommitEvents(el)
         const actual = String(el.textContent ?? '')
-        return finish({ ok: true, method: 'contenteditable', value: actual, readbackVerified: actual === value, inputType: 'contenteditable', sensitive: false })
+        const editableReadback = actual === value
+        return finish({ ok: true, method: 'contenteditable', value: actual, readbackVerified: editableReadback, ...editableReadback === false ? { readbackMismatch: __dshClassifyReadback(value, actual) } : {}, inputType: 'contenteditable', sensitive: false })
       }
       if (tag === 'TEXTAREA') {
         setNative(el, HTMLTextAreaElement.prototype, value)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new Event('change', { bubbles: true }))
+        __dshCommitEvents(el)
         const actual = String(el.value ?? '')
-        return finish({ ok: true, method: 'textarea', value: actual, readbackVerified: textareaValueMatches(actual, value), inputType: 'textarea', sensitive: false })
+        const textareaReadback = textareaValueMatches(actual, value)
+        return finish({ ok: true, method: 'textarea', value: actual, readbackVerified: textareaReadback, ...textareaReadback === false ? { readbackMismatch: __dshClassifyReadback(value, actual) } : {}, inputType: 'textarea', sensitive: false })
       }
+      if (__dshOtpMultiBox(el, value.length)) return { ok: false, error: 'otp_multi_box: target is one box of a multi-box one-time-code input; a multi-character value would be truncated or misfiled. Fill each single-character box separately or type the code instead, and do not retry blindly — repeated or partial codes can invalidate the attempt', errorClass: 'otp_multi_box', inputType: type || 'input' }
       setNative(el, HTMLInputElement.prototype, value)
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
+      __dshCommitEvents(el)
       const actual = String(el.value ?? '')
       const sensitive = type === 'password'
       // Chromium normalizes typed values on assignment (time drops zero seconds, numbers lose
@@ -97,6 +110,7 @@ export function setValueBody(value: string, submit: boolean | undefined): string
           if (probeInput.value !== '') wanted = probeInput.value
         } catch {}
       }
-      return finish({ ok: true, method: 'input', value: sensitive ? '' : actual, readbackVerified: sensitive ? actual.length === value.length : actual === wanted, inputType: type || 'input', sensitive })
+      const inputReadback = sensitive ? actual.length === value.length : actual === wanted
+      return finish({ ok: true, method: 'input', value: sensitive ? '' : actual, readbackVerified: inputReadback, ...inputReadback === false && !sensitive ? { readbackMismatch: __dshClassifyReadback(wanted, actual) } : {}, inputType: type || 'input', sensitive })
   `
 }

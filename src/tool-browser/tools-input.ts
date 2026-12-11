@@ -11,7 +11,7 @@ import { interactionEffect } from './interaction-effect.ts'
 import { selectAutocompleteSuggestion } from './autocomplete.ts'
 import { codedError } from './errors.ts'
 import { isFillValue, parseFillValue } from './form-values.ts'
-import { targetIndex, targetParam } from './target-param.ts'
+import { targetIndex, targetParam, readbackWarning } from './target-param.ts'
 
 /** Define dsh_browser_input for one apply. */
 export function inputTool(scope: ToolScope): ToolDefinition {
@@ -50,6 +50,7 @@ export function inputTool(scope: ToolScope): ToolDefinition {
           fields: { type: 'array', items: { type: 'object', additionalProperties: true } },
           submitted: { type: 'boolean' },
           readbackVerified: { type: 'boolean' },
+          readbackMismatch: { type: 'string' },
           valueMatches: { type: 'boolean' },
           actualValue: { type: 'string' },
           inputType: { type: 'string' },
@@ -58,15 +59,15 @@ export function inputTool(scope: ToolScope): ToolDefinition {
         },
       },
       render: (_args, value) => [{ type: 'text', text: (() => {
-        const rows = Array.isArray(value.fields) ? value.fields as Array<{ ok?: boolean; target?: string; method?: string; errorClass?: string; error?: string; readbackVerified?: boolean }> : []
+        const rows = Array.isArray(value.fields) ? value.fields as Array<{ ok?: boolean; target?: string; method?: string; errorClass?: string; error?: string; readbackVerified?: boolean; readbackMismatch?: string }> : []
         if (rows.length > 0) {
           const failed = rows.filter(row => row.ok !== true)
-          const head = failed.length === 0 ? `Input applied to ${rows.length}/${rows.length} fields${value.submitted === true ? ' and the form was submitted' : ''}.` : `Input applied to ${rows.length - failed.length}/${rows.length} fields; ${failed.length} failed.`
-          return head + '\n' + rows.map(row => `${row.ok === true ? 'OK' : 'FAIL'} ${String(row.target ?? 'field')}${row.ok === true ? ` (${String(row.method ?? 'input')}${row.readbackVerified === true ? ', readback ok' : row.readbackVerified === false ? ', READBACK MISMATCH' : ''})` : `: ${typeof row.errorClass === 'string' ? row.errorClass + ': ' : ''}${String(row.error ?? 'unknown error')}`}`).join('\n') + effectText(value)
+          const head = failed.length === 0 ? `Input dispatched to ${rows.length}/${rows.length} fields${value.submitted === true ? ' and the form was submitted' : ''}.` : `Input dispatched to ${rows.length - failed.length}/${rows.length} fields; ${failed.length} failed.`
+          return head + '\n' + rows.map(row => `${row.ok === true ? 'OK' : 'FAIL'} ${String(row.target ?? 'field')}${row.ok === true ? ` (${String(row.method ?? 'input')}${row.readbackVerified === true ? ', readback ok' : row.readbackVerified === false ? `, READBACK MISMATCH${typeof row.readbackMismatch === 'string' ? `: ${row.readbackMismatch}` : ''}; do not re-fill blindly` : ''})` : `: ${typeof row.errorClass === 'string' ? row.errorClass + ': ' : ''}${String(row.error ?? 'unknown error')}`}`).join('\n') + effectText(value)
         }
-        const readback = value.readbackVerified === true ? ' Readback verified.' : value.readbackVerified === false ? ' READBACK MISMATCH; re-observe the field.' : ''
+        const readback = value.readbackVerified === true ? ' Readback verified.' : value.readbackVerified === false ? readbackWarning(value.readbackMismatch) : ''
         const suggestion = typeof value.suggestionSelected === 'string' ? ` Selected suggestion "${String(value.suggestionSelected)}".` : ''
-        return `Input applied (${String(value.mode)}${typeof value.method === 'string' ? ` via ${String(value.method)}` : ''}).${suggestion}${readback}` + effectText(value)
+        return `Input dispatched (${String(value.mode)}${typeof value.method === 'string' ? ` via ${String(value.method)}` : ''}, outcome unverified).${suggestion}${readback}` + effectText(value)
       })() }],
     },
     timeoutMs,
@@ -113,7 +114,7 @@ export function inputTool(scope: ToolScope): ToolDefinition {
           })
         }
         const result = await browser.fillForm(session, { fields, ...args.submit === true ? { submit: true } : {} }, exec.signal)
-        const rows = result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {}, ...f.errorClass !== undefined ? { errorClass: f.errorClass } : {}, ...f.readbackVerified !== undefined ? { readbackVerified: f.readbackVerified, valueMatches: f.readbackVerified } : {}, ...typeof f.actualValue === 'string' ? { actualValue: f.actualValue } : {}, ...f.inputType !== undefined ? { inputType: f.inputType } : {} }))
+        const rows = result.fields.map(f => ({ ok: f.ok, target: f.target, ...f.method !== undefined ? { method: f.method } : {}, ...f.error !== undefined ? { error: f.error } : {}, ...f.errorClass !== undefined ? { errorClass: f.errorClass } : {}, ...f.readbackVerified !== undefined ? { readbackVerified: f.readbackVerified, valueMatches: f.readbackVerified } : {}, ...typeof f.readbackMismatch === 'string' ? { readbackMismatch: f.readbackMismatch } : {}, ...typeof f.actualValue === 'string' ? { actualValue: f.actualValue } : {}, ...f.inputType !== undefined ? { inputType: f.inputType } : {} }))
         return {
           mode: 'replace', method: 'control-specific', fields: rows, submitted: result.submitted,
           ...await interactionEffect(browser, state, exec, session, before, { ok: rows.every(row => row.ok === true) && (args.submit !== true || result.submitted === true), action: 'input', target: { fields: fields.length, submit: args.submit === true } }, exec.signal),
@@ -138,6 +139,7 @@ export function inputTool(scope: ToolScope): ToolDefinition {
           mode, method: result.method, value: result.value,
           ...result.submitted !== undefined ? { submitted: result.submitted } : {},
           ...result?.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {},
+          ...typeof result?.readbackMismatch === 'string' ? { readbackMismatch: result.readbackMismatch } : {},
           ...result.sensitive !== true ? { actualValue: result.value } : {},
           ...result?.inputType !== undefined ? { inputType: result.inputType } : {},
           ...await interactionEffect(browser, state, exec, session, before, { ok: args.submit !== true || result.submitted === true, action: 'input', target }, exec.signal),
@@ -149,6 +151,7 @@ export function inputTool(scope: ToolScope): ToolDefinition {
       return {
         mode, method: mode === 'key-events' ? 'key-events' : 'insert',
         ...typed?.readbackVerified !== undefined ? { readbackVerified: typed.readbackVerified, valueMatches: typed.readbackVerified } : {},
+        ...typeof typed?.readbackMismatch === 'string' ? { readbackMismatch: typed.readbackMismatch } : {},
         ...typeof typed?.actualValue === 'string' ? { actualValue: typed.actualValue } : {},
         ...suggestion !== undefined ? { suggestionSelected: suggestion.label } : {},
         ...await interactionEffect(browser, state, exec, session, before, { action: 'input', target: target ?? 'focused editable element' }, exec.signal),
