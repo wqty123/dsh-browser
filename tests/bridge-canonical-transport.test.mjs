@@ -40,7 +40,7 @@ test('registered tools retain canonical identity through runtime, provider, host
     return guest
   }
   const api = {
-    panelProtocol: 5,
+    panelProtocol: 6,
     panelGuests: owner => [...guests.keys()].filter(id => owners.get(id) === owner),
     initializePanel: async (owner, url, target) => {
       assert.equal(typeof target.viewId, 'string')

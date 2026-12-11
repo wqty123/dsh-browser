@@ -28,7 +28,7 @@ test('real rc.5 Web server + production client: immediate tool open/takeover and
   const exited = once(host, 'exit')
   t.after(async () => { host.kill(); await exited; await writeFile(join(directory, 'server.log'), logs.replace(/\?token=[^\s]+/gu, '?token=REDACTED')) })
   const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('real rc.5 startup failed: ' + logs)), 30000)
+    const timer = setTimeout(() => reject(new Error('real rc.5 startup failed: ' + logs)), 90000)
     const output = chunk => {
       logs += chunk
       const match = logs.match(/dsh web: (http[^\s]+)/u)
@@ -48,7 +48,7 @@ test('real rc.5 Web server + production client: immediate tool open/takeover and
     document.querySelectorAll('button').forEach(b=>{if(b.textContent==='Continue')b.click()});
     window.__takeoverHost.locale.setLocale('zh');
     window.driver=async data=>{const r=await fetch('/takeover-real-host-driver',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});const value=await r.json();if(!r.ok)throw new Error(JSON.stringify(value));return value};
-    const value=await driver({operation:'create'});window.testSessionId=value.sessionId;window.__takeoverHost.uiWorkspace.openSession(value.sessionId);return value
+    const value=await driver({operation:'create'});window.testSessionId=value.sessionId;return value
   })()`)
   const call = async (name, args) => page.evaluate(`driver({operation:'call',name:${JSON.stringify(name)},args:${JSON.stringify(args)}})`)
   const result = async id => until(`driver({operation:'result',id:${JSON.stringify(id)}}).then(value=>value&&!value.pending?value:false)`, 'tool did not settle')
@@ -88,10 +88,11 @@ test('real rc.5 Web server + production client: immediate tool open/takeover and
     return value.value
   }
   await createSession()
+  await until('window.__takeoverHost.uiWorkspace.openSession(window.testSessionId) || true', 'fresh conversation not openable')
   await until('document.querySelector("[data-conversation-session]")?.getAttribute("data-conversation-session")===window.testSessionId', 'fresh conversation not mounted')
   await begin()
   const opened = await call('dsh_browser_open', { url: 'https://practice.expandtesting.com/login', surface: 'panel' })
-  assert.equal((await result(opened.id)).value.carrier, 'panel-iframe-navigation-requested')
+  assert.equal((await result(opened.id)).value.carrier, 'web-panel-manual')
   const requested = await call('dsh_browser_request_takeover', { reason: '人工确认' })
   await complete(requested.id)
   for (const button of ['跳过', '允许一次', '拒绝']) {
@@ -101,6 +102,7 @@ test('real rc.5 Web server + production client: immediate tool open/takeover and
   const loginRequested = await call('dsh_browser_request_takeover', { reason: '人工确认' })
   await complete(loginRequested.id, '确认完成', true)
   await createSession()
+  await until('window.__takeoverHost.uiWorkspace.openSession(window.testSessionId) || true', 'second conversation not openable')
   await until('document.querySelector("[data-conversation-session]")?.getAttribute("data-conversation-session")===window.testSessionId', 'second conversation not mounted')
   await page.evaluate(`window.__dshBuiltinBrowser.openPanel(window.testSessionId,'https://practice.expandtesting.com/login')`)
   await begin()

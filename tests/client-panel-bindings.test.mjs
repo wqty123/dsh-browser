@@ -170,6 +170,17 @@ test('a closed native tab fails without replacing either logical view', async ()
   assert.equal(fixture.calls.opened.length, 2)
 })
 
+test('a create-only open never adopts even one unclaimed user page', async () => {
+  const fixture = managedSidebar({ existing: [{ id: 'human-page', guestId: 11, url: 'https://human.example/' }] })
+  const { panel } = await mount({ sidebarRight: fixture.service, document: fixture.fixture.document })
+  const result = panel.openPanel('session-a', 'https://new.example/', { viewId: 'view-new', createOnly: true })
+  assert.equal(result.ok, true)
+  assert.equal(result.created, true)
+  assert.notEqual(result.guestId, 11)
+  assert.equal(fixture.calls.opened.length, 1)
+  assert.equal(fixture.pages.get('human-page').url, 'https://human.example/')
+})
+
 test('split panes with several visible unclaimed guests create a tab instead of guessing by list order', async () => {
   const fixture = managedSidebar({ existing: [
     { id: 'split-a', guestId: 11, url: 'https://first.example/' },

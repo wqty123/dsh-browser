@@ -96,7 +96,7 @@ let cancelInitialization = () => false
  */
 globalThis.__evalInShell__ = async (id, code) => {
   // The shell-resolution probe (issue #148): only windows in `apiHosts` claim a live panel service.
-  if (code.includes('panelProtocol >= 5')) { seen.shellProbes.push(id); return world.apiHosts.has(id) }
+  if (code.includes('panelProtocol >= 6')) { seen.shellProbes.push(id); return world.apiHosts.has(id) }
   if (code.includes('api?.holdRendering')) return false
   seen.evaluates.push({ id, expression: code })
   if (code.includes('cancelPanelInitialization')) return cancelInitialization(code)

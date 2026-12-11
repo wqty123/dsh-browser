@@ -85,5 +85,5 @@ test('a bound start-page tab is navigated through the shell instead of awaited',
     'only an existing guest-less binding with an address is navigated')
   assert.match(CLIENT, /this DSH shell cannot initialize a bound start-page tab/,
     'a shell without the navigation face is a named refusal, not a timeout')
-  assert.match(CLIENT, /panelProtocol: 5/, 'the capability is advertised')
+  assert.match(CLIENT, /panelProtocol: 6/, 'the capability is advertised')
 })

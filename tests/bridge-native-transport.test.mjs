@@ -27,7 +27,7 @@ test('native TCP bridge requires committed acknowledgement, retains holds and di
     release: async (...args) => { released.push(args); alive = false },
   }
   const api = {
-    panelProtocol: 5,
+    panelProtocol: 6,
     holdRendering: (_owner, token) => { holds.add(token); return true },
     releaseRendering: token => holds.delete(token),
     isBackgroundRendering: () => true,

@@ -7,7 +7,6 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 /** Build the entire production client entry; all DSH/React modules come from the real Web host. */
 export async function realHostPackage(directory, runtime) {
   const repo = fileURLToPath(new URL('../../', import.meta.url)), require = createRequire(join(repo, 'package.json'))
-  const ts = require('typescript')
   const { rolldown } = await import(pathToFileURL(createRequire(require.resolve('tsdown')).resolve('rolldown')).href)
   const bundle = await rolldown({ input: join(repo, 'src/client/index.ts'), platform: 'browser',
     external: id => id.startsWith('@deepseek-ai/') || id === 'react' || id.startsWith('react/'),
@@ -20,11 +19,6 @@ export async function realHostPackage(directory, runtime) {
         css = css.replace(/\.([a-zA-Z][\w-]*)/gu, (_, key) => '.' + names[key])
         return { code: `const style=document.createElement('style');style.textContent=${JSON.stringify(css)};document.head.append(style);export default ${JSON.stringify(names)}`, moduleType: 'js' }
       },
-      transform(code, id) {
-        if (id.endsWith('.tsx')) return ts.transpileModule(code, { compilerOptions: {
-          jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
-        } }).outputText
-      },
     }],
   })
   const { output } = await bundle.generate({ format: 'cjs' }).finally(() => bundle.close())
@@ -32,7 +26,19 @@ export async function realHostPackage(directory, runtime) {
   await mkdir(join(plugin, 'dist'), { recursive: true })
   await mkdir(driver, { recursive: true })
   await cp(join(repo, 'lib'), join(plugin, 'lib'), { recursive: true })
-  await symlink(join(runtime, 'node_modules'), join(directory, 'node_modules'), 'junction')
+  await cp(join(repo, 'assets'), join(plugin, 'assets'), { recursive: true })
+  await cp(join(repo, 'scripts'), join(plugin, 'scripts'), { recursive: true })
+  for (const directory of ['desktop-bridge', 'browser-extension', 'native-host', 'dsh-host-patch']) {
+    await cp(join(repo, directory), join(plugin, directory), { recursive: true })
+  }
+  const runtimeRequire = createRequire(join(runtime, 'package.json'))
+  const hostRequire = createRequire(runtimeRequire.resolve('@deepseek-ai/dsh/package.json'))
+  const modules = join(directory, 'node_modules')
+  await mkdir(join(modules, '@deepseek-ai'), { recursive: true })
+  for (const name of ['cordis', 'dsh', 'dsh-error', 'dsh-tools', 'schemastery']) {
+    const source = dirname(hostRequire.resolve(`@deepseek-ai/${name}/package.json`))
+    await symlink(source, join(modules, '@deepseek-ai', name), 'junction')
+  }
   const manifest = JSON.parse(await readFile(join(repo, 'package.json'), 'utf8'))
   manifest.exports = manifest.publishConfig.exports
   await writeFile(join(plugin, 'package.json'), JSON.stringify(manifest))
@@ -53,6 +59,5 @@ export async function realHostPackage(directory, runtime) {
     { id: 'browser-startpage', name: join(plugin, 'lib/startpage.js') },
     { id: 'takeover-real-host-driver', name: join(driver, 'index.mjs') },
   ] }]))
-  const runtimeRequire = createRequire(join(runtime, 'package.json'))
   return { patch, cli: join(dirname(runtimeRequire.resolve('@deepseek-ai/dsh/package.json')), 'lib/bin.js') }
 }

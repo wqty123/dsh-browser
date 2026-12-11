@@ -127,7 +127,7 @@ const activeRequests = new Set()
  * acceptance script compares this against the file's mtime and says so before testing anything.
  */
 const LOADED_AT = new Date().toISOString()
-const PROTOCOL = 4
+const PROTOCOL = 5
 let sidebarCompanionMethods
 
 async function refreshSidebarCompanionMethods() {
@@ -285,7 +285,7 @@ async function resolveShell() {
   for (const candidate of windows) {
     let hosts
     try {
-      hosts = await candidate.executeJavaScript(`(() => { const api = globalThis.__dshBuiltinBrowser; return !!(api && api.panelProtocol >= 5 && typeof api.initializePanel === 'function') })()`)
+      hosts = await candidate.executeJavaScript(`(() => { const api = globalThis.__dshBuiltinBrowser; return !!(api && api.panelProtocol >= 6 && typeof api.initializePanel === 'function') })()`)
     } catch { continue }
     if (hosts === true) return candidate
   }
@@ -451,14 +451,15 @@ async function downloadGuest(guest, url, savePath) {
  * @param url - address to load when a panel has to be opened.
  * @returns the renderer's verdict, normalized so a malformed answer is a named failure.
  */
-async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, deadline = Date.now() + 30_000, transactionId, hooks) {
+async function evaluatePanelService(shellId, sessionId, url, viewId, guestId, deadline = Date.now() + 30_000, transactionId, hooks, createOnly = false) {
   const target = JSON.stringify({
     viewId, deadline, transactionId,
+    ...createOnly === true ? { createOnly: true } : {},
     ...(Number.isSafeInteger(guestId) && guestId > 0) || typeof guestId === 'string' ? { guestId } : {},
   })
   const expression = `(async () => {
     const api = globalThis.__dshBuiltinBrowser;
-    if (!api || api.panelProtocol < 5 || typeof api.initializePanel !== 'function') {
+    if (!api || api.panelProtocol < 6 || typeof api.initializePanel !== 'function') {
       return JSON.stringify({ ok: false, code: 'panel-initialization-failed', reason: 'reload the browser plugin client for transactional sidebar initialization' });
     }
     try {
@@ -920,7 +921,7 @@ async function dispatch(request, checkCurrent, hooks) {
     const deadline = Number.isFinite(request.deadline) ? request.deadline : Date.now() + 30_000
     if (Date.now() >= deadline) throw codedError('BROWSER_INITIALIZATION_TIMEOUT', 'sidebar initialization deadline expired')
     checkCurrent?.()
-    const first = await evaluatePanelService(shell.id, owner, url, request.handle, undefined, deadline, request.transactionId, hooks)
+    const first = await evaluatePanelService(shell.id, owner, url, request.handle, undefined, deadline, request.transactionId, hooks, request.createOnly === true)
     checkCurrent?.()
     try {
       if (first.ok !== true) {
