@@ -148,19 +148,35 @@ function canonicalIp(ip: string): string {
   return normalized
 }
 
-function assertNotDshControlAddress(url: URL, addresses: readonly { address: string; family: number }[]): void {
+async function assertNotDshControlAddress(url: URL, addresses: readonly { address: string; family: number }[]): Promise<void> {
   const advertised = process.env.DSH_WEB_URL
   if (typeof advertised !== 'string' || advertised === '') return
   let dsh: URL
   try { dsh = new URL(advertised) } catch { return }
   const portOf = (value: URL): string => value.port === '' ? (value.protocol === 'https:' ? '443' : '80') : value.port
   if (portOf(url) !== portOf(dsh)) return
-  const local = new Set<string>()
-  for (const entries of Object.values(networkInterfaces())) {
-    for (const entry of entries ?? []) local.add(canonicalIp(entry.address))
+  const host = dsh.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  const loopbackScope = host === 'localhost' || host.endsWith('.localhost') || host.startsWith('127.') || host === '::1'
+  const wildcardScope = host === '0.0.0.0' || host === '::'
+  const listener = new Set<string>()
+  if (!loopbackScope) {
+    if (wildcardScope) {
+      for (const entries of Object.values(networkInterfaces())) {
+        for (const entry of entries ?? []) listener.add(canonicalIp(entry.address))
+      }
+    } else if (isIP(host) !== 0) listener.add(canonicalIp(host))
+    else {
+      try {
+        for (const answer of await lookup(host, { all: true, verbatim: true })) listener.add(canonicalIp(answer.address))
+      } catch { /* the exact-origin spelling check above still applies when the advertised host cannot resolve */ }
+    }
   }
   for (const answer of addresses) {
-    if (local.has(canonicalIp(answer.address))) fail('dsh_control_origin_blocked', 'web_fetch never reaches the DSH host control listener')
+    const target = canonicalIp(answer.address)
+    const loopbackHit = target.startsWith('127.') || target === '0:0:0:0:0:0:0:1'
+    if ((loopbackScope && loopbackHit) || (!loopbackScope && listener.has(target))) {
+      fail('dsh_control_origin_blocked', 'web_fetch never reaches the DSH host control listener')
+    }
   }
 }
 
@@ -468,7 +484,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     const proxy = await proxyForTarget(current, spec.proxyUrl)
     activeProxy = proxy
     const pinnedAddresses = await targetAddresses(current, spec.allowPrivateNetwork, proxy)
-    assertNotDshControlAddress(current, pinnedAddresses)
+    await assertNotDshControlAddress(current, pinnedAddresses)
     const currentPublic = pinnedAddresses.length === 0 || pinnedAddresses.some(answer => !privateIp(answer.address))
     if (previousPublic === true && pinnedAddresses.some(answer => privateIp(answer.address))) fail('private_redirect_blocked', `${current.hostname} resolves to a private/local address after a redirect from a public origin`)
     previousPublic = currentPublic
