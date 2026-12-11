@@ -295,9 +295,8 @@ ${BODY_REDACTION_SOURCE}
     const now = Date.now()
     const quietFrom = Math.max(state.lastNetworkAt, state.lastMutationAt)
     const starts = Array.isArray(state.pendingStarts) ? state.pendingStarts : []
-    // A request older than five seconds is evidence, not a reason to block forever: long-poll
-    // and streaming endpoints otherwise make every wait_idle time out. They remain in the
-    // network buffer and in longPollPending, while ordinary slow requests still count.
+    // A request older than five seconds is evidence, not a reason to block forever: long-poll and streaming
+    // endpoints otherwise make every wait_idle time out. They remain in the network buffer and in longPollPending.
     const active = starts.filter(started => now - Number(started.at || 0) < 5000).length
     return { pending: active, longPollPending: Math.max(0, starts.length - active), quietMs: now - quietFrom, readyState: String(document.readyState) }
   }
@@ -725,6 +724,7 @@ ${BODY_REDACTION_SOURCE}
       return requestedKinds.some(word => word === kind || (word === 'field' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'control' && kind !== '') || (word === 'box' && ['input', 'select'].indexOf(kind) !== -1) || (word === 'combo' && kind === 'select') || (word === 'form' && kind === 'input'))
     }
     const rows = []
+    const locateRoots = __dshRoots()
     for (const node of __dshQueryAll('button, [role=button], a, input, textarea, select, [contenteditable=true], h1, h2, h3, label')) {
       if (!visible(node)) continue
       const attrs = ['name','id','aria-label','title','placeholder','type','role'].map(name => String((node.getAttribute && node.getAttribute(name)) || '')).join(' ')
@@ -742,7 +742,7 @@ ${BODY_REDACTION_SOURCE}
         x: Math.round(offset.x + rect.left + rect.width / 2),
         y: Math.round(offset.y + rect.top + rect.height / 2),
         width: Math.round(rect.width), height: Math.round(rect.height),
-        described: describe(node), targetText: short(__dshTargetText(node) || '', 120), selector: __dshSelectorFor(node) || undefined, score,
+        described: describe(node), targetText: short(__dshTargetText(node) || '', 120), selector: __dshSelectorFor(node) || undefined, rootIndex: locateRoots.indexOf(node.getRootNode()), score,
       })
     }
     rows.sort((a, b) => b.score - a.score)
