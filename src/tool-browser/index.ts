@@ -52,6 +52,53 @@ function failureSignature(error: unknown): string {
   return `${String(row?.code ?? '')}\0${String(row?.errorClass ?? '')}\0${String(row?.message ?? error)}`
 }
 
+/** Approximate output size without retaining or concatenating the output content. */
+function outputByteSizeMeasured(value: unknown, depth = 0, budget = { nodes: 1_000 }): number {
+  if (budget.nodes <= 0) return 0
+  budget.nodes -= 1
+  if (value === undefined) return 0
+  if (value === null) return 4
+  if (typeof value === 'string') return Buffer.byteLength(value)
+  if (typeof value === 'number' || typeof value === 'boolean') return 8
+  if (depth >= 4) return 16
+  if (Array.isArray(value)) return value.slice(0, 100).reduce((sum, item) => sum + outputByteSizeMeasured(item, depth + 1, budget), 2)
+  if (typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).slice(0, 100)
+      .reduce((sum, [key, item]) => sum + Buffer.byteLength(key) + outputByteSizeMeasured(item, depth + 1, budget), 2)
+  }
+  return 16
+}
+
+function outputByteSize(value: unknown): number {
+  try { return outputByteSizeMeasured(value) } catch { return 0 }
+}
+
+function artifactWrittenMeasured(value: unknown, depth = 0, budget = { nodes: 1_000 }): boolean {
+  if (budget.nodes <= 0 || typeof value !== 'object' || value === null || depth >= 4) return false
+  budget.nodes -= 1
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if ((key === 'artifactPath' || key === 'deliverableManifestPath' || key === '_dshArtifact') && typeof item === 'string') return true
+    if (key === 'artifacts' && Array.isArray(item) && item.length > 0) return true
+    if (artifactWrittenMeasured(item, depth + 1, budget)) return true
+  }
+  return false
+}
+
+function artifactWritten(value: unknown): boolean {
+  try { return artifactWrittenMeasured(value) } catch { return false }
+}
+
+function telemetryErrorFields(error: unknown): { errorClass?: string; staleRef?: boolean; repeatedFailure?: boolean } {
+  const errorClass = typeof (error as { errorClass?: unknown } | undefined)?.errorClass === 'string'
+    ? (error as { errorClass: string }).errorClass
+    : undefined
+  return {
+    ...errorClass === undefined ? {} : { errorClass },
+    ...errorClass === 'stale_ref' || errorClass === 'stale_input' ? { staleRef: true } : {},
+    ...errorClass === 'repeated_failure' ? { repeatedFailure: true } : {},
+  }
+}
+
 function withUnicodeSafeRender<T>(definition: T): T {
   const output = (definition as { output?: { render?: (args: never, value: never) => readonly unknown[] } }).output
   if (output?.render === undefined) return definition
@@ -269,6 +316,8 @@ export function apply(ctx: Context, config: Config = {}): void {
           session: initialSession,
           tab: argumentTab,
           carrier: carrierFor(initialSession),
+          surface,
+          takeoverTriggered: name === TAKEOVER_TOOL,
           policyRevision: invocationSnapshot.policy.revision,
           executionRevision: invocationSnapshot.revision,
         })
@@ -285,7 +334,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           return undefined
         }
         let receiptFinished = false
-        const finish = async (outcome: 'ok' | 'error', error?: unknown) => {
+        const finish = async (outcome: 'ok' | 'error', error?: unknown, value?: unknown) => {
           if (receiptFinished) return
           receiptFinished = true
           const finalSession = state.authority.sessionFor(owner) ?? initialSession
@@ -294,7 +343,9 @@ export function apply(ctx: Context, config: Config = {}): void {
             carrier: carrierFor(finalSession),
             pageBefore: await pageBeforeReading,
             pageAfter: ['dsh_browser_close_tab', 'dsh_browser_reset', 'dsh_browser_reset_session'].includes(name) ? undefined : await epochFor(finalSession),
-            ...outcome === 'error' ? { errorCode: invocationErrorCode(error) } : {},
+            outputBytes: outputByteSize(value),
+            artifactWritten: artifactWritten(value),
+            ...outcome === 'error' ? { errorCode: invocationErrorCode(error), ...telemetryErrorFields(error) } : {},
           })
         }
         try {
@@ -330,7 +381,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             }
             state.repeatedFailuresByTaskTool.delete(repeatKey)
             const failure = resultFailure(value)
-            await finish(failure === undefined ? 'ok' : 'error', failure)
+            await finish(failure === undefined ? 'ok' : 'error', failure, value)
             return value
           } catch (error) {
             const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
@@ -375,16 +426,26 @@ export function apply(ctx: Context, config: Config = {}): void {
         feature: projectionFor(toolName)?.features,
         session,
         carrier: (() => { try { return browser?.carrierNameForSession?.(session) ?? browser?.providerIdForSession(session) } catch { return undefined } })(),
+        surface,
+        takeoverTriggered: toolName === TAKEOVER_TOOL,
         policyRevision: invocationSnapshot.policy.revision,
         executionRevision: invocationSnapshot.revision,
       })
       try {
         const value = await execute(args, exec)
-        browserInvocations.finish(receipt, 'ok', { session: state.authority.sessionFor(owner) ?? session })
+        browserInvocations.finish(receipt, 'ok', {
+          session: state.authority.sessionFor(owner) ?? session,
+          outputBytes: outputByteSize(value),
+          artifactWritten: artifactWritten(value),
+        })
         return value
       } catch (error) {
         const converted = toBrowserToolError(error, (exec as { signal?: AbortSignal } | undefined)?.signal)
-        browserInvocations.finish(receipt, 'error', { errorCode: invocationErrorCode(converted), session: state.authority.sessionFor(owner) ?? session })
+        browserInvocations.finish(receipt, 'error', {
+          errorCode: invocationErrorCode(converted),
+          ...telemetryErrorFields(converted),
+          session: state.authority.sessionFor(owner) ?? session,
+        })
         throw converted
       }
     }

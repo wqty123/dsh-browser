@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectJson, runWebFetch, webFetchTools } from '../lib/tool-browser/tools-web-fetch.js'
-import { noProxyMatches, resolveWebFetchProxy, webFetchProxyDiagnostics, clearWebFetchProxyCacheForTests } from '../lib/tool-browser/web-fetch-proxy.js'
+import { noProxyMatches, resolveWebFetchProxy, webFetchProxyDiagnostics, clearWebFetchProxyCacheForTests } from '../lib/host/web-fetch-proxy.js'
 import { DEFAULT_SETTINGS } from '../lib/browser/settings.js'
 
 async function serve(handler) {

@@ -317,4 +317,20 @@ export const de = {
   "cookies.assessment.detail.path-blocked": "Mindestens ein Cookie hat einen anderen Pfad.",
   "cookies.assessment.detail.secure-and-path-blocked": "Cookies werden sowohl durch die sichere Zustellung als auch durch den Pfadbereich blockiert.",
   "cookies.assessment.detail.samesite-dependent": "Mindestens ein sendbares Cookie verwendet SameSite=Lax oder SameSite=Strict; es kann nach einer seitenübergreifenden Navigation auch dann nicht gesendet werden, wenn die Sitzung noch gültig ist."
+,
+  "telemetry.title": "Diagnose und anonyme Telemetrie",
+  "telemetry.privacy": "Zeichnet nur feste Metadaten von Tool-Aufrufen auf diesem Gerät auf: Name, Ergebnis, Dauer und Fehlerkategorie. Niemals Seitentext, URLs, Cookies, Zugangsdaten, Eingaben oder persönliche Pfade. Nichts wird automatisch hochgeladen.",
+  "telemetry.enabled": "Lokale Tool-Metriken aufzeichnen (nur auf diesem Gerät)",
+  "telemetry.enabled.hint": "Lokale Aufzeichnung ist standardmäßig aktiv, um reale Tool-Probleme zu diagnostizieren. Sie kann jederzeit deaktiviert oder gelöscht werden.",
+  "telemetry.uploadEndpoint": "Endpunkt für anonyme Statistiken",
+  "telemetry.uploadEndpoint.hint": "Optionale Cloudflare-Worker-URL. Wird nur verwendet, wenn du auf Anonyme Statistiken hochladen klickst.",
+  "telemetry.preview": "Exakte anonyme Nutzlast vor dem Senden anzeigen",
+  "telemetry.preview.loading": "Exakte Nutzlast wird geladen…",
+  "telemetry.upload": "Anonyme Statistiken hochladen",
+  "telemetry.uploading": "Wird hochgeladen…",
+  "telemetry.uploaded": "Anonyme Statistiken hochgeladen (Bericht {reportId}).",
+  "telemetry.clear": "Lokale Telemetriedaten löschen",
+  "telemetry.clearing": "Wird gelöscht…",
+  "telemetry.clear.confirm": "Alle lokalen Telemetriedaten auf diesem Gerät löschen?",
+  "telemetry.cleared": "Lokale Telemetriedaten gelöscht."
 }

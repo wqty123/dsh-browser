@@ -18,9 +18,10 @@ import { projectElement } from './element-fields.ts'
 import { redactBodyText } from '../browser/body-redaction.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
 import { formatSnapshot } from './tools-observation.ts'
+import { readTelemetrySummary } from '../browser/telemetry-link.ts'
 import { takeoverTool } from './tools-takeover.ts'
 import { evidenceUrl, networkTool } from './tools-network-history.ts'
-import { webFetchProxyDiagnostics } from './web-fetch-proxy.ts'
+import { webFetchProxyDiagnostics } from '../host/web-fetch-proxy.ts'
 /**
  * Define this module's tools for one apply.
  * @param scope - the apply's context, settings and per-apply state.
@@ -413,7 +414,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     description: 'Report the state of this task\'s browser: page URL, which tools the task restricted away, whether the page probe is installed, and what it has recorded (console lines, responses, dialogs, and how "settled" the page looks). Use it when something behaves oddly and the cause is not visible in the page — before guessing, or before telling the user the browser is broken.',
     parameters: {},
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { report: { type: 'string', required: true } } },
+      schema: { type: 'object', additionalProperties: false, properties: { report: { type: 'string', required: true }, telemetrySummary: { type: 'object', additionalProperties: true } } },
       render: (_args, value) => [{ type: 'text', text: String(value.report) }],
     },
     timeoutMs,
@@ -439,7 +440,11 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         state.configRestrictedTo === undefined ? 'deployment allow-list: none' : `deployment allow-list: ${state.configRestrictedTo.join(', ')}`,
         ...webFetchProxyDiagnostics().map(diagnostic => `web_fetch proxy: ${diagnostic}`),
       ]
-      return { report: lines.join('\n') }
+      const telemetrySummary = readTelemetrySummary() as Record<string, JsonValue> | null | undefined
+      return {
+        report: lines.join('\n'),
+        ...typeof telemetrySummary === 'object' && telemetrySummary !== null ? { telemetrySummary } : {},
+      }
     },
   }))
 

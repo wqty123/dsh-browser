@@ -26,6 +26,8 @@ export interface ActionReceipt {
   readonly session?: string
   readonly tab?: string
   readonly carrier?: string
+  /** Fixed tool-surface label, useful for metadata-only quality telemetry. */
+  readonly surface?: 'core' | 'code' | 'tools'
   readonly policyRevision?: string
   readonly executionRevision?: string
   readonly pageBefore?: PageEpoch
@@ -34,6 +36,14 @@ export interface ActionReceipt {
   readonly finishedAt?: string
   readonly outcome: 'running' | 'ok' | 'error'
   readonly errorCode?: string
+  /** Stable machine class, never an error message or user input. */
+  readonly errorClass?: string
+  readonly staleRef?: boolean
+  readonly repeatedFailure?: boolean
+  readonly takeoverTriggered?: boolean
+  /** Measured output size only; output content itself is never part of a receipt. */
+  readonly outputBytes?: number
+  readonly artifactWritten?: boolean
 }
 
 /** Bounded in-memory receipt ledger. Oldest receipts are dropped first. */
@@ -70,7 +80,7 @@ export class InvocationLedger {
     return receipt
   }
 
-  finish(receipt: ActionReceipt, outcome: 'ok' | 'error', patch: Partial<Pick<ActionReceipt, 'pageBefore' | 'pageAfter' | 'errorCode' | 'session' | 'tab' | 'carrier'>> = {}): ActionReceipt {
+  finish(receipt: ActionReceipt, outcome: 'ok' | 'error', patch: Partial<Pick<ActionReceipt, 'pageBefore' | 'pageAfter' | 'errorCode' | 'errorClass' | 'staleRef' | 'repeatedFailure' | 'takeoverTriggered' | 'outputBytes' | 'artifactWritten' | 'session' | 'tab' | 'carrier'>> = {}): ActionReceipt {
     const finished: ActionReceipt = { ...receipt, ...patch, outcome, finishedAt: new Date().toISOString() }
     const index = this.receipts.indexOf(receipt)
     if (index !== -1) this.receipts[index] = finished

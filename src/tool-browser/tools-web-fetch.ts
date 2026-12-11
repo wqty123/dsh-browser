@@ -17,7 +17,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assertAllowed, agentOf, executionSnapshotFor, taskKey, type ToolScope, type ToolDefinition } from './state.ts'
 import { codedError } from './errors.ts'
-import { resolveWebFetchProxy, ProxyResolutionError, type ProxySpec } from './web-fetch-proxy.ts'
+import { resolveWebFetchProxy, ProxyResolutionError, type ProxySpec } from '../host/web-fetch-proxy.ts'
 import type { JsonValue } from './download-handoff.ts'
 
 const DEFAULT_MAX_BYTES = 1_000_000

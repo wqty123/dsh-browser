@@ -13,7 +13,8 @@ import {
   REFERENCE_REVEAL_ROUTE,
   RUNTIME_PROVISION_ROUTE,
   RUNTIME_STATUS_ROUTE,
-  SETTINGS_ROUTE,
+  TELEMETRY_PREVIEW_ROUTE,
+  TELEMETRY_UPLOAD_ROUTE,
 } from '../../../assets/browser-policy.mjs'
 
 export function createPanelRoot({
@@ -33,7 +34,6 @@ export function createPanelRoot({
   const { Dropdown, Toggle, HostPatchControls, Readiness } = controls
   const { DeliverySettings, CookieDiagnostics, CredentialsSettings, References } = sections
   const translateNow = key => getTranslate()(key)
-  const ROUTE = SETTINGS_ROUTE
 function CompatibilityReport({ onChooseCarrier, onPatch } = {}) {
   useLocaleVersion()
   const t = translateNow
@@ -141,6 +141,146 @@ function CompatibilityReport({ onChooseCarrier, onPatch } = {}) {
   ])
 }
 
+function TelemetryDiagnostics({ settings, busy, patch }) {
+  useLocaleVersion()
+  const t = translateNow
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [preview, setPreview] = useState(null)
+  const [status, setStatus] = useState("")
+  const [error, setError] = useState("")
+  const [working, setWorking] = useState("")
+  const alive = useRef(true)
+  const previewRoute = TELEMETRY_PREVIEW_ROUTE
+  const uploadRoute = TELEMETRY_UPLOAD_ROUTE
+
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+
+  const loadPreview = useCallback(async () => {
+    setWorking("preview")
+    setError("")
+    try {
+      const response = await fetch(previewRoute, { headers: { accept: "application/json" } })
+      const data = await response.json().catch(() => undefined)
+      if (!response.ok || data?.ok !== true) throw new Error(data?.error ?? `HTTP ${response.status}`)
+      if (!alive.current) return
+      setPreview(data.snapshot ?? null)
+    } catch (failure) {
+      if (alive.current) setError(String(failure && failure.message ? failure.message : failure))
+    } finally {
+      if (alive.current) setWorking("")
+    }
+  }, [previewRoute])
+
+  const upload = async () => {
+    if (working !== "") return
+    setWorking("upload")
+    setStatus("")
+    setError("")
+    try {
+      let snapshot = preview
+      if (snapshot === null) {
+        const previewResponse = await fetch(previewRoute, { headers: { accept: "application/json" } })
+        const previewData = await previewResponse.json().catch(() => undefined)
+        if (!previewResponse.ok || previewData?.ok !== true) throw new Error(previewData?.error ?? `HTTP ${previewResponse.status}`)
+        snapshot = previewData.snapshot ?? null
+        if (alive.current) setPreview(snapshot)
+      }
+      const response = await fetch(uploadRoute, {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify(snapshot),
+      })
+      const data = await response.json().catch(() => undefined)
+      if (!response.ok || data?.ok !== true) throw new Error(data?.error ?? `HTTP ${response.status}`)
+      if (!alive.current) return
+      setStatus(t("telemetry.uploaded").replace("{reportId}", data.reportId ?? "—"))
+    } catch (failure) {
+      if (alive.current) setError(String(failure && failure.message ? failure.message : failure))
+    } finally {
+      if (alive.current) setWorking("")
+    }
+  }
+
+  const clear = async () => {
+    if (working !== "") return
+    if (typeof window.confirm === "function" && !window.confirm(t("telemetry.clear.confirm"))) return
+    setWorking("clear")
+    setStatus("")
+    setError("")
+    try {
+      const response = await fetch(previewRoute, { method: "DELETE", headers: { accept: "application/json" } })
+      const data = await response.json().catch(() => undefined)
+      if (!response.ok || data?.ok !== true) throw new Error(data?.error ?? `HTTP ${response.status}`)
+      if (!alive.current) return
+      setPreview(null)
+      setStatus(t("telemetry.cleared"))
+      if (previewOpen) void loadPreview()
+    } catch (failure) {
+      if (alive.current) setError(String(failure && failure.message ? failure.message : failure))
+    } finally {
+      if (alive.current) setWorking("")
+    }
+  }
+
+  const endpointEditor = h("div", { key: "endpoint", className: "dsh-bb-row", style: styles.row }, [
+    h("span", { key: "text", style: styles.label }, [
+      h("span", { key: "label" }, t("telemetry.uploadEndpoint")),
+      h("span", { key: "hint", style: styles.hint }, t("telemetry.uploadEndpoint.hint")),
+    ]),
+    h("input", {
+      key: "input",
+      type: "url",
+      style: styles.input,
+      defaultValue: settings.telemetry?.uploadEndpoint ?? "",
+      disabled: busy || working !== "",
+      placeholder: "https://telemetry.example.workers.dev/v1/report",
+      "aria-label": t("telemetry.uploadEndpoint"),
+      onKeyDown: event => { if (event.key === "Enter") event.currentTarget.blur() },
+      onBlur: event => {
+        const uploadEndpoint = event.currentTarget.value.trim()
+        if (uploadEndpoint !== (settings.telemetry?.uploadEndpoint ?? "")) patch({ telemetry: { uploadEndpoint } })
+      },
+    }),
+  ])
+
+  return h("section", { style: styles.group }, [
+    h("h3", { key: "title", style: styles.groupTitle }, t("telemetry.title")),
+    h("p", { key: "privacy", style: styles.hint }, t("telemetry.privacy")),
+    h(Toggle, {
+      key: "enabled",
+      labelKey: "telemetry.enabled",
+      hintKey: "telemetry.enabled.hint",
+      checked: settings.telemetry?.enabled ?? true,
+      busy: busy || working !== "",
+      onChange: value => patch({ telemetry: { enabled: value } }),
+    }),
+    endpointEditor,
+    h("details", {
+      key: "preview",
+      style: styles.group,
+      onToggle: event => {
+        const open = event.currentTarget.open
+        setPreviewOpen(open)
+        if (open && working === "") void loadPreview()
+      },
+    }, [
+      h("summary", { key: "summary", style: styles.label }, t("telemetry.preview")),
+      preview === null
+        ? h("p", { key: "loading", role: "status", style: styles.hint }, error === "" ? t("telemetry.preview.loading") : `${t("failed")} ${error}`)
+        : h("pre", { key: "json", style: styles.mono }, JSON.stringify(preview, null, 2)),
+    ]),
+    h("div", { key: "buttons", style: styles.buttons }, [
+      h("button", { key: "upload", type: "button", style: styles.button, disabled: busy || working !== "" || (settings.telemetry?.uploadEndpoint ?? "") === "", onClick: () => void upload() }, working === "upload" ? t("telemetry.uploading") : t("telemetry.upload")),
+      h("button", { key: "clear", type: "button", style: styles.button, disabled: busy || working !== "", onClick: () => void clear() }, working === "clear" ? t("telemetry.clearing") : t("telemetry.clear")),
+    ]),
+    status !== "" ? h("p", { key: "status", role: "status", style: styles.hint }, status) : null,
+    error !== "" && preview !== null ? h("p", { key: "error", role: "alert", style: styles.error }, `${t("failed")} ${error}`) : null,
+  ])
+}
+
 function SettingsRoot() {
   useLocaleVersion()
   const t = translateNow
@@ -206,9 +346,14 @@ function SettingsRoot() {
   // off that threw, and the throw took the whole panel with it: the section did not merely show
   // stale values, it refused to open. Fill the gap with the defaults an older host behaves by,
   // which is also the honest reading — it has no such switch, so "on" is what it does.
-  const settings = rawSettings.actions === undefined
-    ? { ...rawSettings, actions: { allowExecute: true, allowDownload: true, allowCredentialWrite: true } }
-    : rawSettings
+  const actionDefaults = rawSettings.actions === undefined
+    ? { actions: { allowExecute: true, allowDownload: true, allowCredentialWrite: true } }
+    : {}
+  const settings = {
+    ...rawSettings,
+    ...actionDefaults,
+    telemetry: { enabled: true, uploadEndpoint: "", ...(rawSettings.telemetry ?? {}) },
+  }
 
   const toggle = (group, key, labelKey = group + "." + key, hintKey) => h(Toggle, {
     key,
@@ -350,6 +495,7 @@ function SettingsRoot() {
         toggle("network", "webFetchAllowPrivateNetwork", "network.webFetchAllowPrivateNetwork", "network.webFetchAllowPrivateNetwork.hint"),
         proxyEditor,
       ]),
+      h(TelemetryDiagnostics, { key: "telemetry", settings, busy, patch }),
       section("downloads.title", [
         toggle("downloads", "allowExecutables", "downloads.allowExecutables", "downloads.allowExecutables.hint"),
         extensionEditor,

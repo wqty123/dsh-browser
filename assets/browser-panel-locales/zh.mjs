@@ -318,4 +318,20 @@ export const zh = {
   "cookies.assessment.detail.path-blocked": "至少一个 Cookie 的作用路径与当前地址不同。",
   "cookies.assessment.detail.secure-and-path-blocked": "Cookie 同时受到 Secure 发送限制和路径作用域限制。",
   "cookies.assessment.detail.samesite-dependent": "至少一个可发送 Cookie 使用 SameSite=Lax 或 SameSite=Strict；跨站进入时即使会话仍有效，也可能不会携带。"
+,
+  "telemetry.title": "诊断与匿名遥测",
+  "telemetry.privacy": "只在本设备记录工具调用的固定元数据：工具名、结果、耗时和错误类别。绝不记录页面文本、URL、Cookie、凭据、输入内容或个人路径。不会自动上传。",
+  "telemetry.enabled": "记录本地工具指标（只保存在此设备）",
+  "telemetry.enabled.hint": "本地记录默认开启，用于诊断真实工具摩擦。可随时关闭或清除记录。",
+  "telemetry.uploadEndpoint": "匿名统计上传端点",
+  "telemetry.uploadEndpoint.hint": "可选 Cloudflare Worker 上报地址。只有点击“上传匿名统计”时才会使用。",
+  "telemetry.preview": "发送前预览确切匿名载荷",
+  "telemetry.preview.loading": "正在加载确切载荷…",
+  "telemetry.upload": "上传匿名统计",
+  "telemetry.uploading": "正在上传…",
+  "telemetry.uploaded": "已上传匿名统计（报告 {reportId}）。",
+  "telemetry.clear": "清除本地遥测记录",
+  "telemetry.clearing": "正在清除…",
+  "telemetry.clear.confirm": "删除此设备上的全部本地遥测记录？",
+  "telemetry.cleared": "本地遥测记录已清除。"
 }
