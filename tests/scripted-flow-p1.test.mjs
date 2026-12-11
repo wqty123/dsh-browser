@@ -324,6 +324,15 @@ JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map
   })
 })
 
+test('snapshot survives a form field named matches', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/named-matches'))})
+const snap = await tools.dsh_browser_snapshot({})
+JSON.stringify(snap.elements.map(el => el.label))`))
+  assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), ['Matches', 'Search'])
+})
+
 test('snapshot keeps legacy nested-root ordering at the element cap', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)

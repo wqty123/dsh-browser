@@ -180,6 +180,8 @@ const SHADOW = page('Shadow DOM', `
 </script>`)
 
 
+const NAMED_MATCHES = page('Named matches field', '<form><input name="matches" aria-label="Matches"><button>Search</button></form>')
+
 const ROOT_ORDER_FRAME = `<!doctype html><body>${Array.from({ length: 58 }, (_, index) => `<button>frame ${index + 1}</button>`).join('')}</body>`
 const ROOT_ORDER = page('Nested root order', `
 <div id="outer-host"><div id="sibling-host"></div></div>
@@ -333,6 +335,7 @@ export async function fixtureSite(t) {
         return html(AMBIGUOUS)
       case '/shadow': return html(SHADOW)
       case '/root-order': return html(ROOT_ORDER)
+      case '/named-matches': return html(NAMED_MATCHES)
       case '/canvas': return html(CANVAS)
       case '/report.txt': {
         response.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"' })

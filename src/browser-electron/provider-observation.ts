@@ -205,7 +205,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         seen.add(doc)
         const hosts = []
         for (const el of doc.querySelectorAll('*')) {
-          if (el.matches(SELECTOR)) els.push({ el, inFrame })
+          if (Element.prototype.matches.call(el, SELECTOR)) els.push({ el, inFrame })
           if (el.shadowRoot) hosts.push({ doc: el.shadowRoot, inFrame })
           if (el.tagName === 'IFRAME') {
             try { const d = el.contentDocument; if (d) hosts.push({ doc: d, inFrame: true }) } catch { /* cross-origin */ }
