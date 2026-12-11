@@ -44,9 +44,8 @@ export function formatSnapshot(snapshot: {
   const showCoords = options.coords === true
   const lines = snapshot.elements.map(el => `[${el.ref}] ${el.kind}: ${el.label}${el.selector !== undefined && el.selector !== '' ? ` {${el.selector}}` : ''}${el.frame === true ? ' (iframe)' : ''}${showCoords ? ` (${el.x},${el.y})` : ''}`)
   const header = `URL: ${snapshot.url}${snapshot.title !== undefined ? `\nTitle: ${snapshot.title}` : ''}`
-  // A blank page, a canvas page and a page with nothing interactive are three different facts, and
-  // the old wording reported all of them as "no interactive elements found" — which reads as a
-  // successful look. Each now says what it is and what to do next.
+  // A blank page, a canvas page and a page with nothing interactive are three different facts; the old
+  // wording reported all of them as "no interactive elements found". Each now says what it is and what to do next.
   const inventory = lines.length > 0 ? lines.join('\n') : '(no interactive elements found)'
   const body = snapshot.blank === true
     ? `BLANK PAGE: ${snapshot.note ?? 'nothing has been opened in this browser'}. `
@@ -240,11 +239,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
                 x: { type: 'number', required: true },
                 y: { type: 'number', required: true },
                 frame: { type: 'boolean' },
-                // The page-side script computes this for every element and the tool layer
-                // passes it through. Without it in the schema, a declared
-                // additionalProperties: false rejects the whole result at run time — which is
-                // how this was found, on the very first real call, after a static review had
-                // called the change verified.
+                // The page-side script computes this for every element and the tool layer passes it
+                // through; without it in the schema additionalProperties: false rejects the whole result.
                 selector: { type: 'string' },
               },
             },
@@ -348,6 +344,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     parameters: {
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
       maxNodes: { type: 'number', description: 'Maximum nodes (default 150, range 10-5000).' },
+      depth: { type: 'number', description: 'Maximum depth below the scoped root, matching dsh_browser_snapshot. Use with selector/ref for a bounded region read.' },
       selector: { type: 'string', description: 'CSS selector limiting the tree to matching region(s). Use this on large dynamic pages instead of reading the whole firehose.' },
       ref: { type: 'json', description: 'Snapshot/a11y ref limiting the tree to that element subtree when it has selector evidence; mutually exclusive with selector.' },
       coords: { type: 'boolean', description: 'Include each element\'s viewport coordinates. Off by default: a ref or role target needs no coordinates, and they are pure noise unless a vision pass is going to click a pixel position.' },
@@ -393,11 +390,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         selector = resolved.value
         scopeRootIndex = resolved.rootIndex
       }
+      if (args.depth !== undefined && (typeof args.depth !== 'number' || !Number.isSafeInteger(args.depth) || args.depth < 0)) throw codedError('dsh_browser_a11y:invalid_depth: depth must be a non-negative integer', 'BROWSER_A11Y_INVALID_DEPTH', 'invalid_depth')
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
         ...selector !== undefined ? { selector } : {},
         ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
+        ...typeof args.depth === 'number' ? { depth: args.depth } : {},
       }, exec.signal)
       const projectedNodes = result.nodes.map(n => projectNode(n)) as never
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, undefined, result.mutationGeneration)
@@ -926,7 +925,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       let url = epoch?.url ?? ''
       if (url === '') try { url = String(await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { url = '' }
-      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', candidates.map(candidate => ({ ref: Number(candidate.ref), kind: 'control', label: String(candidate.targetText ?? '') })), epoch)
+      const generation = url === '' ? undefined : await probe<{ mutationGeneration?: number }>(browser, session, 'summary', [], exec.signal).then(summary => Number.isFinite(Number(summary.mutationGeneration)) ? Number(summary.mutationGeneration) : undefined, () => undefined)
+      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', candidates.map(candidate => ({ ref: Number(candidate.ref), kind: 'control', label: String(candidate.targetText ?? ''), ...typeof candidate.selector === 'string' && candidate.selector !== '' ? { selector: candidate.selector } : {}, ...typeof candidate.rootIndex === 'number' && candidate.rootIndex > 0 ? { rootIndex: candidate.rootIndex } : {} })), epoch, undefined, generation)
       return { status: String(result.status ?? 'not_visible'), confidence: Number(result.confidence ?? 0), candidates: candidates as never, evidence: (result.evidence ?? []) as string[] }
     },
   }))

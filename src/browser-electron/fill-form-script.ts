@@ -3,6 +3,7 @@ import { TYPED_INPUT_VALIDATION_SOURCE } from './typed-input-validation.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { REQUEST_SUBMIT_SOURCE } from './form-submit-script.ts'
 import { TEXTAREA_READBACK_SOURCE } from './textarea-readback-script.ts'
+import { COMMIT_EVENTS_SOURCE, OTP_GUARD_SOURCE, READBACK_CLASSIFICATION_SOURCE } from './readback-classification.ts'
 
 export function fillFormScript(request: BrowserFillRequest): string {
     const specs = JSON.stringify(request.fields.map(f => ({
@@ -27,6 +28,9 @@ export function fillFormScript(request: BrowserFillRequest): string {
       const out = []
       ${REQUEST_SUBMIT_SOURCE}
       ${TEXTAREA_READBACK_SOURCE}
+      ${READBACK_CLASSIFICATION_SOURCE}
+      ${OTP_GUARD_SOURCE}
+      ${COMMIT_EVENTS_SOURCE}
       const setNative = (el, proto, value) => {
         const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
         if (setter) setter.call(el, value)
@@ -172,7 +176,9 @@ export function fillFormScript(request: BrowserFillRequest): string {
             }
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'select', target: describe(spec), readbackVerified: el.multiple ? wantedList.every(one => [...el.options].some(o => o.selected && (o.value === one || (o.textContent || '').trim() === one))) : String(el.value ?? '') === expectedOption, actualValue: String(el.value ?? ''), inputType: 'select' })
+            __dshCommitEvents(el)
+            const selectReadback = el.multiple ? wantedList.every(one => [...el.options].some(o => o.selected && (o.value === one || (o.textContent || '').trim() === one))) : String(el.value ?? '') === expectedOption
+            out.push({ ok: true, method: 'select', target: describe(spec), readbackVerified: selectReadback, ...selectReadback === false ? { readbackMismatch: 'mismatch' } : {}, actualValue: String(el.value ?? ''), inputType: 'select' })
           } else if (type === 'file') {
             out.push({ ok: false, error: 'file inputs cannot be set from script; use dsh_browser_download or ask the human', target: describe(spec) })
           } else if (type === 'checkbox') {
@@ -190,17 +196,27 @@ export function fillFormScript(request: BrowserFillRequest): string {
           } else if (el.isContentEditable) {
             el.textContent = String(spec.value)
             el.dispatchEvent(new Event('input', { bubbles: true }))
-            out.push({ ok: true, method: 'contenteditable', target: describe(spec), readbackVerified: String(el.textContent ?? '') === String(spec.value), actualValue: String(el.textContent ?? ''), inputType: 'contenteditable' })
+            __dshCommitEvents(el)
+            const editableActual = String(el.textContent ?? '')
+            const editableReadback = editableActual === String(spec.value)
+            out.push({ ok: true, method: 'contenteditable', target: describe(spec), readbackVerified: editableReadback, ...editableReadback === false ? { readbackMismatch: __dshClassifyReadback(String(spec.value), editableActual) } : {}, actualValue: editableActual, inputType: 'contenteditable' })
           } else if (tag === 'TEXTAREA') {
             setNative(el, HTMLTextAreaElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'textarea', target: describe(spec), readbackVerified: textareaValueMatches(String(el.value ?? ''), String(spec.value)), actualValue: String(el.value ?? ''), inputType: 'textarea' })
+            __dshCommitEvents(el)
+            const textareaActual = String(el.value ?? '')
+            const textareaReadback = textareaValueMatches(textareaActual, String(spec.value))
+            out.push({ ok: true, method: 'textarea', target: describe(spec), readbackVerified: textareaReadback, ...textareaReadback === false ? { readbackMismatch: __dshClassifyReadback(String(spec.value), textareaActual) } : {}, actualValue: textareaActual, inputType: 'textarea' })
           } else {
+            if (__dshOtpMultiBox(el, String(spec.value).length)) { out.push({ ok: false, error: 'otp_multi_box: target is one box of a multi-box one-time-code input; a multi-character value would be truncated or misfiled. Fill each single-character box separately or type the code instead, and do not retry blindly — repeated or partial codes can invalidate the attempt', errorClass: 'otp_multi_box', target: describe(spec), inputType: type || 'input' }); continue }
             setNative(el, HTMLInputElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
             el.dispatchEvent(new Event('change', { bubbles: true }))
-            out.push({ ok: true, method: 'input', target: describe(spec), readbackVerified: type === 'password' ? String(el.value ?? '').length === String(spec.value).length : String(el.value ?? '') === String(spec.value), ...(type === 'password' ? {} : { actualValue: String(el.value ?? '') }), inputType: type || 'input' })
+            __dshCommitEvents(el)
+            const inputActual = String(el.value ?? '')
+            const inputReadback = type === 'password' ? inputActual.length === String(spec.value).length : inputActual === String(spec.value)
+            out.push({ ok: true, method: 'input', target: describe(spec), readbackVerified: inputReadback, ...inputReadback === false && type !== 'password' ? { readbackMismatch: __dshClassifyReadback(String(spec.value), inputActual) } : {}, ...(type === 'password' ? {} : { actualValue: inputActual }), inputType: type || 'input' })
           }
         } catch (e) {
           out.push({ ok: false, error: String(e), target: describe(spec) })

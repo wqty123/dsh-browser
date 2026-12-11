@@ -410,6 +410,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const maxNodes = ${String(maxNodes)}
       const scopeSelector = ${JSON.stringify(selector ?? '')}
       const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
+      const depthLimit = ${JSON.stringify(request.depth ?? null)}
       const probeMutationGeneration = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.mutationGeneration === 'number' ? value.mutationGeneration : null } catch { return null } }
       const beforeMutationGeneration = probeMutationGeneration()
       const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE'])
@@ -539,6 +540,28 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         return d
       }
+      // parentElement stops at every shadow/iframe boundary, so a control just inside one would
+      // measure depth zero wherever the scope root is. The scoped limit climbs across boundaries
+      // instead — through the shadow host or the frame element, exactly like the walk descends.
+      const scopedDepthOf = (el, stopAt) => {
+        let d = 0
+        let node = el
+        while (node && node !== stopAt && d < 1000) {
+          let parent = node.parentElement
+          if (!parent) {
+            const root = typeof node.getRootNode === 'function' ? node.getRootNode() : null
+            parent = root && root.nodeType === 11 ? root.host : null
+          }
+          if (!parent) {
+            const doc = node.ownerDocument
+            parent = doc && doc.defaultView && doc.defaultView.frameElement ? doc.defaultView.frameElement : null
+          }
+          if (!parent) break
+          node = parent
+          d += 1
+        }
+        return d
+      }
       const absRect = (el, doc) => {
         const r = el.getBoundingClientRect()
         let x = r.x, y = r.y
@@ -570,6 +593,11 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const consider = (el, inFrame, baseDepth, stopAt) => {
         if (out.length >= maxNodes || emitted.has(el)) return
         if (SKIP.has(el.tagName)) return
+        const relDepth = depthOf(el, stopAt)
+        const nodeDepth = baseDepth + relDepth
+        // A scoped read measures depth from its own root: the scoped element is depth 0 even when
+        // it sits inside an iframe or shadow root, so depth: 0 still returns the root itself.
+        if (typeof depthLimit === 'number' && (stopAt !== undefined ? scopedDepthOf(el, stopAt) : nodeDepth) > depthLimit) return
         const role = roleOf(el)
         if (role === 'none' || role === 'presentation' || role === 'generic') return
         const name = nameOf(el, role)
@@ -583,7 +611,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           name: name.slice(0, 120),
           value: valueOf(el),
           states: statesOf(el),
-          depth: baseDepth + depthOf(el, stopAt),
+          depth: nodeDepth,
           selector: selectorFor(el),
           rootIndex: rootIndexFor(el),
           tag: String(el.tagName || '').toLowerCase(),
@@ -631,6 +659,10 @@ export abstract class ProviderObservation extends ProviderNavigation {
           for (const el of entry.root.querySelectorAll(scopeSelector)) scopes.push({ el, inFrame: entry.inFrame, baseDepth: entry.baseDepth })
         }
         for (const scope of scopes) {
+          // Each match walks with its own depth budget: a root shared with an earlier, wider match
+          // may hold controls that match excluded for depth but this one admits, so the descent
+          // guard resets per match. Duplicate rows are still deduped by the emitted set.
+          seen.clear()
           consider(scope.el, scope.inFrame, scope.baseDepth, scope.el)
           walkWithin(scope.el, scope.inFrame, scope.baseDepth, scope.el)
         }
