@@ -253,6 +253,22 @@ test('manual upload is explicit, validates the endpoint, and degrades cleanly wh
   assert.equal(uploaded.statusCode, 200)
   assert.equal(calls, 1, 'exactly one request is made for one explicit click')
 
+  let remotePrefixCalls = 0
+  const remotePrefix = await serve((req, res) => void handleTelemetryUpload(req, res, {
+    settings: () => settings({ uploadEndpoint: 'http://127.example.com/v1/report' }),
+    store,
+    fetcher: async () => { remotePrefixCalls += 1; throw new Error('must not fetch') },
+  }), '/upload', 'POST')
+  assert.equal(remotePrefix.statusCode, 400, 'a DNS name that merely starts with 127 is not a loopback literal')
+  assert.equal(remotePrefixCalls, 0)
+
+  const localhostAlias = await serve((req, res) => void handleTelemetryUpload(req, res, {
+    settings: () => settings({ uploadEndpoint: 'http://collector.localhost/v1/report' }),
+    store,
+    fetcher: async () => { throw new Error('must not fetch') },
+  }), '/upload', 'POST')
+  assert.equal(localhostAlias.statusCode, 400, 'plaintext .localhost aliases are not trusted as loopback without resolution proof')
+
   const ipv6 = await serve((req, res) => void handleTelemetryUpload(req, res, {
     settings: () => settings({ uploadEndpoint: 'http://[::1]:9876/v1/report' }),
     store,

@@ -5,6 +5,7 @@
  * @module dsh-browser/browser-electron/telemetry-route
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { isIP } from 'node:net'
 import { writeJsonText } from '../host/json-reply.ts'
 import { readTextBody } from '../host/http-body.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
@@ -39,7 +40,9 @@ function endpointHostname(url: URL): string {
 
 function loopbackEndpoint(url: URL): boolean {
   const host = endpointHostname(url)
-  return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host.startsWith('127.')
+  if (host === 'localhost') return true
+  const family = isIP(host)
+  return (family === 4 && host.startsWith('127.')) || (family === 6 && host === '::1')
 }
 
 function endpointUrl(raw: string): URL | undefined {
