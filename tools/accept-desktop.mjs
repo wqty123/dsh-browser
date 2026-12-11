@@ -99,8 +99,10 @@ try {
     socket.once('error', error => { clearTimeout(timer); reject(error) })
   })
   const version = await call('version')
-  await check('the current bridge build is loaded', version.ok === true && version.protocol >= 5
-    && Date.parse(version.loadedAt) >= statSync(new URL('../desktop-bridge/plugin-browser-bridge.js', import.meta.url)).mtimeMs)
+  const currentBridge = version.ok === true && version.protocol >= 5
+    && Date.parse(version.loadedAt) >= statSync(new URL('../desktop-bridge/plugin-browser-bridge.js', import.meta.url)).mtimeMs
+  await check('the current bridge build is loaded', currentBridge)
+  if (!currentBridge) throw new Error('unsupported bridge build; refusing to open pages')
   const before = await initialPages(owner)
   const otherInitial = await initialPages(otherOwner)
   for (const page of [...before, ...otherInitial]) protectedIds.add(page.id)

@@ -54,7 +54,7 @@ function makeBridge (broken = '') {
         if (request.op === 'version') {
           // A loadedAt in the future is always newer than the file on disk, which is what the
           // acceptance script's first check compares against.
-          reply({ ok: true, loadedAt: new Date(Date.now() + 60_000).toISOString(), protocol: 5 })
+          reply({ ok: true, loadedAt: new Date(Date.now() + 60_000).toISOString(), protocol: broken === 'old-protocol' ? 4 : 5 })
           continue
         }
         if (request.op === 'list') {
@@ -184,6 +184,13 @@ test('pre-existing pages are never navigated or closed, even when any ensureSide
     assert.deepEqual(requests.filter(r => ['cdp', 'closePage'].includes(r.op) && ['page:90', 'page:91'].includes(readTabHandle(r.handle).tab)), [], 'no mutations or cleanup may target protected pages')
     assert.deepEqual(guests.map(g => [g.id, g.url]), [[90, 'https://user.example/'], [91, 'https://other.example/']], 'only test-owned pages are cleaned up on failure')
   }
+})
+
+test('an old bridge is refused before any create-only request is sent', async () => {
+  const { code, out, requests } = await runAgainst('old-protocol')
+  assert.notEqual(code, 0, out)
+  assert.match(out, /FAIL the current bridge build is loaded/)
+  assert.deepEqual(requests.filter(r => ['ensureSidebar', 'cdp', 'closePage'].includes(r.op)), [])
 })
 
 test('the acceptance script does not open pages when the initial inventory fails', async () => {
