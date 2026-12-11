@@ -48,11 +48,10 @@ function redactRow(row: ProbeRow): ProbeRow {
 }
 
 function cdpRows(entries: readonly Record<string, unknown>[]): ProbeRow[] {
-  return entries.map((entry, index) => {
+  return entries.map(entry => {
     const resourceType = String(entry.resourceType ?? '')
     const status = typeof entry.status === 'number' ? entry.status : 0
     return {
-      sequence: index + 1,
       requestId: String(entry.requestId ?? ''),
       navigationSeq: Number(entry.navigationSeq ?? 0),
       at: Number(entry.timestamp ?? Date.now()),
@@ -161,7 +160,7 @@ export function networkTool(scope: ToolScope): ToolDefinition {
   const { ctx, state, timeoutMs } = scope
   return defineTool({
     name: 'dsh_browser_network',
-    description: 'List the responses the page has received, newest last: method, status, type and address, for fetch, XHR and resource-timing entries. Use it when a page fills itself from the network and the screen does not say why, or to confirm a submit actually reached the server. onlyFailures keeps status 0 (blocked/aborted) and 4xx/5xx; successful static resources are hidden unless includeStatic=true. Resource-timing rows carry no status (the browser never exposed it to the page) and show status 0. all=true reads bounded cross-navigation CDP metadata where the carrier exposes it, including real failure reasons; unsupported carriers answer with an explicit degraded result instead of pretending history is complete.',
+    description: 'List the responses the page has received, newest last: method, status, type and address, for fetch, XHR and resource-timing entries. Use it when a page fills itself from the network and the screen does not say why, or to confirm a submit actually reached the server. onlyFailures keeps status 0 (blocked/aborted) and 4xx/5xx; successful static resources are hidden unless includeStatic=true. Resource-timing rows carry no status (the browser never exposed it to the page) and show status 0. all=true reads bounded cross-navigation CDP metadata where the carrier exposes it, including real failure reasons; those metadata-only rows deliberately carry no dsh_browser_network_request index. Unsupported carriers answer with an explicit degraded result instead of pretending history is complete.',
     parameters: {
       limit: { type: 'number', description: 'How many rows, newest last (default 20, max 100).' },
       filter: { type: 'string', description: 'Only rows whose address matches this text; set regex:true to treat it as a regular expression.' },

@@ -112,6 +112,7 @@ test('network all reads cross-navigation CDP rows with redacted URLs and real fa
   assert.equal(failed.entries[0].blockedReason, 'cors')
   const rendered = tools.get('dsh_browser_network').output.render({ all: true }, failed)[0].text
   assert.match(rendered, /net::ERR_FAILED cors/)
+  assert.doesNotMatch(rendered, /^#\d+ /, 'CDP rows must not print probe detail indexes')
 })
 
 test('network all reports degraded mode explicitly when CDP history is unsupported', async () => {
