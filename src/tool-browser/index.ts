@@ -53,7 +53,7 @@ function failureSignature(error: unknown): string {
 }
 
 /** Approximate output size without retaining or concatenating the output content. */
-function outputByteSize(value: unknown, depth = 0, budget = { nodes: 1_000 }): number {
+function outputByteSizeMeasured(value: unknown, depth = 0, budget = { nodes: 1_000 }): number {
   if (budget.nodes <= 0) return 0
   budget.nodes -= 1
   if (value === undefined) return 0
@@ -61,23 +61,31 @@ function outputByteSize(value: unknown, depth = 0, budget = { nodes: 1_000 }): n
   if (typeof value === 'string') return Buffer.byteLength(value)
   if (typeof value === 'number' || typeof value === 'boolean') return 8
   if (depth >= 4) return 16
-  if (Array.isArray(value)) return value.slice(0, 100).reduce((sum, item) => sum + outputByteSize(item, depth + 1, budget), 2)
+  if (Array.isArray(value)) return value.slice(0, 100).reduce((sum, item) => sum + outputByteSizeMeasured(item, depth + 1, budget), 2)
   if (typeof value === 'object') {
     return Object.entries(value as Record<string, unknown>).slice(0, 100)
-      .reduce((sum, [key, item]) => sum + Buffer.byteLength(key) + outputByteSize(item, depth + 1, budget), 2)
+      .reduce((sum, [key, item]) => sum + Buffer.byteLength(key) + outputByteSizeMeasured(item, depth + 1, budget), 2)
   }
   return 16
 }
 
-function artifactWritten(value: unknown, depth = 0, budget = { nodes: 1_000 }): boolean {
+function outputByteSize(value: unknown): number {
+  try { return outputByteSizeMeasured(value) } catch { return 0 }
+}
+
+function artifactWrittenMeasured(value: unknown, depth = 0, budget = { nodes: 1_000 }): boolean {
   if (budget.nodes <= 0 || typeof value !== 'object' || value === null || depth >= 4) return false
   budget.nodes -= 1
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     if ((key === 'artifactPath' || key === 'deliverableManifestPath' || key === '_dshArtifact') && typeof item === 'string') return true
     if (key === 'artifacts' && Array.isArray(item) && item.length > 0) return true
-    if (artifactWritten(item, depth + 1, budget)) return true
+    if (artifactWrittenMeasured(item, depth + 1, budget)) return true
   }
   return false
+}
+
+function artifactWritten(value: unknown): boolean {
+  try { return artifactWrittenMeasured(value) } catch { return false }
 }
 
 function telemetryErrorFields(error: unknown): { errorClass?: string; staleRef?: boolean; repeatedFailure?: boolean } {
