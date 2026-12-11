@@ -64,7 +64,7 @@ test('the surface is read from DSH_HOME only, never a machine-specific path', ()
   }
 })
 
-for (const version of ['0.2.3-alpha.3', '0.2.3-alpha.4']) test(`the host patch recognizes DSH ${version} and refuses mismatched artefacts`, () => {
+for (const version of ['0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1']) test(`the host patch recognizes DSH ${version} and refuses mismatched artefacts`, () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-host-patch-023-'))
   try {
     const pkg = JSON.stringify({ name: '@deepseek-ai/dsh-client-ui-sidebar-right', version })
@@ -139,7 +139,7 @@ test('the alpha3 will-quit patch exits instead of re-quitting and keeps its watc
     'the patched block parses through patchText')
 })
 
-test('the 0.2.3 spec resolves against the installed DSH artefacts when they are present', t => {
+test('the alpha-line spec resolves against the installed DSH artefacts when they are present', t => {
   const sidebar = join(repo, 'node_modules', '@deepseek-ai', 'dsh-client-ui-sidebar-right')
   const manifestPath = join(sidebar, 'package.json')
   const bundle = join(sidebar, 'lib', 'client.js')
@@ -148,8 +148,9 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     return
   }
   const installed = JSON.parse(readFileSync(manifestPath, 'utf8')).version
-  if (installed !== '0.2.3-alpha.3') {
-    t.skip(`installed sidebar is ${installed}; the 0.2.3 spec only claims 0.2.3-alpha.3`)
+  const specVersions = ['0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1']
+  if (!specVersions.includes(installed)) {
+    t.skip(`installed sidebar is ${installed}; no alpha-line spec claims it`)
     return
   }
   const script = join(repo, 'dsh-host-patch', 'apply.mjs')
@@ -157,10 +158,10 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
   const result = JSON.parse(out)
   assert.equal(result.status, 'absent', 'ready to apply: version accepted and every anchor resolved')
 
-  // Alpha.3 minifies the sidebar onto lines whose method boundaries differ from alpha.2. Apply the
-  // patch to a disposable copy and parse the result: a missed brace there is otherwise only found
+  // The alpha lines minify the sidebar onto lines whose method boundaries differ from alpha.2. Apply
+  // the patch to a disposable copy and parse the result: a missed brace there is otherwise only found
   // after the host has already loaded a broken client bundle.
-  const copy = mkdtempSync(join(tmpdir(), 'dsh-alpha3-patch-client-'))
+  const copy = mkdtempSync(join(tmpdir(), 'dsh-alpha-patch-client-'))
   try {
     mkdirSync(join(copy, 'lib'), { recursive: true })
     writeFileSync(join(copy, 'package.json'), readFileSync(manifestPath))
@@ -169,6 +170,7 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     execFileSync(process.execPath, [script, 'apply', copy], { encoding: 'utf8', stdio: 'pipe' })
     const patched = readFileSync(join(copy, 'lib', 'client.js'), 'utf8')
     new vm.Script(patched)
+    execFileSync(process.execPath, ['--check', join(copy, 'lib', 'client.js')], { stdio: 'pipe' })
     assert.match(patched, /occurrence,retainTab,active,renderingHeld,useShortcuts/, 'RightbarSeat accepts the render hold passed to SidebarPanel')
     const declared = new Set([...patched.matchAll(/(?:let|var|const|function|class)\s+(_deepseek_ai\w*)/g)].map(match => match[1]))
     const used = new Set([...patched.matchAll(/\b(_deepseek_ai\w*)/g)].map(match => match[1]))
@@ -177,15 +179,17 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     assert.equal(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'), original, 'restore is byte-identical')
 
     const target = join(copy, 'lib', 'client.js')
-    for (const revision of [1, 2, 3, 4, 6, 7, 8, 9, 10]) {
-      const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', `v023-alpha3-revision${revision}.json.gz`))).toString('utf8'))
-      const previousTarget = previous.targets.find(item => item.id === 'client')
-      writeFileSync(target, patchText(original, previousTarget))
-      writeFileSync(target + '.before-dsh-host-patch', original)
-      execFileSync(process.execPath, [script, 'apply', copy], { encoding: 'utf8', stdio: 'pipe' })
-      assert.equal(readFileSync(target, 'utf8'), patched, `revision ${revision} upgrades byte-identical to the current patch`)
-      execFileSync(process.execPath, [script, 'restore', copy], { encoding: 'utf8', stdio: 'pipe' })
-      assert.equal(readFileSync(target, 'utf8'), original, 'restore after the upgrade is byte-identical')
+    if (installed === '0.2.3-alpha.3') {
+      for (const revision of [1, 2, 3, 4, 6, 7, 8, 9, 10]) {
+        const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', `v023-alpha3-revision${revision}.json.gz`))).toString('utf8'))
+        const previousTarget = previous.targets.find(item => item.id === 'client')
+        writeFileSync(target, patchText(original, previousTarget))
+        writeFileSync(target + '.before-dsh-host-patch', original)
+        execFileSync(process.execPath, [script, 'apply', copy], { encoding: 'utf8', stdio: 'pipe' })
+        assert.equal(readFileSync(target, 'utf8'), patched, `revision ${revision} upgrades byte-identical to the current patch`)
+        execFileSync(process.execPath, [script, 'restore', copy], { encoding: 'utf8', stdio: 'pipe' })
+        assert.equal(readFileSync(target, 'utf8'), original, 'restore after the upgrade is byte-identical')
+      }
     }
   } finally {
     rmSync(copy, { recursive: true, force: true })
