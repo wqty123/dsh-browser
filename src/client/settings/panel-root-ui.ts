@@ -264,7 +264,7 @@ function TelemetryDiagnostics({ settings, busy, patch }) {
       onToggle: event => {
         const open = event.currentTarget.open
         setPreviewOpen(open)
-        if (open && preview === null && working === "") void loadPreview()
+        if (open && working === "") void loadPreview()
       },
     }, [
       h("summary", { key: "summary", style: styles.label }, t("telemetry.preview")),
