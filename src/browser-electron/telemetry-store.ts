@@ -292,6 +292,7 @@ export class TelemetryStore {
   }
 
   readEvents(days = 7): TelemetryEvent[] {
+    this.prune()
     const cutoff = Date.now() - Math.max(1, Math.min(365, Math.floor(days))) * 86_400_000
     const events: TelemetryEvent[] = []
     for (const file of this.files()) {
