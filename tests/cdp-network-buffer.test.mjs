@@ -89,6 +89,29 @@ test('real CDP failure reasons and blocked reasons are preserved', () => {
 })
 
 
+
+test('a failed redirect destination does not inherit the redirect status', () => {
+  const buffer = new CdpNetworkBuffer()
+  request(buffer, 'view', 'r', 'https://example.test/old', { type: 'Document', loaderId: 'l1', timestamp: 1 })
+  buffer.handleEvent('view', 'Network.responseReceived', {
+    requestId: 'r', timestamp: 2, type: 'Document',
+    response: { status: 301, mimeType: 'text/html' },
+  })
+  buffer.handleEvent('view', 'Network.requestWillBeSent', {
+    requestId: 'r', loaderId: 'l1', timestamp: 3, wallTime: 1001, type: 'Document',
+    redirectResponse: { status: 301 },
+    request: { method: 'GET', url: 'https://example.test/new' },
+  })
+  buffer.handleEvent('view', 'Network.loadingFailed', {
+    requestId: 'r', timestamp: 4, type: 'Document', errorText: 'net::ERR_NAME_NOT_RESOLVED',
+  })
+  const [entry] = buffer.entries('view')
+  assert.equal(entry.url, 'https://example.test/new')
+  assert.equal(entry.status, undefined)
+  assert.equal(entry.errorText, 'net::ERR_NAME_NOT_RESOLVED')
+  assert.equal(entry.failed, true)
+})
+
 test('network enable keeps Chromium resource buffering at zero', () => {
   assert.equal(CDP_NETWORK_ENABLE_PARAMS.maxResourceBufferSize, 0)
   assert.equal(CDP_NETWORK_ENABLE_PARAMS.maxTotalBufferSize, 0)

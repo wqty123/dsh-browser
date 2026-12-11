@@ -115,6 +115,7 @@ export class CdpNetworkBuffer {
         state.navigationSeq += 1
       }
       const existing = state.byRequestId.get(requestId)
+      const redirecting = event.redirectResponse !== undefined && event.redirectResponse !== null
       const timestamp = typeof event.wallTime === 'number' && Number.isFinite(event.wallTime)
         ? Math.round(event.wallTime * 1000)
         : Date.now()
@@ -129,10 +130,14 @@ export class CdpNetworkBuffer {
       }
       row.method = boundedText(request.method, 30) || row.method
       row.url = redactNetworkUrl(request.url)
+      if (existing !== undefined && redirecting) {
+        delete row.status
+        delete row.mimeType
+        delete row.durationMs
+        delete row.encodedDataLength
+      }
       if (resourceType !== '') row.resourceType = resourceType
       if (typeof event.timestamp === 'number') row.startedAt = event.timestamp
-      const redirect = asRecord(event.redirectResponse)
-      if (typeof redirect.status === 'number') row.status = redirect.status
       if (existing === undefined) {
         state.entries.push(row)
         state.byRequestId.set(requestId, row)
