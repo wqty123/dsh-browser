@@ -38,6 +38,8 @@ declare module 'electron' {
   export interface Session {
     getPreloads(): string[]
     setPreloads(preloads: string[]): void
+    getUserAgent(): string
+    setUserAgent(userAgent: string): void
     once(event: 'will-download', listener: (event: Event, item: DownloadItem) => void): void
     readonly cookies: {
       get(filter: Record<string, unknown>): Promise<Cookie[]>
