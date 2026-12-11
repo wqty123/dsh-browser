@@ -162,4 +162,5 @@ test('machine-wide bridge changes require a direct loopback request', () => {
   }
   assert.equal(isDirectLoopback(request('192.168.1.20')), false)
   assert.equal(isDirectLoopback(request(undefined)), false)
+  assert.equal(isDirectLoopback({ headers: {} }), false)
 })
