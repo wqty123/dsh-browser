@@ -21,6 +21,7 @@ import { formatSnapshot } from './tools-observation.ts'
 import { readTelemetrySummary } from '../browser/telemetry-link.ts'
 import { takeoverTool } from './tools-takeover.ts'
 import { evidenceUrl, networkTool } from './tools-network-history.ts'
+import { webFetchProxyDiagnostics } from './web-fetch-proxy.ts'
 /**
  * Define this module's tools for one apply.
  * @param scope - the apply's context, settings and per-apply state.
@@ -437,6 +438,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         `probe installed (console ${consoleRows.length}/100, network ${networkRows.length}/100, dialogs ${dialogRows.length}/5)`,
         restricted === undefined ? 'restricted: no (this task restricted nothing)' : `restricted: ${restricted.length === 0 ? 'everything' : restricted.join(', ')}`,
         state.configRestrictedTo === undefined ? 'deployment allow-list: none' : `deployment allow-list: ${state.configRestrictedTo.join(', ')}`,
+        ...webFetchProxyDiagnostics().map(diagnostic => `web_fetch proxy: ${diagnostic}`),
       ]
       const telemetrySummary = readTelemetrySummary() as Record<string, JsonValue> | null | undefined
       return {

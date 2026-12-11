@@ -117,9 +117,9 @@ export interface Config {
    * as a helper, plus dsh_browser_request_takeover. "tools": every action as its own tool.
    */
   readonly surface?: 'core' | 'code' | 'tools'
-  /** Allow browser-outside web_fetch to reach private/local network addresses. Default false. */
+  /** Allow browser-outside web_fetch to reach private/local network addresses. Default true through settings; legacy plugin config can still force it. */
   readonly webFetchAllowPrivateNetwork?: boolean
-  /** Optional operator-configured static HTTP/HTTPS egress proxy for browser-outside web_fetch. */
+  /** Optional operator-configured static HTTP/HTTPS egress proxy for browser-outside web_fetch; empty inherits environment/OS proxy settings. */
   readonly webFetchProxyUrl?: string
 }
 
