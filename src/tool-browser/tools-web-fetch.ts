@@ -52,10 +52,49 @@ function mappedIpv4Hex(normalized: string): string | undefined {
   return `${(high >> 8) & 255}.${high & 255}.${(low >> 8) & 255}.${low & 255}`
 }
 
+function ipv6Groups(ip: string): number[] | undefined {
+  const zoneless = ip.split('%', 1)[0]
+  const halves = zoneless.split('::')
+  if (halves.length > 2) return undefined
+  const parseGroup = (group: string): number[] | undefined => {
+    if (/^[0-9a-f]{1,4}$/.test(group)) return [parseInt(group, 16)]
+    const dotted = group.split('.').map(Number)
+    if (dotted.length === 4 && dotted.every(part => Number.isInteger(part) && part >= 0 && part <= 255)) {
+      return [(dotted[0] << 8) | dotted[1], (dotted[2] << 8) | dotted[3]]
+    }
+    return undefined
+  }
+  const parseHalf = (half: string): number[] | undefined => {
+    if (half === '') return []
+    const groups: number[] = []
+    for (const part of half.split(':')) {
+      const parsed = parseGroup(part)
+      if (parsed === undefined) return undefined
+      groups.push(...parsed)
+    }
+    return groups
+  }
+  const left = parseHalf(halves[0])
+  const right = parseHalf(halves[1] ?? '')
+  if (left === undefined || right === undefined) return undefined
+  if (halves.length === 1) return left.length === 8 ? left : undefined
+  const missing = 8 - left.length - right.length
+  if (missing < 1) return undefined
+  return [...left, ...Array(missing).fill(0), ...right]
+}
+
+function nat64WellKnownIpv4(groups: number[] | undefined): string | undefined {
+  if (groups === undefined) return undefined
+  if (!groups.slice(0, 6).every((group, index) => group === [0x64, 0xff9b, 0, 0, 0, 0][index])) return undefined
+  return `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`
+}
+
 function privateIp(ip: string): boolean {
   const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '')
   const mappedHex = mappedIpv4Hex(normalized)
   if (mappedHex !== undefined) return privateIp(mappedHex)
+  const nat64 = nat64WellKnownIpv4(ipv6Groups(normalized))
+  if (nat64 !== undefined) return privateIp(nat64)
   const mapped = normalized.startsWith('::ffff:') ? normalized.slice(7) : normalized
   if (/^10\./.test(mapped) || /^192\.168\./.test(mapped) || /^127\./.test(mapped) || /^169\.254\./.test(mapped) || /^0\./.test(mapped)) return true
   const parts = mapped.split('.').map(Number)
@@ -202,7 +241,6 @@ export function projectJson(value: unknown, schema: Record<string, unknown>): Re
     let current: unknown = value
     for (const part of pathParts(spec)) {
       if (typeof part === 'number') current = Array.isArray(current) ? current[part] : undefined
-      else if (UNSAFE_PROJECTION_KEYS.has(part)) current = undefined
       else current = current !== null && typeof current === 'object' && Object.hasOwn(current, part) ? (current as Record<string, unknown>)[part] : undefined
     }
     out[key] = (current ?? null) as JsonValue

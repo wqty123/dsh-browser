@@ -129,6 +129,15 @@ test('web_fetch refuses hexadecimal IPv4-mapped IPv6 private addresses', async (
   await assert.rejects(runWebFetch({ ...spec('http://[::ffff:a0a:1]/'), allowPrivateNetwork: false }), /web_fetch:private_network/)
 })
 
+test('web_fetch applies IPv4 policy inside the NAT64 well-known prefix', async () => {
+  await assert.rejects(runWebFetch({ ...spec('http://[64:ff9b::7f00:1]/'), allowPrivateNetwork: false }), /web_fetch:private_network/)
+  await assert.rejects(runWebFetch({ ...spec('http://[64:ff9b::c000:201]:9/'), allowPrivateNetwork: false, timeoutMs: 200 }), error => {
+    assert.notEqual(error.errorClass, 'private_network')
+    return true
+  })
+  await assert.rejects(runWebFetch({ ...spec('http://[64:ff9b:1::c000:201]/'), allowPrivateNetwork: false }), /web_fetch:private_network/)
+})
+
 test('web_fetch strips credential-like headers after a cross-origin redirect', async () => {
   let seen
   const target = await serve((req, res) => {
@@ -200,6 +209,15 @@ test('web_fetch JSON projection is deterministic and missing values are null', (
     total: 'total',
     missing: 'data.items[2].name',
   }), { first: 'one', total: 1, missing: null })
+})
+
+test('web_fetch JSON projection reads own constructor and prototype data fields', () => {
+  const value = JSON.parse('{"item":{"constructor":"Acme","prototype":{"kind":"tool"},"__proto__":{"own":true}}}')
+  assert.deepEqual(projectJson(value, {
+    builder: 'item.constructor',
+    kind: 'item.prototype.kind',
+    own: 'item.__proto__.own',
+  }), { builder: 'Acme', kind: 'tool', own: true })
 })
 
 test('web_fetch_batch fetches independent URLs in parallel and keeps per-URL errors', async () => {
