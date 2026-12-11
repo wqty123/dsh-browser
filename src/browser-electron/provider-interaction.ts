@@ -15,6 +15,8 @@ import { fixedOperationEvidence, fixedOperationJournal } from './provider-fixed-
 import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
 import { getValuePageOperation, type GetValueOperationHost } from './provider-get-value-operation.ts'
+import { classifyReadbackMismatch } from './readback-classification.ts'
+import { networkHistoryOperation } from './provider-network-history.ts'
 /** An in-page locate for one poll slice: `last` reports a miss, earlier slices answer `{ pending: true }`. */
 type TargetScript = (sliceMs: number, last: boolean) => string
 export abstract class ProviderInteraction extends ProviderObservation {
@@ -53,6 +55,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     if (request.operation === 'detectChallenge') return { ok: true, value: await this.detectChallengeOperation(session, signal) }
     if (request.operation === 'pageEpoch') return { ok: true, value: await this.pageEpochOperation(session, signal) }
     if (request.operation === 'fillSavedLogin') return this.fillSavedLoginOperation(session, request, signal)
+    if (request.operation === 'getNetworkHistory') return networkHistoryOperation(this.activeTab(this.session(session)).handle, request.reset === true)
     if (request.operation === 'waitFor') return { ok: true, value: await this.waitForOperation(session, request, signal) }
     if (request.operation === 'a11y') return { ok: true, value: await this.a11yOperation(session, request, signal) }
     if (request.operation === 'setValue') return { ok: true, value: await this.setValue(session, request, signal) }
@@ -534,7 +537,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
         const editable = el.isContentEditable === true || tag === 'TEXTAREA' || (tag === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color'].includes(type))
         if (el.disabled === true) return { ok: false, error: 'not_enabled: target is disabled; enable it or choose another input', errorClass: 'not_enabled' }
         if (el.readOnly === true) return { ok: false, error: 'not_editable: target is read-only; choose an editable input', errorClass: 'not_editable' }
-        if (!editable) return { ok: false, error: 'not_editable: target is not a text-editable control; use click/key for buttons or choose an input', errorClass: 'not_editable' }
+        if (!editable) return { ok: false, error: tag === 'SELECT' ? 'not_editable: target is a <select> and takes no typed text; use dsh_browser_select or dsh_browser_fill with the visible option text' : 'not_editable: target is not a text-editable control; use click/key for buttons or choose an input', errorClass: 'not_editable' }
         if (editable) {
           // Clicking opens overlays; yield once so the page can move focus before insertion.
           const root = typeof el.getRootNode === 'function' ? el.getRootNode() : el.ownerDocument
@@ -607,16 +610,28 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     let readbackVerified: boolean | undefined
     let actualValue: string | undefined
+    let readbackMismatch: string | undefined
     try {
       const afterFocus = await withTimeout(handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal), PROVIDER_TIMEOUTS.lookup, signal, 'browser: type readback timed out')
       const readback = afterFocus.ok ? afterFocus.value as { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null : null
       if (afterFocus.ok) readbackVerified = this.verifyTypeReadback(focused, text, readback)
-      if (readback?.sensitive !== true && typeof readback?.value === 'string') actualValue = readback.value
+      if (readback?.sensitive !== true && typeof readback?.value === 'string') {
+        actualValue = readback.value
+        if (readbackVerified === false && focused?.sensitive !== true) readbackMismatch = classifyReadbackMismatch(this.expectedTypeValue(focused, text), readback.value)
+      }
     } catch (error) { readbackVerified = undefined }
     // Store the full text so replay re-issues the same input; the history
     // tool truncates long values when rendering.
     this.record(s, 'type', { text, ...request.keyEvents === true ? { keyEvents: true } : {}, ...hasTarget ? { target: request.target } : {} }, true)
-    return { ...focused?.sensitive === true ? { sensitive: true } : {}, ...readbackVerified !== undefined ? { readbackVerified } : {}, ...actualValue !== undefined ? { actualValue } : {} }
+    return { ...focused?.sensitive === true ? { sensitive: true } : {}, ...readbackVerified !== undefined ? { readbackVerified } : {}, ...readbackMismatch !== undefined ? { readbackMismatch } : {}, ...actualValue !== undefined ? { actualValue } : {} }
+  }
+  /** The value the editable should hold after typing: the before value with the focused selection replaced. */
+  private expectedTypeValue(before: { value?: unknown; selectionStart?: unknown; selectionEnd?: unknown } | null, text: string): string {
+    const beforeValue = typeof before?.value === 'string' ? before.value : ''
+    const selectionStart = Number(before?.selectionStart)
+    const selectionEnd = Number(before?.selectionEnd)
+    if (Number.isInteger(selectionStart) && Number.isInteger(selectionEnd) && selectionStart >= 0 && selectionEnd >= selectionStart) return beforeValue.slice(0, selectionStart) + text + beforeValue.slice(selectionEnd)
+    return beforeValue + text
   }
   /** Compare a bounded editable readback with the requested text without exposing password values. */
   private verifyTypeReadback(before: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null, text: string, after: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null): boolean | undefined {
@@ -845,6 +860,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       method: out.method as string,
       value: sensitive ? `<${String(request.value).length} characters, hidden>` : out.value as string,
       ...typeof out.readbackVerified === 'boolean' ? { readbackVerified: out.readbackVerified } : {},
+      ...typeof out.readbackMismatch === 'string' ? { readbackMismatch: out.readbackMismatch } : {},
       ...typeof out.inputType === 'string' ? { inputType: out.inputType } : {},
       ...typeof out.submitted === 'boolean' ? { submitted: out.submitted } : {},
       ...sensitive ? { sensitive: true } : {},

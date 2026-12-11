@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { BROWSER_PROFILE_DIR, COOKIE_STATUS_ROUTE, CREDENTIALS_ROUTE, SETTINGS_ROUTE } from '../../assets/browser-policy.mjs'
+import { BROWSER_PROFILE_DIR, COOKIE_STATUS_ROUTE, CREDENTIALS_ROUTE, SETTINGS_ROUTE, TELEMETRY_PREVIEW_ROUTE, TELEMETRY_UPLOAD_ROUTE } from '../../assets/browser-policy.mjs'
 import { carrierSettingsKey } from './entry-support.ts'
 import type { SettingsStore } from '../host/settings-store.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
@@ -20,6 +20,9 @@ import { readTextBody } from '../host/http-body.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
+import { handleTelemetryPreview, handleTelemetryUpload } from './telemetry-route.ts'
+
+export { TELEMETRY_PREVIEW_ROUTE, TELEMETRY_UPLOAD_ROUTE }
 
 /**
  * Move a browser profile left behind by the old layout into the directory the plugin uses now.
@@ -132,6 +135,18 @@ export function installSettingsRoute(
         auth: 'required',
         handler: authenticated(ctx, (request, response) => handleCookieStatusRequest(request, response, undefined, inspectCarrierCookies)),
       }, 'dsh-builtin-browser: cookie status'))
+      host.effect(() => host.webServer.register({
+        kind: 'exact',
+        path: TELEMETRY_PREVIEW_ROUTE,
+        auth: 'required',
+        handler: authenticated(ctx, (request, response) => handleTelemetryPreview(request, response, { settings: () => settings.get() })),
+      }, 'dsh-builtin-browser: telemetry preview'))
+      host.effect(() => host.webServer.register({
+        kind: 'exact',
+        path: TELEMETRY_UPLOAD_ROUTE,
+        auth: 'required',
+        handler: authenticated(ctx, (request, response) => handleTelemetryUpload(request, response, { settings: () => settings.get() })),
+      }, 'dsh-builtin-browser: telemetry upload'))
     })
   } catch {
     // No web server on this surface: the settings file remains the interface.
@@ -178,9 +193,16 @@ export async function handleSettingsRequest(
     // Retention and persistence of forensic evidence are machine-local security controls. A
     // forwarded operator may change ordinary settings remotely, but must not erase or suppress
     // the audit trail of the machine that actually ran the actions.
-    if (typeof patch === 'object' && patch !== null && Object.prototype.hasOwnProperty.call(patch, 'audit') && !isDirectLoopback(request)) {
-      json(403, { ok: false, error: 'audit-settings-require-local-request' })
-      return
+    if (typeof patch === 'object' && patch !== null && !isDirectLoopback(request)) {
+      if (Object.prototype.hasOwnProperty.call(patch, 'audit')) {
+        json(403, { ok: false, error: 'audit-settings-require-local-request' })
+        return
+      }
+      const localSecurityKeys = ['remoteView', 'actions', 'network', 'credentials', 'downloads', 'delivery', 'telemetry']
+      if (localSecurityKeys.some(key => Object.prototype.hasOwnProperty.call(patch, key))) {
+        json(403, { ok: false, error: 'security-settings-require-local-request' })
+        return
+      }
     }
     const before = carrierSettingsKey(settings.get())
     const updated = settings.update(patch)

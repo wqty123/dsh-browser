@@ -24,19 +24,11 @@ export type BrowserSessionId = import('./handles.ts').BrowserSessionWireId
  */
 
 export interface BrowserNavigateRequest {
-  /**
-   * The URL to open. Admission (HTTP(S) only) is provider-owned; the seam
-   * itself does not police credentials or private/localhost targets — a
-   * shared real browser legitimately reaches local dev servers.
-   */
+  /** The URL to open. Admission (HTTP(S) only) is provider-owned; the seam does not police credentials or private/localhost targets — a shared real browser legitimately reaches local dev servers. */
   readonly url: string
 }
 
-/**
- * Click at viewport coordinates. Coordinates are viewport-relative pixels in
- * the session's own coordinate space — the same space the human interacts
- * with, so a real view and a relay agree without scaling.
- */
+/** Click at viewport coordinates, in the session's own viewport-relative CSS pixel space — the same space the human interacts with, so a real view and a relay agree without scaling. */
 export interface BrowserClickRequest {
   /** Viewport-relative x in CSS pixels. */
   readonly x: number
@@ -142,6 +134,8 @@ export interface BrowserSetValueResult {
   readonly inputType?: string
   /** Whether a requested form submission happened. */
   readonly submitted?: boolean
+  /** Why a non-sensitive readback mismatched: filtered_or_truncated | reordered | mismatch. */
+  readonly readbackMismatch?: string
 }
 
 /** Result of inserting text. */
@@ -152,6 +146,8 @@ export interface BrowserTypeResult {
   readonly readbackVerified?: boolean
   /** Read-back editable value when it is safe to expose; password values are never returned. */
   readonly actualValue?: string
+  /** Why a non-sensitive readback mismatched: filtered_or_truncated | reordered | mismatch. */
+  readonly readbackMismatch?: string
 }
 
 /** Check/uncheck one checkbox or radio. */
@@ -310,6 +306,8 @@ export interface BrowserFillFieldResult {
   readonly actualValue?: string
   /** The input type or control kind that was read back, when known. */
   readonly inputType?: string
+  /** Why a non-sensitive readback mismatched: filtered_or_truncated | reordered | mismatch. */
+  readonly readbackMismatch?: string
 }
 
 /** Outcome of a batch form fill. */
@@ -514,6 +512,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'detectChallenge' }
   | { readonly operation: 'pageEpoch' }
   | { readonly operation: 'fillSavedLogin'; readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }
+  | { readonly operation: 'getNetworkHistory'; readonly reset?: boolean }
   | ({ readonly operation: 'waitFor' } & BrowserWaitRequest)
   | ({ readonly operation: 'a11y' } & BrowserA11yRequest)
   | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string; readonly timeoutMs?: number; readonly maxBytes?: number; readonly redirect?: 'follow' | 'error' } }
@@ -541,7 +540,6 @@ export type BrowserPageOperationRequest =
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
 export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary' | 'scanRoots'
   | 'findText' | 'hoverAt' | 'setDialogPolicy' | 'dialogStatus' | 'setNetworkBodyCapture' | 'networkCursor' | 'dataSources' | 'loginStatus' | 'checkoutEvidence' | 'locate'
-
 /**
  * Result of an execute. Mirrors CDP `Runtime.evaluate` semantics: either a
  * value (by value, not by reference) or the exception thrown.
@@ -567,9 +565,9 @@ export interface BrowserSnapshotElement {
   readonly x: number
   readonly y: number
   /**
-   * True when the element lives inside an (same-origin) iframe: coordinates
-   * are still top-document, but DOM selectors are frame-scoped — reach the
-   * element via `iframe.contentDocument` in dsh_browser_execute.
+   * True when the element lives inside a same-origin iframe: coordinates are still
+   * top-document, and snapshot/a11y refs already resolve into the frame — pass the
+   * printed ref back as target.ref. Cross-origin frames fail closed and never appear.
    */
   readonly frame?: boolean
   /** Internal observation citation: deep-DOM root index that owns selector. Not model-facing output. */
@@ -681,6 +679,8 @@ export interface BrowserA11yRequest {
   readonly maxNodes?: number
   /** Optional CSS selector limiting collection to matching region(s); useful on large dynamic pages. */
   readonly selector?: string
+  /** Maximum depth below the scoped root; omitted means unlimited. */
+  readonly depth?: number
 }
 
 /** The page's accessibility tree, flattened into a numbered node list. */

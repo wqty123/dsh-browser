@@ -44,9 +44,8 @@ export function formatSnapshot(snapshot: {
   const showCoords = options.coords === true
   const lines = snapshot.elements.map(el => `[${el.ref}] ${el.kind}: ${el.label}${el.selector !== undefined && el.selector !== '' ? ` {${el.selector}}` : ''}${el.frame === true ? ' (iframe)' : ''}${showCoords ? ` (${el.x},${el.y})` : ''}`)
   const header = `URL: ${snapshot.url}${snapshot.title !== undefined ? `\nTitle: ${snapshot.title}` : ''}`
-  // A blank page, a canvas page and a page with nothing interactive are three different facts, and
-  // the old wording reported all of them as "no interactive elements found" — which reads as a
-  // successful look. Each now says what it is and what to do next.
+  // A blank page, a canvas page and a page with nothing interactive are three different facts; the old
+  // wording reported all of them as "no interactive elements found". Each now says what it is and what to do next.
   const inventory = lines.length > 0 ? lines.join('\n') : '(no interactive elements found)'
   const body = snapshot.blank === true
     ? `BLANK PAGE: ${snapshot.note ?? 'nothing has been opened in this browser'}. `
@@ -165,7 +164,7 @@ function snapshotCost(state: ToolScope['state'], key: string, rendered: string, 
 const OBSERVATION_ARTIFACT_CHARS = 12_000
 const OBSERVATION_INLINE_ROWS = 80
 
-async function writeObservationArtifact(ctx: ToolScope['ctx'], exec: Parameters<ToolDefinition['execute']>[1], kind: 'snapshot' | 'a11y' | 'content' | 'scrape', text: string): Promise<{ artifactPath: string; artifactSha256: string; artifactBytes: number }> {
+async function writeObservationArtifact(ctx: ToolScope['ctx'], exec: Parameters<ToolDefinition['execute']>[1], kind: 'snapshot' | 'a11y' | 'content' | 'scrape' | 'find', text: string): Promise<{ artifactPath: string; artifactSha256: string; artifactBytes: number }> {
   const workspace = await workspaceFor(ctx, exec)
   const directory = join(workspace, '.dsh-browser', 'observations')
   await mkdir(directory, { recursive: true })
@@ -183,6 +182,10 @@ function artifactNote(value: { artifactPath?: unknown; artifactBytes?: unknown; 
   if (typeof value.artifactPath !== 'string') return ''
   const omitted = Number(value.omittedElements ?? value.omittedNodes ?? 0)
   return `\n(full observation artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes${omitted > 0 ? `; ${omitted} rows omitted inline` : ''}; read windows with dsh_browser_read_artifact)`
+}
+
+function formatFindHits(hits: Array<{ ref?: unknown; role?: unknown; name?: unknown; context?: unknown; x?: unknown; y?: unknown }>, truncated: boolean): string {
+  return [`${hits.length} accessibility hit(s):`, ...hits.map(hit => `  [${String(hit.ref ?? 0)}] ${String(hit.role ?? 'node')} "${String(hit.name ?? '')}" — ${String(hit.context ?? '')} @ ${String(hit.x)},${String(hit.y)}`)].join('\n') + (truncated ? '\n(truncated; use selector/maxResults or narrow the search)' : '')
 }
 
 function formatA11y(value: { url: string; title?: string; truncated?: boolean; nodes: readonly { ref: number; role: string; name: string; value?: string | null; states: string[]; depth: number; tag: string; x: number; y: number; frame?: boolean; selector?: string }[] }, options: { coords?: boolean } = {}): string {
@@ -206,7 +209,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_snapshot',
-    description: 'Capture a compact interaction snapshot to obtain element refs for later actions. Prefer dsh_browser_a11y for more complete hierarchy or element states. Pass printed refs back as target.ref; use screenshot coordinates only for visually located/canvas targets.',
+    description: 'Capture a compact interaction snapshot to obtain element refs for later actions. Prefer dsh_browser_a11y for more complete hierarchy or element states. Pass printed refs back as target.ref. Refs belong to the snapshot that produced them: navigation or DOM mutation invalidates them, so capture a new snapshot or use the state.refs returned by the last action before acting. Use screenshot coordinates only for visually located/canvas targets.',
     parameters: {
       coords: { type: 'boolean', description: 'Also print each element\'s viewport coordinates. Off by default; only useful when a vision pass is going to click a pixel position.' },
       diff: { type: 'boolean', description: 'Render only changes since this task\'s previous snapshot in the same browser session. The first diff snapshot is a full baseline; later ones are compact.' },
@@ -236,11 +239,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
                 x: { type: 'number', required: true },
                 y: { type: 'number', required: true },
                 frame: { type: 'boolean' },
-                // The page-side script computes this for every element and the tool layer
-                // passes it through. Without it in the schema, a declared
-                // additionalProperties: false rejects the whole result at run time — which is
-                // how this was found, on the very first real call, after a static review had
-                // called the change verified.
+                // The page-side script computes this for every element and the tool layer passes it
+                // through; without it in the schema additionalProperties: false rejects the whole result.
                 selector: { type: 'string' },
               },
             },
@@ -340,10 +340,11 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_a11y',
-    description: 'Read a bounded accessibility tree of interactive nodes with role (button/link/textbox/checkbox/…), accessible name, value, and states (enabled/checked/expanded/…). Prefer this over dsh_browser_snapshot to understand structure and find the right element; pass returned refs directly as target.ref; pass one back as ref to narrow a later tree to its subtree. Reaches same-origin iframes and open shadow roots; cross-origin frames and closed shadow roots stay opaque.',
+    description: 'Read a bounded accessibility tree (role, name, value, states) of interactive nodes. Prefer over dsh_browser_snapshot for page structure; pass returned refs as target.ref or as ref to scope to a subtree. Traverses same-origin iframes and open shadow roots; cross-origin frames and closed shadow roots stay opaque.',
     parameters: {
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
       maxNodes: { type: 'number', description: 'Maximum nodes (default 150, range 10-5000).' },
+      depth: { type: 'number', description: 'Maximum depth below the scoped root, matching dsh_browser_snapshot. Use with selector/ref for a bounded region read.' },
       selector: { type: 'string', description: 'CSS selector limiting the tree to matching region(s). Use this on large dynamic pages instead of reading the whole firehose.' },
       ref: { type: 'json', description: 'Snapshot/a11y ref limiting the tree to that element subtree when it has selector evidence; mutually exclusive with selector.' },
       coords: { type: 'boolean', description: 'Include each element\'s viewport coordinates. Off by default: a ref or role target needs no coordinates, and they are pure noise unless a vision pass is going to click a pixel position.' },
@@ -389,11 +390,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         selector = resolved.value
         scopeRootIndex = resolved.rootIndex
       }
+      if (args.depth !== undefined && (typeof args.depth !== 'number' || !Number.isSafeInteger(args.depth) || args.depth < 0)) throw codedError('dsh_browser_a11y:invalid_depth: depth must be a non-negative integer', 'BROWSER_A11Y_INVALID_DEPTH', 'invalid_depth')
       const result = await browser.a11y(session, {
         ...args.includeHidden === true ? { includeHidden: true } : {},
         ...args.maxNodes !== undefined ? { maxNodes: args.maxNodes } : {},
         ...selector !== undefined ? { selector } : {},
         ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
+        ...typeof args.depth === 'number' ? { depth: args.depth } : {},
       }, exec.signal)
       const projectedNodes = result.nodes.map(n => projectNode(n)) as never
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, undefined, result.mutationGeneration)
@@ -424,7 +427,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_challenge',
-    description: 'Check whether the current page is a bot wall: a human verification (CAPTCHA, slider, press-and-hold, Cloudflare Turnstile), a "Just a moment" interstitial, an access-denied/429 refusal, or a network (IP) block. Returns the kind, what to do (recovery: takeover | wait | retry | environment) and public fallback routes (site API, search results, archives). Never solve or retry a human verification: call dsh_browser_request_takeover. A blocked page (403, access denied, bot wall) is not the end of the task: try other pages of the site, its JSON/API endpoints or sitemap, search results, or archived/reader copies first, keep each value tied to its source, and report a blocker only once those routes are exhausted while delivering everything found.',
+    description: 'Check whether the current page is a bot wall: human verification (CAPTCHA, slider, Turnstile), a "Just a moment" interstitial, access-denied/429, or a network block. Returns the kind, the recovery (takeover | wait | retry | environment) and public fallback routes. Never solve a human verification: call dsh_browser_request_takeover. A blocked page is not the end of the task: try the site\'s JSON/API endpoints or sitemap, search results, or archived copies first, keep each value tied to its source, and report a blocker only once those routes are exhausted.',
     parameters: {},
     output: {
       schema: CHALLENGE_SCHEMA,
@@ -497,7 +500,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_scrape',
-    description: 'Extract structured data from a page: give the container CSS selector (item) and a field map (name -> selector, optionally selector@attr to take an attribute; a@href yields the absolute URL). Returns one object per item. Static CSS queries only — no arbitrary code runs — so it is safe on any page. Use for list pages (search results, cards, tables) instead of hand-writing page JavaScript.',
+    description: 'Extract structured items using container CSS selector (item) and field map (name -> selector or selector@attr; a@href resolves absolute URLs). Returns one object per item. Static CSS only, no page JS. Prefer over custom scripts for lists, cards, and tables.',
     parameters: {
       item: { type: 'string', required: true, description: 'CSS selector of each result container (e.g. "div.card").' },
       fields: {
@@ -626,7 +629,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_screenshot',
-    description: 'Capture a visual screenshot for visual verification or elements missing from the accessibility tree. Use snapshot/a11y refs for normal actions; screenshot coordinates are only for canvas/visual targets. PNG default, JPEG where supported; images are downscaled to at most 1280x960 and limited to 4 MiB. Web iframe screenshots are unavailable. Never solve CAPTCHAs automatically; request human takeover instead.',
+    description: 'Capture a screenshot (PNG/JPEG, max 1280x960, 4 MiB) for visual checks or canvas/non-a11y targets; use snapshot/a11y refs for normal actions. Unavailable on Web iframe. Never solve CAPTCHAs automatically; request human takeover instead.',
     parameters: {
       fullPage: { type: 'boolean', description: 'Capture the full scrollable page instead of the viewport (default false).' },
       savePath: { type: 'string', description: 'Absolute file path to also save the image to. Must resolve inside the configured downloadDir (default: the system Downloads folder, localized names such as ~/下载 included); an existing file is never overwritten.' },
@@ -725,13 +728,15 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       all: { type: 'boolean', description: 'Compatibility form: return up to 50 matches when maxResults is omitted.' },
       selector: { type: 'string', description: 'CSS selector limiting the search to matching region(s), useful on large pages.' },
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
+      output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints hits; artifact writes the full rendered result inside the task workspace; auto does that when the rendered result is large (default auto).' },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, truncated: { type: 'boolean' }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true } } },
+      schema: { type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, truncated: { type: 'boolean' }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, artifactPath: { type: 'string' }, artifactSha256: { type: 'string' }, artifactBytes: { type: 'number' } } },
       render: (_args, value) => {
         const hits = value.hits as Array<{ ref?: unknown; role?: unknown; name?: unknown; context?: unknown; x?: unknown; y?: unknown }>
-        if (hits.length === 0) return [{ type: 'text', text: 'No accessibility-tree match. Broaden the text/regex or inspect dsh_browser_a11y.' }]
-        return [{ type: 'text', text: [`${hits.length} accessibility hit(s):`, ...hits.map(hit => `  [${String(hit.ref ?? 0)}] ${String(hit.role ?? 'node')} "${String(hit.name ?? '')}" — ${String(hit.context ?? '')} @ ${String(hit.x)},${String(hit.y)}`)].join('\n') + (value.truncated === true ? '\n(truncated; use selector/maxResults or narrow the search)' : '') }]
+        if (hits.length === 0) return [{ type: 'text', text: 'No accessibility-tree match. Broaden the text/regex or inspect dsh_browser_a11y.' + artifactNote(value) }]
+        if (typeof value.artifactPath === 'string') return [{ type: 'text', text: `${hits.length} accessibility hit(s).` + artifactNote(value) }]
+        return [{ type: 'text', text: formatFindHits(hits, value.truncated === true) }]
       },
     },
     timeoutMs,
@@ -803,7 +808,9 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }
       const cited = new Set(hits.map(hit => hit.ref))
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, cited, result.mutationGeneration)
-      return { count: hits.length, ...(result.truncated === true || totalMatches > hits.length ? { truncated: true } : {}), hits }
+      const truncated = result.truncated === true || totalMatches > hits.length
+      const artifact = artifactDecision(args.output, formatFindHits(hits, truncated).length) ? await writeObservationArtifact(ctx, exec, 'find', formatFindHits(hits, truncated)) : undefined
+      return { count: hits.length, ...(truncated ? { truncated: true } : {}), hits, ...artifact }
     },
   }))
   tools.push(defineTool({
@@ -918,13 +925,14 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       let url = epoch?.url ?? ''
       if (url === '') try { url = String(await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { url = '' }
-      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', candidates.map(candidate => ({ ref: Number(candidate.ref), kind: 'control', label: String(candidate.targetText ?? '') })), epoch)
+      const generation = url === '' ? undefined : await probe<{ mutationGeneration?: number }>(browser, session, 'summary', [], exec.signal).then(summary => Number.isFinite(Number(summary.mutationGeneration)) ? Number(summary.mutationGeneration) : undefined, () => undefined)
+      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', candidates.map(candidate => ({ ref: Number(candidate.ref), kind: 'control', label: String(candidate.targetText ?? ''), ...typeof candidate.selector === 'string' && candidate.selector !== '' ? { selector: candidate.selector } : {}, ...typeof candidate.rootIndex === 'number' && candidate.rootIndex > 0 ? { rootIndex: candidate.rootIndex } : {} })), epoch, undefined, generation)
       return { status: String(result.status ?? 'not_visible'), confidence: Number(result.confidence ?? 0), candidates: candidates as never, evidence: (result.evidence ?? []) as string[] }
     },
   }))
   tools.push(defineTool({
     name: 'dsh_browser_state',
-    description: 'One compact answer to "what is on screen": URL, title, load state, requests still in flight and how long the page has been quiet, plus the counts of inputs/buttons/links, scroll position, the viewport size and device pixel ratio, current selection and the first 400 characters of visible text. Use it before a full snapshot when you only need to know where you are, and after an action to see whether the page moved at all.',
+    description: 'Compact page summary: URL, title, load state, in-flight requests/quiet time, control counts, scroll/viewport/DPR, selection, and first 400 visible chars. Use before a full snapshot or after an action to check page movement.',
     parameters: {},
     output: {
       schema: {

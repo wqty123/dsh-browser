@@ -72,6 +72,24 @@ const __dshTargetText = el => {
   const visible = __dshTargetVisibleText(el)
   return visible.trim() !== '' ? visible : __dshTargetLabelText(el)
 }
+// A positional CSS path for one element, in the same shape the snapshot/a11y selector evidence
+// uses: tag chain with :nth-of-type disambiguation, anchored at the shadow host when inside one.
+const __dshSelectorFor = el => {
+  const parts = []
+  for (let node = el; node && node.nodeType === 1 && node.tagName !== 'HTML'; node = node.parentElement) {
+    let part = String(node.tagName).toLowerCase()
+    if (node === el && node.name) part += '[name=' + JSON.stringify(node.name) + ']'
+    const parent = node.parentElement || (node.parentNode && node.parentNode.nodeType === 11 ? node.parentNode : null)
+    if (parent) {
+      const same = Array.from(parent.children).filter(child => child.tagName === node.tagName)
+      if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')'
+    }
+    parts.unshift(part)
+  }
+  if (parts.length === 0) return ''
+  const anchor = el.getRootNode && el.getRootNode().nodeType === 11 ? ':host>' : ':scope>'
+  return anchor + parts.join('>')
+}
 const __dshTargetParent = node => {
   if (node.parentElement) return node.parentElement
   if (node.parentNode && node.parentNode.host) return node.parentNode.host

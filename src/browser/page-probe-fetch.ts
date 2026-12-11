@@ -11,8 +11,15 @@ export function fetchScript(url: string, init: { readonly method?: string; reado
     const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
       const init = Object.assign({ credentials: 'same-origin' }, requested, { signal: controller.signal })
-      delete init.timeoutMs; delete init.maxBytes; const response = await fetch(new URL(${JSON.stringify(url)}, document.baseURI).href, init)
-      if ((requested.redirect === 'error') && response.status >= 300 && response.status < 400) return JSON.stringify({ errorClass: 'redirect_blocked', ok: false, status: response.status, statusText: response.statusText, url: response.url, type: response.headers.get('content-type') || '', bytes: 0, chars: 0, truncated: false, body: '' })
+      delete init.timeoutMs; delete init.maxBytes
+      // redirect:'error' cannot go straight into the fetch init: the platform rejects the whole
+      // promise with a bare TypeError, indistinguishable from a network failure. 'manual' surfaces
+      // the redirect as an opaqueredirect response instead, which is honest evidence.
+      const blockRedirect = requested.redirect === 'error'
+      if (blockRedirect) init.redirect = 'manual'
+      const response = await fetch(new URL(${JSON.stringify(url)}, document.baseURI).href, init)
+      const redirectEvidence = { redirected: response.redirected === true, pageOrigin: location.origin }
+      if (blockRedirect && (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400))) return JSON.stringify({ errorClass: 'redirect_blocked', error: 'redirect blocked: the server answered with a redirect and redirect=error was set; inspect the target before following it', ok: false, status: response.status, statusText: response.statusText, url: response.url, type: response.headers.get('content-type') || '', bytes: 0, chars: 0, truncated: false, body: '', ...redirectEvidence })
       const chunks = []; let total = 0
       if (response.body) {
         const reader = response.body.getReader()
@@ -37,7 +44,7 @@ export function fetchScript(url: string, init: { readonly method?: string; reado
           else if (/^(content-type|content-length|content-encoding|content-language|cache-control|etag|last-modified|location|retry-after)$/i.test(lower)) headers[lower] = String(value).slice(0, 300)
         })
       } catch (error) { /* opaque response headers stay unavailable */ }
-      return JSON.stringify({ ok: response.ok, status: response.status, statusText: response.statusText, url: response.url, type: response.headers.get('content-type') || '', bytes: total, chars: body.length, truncated: false, body: body, headers: headers })
+      return JSON.stringify({ ok: response.ok, status: response.status, statusText: response.statusText, url: response.url, type: response.headers.get('content-type') || '', bytes: total, chars: body.length, truncated: false, body: body, headers: headers, ...redirectEvidence })
     } catch (error) { const timeout = error && error.name === 'AbortError'
       return JSON.stringify({ errorClass: timeout ? 'timeout' : 'network_failed', error: String((error && error.message) || error), ok: false, status: 0, statusText: '', url: '', type: '', bytes: 0, chars: 0, truncated: false, body: '' })
     } finally { clearTimeout(timer) }

@@ -196,6 +196,25 @@ test('a document from an older host, with no action section, still renders', asy
   assert.ok(toggles.has('history.enabled'), 'the rest of the panel renders too')
 })
 
+test('telemetry recording is on by default and its switch writes only the telemetry field', async () => {
+  const legacy = { ...DEFAULT_SETTINGS }
+  delete legacy.telemetry
+  for (const settings of [DEFAULT_SETTINGS, legacy]) {
+    const mounted = await mount({ settings, render: false })
+    const root = await renderPanel(mounted.registration.Component, mounted.host)
+    const section = elements(root).find(node => node.type?.name === 'TelemetryDiagnostics')
+    assert.ok(section, 'the telemetry section is mounted')
+    const tree = await renderPanel(() => section.type(section.props), mounted.host)
+    const toggle = elements(tree).find(element => element.props.labelKey === 'telemetry.enabled')?.props
+    assert.ok(toggle !== undefined, 'the local-only telemetry switch is rendered')
+    assert.equal(toggle.checked, true)
+    await toggle.onChange(false)
+    const writes = mounted.host.calls.filter(call => call.init?.method === 'PUT')
+    assert.equal(writes.length, 1)
+    assert.deepEqual(JSON.parse(writes[0].init.body), { telemetry: { enabled: false } })
+  }
+})
+
 test('flipping a switch sends exactly that patch', async () => {
   const { tree, host } = await mount()
   // Element props, not the element: `h(Toggle, {…})` keeps everything on `props`.

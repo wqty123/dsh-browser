@@ -22,7 +22,7 @@
  * any user configuration.
  */
 import { createServer, connect as netConnect } from 'node:net'
-import { randomBytes, createHash } from 'node:crypto'
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { writeFileSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, dirname, isAbsolute, resolve } from 'node:path'
@@ -92,8 +92,25 @@ const queues = new Map()
  * by the plugin; an entry is dropped when its guest disappears so a closed tab can be reused.
  */
 const handles = new Map()
+const MAX_RETIRED_IDS = 4096
 const retiredHandles = new Set()
 const retiredSessions = new Set()
+
+function addBounded(set, value, max = MAX_RETIRED_IDS) {
+  if (set.has(value)) return
+  if (set.size >= max) {
+    const oldest = set.values().next().value
+    if (oldest !== undefined) set.delete(oldest)
+  }
+  set.add(value)
+}
+
+function tokensEqual(candidate, expected) {
+  if (typeof candidate !== 'string' || typeof expected !== 'string') return false
+  const left = Buffer.from(candidate, 'utf8')
+  const right = Buffer.from(expected, 'utf8')
+  return left.length === right.length && timingSafeEqual(left, right)
+}
 // Only pending URL opens participate. A passive guest lookup never cancels a navigation.
 const pendingSidebarOpens = new Map()
 // Cancels that arrived while the open's shell resolution was still in flight (the probe is
@@ -757,7 +774,7 @@ function wireHandle(wire, kind) {
 
 function retireHandle(handle) {
   handles.delete(handle)
-  retiredHandles.add(handle)
+  addBounded(retiredHandles, handle)
 }
 
 function boundGuest(handle) {
@@ -884,7 +901,7 @@ async function dispatch(request, checkCurrent, hooks) {
         catch (error) { failures.push(String(error?.message ?? error)) }
       }
     }
-    retiredSessions.add(request.handle)
+    addBounded(retiredSessions, request.handle)
     for (const [key, entry] of handles) {
       if (entry.owner === owner && entry.session === scope.session) retireHandle(key)
     }
@@ -1310,9 +1327,11 @@ export function start(api) {
   const server = createServer(socket => {
     sockets.add(socket)
     const controller = new AbortController()
-    let buffer = ''
+    const MAX_AUTHED_FRAME_BYTES = 32 * 1024 * 1024
+    const MAX_UNAUTHED_FRAME_BYTES = 64 * 1024
+    let pendingChunks = []
+    let pendingBytes = 0
     let authed = false
-    socket.setEncoding('utf8')
     const authenticationDeadline = setTimeout(() => socket.destroy(), 5_000)
     authenticationDeadline.unref?.()
     socket.on('close', () => {
@@ -1321,20 +1340,27 @@ export function start(api) {
       controller.abort(codedError('bridge-request-abandoned', 'the bridge client disconnected'))
     })
     socket.on('data', chunk => {
-      if (Buffer.byteLength(buffer, 'utf8') + Buffer.byteLength(chunk, 'utf8') > 32 * 1024 * 1024) {
+      if (pendingBytes + chunk.length > MAX_AUTHED_FRAME_BYTES) {
         socket.destroy()
         return
       }
-      buffer += chunk
-      let newline = buffer.indexOf('\n')
-      while (newline !== -1) {
-        const line = buffer.slice(0, newline).trim()
-        if (Buffer.byteLength(line, 'utf8') > (authed ? 32 * 1024 * 1024 : 64 * 1024)) {
+      let offset = 0
+      while (offset < chunk.length) {
+        const newline = chunk.indexOf(0x0a, offset)
+        if (newline === -1) break
+        const tail = chunk.subarray(offset, newline)
+        const frameBytes = pendingBytes + tail.length
+        if (frameBytes > (authed ? MAX_AUTHED_FRAME_BYTES : MAX_UNAUTHED_FRAME_BYTES)) {
           socket.destroy()
           return
         }
-        buffer = buffer.slice(newline + 1)
-        newline = buffer.indexOf('\n')
+        const frame = pendingChunks.length === 0
+          ? tail
+          : Buffer.concat([...pendingChunks, tail], frameBytes)
+        pendingChunks = []
+        pendingBytes = 0
+        offset = newline + 1
+        const line = frame.toString('utf8').trim()
         if (line === '') continue
         let request
         try { request = JSON.parse(line) } catch {
@@ -1348,7 +1374,7 @@ export function start(api) {
           return
         }
         if (!authed) {
-          if (request.token !== token) { socket.write(JSON.stringify({ ok: false, error: 'bad token' }) + '\n'); socket.destroy(); return }
+          if (!tokensEqual(request.token, token)) { socket.write(JSON.stringify({ ok: false, error: 'bad token' }) + '\n'); socket.destroy(); return }
           authed = true
           clearTimeout(authenticationDeadline)
           // The authenticating message is NOT a command: a client that sends the
@@ -1377,9 +1403,14 @@ export function start(api) {
             bridgeRequestId: request.bridgeRequestId,
           }) + '\n'))
       }
+      if (offset < chunk.length) {
+        const rest = offset === 0 ? chunk : chunk.subarray(offset)
+        pendingChunks.push(rest)
+        pendingBytes += rest.length
+      }
       // Authentication may share a TCP chunk with the first real (larger) command. Apply the
       // unauthenticated cap to that frame, not to bytes belonging to an authenticated successor.
-      if (Buffer.byteLength(buffer, 'utf8') > (authed ? 32 * 1024 * 1024 : 64 * 1024)) socket.destroy()
+      if (pendingBytes > (authed ? MAX_AUTHED_FRAME_BYTES : MAX_UNAUTHED_FRAME_BYTES)) socket.destroy()
     })
     socket.on('error', () => { /* client went away */ })
   })

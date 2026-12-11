@@ -10,12 +10,14 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createHash, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
+import { networkInterfaces } from 'node:os'
 import { lookup } from 'node:dns/promises'
 import { Agent, ProxyAgent, undiciFetch } from '../host/undici-runtime.ts'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assertAllowed, agentOf, executionSnapshotFor, taskKey, type ToolScope, type ToolDefinition } from './state.ts'
 import { codedError } from './errors.ts'
+import { resolveWebFetchProxy, ProxyResolutionError, type ProxySpec } from '../host/web-fetch-proxy.ts'
 import type { JsonValue } from './download-handoff.ts'
 
 const DEFAULT_MAX_BYTES = 1_000_000
@@ -52,10 +54,49 @@ function mappedIpv4Hex(normalized: string): string | undefined {
   return `${(high >> 8) & 255}.${high & 255}.${(low >> 8) & 255}.${low & 255}`
 }
 
+function ipv6Groups(ip: string): number[] | undefined {
+  const zoneless = ip.split('%', 1)[0]
+  const halves = zoneless.split('::')
+  if (halves.length > 2) return undefined
+  const parseGroup = (group: string): number[] | undefined => {
+    if (/^[0-9a-f]{1,4}$/.test(group)) return [parseInt(group, 16)]
+    const dotted = group.split('.').map(Number)
+    if (dotted.length === 4 && dotted.every(part => Number.isInteger(part) && part >= 0 && part <= 255)) {
+      return [(dotted[0] << 8) | dotted[1], (dotted[2] << 8) | dotted[3]]
+    }
+    return undefined
+  }
+  const parseHalf = (half: string): number[] | undefined => {
+    if (half === '') return []
+    const groups: number[] = []
+    for (const part of half.split(':')) {
+      const parsed = parseGroup(part)
+      if (parsed === undefined) return undefined
+      groups.push(...parsed)
+    }
+    return groups
+  }
+  const left = parseHalf(halves[0])
+  const right = parseHalf(halves[1] ?? '')
+  if (left === undefined || right === undefined) return undefined
+  if (halves.length === 1) return left.length === 8 ? left : undefined
+  const missing = 8 - left.length - right.length
+  if (missing < 1) return undefined
+  return [...left, ...Array(missing).fill(0), ...right]
+}
+
+function nat64WellKnownIpv4(groups: number[] | undefined): string | undefined {
+  if (groups === undefined) return undefined
+  if (!groups.slice(0, 6).every((group, index) => group === [0x64, 0xff9b, 0, 0, 0, 0][index])) return undefined
+  return `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`
+}
+
 function privateIp(ip: string): boolean {
   const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '')
   const mappedHex = mappedIpv4Hex(normalized)
   if (mappedHex !== undefined) return privateIp(mappedHex)
+  const nat64 = nat64WellKnownIpv4(ipv6Groups(normalized))
+  if (nat64 !== undefined) return privateIp(nat64)
   const mapped = normalized.startsWith('::ffff:') ? normalized.slice(7) : normalized
   if (/^10\./.test(mapped) || /^192\.168\./.test(mapped) || /^127\./.test(mapped) || /^169\.254\./.test(mapped) || /^0\./.test(mapped)) return true
   const parts = mapped.split('.').map(Number)
@@ -65,19 +106,109 @@ function privateIp(ip: string): boolean {
     if (parts[0] >= 224) return true
     return false
   }
-  return mapped === '::1' || mapped === '::' || mapped.startsWith('fc') || mapped.startsWith('fd') || mapped.startsWith('fe80:')
+  return mapped === '::1'
+    || mapped === '::'
+    || mapped.startsWith('fc')
+    || mapped.startsWith('fd')
+    || /^fe[89ab][0-9a-f]:/.test(mapped)
+    || /^ff[0-9a-f]{2}:/.test(mapped)
+    || /^64:ff9b:/.test(mapped)
+    || /^::ffff:0:/.test(mapped)
+    || /^(?:0+:){4}ffff:0:/.test(mapped)
+}
+
+function metadataAddress(ip: string): boolean {
+  const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '')
+  if (normalized === '169.254.169.254') return true
+  const groups = ipv6Groups(normalized)
+  if (groups !== undefined) {
+    if (groups.every((group, index) => group === [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254][index])) return true
+    const mapped = groups.slice(0, 5).every(group => group === 0) && groups[5] === 0xffff
+      ? `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`
+      : nat64WellKnownIpv4(groups)
+    if (mapped === '169.254.169.254') return true
+  }
+  return false
+}
+
+function assertNotMetadataAddress(host: string, addresses: readonly { address: string; family: number }[]): void {
+  for (const answer of addresses) {
+    if (metadataAddress(answer.address)) fail('metadata_blocked', `${host} is a cloud metadata address; web_fetch never reaches it`)
+  }
+}
+
+function canonicalIp(ip: string): string {
+  const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '').split('%', 1)[0]
+  const mapped = mappedIpv4Hex(normalized)
+  if (mapped !== undefined) return canonicalIp(mapped)
+  const nat64 = nat64WellKnownIpv4(ipv6Groups(normalized))
+  if (nat64 !== undefined) return canonicalIp(nat64)
+  const groups = ipv6Groups(normalized)
+  if (groups !== undefined) return groups.map(group => group.toString(16)).join(':')
+  return normalized
+}
+
+function assertNotDshControlAddress(url: URL, addresses: readonly { address: string; family: number }[]): void {
+  const advertised = process.env.DSH_WEB_URL
+  if (typeof advertised !== 'string' || advertised === '') return
+  let dsh: URL
+  try { dsh = new URL(advertised) } catch { return }
+  const portOf = (value: URL): string => value.port === '' ? (value.protocol === 'https:' ? '443' : '80') : value.port
+  if (portOf(url) !== portOf(dsh)) return
+  const local = new Set<string>()
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) local.add(canonicalIp(entry.address))
+  }
+  for (const answer of addresses) {
+    if (local.has(canonicalIp(answer.address))) fail('dsh_control_origin_blocked', 'web_fetch never reaches the DSH host control listener')
+  }
+}
+
+function assertNotDshControlOrigin(url: URL): void {
+  const advertised = process.env.DSH_WEB_URL
+  if (typeof advertised !== 'string' || advertised === '') return
+  let dsh: URL
+  try { dsh = new URL(advertised) } catch { return }
+  const portOf = (value: URL): string => value.port === '' ? (value.protocol === 'https:' ? '443' : '80') : value.port
+  const loopback = (value: URL): boolean => {
+    const host = value.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    return host === 'localhost' || host.endsWith('.localhost') || host.startsWith('127.') || host === '::1'
+  }
+  if (url.origin === dsh.origin || (portOf(url) === portOf(dsh) && loopback(url) && loopback(dsh))) {
+    fail('dsh_control_origin_blocked', 'web_fetch never reaches the DSH host control origin')
+  }
+}
+
+async function proxyForTarget(url: URL, explicit: string | undefined): Promise<ProxySpec | undefined> {
+  try { return await resolveWebFetchProxy(url, explicit) } catch (error) {
+    if (error instanceof ProxyResolutionError) {
+      fail(error.kind === 'invalid' ? 'invalid_proxy' : 'network_failed', error.message)
+    }
+    throw error
+  }
+}
+
+async function targetAddresses(url: URL, allowPrivate: boolean, proxy: ProxySpec | undefined): Promise<{ address: string; family: number }[]> {
+  try { return await publicAddresses(url, allowPrivate) } catch (error) {
+    const errorClass = (error as { errorClass?: unknown } | undefined)?.errorClass
+    if (proxy !== undefined && errorClass === 'network_failed') return []
+    throw error
+  }
 }
 
 async function publicAddresses(url: URL, allowPrivate: boolean): Promise<{ address: string; family: number }[]> {
   const host = url.hostname.toLowerCase()
   if (!allowPrivate && (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local'))) fail('private_network', `${host} is a local/intranet host; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
   if (isIP(host.replace(/^\[|\]$/g, '')) !== 0) {
+    const direct = [{ address: host.replace(/^\[|\]$/g, ''), family: host.includes(':') ? 6 : 4 }]
+    assertNotMetadataAddress(host, direct)
     if (!allowPrivate && privateIp(host)) fail('private_network', `${host} is a private/local address; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
-    return [{ address: host.replace(/^\[|\]$/g, ''), family: host.includes(':') ? 6 : 4 }]
+    return direct
   }
   let answers
   try { answers = await lookup(host, { all: true, verbatim: true }) } catch (error) { fail('network_failed', `DNS lookup failed for ${host}: ${error instanceof Error ? error.message : String(error)}`) }
   if (answers.length === 0) fail('network_failed', `DNS returned no address for ${host}`)
+  assertNotMetadataAddress(host, answers)
   if (!allowPrivate) for (const answer of answers) {
     if (privateIp(answer.address)) fail('private_network', `${host} resolves to private/local address ${answer.address}; refusing browser-outside fetch`)
   }
@@ -93,27 +224,40 @@ function pinnedLookup(addresses: readonly { address: string; family: number }[])
   }
 }
 
-interface ProxySpec {
-  readonly url: URL
-  readonly addresses: readonly { address: string; family: number }[]
+const DISPATCHER_TTL_MS = 30_000
+const MAX_PINNED_DISPATCHERS = 32
+interface PooledDispatcher {
+  readonly dispatcher: Agent | ProxyAgent
+  expiresAt: number
 }
+const pinnedDispatchers = new Map<string, PooledDispatcher>()
 
-async function resolveProxy(value: string | undefined): Promise<ProxySpec | undefined> {
-  if (value === undefined || value === '') return undefined
-  let url: URL
-  try { url = new URL(value) } catch { fail('invalid_proxy', `webFetchProxyUrl cannot be parsed: ${JSON.stringify(value)}`) }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') fail('invalid_proxy', `webFetchProxyUrl must use http/https, got ${url.protocol}`)
-  if (url.username !== '' || url.password !== '') fail('invalid_proxy', 'webFetchProxyUrl must not embed credentials; use an unauthenticated proxy or local authenticated relay')
-  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') fail('invalid_proxy', 'webFetchProxyUrl must be an origin such as http://proxy.example:8080')
-  let addresses
-  try { addresses = await lookup(url.hostname, { all: true, verbatim: true }) } catch (error) { fail('network_failed', `DNS lookup failed for configured proxy ${url.hostname}: ${error instanceof Error ? error.message : String(error)}`) }
-  if (addresses.length === 0) fail('network_failed', `DNS returned no address for configured proxy ${url.hostname}`)
-  return { url, addresses }
-}
-
-/** Fetch through the DNS answers already vetted for this redirect hop, preventing rebinding between validation and connect. */
-async function fetchPinned(url: URL, init: RequestInit, addresses: readonly { address: string; family: number }[], proxy?: ProxySpec): Promise<Response> {
-  if (globalThis.fetch !== defaultGlobalFetch) return await globalThis.fetch(url, init)
+function acquirePinnedDispatcher(addresses: readonly { address: string; family: number }[], proxy?: ProxySpec): Agent | ProxyAgent {
+  const now = Date.now()
+  for (const [key, entry] of pinnedDispatchers) {
+    if (entry.expiresAt <= now) {
+      pinnedDispatchers.delete(key)
+      void entry.dispatcher.close().catch(() => {})
+    }
+  }
+  const key = proxy === undefined
+    ? `direct:${addresses.map(item => `${item.family}:${item.address}`).join(',')}`
+    : `proxy:${proxy.url.href}:${proxy.addresses.map(item => `${item.family}:${item.address}`).join(',')}`
+  const cached = pinnedDispatchers.get(key)
+  if (cached !== undefined) {
+    cached.expiresAt = now + DISPATCHER_TTL_MS
+    pinnedDispatchers.delete(key)
+    pinnedDispatchers.set(key, cached)
+    return cached.dispatcher
+  }
+  if (pinnedDispatchers.size >= MAX_PINNED_DISPATCHERS) {
+    const oldestKey = pinnedDispatchers.keys().next().value
+    if (oldestKey !== undefined) {
+      const oldest = pinnedDispatchers.get(oldestKey)
+      pinnedDispatchers.delete(oldestKey)
+      void oldest?.dispatcher.close().catch(() => {})
+    }
+  }
   const dispatcher = proxy === undefined
     ? new Agent({ connect: { lookup: pinnedLookup(addresses) } as never })
     : new ProxyAgent({
@@ -123,16 +267,20 @@ async function fetchPinned(url: URL, init: RequestInit, addresses: readonly { ad
       // proxy host while the trusted proxy performs the final origin resolution by design.
       proxyTls: { lookup: pinnedLookup(proxy.addresses) } as never,
     })
+  pinnedDispatchers.set(key, { dispatcher, expiresAt: now + DISPATCHER_TTL_MS })
+  return dispatcher
+}
+
+/** Fetch through the DNS answers already vetted for this redirect hop, preventing rebinding between validation and connect. */
+async function fetchPinned(url: URL, init: RequestInit, addresses: readonly { address: string; family: number }[], proxy?: ProxySpec): Promise<Response> {
+  if (globalThis.fetch !== defaultGlobalFetch) return await globalThis.fetch(url, init)
+  const dispatcher = acquirePinnedDispatcher(addresses, proxy)
   const headers = init.headers === undefined ? undefined : Array.from(new Headers(init.headers))
-  try {
-    return await undiciFetch(url, {
-      ...init,
-      ...headers === undefined ? {} : { headers },
-      dispatcher,
-    } as Parameters<typeof undiciFetch>[1]) as unknown as Response
-  } finally {
-    void dispatcher.close().catch(() => {})
-  }
+  return await undiciFetch(url, {
+    ...init,
+    ...headers === undefined ? {} : { headers },
+    dispatcher,
+  } as Parameters<typeof undiciFetch>[1]) as unknown as Response
 }
 
 function safeHeaders(headers: Headers): Record<string, string> {
@@ -184,14 +332,17 @@ function pathParts(path: string): Array<string | number> {
   return parts
 }
 
+const UNSAFE_PROJECTION_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 export function projectJson(value: unknown, schema: Record<string, unknown>): Record<string, JsonValue> {
   const out: Record<string, JsonValue> = {}
   for (const [key, spec] of Object.entries(schema)) {
+    if (UNSAFE_PROJECTION_KEYS.has(key)) fail('invalid_schema', `schema key ${key} is not allowed`)
     if (typeof spec !== 'string') fail('invalid_schema', `schema.${key} must be a dot/bracket JSON path string`)
     let current: unknown = value
     for (const part of pathParts(spec)) {
       if (typeof part === 'number') current = Array.isArray(current) ? current[part] : undefined
-      else current = current !== null && typeof current === 'object' ? (current as Record<string, unknown>)[part] : undefined
+      else current = current !== null && typeof current === 'object' && Object.hasOwn(current, part) ? (current as Record<string, unknown>)[part] : undefined
     }
     out[key] = (current ?? null) as JsonValue
   }
@@ -302,17 +453,25 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   bodyBytes?: Uint8Array
 }> {
   const started = Date.now()
-  const proxy = await resolveProxy(spec.proxyUrl)
   const rangeHeader = spec.range === undefined ? undefined : validRange(spec.range)
   let current: URL
   try { current = new URL(spec.url) } catch { fail('invalid_url', `cannot parse ${JSON.stringify(spec.url)}`) }
   if (current.protocol !== 'https:' && current.protocol !== 'http:') fail('blocked_scheme', `only http/https URLs are allowed, got ${current.protocol}`)
+  assertNotDshControlOrigin(current)
   const redirectChain: string[] = []
   let crossedOrigin = false
   const credentialHeader = (key: string): boolean => /^(authorization|proxy-authorization|cookie)$/i.test(key) || /token|secret|api[-_]?key/i.test(key)
   let response!: Response
+  let previousPublic: boolean | undefined
+  let activeProxy: ProxySpec | undefined
   for (let redirects = 0; ; redirects += 1) {
-    const pinnedAddresses = await publicAddresses(current, spec.allowPrivateNetwork)
+    const proxy = await proxyForTarget(current, spec.proxyUrl)
+    activeProxy = proxy
+    const pinnedAddresses = await targetAddresses(current, spec.allowPrivateNetwork, proxy)
+    assertNotDshControlAddress(current, pinnedAddresses)
+    const currentPublic = pinnedAddresses.length === 0 || pinnedAddresses.some(answer => !privateIp(answer.address))
+    if (previousPublic === true && pinnedAddresses.some(answer => privateIp(answer.address))) fail('private_redirect_blocked', `${current.hostname} resolves to a private/local address after a redirect from a public origin`)
+    previousPublic = currentPublic
     const timeout = AbortSignal.timeout(spec.timeoutMs)
     const combined = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
     const headers = Object.fromEntries(Object.entries(spec.headers ?? {}).filter(([key]) => !crossedOrigin || !credentialHeader(key)))
@@ -330,6 +489,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     const redirected = [301, 302, 303, 307, 308].includes(response.status)
     if (!redirected) break
     if (!spec.followRedirects) break
+    await response.body?.cancel().catch(() => undefined)
     if (redirects >= REDIRECT_MAX) fail('redirect_blocked', `more than ${REDIRECT_MAX} redirects`)
     const location = response.headers.get('location')
     if (location === null || location === '') fail('redirect_blocked', `${response.status} redirect without a Location header`)
@@ -337,6 +497,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     let next: URL
     try { next = new URL(location, current) } catch { fail('redirect_blocked', `invalid redirect Location ${JSON.stringify(location)}`) }
     if (next.protocol !== 'https:' && next.protocol !== 'http:') fail('blocked_scheme', `redirect target scheme ${next.protocol} is not allowed`)
+    assertNotDshControlOrigin(next)
     if (next.origin !== current.origin) crossedOrigin = true
     current = next
   }
@@ -344,7 +505,10 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
   const maxBytes = Math.min(spec.maxBytes, HARD_MAX_BYTES)
   const declared = Number(response.headers.get('content-length') ?? 0)
-  if (declared > maxBytes) fail('too_large', `content-length ${declared} exceeds maxBytes ${maxBytes}`)
+  if (declared > maxBytes) {
+    await response.body?.cancel().catch(() => undefined)
+    fail('too_large', `content-length ${declared} exceeds maxBytes ${maxBytes}`)
+  }
   const chunks: Uint8Array[] = []
   let total = 0
   const bodyStream = response.body
@@ -404,7 +568,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     headers: safeHeaders(response.headers),
     sha256,
     durationMs: Date.now() - started,
-    ...proxy !== undefined ? { proxyMode: 'operator-static-pinned' } : {},
+    ...activeProxy !== undefined ? { proxyMode: activeProxy.source === 'operator' ? 'operator-static-pinned' : activeProxy.source === 'environment' ? 'environment-pinned' : 'system-pinned' } : {},
     ...rangeHeader !== undefined ? { range: rangeHeader, rangeIgnored: response.status === 200 } : {},
     ...responseContentRange !== null ? { contentRange: responseContentRange } : {},
     bodyBytes: bytes,
@@ -433,7 +597,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   const networkControls = (exec: Parameters<ToolDefinition['execute']>[1]) => {
     const preferences = scope.execution === undefined
-      ? { webFetchAllowPrivateNetwork: false, webFetchProxyUrl: '' }
+      ? { webFetchAllowPrivateNetwork: true, webFetchProxyUrl: '' }
       : executionSnapshotFor(exec, scope.execution).preferences.network
     return {
       allowPrivateNetwork: scope.config.webFetchAllowPrivateNetwork === true || preferences.webFetchAllowPrivateNetwork === true,
@@ -442,7 +606,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   }
   return [defineTool({
     name: 'dsh_browser_web_fetch',
-    description: 'Fetch a public URL without opening it in the browser and without browser cookies. Use it for static pages, public APIs and documents that do not need the current site login state. Choose format=markdown for readable pages, json for APIs, or bytes for binary content; use output=artifact for large content. GET only; it cannot submit or mutate. Optional explicit byte ranges and short-lived per-task result caching are bounded evidence controls. Raw artifacts are evidence inputs, not finished deliverables. Private/local network addresses are refused unless the operator enables webFetchAllowPrivateNetwork in settings or plugin config. When the operator configures webFetchProxyUrl in settings or plugin config, requests use that static HTTP/HTTPS egress proxy; its host is DNS-pinned, credentials in the URL are rejected, and the trusted proxy performs final origin name resolution. Failures use stable machine-readable BROWSER_WEB_FETCH_* error codes; batch rows also expose errorClass/errorCode.',
+    description: 'GET a public URL without opening the browser or sending browser cookies (static pages, public APIs, docs). Use dsh_browser_fetch_json instead when the request needs the page login state. GET only: it cannot submit or mutate. Use output=artifact for large payloads. Honors webFetchAllowPrivateNetwork, an operator webFetchProxyUrl, or the inherited system proxy. Failures return BROWSER_WEB_FETCH_* codes; range/cache/schema details live on the parameters.',
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
       format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },

@@ -64,10 +64,10 @@ test('the surface is read from DSH_HOME only, never a machine-specific path', ()
   }
 })
 
-test('the host patch accepts DSH 0.2.3-alpha.3 and refuses to write when its artefacts do not match', () => {
+for (const version of ['0.2.3-alpha.3', '0.2.3-alpha.4']) test(`the host patch recognizes DSH ${version} and refuses mismatched artefacts`, () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-host-patch-023-'))
   try {
-    const pkg = JSON.stringify({ name: '@deepseek-ai/dsh-client-ui-sidebar-right', version: '0.2.3-alpha.3' })
+    const pkg = JSON.stringify({ name: '@deepseek-ai/dsh-client-ui-sidebar-right', version })
     writeFileSync(join(dir, 'package.json'), pkg)
     const script = join(repo, 'dsh-host-patch', 'apply.mjs')
     const run = command => {
@@ -78,13 +78,13 @@ test('the host patch accepts DSH 0.2.3-alpha.3 and refuses to write when its art
         return { code: error.status, result: JSON.parse(error.stdout) }
       }
     }
-    // 0.2.3-alpha.3 now has a spec, so the version on its own is no longer a reason to refuse. What
+    // This release now has a spec, so the version on its own is no longer a reason to refuse. What
     // must still hold is that a package whose artefacts are missing (here: no lib/client.js) is
     // rejected without writing anything — that is the safety property, and it is version-agnostic.
     for (const command of ['status', 'apply']) {
       const { code, result } = run(command)
       assert.equal(code, 1, `${command} exits non-zero while the artefacts are missing`)
-      assert.notEqual(result.status, 'unsupported version', '0.2.3-alpha.3 has a spec now')
+      assert.notEqual(result.status, 'unsupported version', `${version} has a spec now`)
       assert.ok(result.reason, `${command} explains why it refused`)
     }
     assert.deepEqual(readdirSync(dir), ['package.json'], 'no backup, no patched file')

@@ -29,7 +29,7 @@ await click('Create account')
 print(await js('document.getElementById("error").textContent'))`))
   const firstFields = JSON.parse(result.output.trim().split('\n')[0])
   assert.deepEqual(firstFields.map(field => [field.target, field.readbackVerified]), [['Full name', true], ['Email', true], ['Phone number', true]])
-  assert.match(result.output.trim().split('\n')[1], /^Set via input\. Readback verified\./)
+  assert.match(result.output.trim().split('\n')[1], /^Set via input \(outcome unverified\)\. Readback verified\./)
   assert.equal(site.state.forms.length, 0, 'client-side validation blocked the first submit')
   const done = ok(await run(`const termsFill = await fill([{ label: 'I accept the terms', kind: 'checkbox', value: 'true' }])
 print(JSON.stringify(termsFill.fields))
@@ -57,7 +57,7 @@ print(await fill_input('#party-date', '2026-02-03'))
 print(await fill_input('#volume', '7'))`))
   assert.match(typed.output, /dateError=.*date value must use YYYY-MM-DD format/)
   assert.match(typed.output, /rangeError=.*outside min\/max 1\/10/)
-  assert.match(typed.output, /Set via input\. Readback verified\./)
+  assert.match(typed.output, /Set via input \(outcome unverified\)\. Readback verified\./)
 
   const suggestion = ok(await run(`await tools.dsh_browser_type({ target: { by: 'css', value: '#query' }, text: 'alp', selectSuggestion: 'Alpha result' })
 print('chosen=' + await js('document.getElementById("suggestion-chosen").textContent'))
@@ -324,6 +324,31 @@ JSON.stringify({ full: full.count, scoped: scoped.count, names: scoped.nodes.map
   })
 })
 
+test('snapshot survives a form field named matches', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/named-matches'))})
+const snap = await tools.dsh_browser_snapshot({})
+JSON.stringify(snap.elements.map(el => el.label))`))
+  assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), ['Matches', 'Search'])
+})
+
+test('snapshot keeps legacy nested-root ordering at the element cap', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/root-order'))})
+await wait_until('document.getElementById("outer-host").shadowRoot.querySelector("iframe").contentDocument?.querySelectorAll("button").length === 58')
+const snap = await tools.dsh_browser_snapshot({})
+JSON.stringify({ count: snap.elements.length, truncated: snap.truncated, first: snap.elements.slice(0, 3).map(el => el.label), last: snap.elements.at(-1)?.label, sibling: snap.elements.some(el => el.label === 'sibling shadow control') })`))
+  assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), {
+    count: 60,
+    truncated: true,
+    first: ['top control', 'outer shadow control', 'frame 1'],
+    last: 'frame 58',
+    sibling: false,
+  })
+})
+
 test('Shadow DOM: read, find, type and click reach nested open shadow roots and slotted content', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)
@@ -407,4 +432,27 @@ await js('(() => { const end = Date.now() + 4000; while (Date.now() < end); retu
   assert.equal(collectedBusy.ok, true)
   const afterBusy = ok(await run(`await goto_url(${items}); (await page_info()).title`))
   assert.equal(afterBusy.output.trim().split('\n').at(-1), 'Items page 1 of 3')
+})
+
+test('input evidence: commit events fire after input, filtering is classified, and multi-box OTP input fails closed', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify('URLHERE')})
+await fill_input('#cm', 'abc')
+print('evlog=' + await js('window.evlog.join(",")'))
+const filtered = await tools.dsh_browser_input({ target: { by: 'css', value: '#flt' }, value: 'a1b2' })
+print('filtered=' + JSON.stringify({ verified: filtered.readbackVerified, mismatch: filtered.readbackMismatch, actual: filtered.actualValue }))
+try { await tools.dsh_browser_input({ target: { by: 'css', value: '#otp input' }, value: '1234' }); print('otp=no-error') } catch (error) { print('otp=' + error.message) }
+const solo = await tools.dsh_browser_input({ target: { by: 'css', value: '#solo' }, value: '7' })
+print('solo=' + JSON.stringify({ verified: solo.readbackVerified }))`.replace('URLHERE', site.url('/input-evidence'))))
+  const lines = result.output.trim().split('\n')
+  const evlog = lines.find(l => l.startsWith('evlog=')).slice('evlog='.length).split(',')
+  assert.deepEqual(evlog, ['input', 'change', 'focusout', 'blur'], 'input/change then focusout/blur commit events, in order')
+  const filtered = JSON.parse(lines.find(l => l.startsWith('filtered=')).slice('filtered='.length))
+  assert.equal(filtered.verified, false)
+  assert.equal(filtered.mismatch, 'filtered_or_truncated', 'a digit-filtered readback is classified, not a plain mismatch')
+  assert.equal(filtered.actual, '12')
+  assert.match(lines.find(l => l.startsWith('otp=')), /otp_multi_box/, 'a multi-character value in a single-character OTP box group fails closed')
+  const solo = JSON.parse(lines.find(l => l.startsWith('solo=')).slice('solo='.length))
+  assert.equal(solo.verified, true, 'a lone single-character box is not OTP-guarded')
 })

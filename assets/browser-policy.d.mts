@@ -68,6 +68,8 @@ export const WEB_BROWSER_SANDBOX: string
 export const RELAXED_BROWSER_SANDBOX: string
 export const COMPAT_REPORT_ROUTE: string
 export const AUDIT_ROUTE: string
+export const TELEMETRY_PREVIEW_ROUTE: string
+export const TELEMETRY_UPLOAD_ROUTE: string
 export const RUNTIME_STATUS_ROUTE: string
 export const RUNTIME_PROVISION_ROUTE: string
 export const SHORTCUTS_ROUTE: string

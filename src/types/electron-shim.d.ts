@@ -12,6 +12,7 @@ declare module 'electron' {
     attach(version: string): void
     detach(): void
     sendCommand(method: string, params?: Record<string, unknown>): Promise<unknown>
+    on(event: 'message', listener: (event: unknown, method: string, params: unknown) => void): void
   }
   export interface DownloadItem {
     setSavePath(path: string): void
@@ -38,6 +39,8 @@ declare module 'electron' {
   export interface Session {
     getPreloads(): string[]
     setPreloads(preloads: string[]): void
+    getUserAgent(): string
+    setUserAgent(userAgent: string): void
     once(event: 'will-download', listener: (event: Event, item: DownloadItem) => void): void
     readonly cookies: {
       get(filter: Record<string, unknown>): Promise<Cookie[]>

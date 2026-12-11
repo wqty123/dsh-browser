@@ -28,7 +28,7 @@ function makeHost() {
           if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 }
           if (method === 'Runtime.evaluate') {
             const expression = params.expression ?? ''
-            if (expression === 'document.readyState') return { result: { value: 'complete' } }
+            if (expression === 'document.readyState' || expression.includes('DOMContentLoaded')) return { result: { value: 'complete' } }
             if (expression.includes('document.title')) return { result: { value: 'https://example.com/\u0000Example' } }
             return { result: { value: { ok: true } } }
           }

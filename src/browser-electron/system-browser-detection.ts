@@ -398,18 +398,18 @@ export class CdpClient {
   }
 
   /** Route one CDP message to its waiter. */
-  private readonly eventListeners = new Set<(method: string, params: unknown) => void>()
+  private readonly eventListeners = new Set<(method: string, params: unknown, sessionId?: string) => void>()
 
   /** Receive the browser's own CDP events (those without a command id). */
-  onEvent(listener: (method: string, params: unknown) => void): void { this.eventListeners.add(listener) }
+  onEvent(listener: (method: string, params: unknown, sessionId?: string) => void): void { this.eventListeners.add(listener) }
 
   private onMessage(raw: string): void {
-    let message: { id?: number; method?: string; params?: unknown; result?: unknown; error?: { message?: string } }
+    let message: { id?: number; method?: string; params?: unknown; sessionId?: string; result?: unknown; error?: { message?: string } }
     try { message = JSON.parse(raw) } catch { return }
     if (message.id === undefined) {
       const targetId = message.method === 'Target.targetDestroyed' ? (message.params as { targetId?: unknown } | undefined)?.targetId : undefined
       if (typeof targetId === 'string') this.destroyedTargets.add(targetId)
-      if (typeof message.method === 'string') for (const listener of this.eventListeners) listener(message.method, message.params)
+      if (typeof message.method === 'string') for (const listener of this.eventListeners) listener(message.method, message.params, message.sessionId)
       return
     }
     const entry = this.pending.get(message.id)

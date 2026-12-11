@@ -52,7 +52,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           urlOk = want.origin === got.origin && href.startsWith(wantUrl)
         } catch { urlOk = false }
       }
-      const visibleText = (() => {
+      const visibleText = (wantText === '' && wantGone === '') ? '' : (() => {
         const parts = []
         const visit = (doc) => {
           if (doc.body) parts.push(String(doc.body.innerText || ''))
@@ -195,7 +195,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const probeMutationGeneration = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.mutationGeneration === 'number' ? value.mutationGeneration : null } catch { return null } }
       const beforeMutationGeneration = probeMutationGeneration()
       const SELECTOR = 'input, textarea, select, button, a[href], [role="button"], [role="searchbox"], [contenteditable="true"]'
-      const rootIndexes = new Map(__dshRoots().map((root, index) => [root, index]))
+      const roots = __dshRoots()
+      const rootIndexes = new Map(roots.map((root, index) => [root, index]))
       const rootIndexFor = el => rootIndexes.get(el.getRootNode())
       const els = []
       const seen = new Set()
@@ -204,7 +205,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         seen.add(doc)
         const hosts = []
         for (const el of doc.querySelectorAll('*')) {
-          if (el.matches(SELECTOR)) els.push({ el, inFrame })
+          if (Element.prototype.matches.call(el, SELECTOR)) els.push({ el, inFrame })
           if (el.shadowRoot) hosts.push({ doc: el.shadowRoot, inFrame })
           if (el.tagName === 'IFRAME') {
             try { const d = el.contentDocument; if (d) hosts.push({ doc: d, inFrame: true }) } catch { /* cross-origin */ }
@@ -216,8 +217,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
       // Absolute viewport coordinates in the TOP document: iframe content is
       // offset by each ancestor iframe's rect, so coordinate clicks land on
       // the right element no matter which frame it lives in.
-      const absRect = (el, doc) => {
-        const r = el.getBoundingClientRect()
+      const absRect = (el, doc, rect) => {
+        const r = rect || el.getBoundingClientRect()
         let x = r.x, y = r.y
         let d = doc
         while (d && d.defaultView && d.defaultView.frameElement) {
@@ -234,8 +235,15 @@ export abstract class ProviderObservation extends ProviderNavigation {
           if (node === el && node.name) part += '[name=' + JSON.stringify(node.name) + ']'
           const parent = node.parentElement || (node.parentNode && node.parentNode.nodeType === 11 ? node.parentNode : null)
           if (parent) {
-            const same = Array.from(parent.children).filter(child => child.tagName === node.tagName)
-            if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')'
+            let count = 0
+            let index = 0
+            for (let sibling = parent.firstElementChild; sibling; sibling = sibling.nextElementSibling) {
+              if (sibling.tagName === node.tagName) {
+                count += 1
+                if (sibling === node) index = count
+              }
+            }
+            if (count > 1) part += ':nth-of-type(' + index + ')'
           }
           parts.unshift(part)
         }
@@ -244,10 +252,11 @@ export abstract class ProviderObservation extends ProviderNavigation {
         return anchor + parts.join('>')
       }
       const out = []
-      const scopeSearchRoots = typeof scopeRootIndex === 'number' && Number.isInteger(scopeRootIndex) && scopeRootIndex >= 0 ? __dshRoots().slice(scopeRootIndex, scopeRootIndex + 1) : __dshRoots()
-      const scopes = scopeSelector === '' ? [document] : scopeSearchRoots.flatMap(root => [...root.querySelectorAll(scopeSelector)])
-      if (scopeSelector !== '' && scopes.length === 0) return { url, title, elements: [], truncated: false, note: 'snapshot selector matched no region; re-observe or broaden selector' }
-      const inScope = el => scopes.some(root => root === document ? true : root === el || root.contains(el) || depthWithin(el, root) >= 0 || (root.contentDocument && el.ownerDocument === root.contentDocument))
+      const hasScope = scopeSelector !== ''
+      const hasDepthLimit = typeof depthLimit === 'number'
+      const scopeSearchRoots = typeof scopeRootIndex === 'number' && Number.isInteger(scopeRootIndex) && scopeRootIndex >= 0 ? roots.slice(scopeRootIndex, scopeRootIndex + 1) : roots
+      const scopes = !hasScope ? [document] : scopeSearchRoots.flatMap(root => [...root.querySelectorAll(scopeSelector)])
+      if (hasScope && scopes.length === 0) return { url, title, elements: [], truncated: false, note: 'snapshot selector matched no region; re-observe or broaden selector' }
       const depthWithin = (el, root) => {
         const stop = root === document ? el.ownerDocument.documentElement : root
         let depth = 0, node = el
@@ -257,12 +266,15 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         return node === stop ? depth : -1
       }
+      const inScope = el => scopes.some(root => root === document ? true : root === el || root.contains(el) || depthWithin(el, root) >= 0 || (root.contentDocument && el.ownerDocument === root.contentDocument))
       for (const { el, inFrame } of els) {
         if (out.length >= cap) break
-        if (!inScope(el)) continue
-        const scope = scopes.find(root => root === document ? true : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument))
-        const scopedDepth = scope === undefined ? -1 : depthWithin(el, scope)
-        if (typeof depthLimit === 'number' && (scopedDepth < 0 || scopedDepth > depthLimit)) continue
+        if (hasScope && !inScope(el)) continue
+        if (hasDepthLimit) {
+          const scope = hasScope ? scopes.find(root => root === document ? true : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument)) : document
+          const scopedDepth = scope === undefined ? -1 : depthWithin(el, scope)
+          if (scopedDepth < 0 || scopedDepth > depthLimit) continue
+        }
         const r = el.getBoundingClientRect()
         // Cheap layout check first; only force style recalc when it passes.
         if (r.width < 4 || r.height < 4) continue
@@ -282,7 +294,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         const label = (el.getAttribute('aria-label') || el.placeholder || el.textContent || imageAlt
           || (el.tagName === 'INPUT' && String(el.type || '').toLowerCase() === 'password' ? '' : el.value) || el.name || el.id || '').toString().replace(/\\s+/g, ' ').trim().slice(0, ${String(SNAPSHOT_LABEL_MAX)})
         if (!label && kind !== 'link') continue
-        const a = absRect(el, el.ownerDocument)
+        const a = absRect(el, el.ownerDocument, r)
         out.push({
           ref: out.length + 1,
           kind,
@@ -398,6 +410,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const maxNodes = ${String(maxNodes)}
       const scopeSelector = ${JSON.stringify(selector ?? '')}
       const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
+      const depthLimit = ${JSON.stringify(request.depth ?? null)}
       const probeMutationGeneration = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.mutationGeneration === 'number' ? value.mutationGeneration : null } catch { return null } }
       const beforeMutationGeneration = probeMutationGeneration()
       const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE'])
@@ -527,6 +540,28 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         return d
       }
+      // parentElement stops at every shadow/iframe boundary, so a control just inside one would
+      // measure depth zero wherever the scope root is. The scoped limit climbs across boundaries
+      // instead — through the shadow host or the frame element, exactly like the walk descends.
+      const scopedDepthOf = (el, stopAt) => {
+        let d = 0
+        let node = el
+        while (node && node !== stopAt && d < 1000) {
+          let parent = node.parentElement
+          if (!parent) {
+            const root = typeof node.getRootNode === 'function' ? node.getRootNode() : null
+            parent = root && root.nodeType === 11 ? root.host : null
+          }
+          if (!parent) {
+            const doc = node.ownerDocument
+            parent = doc && doc.defaultView && doc.defaultView.frameElement ? doc.defaultView.frameElement : null
+          }
+          if (!parent) break
+          node = parent
+          d += 1
+        }
+        return d
+      }
       const absRect = (el, doc) => {
         const r = el.getBoundingClientRect()
         let x = r.x, y = r.y
@@ -558,6 +593,11 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const consider = (el, inFrame, baseDepth, stopAt) => {
         if (out.length >= maxNodes || emitted.has(el)) return
         if (SKIP.has(el.tagName)) return
+        const relDepth = depthOf(el, stopAt)
+        const nodeDepth = baseDepth + relDepth
+        // A scoped read measures depth from its own root: the scoped element is depth 0 even when
+        // it sits inside an iframe or shadow root, so depth: 0 still returns the root itself.
+        if (typeof depthLimit === 'number' && (stopAt !== undefined ? scopedDepthOf(el, stopAt) : nodeDepth) > depthLimit) return
         const role = roleOf(el)
         if (role === 'none' || role === 'presentation' || role === 'generic') return
         const name = nameOf(el, role)
@@ -571,7 +611,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
           name: name.slice(0, 120),
           value: valueOf(el),
           states: statesOf(el),
-          depth: baseDepth + depthOf(el, stopAt),
+          depth: nodeDepth,
           selector: selectorFor(el),
           rootIndex: rootIndexFor(el),
           tag: String(el.tagName || '').toLowerCase(),
@@ -619,6 +659,10 @@ export abstract class ProviderObservation extends ProviderNavigation {
           for (const el of entry.root.querySelectorAll(scopeSelector)) scopes.push({ el, inFrame: entry.inFrame, baseDepth: entry.baseDepth })
         }
         for (const scope of scopes) {
+          // Each match walks with its own depth budget: a root shared with an earlier, wider match
+          // may hold controls that match excluded for depth but this one admits, so the descent
+          // guard resets per match. Duplicate rows are still deduped by the emitted set.
+          seen.clear()
           consider(scope.el, scope.inFrame, scope.baseDepth, scope.el)
           walkWithin(scope.el, scope.inFrame, scope.baseDepth, scope.el)
         }

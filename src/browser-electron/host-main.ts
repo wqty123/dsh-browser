@@ -57,6 +57,12 @@ import { LOOPBACK_IPV4, BROWSER_PROFILE_DIR } from '../../assets/browser-policy.
 
 import { app, BrowserWindow, Menu, session, WebContentsView } from 'electron'
 import {
+  AUTOMATION_CONTROLLED_SWITCH,
+  AUTOMATION_CONTROLLED_VALUE,
+  cleanUserAgent,
+  webdriverGuardCommand,
+} from './stealth.ts'
+import {
   overlayScript,
   overlayDisposeScript,
   referenceMenuTemplate,
@@ -76,6 +82,9 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { withTimeoutShared } from './timing.ts'
 import { dshHome } from '../host/paths.ts'
+import { CdpNetworkBuffer, CDP_NETWORK_ENABLE_PARAMS } from './cdp-network-buffer.ts'
+
+const networkHistory = new CdpNetworkBuffer()
 
 // Report the binary actually running this child, even when ELECTRON_PATH
 // intentionally selects a different version from the plugin's dependency.
@@ -174,7 +183,9 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
           return
         }
         const assignment = assignments.get(viewId)
-        const win = windowFor(assignment?.windowId)
+        const win = windowFor(assignment?.windowId, viewIds => {
+          for (const id of viewIds) networkHistory.clear(id)
+        })
         const view = new WebContentsView()
         // Route popups (window.open / target=_blank) into the session/tab
         // model instead of letting Electron open untracked native windows.
@@ -202,6 +213,22 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         // Attach the debugger BEFORE the view can be seen: an attach failure
         // then leaves nothing in the window (no visible ghost view).
         view.webContents.debugger.attach(CDP_VERSION)
+        // Issue #416: register the navigator.webdriver guard before the view
+        // can navigate anywhere, so no document ever exposes the marker.
+        // A failed registration leaves a view that works exactly as before
+        // the parity change, so it must not fail view creation.
+        const guard = webdriverGuardCommand()
+        void view.webContents.debugger.sendCommand(guard.method, guard.params)
+          .catch(() => { /* stealth parity is best-effort; see above */ })
+        view.webContents.debugger.on('message', (_event, method, params) => {
+          networkHistory.handleEvent(viewId, method, params)
+        })
+        // Metadata-only Network events: zero resource buffering keeps the CDP domain lightweight.
+        await withTimeout(
+          view.webContents.debugger.sendCommand('Network.enable', CDP_NETWORK_ENABLE_PARAMS),
+          COMMAND_TIMEOUT_MS,
+          'Network.enable',
+        )
         // New views start hidden: only the shown one may be visible.
         view.setVisible(false)
         win.window.contentView.addChildView(view)
@@ -260,6 +287,7 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
           scheduleWindowClose(win)
         }
         assignments.delete(viewId)
+        networkHistory.clear(viewId)
         reply(msg.id, { ok: true })
         return
       }
@@ -280,6 +308,13 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
           try { win.toolbarView?.webContents.send('user-action-error', message) } catch { /* toolbar not loaded */ }
         }
         reply(msg.id, { ok: true })
+        return
+      }
+      case 'getNetworkHistory': {
+        const viewId = msg.viewId
+        if (viewId === undefined) throw new Error('getNetworkHistory missing viewId')
+        if ((msg as { reset?: unknown }).reset === true) networkHistory.clear(viewId)
+        reply(msg.id, { ok: true, result: { entries: networkHistory.entries(viewId) } })
         return
       }
       case 'command': {
@@ -587,6 +622,12 @@ function keepWindowsNonOccluding(): void {
 }
 keepWindowsNonOccluding()
 
+// Stealth parity with the system-Chrome carrier (issue #416): the automation
+// marker must be off in the built-in browser too. The switch must reach the
+// command line before any renderer starts, so it is appended at module scope
+// beside the occlusion switch above, not inside `whenReady`.
+app.commandLine.appendSwitch(AUTOMATION_CONTROLLED_SWITCH, AUTOMATION_CONTROLLED_VALUE)
+
 
 // ---------------------------------------------------------------------------
 // Human reference entries (design §3.1 / §11.3): ONE owner per page.
@@ -713,6 +754,15 @@ export function disposeReferenceEntries(views: Iterable<import('electron').WebCo
  * the app entry so `app` is available immediately.
  */
 void app.whenReady().then(() => {
+  // Issue #416: the default session UA carries an `Electron/<version>` token
+  // bot walls key on; strip it once, before any view exists, so every request
+  // and `navigator.userAgent` present the plain Chromium UA.
+  try {
+    const ua = session.defaultSession.getUserAgent()
+    session.defaultSession.setUserAgent(cleanUserAgent(ua))
+  } catch (error) {
+    process.stderr.write(`[dsh-browser host] user-agent cleanup unavailable: ${String(error)}\n`)
+  }
   // One narrow preload for every webContents in this session. It only exposes
   // an intent sender; no file, command or CDP capability crosses the boundary.
   try {

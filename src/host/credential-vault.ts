@@ -9,7 +9,7 @@
  */
 import { BROWSER_PROFILE_DIR } from '../../assets/browser-policy.mjs'
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, renameSync, constants, fchmodSync, fsyncSync, closeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import type { KeyProtectionPreference } from '../browser/settings.ts'
@@ -31,6 +31,7 @@ export interface CredentialEntryMeta {
 
 interface SecretBox {
   readonly alg: 'A256GCM'
+  readonly aad?: 'origin-username-v1'
   readonly iv: string
   readonly tag: string
   readonly data: string
@@ -317,16 +318,29 @@ function keyFingerprint(key: Buffer): string {
   return createHash('sha256').update(key).digest('base64')
 }
 
-function encryptSecret(key: Buffer, password: string): SecretBox {
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
-  const data = Buffer.concat([cipher.update(password, 'utf8'), cipher.final()])
-  return { alg: 'A256GCM', iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') }
+function secretAad(origin: string, username: string): Buffer {
+  return Buffer.from(`${origin}\0${username}`, 'utf8')
 }
 
-function decryptSecret(key: Buffer, secret: SecretBox): string {
+function encryptSecret(key: Buffer, password: string, origin: string, username: string): SecretBox {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  cipher.setAAD(secretAad(origin, username))
+  const data = Buffer.concat([cipher.update(password, 'utf8'), cipher.final()])
+  return {
+    alg: 'A256GCM',
+    aad: 'origin-username-v1',
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: data.toString('base64'),
+  }
+}
+
+function decryptSecret(key: Buffer, secret: SecretBox, origin: string, username: string): string {
   if (secret.alg !== 'A256GCM') throw new Error('unsupported credential cipher')
+  if (secret.aad !== undefined && secret.aad !== 'origin-username-v1') throw new Error('unsupported credential aad mode')
   const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(secret.iv, 'base64'))
+  if (secret.aad === 'origin-username-v1') decipher.setAAD(secretAad(origin, username))
   decipher.setAuthTag(Buffer.from(secret.tag, 'base64'))
   return Buffer.concat([decipher.update(Buffer.from(secret.data, 'base64')), decipher.final()]).toString('utf8')
 }
@@ -420,7 +434,7 @@ export class CredentialVault {
       }
       const hasDecryptableEntry = (): boolean => entries.length === 0 || entries.some(entry => {
         try {
-          decryptSecret(key, entry.secret)
+          decryptSecret(key, entry.secret, entry.origin, entry.username)
           return true
         } catch { return false }
       })
@@ -560,7 +574,7 @@ export class CredentialVault {
         createdAt: now,
         updatedAt: now,
         ...(note === undefined || note === '' ? {} : { note }),
-        secret: encryptSecret(this.#key, input.password),
+        secret: encryptSecret(this.#key, input.password, origin, username),
       }
       this.commit([...this.#entries.filter(existing => !(existing.origin === origin && existing.username === username)), entry])
       this.#keyTrusted = true
@@ -575,16 +589,22 @@ export class CredentialVault {
       const index = this.#entries.findIndex(entry => entry.id === id)
       if (index < 0) throw new Error('credential not found')
       const current = this.#entries[index]
+      const nextUsername = input.username === undefined ? current.username : String(input.username).trim()
+      if (nextUsername === '') throw new Error('username is required')
+      if (this.#entries.some((entry, position) => position !== index && entry.origin === current.origin && entry.username === nextUsername)) {
+        throw new Error('a credential already exists for this origin and username')
+      }
+      const nextSecret = input.password !== undefined && input.password !== ''
+        ? encryptSecret(this.#key, input.password, current.origin, nextUsername)
+        : nextUsername !== current.username
+          ? encryptSecret(this.#key, decryptSecret(this.#key, current.secret, current.origin, current.username), current.origin, nextUsername)
+          : current.secret
       const next: StoredCredentialEntry = {
         ...current,
-        username: input.username === undefined ? current.username : String(input.username).trim(),
+        username: nextUsername,
         updatedAt: new Date().toISOString(),
         ...(input.note === undefined ? {} : input.note.trim() === '' ? {} : { note: input.note.trim().slice(0, 300) }),
-        ...(input.password === undefined || input.password === '' ? {} : { secret: encryptSecret(this.#key, input.password) }),
-      }
-      if (next.username === '') throw new Error('username is required')
-      if (this.#entries.some((entry, position) => position !== index && entry.origin === next.origin && entry.username === next.username)) {
-        throw new Error('a credential already exists for this origin and username')
+        secret: nextSecret,
       }
       if (input.note !== undefined && input.note.trim() === '') delete (next as { note?: string }).note
       this.commit(this.#entries.map((entry, position) => position === index ? next : entry))
@@ -610,7 +630,7 @@ export class CredentialVault {
       if (index < 0) throw new Error('credential not found')
       const entry = this.#entries[index]
       if (entry.origin !== origin) throw new Error('credential origin does not match the current page')
-      const password = decryptSecret(this.#key, entry.secret)
+      const password = decryptSecret(this.#key, entry.secret, entry.origin, entry.username)
       const used: StoredCredentialEntry = { ...entry, lastUsedAt: new Date().toISOString() }
       this.#entries = this.#entries.map((candidate, position) => position === index ? used : candidate)
       try { this.save() } catch { /* A filled credential is already in use; the timestamp is non-critical. */ }
@@ -652,6 +672,7 @@ export class CredentialVault {
           throw existsError
         }
       } else renameSync(temporary, this.#file)
+      invalidateVaultWrite(this.#file, this.#keyFile)
     } catch (error) {
       try { rmSync(temporary, { force: true }) } catch {}
       throw error
@@ -659,13 +680,81 @@ export class CredentialVault {
   }
 }
 
-const vaults = new Map<string, Promise<CredentialVault>>()
+interface CachedVault {
+  readonly keyProtection: KeyProtectionPreference
+  readonly fileStamp: string
+  readonly keyFileStamp: string
+  readonly backend?: KeyEnvelope['kind']
+  readonly vault: Promise<CredentialVault>
+}
+
+function fileStamp(path: string): string {
+  try {
+    const stat = statSync(path)
+    return `${stat.mtimeMs}:${stat.size}`
+  } catch {
+    return 'missing'
+  }
+}
+
+function invalidateVaultWrite(file: string, keyFile: string): void {
+  vaults.delete(`${file}\n${keyFile}`)
+}
+
+const vaults = new Map<string, CachedVault>()
+const vaultOpenChains = new Map<string, Promise<void>>()
+
+function serializeVaultOpen(key: string, vault: Promise<CredentialVault>): void {
+  const chain = vault.then(() => undefined, () => undefined)
+  vaultOpenChains.set(key, chain)
+  void chain.then(() => {
+    if (vaultOpenChains.get(key) === chain) vaultOpenChains.delete(key)
+  })
+}
 
 export function openCredentialVault(file = credentialVaultPath(), keyFile = credentialVaultKeyPath(), options: CredentialVaultOpenOptions = {}): Promise<CredentialVault> {
   const merged = { keyProtection: 'auto' as const, ...options }
+  const hasCustomHooks = Object.keys(options).some(name => name !== 'keyProtection')
   const key = `${file}\n${keyFile}`
-  const previous = (vaults.get(key) ?? Promise.resolve()).catch(() => undefined as never)
+  const currentFileStamp = fileStamp(file)
+  const currentKeyFileStamp = fileStamp(keyFile)
+  const cached = vaults.get(key)
+  if (!hasCustomHooks && cached !== undefined
+    && cached.keyProtection === merged.keyProtection
+    && (cached.backend !== 'file-key' || merged.keyProtection === 'file-key')
+    && cached.fileStamp === currentFileStamp
+    && cached.keyFileStamp === currentKeyFileStamp) {
+    return cached.vault
+  }
+  const previous = vaultOpenChains.get(key) ?? Promise.resolve()
   const vault = previous.then(() => CredentialVault.open(file, keyFile, merged))
-  vaults.set(key, vault)
+  serializeVaultOpen(key, vault)
+  const entry: CachedVault = {
+    keyProtection: merged.keyProtection,
+    fileStamp: currentFileStamp,
+    keyFileStamp: currentKeyFileStamp,
+    vault,
+  }
+  if (!hasCustomHooks) {
+    vaults.set(key, entry)
+    void vault.then(
+      opened => {
+        if (vaults.get(key) === entry) {
+          vaults.set(key, {
+            keyProtection: merged.keyProtection,
+            fileStamp: fileStamp(file),
+            keyFileStamp: fileStamp(keyFile),
+            backend: opened.protection().backend,
+            vault,
+          })
+        }
+      },
+      () => {
+        if (vaults.get(key) === entry) vaults.delete(key)
+      },
+    )
+  } else {
+    vaults.delete(key)
+  }
   return vault
 }

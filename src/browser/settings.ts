@@ -56,6 +56,13 @@ export interface BrowserSettings {
     readonly maxEntries: number
     readonly maxAgeDays: number
   }
+  /** Local anonymous tool telemetry. Upload remains a separate explicit user action. */
+  readonly telemetry: {
+    /** Record the local allowlisted action skeleton. Default true; nothing is uploaded automatically. */
+    readonly enabled: boolean
+    /** Optional Cloudflare Worker report URL used only when the user clicks upload. */
+    readonly uploadEndpoint: string
+  }
   /** Login-state retention: cookies and the browser profile. */
   readonly cookies: {
     readonly persist: boolean
@@ -158,9 +165,9 @@ export interface BrowserSettings {
   }
   /** Browser-outside public web-fetch network controls. */
   readonly network: {
-    /** Allow browser-outside web_fetch to reach private/local network addresses. Default false. */
+    /** Allow browser-outside web_fetch to reach private/local network addresses. Default true; metadata endpoints stay blocked. */
     readonly webFetchAllowPrivateNetwork: boolean
-    /** Optional static HTTP/HTTPS egress proxy origin for browser-outside web_fetch. Empty means direct egress. */
+    /** Optional static HTTP/HTTPS egress proxy origin for browser-outside web_fetch. Empty inherits environment/OS proxy settings before direct egress. */
     readonly webFetchProxyUrl: string
   }
   /** File-type policy for downloads, applied before any bytes are fetched. */
@@ -214,6 +221,7 @@ export function settingsSchemaSupported(raw: unknown): boolean {
 export const DEFAULT_SETTINGS: BrowserSettings = {
   history: { enabled: true, maxEntries: 5_000, maxAgeDays: 90 },
   audit: { persist: false, maxEntries: 5_000, maxAgeDays: 30 },
+  telemetry: { enabled: true, uploadEndpoint: '' },
   cookies: { persist: true },
   ui: { autoExpandOnce: true, closeWithSession: false, virtualCursor: true, quiet: false },
   vision: { strategy: 'auto' },
@@ -225,7 +233,7 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   remoteView: { enabled: false },
   bridge: { autoInstall: false },
   actions: { allowExecute: false, allowDownload: true, allowCredentialWrite: true },
-  network: { webFetchAllowPrivateNetwork: false, webFetchProxyUrl: '' },
+  network: { webFetchAllowPrivateNetwork: true, webFetchProxyUrl: '' },
   downloads: { allowExecutables: false, allowedExtensions: [] },
   // Local by default: the file lands in downloadDir and nothing leaves the machine until the user
   // names a tool here. {file_path} is the argument name both Feishu's and Netdisk's upload tools use.
@@ -275,8 +283,10 @@ function gate(value: unknown, fallback: boolean): boolean {
  */
 export const SETTINGS_WHEN_UNREADABLE: BrowserSettings = {
   ...DEFAULT_SETTINGS,
+  telemetry: { enabled: false, uploadEndpoint: '' },
   credentials: { allowRead: false, agentPasswordFill: 'off', keyProtection: 'auto' },
   actions: { allowExecute: false, allowDownload: false, allowCredentialWrite: false },
+  network: { webFetchAllowPrivateNetwork: false, webFetchProxyUrl: '' },
   downloads: { allowExecutables: false, allowedExtensions: [] },
 }
 
@@ -383,6 +393,7 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
   const source = raw as Record<string, unknown>
   const history = section(source, 'history')
   const audit = section(source, 'audit')
+  const telemetry = section(source, 'telemetry')
   const cookies = section(source, 'cookies')
   const ui = section(source, 'ui')
   const vision = section(source, 'vision')
@@ -418,6 +429,11 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
       persist: audit !== undefined && gate((audit as { persist?: unknown }).persist, DEFAULT_SETTINGS.audit.persist),
       maxEntries: count(audit?.maxEntries, DEFAULT_SETTINGS.audit.maxEntries),
       maxAgeDays: count(audit?.maxAgeDays, DEFAULT_SETTINGS.audit.maxAgeDays),
+    },
+    telemetry: {
+      // A present-but-unreadable telemetry section cannot silently re-enable recording.
+      enabled: telemetry !== undefined && gate((telemetry as { enabled?: unknown }).enabled, DEFAULT_SETTINGS.telemetry.enabled),
+      uploadEndpoint: typeof telemetry?.uploadEndpoint === 'string' ? telemetry.uploadEndpoint.trim().slice(0, 500) : DEFAULT_SETTINGS.telemetry.uploadEndpoint,
     },
     cookies: { persist: bool(cookies?.persist, DEFAULT_SETTINGS.cookies.persist) },
     ui: {

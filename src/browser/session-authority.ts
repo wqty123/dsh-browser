@@ -69,6 +69,7 @@ export class SessionAuthority {
   readonly #panels = new Map<string, string>()
   private readonly owners = new Map<BrowserSessionId, string>()
   private readonly closing = new Map<BrowserSessionId, Promise<void>>()
+  private static readonly MAX_RETIRED = 4096
   private readonly retired = new Set<BrowserSessionId>()
   private readonly exitHooks = new Map<BrowserSessionId, () => void>()
   private readonly observe: ((event: SessionLifecycleEvent) => void) | undefined
@@ -226,6 +227,10 @@ export class SessionAuthority {
     const run = (async (): Promise<void> => {
       try {
         await carrier.close(session, options)
+        if (!this.retired.has(session) && this.retired.size >= SessionAuthority.MAX_RETIRED) {
+          const oldest = this.retired.values().next().value
+          if (oldest !== undefined) this.retired.delete(oldest)
+        }
         this.retired.add(session)
         this.emit({ step: 'closed', reason, session })
       } catch (error) {
