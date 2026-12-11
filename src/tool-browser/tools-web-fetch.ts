@@ -10,6 +10,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createHash, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
+import { networkInterfaces } from 'node:os'
 import { lookup } from 'node:dns/promises'
 import { Agent, ProxyAgent, undiciFetch } from '../host/undici-runtime.ts'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -133,6 +134,33 @@ function metadataAddress(ip: string): boolean {
 function assertNotMetadataAddress(host: string, addresses: readonly { address: string; family: number }[]): void {
   for (const answer of addresses) {
     if (metadataAddress(answer.address)) fail('metadata_blocked', `${host} is a cloud metadata address; web_fetch never reaches it`)
+  }
+}
+
+function canonicalIp(ip: string): string {
+  const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '').split('%', 1)[0]
+  const mapped = mappedIpv4Hex(normalized)
+  if (mapped !== undefined) return canonicalIp(mapped)
+  const nat64 = nat64WellKnownIpv4(ipv6Groups(normalized))
+  if (nat64 !== undefined) return canonicalIp(nat64)
+  const groups = ipv6Groups(normalized)
+  if (groups !== undefined) return groups.map(group => group.toString(16)).join(':')
+  return normalized
+}
+
+function assertNotDshControlAddress(url: URL, addresses: readonly { address: string; family: number }[]): void {
+  const advertised = process.env.DSH_WEB_URL
+  if (typeof advertised !== 'string' || advertised === '') return
+  let dsh: URL
+  try { dsh = new URL(advertised) } catch { return }
+  const portOf = (value: URL): string => value.port === '' ? (value.protocol === 'https:' ? '443' : '80') : value.port
+  if (portOf(url) !== portOf(dsh)) return
+  const local = new Set<string>()
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) local.add(canonicalIp(entry.address))
+  }
+  for (const answer of addresses) {
+    if (local.has(canonicalIp(answer.address))) fail('dsh_control_origin_blocked', 'web_fetch never reaches the DSH host control listener')
   }
 }
 
@@ -440,6 +468,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     const proxy = await proxyForTarget(current, spec.proxyUrl)
     activeProxy = proxy
     const pinnedAddresses = await targetAddresses(current, spec.allowPrivateNetwork, proxy)
+    assertNotDshControlAddress(current, pinnedAddresses)
     const currentPublic = pinnedAddresses.length === 0 || pinnedAddresses.some(answer => !privateIp(answer.address))
     if (previousPublic === true && pinnedAddresses.some(answer => privateIp(answer.address))) fail('private_redirect_blocked', `${current.hostname} resolves to a private/local address after a redirect from a public origin`)
     previousPublic = currentPublic

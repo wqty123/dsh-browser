@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectJson, runWebFetch, webFetchTools } from '../lib/tool-browser/tools-web-fetch.js'
 import { noProxyMatches, resolveWebFetchProxy, webFetchProxyDiagnostics, clearWebFetchProxyCacheForTests } from '../lib/tool-browser/web-fetch-proxy.js'
@@ -175,6 +175,30 @@ test('web_fetch does not silently use direct egress for an invalid explicit prox
       return true
     })
   } finally { await fixture.close() }
+})
+
+test('web_fetch blocks a local-interface alias for the DSH control listener', async t => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('control-plane')
+  })
+  await new Promise(resolve => server.listen(0, '0.0.0.0', resolve))
+  const port = server.address().port
+  const lan = Object.values(networkInterfaces()).flat().find(entry => entry && entry.family === 'IPv4' && !entry.internal)?.address
+  const old = process.env.DSH_WEB_URL
+  process.env.DSH_WEB_URL = `http://127.0.0.1:${port}`
+  t.after(() => {
+    if (old === undefined) delete process.env.DSH_WEB_URL
+    else process.env.DSH_WEB_URL = old
+  })
+  try {
+    if (lan !== undefined) {
+      await assert.rejects(runWebFetch(spec(`http://${lan}:${port}/`)), error => {
+        assert.equal(error.errorClass, 'dsh_control_origin_blocked')
+        return true
+      })
+    }
+  } finally { await new Promise(resolve => server.close(resolve)) }
 })
 
 test('malformed inherited proxy falls back with a doctor diagnostic rather than failing the request', async t => {
