@@ -426,14 +426,15 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   let crossedOrigin = false
   const credentialHeader = (key: string): boolean => /^(authorization|proxy-authorization|cookie)$/i.test(key) || /token|secret|api[-_]?key/i.test(key)
   let response!: Response
-  let initialPublic: boolean | undefined
+  let previousPublic: boolean | undefined
   let activeProxy: ProxySpec | undefined
   for (let redirects = 0; ; redirects += 1) {
     const proxy = await proxyForTarget(current, spec.proxyUrl)
     activeProxy = proxy
     const pinnedAddresses = await publicAddresses(current, spec.allowPrivateNetwork)
-    if (initialPublic === undefined) initialPublic = pinnedAddresses.some(answer => !privateIp(answer.address))
-    else if (initialPublic && pinnedAddresses.some(answer => privateIp(answer.address))) fail('private_redirect_blocked', `${current.hostname} resolves to a private/local address after a redirect from a public origin`)
+    const currentPublic = pinnedAddresses.some(answer => !privateIp(answer.address))
+    if (previousPublic === true && pinnedAddresses.some(answer => privateIp(answer.address))) fail('private_redirect_blocked', `${current.hostname} resolves to a private/local address after a redirect from a public origin`)
+    previousPublic = currentPublic
     const timeout = AbortSignal.timeout(spec.timeoutMs)
     const combined = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
     const headers = Object.fromEntries(Object.entries(spec.headers ?? {}).filter(([key]) => !crossedOrigin || !credentialHeader(key)))

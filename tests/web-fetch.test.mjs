@@ -202,6 +202,28 @@ test('web_fetch blocks the DSH host control origin even when private access is a
   } finally { await fixture.close() }
 })
 
+test('web_fetch blocks a private redirect after a private-to-public redirect chain', async t => {
+  const privateTarget = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('must-not-be-fetchable')
+  })
+  const start = await serve((req, res) => {
+    res.writeHead(302, { location: 'http://93.184.216.34/public' })
+    res.end()
+  })
+  const proxy = await serve((req, res) => {
+    res.writeHead(302, { location: `${privateTarget.url}/metadata` })
+    res.end()
+  })
+  preserveProxyEnv(t, { HTTP_PROXY: proxy.url, NO_PROXY: '127.0.0.0/8', DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    await assert.rejects(runWebFetch({ ...spec(`${start.url}/start`), allowPrivateNetwork: true }), error => {
+      assert.equal(error.errorClass, 'private_redirect_blocked')
+      return true
+    })
+  } finally { await proxy.close(); await start.close(); await privateTarget.close() }
+})
+
 test('cloud metadata addresses stay blocked when private network access is allowed', async () => {
   await assert.rejects(runWebFetch({ ...spec('http://169.254.169.254/latest/meta-data'), allowPrivateNetwork: true }), error => {
     assert.equal(error.errorClass, 'metadata_blocked')
