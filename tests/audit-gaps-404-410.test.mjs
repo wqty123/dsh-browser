@@ -96,6 +96,10 @@ test('network output=artifact writes the rows inside the workspace and reports p
   assert.equal(written.entries.length, 1)
   assert.equal(written.entries[0].url, 'https://example.com/api')
   assert.match(tools.get('dsh_browser_network').output.render({ output: 'artifact' }, artifact)[0].text, /full network artifact:/)
+  const harArtifact = await tools.get('dsh_browser_network').execute({ output: 'artifact', format: 'har' }, exec)
+  const harText = tools.get('dsh_browser_network').output.render({ output: 'artifact', format: 'har' }, harArtifact)[0].text
+  assert.doesNotThrow(() => JSON.parse(harText), 'HAR preview stays parseable when an artifact notice is present')
+  assert.match(harText, /full network artifact:/)
 })
 
 // ---------- #404 web_fetch description + code-worker helpers ----------

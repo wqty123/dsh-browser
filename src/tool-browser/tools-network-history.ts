@@ -125,7 +125,8 @@ function rowLine(row: ProbeRow, waterfall: boolean): string {
 /** Render network rows in compact rows or HAR-like JSON. */
 export function renderNetworkRows(args: Record<string, unknown>, value: Record<string, unknown>): Array<{ type: 'text'; text: string }> {
   const rows = value.entries as ProbeRow[]
-  const artifactLine = typeof value.artifactPath === 'string' ? `\n(full network artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read windows with dsh_browser_read_artifact)` : ''
+  const artifactNote = typeof value.artifactPath === 'string' ? `full network artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read windows with dsh_browser_read_artifact` : ''
+  const artifactLine = artifactNote === '' ? '' : `\n(${artifactNote})`
   if (args.format === 'har') {
     const entries = rows.map(row => {
       const finalUrl = typeof row.finalUrl === 'string' && row.finalUrl !== '' ? evidenceUrl(row.finalUrl) : undefined
@@ -150,7 +151,9 @@ export function renderNetworkRows(args: Record<string, unknown>, value: Record<s
         timings: row.timing ?? {},
       }
     })
-    return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) + artifactLine }]
+    const log: Record<string, unknown> = { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries }
+    if (artifactNote !== '') log._dshArtifact = artifactNote
+    return [{ type: 'text', text: JSON.stringify({ log }) }]
   }
   const degraded = typeof value.degradedReason === 'string' ? `Degraded network history: ${String(value.degradedReason)}\n` : ''
   if (rows.length === 0) return [{ type: 'text', text: `${degraded}No responses recorded yet.${artifactLine}` }]
