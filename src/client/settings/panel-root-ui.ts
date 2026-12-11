@@ -180,14 +180,18 @@ function TelemetryDiagnostics({ settings, busy, patch }) {
     setStatus("")
     setError("")
     try {
-      const previewResponse = await fetch(previewRoute, { headers: { accept: "application/json" } })
-      const previewData = await previewResponse.json().catch(() => undefined)
-      if (!previewResponse.ok || previewData?.ok !== true) throw new Error(previewData?.error ?? `HTTP ${previewResponse.status}`)
-      if (alive.current) setPreview(previewData.snapshot ?? null)
+      let snapshot = preview
+      if (snapshot === null) {
+        const previewResponse = await fetch(previewRoute, { headers: { accept: "application/json" } })
+        const previewData = await previewResponse.json().catch(() => undefined)
+        if (!previewResponse.ok || previewData?.ok !== true) throw new Error(previewData?.error ?? `HTTP ${previewResponse.status}`)
+        snapshot = previewData.snapshot ?? null
+        if (alive.current) setPreview(snapshot)
+      }
       const response = await fetch(uploadRoute, {
         method: "POST",
         headers: { accept: "application/json", "content-type": "application/json" },
-        body: JSON.stringify(previewData.snapshot),
+        body: JSON.stringify(snapshot),
       })
       const data = await response.json().catch(() => undefined)
       if (!response.ok || data?.ok !== true) throw new Error(data?.error ?? `HTTP ${response.status}`)
