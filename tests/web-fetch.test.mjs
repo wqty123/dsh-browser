@@ -177,20 +177,14 @@ test('web_fetch does not silently use direct egress for an invalid explicit prox
   } finally { await fixture.close() }
 })
 
-test('web_fetch does not block a separate LAN service sharing the loopback DSH port', async t => {
-  const lan = Object.values(networkInterfaces()).flat().find(entry => entry && entry.family === 'IPv4' && !entry.internal)?.address
-  if (lan === undefined) return
-  const control = http.createServer((req, res) => res.end('control'))
-  await new Promise(resolve => control.listen(0, '127.0.0.1', resolve))
-  const port = control.address().port
-  const service = http.createServer((req, res) => {
+test('web_fetch blocks a local-interface alias for the DSH control listener', async t => {
+  const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/plain' })
-    res.end('separate-service')
+    res.end('control-plane')
   })
-  await new Promise((resolve, reject) => {
-    service.once('error', reject)
-    service.listen(port, lan, resolve)
-  })
+  await new Promise(resolve => server.listen(0, '0.0.0.0', resolve))
+  const port = server.address().port
+  const lan = Object.values(networkInterfaces()).flat().find(entry => entry && entry.family === 'IPv4' && !entry.internal)?.address
   const old = process.env.DSH_WEB_URL
   process.env.DSH_WEB_URL = `http://127.0.0.1:${port}`
   t.after(() => {
@@ -198,12 +192,13 @@ test('web_fetch does not block a separate LAN service sharing the loopback DSH p
     else process.env.DSH_WEB_URL = old
   })
   try {
-    const out = await runWebFetch(spec(`http://${lan}:${port}/`))
-    assert.equal(out.text, 'separate-service')
-  } finally {
-    await new Promise(resolve => service.close(resolve))
-    await new Promise(resolve => control.close(resolve))
-  }
+    if (lan !== undefined) {
+      await assert.rejects(runWebFetch(spec(`http://${lan}:${port}/`)), error => {
+        assert.equal(error.errorClass, 'dsh_control_origin_blocked')
+        return true
+      })
+    }
+  } finally { await new Promise(resolve => server.close(resolve)) }
 })
 
 test('malformed inherited proxy falls back with a doctor diagnostic rather than failing the request', async t => {
