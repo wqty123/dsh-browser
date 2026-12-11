@@ -679,10 +679,9 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                     throw new Error(guardReason)
                   }
                 }
-                const [after, rawPageAfter] = summarized
-                  ? await Promise.all([tabsOf(resolve(LIST_TABS), runContext), pulse?.(runContext)])
-                  : [undefined, undefined]
-                const pageAfter = after !== undefined ? rawPageAfter : undefined
+                const after = summarized ? await tabsOf(resolve(LIST_TABS), runContext) : undefined
+                const rawPageAfter = after !== undefined ? await pulse?.(runContext) : undefined
+                const pageAfter = rawPageAfter
                 const blocks = (target.output?.render?.(toolArgs as never, value as never) ?? [{ type: 'text', text: format(value) }]) as readonly Block[]
                 for (const block of blocks) {
                   if (block.type === 'image' && block.attachment !== undefined && images.length < MAX_IMAGES) images.push(block.attachment as ImageAttachment)
