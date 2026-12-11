@@ -659,6 +659,10 @@ export abstract class ProviderObservation extends ProviderNavigation {
           for (const el of entry.root.querySelectorAll(scopeSelector)) scopes.push({ el, inFrame: entry.inFrame, baseDepth: entry.baseDepth })
         }
         for (const scope of scopes) {
+          // Each match walks with its own depth budget: a root shared with an earlier, wider match
+          // may hold controls that match excluded for depth but this one admits, so the descent
+          // guard resets per match. Duplicate rows are still deduped by the emitted set.
+          seen.clear()
           consider(scope.el, scope.inFrame, scope.baseDepth, scope.el)
           walkWithin(scope.el, scope.inFrame, scope.baseDepth, scope.el)
         }
