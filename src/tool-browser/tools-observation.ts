@@ -735,7 +735,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       schema: { type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, truncated: { type: 'boolean' }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, artifactPath: { type: 'string' }, artifactSha256: { type: 'string' }, artifactBytes: { type: 'number' } } },
       render: (_args, value) => {
         const hits = value.hits as Array<{ ref?: unknown; role?: unknown; name?: unknown; context?: unknown; x?: unknown; y?: unknown }>
-        if (hits.length === 0) return [{ type: 'text', text: 'No accessibility-tree match. Broaden the text/regex or inspect dsh_browser_a11y.' }]
+        if (hits.length === 0) return [{ type: 'text', text: 'No accessibility-tree match. Broaden the text/regex or inspect dsh_browser_a11y.' + artifactNote(value) }]
         if (typeof value.artifactPath === 'string') return [{ type: 'text', text: `${hits.length} accessibility hit(s).` + artifactNote(value) }]
         return [{ type: 'text', text: formatFindHits(hits, value.truncated === true) }]
       },
