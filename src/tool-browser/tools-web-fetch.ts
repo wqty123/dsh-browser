@@ -16,6 +16,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assertAllowed, agentOf, executionSnapshotFor, taskKey, type ToolScope, type ToolDefinition } from './state.ts'
 import { codedError } from './errors.ts'
+import { resolveWebFetchProxy, ProxyResolutionError, type ProxySpec } from './web-fetch-proxy.ts'
 import type { JsonValue } from './download-handoff.ts'
 
 const DEFAULT_MAX_BYTES = 1_000_000
@@ -115,16 +116,63 @@ function privateIp(ip: string): boolean {
     || /^(?:0+:){4}ffff:0:/.test(mapped)
 }
 
+function metadataAddress(ip: string): boolean {
+  const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '')
+  if (normalized === '169.254.169.254') return true
+  const groups = ipv6Groups(normalized)
+  if (groups !== undefined) {
+    if (groups.every((group, index) => group === [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254][index])) return true
+    const mapped = groups.slice(0, 5).every(group => group === 0) && groups[5] === 0xffff
+      ? `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`
+      : nat64WellKnownIpv4(groups)
+    if (mapped === '169.254.169.254') return true
+  }
+  return false
+}
+
+function assertNotMetadataAddress(host: string, addresses: readonly { address: string; family: number }[]): void {
+  for (const answer of addresses) {
+    if (metadataAddress(answer.address)) fail('metadata_blocked', `${host} is a cloud metadata address; web_fetch never reaches it`)
+  }
+}
+
+function assertNotDshControlOrigin(url: URL): void {
+  const advertised = process.env.DSH_WEB_URL
+  if (typeof advertised !== 'string' || advertised === '') return
+  let dsh: URL
+  try { dsh = new URL(advertised) } catch { return }
+  const portOf = (value: URL): string => value.port === '' ? (value.protocol === 'https:' ? '443' : '80') : value.port
+  const loopback = (value: URL): boolean => {
+    const host = value.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    return host === 'localhost' || host.endsWith('.localhost') || host.startsWith('127.') || host === '::1'
+  }
+  if (url.origin === dsh.origin || (portOf(url) === portOf(dsh) && loopback(url) && loopback(dsh))) {
+    fail('dsh_control_origin_blocked', 'web_fetch never reaches the DSH host control origin')
+  }
+}
+
+async function proxyForTarget(url: URL, explicit: string | undefined): Promise<ProxySpec | undefined> {
+  try { return await resolveWebFetchProxy(url, explicit) } catch (error) {
+    if (error instanceof ProxyResolutionError) {
+      fail(error.kind === 'invalid' ? 'invalid_proxy' : 'network_failed', error.message)
+    }
+    throw error
+  }
+}
+
 async function publicAddresses(url: URL, allowPrivate: boolean): Promise<{ address: string; family: number }[]> {
   const host = url.hostname.toLowerCase()
   if (!allowPrivate && (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local'))) fail('private_network', `${host} is a local/intranet host; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
   if (isIP(host.replace(/^\[|\]$/g, '')) !== 0) {
+    const direct = [{ address: host.replace(/^\[|\]$/g, ''), family: host.includes(':') ? 6 : 4 }]
+    assertNotMetadataAddress(host, direct)
     if (!allowPrivate && privateIp(host)) fail('private_network', `${host} is a private/local address; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
-    return [{ address: host.replace(/^\[|\]$/g, ''), family: host.includes(':') ? 6 : 4 }]
+    return direct
   }
   let answers
   try { answers = await lookup(host, { all: true, verbatim: true }) } catch (error) { fail('network_failed', `DNS lookup failed for ${host}: ${error instanceof Error ? error.message : String(error)}`) }
   if (answers.length === 0) fail('network_failed', `DNS returned no address for ${host}`)
+  assertNotMetadataAddress(host, answers)
   if (!allowPrivate) for (const answer of answers) {
     if (privateIp(answer.address)) fail('private_network', `${host} resolves to private/local address ${answer.address}; refusing browser-outside fetch`)
   }
@@ -138,24 +186,6 @@ function pinnedLookup(addresses: readonly { address: string; family: number }[])
     if (all) done(null, addresses.map(record => ({ ...record })))
     else done(null, addresses[0]?.address, addresses[0]?.family)
   }
-}
-
-interface ProxySpec {
-  readonly url: URL
-  readonly addresses: readonly { address: string; family: number }[]
-}
-
-async function resolveProxy(value: string | undefined): Promise<ProxySpec | undefined> {
-  if (value === undefined || value === '') return undefined
-  let url: URL
-  try { url = new URL(value) } catch { fail('invalid_proxy', `webFetchProxyUrl cannot be parsed: ${JSON.stringify(value)}`) }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') fail('invalid_proxy', `webFetchProxyUrl must use http/https, got ${url.protocol}`)
-  if (url.username !== '' || url.password !== '') fail('invalid_proxy', 'webFetchProxyUrl must not embed credentials; use an unauthenticated proxy or local authenticated relay')
-  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') fail('invalid_proxy', 'webFetchProxyUrl must be an origin such as http://proxy.example:8080')
-  let addresses
-  try { addresses = await lookup(url.hostname, { all: true, verbatim: true }) } catch (error) { fail('network_failed', `DNS lookup failed for configured proxy ${url.hostname}: ${error instanceof Error ? error.message : String(error)}`) }
-  if (addresses.length === 0) fail('network_failed', `DNS returned no address for configured proxy ${url.hostname}`)
-  return { url, addresses }
 }
 
 const DISPATCHER_TTL_MS = 30_000
@@ -387,17 +417,23 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   bodyBytes?: Uint8Array
 }> {
   const started = Date.now()
-  const proxy = await resolveProxy(spec.proxyUrl)
   const rangeHeader = spec.range === undefined ? undefined : validRange(spec.range)
   let current: URL
   try { current = new URL(spec.url) } catch { fail('invalid_url', `cannot parse ${JSON.stringify(spec.url)}`) }
   if (current.protocol !== 'https:' && current.protocol !== 'http:') fail('blocked_scheme', `only http/https URLs are allowed, got ${current.protocol}`)
+  assertNotDshControlOrigin(current)
   const redirectChain: string[] = []
   let crossedOrigin = false
   const credentialHeader = (key: string): boolean => /^(authorization|proxy-authorization|cookie)$/i.test(key) || /token|secret|api[-_]?key/i.test(key)
   let response!: Response
+  let initialPublic: boolean | undefined
+  let activeProxy: ProxySpec | undefined
   for (let redirects = 0; ; redirects += 1) {
+    const proxy = await proxyForTarget(current, spec.proxyUrl)
+    activeProxy = proxy
     const pinnedAddresses = await publicAddresses(current, spec.allowPrivateNetwork)
+    if (initialPublic === undefined) initialPublic = pinnedAddresses.some(answer => !privateIp(answer.address))
+    else if (initialPublic && pinnedAddresses.some(answer => privateIp(answer.address))) fail('private_redirect_blocked', `${current.hostname} resolves to a private/local address after a redirect from a public origin`)
     const timeout = AbortSignal.timeout(spec.timeoutMs)
     const combined = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
     const headers = Object.fromEntries(Object.entries(spec.headers ?? {}).filter(([key]) => !crossedOrigin || !credentialHeader(key)))
@@ -423,6 +459,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     let next: URL
     try { next = new URL(location, current) } catch { fail('redirect_blocked', `invalid redirect Location ${JSON.stringify(location)}`) }
     if (next.protocol !== 'https:' && next.protocol !== 'http:') fail('blocked_scheme', `redirect target scheme ${next.protocol} is not allowed`)
+    assertNotDshControlOrigin(next)
     if (next.origin !== current.origin) crossedOrigin = true
     current = next
   }
@@ -493,7 +530,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     headers: safeHeaders(response.headers),
     sha256,
     durationMs: Date.now() - started,
-    ...proxy !== undefined ? { proxyMode: 'operator-static-pinned' } : {},
+    ...activeProxy !== undefined ? { proxyMode: activeProxy.source === 'operator' ? 'operator-static-pinned' : activeProxy.source === 'environment' ? 'environment-pinned' : 'system-pinned' } : {},
     ...rangeHeader !== undefined ? { range: rangeHeader, rangeIgnored: response.status === 200 } : {},
     ...responseContentRange !== null ? { contentRange: responseContentRange } : {},
     bodyBytes: bytes,
@@ -522,7 +559,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
   const networkControls = (exec: Parameters<ToolDefinition['execute']>[1]) => {
     const preferences = scope.execution === undefined
-      ? { webFetchAllowPrivateNetwork: false, webFetchProxyUrl: '' }
+      ? { webFetchAllowPrivateNetwork: true, webFetchProxyUrl: '' }
       : executionSnapshotFor(exec, scope.execution).preferences.network
     return {
       allowPrivateNetwork: scope.config.webFetchAllowPrivateNetwork === true || preferences.webFetchAllowPrivateNetwork === true,
@@ -531,7 +568,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   }
   return [defineTool({
     name: 'dsh_browser_web_fetch',
-    description: 'GET a public URL without opening the browser or sending browser cookies (static pages, public APIs, docs). Use dsh_browser_fetch_json instead when the request needs the page login state. GET only: it cannot submit or mutate. Use output=artifact for large payloads. Refuses private/local addresses unless webFetchAllowPrivateNetwork is enabled; honors an operator webFetchProxyUrl. Failures return BROWSER_WEB_FETCH_* codes; range/cache/schema details live on the parameters.',
+    description: 'GET a public URL without opening the browser or sending browser cookies (static pages, public APIs, docs). Use dsh_browser_fetch_json instead when the request needs the page login state. GET only: it cannot submit or mutate. Use output=artifact for large payloads. Honors webFetchAllowPrivateNetwork, an operator webFetchProxyUrl, or the inherited system proxy. Failures return BROWSER_WEB_FETCH_* codes; range/cache/schema details live on the parameters.',
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
       format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },
