@@ -5,6 +5,8 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeBrowser } from './fixtures/fake-cdp-browser.mjs'
+import { RemoteElectronViewHost } from '../lib/browser-electron/remote-host.js'
+import { tabWireId } from '../lib/browser/handles.js'
 
 function fakeChild() {
   const child = new EventEmitter()
@@ -71,5 +73,17 @@ test('system Chrome enables bounded Network events and keeps redacted cross-navi
     host.dispose()
     await browser.kill()
     rmSync(profileDir, { recursive: true, force: true })
+  }
+})
+
+test('deferred built-in Electron views forward network history through recovery', async () => {
+  const host = new RemoteElectronViewHost('missing-host-main.js', process.execPath, () => {})
+  try {
+    const view = host.createView(tabWireId({ owner: 'task', session: 'main', tab: 'network' }))
+    const expected = [{ requestId: 'r', navigationSeq: 1, timestamp: 1, method: 'GET', url: 'https://example.test/', resourceType: 'Document' }]
+    view.materialize = async () => ({ getNetworkHistory: async () => expected })
+    assert.deepEqual(await view.getNetworkHistory(), expected)
+  } finally {
+    host.dispose()
   }
 })

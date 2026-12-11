@@ -703,6 +703,10 @@ class DeferredRemoteView implements ElectronViewHandle {
     return this.withRecovery(view => view.sendCommand(method, params))
   }
 
+  async getNetworkHistory(options?: { readonly reset?: boolean }): Promise<readonly CdpNetworkHistoryEntry[]> {
+    return this.withRecovery(view => view.getNetworkHistory(options))
+  }
+
   async download(url: string, savePath: string): Promise<BrowserDownloadNetworkEvidence | void> {
     return this.withRecovery(view => view.download(url, savePath))
   }

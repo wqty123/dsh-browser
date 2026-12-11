@@ -33,3 +33,24 @@ test('the preferred host forwards presentation to the selected fallback carrier'
   assert.deepEqual(shown, [[id, 'task', options]])
   assert.deepEqual(presented, [[id, 'task', options]])
 })
+
+test('the preferred host forwards network history to the selected fallback carrier', async t => {
+  const fallback = {
+    createView(id) {
+      return {
+        id,
+        supportsCdpJpeg: true,
+        async sendCommand() { return {} },
+        async getNetworkHistory(options) { return options?.reset === true ? [] : [{ requestId: 'r', navigationSeq: 1, timestamp: 1, method: 'GET', url: 'https://example.test/', resourceType: 'Document' }] },
+      }
+    },
+    destroyView() {},
+  }
+  const host = new PreferredBrowserViewHost('edge', fallback, undefined, 1)
+  t.after(() => host.dispose())
+  const view = host.createView(tabWireId({ owner: 'task', session: 'main', tab: 'network' }))
+  await view.sendCommand('Runtime.evaluate', { expression: '1' })
+  const entries = await view.getNetworkHistory()
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].requestId, 'r')
+})

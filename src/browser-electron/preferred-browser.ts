@@ -108,6 +108,11 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
         id,
         supportsCdpJpeg: true,
         sendCommand: async (method, params, options) => (await realHandle()).sendCommand(method, params, options),
+        getNetworkHistory: async options => {
+          const handle = await realHandle()
+          if (handle.getNetworkHistory === undefined) throw new Error('the selected carrier does not expose a CDP Network event stream')
+          return await handle.getNetworkHistory(options)
+        },
         download: async (url, savePath, options) => {
           const handle = await realHandle()
           if (typeof handle.download !== 'function') throw new BrowserError('browser: the selected carrier does not provide file downloads', 'BROWSER_DOWNLOAD_UNSUPPORTED')
