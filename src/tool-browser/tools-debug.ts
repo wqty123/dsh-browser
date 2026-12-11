@@ -18,8 +18,8 @@ import { projectElement } from './element-fields.ts'
 import { redactBodyText } from '../browser/body-redaction.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
 import { formatSnapshot } from './tools-observation.ts'
-import { writeNetworkArtifact } from './network-artifact.ts'
 import { takeoverTool } from './tools-takeover.ts'
+import { evidenceUrl, networkTool } from './tools-network-history.ts'
 /**
  * Define this module's tools for one apply.
  * @param scope - the apply's context, settings and per-apply state.
@@ -51,25 +51,6 @@ const DO_STEP_SCHEMAS = [
     selector: { type: 'string' }, js: { type: 'string' },
   } },
 ] as const
-function evidenceUrl(value: unknown): string {
-  const input = String(value)
-  try {
-    let url: URL, absolute = true
-    try { url = new URL(input) } catch {
-      url = new URL(input, 'https://dsh-redacted.invalid')
-      absolute = input.replace(/^[\u0000-\u0020]+/u, '').startsWith('//') || url.host !== 'dsh-redacted.invalid' || url.username !== '' || url.password !== ''
-    }
-    url.username = ''
-    url.password = ''
-    url.hash = ''
-    for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '[redacted]')
-    if (absolute) return url.toString()
-    const hashless = input.split('#', 1)[0]
-    const queryStart = hashless.indexOf('?')
-    const relativePath = queryStart >= 0 ? hashless.slice(0, queryStart) : hashless
-    return `${relativePath}${url.search}`
-  } catch { return '<redacted-url>' }
-}
 export function debugTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, takeovers, timeoutMs, maxWaitMs, execution } = scope
   const tools: ToolDefinition[] = []
@@ -261,109 +242,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       return { entries, ...mutationReceipt(args.clear === true ? 'clear_console' : 'read_console', 'console') }
     },
   }))
-  tools.push(defineTool({
-    name: 'dsh_browser_network',
-    description: 'List the responses the page has received, newest last: method, status, type and address, for fetch, XHR and resource-timing entries. Use it when a page fills itself from the network and the screen does not say why, or to confirm a submit actually reached the server. onlyFailures keeps status 0 (blocked/aborted) and 4xx/5xx; successful static resources are hidden unless includeStatic=true. Resource-timing rows carry no status (the browser never exposed it to the page) and show status 0.',
-    parameters: {
-      limit: { type: 'number', description: 'How many rows, newest last (default 20, max 100).' },
-      filter: { type: 'string', description: 'Only rows whose address matches this text; set regex:true to treat it as a regular expression.' },
-      regex: { type: 'boolean', description: 'Treat filter as a regular expression (default false: case-insensitive substring).' },
-      source: { type: 'string', enum: ['fetch', 'xhr', 'resource'], description: 'Only this request source kind.' },
-      includeStatic: { type: 'boolean', description: 'Include successful resource-timing rows such as scripts/images/styles (default false; fetch/XHR API rows are always shown).' },
-      onlyFailures: { type: 'boolean', description: 'Only rows with status 0, or status >= 400.' },
-      clear: { type: 'boolean', description: 'Clear the buffer before reading.' },
-      waterfall: { type: 'boolean', description: 'Include safe timing/size/protocol metadata when present. Response bodies require explicit captureBodies before the request happens; use dsh_browser_network_request for one row.' },
-      format: { type: 'string', enum: ['rows', 'har'], description: 'rows = compact text; har = HAR-like JSON evidence with timings/sizes and no response bodies.' },
-      captureBodies: { type: 'boolean', description: 'Enable bounded/redacted body capture for FUTURE fetch/XHR requests in this page. Existing rows are not backfilled; use dsh_browser_network_request(index) after the request completes.' },
-      output: { type: 'string', enum: ['inline', 'artifact'], description: 'inline prints rows; artifact additionally writes every matched row (beyond the inline limit) inside the task workspace and returns its path/hash. Use it for har evidence or large batches.' },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: { entries: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, artifactPath: { type: 'string' }, artifactSha256: { type: 'string' }, artifactBytes: { type: 'number' }, ...effectProperties },
-      },
-      render: (args, value) => {
-        const rows = value.entries as ProbeRow[]
-        const artifactLine = typeof value.artifactPath === 'string' ? `\n(full network artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read windows with dsh_browser_read_artifact)` : ''
-        if (args.format === 'har') {
-          const entries = rows.map(row => {
-            const finalUrl = typeof row.finalUrl === 'string' && row.finalUrl !== '' ? evidenceUrl(row.finalUrl) : undefined
-            const decoded = row.decodedBytes !== undefined ? Number(row.decodedBytes) : Number(row.bytes || 0)
-            return {
-              startedDateTime: new Date(Number(row.at) || Date.now()).toISOString(),
-              time: Number(row.ms) || 0,
-              request: { method: String(row.method), url: evidenceUrl(row.url) },
-              response: {
-                status: Number(row.status) || 0,
-                ...finalUrl !== undefined ? { redirectURL: finalUrl } : {},
-                content: { size: decoded, mimeType: String(row.type || '') },
-                transferSize: row.kind === 'resource' && row.transferSize !== undefined ? Number(row.transferSize) : -1,
-                _dsh: {
-                  kind: String(row.kind || ''), protocol: String(row.protocol || ''), initiator: String(row.initiator || ''),
-                  redirected: row.redirected === true || finalUrl !== undefined,
-                  bodyIncluded: row.responseBody !== undefined || row.responseBodySnippet !== undefined,
-                },
-              },
-              timings: row.timing ?? {},
-            }
-          })
-          return [{ type: 'text', text: JSON.stringify({ log: { version: '1.2', creator: { name: 'dsh-browser', version: 'probe' }, entries } }) + artifactLine }]
-        }
-        if (rows.length === 0) return [{ type: 'text', text: 'No responses recorded yet.' + artifactLine }]
-        if (args.waterfall !== true) return [{ type: 'text', text: rows.map(row => `${Number(row.sequence) > 0 ? `#${String(row.sequence)} ` : ''}${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}`).join('\n') + artifactLine }]
-        return [{ type: 'text', text: rows.map(row => {
-          const parts = []
-          if (row.type !== undefined && row.type !== '') parts.push(String(row.type))
-          const bytes = Number(row.bytes || row.encodedBytes || 0)
-          if (bytes > 0) parts.push(`${bytes}B`)
-          if (row.protocol !== undefined && row.protocol !== '') parts.push(String(row.protocol))
-          if (row.initiator !== undefined && row.initiator !== '') parts.push(`init=${String(row.initiator)}`)
-          const timing = row.timing as unknown as Record<string, unknown> | undefined
-          for (const key of ['dns', 'connect', 'tls', 'ttfb', 'download']) {
-            const value = Number(timing?.[key] ?? 0)
-            if (value > 0) parts.push(`${key}=${value}ms`)
-          }
-          if (row.redirected === true || (row.finalUrl !== undefined && row.finalUrl !== '')) parts.push('redirected')
-          return `${String(row.method)} ${String(row.status)} ${String(row.kind)} ${String(row.ms)}ms ${String(row.url)}${parts.length > 0 ? ` [${parts.join(' ')}]` : ''}`
-        }).join('\n') }]
-      },
-    },
-    timeoutMs,
-    isConcurrencySafe: () => true,
-    async execute(args, exec) {
-      const browser = ctx.get('browser')
-      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      await installProbe(browser, session, exec.signal)
-      if (args.captureBodies !== undefined) await probe(browser, session, 'setNetworkBodyCapture', [args.captureBodies === true], exec.signal)
-      if (args.clear === true) await probe(browser, session, 'clear', ['network'], exec.signal)
-      const useRegex = args.regex === true
-      const regexFilter = useRegex && typeof args.filter === 'string' && args.filter !== '' ? args.filter : undefined
-      const rows = await probe<ProbeRow[]>(browser, session, 'read', ['network', useRegex ? '' : args.filter ?? '', 300], exec.signal)
-      let entries = rows
-      if (args.source !== undefined) entries = entries.filter(row => String(row.kind) === String(args.source))
-      if (args.includeStatic !== true && args.source === undefined) entries = entries.filter(row => String(row.kind) !== 'resource')
-      if (args.onlyFailures === true) entries = entries.filter(row => Number(row.status) === 0 || Number(row.status) >= 400)
-      if (regexFilter !== undefined) {
-        let matches: boolean[]
-        try { matches = await regexMatchesBounded(regexFilter, entries.map(row => String(row.url ?? ''))) } catch (error) {
-          throw new Error(`dsh_browser_network: invalid_regex: ${error instanceof Error ? error.message : String(error)}`)
-        }
-        entries = entries.filter((_row, index) => matches[index] === true)
-      }
-      const limit = Math.max(1, Math.min(Number(args.limit ?? 20), 100))
-      const project = (row: ProbeRow) => {
-        const projected = { ...row }, hasBodyCapture = projected.requestBody !== undefined || projected.responseBody !== undefined || projected.requestBodySnippet !== undefined || projected.responseBodySnippet !== undefined
-        delete projected.requestBody; delete projected.responseBody; if (hasBodyCapture) projected.hasBodyCapture = true
-        for (const key of ['requestBodySnippet', 'responseBodySnippet']) if (typeof projected[key] === 'string') projected[key] = redactBodyText(projected[key])
-        return projected
-      }
-      const projected = entries.map(project)
-      const artifact = args.output === 'artifact' ? await writeNetworkArtifact(ctx, exec, projected) : undefined
-      return { entries: projected.slice(Math.max(0, projected.length - limit)), ...(artifact ?? {}), ...mutationReceipt(args.captureBodies !== undefined ? 'configure_network_capture' : args.clear === true ? 'clear_network' : 'read_network', 'network') }
-    },
-  }))
+  tools.push(networkTool(scope))
   tools.push(defineTool({
     name: 'dsh_browser_data_sources',
     description: 'Find where the page keeps its data before reading the DOM: embedded state (__NEXT_DATA__, __NUXT_DATA__, window.__INITIAL_STATE__/__APOLLO_STATE__, application/json and ld+json scripts) with size, top-level keys and the largest arrays; the fetch/XHR APIs the page called (method, status, content type); data-like resources it fetched before the probe was installed; and endpoints it declares (preload as=fetch, data-api, data-endpoint). Shapes only, never bodies; API rows carry #endpoint refs accepted by dsh_browser_fetch_json. Use it before scraping a list, directory, paginated or lazy-loaded data: a JSON source is usually complete where the DOM is not.',

@@ -512,6 +512,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'detectChallenge' }
   | { readonly operation: 'pageEpoch' }
   | { readonly operation: 'fillSavedLogin'; readonly credentialId: string; readonly origin: string; readonly expectedEpoch?: unknown }
+  | { readonly operation: 'getNetworkHistory'; readonly reset?: boolean }
   | ({ readonly operation: 'waitFor' } & BrowserWaitRequest)
   | ({ readonly operation: 'a11y' } & BrowserA11yRequest)
   | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string; readonly timeoutMs?: number; readonly maxBytes?: number; readonly redirect?: 'follow' | 'error' } }
@@ -539,7 +540,6 @@ export type BrowserPageOperationRequest =
 /** Provider-owned probe operations; JavaScript properties such as constructor are excluded. */
 export type BrowserProbeMethod = 'read' | 'clear' | 'settle' | 'find' | 'overlayAt' | 'summary' | 'scanRoots'
   | 'findText' | 'hoverAt' | 'setDialogPolicy' | 'dialogStatus' | 'setNetworkBodyCapture' | 'networkCursor' | 'dataSources' | 'loginStatus' | 'checkoutEvidence' | 'locate'
-
 /**
  * Result of an execute. Mirrors CDP `Runtime.evaluate` semantics: either a
  * value (by value, not by reference) or the exception thrown.

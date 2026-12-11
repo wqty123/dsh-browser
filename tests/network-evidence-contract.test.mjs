@@ -17,7 +17,7 @@ function makeContext(browser) {
   return { ctx, tools }
 }
 
-function networkBrowser(rows) {
+function networkBrowser(rows, cdpHistory) {
   const operations = []
   return {
     operations,
@@ -30,6 +30,7 @@ function networkBrowser(rows) {
       if (request.operation === 'install') return { ok: true, value: '1' }
       if (request.operation === 'probe' && request.method === 'setNetworkBodyCapture') return { ok: true, value: '1' }
       if (request.operation === 'probe' && request.method === 'read') return { ok: true, value: JSON.stringify(rows) }
+      if (request.operation === 'getNetworkHistory') return { ok: true, value: cdpHistory ?? { supported: false, entries: [], reason: 'test carrier has no Network event stream' } }
       if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({ url: 'https://example.test/' }) }
       if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
       return { ok: true, value: '1' }
@@ -81,4 +82,51 @@ test('network_request reads header parts and explains missing body capture', asy
   assert.equal(summary.entry.responseBody, undefined)
   const missing = await tools.get('dsh_browser_network_request').execute({ index: 99, part: 'summary' }, exec)
   assert.equal(missing.found, false)
+})
+
+
+test('network all reads cross-navigation CDP rows with redacted URLs and real failures', async () => {
+  const browser = networkBrowser([], {
+    supported: true,
+    entries: [
+      { requestId: 'a', navigationSeq: 1, timestamp: 1000, method: 'GET', url: 'https://example.test/api?token=secret&other=visible', resourceType: 'Fetch', status: 200, durationMs: 8, encodedDataLength: 120 },
+      { requestId: 'b', navigationSeq: 2, timestamp: 2000, method: 'POST', url: 'https://example.test/submit?code=secret', resourceType: 'XHR', status: 0, durationMs: 11, failed: true, errorText: 'net::ERR_FAILED', blockedReason: 'cors' },
+      { requestId: 'c', navigationSeq: 2, timestamp: 2100, method: 'GET', url: 'https://example.test/app.js', resourceType: 'Script', status: 200, durationMs: 4 },
+    ],
+  })
+  const { ctx, tools } = makeContext(browser)
+  apply(ctx, { surface: 'tools' })
+  const exec = { agent: { id: 'network-cdp', session: { header: { cwd: mkdtempSync(join(tmpdir(), 'dsh-network-cdp-')) } } } }
+  await openSession(tools, exec)
+  const value = await tools.get('dsh_browser_network').execute({ all: true, limit: 10 }, exec)
+  assert.equal(value.source, 'cdp')
+  assert.equal(value.degraded, undefined)
+  assert.deepEqual(value.entries.map(row => row.navigationSeq), [1, 2])
+  assert.equal(JSON.stringify(value.entries).includes('secret'), false)
+  assert.match(value.entries[0].url, /token=%5Bredacted%5D/)
+  const filtered = await tools.get('dsh_browser_network').execute({ all: true, filter: '/api', limit: 10 }, exec)
+  assert.deepEqual(filtered.entries.map(row => row.requestId), ['a'])
+  const failed = await tools.get('dsh_browser_network').execute({ all: true, onlyFailed: true, limit: 10 }, exec)
+  assert.equal(failed.entries.length, 1)
+  assert.equal(failed.entries[0].errorText, 'net::ERR_FAILED')
+  assert.equal(failed.entries[0].blockedReason, 'cors')
+  const rendered = tools.get('dsh_browser_network').output.render({ all: true }, failed)[0].text
+  assert.match(rendered, /net::ERR_FAILED cors/)
+})
+
+test('network all reports degraded mode explicitly when CDP history is unsupported', async () => {
+  const rows = [{ sequence: 1, kind: 'fetch', method: 'GET', status: 200, url: 'https://example.test/api?token=secret', ms: 5 }]
+  const browser = networkBrowser(rows)
+  const { ctx, tools } = makeContext(browser)
+  apply(ctx, { surface: 'tools' })
+  const exec = { agent: { id: 'network-degraded', session: { header: { cwd: mkdtempSync(join(tmpdir(), 'dsh-network-degraded-')) } } } }
+  await openSession(tools, exec)
+  const value = await tools.get('dsh_browser_network').execute({ all: true, limit: 10 }, exec)
+  assert.equal(value.degraded, true)
+  assert.equal(value.source, 'probe-degraded')
+  assert.match(value.degradedReason, /cross-navigation CDP history is unavailable/)
+  assert.equal(value.entries.length, 1)
+  assert.equal(JSON.stringify(value.entries).includes('secret'), false)
+  const rendered = tools.get('dsh_browser_network').output.render({ all: true }, value)[0].text
+  assert.match(rendered, /^Degraded network history:/)
 })

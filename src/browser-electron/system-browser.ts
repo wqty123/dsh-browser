@@ -36,6 +36,7 @@ import {
 } from './system-browser-detection.ts'
 import { SystemBrowserLifecycle } from './system-browser-lifecycle.ts'
 import { downloadSystemBrowserPage } from './system-browser-download.ts'
+import { CdpNetworkBuffer, CDP_NETWORK_ENABLE_PARAMS, CDP_NETWORK_EVENTS } from './cdp-network-buffer.ts'
 
 export { detectBrowser, resolveLaunchMode, searchSummary } from './system-browser-detection.ts'
 export type { BrowserChannel, BrowserLauncher, DetectedBrowser, SystemBrowserLaunchDiagnostic } from './system-browser-detection.ts'
@@ -58,6 +59,9 @@ function closeCdpClient(client: CdpClient): Promise<void> {
 }
 
 export class SystemBrowserViewHost extends SystemBrowserLifecycle implements ElectronBrowserViewHost {
+  private readonly networkHistory = new CdpNetworkBuffer()
+  private readonly networkHistoryErrors = new Map<string, string>()
+
   /**
    * Every page the browser holds that THIS HOST did not open.
    *
@@ -137,6 +141,16 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       // This is the real browser, not Electron: CDP's JPEG encoder works here, so the
       // provider may pass format and quality through instead of falling back to PNG.
       supportsCdpJpeg: true,
+      getNetworkHistory: async (options?: { readonly reset?: boolean }) => {
+        const current = this.views.get(viewId)
+        if (this.networkHistoryErrors.has(viewId) && current !== undefined) {
+          await this.enableNetworkHistory(current.client, current.session, viewId)
+        }
+        const failure = this.networkHistoryErrors.get(viewId)
+        if (failure !== undefined) throw new Error(`Network.enable failed on this page: ${failure}`)
+        if (options?.reset === true) this.networkHistory.clear(viewId)
+        return this.networkHistory.entries(viewId)
+      },
       sendCommand: async (method: string, params?: Record<string, unknown>, options?: CommandOptions) => {
       if (method === 'Browser.close' || method === 'Target.closeTarget' || method === 'Page.close') {
         throw new Error('dsh-builtin-browser: use explicit tab close; browser-wide and unowned-tab closes are not allowed')
@@ -245,6 +259,8 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
   destroyView(handle: ElectronViewHandle, _options?: { readonly keepPage?: boolean }): void {
     const cachedView = this.views.get(handle.id)
     this.views.delete(handle.id)
+    this.networkHistory.clear(handle.id)
+    this.networkHistoryErrors.delete(handle.id)
     if (cachedView === undefined) return
     const session = cachedView.session
     const targetId = this.sessions.get(session)
@@ -448,6 +464,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       await this.presentAsChrome(client, sessionId)
       this.sessions.set(sessionId, targetId)
       this.views.set(viewId, { session: sessionId, client })
+      await this.enableNetworkHistory(client, sessionId, viewId)
       return sessionId
     })().finally(() => {
       this.sessionBuilding.delete(viewId)
@@ -489,6 +506,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
       await this.presentAsChrome(client, sessionId)
       this.sessions.set(sessionId, targetId)
       this.views.set(viewId, { session: sessionId, client })
+      await this.enableNetworkHistory(client, sessionId, viewId)
       return sessionId
     } finally {
       release()
@@ -505,6 +523,29 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
     await client.send('Emulation.setUserAgentOverride', { userAgent }, sessionId).catch(() => {})
   }
 
+  /** Enable metadata-only network events on one attached page session. */
+  private async enableNetworkHistory(client: CdpClient, sessionId: string, viewId: string): Promise<void> {
+    try {
+      await client.send('Network.enable', CDP_NETWORK_ENABLE_PARAMS, sessionId)
+      this.networkHistoryErrors.delete(viewId)
+    } catch (error) {
+      this.networkHistoryErrors.set(viewId, error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  /** Route flattened Network events to the stable view id whose session produced them. */
+  private watchNetworkEvents(client: CdpClient): void {
+    client.onEvent((method, params, sessionId) => {
+      if (!CDP_NETWORK_EVENTS.has(method) || sessionId === undefined) return
+      for (const [viewId, view] of this.views) {
+        if (view.client === client && view.session === sessionId) {
+          this.networkHistory.handleEvent(viewId, method, params)
+          return
+        }
+      }
+    })
+  }
+
   async adoptPage(identity: BrowserTabWireId, scope = sessionWireId(readTabHandle(identity))): Promise<ElectronViewHandle> {
     const tab = resolveTabHandle(resolveSessionHandle(scope), identity).tab
     if (!tab.startsWith('page:')) throw new Error('dsh-builtin-browser: invalid carrier page handle')
@@ -518,6 +559,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
     }
     this.sessions.set(sessionId, targetId)
     this.views.set(handle.id, { session: sessionId, client })
+    await this.enableNetworkHistory(client, sessionId, handle.id)
     return handle
   }
 
@@ -534,6 +576,7 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
    * opens (Ctrl+N, a popup) is brought on-screen, unless it is a popup of a window still parked.
    */
   protected placeOpenedWindows(client: CdpClient): void {
+    this.watchNetworkEvents(client)
     client.onEvent((method, params) => {
       if (method !== 'Target.targetCreated' || !this.launchParked) return
       const info = (params as { targetInfo?: { targetId?: unknown; type?: unknown; openerId?: unknown } } | undefined)?.targetInfo

@@ -308,7 +308,7 @@ export function windowOfView(viewId: string): HostWindow | undefined {
 }
 
 /** Get (or lazily create) the window for a group key. */
-export function windowFor(windowId: string | undefined): HostWindow {
+export function windowFor(windowId: string | undefined, onViewsDestroyed?: (viewIds: readonly string[]) => void): HostWindow {
   const key = windowId === undefined || windowId === '' ? SHARED_WINDOW_ID : windowId
   const existing = windows.get(key)
   if (existing !== undefined) return existing
@@ -326,6 +326,7 @@ export function windowFor(windowId: string | undefined): HostWindow {
     // renderer process, its timers and audio) outlive the window unless closed
     // explicitly, so release them here instead of leaking a renderer per window.
     if (closing !== undefined) {
+      const destroyedViewIds = [...closing.views.keys()]
       for (const view of closing.views.values()) {
         try {
           view.webContentsView.webContents.close()
@@ -334,6 +335,7 @@ export function windowFor(windowId: string | undefined): HostWindow {
         }
       }
       closing.views.clear()
+      onViewsDestroyed?.(destroyedViewIds)
     }
     // The interface is gone for good. Report it, so the plugin ends that session
     // instead of holding one whose window the human already closed. Browsing

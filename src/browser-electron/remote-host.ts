@@ -41,6 +41,7 @@ import type { BrowserDownloadNetworkEvidence, ExportedCookie } from '../browser/
 import { readTabHandle, tabWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { electronPathInternals, resolveElectronPath } from './electron-paths.ts'
 import { appendHostLog, ElectronChildClient, HostGoneError, hostStamp, READY_TIMEOUT_MS } from './remote-child-client.ts'
+import type { CdpNetworkHistoryEntry } from './cdp-network-buffer.ts'
 export { managedElectronDir } from './electron-paths.ts'
 
 /** Budget for the present/barrier round-trips (see presentView). */
@@ -61,6 +62,15 @@ class RemoteView implements ElectronViewHandle {
       method,
       params: params ?? {},
     })
+  }
+
+  /** Read this view's bounded network history from the child host. */
+  async getNetworkHistory(options?: { readonly reset?: boolean }): Promise<readonly CdpNetworkHistoryEntry[]> {
+    const result = await this.client.call<{ entries?: readonly CdpNetworkHistoryEntry[] }>('getNetworkHistory', {
+      viewId: this.id,
+      ...options?.reset === true ? { reset: true } : {},
+    })
+    return result.entries ?? []
   }
 
   /** Give this view web focus in the child, so keyboard input reaches the page. */
