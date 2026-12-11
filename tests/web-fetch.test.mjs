@@ -90,6 +90,23 @@ test('web_fetch inherits HTTP_PROXY for a matching target and reports the inheri
   } finally { await proxy.close() }
 })
 
+test('web_fetch lets a trusted inherited proxy resolve a proxy-only hostname', async t => {
+  let proxyHits = 0
+  const proxy = await serve((req, res) => {
+    proxyHits += 1
+    assert.equal(req.url, 'http://intranet-only.invalid/')
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('resolved-by-proxy')
+  })
+  preserveProxyEnv(t, { HTTP_PROXY: proxy.url, DSH_BROWSER_DISABLE_SYSTEM_PROXY: '1' })
+  try {
+    const out = await runWebFetch({ ...spec('http://intranet-only.invalid/'), allowPrivateNetwork: false })
+    assert.equal(out.text, 'resolved-by-proxy')
+    assert.equal(out.proxyMode, 'environment-pinned')
+    assert.equal(proxyHits, 1)
+  } finally { await proxy.close() }
+})
+
 test('web_fetch honors NO_PROXY instead of the inherited environment proxy', async t => {
   let proxyHits = 0
   const proxy = await serve((req, res) => {

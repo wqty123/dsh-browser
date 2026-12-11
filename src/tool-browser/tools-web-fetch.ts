@@ -160,6 +160,14 @@ async function proxyForTarget(url: URL, explicit: string | undefined): Promise<P
   }
 }
 
+async function targetAddresses(url: URL, allowPrivate: boolean, proxy: ProxySpec | undefined): Promise<{ address: string; family: number }[]> {
+  try { return await publicAddresses(url, allowPrivate) } catch (error) {
+    const errorClass = (error as { errorClass?: unknown } | undefined)?.errorClass
+    if (proxy !== undefined && errorClass === 'network_failed') return []
+    throw error
+  }
+}
+
 async function publicAddresses(url: URL, allowPrivate: boolean): Promise<{ address: string; family: number }[]> {
   const host = url.hostname.toLowerCase()
   if (!allowPrivate && (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local'))) fail('private_network', `${host} is a local/intranet host; enable webFetchAllowPrivateNetwork in plugin config for this lane`)
@@ -431,8 +439,8 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   for (let redirects = 0; ; redirects += 1) {
     const proxy = await proxyForTarget(current, spec.proxyUrl)
     activeProxy = proxy
-    const pinnedAddresses = await publicAddresses(current, spec.allowPrivateNetwork)
-    const currentPublic = pinnedAddresses.some(answer => !privateIp(answer.address))
+    const pinnedAddresses = await targetAddresses(current, spec.allowPrivateNetwork, proxy)
+    const currentPublic = pinnedAddresses.length === 0 || pinnedAddresses.some(answer => !privateIp(answer.address))
     if (previousPublic === true && pinnedAddresses.some(answer => privateIp(answer.address))) fail('private_redirect_blocked', `${current.hostname} resolves to a private/local address after a redirect from a public origin`)
     previousPublic = currentPublic
     const timeout = AbortSignal.timeout(spec.timeoutMs)
