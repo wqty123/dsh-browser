@@ -312,7 +312,7 @@ export function installPanelService(ctx) {
   }
 
   /** Bind each logical view to one native tab; URLs can change without changing that identity. */
-  function openViewPanel(sessionId, address, viewId, guestId) {
+  function openViewPanel(sessionId, address, viewId, guestId, createOnly = false) {
     const key = viewKey(sessionId, viewId)
     const switched = claimConversation(sessionId)
     let tabs
@@ -336,12 +336,12 @@ export function installPanelService(ctx) {
     const guests = guestsInPanel(sessionId)
     const hasNativeGuest = nativeViews() !== undefined && typeof guestId === "string"
     const hasCachedGuest = (Number.isInteger(guestId) && guestId > 0) || hasNativeGuest
-    if (binding === undefined && hasNativeGuest) {
+    if (!createOnly && binding === undefined && hasNativeGuest) {
       const cached = browsers.find(tab => initializationReader?.current({ sessionId, tabId: tab.id })?.guestId === guestId)
       if (cached === undefined || owned.has(cached.id)) return { ok: false, code: "BROWSER_GUEST_CLOSED", reason: "the native guest is not in this conversation", panel: true, guestId: null }
       binding = { sessionId, id: cached.id, url: address, scoped: true }
     }
-    if (binding === undefined && hasCachedGuest) {
+    if (!createOnly && binding === undefined && hasCachedGuest) {
       const cached = guests.find(view => view.getWebContentsId() === guestId)
       if (cached !== undefined) {
         const id = tabIdOfElement(cached, allowed, roots)
@@ -352,7 +352,7 @@ export function installPanelService(ctx) {
       }
       if (binding === undefined) return { ok: false, code: "BROWSER_GUEST_CLOSED", reason: "the native guest for this browser view is gone", panel: true, guestId: null }
     }
-    if (binding === undefined && !hasCachedGuest) {
+    if (!createOnly && binding === undefined && !hasCachedGuest) {
       // Adopt only an unclaimed guest whose native tab can be proved. Multiple visible guests
       // are ambiguous (split panes); creating a tab is safer than choosing by list order.
       const candidates = guests.map(view => ({ view, id: tabIdOfElement(view, allowed, roots) }))
@@ -450,7 +450,7 @@ export function installPanelService(ctx) {
       return hasRenderingHold(sessionId) && Array.from(document.querySelectorAll("[data-sidebar-right-background-rendering]"))
         .some(element => element.getAttribute("data-sidebar-right-session") === sessionId)
     },
-    panelProtocol: 5,
+    panelProtocol: 6,
     cancelPanelInitialization(sessionId, viewId, transactionId) {
       const pending = initializing.get(viewKey(sessionId, viewId))
       if (!pending || pending.transactionId !== transactionId) return false
@@ -552,7 +552,7 @@ export function installPanelService(ctx) {
       }
       const address = url ? String(url) : ""
       if (typeof options?.viewId === "string" && options.viewId !== "") {
-        return openViewPanel(wanted, address, options.viewId, options.guestId)
+        return openViewPanel(wanted, address, options.viewId, options.guestId, options.createOnly === true)
       }
       const pending = pendingTabs.get(wanted)
       const state = guestStateFor(wanted, pending?.url === address && pending.scoped ? pending.id : undefined, initializationReader)

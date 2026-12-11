@@ -33,7 +33,7 @@ async function bridgeWith(t, api) {
   process.env.DSH_HOME = directory
   const shell = { id: 1, getType: () => 'browserView', isDestroyed: () => false,
     executeJavaScript: expression => runInNewContext(expression, {
-      globalThis: { __dshBuiltinBrowser: { panelProtocol: 5, panelGuests: () => [] } },
+      globalThis: { __dshBuiltinBrowser: { panelProtocol: 6, panelGuests: () => [] } },
       document: { querySelector: () => ({ getAttribute: () => 'webview' }) },
     }) }
   globalThis.__tauriShellElectron = { app: new EventEmitter(), webContents: { getAllWebContents: () => [shell], fromId: id => id === 1 ? shell : undefined } }

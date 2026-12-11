@@ -68,7 +68,7 @@ async function check(name, ok, detail = '') {
 }
 async function open(session, viewId, url) {
   const handle = tabWireId({ ...resolveSessionHandle(scopes.get(session)), tab: viewId })
-  const answer = await call('ensureSidebar', { handle, attachOnly: true, deadline: Date.now() + 30_000, transactionId: randomUUID() })
+  const answer = await call('ensureSidebar', { handle, url, createOnly: true, attachOnly: true, deadline: Date.now() + 30_000, transactionId: randomUUID() })
   requireTestPage(answer)
   opened.push({ handle: answer.id })
   const navigated = await call('cdp', { handle: answer.id, method: 'Page.navigate', params: { url } })
@@ -99,7 +99,7 @@ try {
     socket.once('error', error => { clearTimeout(timer); reject(error) })
   })
   const version = await call('version')
-  await check('the current bridge build is loaded', version.ok === true && version.protocol >= 4
+  await check('the current bridge build is loaded', version.ok === true && version.protocol >= 5
     && Date.parse(version.loadedAt) >= statSync(new URL('../desktop-bridge/plugin-browser-bridge.js', import.meta.url)).mtimeMs)
   const before = await initialPages(owner)
   const otherInitial = await initialPages(otherOwner)

@@ -24,7 +24,9 @@ export function apply(ctx) {
         const id = randomUUID(), controller = new AbortController()
         controllers.add(controller)
         results.set(id, { pending: true })
-        const operation = ctx.tools.get(data.name).execute(data.args, {
+        const definition = ctx.tools.get(data.name, agent)
+        if (definition === undefined) throw new Error(`tool ${data.name} unavailable; visible: ${ctx.tools.schemas(agent).map(tool => tool.name).join(',')}`)
+        const operation = definition.execute(data.args, {
           agent, callId: id, signal: controller.signal, deferContext() {}, concludeTurn() {},
         })
         void operation.then(value => results.set(id, { value }), error => results.set(id, { error: String(error) }))

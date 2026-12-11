@@ -54,7 +54,7 @@ function makeBridge (broken = '') {
         if (request.op === 'version') {
           // A loadedAt in the future is always newer than the file on disk, which is what the
           // acceptance script's first check compares against.
-          reply({ ok: true, loadedAt: new Date(Date.now() + 60_000).toISOString(), protocol: 4 })
+          reply({ ok: true, loadedAt: new Date(Date.now() + 60_000).toISOString(), protocol: 5 })
           continue
         }
         if (request.op === 'list') {
@@ -180,7 +180,7 @@ test('pre-existing pages are never navigated or closed, even when any ensureSide
     const { code, out, requests, guests } = await runAgainst('protected-' + stage)
     assert.notEqual(code, 0, out)
     assert.match(out, /FAIL ensureSidebar reused pre-existing page/)
-    assert.ok(requests.filter(r => r.op === 'ensureSidebar').every(r => r.url === undefined), 'identity must be checked before navigation')
+    assert.ok(requests.filter(r => r.op === 'ensureSidebar').every(r => r.url === undefined || r.createOnly === true), 'a URL may be sent only with create-only adoption protection')
     assert.deepEqual(requests.filter(r => ['cdp', 'closePage'].includes(r.op) && ['page:90', 'page:91'].includes(readTabHandle(r.handle).tab)), [], 'no mutations or cleanup may target protected pages')
     assert.deepEqual(guests.map(g => [g.id, g.url]), [[90, 'https://user.example/'], [91, 'https://other.example/']], 'only test-owned pages are cleaned up on failure')
   }
