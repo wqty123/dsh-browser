@@ -278,6 +278,26 @@ test('worker accepts only the strict schema and rejects unknown keys or oversize
   }), { TELEMETRY_DB: db })
   assert.equal(unknown.status, 400)
 
+  const missingRate = structuredClone(snapshot)
+  delete missingRate.rates.error
+  assert.equal(validTelemetrySnapshot(missingRate), false)
+  const missingRateResponse = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.15' },
+    body: JSON.stringify(missingRate),
+  }), { TELEMETRY_DB: db })
+  assert.equal(missingRateResponse.status, 400)
+
+  const incompleteRank = structuredClone(snapshot)
+  incompleteRank.topErrorCodes = [{ count: 1 }]
+  assert.equal(validTelemetrySnapshot(incompleteRank), false)
+  const incompleteRankResponse = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.16' },
+    body: JSON.stringify(incompleteRank),
+  }), { TELEMETRY_DB: db })
+  assert.equal(incompleteRankResponse.status, 400)
+
   const oversized = await worker.fetch(new Request('https://worker.test/v1/report', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'content-length': String(33 * 1024), 'cf-connecting-ip': '203.0.113.12' },

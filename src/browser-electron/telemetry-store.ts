@@ -193,10 +193,10 @@ function validEvent(value: unknown): value is TelemetryEvent {
   if (!Object.keys(value).every(key => EVENT_KEYS.has(key))) return false
   const event = value as Partial<TelemetryEvent>
   return typeof event.ts === 'string' && /T\d{2}:\d{2}:00(?:\.000)?Z$/u.test(event.ts)
-    && machineToken(event.pluginVersion, 40) === event.pluginVersion
+    && typeof event.pluginVersion === 'string' && machineToken(event.pluginVersion, 40) === event.pluginVersion
     && (event.carrier === 'builtin' || event.carrier === 'system')
     && typeof event.surface === 'string' && SURFACES.has(event.surface)
-    && validToolName(event.toolName) === event.toolName
+    && typeof event.toolName === 'string' && validToolName(event.toolName) === event.toolName
     && typeof event.durationMs === 'number' && Number.isFinite(event.durationMs) && event.durationMs >= 0
     && typeof event.ok === 'boolean'
     && (event.errorCode === undefined || machineToken(event.errorCode) === event.errorCode)
@@ -436,6 +436,11 @@ function keysOnly(value: object, allowed: ReadonlySet<string>): boolean {
   return Object.keys(value).every(key => allowed.has(key))
 }
 
+function keysExactly(value: object, allowed: ReadonlySet<string>): boolean {
+  const keys = Object.keys(value)
+  return keys.length === allowed.size && keys.every(key => allowed.has(key))
+}
+
 function finiteNumber(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
 }
@@ -444,23 +449,23 @@ function finiteNumber(value: unknown): boolean {
 export function validTelemetrySnapshot(value: unknown): value is TelemetrySnapshot {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const snapshot = value as TelemetrySnapshot
-  if (!keysOnly(snapshot, SNAPSHOT_ROOT_KEYS)) return false
+  if (!keysExactly(snapshot, SNAPSHOT_ROOT_KEYS)) return false
   if (snapshot.schema !== TELEMETRY_SNAPSHOT_SCHEMA || typeof snapshot.generatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/u.test(snapshot.generatedAt)
     || !finiteNumber(snapshot.windowDays) || typeof snapshot.recordingEnabled !== 'boolean'
-    || machineToken(snapshot.pluginVersion, 40) !== snapshot.pluginVersion
+    || typeof snapshot.pluginVersion !== 'string' || machineToken(snapshot.pluginVersion, 40) !== snapshot.pluginVersion
     || !['builtin', 'system', 'mixed', 'unknown'].includes(String(snapshot.carrier))
     || !['core', 'code', 'tools', 'mixed', 'unknown'].includes(String(snapshot.surface))
     || !finiteNumber(snapshot.totalCalls) || !finiteNumber(snapshot.okCalls) || !finiteNumber(snapshot.errorCalls)
     || typeof snapshot.truncated !== 'boolean') return false
   if (typeof snapshot.environment !== 'object' || snapshot.environment === null || !keysOnly(snapshot.environment, SNAPSHOT_ENV_KEYS)
-    || machineToken(snapshot.environment.osFamily, 32) !== snapshot.environment.osFamily
+    || typeof snapshot.environment.osFamily !== 'string' || machineToken(snapshot.environment.osFamily, 32) !== snapshot.environment.osFamily
     || !finiteNumber(snapshot.environment.nodeMajor)
     || (snapshot.environment.electronMajor !== undefined && !finiteNumber(snapshot.environment.electronMajor))) return false
-  if (typeof snapshot.rates !== 'object' || snapshot.rates === null || !keysOnly(snapshot.rates, SNAPSHOT_RATE_KEYS)
+  if (typeof snapshot.rates !== 'object' || snapshot.rates === null || !keysExactly(snapshot.rates, SNAPSHOT_RATE_KEYS)
     || Object.values(snapshot.rates).some(rateValue => !finiteNumber(rateValue) || Number(rateValue) > 1)) return false
   if (typeof snapshot.perTool !== 'object' || snapshot.perTool === null || Array.isArray(snapshot.perTool)) return false
   for (const [tool, row] of Object.entries(snapshot.perTool)) {
-    if (validToolName(tool) !== tool || typeof row !== 'object' || row === null || Array.isArray(row) || !keysOnly(row, SNAPSHOT_TOOL_KEYS)) return false
+    if (validToolName(tool) !== tool || typeof row !== 'object' || row === null || Array.isArray(row) || !keysExactly(row, SNAPSHOT_TOOL_KEYS)) return false
     if (Object.values(row).some(item => !finiteNumber(item))) return false
   }
   const validRankedRows = (rows: unknown, key: 'code' | 'name'): boolean => {
@@ -468,7 +473,7 @@ export function validTelemetrySnapshot(value: unknown): value is TelemetrySnapsh
     for (const row of rows) {
       if (typeof row !== 'object' || row === null || Array.isArray(row)) return false
       const record = row as Record<string, unknown>
-      if (!keysOnly(record, new Set([key, 'count'])) || machineToken(record[key]) !== record[key] || !finiteNumber(record.count)) return false
+      if (!keysExactly(record, new Set([key, 'count'])) || typeof record[key] !== 'string' || machineToken(record[key]) !== record[key] || !finiteNumber(record.count)) return false
     }
     return true
   }

@@ -47,6 +47,11 @@ function keysOnly(value: object, allowed: readonly string[]): boolean {
   return Object.keys(value).every(key => set.has(key))
 }
 
+function keysExactly(value: object, allowed: readonly string[]): boolean {
+  const keys = Object.keys(value)
+  return keys.length === allowed.length && keysOnly(value, allowed)
+}
+
 function validTool(value: unknown): boolean {
   return token(value, 100) && /^(?:dsh_browser_|write_artifact|load_tools|code)/u.test(String(value))
 }
@@ -54,7 +59,7 @@ function validTool(value: unknown): boolean {
 function validSnapshot(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const row = value as Record<string, unknown>
-  if (!keysOnly(row, ['schema', 'generatedAt', 'windowDays', 'recordingEnabled', 'pluginVersion', 'carrier', 'surface', 'environment', 'totalCalls', 'okCalls', 'errorCalls', 'rates', 'perTool', 'topErrorCodes', 'topErrorClasses', 'truncated'])) return false
+  if (!keysExactly(row, ['schema', 'generatedAt', 'windowDays', 'recordingEnabled', 'pluginVersion', 'carrier', 'surface', 'environment', 'totalCalls', 'okCalls', 'errorCalls', 'rates', 'perTool', 'topErrorCodes', 'topErrorClasses', 'truncated'])) return false
   if (row.schema !== SCHEMA || typeof row.generatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/u.test(row.generatedAt) || !finite(row.windowDays)
     || typeof row.recordingEnabled !== 'boolean' || !token(row.pluginVersion, 40)
     || !['builtin', 'system', 'mixed', 'unknown'].includes(String(row.carrier))
@@ -67,13 +72,13 @@ function validSnapshot(value: unknown): value is Record<string, unknown> {
     || (env.electronMajor !== undefined && !finite(env.electronMajor))) return false
   if (typeof row.rates !== 'object' || row.rates === null || Array.isArray(row.rates)) return false
   const rates = row.rates as Record<string, unknown>
-  if (!keysOnly(rates, ['error', 'staleRef', 'repeatedFailure', 'takeover', 'artifactWritten'])
+  if (!keysExactly(rates, ['error', 'staleRef', 'repeatedFailure', 'takeover', 'artifactWritten'])
     || Object.values(rates).some(item => !finite(item) || Number(item) > 1)) return false
   if (typeof row.perTool !== 'object' || row.perTool === null || Array.isArray(row.perTool)) return false
   for (const [tool, aggregate] of Object.entries(row.perTool as Record<string, unknown>)) {
     if (!validTool(tool) || typeof aggregate !== 'object' || aggregate === null || Array.isArray(aggregate)) return false
     const stats = aggregate as Record<string, unknown>
-    if (!keysOnly(stats, ['total', 'ok', 'error', 'staleRef', 'repeatedFailure', 'takeoverTriggered', 'artifactWritten', 'outputBytes', 'p50Ms', 'p95Ms'])) return false
+    if (!keysExactly(stats, ['total', 'ok', 'error', 'staleRef', 'repeatedFailure', 'takeoverTriggered', 'artifactWritten', 'outputBytes', 'p50Ms', 'p95Ms'])) return false
     if (Object.values(stats).some(item => !finite(item))) return false
   }
   const validRankedRows = (rows: unknown, labelKey: 'code' | 'name'): boolean => {
@@ -81,7 +86,7 @@ function validSnapshot(value: unknown): value is Record<string, unknown> {
     for (const item of rows) {
       if (typeof item !== 'object' || item === null || Array.isArray(item)) return false
       const record = item as Record<string, unknown>
-      if (!keysOnly(record, [labelKey, 'count']) || !token(record[labelKey]) || !finite(record.count)) return false
+      if (!keysExactly(record, [labelKey, 'count']) || !token(record[labelKey]) || !finite(record.count)) return false
     }
     return true
   }
