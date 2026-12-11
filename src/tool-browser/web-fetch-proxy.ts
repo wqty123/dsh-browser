@@ -215,6 +215,7 @@ function scutilProxy(output: string, target: URL): { value: string; noProxy?: st
   const port = Number(scalar(https ? 'HTTPSPort' : 'HTTPPort'))
   if (host === undefined || host === '' || !Number.isInteger(port) || port <= 0 || port > 65535) return undefined
   const exceptions = [...output.matchAll(/^\s*\d+ : (.+)$/gm)].map(match => match[1].trim()).filter(item => item !== '')
+  if (scalar('ExcludeSimpleHostnames') === '1' && !exceptions.includes('<local>')) exceptions.push('<local>')
   return { value: `http://${host}:${port}`, ...(exceptions.length === 0 ? {} : { noProxy: exceptions.join(',') }) }
 }
 

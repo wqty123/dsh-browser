@@ -60,6 +60,8 @@ test('NO_PROXY matching covers exact hosts, suffixes, wildcard, localhost and CI
   assert.equal(noProxyMatches('127.0.0.1', 8080, '127.0.0.0/8:8080'), true)
   assert.equal(noProxyMatches('127.0.0.1', 8081, '127.0.0.0/8:8080'), false)
   assert.equal(noProxyMatches('[::1]', 80, '::1'), true)
+  assert.equal(noProxyMatches('intranet', 80, '<local>'), true)
+  assert.equal(noProxyMatches('intranet.example.com', 80, '<local>'), false)
 })
 
 test('HTTPS_PROXY is selected for HTTPS targets', async t => {
