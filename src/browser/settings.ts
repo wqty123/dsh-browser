@@ -277,6 +277,7 @@ export const SETTINGS_WHEN_UNREADABLE: BrowserSettings = {
   ...DEFAULT_SETTINGS,
   credentials: { allowRead: false, agentPasswordFill: 'off', keyProtection: 'auto' },
   actions: { allowExecute: false, allowDownload: false, allowCredentialWrite: false },
+  network: { webFetchAllowPrivateNetwork: false, webFetchProxyUrl: '' },
   downloads: { allowExecutables: false, allowedExtensions: [] },
 }
 
