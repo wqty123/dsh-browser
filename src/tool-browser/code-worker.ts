@@ -655,7 +655,8 @@ const helpers = {
     }) as { body: string; json?: unknown; artifactPath?: string }
     if (out.json !== undefined) return out.json
     if (typeof out.artifactPath === 'string' && out.body === '') return out
-    return JSON.parse(out.body)
+    // With expectJson: false the page may answer HTML or plain text; that evidence is the answer.
+    try { return JSON.parse(out.body) } catch { return out.body }
   },
   web_fetch: async (url: string, init: { format?: string; headers?: Record<string, string>; timeoutMs?: number; maxBytes?: number; maxChars?: number; followRedirects?: boolean; output?: 'inline' | 'artifact' | 'auto'; schema?: Record<string, unknown>; range?: string; cache?: 'off' | 'reuse' | 'refresh'; cacheTtlMs?: number } = {}): Promise<unknown> => {
     const out = await value('web_fetch', { url, ...init }) as { text?: string; extracted?: unknown; artifactPath?: string }
