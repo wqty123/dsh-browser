@@ -340,7 +340,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_a11y',
-    description: 'Read a bounded accessibility tree of interactive nodes with role (button/link/textbox/checkbox/…), accessible name, value, and states (enabled/checked/expanded/…). Prefer this over dsh_browser_snapshot to understand structure and find the right element; pass returned refs directly as target.ref; pass one back as ref to narrow a later tree to its subtree. Reaches same-origin iframes and open shadow roots; cross-origin frames and closed shadow roots stay opaque.',
+    description: 'Read a bounded accessibility tree (role, name, value, states) of interactive nodes. Prefer over dsh_browser_snapshot for page structure; pass returned refs as target.ref or as ref to scope to a subtree. Traverses same-origin iframes and open shadow roots; cross-origin frames and closed shadow roots stay opaque.',
     parameters: {
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
       maxNodes: { type: 'number', description: 'Maximum nodes (default 150, range 10-5000).' },
@@ -497,7 +497,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_scrape',
-    description: 'Extract structured data from a page: give the container CSS selector (item) and a field map (name -> selector, optionally selector@attr to take an attribute; a@href yields the absolute URL). Returns one object per item. Static CSS queries only — no arbitrary code runs — so it is safe on any page. Use for list pages (search results, cards, tables) instead of hand-writing page JavaScript.',
+    description: 'Extract structured items using container CSS selector (item) and field map (name -> selector or selector@attr; a@href resolves absolute URLs). Returns one object per item. Static CSS only, no page JS. Prefer over custom scripts for lists, cards, and tables.',
     parameters: {
       item: { type: 'string', required: true, description: 'CSS selector of each result container (e.g. "div.card").' },
       fields: {
@@ -626,7 +626,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_screenshot',
-    description: 'Capture a visual screenshot for visual verification or elements missing from the accessibility tree. Use snapshot/a11y refs for normal actions; screenshot coordinates are only for canvas/visual targets. PNG default, JPEG where supported; images are downscaled to at most 1280x960 and limited to 4 MiB. Web iframe screenshots are unavailable. Never solve CAPTCHAs automatically; request human takeover instead.',
+    description: 'Capture a screenshot (PNG/JPEG, max 1280x960, 4 MiB) for visual checks or canvas/non-a11y targets; use snapshot/a11y refs for normal actions. Unavailable on Web iframe. Never solve CAPTCHAs automatically; request human takeover instead.',
     parameters: {
       fullPage: { type: 'boolean', description: 'Capture the full scrollable page instead of the viewport (default false).' },
       savePath: { type: 'string', description: 'Absolute file path to also save the image to. Must resolve inside the configured downloadDir (default: the system Downloads folder, localized names such as ~/下载 included); an existing file is never overwritten.' },
@@ -924,7 +924,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
   }))
   tools.push(defineTool({
     name: 'dsh_browser_state',
-    description: 'One compact answer to "what is on screen": URL, title, load state, requests still in flight and how long the page has been quiet, plus the counts of inputs/buttons/links, scroll position, the viewport size and device pixel ratio, current selection and the first 400 characters of visible text. Use it before a full snapshot when you only need to know where you are, and after an action to see whether the page moved at all.',
+    description: 'Compact page summary: URL, title, load state, in-flight requests/quiet time, control counts, scroll/viewport/DPR, selection, and first 400 visible chars. Use before a full snapshot or after an action to check page movement.',
     parameters: {},
     output: {
       schema: {
