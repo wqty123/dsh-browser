@@ -571,8 +571,11 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const consider = (el, inFrame, baseDepth, stopAt) => {
         if (out.length >= maxNodes || emitted.has(el)) return
         if (SKIP.has(el.tagName)) return
-        const nodeDepth = baseDepth + depthOf(el, stopAt)
-        if (typeof depthLimit === 'number' && nodeDepth > depthLimit) return
+        const relDepth = depthOf(el, stopAt)
+        const nodeDepth = baseDepth + relDepth
+        // A scoped read measures depth from its own root: the scoped element is depth 0 even when
+        // it sits inside an iframe or shadow root, so depth: 0 still returns the root itself.
+        if (typeof depthLimit === 'number' && (stopAt !== undefined ? relDepth : nodeDepth) > depthLimit) return
         const role = roleOf(el)
         if (role === 'none' || role === 'presentation' || role === 'generic') return
         const name = nameOf(el, role)
