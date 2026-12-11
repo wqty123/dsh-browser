@@ -326,63 +326,75 @@ function describe(contents) {
 const CDP_COMMAND_TIMEOUT_MS = 15_000
 /** The operation deadline belongs to the caller; the bridge only adds time for its own error reply. */
 const CDP_COMMAND_REPLY_GRACE_MS = 1_000
-const timedOutGuests = new WeakSet()
+
+async function dispatchCdp(guest, method, params) {
+  // Chromium's CDP keyboard handler can redirect a webview command to the embedder's
+  // focused guest. Send text and keys to this exact guest instead, preserving OS focus.
+  if (guest.getType() === 'webview') {
+    if (method === 'Input.insertText') {
+      if (typeof params?.text !== 'string') throw new Error('Input.insertText requires text')
+      await guest.insertText(params.text)
+      return {}
+    }
+    if (method === 'Input.dispatchKeyEvent') {
+      const event = nativeKeyEvent(params)
+      guest.sendInputEvent(event)
+      if (params.type === 'keyDown' && typeof params.text === 'string' && params.text !== '') {
+        guest.sendInputEvent({ ...event, type: 'char', keyCode: params.text })
+      }
+      return {}
+    }
+  }
+  if (!guest.debugger.isAttached()) guest.debugger.attach('1.3')
+  return await guest.debugger.sendCommand(method, params ?? {})
+}
+
+async function answerCdp(id, method, running, deadline) {
+  let timer
+  const timeoutMs = Number.isFinite(deadline)
+    ? Math.max(1, deadline - Date.now() + CDP_COMMAND_REPLY_GRACE_MS)
+    : CDP_COMMAND_TIMEOUT_MS
+  try {
+    return await Promise.race([
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(codedError('BROWSER_CDP_TIMEOUT', `cdp command ${method} on guest ${id} did not answer within ${timeoutMs}ms; the page takes commands again once it finishes, or close and reopen it`))
+        }, timeoutMs)
+        timer.unref?.()
+      }),
+      running,
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 async function sendCdp(id, method, params, checkCurrent, deadline) {
   const guest = guestById(id)
   if (guest === undefined || guest.isDestroyed()) throw new Error(`guest ${id} is not available`)
-  const previous = queues.get(id) ?? Promise.resolve()
-  const guarded = previous.then(async () => {
+  // Runtime.terminateExecution is the recovery control plane, not another page operation.
+  // Queueing it behind the execution it is meant to interrupt makes recovery impossible.
+  if (method === 'Runtime.terminateExecution') {
+    checkCurrent?.()
+    return await answerCdp(id, method, dispatchCdp(guest, method, params), deadline)
+  }
+  let effect
+  const execute = async () => {
     checkCurrent?.()
     const current = guestById(id)
     if (current !== guest || current.isDestroyed()) throw new Error(`guest ${id} is not available`)
-    if (timedOutGuests.has(current)) throw new Error(`guest ${id} has a timed-out command still running; wait for it to finish, or close and reopen its page`)
-    let timer
-    const running = execute()
-    const timeoutMs = Number.isFinite(deadline)
-      ? Math.max(1, deadline - Date.now() + CDP_COMMAND_REPLY_GRACE_MS)
-      : CDP_COMMAND_TIMEOUT_MS
-    try {
-      return await Promise.race([
-        new Promise((_, reject) => {
-          timer = setTimeout(() => {
-            // A renderer command cannot be cancelled reliably, even by detaching its debugger.
-            // Refuse this page until the command settles and its effects are known.
-            timedOutGuests.add(current)
-            running.then(() => timedOutGuests.delete(current), () => timedOutGuests.delete(current))
-            reject(codedError('BROWSER_CDP_TIMEOUT', `cdp command ${method} on guest ${id} did not answer within ${timeoutMs}ms; the page takes commands again once it finishes, or close and reopen it`))
-          }, timeoutMs)
-          timer.unref?.()
-        }),
-        running,
-      ])
-    } finally {
-      clearTimeout(timer)
+    if (Number.isFinite(deadline) && Date.now() >= deadline) {
+      throw codedError('BROWSER_CDP_TIMEOUT', `cdp command ${method} on guest ${id} expired while queued and was not dispatched`)
     }
-    async function execute() {
-      // Chromium's CDP keyboard handler can redirect a webview command to the embedder's
-      // focused guest. Send text and keys to this exact guest instead, preserving OS focus.
-      if (current.getType() === 'webview') {
-        if (method === 'Input.insertText') {
-          if (typeof params?.text !== 'string') throw new Error('Input.insertText requires text')
-          await current.insertText(params.text)
-          return {}
-        }
-        if (method === 'Input.dispatchKeyEvent') {
-          const event = nativeKeyEvent(params)
-          current.sendInputEvent(event)
-          if (params.type === 'keyDown' && typeof params.text === 'string' && params.text !== '') {
-            current.sendInputEvent({ ...event, type: 'char', keyCode: params.text })
-          }
-          return {}
-        }
-      }
-      if (!current.debugger.isAttached()) current.debugger.attach('1.3')
-      return await current.debugger.sendCommand(method, params ?? {})
-    }
-  })
-  // Keep the chain alive on failure so one bad command does not wedge the guest.
-  queues.set(id, guarded.catch(() => undefined))
+    const running = dispatchCdp(current, method, params)
+    effect = running.catch(() => undefined)
+    return await answerCdp(id, method, running, deadline)
+  }
+  const previous = queues.get(id) ?? Promise.resolve()
+  const guarded = previous.then(execute)
+  // A caller-visible timeout does not mean Chromium stopped applying the command. Keep later
+  // operations behind the underlying effect so recovery, not wall time, decides page order.
+  queues.set(id, guarded.catch(() => effect))
   return await guarded
 }
 

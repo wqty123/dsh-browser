@@ -13,10 +13,11 @@ import { gunzipSync } from 'node:zlib'
 
 const root = fileURLToPath(new URL('../dsh-host-patch/sources/', import.meta.url))
 
-/** Proposal level owned by each position in the current 19-patch series. */
+/** Proposal level owned by each position in the current patch series. */
 const CAPABILITY_LEVELS = {
   1: 'L1', 2: 'L1', 3: 'L1', 4: 'L3', 5: 'L1', 6: 'L3', 7: 'L2', 8: 'L4', 9: 'L4', 10: 'L1',
   11: 'L2', 12: 'L2', 13: 'L2', 14: 'L2', 15: 'L2', 16: 'L2', 17: 'L2', 18: 'L3', 19: 'L5',
+  20: 'L1', 21: 'L3', 22: 'L2',
 }
 
 function sha256(bytes) {

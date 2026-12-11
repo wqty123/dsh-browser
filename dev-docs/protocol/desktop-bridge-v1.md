@@ -53,7 +53,7 @@ export interface DesktopBrowserBridge {
 | Member | Kind | Contract |
 | --- | --- | --- |
 | `acquire(workspace, persistent?)` | Method | Reserves one guest session for the given `workspace` storage account and returns `{ lease, partition }`. `lease` is a main-issued opaque reservation id; `partition` is the approved process-local storage partition string. |
-| `release(lease)` | Method | Destroys the guest associated with `lease` and resolves only after destruction completes. Must be safe to call when a mount is aborted mid-bootstrap or during disposal. |
+| `release(lease)` | Method | Detaches ownership and revokes `lease` immediately, then resolves once that logical release is complete. Physical renderer teardown continues in the background and must not gate recovery. Must be safe to call when a mount is aborted mid-bootstrap or during disposal. |
 | `onOpenRequested(lease, listener)` | Method | Subscribes to legacy URL-only open requests emitted by the guest for `lease`. Returns an unsubscribe function `() => void`. Used only when `childTabs` protocol 1 is not present on the bridge. Does **not** promise a child `WindowProxy` or opener relationship. |
 
 ### Optional Members
@@ -115,6 +115,9 @@ Key facts for implementers building full automation support (not just manual sid
 - **Canonical handles**: Operations take `BrowserSessionWireId` (`dsh-session:v1:<encodeURIComponent(JSON.stringify([owner, session]))>`) or `BrowserTabWireId` (`dsh-tab:v1:<encodeURIComponent(JSON.stringify([owner, session, tab]))>`) (`src/browser/handles.ts`).
 - **Operations (`BridgeRequest`)**: `version`, `list`, `collapseSidebar`, `releaseSession`, `ensureSidebar`, `cancelSidebar`, `adoptPage`, `closePage`, `showTab`, `releaseTab`, `download`, `cdp`.
 - **Operation deadlines**: `cdp` may carry additive `deadline` (absolute milliseconds since the Unix epoch). The caller owns the operation budget; the bridge uses that deadline plus only a small reply grace for its own command timeout and returns `code: 'BROWSER_CDP_TIMEOUT'`. Clients must wait slightly beyond that reply grace so a structured bridge timeout is not preempted by a raw transport timeout. Older bridges may ignore `deadline`; clients still classify the legacy timeout text as `TimeoutError` so provider quarantine/recovery remains reachable.
+- **Recovery control plane**: ordinary page commands are serialized per guest until their underlying effects settle, even after the caller-visible command times out, so a late effect cannot overtake a later operation. `Runtime.terminateExecution` is not serialized behind those commands; it is the interrupt that lets the uncertain command settle, after which the queued recovery probe may run.
+
+- **Shared renderer ownership**: closing one lease never force-crashes its renderer process, because that process can be shared with unrelated pages. Logical lease recovery still completes; a physical close that remains wedged is a host diagnostic rather than a caller-blocking lifecycle state.
 - **Version / compatibility errors** (`src/bridge-compatibility.ts`):
   - Responses with `protocol < 4`, missing integer `protocol`, `code: 'BROWSER_BRIDGE_OUTDATED'`, or protocol-mismatch error patterns produce `BridgeVersionError` (`code: 'BROWSER_BRIDGE_VERSION_MISMATCH'`).
   - `DSH_BRIDGE_PACKAGE_UNAVAILABLE` maps to `BridgeVersionError`.

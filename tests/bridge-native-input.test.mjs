@@ -79,7 +79,7 @@ test('non-webview targets retain their normal CDP path', async () => {
   assert.equal(seen.cdp[0].method, 'Input.insertText')
 })
 
-test('a hung CDP or native text command quarantines only its guest', async t => {
+test('a hung CDP or native text command times out without stopping other guests', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   for (const native of [false, true]) {
     const id = native ? 71 : 70
@@ -96,7 +96,6 @@ test('a hung CDP or native text command quarantines only its guest', async t => 
     t.mock.timers.tick(1)
     await rejected
     guest.debugger.sendCommand = original
-    await assert.rejects(sendCdp(id, 'Runtime.evaluate', {}), /close and reopen/)
     assert.equal(seen.cdp.length, 0)
     await sendCdp(5, 'Runtime.evaluate', {})
   }
@@ -138,22 +137,70 @@ test('late command effects cannot overwrite a later command on the same page', a
     else guest.debugger.sendCommand = execute
     const method = native ? 'Input.insertText' : 'Runtime.evaluate'
     const first = assert.rejects(sendCdp(id, method, { text: 'old' }), /did not answer within 15000ms/)
-    const queued = assert.rejects(sendCdp(id, method, { text: 'new' }), /close and reopen/)
+    let queuedSettled = false
+    const queued = sendCdp(id, method, { text: 'new' }).then(() => { queuedSettled = true })
     // Let the first command enter Chromium before advancing its deadline.
     await Promise.resolve()
     await Promise.resolve()
     t.mock.timers.tick(15_000)
-    await Promise.all([first, queued])
+    await first
     assert.deepEqual(effects, [])
-    assert.deepEqual(effects, [], 'no later input was sent before the uncertain operation settled')
+    assert.equal(queuedSettled, false, 'no later input was sent before the uncertain operation settled')
     finish()
-    await new Promise(resolve => setImmediate(resolve))
-    await sendCdp(id, method, { text: 'new' })
+    await queued
     assert.deepEqual(effects, ['old', 'new'], 'the page takes commands again once the late one settles')
     const replacement = page(id)
     await sendCdp(id, 'Runtime.evaluate', {})
-    assert.equal(replacement.seen.cdp.length, 1, 'a replacement webContents is not quarantined')
+    assert.equal(replacement.seen.cdp.length, 1, 'a replacement webContents is not blocked by the settled effect')
   }
+})
+
+test('a queued command whose deadline expires is never dispatched', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+  const { guest, seen } = page(77)
+  let finishFirst
+  guest.debugger.sendCommand = (method, params) => {
+    seen.cdp.push({ method, params })
+    if (params?.expression === 'first') return new Promise(resolve => { finishFirst = () => resolve({}) })
+    return Promise.resolve({})
+  }
+  const first = sendCdp(77, 'Runtime.evaluate', { expression: 'first' }, undefined, Date.now() + 60_000)
+  const expired = sendCdp(77, 'Runtime.evaluate', { expression: 'expired' }, undefined, Date.now() + 10_000)
+  await Promise.resolve()
+  await Promise.resolve()
+  t.mock.timers.tick(10_000)
+  finishFirst()
+  await first
+  await assert.rejects(expired, error => {
+    assert.equal(error.code, 'BROWSER_CDP_TIMEOUT')
+    assert.match(error.message, /expired while queued and was not dispatched/)
+    return true
+  })
+  assert.deepEqual(seen.cdp.map(entry => entry.params.expression), ['first'])
+})
+
+test('terminateExecution bypasses a hung page command so quarantine recovery can complete', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { guest, seen } = page(76)
+  let finishHung
+  guest.debugger.sendCommand = (method, params) => {
+    seen.cdp.push({ method, params })
+    if (params?.expression === 'hang') return new Promise(resolve => { finishHung = () => resolve({}) })
+    return Promise.resolve({})
+  }
+  const hung = assert.rejects(sendCdp(76, 'Runtime.evaluate', { expression: 'hang' }), /did not answer within 15000ms/)
+  await Promise.resolve()
+  await Promise.resolve()
+  t.mock.timers.tick(15_000)
+  await hung
+  await sendCdp(76, 'Runtime.terminateExecution')
+  const probe = sendCdp(76, 'Runtime.evaluate', { expression: 'probe-after-recovery' })
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.deepEqual(seen.cdp.map(entry => entry.method), ['Runtime.evaluate', 'Runtime.terminateExecution'])
+  finishHung()
+  await probe
+  assert.deepEqual(seen.cdp.map(entry => entry.method), ['Runtime.evaluate', 'Runtime.terminateExecution', 'Runtime.evaluate'])
 })
 
 test('successful and rejected commands clear their timeout timers', async t => {

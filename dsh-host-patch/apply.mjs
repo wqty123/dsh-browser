@@ -10,7 +10,7 @@ import { readSpec, readSpecs } from './spec-load.mjs'
 // revision that cannot be read is skipped; the carrier still starts and the readable specs still work.
 const specNames = ['rc3', 'rc5', 'tauri', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4']
 const specs = readSpecs(specNames.map(name => new URL(`./${name}.json`, import.meta.url)))
-const revisions = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+const revisions = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 let cachedPreviousSpecs
 function getPreviousSpecs() {
   if (cachedPreviousSpecs !== undefined) return cachedPreviousSpecs
@@ -23,7 +23,7 @@ function getPreviousSpecs() {
     .concat(readSpecs([new URL('./tauri-revision1.json', import.meta.url)]))
     // rev5 never shipped (the re-quit watchdog was superseded by the rev6 direct exit before
     // release), so no install can carry it: previous specs jump straight from rev4 to rev6.
-    .concat([9, 8, 7, 6, 4, 3, 2, 1].flatMap(revision => {
+    .concat([10, 9, 8, 7, 6, 4, 3, 2, 1].flatMap(revision => {
       const spec = readSpec(new URL(`./v023-alpha3-revision${revision}.json.gz`, import.meta.url), { gzip: true })
       return spec === undefined ? [] : [Object.assign(spec, { alpha3: revision })]
     }))
@@ -171,8 +171,8 @@ function inspect(packages, restoring, io) {
       ...(entries.some(entry => entry.previous) ? { reason: entries.some(entry => entry.previous === 'tauri')
         ? 'host patch revision 1; explicit bootstrap upgrade to revision 2 required'
         : entries.some(entry => entry.previous === 'alpha3')
-        ? 'host patch revision 1 or 2 or 3 or 4 or 6 or 7 or 8 or 9; explicit bootstrap upgrade to revision 10 required'
-        : 'host patch revision 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11; explicit bootstrap upgrade to revision 12 required' } : {}), entries }
+        ? 'host patch revision 1 or 2 or 3 or 4 or 6 or 7 or 8 or 9 or 10; explicit bootstrap upgrade to revision 11 required'
+        : 'host patch revision 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12; explicit bootstrap upgrade to revision 13 required' } : {}), entries }
   } catch (error) {
     return { status: error.status ?? 'anchors mismatch', reason: String(error.message ?? error) }
   }

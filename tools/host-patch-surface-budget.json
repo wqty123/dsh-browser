@@ -3,31 +3,31 @@
   "totals": {
     "targets": 10,
     "edits": 95,
-    "anchorBytes": 49046,
-    "replacementBytes": 280014,
-    "netAddedBytes": 230981
+    "anchorBytes": 49211,
+    "replacementBytes": 281640,
+    "netAddedBytes": 232442
   },
   "specs": {
     "rc3.json": {
       "targets": 3,
       "edits": 28,
-      "anchorBytes": 18999,
-      "replacementBytes": 93419,
-      "netAddedBytes": 74420
+      "anchorBytes": 19054,
+      "replacementBytes": 93961,
+      "netAddedBytes": 74907
     },
     "rc5.json": {
       "targets": 3,
       "edits": 28,
-      "anchorBytes": 18999,
-      "replacementBytes": 93419,
-      "netAddedBytes": 74420
+      "anchorBytes": 19054,
+      "replacementBytes": 93961,
+      "netAddedBytes": 74907
     },
     "v023-alpha3.json": {
       "targets": 3,
       "edits": 33,
-      "anchorBytes": 10690,
-      "replacementBytes": 84644,
-      "netAddedBytes": 73954
+      "anchorBytes": 10745,
+      "replacementBytes": 85186,
+      "netAddedBytes": 74441
     },
     "tauri.json": {
       "targets": 1,

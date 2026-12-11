@@ -177,7 +177,7 @@ test('the 0.2.3 spec resolves against the installed DSH artefacts when they are 
     assert.equal(readFileSync(join(copy, 'lib', 'client.js'), 'utf8'), original, 'restore is byte-identical')
 
     const target = join(copy, 'lib', 'client.js')
-    for (const revision of [1, 2, 3, 4, 6, 7, 8, 9]) {
+    for (const revision of [1, 2, 3, 4, 6, 7, 8, 9, 10]) {
       const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', `v023-alpha3-revision${revision}.json.gz`))).toString('utf8'))
       const previousTarget = previous.targets.find(item => item.id === 'client')
       writeFileSync(target, patchText(original, previousTarget))
