@@ -14,6 +14,7 @@ import type { JsonValue } from './download-handoff.ts'
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { selectAutocompleteSuggestion } from './autocomplete.ts'
 import { isFillValue } from './form-values.ts'
+import { asTarget, canonicalBatchStep, usesRefTarget } from './do-steps.ts'
 import { projectElement } from './element-fields.ts'
 import { redactBodyText } from '../browser/body-redaction.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
@@ -580,65 +581,15 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         }
       }
 
-      /** Resolve a target: a string is visible text; an object passes through. */
-      const asTarget = (value: unknown): { by?: 'css' | 'text' | 'xpath'; value?: string; index?: number; ref?: unknown } | undefined => {
-        if (typeof value === 'string' && value !== '') return { by: 'text', value }
-        if (value !== null && typeof value === 'object') {
-          const raw = value as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }
-          if (raw.ref !== undefined) return { ref: raw.ref }
-          if (typeof raw.value === 'string' && raw.value !== '') {
-            const by = raw.by === 'css' || raw.by === 'xpath' || raw.by === 'text' ? raw.by : 'text'
-            return { by, value: raw.value, ...typeof raw.index === 'number' ? { index: raw.index } : {} }
-          }
-        }
-        return undefined
-      }
-
-      const canonicalStep = (raw: Record<string, unknown>): Record<string, unknown> => {
-        const action = typeof raw.action === 'string' ? raw.action : ''
-        if (action === '') return raw
-        const target = raw.target
-        if (action === 'open') return { open: { url: raw.url ?? raw.value } }
-        if (action === 'click' || action === 'tap') return { tap: { target } }
-        if (action === 'input') return { input: { target, text: raw.text ?? raw.value, mode: raw.mode, selectSuggestion: raw.selectSuggestion, submit: raw.submit, checked: raw.checked, optionValue: raw.optionValue, optionText: raw.optionText, optionIndex: raw.optionIndex } }
-        if (action === 'select') return { select: { target, optionValue: raw.optionValue ?? raw.value, optionText: raw.optionText, optionIndex: raw.optionIndex } }
-        if (action === 'clear') return { clear: { target } }
-        if (action === 'fill' || action === 'set_value') return { field: { target, text: raw.text ?? raw.value } }
-        if (action === 'type') return { type: { target, text: raw.text ?? raw.value } }
-        if (action === 'key' || action === 'press') return { key: { key: raw.key ?? raw.value } }
-        if (action === 'scroll') return { scroll: { deltaY: raw.deltaY } }
-        if (action === 'back' || action === 'forward' || action === 'refresh') return { [action]: {} }
-        if (action === 'sleep') return { sleep_ms: { ms: raw.ms } }
-        if (action === 'wait_text' || action === 'wait_gone') return { [action]: { text: raw.text ?? raw.value } }
-        if (action === 'wait_url') return { wait_url: { url: raw.url ?? raw.value } }
-        if (action === 'wait_idle') return { wait_idle: {} }
-        if (action === 'wait_js') return { wait_js: { script: raw.script ?? raw.js, ...raw.intervalMs !== undefined ? { intervalMs: raw.intervalMs } : {} } }
-        if (action === 'eval') return { eval: { script: raw.script ?? raw.js } }
-        if (action === 'check') {
-          if (raw.target !== undefined || raw.checked !== undefined) return { check: { target, checked: raw.checked } }
-          return { check: { ...raw.selector !== undefined ? { selector: raw.selector } : {}, ...raw.text !== undefined ? { text: raw.text } : {}, ...raw.url !== undefined ? { url: raw.url } : {}, ...raw.js !== undefined ? { js: raw.js } : {} } }
-        }
-        if (action === 'snapshot') return { snapshot: {} }
-        return raw
-      }
-      const usesRefTarget = (step: Record<string, unknown>, kind: string): boolean => {
-        if (kind !== 'tap' && kind !== 'input' && kind !== 'field' && kind !== 'type') return false
-        const value = step[kind]
-        const rawTarget = kind === 'tap'
-          ? (value as { target?: unknown } | undefined)?.target ?? value
-          : (value as { target?: unknown } | undefined)?.target
-        return asTarget(rawTarget)?.ref !== undefined
-      }
-
       for (let index = 0; index < steps.length; index += 1) {
-        const step = canonicalStep(steps[index] ?? {})
+        const step = canonicalBatchStep(steps[index] ?? {})
         const keys = Object.keys(step)
         if (keys.length !== 1 || !kinds.includes(keys[0] as string)) {
           return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: `step ${index + 1} must have exactly one of: ${kinds.join(', ')}`, log }
         }
         const kind = keys[0] as string
         const value = step[kind]
-        const nextStep = index + 1 < steps.length ? canonicalStep(steps[index + 1] ?? {}) : undefined
+        const nextStep = index + 1 < steps.length ? canonicalBatchStep(steps[index + 1] ?? {}) : undefined
         const nextKeys = nextStep === undefined ? [] : Object.keys(nextStep)
         const nextKind = nextKeys[0] as string | undefined
         const followedByObservation = nextKind !== undefined && (nextKind === 'check' || nextKind === 'snapshot' || nextKind === 'sleep_ms' || nextKind.startsWith('wait'))
