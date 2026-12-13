@@ -255,7 +255,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       ...(navigationType ? { navigationType } : {}),
     }, '*');
   });
-  const findState = { query: '', active: 0, ranges: [], matches: 0 };
+  const findState = { query: '', active: 0, ranges: [], matches: 0, dirty: false };
   const clearFindHighlights = () => {
     attempt(() => {
       if (window.CSS && CSS.highlights) {
@@ -320,10 +320,11 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       findState.active = 0;
       findState.ranges = [];
       findState.matches = 0;
+      findState.dirty = false;
       attempt(() => window.getSelection()?.removeAllRanges());
       return { matches: 0, active: 0 };
     }
-    const foundRanges = findState.query === query && spec.restart !== true
+    const foundRanges = findState.query === query && findState.dirty !== true && spec.restart !== true
       ? { ranges: findState.ranges, matches: findState.matches }
       : collectFindRanges(query);
     if (foundRanges.matches === 0) {
@@ -331,6 +332,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       findState.active = 0;
       findState.ranges = [];
       findState.matches = 0;
+      findState.dirty = false;
       return { matches: 0, active: 0 };
     }
     const previousActive = spec.restart === true ? 0 : findState.query === query ? findState.active : 0;
@@ -341,6 +343,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       findState.active = 0;
       findState.ranges = foundRanges.ranges;
       findState.matches = foundRanges.matches;
+      findState.dirty = false;
       return { matches: foundRanges.matches, active: 0 };
     }
     let active = 0;
@@ -366,6 +369,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     findState.active = active;
     findState.ranges = foundRanges.ranges;
     findState.matches = foundRanges.matches;
+    findState.dirty = false;
     paintFindHighlights(foundRanges.ranges, active);
     return { matches: foundRanges.matches, active };
   };
@@ -374,6 +378,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     findState.active = 0;
     findState.ranges = [];
     findState.matches = 0;
+    findState.dirty = false;
     clearFindHighlights();
     attempt(() => window.getSelection()?.removeAllRanges());
     return { matches: 0, active: 0 };
@@ -582,6 +587,9 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       };
     });
     const observer = new MutationObserver(records => {
+      const findStyle = node => node && node.id === 'dsh-browser-find-style';
+      if (records.some(record => !(record.type === 'childList'
+        && [...(record.addedNodes || []), ...(record.removedNodes || [])].every(findStyle)))) findState.dirty = true;
       for (const record of records) attempt(() => {
         if (record.type === 'attributes') rewriteResource(record.target);
         else if (record.type === 'characterData') rewriteStyleText(record.target.parentNode);
@@ -590,6 +598,8 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     });
     observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true,
       attributeFilter: ['src', 'href', 'srcset', 'poster', 'action', 'style', 'integrity', 'crossorigin', 'download'] });
+    const findVisibilityObserver = new MutationObserver(() => { findState.dirty = true });
+    findVisibilityObserver.observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden', 'aria-hidden', 'class', 'style'] });
     rewriteTree(document.documentElement);
   });
   attempt(() => document.addEventListener('click', event => {
