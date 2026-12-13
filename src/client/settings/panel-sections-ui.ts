@@ -237,6 +237,7 @@ function CredentialsSettings() {
       if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
       if (!alive.current) return
       fields.namedItem("password").value = ""
+      fields.namedItem("totpSecret").value = ""
       setEditing(null)
       setFormOpen(false)
       announceCredentialsChanged()
