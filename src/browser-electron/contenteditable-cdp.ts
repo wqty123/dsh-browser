@@ -63,7 +63,7 @@ const __dshPrepareContenteditable = (el, forAppend) => {
       selection.selectAllChildren(el)
     }
   } catch {}
-  const text = () => String(host.innerText ?? '').replace(/\\u200B/g, '').replace(/\\n+$/u, '')
+  const text = () => String(host.innerText ?? '').replace(/[\\u200B\\uFEFF]/g, '').replace(/\\n+$/u, '')
   return {
     host,
     focused: preFocused,
@@ -103,7 +103,7 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
       }
     })
     const reading = __dshQuery('[data-dsh-cdp-scope="${token}"]') || host
-    const text = String(reading.innerText ?? '').replace(/\\u200B/gu, '').replace(/\\n+$/u, '')
+    const text = String(reading.innerText ?? '').replace(/[\\u200B\\uFEFF]/gu, '').replace(/\\n+$/u, '')
     // Structural emptiness, not textual: a paragraph holding only an image or embed reads as
     // empty text but clearing it still owes a deletion. Nonbreaking spaces are visible content
     // (editors use them as placeholders), so only collapsible whitespace is discounted; empty
@@ -118,8 +118,9 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
       let sawChild = false
       for (const child of node.childNodes) {
         if (child.nodeType === 3) {
-          if (String(child.textContent ?? '').replace(/[\\t\\n\\r ]/gu, '') !== '') return false
-          sawChild = true
+          // Any text at all disqualifies: whitespace between a media element's tags is how the
+          // markup serializes, not placeholder payload, and pre-rendered spaces are visible.
+          if (String(child.textContent ?? '') !== '') return false
         } else if (child.nodeType === 1) {
           sawChild = true
           if (!breakOnly(child)) return false
@@ -135,7 +136,7 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
     ${unstamp ? `try { host.removeAttribute('data-dsh-cdp-edit') } catch {}
     try { host.ownerDocument.querySelectorAll('[data-dsh-cdp-scope="${token}"]').forEach(node => node.removeAttribute('data-dsh-cdp-scope')) } catch {}` : ''}
     ${expected !== undefined ? `
-    const expected = ${JSON.stringify(expected)}.replace(/\\u200B/gu, '').replace(/\\n+$/u, '')
+    const expected = ${JSON.stringify(expected)}.replace(/[\\u200B\\uFEFF]/gu, '').replace(/\\n+$/u, '')
     const squash = value => value.replace(/\\s+/gu, '')
     const matches = text === expected || (expected !== '' && squash(text) === squash(expected))` : ''}
     let submitted
@@ -212,7 +213,7 @@ export function contenteditablePointScript(token: string, scoped = false): strin
 
 /** Normalize the requested text the same way the in-page readback normalizes visible text. */
 export function normalizeEditableText(text: string): string {
-  return text.replace(/\u200B/gu, '').replace(/\n+$/u, '')
+  return text.replace(/[\u200B\uFEFF]/gu, '').replace(/\n+$/u, '')
 }
 
 /**
