@@ -41,7 +41,7 @@ const SEMANTIC_TAGS = new Set([
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
   'blockquote', 'pre', 'code', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
   'a', 'img', 'form', 'input', 'select', 'option', 'textarea', 'button', 'label', 'time',
-  'section', 'article', 'main', 'figure', 'figcaption', 'details', 'summary',
+  'section', 'article', 'main', 'figure', 'figcaption', 'details', 'summary', 'div', 'span',
 ])
 const SAFE_ATTRS = new Set(['href', 'alt', 'title', 'role', 'aria-label', 'colspan', 'rowspan', 'scope', 'type', 'name', 'value', 'placeholder', 'datetime'])
 const BLOCK_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'dl', 'blockquote', 'pre', 'table', 'figure', 'details', 'section', 'article', 'main', 'div', 'form', 'hr'])
@@ -356,7 +356,7 @@ function unwrapRedundant(node: HtmlNode): void {
   for (const child of node.children) if (isElement(child)) unwrapRedundant(child)
   const unwrapped: Array<HtmlNode | HtmlText> = []
   for (const child of node.children) {
-    if (isElement(child) && (child.tag === 'div' || child.tag === 'span') && child.children.length === 1 && Object.keys(child.attrs).length === 0) {
+    if (isElement(child) && (child.tag === 'div' || child.tag === 'span') && child.children.length === 1 && !Object.keys(child.attrs).some(name => SAFE_ATTRS.has(name))) {
       unwrapped.push(...child.children)
     } else unwrapped.push(child)
   }

@@ -47,6 +47,7 @@ test('clean_html allowlists attributes and strips unsafe URLs and wrappers', () 
   assert.match(out.cleanHtml, /<a title="bad">bad link<\/a>/)
   assert.match(out.cleanHtml, /<a href="https:\/\/example\.test" aria-label="good">good<\/a>/)
   assert.match(out.cleanHtml, /<img alt="pix">/)
+  assert.match(extractHtml('<div><p>one</p><p>two</p></div>').cleanHtml, /<div><p>one<\/p>\n<p>two<\/p>\n<\/div>/)
 })
 
 test('selector extraction supports tag id class attributes and descendants', () => {
