@@ -501,6 +501,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
             switched: { type: 'boolean' },
             closed: { type: 'boolean' },
             ...effectProperties,
+            // `list` is a pure observation and has no mutation receipt; switch/close do.
+            ok: { type: 'boolean' },
           },
         },
         render: (args, value) => [{
@@ -519,9 +521,10 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         if (args.action !== 'list' && args.action !== 'switch' && args.action !== 'close') {
           throw new Error(`dsh_browser_tabs action must be "list", "switch", or "close", got ${JSON.stringify(args.action)}`)
         }
-        if ((args.action === 'switch' || args.action === 'close') && (typeof args.tabId !== 'string' || args.tabId === '')) {
-          throw new Error(`dsh_browser_tabs: action "${args.action}" requires tabId`)
-        }
+        const tabId = args.action === 'list' ? undefined : (() => {
+          if (typeof args.tabId !== 'string' || args.tabId === '') throw new Error(`dsh_browser_tabs: action "${args.action}" requires tabId`)
+          return args.tabId
+        })()
         // Listing is observation and remains exempt from action allow-lists. The mutating
         // operations carry their old tool names as compatibility aliases so existing
         // allow-lists keep the same meaning across this consolidation.
@@ -533,13 +536,14 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           const tabs = await browser.listTabs(session)
           return { tabs: scopedTabs(state.authority.handle(taskKey(exec), session), tabs).map(t => ({ id: t.id, url: t.url, active: t.active })) }
         }
-        const handle = resolveTabHandle(state.authority.handle(taskKey(exec), session), args.tabId)
+        const requiredTabId = tabId as string
+        const handle = resolveTabHandle(state.authority.handle(taskKey(exec), session), requiredTabId)
         if (args.action === 'switch') {
           await browser.switchTab(session, tabWireId(handle))
-          return { switched: true, ...mutationReceipt('switch_tab', { tabId: args.tabId }) }
+          return { switched: true, ...mutationReceipt('switch_tab', { tabId: requiredTabId }) }
         }
         await browser.closeTab(session, tabWireId(handle))
-        return { closed: true, ...mutationReceipt('close_tab', { tabId: args.tabId }) }
+        return { closed: true, ...mutationReceipt('close_tab', { tabId: requiredTabId }) }
       },
     }))
   }
