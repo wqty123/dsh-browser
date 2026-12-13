@@ -193,6 +193,12 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'dsh_browser_restrict', 'dsh_browser_reset',
 ])
 
+/** Whether this invocation only observes; mixed tools decide from their action argument. */
+export function isReadOnlyToolCall(toolName: string, args: unknown): boolean {
+  return READ_ONLY_TOOLS.has(toolName)
+    || (toolName === 'dsh_browser_tabs' && (args as { action?: unknown } | undefined)?.action === 'list')
+}
+
 /**
  * Guard one browser tool call against the active restriction. Refuses calls
  * not on the allow-list when a restriction is in effect. `compatibilityName` names the

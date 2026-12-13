@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-import { READ_ONLY_TOOLS } from '../lib/tool-browser/index.js'
+import { READ_ONLY_TOOLS, isReadOnlyToolCall } from '../lib/tool-browser/index.js'
 
 /** Every browser tool this plugin registers. */
 const REGISTERED = [
@@ -65,6 +65,12 @@ test('acting tools are NOT exempt, or the allow-list would do nothing', () => {
   for (const name of ['dsh_browser_open', 'dsh_browser_click', 'dsh_browser_input', 'dsh_browser_execute', 'dsh_browser_download']) {
     assert.ok(!READ_ONLY_TOOLS.has(name), `${name} is an action and must remain restrictable`)
   }
+})
+
+test('the consolidated tab tool is read-only only for action list', () => {
+  assert.equal(isReadOnlyToolCall('dsh_browser_tabs', { action: 'list' }), true)
+  assert.equal(isReadOnlyToolCall('dsh_browser_tabs', { action: 'switch', tabId: 'tab' }), false)
+  assert.equal(isReadOnlyToolCall('dsh_browser_tabs', { action: 'close', tabId: 'tab' }), false)
 })
 
 test('the set has no duplicates', () => {
