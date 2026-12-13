@@ -91,7 +91,7 @@ test('navigation loads only consolidated tools, history/replay stay in more, and
     )
     await assert.rejects(
       mounted.tools.get('dsh_browser_navigate').execute({ action: 'sideways' }, exec),
-      /action must be/,
+      /must be one of/,
     )
   } finally {
     mounted.dispose()

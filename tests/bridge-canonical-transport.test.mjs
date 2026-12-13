@@ -142,7 +142,8 @@ writeFileSync(join(directory, 'download-electron-network.mjs'), readFileSync(new
   assert.deepEqual((await run('session')).tabs, (await run('list_tabs')).tabs)
   await run('open', { url: 'https://page4.example/' }, 'session-b')
   await assert.rejects(run('switch_tab', { tabId: id }, 'session-b'), /owner\/session/)
-  const bad = ['', '3', 'page:3', 'dsh-tab:v1:%', 'dsh-tab:v1:' + encodeURIComponent(JSON.stringify(Object.values(readTabHandle(id)), null, 1))]
+  await assert.rejects(run('switch_tab', { tabId: '' }), /requires tabId/)
+  const bad = ['3', 'page:3', 'dsh-tab:v1:%', 'dsh-tab:v1:' + encodeURIComponent(JSON.stringify(Object.values(readTabHandle(id)), null, 1))]
   for (const tabId of bad) {
     await assert.rejects(run('switch_tab', { tabId }), /invalid|noncanonical/)
     assert.equal((await wire.call({ op: 'cdp', handle: tabId, method: 'Runtime.evaluate' })).code, 'BROWSER_HANDLE_INVALID')
