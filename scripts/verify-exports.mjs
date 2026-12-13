@@ -40,7 +40,8 @@ function externalSpecifiers(code) {
   for (const pattern of patterns) {
     for (const match of code.matchAll(pattern)) {
       const specifier = match[1]
-      if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('data:') || isBuiltin(specifier)) continue
+      // Interpolated specifiers are not static bare imports; PDF.js embeds one in its worker bootstrap source.
+      if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('data:') || specifier.includes('${') || isBuiltin(specifier)) continue
       specifiers.push(specifier)
     }
   }
