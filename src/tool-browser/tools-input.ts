@@ -121,6 +121,9 @@ export function inputTool(scope: ToolScope): ToolDefinition {
             const resolved = await resolveTargetRef(browser as never, state, key, session, { ref: f.ref }, exec.signal, 'dsh_browser_input')
             if (resolved?.by === 'css') selector = resolved.value
             else if (resolved !== undefined) label = resolved.value
+            if (resolved?.frameTargetId !== undefined || resolved?.backendNodeId !== undefined) {
+              throw codedError('dsh_browser_input:invalid_target: batch fill cannot cite a cross-origin frame or closed-shadow ref yet; fill that field with a separate target+value call', 'BROWSER_INPUT_INVALID_TARGET', 'invalid_target')
+            }
             rootIndex = resolved?.rootIndex
             occurrenceIndex = resolved?.index
           }
