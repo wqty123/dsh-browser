@@ -33,9 +33,11 @@ import vm from 'node:vm'
  * is exactly the rule the runtime applies.
  */
 
-const HOST_MAIN = fileURLToPath(new URL('../lib/browser-electron/host-windows.js', import.meta.url))
+const TOOLBAR_PAGE = fileURLToPath(new URL('../lib/browser-electron/toolbar-page.js', import.meta.url))
+const HOST_WINDOWS = fileURLToPath(new URL('../lib/browser-electron/host-windows.js', import.meta.url))
 
-const source = readFileSync(HOST_MAIN, 'utf8')
+const source = readFileSync(TOOLBAR_PAGE, 'utf8')
+const hostSource = readFileSync(HOST_WINDOWS, 'utf8')
 
 /**
  * Pull the body of the first template literal assigned to `name`.
@@ -134,7 +136,7 @@ test('every action the toolbar posts is one the host handles', () => {
   // produces a stderr line, so a typo here is invisible to the user.
   const handled = new Set()
   const re = /case\s+'([^']+)'/g
-  const handleToolbarAction = source.slice(source.indexOf('function handleToolbarAction'))
+  const handleToolbarAction = hostSource.slice(hostSource.indexOf('function handleToolbarAction'))
   let m
   while ((m = re.exec(handleToolbarAction)) !== null) handled.add(m[1])
 

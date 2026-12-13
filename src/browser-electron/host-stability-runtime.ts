@@ -68,6 +68,7 @@ interface RuntimeDeps {
   readonly dialog: StabilityDialog
   readonly shell: StabilityShell
   readonly sendUserAction: (action: Record<string, unknown>) => void
+  readonly interactiveTabClosed?: (windowId: string, viewId: string, url: string) => void
   readonly log?: (line: string) => void
 }
 
@@ -82,6 +83,7 @@ interface ContentsState {
 interface PendingClose {
   readonly windowId: string
   readonly viewId: string
+  readonly url: string
   cancelled: boolean
 }
 
@@ -269,7 +271,7 @@ export class ElectronStabilityRuntime {
    */
   closeInteractively(contents: StabilityWebContents, windowId: string, viewId: string): boolean {
     if (contents.isDestroyed()) return false
-    this.interactiveCloses.set(contents.id, { windowId, viewId, cancelled: false })
+    this.interactiveCloses.set(contents.id, { windowId, viewId, url: contents.getURL(), cancelled: false })
     try {
       contents.close({ waitForBeforeUnload: true })
     } catch (error) {
@@ -493,6 +495,7 @@ export class ElectronStabilityRuntime {
     const pending = this.interactiveCloses.get(contents.id)
     if (pending !== undefined) {
       this.interactiveCloses.delete(contents.id)
+      this.deps.interactiveTabClosed?.(pending.windowId, pending.viewId, pending.url)
       this.deps.sendUserAction({ type: 'closeTab', windowId: pending.windowId, viewId: pending.viewId })
     }
     const popups = this.popupsByOpener.get(contents.id)

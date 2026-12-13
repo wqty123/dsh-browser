@@ -363,6 +363,7 @@ test('user actions from the host UI route into the session model', async () => {
   host.userAction({ type: 'reload', windowId: sid })
   await waitFor(() => host.events.reload >= 1)
 
+
   host.userAction({ type: 'closeTab', windowId: sid, viewId: tabs[1].id })
   await waitFor(async () => (await p.listTabs(sid)).length === 1)
 
