@@ -760,8 +760,11 @@ export async function handleGuest(
     const script = (content: string, attribute = ''): string => xmlDocument
       ? `<script${attribute}><![CDATA[${content.replaceAll(']]>', ']]]]><![CDATA[>')}]]></script>`
       : `<script${attribute}>${content}</script>`
+    const unwrapScript = (tag: string): string => tag.replace(/^<script\b[^>]*>/iu, '').replace(/<\/script>\s*$/iu, '')
     const runtime = script(guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken), ' data-dsh-guest-runtime="1"')
-    const tail = '\n' + script(overlayScript) + '\n' + script(relayTag(session).replace(/^<script[^>]*>|<\/script>$/gu, ''))
+    const overlay = xmlDocument ? script(unwrapScript(overlayScript)) : overlayScript
+    const relay = xmlDocument ? script(unwrapScript(relayTag(session))) : relayTag(session)
+    const tail = '\n' + overlay + '\n' + relay
     out.delete('etag')
     out.delete('content-md5')
     out.set('content-type', type)

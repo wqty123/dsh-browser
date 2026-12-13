@@ -337,6 +337,16 @@ export class DocumentRewriteStream implements BodyTransform {
         this.state = 'comment'
         continue
       }
+      if (this.pending.startsWith('<![CDATA[')) {
+        const end = this.pending.indexOf(']]>')
+        if (end === -1) {
+          if (final) { output += this.pending; this.pending = '' }
+          break
+        }
+        output += this.pending.slice(0, end + 3)
+        this.pending = this.pending.slice(end + 3)
+        continue
+      }
       if (this.pending.startsWith('<!') || this.pending.startsWith('<?')) {
         const end = findTagEnd(this.pending, 0)
         if (end === -1) {

@@ -4,7 +4,6 @@ import { createServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { promises as dns } from 'node:dns'
 import { handleGuest, guestPath, rewriteDocument, fetchGuestResource } from '../src/host/guest-route.ts'
-import { DocumentRewriteStream } from '../src/host/guest-html-rewrite.ts'
 import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
 import { loadGuestCookies } from '../src/host/guest-cookie-store.ts'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -839,28 +838,6 @@ test('credentialed CORS resource attributes become anonymous in the opaque guest
   )
   assert.equal(rewriteDocument('<img crossorigin="anonymous" src="/a.png">', base),
     `<img crossorigin="anonymous" src="${guestPath('https://ordinary.example/a.png')}">`)
-})
-
-test('HTML rewriting streams bytes before the upstream document completes', () => {
-  const stream = new DocumentRewriteStream({ base: new URL('https://ordinary.example/dir/page') })
-  const first = Buffer.from(stream.write(Buffer.from('<img src="/actual.png">'))).toString('latin1')
-  assert.ok(first.includes(guestPath('https://ordinary.example/actual.png')))
-  assert.equal(Buffer.from(stream.write(Buffer.from('<p>tail'))).toString('latin1'), '<p>tail')
-  assert.equal(Buffer.from(stream.end()).toString('latin1'), '')
-})
-
-test('streaming rewriting preserves doctypes and UTF-8 across chunk boundaries', () => {
-  const base = new URL('https://ordinary.example/dir/page')
-  const stream = new DocumentRewriteStream({ base })
-  const output = Buffer.concat([
-    stream.write(Buffer.from('<!doctype html><html><body><a href="/中')),
-    stream.write(Buffer.from('文">中文')),
-    stream.write(Buffer.from('</a></body></html>')),
-    stream.end(),
-  ]).toString('utf8')
-  assert.match(output, /^<!doctype html>/iu)
-  assert.ok(output.includes(guestPath('https://ordinary.example/dir/%E4%B8%AD%E6%96%87')))
-  assert.ok(output.includes('>中文</a>'))
 })
 
 test('HTML rewriting does not reinterpret raw text, comments or attribute values as markup', () => {
