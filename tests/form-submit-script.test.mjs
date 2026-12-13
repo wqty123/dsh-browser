@@ -55,34 +55,34 @@ function inputClass() {
   return HTMLInputElement
 }
 
-test('setValue submit is true only when the submit event fires', () => {
+test('setValue submit is true only when the submit event fires', async () => {
   const HTMLInputElement = inputClass()
   for (const fireSubmit of [true, false]) {
     const { root, form } = submitHarness(fireSubmit)
     const el = inputFor(HTMLInputElement, form, false)
-    const result = vm.runInNewContext(`(() => { ${setValueBody('hi', true)} })()`, { el, HTMLInputElement, document: root, Event: FakeEvent })
+    const result = await vm.runInNewContext(`(async () => { ${setValueBody('hi', true)} })()`, { el, HTMLInputElement, document: root, Event: FakeEvent })
     assert.equal(result.readbackVerified, true)
     assert.equal(result.submitted, fireSubmit)
     assert.equal(form.submitCalls, 1)
   }
 })
 
-test('setValue append appends in-page before one replacement commit', () => {
+test('setValue append appends in-page before one replacement commit', async () => {
   const HTMLInputElement = inputClass()
   const { root, form } = submitHarness(false)
   const el = inputFor(HTMLInputElement, form, false)
   el.value = 'he'
-  const result = vm.runInNewContext(`(() => { ${setValueBody('llo', false, true)} })()`, { el, HTMLInputElement, document: root, Event: FakeEvent })
+  const result = await vm.runInNewContext(`(async () => { ${setValueBody('llo', false, true)} })()`, { el, HTMLInputElement, document: root, Event: FakeEvent })
   assert.equal(el.value, 'hello')
   assert.equal(result.value, 'hello')
   assert.equal(result.readbackVerified, true)
 })
 
-test('setValue does not submit a value that failed readback', () => {
+test('setValue does not submit a value that failed readback', async () => {
   const HTMLInputElement = inputClass()
   const { root, form } = submitHarness(true)
   const el = inputFor(HTMLInputElement, form, true)
-  const result = vm.runInNewContext(`(() => { ${setValueBody('hi', true)} })()`, { el, HTMLInputElement, document: root, Event: FakeEvent })
+  const result = await vm.runInNewContext(`(async () => { ${setValueBody('hi', true)} })()`, { el, HTMLInputElement, document: root, Event: FakeEvent })
   assert.equal(result.readbackVerified, false)
   assert.equal(result.submitted, false)
   assert.equal(form.submitCalls, 0, 'a mismatched controlled input must not be saved')
@@ -169,11 +169,11 @@ function textareaFor(HTMLTextAreaElement, form) {
   })
 }
 
-test('setValue accepts browser-normalized textarea newlines and still submits', () => {
+test('setValue accepts browser-normalized textarea newlines and still submits', async () => {
   const HTMLTextAreaElement = textareaClass()
   const { root, form } = submitHarness(true)
   const el = textareaFor(HTMLTextAreaElement, form)
-  const result = vm.runInNewContext(`(() => { ${setValueBody('a\r\nb', true)} })()`, { el, HTMLTextAreaElement, document: root, Event: FakeEvent })
+  const result = await vm.runInNewContext(`(async () => { ${setValueBody('a\r\nb', true)} })()`, { el, HTMLTextAreaElement, document: root, Event: FakeEvent })
   assert.equal(result.value, 'a\nb')
   assert.equal(result.readbackVerified, true)
   assert.equal(result.submitted, true)

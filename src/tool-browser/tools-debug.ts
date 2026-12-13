@@ -11,7 +11,7 @@ import { credentialSurrogates } from '../browser/credentials.ts'
 import { pageValue, pageOperationValue, installProbe, probe, probeLive, pause, poll, pageFingerprint, effectProperties, effectText, type ProbeRow, runChecks, mutationReceipt } from './probe-client.ts'
 import { interactionEffect } from './interaction-effect.ts'
 import type { JsonValue } from './download-handoff.ts'
-import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
+import { rememberObservationRefs, resolveTargetRef, targetInternalFields } from './refs.ts'
 import { selectAutocompleteSuggestion } from './autocomplete.ts'
 import { isFillValue } from './form-values.ts'
 import { asTarget, canonicalBatchStep, usesRefTarget } from './do-steps.ts'
@@ -628,7 +628,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const requestedTarget = asTarget((value as { target?: unknown })?.target ?? value)
             const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
             if (resolvedTarget === undefined) throw new Error('tap needs a target (text, {by, value, index?}, or {ref})')
-            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {}, ...targetInternalFields(resolvedTarget) }
             if (autoDismiss) {
               const rect = await probeLive<{ x?: number; y?: number; described?: string } | null>(browser, session, 'find', [{ [target.by]: target.value, ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {} }], exec.signal)
               if (rect && typeof rect.x === 'number' && typeof rect.y === 'number') {
@@ -655,7 +655,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             if (spec?.target !== undefined && requestedTarget === undefined) throw new Error('input target must be visible text, {by, value, index?}, or {ref}')
             const mode = spec?.mode === 'replace' || spec?.mode === 'insert' || spec?.mode === 'append' || spec?.mode === 'key-events' || spec?.mode === 'clear' ? spec.mode : (spec?.selectSuggestion !== undefined || requestedTarget === undefined) ? 'insert' : 'replace'
             const resolvedTarget = requestedTarget === undefined ? undefined : await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
-            const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+            const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {}, ...targetInternalFields(resolvedTarget) }
             receiptTarget = target ?? 'active input'
             const explicitSelect = spec?.optionValue !== undefined || spec?.optionText !== undefined || spec?.optionIndex !== undefined
             if (mode === 'clear') {
@@ -714,7 +714,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const requestedTarget = asTarget(spec?.target)
             const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
             if (resolvedTarget === undefined) throw new Error('select needs a target (text, {by, value, index?}, or {ref})')
-            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {}, ...targetInternalFields(resolvedTarget) }
             const matcherCount = [spec?.optionValue, spec?.optionText, spec?.optionIndex].filter(option => option !== undefined).length
             if (matcherCount !== 1) throw new Error('select needs exactly one of optionValue, optionText, or optionIndex')
             receiptTarget = target
@@ -731,7 +731,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const requestedTarget = asTarget(spec?.target ?? value)
             const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
             if (resolvedTarget === undefined) throw new Error('clear needs a target (text, {by, value, index?}, or {ref})')
-            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {}, ...targetInternalFields(resolvedTarget) }
             receiptTarget = target
             const result = await browser.clearField(session, { target }, exec.signal)
             readbackVerified = typeof result?.readbackVerified === 'boolean' ? result.readbackVerified : undefined
@@ -743,7 +743,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const requestedTarget = asTarget(spec?.target)
             const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
             if (resolvedTarget === undefined || typeof spec?.text !== 'string') throw new Error('field needs {target, text}; target may use {ref}')
-            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {}, ...targetInternalFields(resolvedTarget) }
             receiptTarget = target
             const result = await browser.setValue(session, { target, value: spec.text }, exec.signal)
             readbackVerified = typeof result?.readbackVerified === 'boolean' ? result.readbackVerified : undefined
@@ -755,7 +755,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const requestedTarget = asTarget(spec?.target)
             if (spec?.target !== undefined && requestedTarget === undefined) throw new Error('type target must be visible text, {by, value, index?}, or {ref}')
             const resolvedTarget = requestedTarget === undefined ? undefined : await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
-            const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+            const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {}, ...targetInternalFields(resolvedTarget) }
             receiptTarget = target ?? 'active input'
             const typed = await browser.type(session, { text, ...target !== undefined ? { target } : {} }, exec.signal)
             detail = typed?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)
@@ -848,7 +848,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
               const requestedTarget = asTarget(spec.target)
               const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
               if (resolvedTarget === undefined) throw new Error('check needs a target (text, {by, value, index?}, or {ref}) when toggling a checkbox/radio; use selector/text/url/js for an assertion')
-              const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+              const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {}, ...targetInternalFields(resolvedTarget) }
               const desired = spec.checked !== false
               receiptTarget = target
               const result = await browser.check(session, { target, checked: desired }, exec.signal)

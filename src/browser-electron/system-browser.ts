@@ -168,6 +168,14 @@ export class SystemBrowserViewHost extends SystemBrowserLifecycle implements Ele
         }
         client = liveClient
       }
+      if (options?.sessionId !== undefined) {
+        try {
+          return (await client.send(method, params, options.sessionId) ?? {}) as Record<string, unknown>
+        } catch (error) {
+          if (error instanceof Error && /timed out/.test(error.message)) this.clientSuspect = true
+          throw error
+        }
+      }
       const cachedView = this.views.get(viewId)
       if (cachedView !== undefined && cachedView.client === client) {
         const cachedTarget = this.sessions.get(cachedView.session)

@@ -8,6 +8,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { BrowserScrapeRequest } from './scrape-types.ts'
 
 /**
  * Stable identity of one browser session, resolved by the Host through a
@@ -90,14 +91,14 @@ export interface BrowserKeyRequest {
   /** Key name from the supported set (see the dsh_browser_key tool). */
   readonly key: string
 }
-
+export interface BrowserObservationFrameMetadata { readonly frameTargetId?: string; readonly frameId?: string; readonly frameOrigin?: string; readonly backendNodeId?: number; readonly closedShadow?: boolean; readonly observationPosition?: 'above fold' | 'below fold' | 'in viewport'; readonly observationInView?: boolean; readonly observationNear?: boolean; readonly observationLandmark?: string; readonly observationChrome?: boolean; readonly observationWidth?: number; readonly observationHeight?: number }
 /**
  * How to find one element for a targeted interaction (form controls, clicks,
  * typing). `text` matches visible text or an accessible label — exact
  * first, then contains, deepest element preferred. Several visible logical
  * matches are ambiguous and refused unless `index` explicitly chooses one.
  */
-export interface BrowserElementTarget {
+export interface BrowserElementTarget extends BrowserObservationFrameMetadata {
   /** Locator kind. */
   readonly by: 'css' | 'text' | 'xpath'
   /** The CSS selector / visible text / XPath expression. */
@@ -180,6 +181,10 @@ export interface BrowserSelectResult {
   readonly value: string
   /** The selected option's visible text. */
   readonly text: string
+  /** Readback verification when available (ARIA combobox selections). */
+  readonly readbackVerified?: boolean
+  /** Control kind when the target was not a native <select>. */
+  readonly inputType?: string
 }
 
 
@@ -223,40 +228,8 @@ export interface BrowserGetValueResult {
   readonly selectedText?: string
 }
 
-/** One field of a scrape: a name plus a selector (optionally `selector@attr`). */
-export interface BrowserScrapeField {
-  /** Output key. */
-  readonly name: string
-  /**
-   * CSS selector relative to each item; append `@attr` to take an attribute
-   * instead of text (`a@href` returns an absolute URL for links).
-   */
-  readonly selector: string
-}
+export type { BrowserScrapeField, BrowserScrapeRequest, BrowserScrapeResult, BrowserScrapeScrollCollect } from './scrape-types.ts'
 
-/** Extract structured data from repeated DOM items (static, CSP-safe). */
-export interface BrowserScrapeRequest {
-  /** Required: CSS selector of each result container (e.g. `div.card`). */
-  readonly item: string
-  /** Field map: name -> selector[@attr]. */
-  readonly fields: readonly BrowserScrapeField[]
-  /** Wait budget for the item selector to appear. Default 5000. */
-  readonly timeoutMs?: number
-  /** Number of matching containers to skip before extracting. Default 0. */
-  readonly offset?: number
-  /** Maximum containers to extract in this call. Default all remaining, capped at 500. */
-  readonly limit?: number
-}
-
-/** Structured extraction result. */
-export interface BrowserScrapeResult {
-  /** Number of items extracted in this window. */
-  readonly count: number
-  /** Number of item containers that matched before offset/limit. */
-  readonly total?: number
-  /** One object per item; missing fields are null. */
-  readonly items: readonly Record<string, string | null>[]
-}
 
 /** One field of a batch form fill. Match by selector, or by name/label/placeholder. */
 export interface BrowserFillField {
@@ -517,7 +490,7 @@ export type BrowserPageOperationRequest =
   | ({ readonly operation: 'a11y' } & BrowserA11yRequest)
   | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string; readonly timeoutMs?: number; readonly maxBytes?: number; readonly redirect?: 'follow' | 'error' } }
   | { readonly operation: 'drag'; readonly from: { x: number; y: number }; readonly to: { x: number; y: number }; readonly steps: number }
-  | { readonly operation: 'pointer'; readonly action: 'down' | 'move' | 'up'; readonly x?: number; readonly y?: number }
+  | { readonly operation: 'pointer'; readonly action: 'down' | 'move' | 'up'; readonly x?: number; readonly y?: number } | { readonly operation: 'hover'; readonly x: number; readonly y: number }
   | { readonly operation: 'upload'; readonly target: { by: 'css' | 'text' | 'xpath'; value: string }; readonly file: { name: string; mime: string; base64: string } }
   | ({ readonly operation: 'scrape' } & BrowserScrapeRequest)
   | ({ readonly operation: 'content' } & BrowserContentRequest)
@@ -552,7 +525,7 @@ export type BrowserExecuteResult =
  * One interactive element in a snapshot, with a stable reference number the
  * tool layer (and the model) can cite to target the element.
  */
-export interface BrowserSnapshotElement {
+export interface BrowserSnapshotElement extends BrowserObservationFrameMetadata {
   /** 1-based reference number, stable for the lifetime of one snapshot. */
   readonly ref: number
   /** Element kind: 'input' | 'button' | 'link' | 'textarea' | 'select' | 'checkbox' | 'other'. */
@@ -644,7 +617,7 @@ export interface BrowserSnapshotResult {
  * with tag/attribute inference as fallback; coordinates are top-document
  * viewport-relative so the node can also be driven by click/type.
  */
-export interface BrowserA11yNode {
+export interface BrowserA11yNode extends BrowserObservationFrameMetadata {
   /** 1-based reference number, stable for the lifetime of one a11y call. */
   readonly ref: number
   /** ARIA role: button | link | textbox | checkbox | radio | combobox | … */

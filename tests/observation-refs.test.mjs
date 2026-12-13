@@ -104,3 +104,20 @@ test('narrow searches keep the full observation baseline but expose only cited r
   assert.deepEqual(await resolveTargetRef(browserWithUrl('https://example.test/'), state, 'task', 'session', { ref: 2 }, undefined, 'test'), { by: 'css', value: '#hit' })
   await assert.rejects(resolveTargetRef(browserWithUrl('https://example.test/'), state, 'task', 'session', { ref: 1 }, undefined, 'test'), /stale_ref/)
 })
+
+test('frame and backend-node evidence survives ref resolution for CDP-scoped interaction', async () => {
+  const state = createState()
+  rememberObservationRefs(state, 'task', 'session', 'https://example.test/', 'snapshot', [
+    { ref: 1, kind: 'input', label: 'Card number', selector: ':scope>body>input', rootIndex: 0, frame: true, frameTargetId: 'frame-target', frameId: 'frame-id', frameOrigin: 'https://pay.example', x: 120, y: 40 },
+    { ref: 2, kind: 'input', label: 'Closed card', selector: '', backendNodeId: 42, closedShadow: true, frameTargetId: 'frame-target', frameId: 'frame-id', x: 160, y: 40 },
+  ])
+  const browser = browserWithUrl('https://example.test/')
+  assert.deepEqual(await resolveTargetRef(browser, state, 'task', 'session', { ref: 1 }, undefined, 'test'), {
+    by: 'css', value: ':scope>body>input', rootIndex: 0,
+    frameTargetId: 'frame-target', frameId: 'frame-id', frameOrigin: 'https://pay.example', x: 120, y: 40,
+  })
+  assert.deepEqual(await resolveTargetRef(browser, state, 'task', 'session', { ref: 2 }, undefined, 'test'), {
+    by: 'css', value: 'closed card', backendNodeId: 42, closedShadow: true,
+    frameTargetId: 'frame-target', frameId: 'frame-id', x: 160, y: 40,
+  })
+})

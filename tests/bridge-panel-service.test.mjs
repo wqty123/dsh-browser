@@ -64,7 +64,7 @@ src = src.replace(/^main\(\)$/m, '')
 // The signature must match the source EXACTLY, or the patch silently does nothing and every
 // scenario reads as "the code was correct". The previous harness lost the id here too; this one
 // keeps it, because the panel path is judged by WHICH webContents it evaluates in.
-const SIGNATURE = 'async function sendCdp(id, method, params, checkCurrent, deadline) {'
+const SIGNATURE = 'async function sendCdp(id, method, params, checkCurrent, deadline, sessionId) {'
 assert.ok(src.includes(SIGNATURE), 'sendCdp signature changed; this harness would silently no-op')
 src = src.replace(
   SIGNATURE,

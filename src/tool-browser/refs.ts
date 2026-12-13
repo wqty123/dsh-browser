@@ -7,7 +7,7 @@
  * @module dsh-browser/tool-browser/refs
  */
 
-import type { BrowserSessionId } from '../browser/types.ts'
+import type { BrowserElementTarget, BrowserSessionId } from '../browser/types.ts'
 import type { PageEpoch } from '../browser/invocation.ts'
 import type { ToolBrowserState } from './state.ts'
 import { pageOperationValue } from './probe-client.ts'
@@ -21,6 +21,39 @@ export interface RefRow {
   readonly selector?: string
   readonly frame?: boolean
   readonly rootIndex?: number
+  readonly frameTargetId?: string
+  readonly frameId?: string
+  readonly frameOrigin?: string
+  readonly backendNodeId?: number
+  readonly closedShadow?: boolean
+  readonly x?: number
+  readonly y?: number
+}
+
+export type RefTarget = {
+  readonly by: 'css' | 'text' | 'xpath'
+  readonly value: string
+  readonly index?: number
+  readonly rootIndex?: number
+  readonly frameTargetId?: string
+  readonly frameId?: string
+  readonly frameOrigin?: string
+  readonly backendNodeId?: number
+  readonly closedShadow?: boolean
+  readonly x?: number
+  readonly y?: number
+}
+
+/** Copy internal observation-only target evidence across tool-layer target reconstruction. */
+export function targetInternalFields(target: { readonly rootIndex?: number; readonly frameTargetId?: string; readonly frameId?: string; readonly frameOrigin?: string; readonly backendNodeId?: number; readonly closedShadow?: boolean }): Partial<BrowserElementTarget> {
+  return {
+    ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
+    ...target.frameTargetId !== undefined ? { frameTargetId: target.frameTargetId } : {},
+    ...target.frameId !== undefined ? { frameId: target.frameId } : {},
+    ...target.frameOrigin !== undefined ? { frameOrigin: target.frameOrigin } : {},
+    ...target.backendNodeId !== undefined ? { backendNodeId: target.backendNodeId } : {},
+    ...target.closedShadow !== undefined ? { closedShadow: target.closedShadow } : {},
+  }
 }
 
 export interface RefEntry {
@@ -29,7 +62,7 @@ export interface RefEntry {
   readonly rows: readonly RefRow[]
   readonly epoch?: PageEpoch
   readonly fingerprint: string
-  readonly targets: ReadonlyMap<number, { readonly by: 'css' | 'text'; readonly value: string; readonly index?: number; readonly rootIndex?: number }>
+  readonly targets: ReadonlyMap<number, RefTarget>
   readonly createdAt: number
   readonly mutationGeneration?: number
 }
@@ -83,20 +116,31 @@ export function rememberObservationRefs(
   actionableRefs?: ReadonlySet<number>,
   mutationGeneration?: number,
 ): void {
-  const targets = new Map<number, { by: 'css' | 'text'; value: string; index?: number; rootIndex?: number }>()
+  const targets = new Map<number, RefTarget>()
   const occurrences = new Map<string, number>()
   for (const row of rows) {
     const label = norm(row.label ?? row.name)
     const selector = typeof row.selector === 'string' && row.selector !== '' ? row.selector : undefined
     const rootIndex = typeof row.rootIndex === 'number' && Number.isSafeInteger(row.rootIndex) && row.rootIndex >= 0 ? row.rootIndex : undefined
-    const identity = selector !== undefined ? `css\0${String(rootIndex ?? '')}\0${selector}` : `text\0${label}`
+    const frameKey = row.frameTargetId ?? ''
+    const backendKey = row.backendNodeId !== undefined ? String(row.backendNodeId) : ''
+    const identity = backendKey !== ''
+      ? `backend\0${frameKey}\0${backendKey}`
+      : selector !== undefined ? `css\0${frameKey}\0${String(rootIndex ?? '')}\0${selector}` : `text\0${frameKey}\0${label}`
     const occurrence = (occurrences.get(identity) ?? 0) + 1
     occurrences.set(identity, occurrence)
     const actionable = actionableRefs === undefined || actionableRefs.has(row.ref)
-    if (actionable && selector !== undefined) {
-      targets.set(row.ref, { by: 'css', value: selector, ...occurrence > 1 ? { index: occurrence - 1 } : {}, ...rootIndex !== undefined ? { rootIndex } : {} })
+    const internal = targetInternalFields(row)
+    const point = {
+      ...typeof row.x === 'number' && Number.isFinite(row.x) ? { x: row.x } : {},
+      ...typeof row.y === 'number' && Number.isFinite(row.y) ? { y: row.y } : {},
+    }
+    if (actionable && row.backendNodeId !== undefined) {
+      targets.set(row.ref, { by: 'css', value: selector ?? label ?? '', ...occurrence > 1 ? { index: occurrence - 1 } : {}, ...internal, ...point })
+    } else if (actionable && selector !== undefined) {
+      targets.set(row.ref, { by: 'css', value: selector, ...occurrence > 1 ? { index: occurrence - 1 } : {}, ...internal, ...point })
     } else if (actionable && label !== '') {
-      targets.set(row.ref, { by: 'text', value: label, ...occurrence > 1 ? { index: occurrence - 1 } : {}, ...rootIndex !== undefined ? { rootIndex } : {} })
+      targets.set(row.ref, { by: 'text', value: label, ...occurrence > 1 ? { index: occurrence - 1 } : {}, ...internal, ...point })
     }
   }
   const cacheKey = keyFor(task, session)
@@ -122,7 +166,7 @@ export async function resolveTargetRef(
   target: { readonly by?: unknown; readonly value?: unknown; readonly index?: unknown; readonly ref?: unknown } | undefined,
   signal: AbortSignal | undefined,
   toolName: string,
-): Promise<{ readonly by?: 'css' | 'text' | 'xpath'; readonly value: string; readonly index?: number; readonly rootIndex?: number } | undefined> {
+): Promise<RefTarget | undefined> {
   if (target === undefined) return undefined
   if (target.ref === undefined) {
     if (typeof target.value !== 'string' || target.value === '') throw new Error(`${toolName}: target.value is required unless target.ref cites a snapshot/a11y element`)

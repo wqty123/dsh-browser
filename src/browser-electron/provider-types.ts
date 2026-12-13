@@ -525,6 +525,8 @@ export interface CommandOptions {
   readonly present?: boolean
   /** Only use a guest already attached to this handle, without sidebar initialization. */
   readonly initialize?: boolean
+  /** Flattened CDP child session this command is scoped to; omitted means the page target. */
+  readonly sessionId?: string
 }
 
 /** Native capture options the self-hosted view handle understands. */

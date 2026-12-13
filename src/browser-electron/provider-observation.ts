@@ -1,11 +1,12 @@
 import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
-import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotRequest, BrowserSnapshotResult, BrowserWaitCondition, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
+import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotElement, BrowserSnapshotRequest, BrowserSnapshotResult, BrowserWaitCondition, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { OBSERVATION_PRIORITY_SOURCE, OBSERVATION_SCAN_BUDGET_MS, OBSERVATION_SCAN_MAX_CANDIDATES } from '../browser/observation-priority.ts'
 import { challengeDetectSource } from '../browser/anti-bot.ts'
 import { PROVIDER_TIMEOUTS, TARGET_SCRIPT_GRACE_MS, delay, pagePollSlice, withTimeout, handleSendEvaluate, operationCommandOptions } from './provider-core.ts'
 import { ProviderNavigation } from './provider-navigation.ts'
+import { closedShadowText as collectClosedShadowText, evaluateFrameCollector as evaluateCdpFrameCollector, mergeA11yObservation, mergeSnapshotObservation, type CdpObservationHost } from './provider-cdp-observation.ts'
 
 /** Page-context block / human-verification detection; the classifier lives in `browser/anti-bot.ts`. */
 const CHALLENGE_DETECT_EXPRESSION = challengeDetectSource()
@@ -14,6 +15,26 @@ const CHALLENGE_DETECT_EXPRESSION = challengeDetectSource()
 const SNAPSHOT_LABEL_MAX = 120
 
 export abstract class ProviderObservation extends ProviderNavigation {
+  private cdpObservationHost(): CdpObservationHost {
+    return {
+      frameContexts: tab => this.cdpFrameContexts(tab),
+      frameOffset: (tab, targetId) => this.cdpFrameOffset(tab, targetId),
+      attachFrame: (tab, targetId) => this.attachCdpFrame(tab, targetId),
+      sendFrameCommand: (tab, targetId, method, params, options) => this.sendCdpFrameCommand(tab, targetId, method, params, options),
+    }
+  }
+
+  /** Visible-text approximation inside closed shadow roots, collected through pierced CDP DOM. */
+  protected async closedShadowText(tab: import('./provider-core.ts').Tab, frameTargetId?: string): Promise<string> {
+    return await collectClosedShadowText(this.cdpObservationHost(), tab, frameTargetId)
+  }
+
+  /** Evaluate the same collector script in a flattened OOPIF session, normalizing Runtime.evaluate. */
+  protected async evaluateFrameCollector(tab: import('./provider-core.ts').Tab, frameTargetId: string, script: string, timeoutMs: number, signal?: AbortSignal): Promise<{ ok: true; value: unknown } | { ok: false; exception: string }> {
+    return await evaluateCdpFrameCollector(this.cdpObservationHost(), tab, frameTargetId, script, timeoutMs, signal)
+  }
+
+
   /**
    * Poll until the active tab satisfies text, URL, selector or fixed-time conditions.
    * Returns a verdict instead of throwing on timeout — the caller (model) decides what
@@ -365,6 +386,13 @@ export abstract class ProviderObservation extends ProviderNavigation {
           x: Math.round(c.a.x + c.a.w / 2),
           y: Math.round(c.a.y + c.a.h / 2),
           ...c.inFrame ? { frame: true } : {},
+          observationPosition: c.position,
+          observationInView: c.inView,
+          observationNear: c.near,
+          observationLandmark: c.landmark,
+          observationChrome: c.chrome,
+          observationWidth: c.a.w,
+          observationHeight: c.a.h,
         })
       }
       const omittedRegions = __dshObsOmitted(budgeted.omitted)
@@ -445,7 +473,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
     }
     if (!result.ok) throw new BrowserError(`browser: snapshot evaluation failed: ${result.exception}`, 'BROWSER_SNAPSHOT_FAILED')
     const value = result.value as BrowserSnapshotResult
-    return value
+    return await mergeSnapshotObservation(this.cdpObservationHost(), tab, script, value, request, timeoutMs, signal, this.snapshotMaxElements)
   }
 
   /**
@@ -801,6 +829,13 @@ export abstract class ProviderObservation extends ProviderNavigation {
           x: Math.round(c.a.x + c.a.w / 2),
           y: Math.round(c.a.y + c.a.h / 2),
           ...c.inFrame ? { frame: true } : {},
+          observationPosition: c.position,
+          observationInView: c.inView,
+          observationNear: c.near,
+          observationLandmark: c.landmark,
+          observationChrome: c.chrome,
+          observationWidth: c.a.w,
+          observationHeight: c.a.h,
         })
       }
       const omittedRegions = __dshObsOmitted(budgeted.omitted)
@@ -831,8 +866,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
     }
     if (!result.ok) throw new BrowserError(`browser: a11y evaluation failed: ${result.exception}`, 'BROWSER_A11Y_FAILED')
     const value = result.value as BrowserA11yResult
-    this.record(s, 'a11y', { includeHidden, maxNodes }, true, { result: `${value.count} nodes` })
-    return value
+    const merged = await mergeA11yObservation(this.cdpObservationHost(), tab, script, value, request, timeoutMs, signal)
+    this.record(s, 'a11y', { includeHidden, maxNodes }, true, { result: `${merged.count} nodes` })
+    return merged
   }
 
   /** Check whether a human-verification challenge is blocking the active tab. */
