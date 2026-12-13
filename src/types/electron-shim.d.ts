@@ -62,7 +62,11 @@ declare module 'electron' {
     getSize(): { width: number; height: number }
     resize(options: { width?: number; height?: number }): NativeImage
   }
+  export interface WebFrameMain {
+    executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>
+  }
   export interface WebContents {
+    readonly mainFrame: WebFrameMain
     readonly id: number
     readonly debugger: WebContentsDebugger
     readonly session: Session
@@ -93,7 +97,7 @@ declare module 'electron' {
     setZoomLevel(level: number): void
     copyImageAt(x: number, y: number): void
     on(event: 'ipc-message', listener: (event: unknown, channel: string, ...args: unknown[]) => void): this
-    on(event: 'context-menu', listener: (event: unknown, params: { selectionText: string; mediaType: string; srcURL: string; linkURL: string; x: number; y: number }) => void): this
+    on(event: 'context-menu', listener: (event: unknown, params: { selectionText: string; mediaType: string; srcURL: string; linkURL: string; x: number; y: number; frame?: WebFrameMain | null }) => void): this
     // Windows keyboard focus routing: clicks reach any view, but keyboard
     // events go only to the focused webContents (electron#28163). `input` is
     // the raw input event; only its `type` is consumed here.
@@ -195,8 +199,10 @@ declare module 'electron' {
       workArea: { x: number; y: number; width: number; height: number }
     }
   }
+  export const ClipboardItem: new (items: Record<string, Blob>) => unknown
   export const clipboard: {
     writeText(text: string): void
+    write(items: unknown[]): Promise<void>
   }
   export interface BrowserWindowConstructor {
     new(options?: Record<string, unknown>): BrowserWindow

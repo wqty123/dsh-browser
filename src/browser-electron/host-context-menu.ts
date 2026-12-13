@@ -1,8 +1,46 @@
 /** The built-in Electron browser's merged everyday/reference context menu. */
 
-import { clipboard, Menu } from 'electron'
+import { clipboard, ClipboardItem, Menu } from 'electron'
 import { referenceMenuTemplate } from '../browser-reference/entry.ts'
 import { sendUserAction } from './host-windows.ts'
+
+
+/** Copy an image, using frame-local rasterisation for images Chromium cannot copy cross-process. */
+function copyImage(contents: import('electron').WebContents, params: { x: number; y: number; srcURL: string; frame?: import('electron').WebFrameMain | null }): void {
+  contents.copyImageAt(params.x, params.y)
+  // `copyImageAt` silently misses images in cross-site iframes (the point is in
+  // outer-frame coordinates while the image belongs to another renderer). The
+  // context-menu params carry the exact frame, which can be scripted even when
+  // the embedder cannot: rasterise that frame's image there and overwrite the
+  // clipboard only when extraction actually produced a PNG.
+  if (params.frame === undefined || params.frame === null || params.frame === contents.mainFrame) return
+  if (typeof params.srcURL !== 'string' || params.srcURL === '') return
+  void copyFrameImage(params.frame, params.srcURL).catch(() => { /* keep any native copy */ })
+}
+
+/** Rasterise an image inside the frame that owns it and place the PNG on the clipboard. */
+async function copyFrameImage(frame: import('electron').WebFrameMain, srcUrl: string): Promise<void> {
+  const result = await frame.executeJavaScript(`(async () => {
+    const wanted = ${JSON.stringify(srcUrl)}
+    const image = Array.from(document.images).find(candidate => candidate.currentSrc === wanted || candidate.src === wanted)
+    if (!(image instanceof HTMLImageElement)) return undefined
+    if (!image.complete || image.naturalWidth === 0) {
+      try { await image.decode() } catch { /* use whatever is already decoded */ }
+    }
+    if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return undefined
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    const context = canvas.getContext('2d')
+    if (context === null) return undefined
+    context.drawImage(image, 0, 0)
+    return canvas.toDataURL('image/png')
+  })()`)
+  if (typeof result !== 'string' || !result.startsWith('data:image/png;base64,')) return
+  const bytes = Buffer.from(result.slice('data:image/png;base64,'.length), 'base64')
+  if (bytes.length === 0) return
+  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })])
+}
 
 /** Install the single merged context menu on one page contents. */
 export function attachBrowserContextMenu(
@@ -30,7 +68,8 @@ export function attachBrowserContextMenu(
       )
     }
     if (mediaType === 'image' && Number.isFinite(params.x) && Number.isFinite(params.y)) {
-      everyday.push({ label: 'Copy image', click: () => contents.copyImageAt(params.x, params.y) })
+      const imageParams = { x: params.x, y: params.y, srcURL: params.srcURL, frame: params.frame }
+      everyday.push({ label: 'Copy image', click: () => copyImage(contents, imageParams) })
     }
     everyday.push(
       { label: 'Back', enabled: contents.canGoBack(), click: () => sendUserAction({ type: 'back', windowId, viewId }) },

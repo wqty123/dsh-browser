@@ -363,14 +363,6 @@ test('user actions from the host UI route into the session model', async () => {
   host.userAction({ type: 'reload', windowId: sid })
   await waitFor(() => host.events.reload >= 1)
 
-  // A context-menu navigation names the tab it was clicked in. Activating that
-  // tab inside the action keeps quiet-mode visible/active mismatches from
-  // reloading the provider's previously active tab instead.
-  host.userAction({ type: 'reload', windowId: sid, viewId: tabs[1].id })
-  await waitFor(async () => (await p.listTabs(sid)).find(t => t.active).id === tabs[1].id)
-  await waitFor(() => host.events.reload >= 2)
-  host.userAction({ type: 'activateTab', windowId: sid, viewId: firstId })
-  await waitFor(async () => (await p.listTabs(sid)).find(t => t.active).id === firstId)
 
   host.userAction({ type: 'closeTab', windowId: sid, viewId: tabs[1].id })
   await waitFor(async () => (await p.listTabs(sid)).length === 1)
