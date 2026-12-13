@@ -835,6 +835,13 @@ test('pdf extraction keeps short embedded text instead of scan fallback', async 
   assert.match(out.text, /Yes/)
 })
 
+test('pdf extraction treats pagination-only text as a scan', async () => {
+  const pdf = pdfFixture([['1'], ['2']])
+  const out = await extractPdfText(new Uint8Array(pdf), { maxChars: 1000 })
+  assert.equal(out.scannedPdf, true)
+  assert.equal(out.text, '')
+})
+
 test('web_fetch detects PDF magic on octet-stream pdf URLs and truncates extraction', async () => {
   const pdf = pdfFixture([Array.from({ length: 12 }, (_, index) => `Readable line ${index + 1} carries enough embedded PDF text for truncation.`)])
   const fixture = await serve((req, res) => {
@@ -887,6 +894,18 @@ test('web_fetch_batch artifact PDF output does not render raw source', async () 
     const rendered = tools.get('dsh_browser_web_fetch_batch').output.render({}, value)[0].text
     assert.doesNotMatch(rendered, /%PDF-/)
     assert.doesNotMatch(rendered, /Artifact-only PDF text/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch_batch clean_html PDF rows fail explicitly', async () => {
+  const pdf = pdfFixture([['PDFs cannot become clean HTML.']])
+  const fixture = await serve((req, res) => { res.writeHead(200, { 'content-type': 'application/pdf' }); res.end(pdf) })
+  const tools = webFetchToolset()
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-pdf-clean-html-'))
+    const value = await tools.get('dsh_browser_web_fetch_batch').execute({ urls: [`${fixture.url}/batch.pdf`], format: 'clean_html' }, { agent: { id: 'pdf-clean-html-test', session: { header: { cwd } } } })
+    assert.equal(value.results[0].ok, false)
+    assert.equal(value.results[0].errorCode, 'BROWSER_WEB_FETCH_UNSUPPORTED_FORMAT')
   } finally { await fixture.close() }
 })
 
