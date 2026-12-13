@@ -113,7 +113,7 @@ export async function nativeMainReveal(snapshot, live, guestId = 2, evaluate) {
       // Main's supplied home is authoritative even when its environment differs from Host's.
       process.env.DSH_HOME = join(folder, 'wrong-home')
       try {
-        stop = extension.start({ app, webContents, mainWindow: () => ({ webContents: shell }), dshHome: home })
+        stop = await extension.start({ app, webContents, mainWindow: () => ({ webContents: shell }), dshHome: home })
         const server = globalThis[Symbol.for('dsh-builtin-browser.bridge.active')].server
         await once(server, 'listening')
       } finally {

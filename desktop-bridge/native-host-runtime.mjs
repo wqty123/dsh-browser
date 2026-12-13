@@ -1,0 +1,1599 @@
+import { app as electronApp, ipcMain as electronIpcMain, session as electronSession, View as ElectronView, WebContentsView as ElectronWebContentsView } from "electron";
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { chmod, mkdir, readFile as readFile$1, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { setTimeout as setTimeout$1 } from "node:timers/promises";
+import { promisify } from "node:util";
+
+let app = electronApp;
+let ipcMain = electronIpcMain;
+let session = electronSession;
+let View = ElectronView;
+let WebContentsView = ElectronWebContentsView;
+
+const DESKTOP_IPC = {
+	nativeViewState: "dsh-browser:native-view-state",
+	nativeChildEvent: "dsh-browser:native-child-event",
+	browserOpenRequested: "dsh-browser:browser-open-requested"
+};
+
+class HarnessError extends Error {
+	constructor(message, code, options) {
+		super(message, options);
+		this.code = code;
+		this.name = new.target.name;
+	}
+}
+
+async function writeFileAtomic(file, raw, options = {}) {
+	await mkdir(dirname(file), { recursive: true, mode: options.dirMode });
+	const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+	try {
+		await writeFile(temporary, raw, { mode: options.mode, flag: "wx" });
+		try {
+			await rename(temporary, file);
+		} catch (error) {
+			if (process.platform !== "win32" || error?.code !== "EPERM") throw error;
+			await rm(file, { force: true });
+			await rename(temporary, file);
+		}
+	} finally {
+		await rm(temporary, { force: true }).catch(() => {});
+	}
+}
+
+const sameSites = new Set(["unspecified", "no_restriction", "lax", "strict"]);
+function validCookieRecord(value) {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+	if (typeof value.name !== "string" || typeof value.value !== "string" || typeof value.domain !== "string" || value.domain.length === 0) return false;
+	if (typeof value.path !== "string" || !value.path.startsWith("/")) return false;
+	if (typeof value.secure !== "boolean" || typeof value.httpOnly !== "boolean" || typeof value.hostOnly !== "boolean") return false;
+	if (!sameSites.has(value.sameSite) || value.session !== true || value.expirationDate !== void 0) return false;
+	return Object.keys(value).every((key) => ["name", "value", "domain", "path", "secure", "httpOnly", "hostOnly", "sameSite", "session"].includes(key));
+}
+const cookieRecord = { safeParse(value) {
+	return validCookieRecord(value) ? { success: true, data: value } : { success: false };
+} };
+const sidecar = { parse(value) {
+	if (typeof value !== "object" || value === null || Array.isArray(value) || value.version !== 1 || !Array.isArray(value.cookies)) throw new Error("invalid Sidebar cookie checkpoint");
+	return value;
+} };
+const stores = /* @__PURE__ */ new WeakMap();
+function details(cookie) {
+	const domain = cookie.domain.replace(/^\./, "");
+	const host = domain.includes(":") && !domain.startsWith("[") ? `[${domain}]` : domain;
+	const url = new URL(`${cookie.secure ? "https:" : "http:"}//${host}/`);
+	if (url.username || url.password || url.port || url.hostname.toLowerCase() !== host.toLowerCase()) throw new HarnessError("Unsupported Sidebar cookie scope", "BROWSER_PERSISTENT_SESSION_UNAVAILABLE");
+	url.pathname = cookie.path;
+	return {
+		url: url.href,
+		name: cookie.name,
+		value: cookie.value,
+		path: cookie.path,
+		secure: cookie.secure,
+		httpOnly: cookie.httpOnly,
+		sameSite: cookie.sameSite,
+		...cookie.hostOnly ? {} : { domain: cookie.domain }
+	};
+}
+function key(cookie) {
+	return JSON.stringify([
+		cookie.hostOnly === true,
+		cookie.domain?.replace(/^\./, "").toLowerCase(),
+		cookie.path,
+		cookie.name
+	]);
+}
+/** Partition-local session-cookie checkpoints; Chromium retains expiring cookies. */
+var SidebarSessionCookies = class SidebarSessionCookies {
+	browserSession;
+	static forSession(browserSession, home) {
+		const existing = stores.get(browserSession.cookies);
+		if (existing !== void 0) {
+			if (existing.file !== join(home, "dsh-builtin-browser-host", "desktop-session-cookies.json")) throw existing.failure();
+			return existing;
+		}
+		const store = new SidebarSessionCookies(browserSession, home);
+		stores.set(browserSession.cookies, store);
+		return store;
+	}
+	writes = Promise.resolve();
+	file;
+	ready = false;
+	disposed = false;
+	permissions;
+	lastSnapshot;
+	restoration;
+	backupPending = false;
+	changed = () => {
+		if (this.ready && !this.disposed) this.flush().catch(() => {
+			this.warn();
+		});
+	};
+	constructor(browserSession, home) {
+		this.browserSession = browserSession;
+		this.file = join(home, "dsh-builtin-browser-host", "desktop-session-cookies.json");
+	}
+	async protect() {
+		await mkdir(dirname(this.file), {
+			recursive: true,
+			mode: 448
+		});
+		if (process.platform !== "win32") {
+			await chmod(dirname(this.file), 448);
+			return;
+		}
+		const script = [
+			"$ErrorActionPreference=\"Stop\"",
+			"$u=[Security.Principal.WindowsIdentity]::GetCurrent().User",
+			"$d=New-Object Security.AccessControl.DirectorySecurity",
+			"$d.SetOwner($u)",
+			"$d.SetAccessRuleProtection($true,$false)",
+			"$r=New-Object Security.AccessControl.FileSystemAccessRule($u,\"FullControl\",\"ContainerInherit,ObjectInherit\",\"None\",\"Allow\")",
+			"$d.AddAccessRule($r)",
+			"Set-Acl -LiteralPath $env:DSH_SIDECAR_DIRECTORY -AclObject $d",
+			"if(Test-Path -LiteralPath $env:DSH_SIDECAR_FILE){$f=New-Object Security.AccessControl.FileSecurity;$f.SetOwner($u);$f.SetAccessRuleProtection($true,$false);$f.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($u,\"FullControl\",\"Allow\")));Set-Acl -LiteralPath $env:DSH_SIDECAR_FILE -AclObject $f}"
+		].join(";");
+		const systemRoot = process.env.SystemRoot;
+		if (typeof systemRoot !== "string" || systemRoot.length === 0) throw new HarnessError("Windows SystemRoot is unavailable", "BROWSER_PERSISTENT_SESSION_UNAVAILABLE");
+		const powershell = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+		await promisify(execFile)(powershell, [
+			"-NoProfile",
+			"-NonInteractive",
+			"-EncodedCommand",
+			Buffer.from(script, "utf16le").toString("base64")
+		], {
+			windowsHide: true,
+			timeout: 1e4,
+			env: {
+				...process.env,
+				DSH_SIDECAR_DIRECTORY: dirname(this.file),
+				DSH_SIDECAR_FILE: this.file
+			}
+		});
+	}
+	protection() {
+		this.permissions ??= this.protect().catch((error) => {
+			this.permissions = void 0;
+			throw error;
+		});
+		return this.permissions;
+	}
+	/** Listen before reading; gate checkpoints until individually valid entries are restored. */
+	restore() {
+		this.restoration ??= this.initialize();
+		return this.restoration;
+	}
+	async savedCookies() {
+		let raw;
+		for (let attempt = 0; attempt < 3; attempt++) try {
+			raw = await readFile$1(this.file, "utf8");
+			break;
+		} catch (error) {
+			if (error.code === "ENOENT") return [];
+			if (attempt < 2) await setTimeout$1(25 * (attempt + 1));
+			else {
+				this.warn();
+				this.backupPending = true;
+				await this.preserveCheckpoint().catch(() => {
+					this.warn();
+				});
+				return [];
+			}
+		}
+		try {
+			return sidecar.parse(JSON.parse(raw ?? "")).cookies;
+		} catch (_corruptCheckpoint) {
+			this.warn();
+			return [];
+		}
+	}
+	async preserveCheckpoint() {
+		if (!this.backupPending) return;
+		try {
+			await rename(this.file, this.file + ".bak");
+		} catch (error) {
+			if (error.code !== "ENOENT") throw error;
+		}
+		this.backupPending = false;
+	}
+	async initialize() {
+		this.browserSession.cookies.on("changed", this.changed);
+		let saved = await this.savedCookies();
+		let existing;
+		try {
+			existing = new Set((await this.browserSession.cookies.get({ session: false })).map(key));
+		} catch (_unavailableCookies) {
+			this.warn();
+			this.backupPending = true;
+			await this.preserveCheckpoint().catch(() => {
+				this.warn();
+			});
+			existing = /* @__PURE__ */ new Set();
+			saved = [];
+		}
+		for (const entry of saved) {
+			const parsed = cookieRecord.safeParse(entry);
+			if (!parsed.success) {
+				this.warn();
+				continue;
+			}
+			if (existing.has(key(parsed.data))) continue;
+			try {
+				await this.browserSession.cookies.set(details(parsed.data));
+			} catch (_unsupportedCookie) {
+				this.warn();
+			}
+		}
+		this.ready = true;
+		await this.flush().catch(() => {
+			this.warn();
+		});
+	}
+	/** Await after host cookie mutations/logout, including deletion and replacement. */
+	flush() {
+		if (!this.ready || this.disposed) return this.writes;
+		this.writes = this.writes.catch(() => void 0).then(async () => {
+			await this.protection();
+			await this.preserveCheckpoint();
+			const cookies = [];
+			for (const value of await this.browserSession.cookies.get({ session: true })) {
+				const parsed = cookieRecord.safeParse(value);
+				if (!parsed.success) {
+					this.warn();
+					continue;
+				}
+				try {
+					details(parsed.data);
+					cookies.push(parsed.data);
+				} catch (_unsupportedScope) {
+					this.warn();
+				}
+			}
+			const raw = JSON.stringify({
+				version: 1,
+				cookies
+			});
+			if (raw === this.lastSnapshot) return;
+			await writeFileAtomic(this.file, raw, {
+				mode: 384,
+				dirMode: 448
+			});
+			this.lastSnapshot = raw;
+		}).catch(() => {
+			throw this.failure();
+		});
+		return this.writes;
+	}
+	/** Drain changes, checkpoint, flush Chromium, then detach the listener. */
+	async shutdown() {
+		try {
+			await this.restoration;
+			await this.flush();
+		} finally {
+			try {
+				await this.browserSession.cookies.flushStore();
+				let pending = this.writes;
+				await pending;
+				while (pending !== this.writes) {
+					pending = this.writes;
+					await pending;
+				}
+			} finally {
+				this.disposed = true;
+				this.browserSession.cookies.removeListener("changed", this.changed);
+				stores.delete(this.browserSession.cookies);
+			}
+		}
+	}
+	warn() {
+		console.error("Sidebar session-cookie checkpoint unavailable or unsupported; cookie values omitted");
+	}
+	failure() {
+		return new HarnessError("Sidebar session cookie storage is unavailable", "BROWSER_PERSISTENT_SESSION_UNAVAILABLE");
+	}
+};
+
+/** Main-process ownership and fixed isolation policy for Sidebar webview guests. */
+/** Owns storage partitions independently from individual tab guests. */
+var DesktopBrowserGuests = class {
+	hostUrl;
+	dshHome;
+	partitions = /* @__PURE__ */ new Map();
+	leases = /* @__PURE__ */ new Map();
+	persistence;
+	cookieStore;
+	closing = false;
+	/** @param hostUrl - current authenticated DSH Host, which guests cannot request. */
+	constructor(hostUrl, dshHome) {
+		this.hostUrl = hostUrl;
+		this.dshHome = dshHome;
+	}
+	/** Restore session cookies before exposing the persistent partition to either guest carrier. */
+	preparePersistent() {
+		if (this.closing) return Promise.reject(new HarnessError("Sidebar storage is shutting down", "BROWSER_GUEST_CLOSED"));
+		this.persistence ??= (async () => {
+			if (this.dshHome === void 0) throw new HarnessError("Persistent Sidebar storage is unavailable", "BROWSER_PERSISTENT_SESSION_UNAVAILABLE");
+			const partition = `persist:dsh-sidebar-browser-${createHash("sha256").update(this.dshHome).digest("hex")}`;
+			const cookies = SidebarSessionCookies.forSession(session.fromPartition(partition), this.dshHome);
+			await cookies.restore();
+			this.cookieStore = cookies;
+		})();
+		return this.persistence;
+	}
+	/** Reconcile before a host cookie-changing operation reports completion. */
+	async reconcilePersistent() {
+		await this.persistence;
+		await this.cookieStore?.flush().catch(() => {
+			console.error("Sidebar cookie reconciliation failed");
+		});
+	}
+	/** Stop admission before draining storage for partition teardown. */
+	async shutdown() {
+		this.closing = true;
+		await this.persistence;
+		await this.cookieStore?.shutdown();
+	}
+	/**
+	* Reserve a guest in workspace memory storage or opt-in persistent profile storage.
+	* @param owner - authenticated primary application WebContents.
+	* @param workspace - workspace identity received over IPC.
+	* @param persistent - use the main-owned DSH_HOME partition instead of workspace memory storage.
+	* @returns opaque lease and the partition approved for it.
+	*/
+	acquire(owner, workspace, persistent = false) {
+		if (this.closing) throw new HarnessError("Sidebar storage is shutting down", "BROWSER_GUEST_CLOSED");
+		if (typeof workspace !== "string" || workspace.length === 0 || workspace.length > 4096) throw new Error("desktop browser: a workspace storage identity is required");
+		if (persistent && this.dshHome === void 0) throw new HarnessError("Persistent Sidebar storage is unavailable", "BROWSER_PERSISTENT_SESSION_UNAVAILABLE");
+		if (persistent && this.cookieStore === void 0) throw new HarnessError("Sidebar session restoration has not completed", "BROWSER_PERSISTENT_SESSION_UNAVAILABLE");
+		const key = persistent ? "" : workspace;
+		let partition = this.partitions.get(key);
+		if (partition === void 0) {
+			partition = persistent ? `persist:dsh-sidebar-browser-${createHash("sha256").update(this.dshHome ?? "").digest("hex")}` : `dsh-sidebar-browser-${randomUUID()}`;
+			this.configureSession(session.fromPartition(partition));
+			this.partitions.set(key, partition);
+		}
+		const lease = randomUUID();
+		this.leases.set(lease, {
+			owner,
+			partition,
+			attached: false
+		});
+		return {
+			lease,
+			partition
+		};
+	}
+	/**
+	* Release only a lease issued to this application window; workspace storage survives.
+	* @param owner - authenticated IPC sender.
+	* @param id - lease received over IPC.
+	*/
+	async release(owner, id) {
+		if (typeof id !== "string") throw new Error("desktop browser: invalid guest lease");
+		const key = id;
+		const lease = this.leases.get(key);
+		if (lease === void 0) return;
+		if (lease.owner !== owner) throw new Error("desktop browser: guest belongs to another window");
+		lease.releaseInput?.();
+		this.leases.delete(key);
+		const guest = lease.guest;
+		if (guest !== void 0 && !guest.isDestroyed()) {
+			guest.close({ waitForBeforeUnload: false });
+		}
+	}
+	/** Bind a main-created guest to an approved workspace reservation. */
+	bindNative(owner, id, guest) {
+		const lease = this.leases.get(id);
+		if (lease === void 0 || lease.owner !== owner || lease.attached) throw new HarnessError("Invalid native reservation", "BROWSER_OWNER_UNKNOWN");
+		lease.attached = true;
+		lease.guest = guest;
+		guest.once("destroyed", () => {
+			this.leases.delete(id);
+		});
+		guest.setWindowOpenHandler(() => ({ action: "deny" }));
+		guest.on("will-frame-navigate", (event) => {
+			if (event.isMainFrame && !this.allowedNavigation(event.url)) event.preventDefault();
+		});
+		guest.on("will-redirect", (event, url, _inPlace, mainFrame) => {
+			if (mainFrame && !this.allowedNavigation(url)) event.preventDefault();
+		});
+		guest.on("will-attach-webview", (event) => {
+			event.preventDefault();
+		});
+		guest.on("login", (event, _details, _authInfo, callback) => {
+			event.preventDefault();
+			callback();
+		});
+	}
+	/**
+	* Install attachment checks before the application document can create a webview.
+	* @param window - primary application window.
+	* @param attachInput - attaches native input after guest ownership is verified and returns its disposer.
+	*/
+	bind(window, attachInput) {
+		const owner = window.webContents;
+		owner.on("will-attach-webview", (event, preferences, params) => {
+			const id = typeof params.src === "string" && params.src.startsWith("about:blank#") ? params.src.slice(12) : "";
+			const lease = this.leases.get(id);
+			if (lease === void 0 || lease.owner !== owner || lease.attached || params.partition !== lease.partition) {
+				event.preventDefault();
+				return;
+			}
+			lease.attached = true;
+			for (const key of Object.keys(preferences)) if (key !== "disablePopups") Reflect.deleteProperty(preferences, key);
+			Object.assign(preferences, {
+				partition: lease.partition,
+				nodeIntegration: false,
+				nodeIntegrationInWorker: false,
+				nodeIntegrationInSubFrames: false,
+				contextIsolation: true,
+				sandbox: true,
+				webSecurity: true,
+				allowRunningInsecureContent: false,
+				webviewTag: false,
+				plugins: false,
+				navigateOnDragDrop: false,
+				disableDialogs: true,
+				devTools: !app.isPackaged
+			});
+			params.httpreferrer = "";
+		});
+		owner.on("did-attach-webview", (_event, guest) => {
+			let attachedLease;
+			guest.once("dom-ready", () => {
+				const url = guest.getURL();
+				const id = url.startsWith("about:blank#") ? url.slice(12) : "";
+				const lease = this.leases.get(id);
+				if (lease === void 0 || lease.owner !== owner || lease.guest !== void 0) {
+					guest.close({ waitForBeforeUnload: false });
+					return;
+				}
+				lease.guest = guest;
+				attachedLease = id;
+				lease.releaseInput = attachInput(guest, id);
+				guest.once("destroyed", () => {
+					lease.releaseInput?.();
+					this.leases.delete(id);
+				});
+			});
+			guest.setWindowOpenHandler(({ url, postBody }) => {
+				const lease = attachedLease === void 0 ? void 0 : this.leases.get(attachedLease);
+				if (attachedLease !== void 0 && lease?.guest === guest && lease.owner === owner && !owner.isDestroyed() && postBody === void 0 && this.allowedNavigation(url)) {
+					const request = {
+						lease: attachedLease,
+						url: new URL(url).href
+					};
+					owner.send(DESKTOP_IPC.browserOpenRequested, request);
+				}
+				return { action: "deny" };
+			});
+			guest.on("will-frame-navigate", (event) => {
+				if (event.isMainFrame && !this.allowedNavigation(event.url)) event.preventDefault();
+			});
+			guest.on("will-redirect", (event, url, _inPlace, mainFrame) => {
+				if (mainFrame && !this.allowedNavigation(url)) event.preventDefault();
+			});
+			guest.on("will-attach-webview", (event) => {
+				event.preventDefault();
+			});
+			guest.on("login", (event, _details, _authInfo, callback) => {
+				event.preventDefault();
+				callback();
+			});
+		});
+		const releaseAll = () => {
+			for (const [id, lease] of this.leases) if (lease.owner === owner) this.release(owner, id).catch((error) => {
+				console.error(error);
+			});
+		};
+		owner.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
+			if (mainFrame && !inPlace) releaseAll();
+		});
+		owner.on("render-process-gone", releaseAll);
+		owner.once("destroyed", releaseAll);
+	}
+	configureSession(browserSession) {
+		browserSession.setPermissionRequestHandler((_contents, _permission, callback) => {
+			callback(false);
+		});
+		browserSession.setPermissionCheckHandler(() => false);
+		browserSession.setDevicePermissionHandler(() => false);
+		browserSession.setDisplayMediaRequestHandler((_request, callback) => {
+			callback({});
+		});
+		browserSession.on("will-download", (event) => {
+			event.preventDefault();
+		});
+		browserSession.webRequest.onBeforeRequest((details, callback) => {
+			const url = new URL(details.url);
+			callback({ cancel: [
+				"http:",
+				"https:",
+				"ws:",
+				"wss:"
+			].includes(url.protocol) ? url.username !== "" || url.password !== "" || this.isApplicationHost(url) : ![
+				"about:",
+				"data:",
+				"blob:"
+			].includes(url.protocol) });
+		});
+	}
+	allowedNavigation(value) {
+		if (!URL.canParse(value)) return false;
+		const url = new URL(value);
+		return ["http:", "https:"].includes(url.protocol) && url.username === "" && url.password === "" && !this.isApplicationHost(url);
+	}
+	isApplicationHost(url) {
+		const value = this.hostUrl();
+		if (value === void 0) return false;
+		const host = new URL(value);
+		return url.port === host.port && (url.hostname === host.hostname || [
+			"localhost",
+			"127.0.0.1",
+			"[::1]"
+		].includes(url.hostname));
+	}
+};
+
+/** Primary-renderer slot admission and main-owned native Sidebar presentation. */
+var DesktopNativeViewError = class extends HarnessError {
+	constructor(code) {
+		super(code, code);
+	}
+};
+function refuse(code) {
+	throw new DesktopNativeViewError(code);
+}
+function record$5(value) {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return refuse("BROWSER_COMMAND_DENIED");
+	return value;
+}
+/** Parse the plugin's canonical address without treating its owner field as authorization. */
+function tab(value) {
+	if (typeof value !== "string" || !value.startsWith("dsh-tab:v1:") || value.length > 16384) return refuse("BROWSER_HANDLE_STALE");
+	let parts;
+	try {
+		parts = JSON.parse(decodeURIComponent(value.slice(11)));
+	} catch (_error) {
+		return refuse("BROWSER_HANDLE_STALE");
+	}
+	if (!Array.isArray(parts) || parts.length !== 3 || parts.some((part) => typeof part !== "string" || part.length === 0) || `dsh-tab:v1:${encodeURIComponent(JSON.stringify(parts))}` !== value) return refuse("BROWSER_HANDLE_STALE");
+	const [owner, session, id] = parts;
+	return {
+		owner,
+		session,
+		tab: id,
+		wire: value
+	};
+}
+const methods = new Set([
+	"Page.navigate",
+	"Page.reload",
+	"Page.stopLoading",
+	"Page.getFrameTree",
+	"Page.createIsolatedWorld",
+	"Page.getNavigationHistory",
+	"Page.navigateToHistoryEntry",
+	"Page.getLayoutMetrics",
+	"Page.captureScreenshot",
+	"Runtime.evaluate",
+	"Runtime.terminateExecution",
+	"Input.dispatchMouseEvent",
+	"Input.dispatchKeyEvent",
+	"Input.insertText",
+	"Network.getCookies",
+	"Storage.setCookies",
+	"DshBrowser.armCredentialCapture",
+	"DshBrowser.pollCredentialCapture",
+	"DshBrowser.disarmCredentialCapture"
+]);
+const documentIndependentMethods = new Set([
+	"Page.navigate",
+	"Page.stopLoading",
+	"Page.getFrameTree",
+	"Runtime.terminateExecution"
+]);
+
+function credentialCaptureScript(token) {
+  const encoded = JSON.stringify(token);
+  return `(() => {
+    if (window !== window.top || window.__dshCredentialCaptureToken === ${encoded}) return;
+    const token = ${encoded};
+    window.__dshCredentialCaptureToken = token;
+    let intent;
+    let lastCapture;
+    const inputsOf = (scope) => {
+      try {
+        if (scope instanceof HTMLFormElement) {
+          const elements = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements').get;
+          return [...elements.call(scope)].filter((input) => input instanceof HTMLInputElement);
+        }
+      } catch (_error) {}
+      return scope && typeof scope.querySelectorAll === 'function'
+        ? [...scope.querySelectorAll('input')].filter((input) => input instanceof HTMLInputElement)
+        : [];
+    };
+    const textish = (input) => {
+      const type = String(input.type || 'text').toLowerCase();
+      return !input.disabled && !input.readOnly && !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(type);
+    };
+    const hint = (input) => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').toLowerCase();
+    const snapshot = (scope) => {
+      const fields = inputsOf(scope);
+      const passwords = fields.filter((input) => String(input.type).toLowerCase() === 'password' && !input.disabled && !input.readOnly && input.value !== '');
+      if (passwords.length !== 1) return undefined;
+      const password = passwords[0];
+      if (password.__dshBrowserAutofilled === true) return undefined;
+      const hinted = (input) => /user|email|account|login/.test(hint(input));
+      const usable = fields.filter(textish);
+      let user = usable.find(hinted) || usable[0];
+      if (user === undefined && scope !== document && typeof document.querySelectorAll === 'function') {
+        const outside = [...document.querySelectorAll('input')].filter((input) => input instanceof HTMLInputElement && !fields.includes(input) && textish(input));
+        user = outside.find(hinted) || outside[0];
+      }
+      const username = String(user && user.value || '').trim();
+      const secret = String(password.value || '');
+      if (username === '' || secret === '' || username.length > 512 || secret.length > 1024) return undefined;
+      return { username, secret };
+    };
+    const capture = (scope, stored) => {
+      try {
+        const credential = stored || snapshot(scope);
+        if (credential === undefined) return;
+        const now = Date.now();
+        if (lastCapture && lastCapture.username === credential.username && lastCapture.secret === credential.secret && now - lastCapture.at < 2000) return;
+        lastCapture = { username: credential.username, secret: credential.secret, at: now };
+        const binding = window.__dshBrowserCredentialCapture;
+        if (typeof binding === 'function') binding(JSON.stringify({ token, url: location.href, username: credential.username, password: credential.secret }));
+      } catch (_error) {}
+    };
+    const scopeOf = (control) => {
+      let node = control;
+      for (let depth = 0; node && depth < 12; depth += 1) {
+        if (node.tagName === 'FORM') return node;
+        node = node.parentNode;
+      }
+      return document;
+    };
+    const activator = (target) => {
+      let node = target;
+      for (let depth = 0; node && depth < 8; depth += 1) {
+        const tag = String(node.tagName || '').toUpperCase();
+        const type = String(node.type || '').toLowerCase();
+        const role = String((node.getAttribute && node.getAttribute('role')) || '').toLowerCase();
+        if (!(tag === 'BUTTON' || tag === 'A' || role === 'button' || (tag === 'INPUT' && ['submit', 'button', 'image'].includes(type)))) {
+          node = node.parentNode;
+          continue;
+        }
+        const label = [node.textContent, node.value, node.name, node.id, node.title, typeof node.className === 'string' ? node.className : '', node.getAttribute && node.getAttribute('aria-label')].join(' ');
+        const words = label.toLowerCase();
+        const confident = ['submit', 'image'].includes(type) || ['login', 'log in', 'signin', 'sign in', 'continue', 'next', 'submit', '\u767B\u5F55', '\u767B\u5165', '\u767B\u9646'].some((word) => words.includes(word));
+        return { control: node, confident };
+      }
+      return undefined;
+    };
+    const noteClick = (target) => {
+      try {
+        const activation = activator(target);
+        if (activation === undefined) return;
+        const credential = snapshot(scopeOf(activation.control));
+        if (credential === undefined) return;
+        intent = { credential, confident: activation.confident, at: Date.now() };
+      } catch (_error) {}
+    };
+    const noteKey = (event) => {
+      try {
+        if (!event || !['Enter', 'NumpadEnter'].includes(String(event.key || ''))) return;
+        const target = event.target;
+        const tag = String(target && target.tagName || '').toUpperCase();
+        if (!['INPUT', 'TEXTAREA'].includes(tag)) return;
+        const credential = snapshot(scopeOf(target));
+        if (credential === undefined) return;
+        intent = { credential, confident: true, at: Date.now() };
+      } catch (_error) {}
+    };
+    const bodyText = (body) => {
+      try {
+        if (typeof body === 'string') return body;
+        if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return body.toString();
+        if (typeof FormData !== 'undefined' && body instanceof FormData) return [...body.entries()].map(([, value]) => typeof value === 'string' ? value : '').join(' ');
+        if (typeof ArrayBuffer !== 'undefined' && body instanceof ArrayBuffer && typeof TextDecoder !== 'undefined') return new TextDecoder().decode(body);
+        if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(body) && typeof TextDecoder !== 'undefined') return new TextDecoder().decode(body);
+      } catch (_error) {}
+      return '';
+    };
+    const bodyConfirms = (body, credential) => {
+      const text = bodyText(body);
+      if (text === '') return false;
+      const encoded = (value) => {
+        const escaped = encodeURIComponent(value);
+        return [value, escaped, escaped.replace(/%20/g, '+')];
+      };
+      return encoded(credential.secret).some((value) => value !== '' && text.includes(value))
+        || encoded(credential.username).some((value) => value !== '' && text.includes(value));
+    };
+    const credentialNetwork = (method, body) => {
+      try {
+        if (!['POST', 'PUT', 'PATCH'].includes(String(method || 'GET').toUpperCase())) return;
+        const current = intent;
+        if (current === undefined || Date.now() - current.at > 5000) return;
+        if (current.confident) {
+          intent = undefined;
+          capture(undefined, current.credential);
+          return;
+        }
+        if (bodyConfirms(body, current.credential)) {
+          intent = undefined;
+          capture(undefined, current.credential);
+          return;
+        }
+        // A Request body is stream-shaped and cannot be inspected synchronously. Clone it before
+        // fetch consumes it, then keep the click intent unless the body really carries the login.
+        if ((typeof Request !== 'undefined' && body instanceof Request && typeof body.clone === 'function')
+          || (body && typeof body.text === 'function')) {
+          const readable = typeof Request !== 'undefined' && body instanceof Request ? body.clone() : body;
+          try {
+            readable.text().then((text) => {
+              try {
+                if (intent !== current || Date.now() - current.at > 5000) return;
+                if (!bodyConfirms(text, current.credential)) return;
+                intent = undefined;
+                capture(undefined, current.credential);
+              } catch (_error) {}
+            }, () => {});
+          } catch (_error) {}
+        }
+      } catch (_error) {}
+    };
+    document.addEventListener('click', (event) => {
+      noteClick(event.composedPath?.()[0] ?? event.target);
+    }, true);
+    document.addEventListener('keydown', (event) => {
+      noteKey(event);
+    }, true);
+    document.addEventListener('submit', (event) => {
+      if (event.isTrusted !== false) capture(event.composedPath?.()[0] ?? event.target);
+    }, true);
+    const submit = HTMLFormElement.prototype.submit;
+    HTMLFormElement.prototype.submit = function() {
+      capture(this);
+      return submit.call(this);
+    };
+    const nativeFetch = window.fetch;
+    if (typeof nativeFetch === 'function') {
+      window.fetch = function(input, init) {
+        const body = init && init.body !== undefined ? init.body : (typeof Request !== 'undefined' && input instanceof Request ? input : undefined);
+        credentialNetwork((init && init.method) || (typeof Request !== 'undefined' && input instanceof Request ? input.method : undefined) || 'GET', body);
+        return nativeFetch.apply(this, arguments);
+      };
+    }
+    const open = XMLHttpRequest.prototype.open;
+    const send = XMLHttpRequest.prototype.send;
+    const methods = new WeakMap();
+    XMLHttpRequest.prototype.open = function(method, url, ...args) {
+      methods.set(this, String(method || 'GET').toUpperCase());
+      return open.call(this, method, url, ...args);
+    };
+    XMLHttpRequest.prototype.send = function(...args) {
+      credentialNetwork(methods.get(this) || 'GET', args[0]);
+      return send.apply(this, args);
+    };
+  })();`;
+}
+function validCredentialPayload(value, capture, native) {
+	if (typeof value !== "string" || value.length > 8192) return undefined;
+	let payload;
+	try { payload = JSON.parse(value); } catch (_error) { return undefined; }
+	if (typeof payload !== "object" || payload === null || Array.isArray(payload) || payload.token !== capture.token) return undefined;
+	if (typeof payload.url !== "string" || !/^https?:\/\//i.test(payload.url) || typeof payload.username !== "string" || typeof payload.password !== "string") return undefined;
+	const username = payload.username.trim();
+	const password = payload.password;
+	if (username === "" || password === "" || username.length > 512 || password.length > 1024) return undefined;
+	let url;
+	try { url = new URL(payload.url); } catch (_error) { return undefined; }
+	try {
+		const current = new URL(native.view.webContents.getURL());
+		if (current.origin !== url.origin) return undefined;
+	} catch (_error) { return undefined; }
+	return { url: payload.url, origin: url.origin, username, password, capturedAt: Date.now() };
+}
+/** Owns slots, leases, native objects and document generations for one product window. */
+var DesktopNativeViews = class {
+	window;
+	policy;
+	admissions = /* @__PURE__ */ new Map();
+	slots = /* @__PURE__ */ new Map();
+	views = /* @__PURE__ */ new Map();
+	releasing = /* @__PURE__ */ new Map();
+	childOwners = /* @__PURE__ */ new Map();
+	children = /* @__PURE__ */ new Map();
+	endedChildren = /* @__PURE__ */ new Map();
+	constructor(window, policy) {
+		this.window = window;
+		this.policy = policy;
+	}
+	/** Authenticate in main.ts before dispatch; errors are serialized without private exceptions. */
+	async request(renderer, input) {
+		try {
+			const request = record$5(input);
+			let result;
+			switch (request.op) {
+				case "enter":
+					result = this.enter(renderer, request.owner);
+					break;
+				case "leave":
+					result = await this.leave(renderer, request.admission);
+					break;
+				case "register":
+					result = this.register(renderer, request.admission, request.scope);
+					break;
+				case "update":
+					result = this.update(renderer, request.slot, request.placement);
+					break;
+				case "revoke":
+					result = await this.revoke(renderer, request.slot);
+					break;
+				case "acquire":
+					if (request.persistent === true) await this.policy.preparePersistent();
+					result = this.acquire(renderer, request.scope, request.workspace, request.persistent === true);
+					break;
+				case "attach":
+					result = this.attach(renderer, request.lease, request.slot);
+					break;
+				case "command":
+					result = await this.command(renderer, request.lease, request.method, request.params);
+					break;
+				case "release":
+					result = await this.release(renderer, request.lease);
+					break;
+				case "child-register":
+					result = this.registerChildOwner(renderer, request.parent, request.slot);
+					break;
+				case "child-unregister":
+					result = await this.unregisterChildOwner(renderer, request.parent, request.token);
+					break;
+				case "child-adopt":
+					result = this.adoptChild(renderer, request.request, request.slot);
+					break;
+				default: return refuse("BROWSER_COMMAND_DENIED");
+			}
+			return {
+				ok: true,
+				result
+			};
+		} catch (error) {
+			if (error instanceof HarnessError && error.code === "BROWSER_PERSISTENT_SESSION_UNAVAILABLE") return {
+				ok: false,
+				code: error.code,
+				message: "Persistent Sidebar storage is unavailable"
+			};
+			return {
+				ok: false,
+				code: error instanceof DesktopNativeViewError ? error.code : "BROWSER_NATIVE_SURFACE_UNAVAILABLE",
+				message: error instanceof DesktopNativeViewError ? error.message : "Native Sidebar operation failed"
+			};
+		}
+	}
+	enter(renderer, owner) {
+		if (typeof owner !== "string" || owner.length === 0 || owner.length > 4096) return refuse("BROWSER_OWNER_UNKNOWN");
+		const id = randomUUID();
+		this.admissions.set(id, {
+			renderer,
+			owner
+		});
+		return id;
+	}
+	async leave(renderer, id) {
+		if (typeof id !== "string") return refuse("BROWSER_OWNER_UNKNOWN");
+		const admission = this.admissions.get(id);
+		if (admission === void 0) return;
+		if (admission.renderer !== renderer) return refuse("BROWSER_OWNER_UNKNOWN");
+		this.admissions.delete(id);
+		for (const [key, slot] of this.slots) if (slot.admission === id) await this.revoke(renderer, key);
+	}
+	register(renderer, admission, scope) {
+		const address = tab(scope);
+		const admitted = typeof admission === "string" ? this.admissions.get(admission) : void 0;
+		if (admitted === void 0 || admitted.renderer !== renderer || admitted.owner !== address.owner) return refuse("BROWSER_OWNER_UNKNOWN");
+		if ([...this.slots.values()].some((slot) => slot.renderer === renderer && slot.scope === address.wire)) return refuse("BROWSER_SLOT_UNAVAILABLE");
+		const id = randomUUID();
+		this.slots.set(id, {
+			renderer,
+			scope: address.wire,
+			admission: String(admission)
+		});
+		return id;
+	}
+	slot(renderer, id) {
+		const slot = typeof id === "string" ? this.slots.get(id) : void 0;
+		if (slot === void 0) return refuse("BROWSER_SLOT_UNAVAILABLE");
+		if (slot.renderer !== renderer) return refuse("BROWSER_OWNER_UNKNOWN");
+		return slot;
+	}
+	native(renderer, id) {
+		const native = typeof id === "string" ? this.views.get(id) : void 0;
+		if (native === void 0 || native.view.webContents.isDestroyed()) return refuse("BROWSER_GUEST_CLOSED");
+		if (native.renderer !== renderer) return refuse("BROWSER_OWNER_UNKNOWN");
+		return native;
+	}
+	update(renderer, id, value) {
+		const slot = this.slot(renderer, id);
+		const { x, y, width, height, visible, background } = record$5(value);
+		if ([
+			x,
+			y,
+			width,
+			height
+		].some((part) => typeof part !== "number" || !Number.isFinite(part)) || Number(width) < 0 || Number(height) < 0 || Number(width) > 1e5 || Number(height) > 1e5 || typeof visible !== "boolean" || typeof background !== "boolean" || visible && background) return refuse("BROWSER_SLOT_UNAVAILABLE");
+		slot.placement = {
+			x: Number(x),
+			y: Number(y),
+			width: Number(width),
+			height: Number(height),
+			visible,
+			background
+		};
+		if (slot.lease !== void 0) this.compose(this.native(renderer, slot.lease), slot);
+	}
+	acquire(renderer, scope, workspace, persistent) {
+		const address = tab(scope);
+		if ([...this.slots.values()].find((item) => item.scope === address.wire && item.renderer === renderer) === void 0) return refuse("BROWSER_OWNER_UNKNOWN");
+		if ([...this.views.values()].some((view) => view.scope === address.wire)) return refuse("BROWSER_HANDLE_STALE");
+		const window = this.window();
+		if (window === void 0 || window.isDestroyed() || window.webContents !== renderer) return refuse("BROWSER_NATIVE_SURFACE_UNAVAILABLE");
+		const reservation = this.policy.acquire(renderer, workspace, persistent);
+		let view;
+		try {
+			view = new WebContentsView({ webPreferences: {
+				partition: reservation.partition,
+				sandbox: true,
+				contextIsolation: true,
+				nodeIntegration: false,
+				nodeIntegrationInWorker: false,
+				nodeIntegrationInSubFrames: false,
+				webSecurity: true,
+				allowRunningInsecureContent: false,
+				webviewTag: false,
+				plugins: false,
+				navigateOnDragDrop: false,
+				disableDialogs: true,
+				backgroundThrottling: false
+			} });
+			this.policy.bindNative(renderer, reservation.lease, view.webContents);
+		} catch (_error) {
+			this.policy.release(renderer, reservation.lease).catch((error) => console.error(error));
+			return refuse("BROWSER_NATIVE_SURFACE_UNAVAILABLE");
+		}
+		return this.install(renderer, address.wire, workspace, reservation.lease, view);
+	}
+	install(renderer, scope, workspace, reservation, view) {
+		const lease = randomUUID();
+		const generation = randomUUID();
+		const native = {
+			renderer,
+			scope,
+			workspace,
+			reservation,
+			view,
+			container: new View(),
+			generation,
+			state: {
+				stage: "attached",
+				generation
+			},
+			queue: Promise.resolve()
+		};
+		native.container.addChildView(view);
+		this.views.set(lease, native);
+		native.documentTimer = setTimeout(() => {
+			this.fail(lease, native, "BROWSER_SLOT_UNAVAILABLE");
+		}, 15e3);
+		view.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
+			if (mainFrame && !inPlace && this.views.get(lease) === native) {
+				native.generation = randomUUID();
+				clearTimeout(native.documentTimer);
+				native.documentTimer = setTimeout(() => {
+					this.fail(lease, native, "BROWSER_DOCUMENT_TIMEOUT");
+				}, 15e3);
+				this.publish(lease, native, {
+					stage: "attached",
+					generation: native.generation
+				});
+			}
+		});
+		const committed = () => {
+			const generation = native.generation;
+			this.send(native, "Page.getFrameTree").then(async (value) => {
+				await this.policy.reconcilePersistent().catch(() => {
+					console.error("Sidebar cookie reconciliation failed");
+				});
+				const frame = record$5(record$5(record$5(value).frameTree).frame);
+				if (this.views.get(lease) === native && generation === native.generation && typeof frame.id === "string" && typeof frame.loaderId === "string") {
+					clearTimeout(native.documentTimer);
+					this.publish(lease, native, {
+						stage: "document",
+						generation,
+						frameId: frame.id,
+						loaderId: frame.loaderId
+					});
+				}
+			}).catch((_error) => {
+				if (this.views.get(lease) === native) this.fail(lease, native, "BROWSER_DOCUMENT_UNACKNOWLEDGED");
+			});
+		};
+		native.acknowledge = committed;
+		view.webContents.on("did-navigate", committed);
+		view.webContents.on("did-navigate-in-page", (_event, _url, mainFrame) => {
+			if (mainFrame) committed();
+		});
+		view.webContents.on("did-fail-load", (_event, code, _description, _url, mainFrame) => {
+			if (mainFrame && code !== -3) this.fail(lease, native, "BROWSER_DOCUMENT_UNACKNOWLEDGED");
+		});
+		view.webContents.on("render-process-gone", () => {
+			this.fail(lease, native, "BROWSER_GUEST_CLOSED");
+		});
+		view.webContents.once("destroyed", () => {
+			this.clearCredentialCapture(native);
+			this.endChild(lease, "BROWSER_GUEST_CLOSED");
+			this.closeChildren(renderer, lease).catch((error) => console.error(error));
+			clearTimeout(native.documentTimer);
+			if (this.views.get(lease) === native) {
+				this.publish(lease, native, {
+					stage: "closed",
+					generation: native.generation
+				});
+				this.views.delete(lease);
+				if (native.slot !== void 0) this.slots.delete(native.slot);
+			}
+			this.detach(native);
+		});
+		return { lease };
+	}
+	registerChildOwner(renderer, parent, slotId) {
+		const scope = tab(parent).wire;
+		const slot = this.slot(renderer, slotId);
+		if (slot.scope !== scope || slot.lease === void 0) return refuse("BROWSER_OWNER_UNKNOWN");
+		const lease = slot.lease, native = this.native(renderer, lease);
+		if (native.scope !== scope || native.slot !== slotId) return refuse("BROWSER_OWNER_UNKNOWN");
+		if (this.childOwners.has(lease)) return refuse("BROWSER_HANDLE_STALE");
+		const registration = {
+			token: randomUUID(),
+			slot: slotId
+		};
+		this.childOwners.set(lease, registration);
+		native.view.webContents.setWindowOpenHandler((details) => {
+			if (this.childOwners.get(lease) !== registration || this.views.get(lease) !== native || this.slots.get(registration.slot) !== slot || renderer.isDestroyed() || [...this.children.values()].filter((child) => child.parent === lease && child.slot === void 0).length >= 32 || details.url !== "about:blank" && !this.policy.allowedNavigation(details.url)) return { action: "deny" };
+			return {
+				action: "allow",
+				outlivesOpener: false,
+				overrideBrowserWindowOptions: { webPreferences: {
+					session: native.view.webContents.session,
+					sandbox: true,
+					contextIsolation: true,
+					nodeIntegration: false,
+					nodeIntegrationInWorker: false,
+					nodeIntegrationInSubFrames: false,
+					webSecurity: true,
+					allowRunningInsecureContent: false,
+					webviewTag: false,
+					plugins: false,
+					navigateOnDragDrop: false,
+					disableDialogs: true,
+					backgroundThrottling: false
+				} },
+				createWindow: (options) => {
+					if (this.childOwners.get(lease) !== registration || this.views.get(lease) !== native) return refuse("BROWSER_OWNER_UNKNOWN");
+					const address = tab(scope);
+					const child = `dsh-tab:v1:${encodeURIComponent(JSON.stringify([
+						address.owner,
+						address.session,
+						randomUUID()
+					]))}`;
+					const reservation = this.policy.acquire(renderer, native.workspace);
+					let view;
+					try {
+						view = new WebContentsView(options);
+						this.policy.bindNative(renderer, reservation.lease, view.webContents);
+						const created = this.install(renderer, child, native.workspace, reservation.lease, view);
+						const event = {
+							request: randomUUID(),
+							opener: scope,
+							child,
+							lease: created.lease,
+							target: details.frameName,
+							url: details.url,
+							disposition: details.disposition
+						};
+						const timer = setTimeout(() => {
+							this.endChild(created.lease, "BROWSER_CHILD_ADOPTION_TIMEOUT");
+							this.release(renderer, created.lease).catch((error) => console.error(error));
+						}, 1e4);
+						this.children.set(event.request, {
+							event,
+							renderer,
+							parent: lease,
+							timer
+						});
+						renderer.send(DESKTOP_IPC.nativeChildEvent, {
+							type: "created",
+							parent: scope,
+							child: event
+						});
+						return view.webContents;
+					} catch (_error) {
+						const guest = view?.webContents ?? options.webContents;
+						if (guest !== void 0 && !guest.isDestroyed()) guest.close({ waitForBeforeUnload: false });
+						this.policy.release(renderer, reservation.lease).catch((error) => console.error(error));
+						return refuse("BROWSER_NATIVE_CHILD_UNAVAILABLE");
+					}
+				}
+			};
+		});
+		return registration.token;
+	}
+	adoptChild(renderer, request, slotId) {
+		if (typeof request !== "string") return refuse("BROWSER_HANDLE_STALE");
+		const child = this.children.get(request);
+		if (child === void 0) {
+			const ended = this.endedChildren.get(request);
+			if (ended !== void 0 && ended.renderer !== renderer) return refuse("BROWSER_OWNER_UNKNOWN");
+			return refuse(ended?.code ?? "BROWSER_HANDLE_STALE");
+		}
+		if (child.renderer !== renderer) return refuse("BROWSER_OWNER_UNKNOWN");
+		const slot = this.slot(renderer, slotId);
+		if (child.slot !== void 0 && child.slot !== slotId) return refuse("BROWSER_CHILD_ALREADY_ADOPTED");
+		const parent = this.native(renderer, child.parent);
+		const owner = this.childOwners.get(child.parent);
+		if (owner === void 0 || parent.slot !== owner.slot || !this.slots.has(owner.slot)) return refuse("BROWSER_OWNER_UNKNOWN");
+		if (slot.scope !== child.event.child || this.slots.get(owner.slot)?.admission !== slot.admission) return refuse("BROWSER_OWNER_UNKNOWN");
+		this.attach(renderer, child.event.lease, slotId);
+		child.slot = slotId;
+		clearTimeout(child.timer);
+		return {
+			child: child.event.child,
+			lease: child.event.lease
+		};
+	}
+	endChild(lease, code) {
+		for (const [request, child] of this.children) {
+			if (child.event.lease !== lease) continue;
+			clearTimeout(child.timer);
+			this.children.delete(request);
+			this.endedChildren.set(request, {
+				renderer: child.renderer,
+				code
+			});
+			if (this.endedChildren.size > 256) {
+				const oldest = this.endedChildren.keys().next().value;
+				if (oldest !== void 0) this.endedChildren.delete(oldest);
+			}
+			if (!child.renderer.isDestroyed()) child.renderer.send(DESKTOP_IPC.nativeChildEvent, {
+				type: "closed",
+				parent: child.event.opener,
+				child: child.event
+			});
+		}
+	}
+	async closeChildren(renderer, lease) {
+		this.childOwners.delete(lease);
+		const children = [...this.children.values()].filter((child) => child.parent === lease);
+		for (const child of children) await this.release(renderer, child.event.lease);
+	}
+	async unregisterChildOwner(renderer, parent, token) {
+		const scope = tab(parent).wire;
+		const entry = [...this.views].find(([, native]) => native.scope === scope);
+		if (entry === void 0) return;
+		const [lease, native] = entry;
+		if (native.renderer !== renderer) return refuse("BROWSER_OWNER_UNKNOWN");
+		if (this.childOwners.get(lease)?.token !== token) return refuse("BROWSER_HANDLE_STALE");
+		native.view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+		await this.closeChildren(renderer, lease);
+	}
+	publish(lease, native, state) {
+		native.state = state;
+		if (!native.renderer.isDestroyed()) native.renderer.send(DESKTOP_IPC.nativeViewState, {
+			lease,
+			state
+		});
+	}
+	fail(lease, native, code) {
+		if (this.views.get(lease) !== native) return;
+		this.publish(lease, native, {
+			stage: "failed",
+			generation: native.generation,
+			code
+		});
+		this.release(native.renderer, lease).catch((error) => console.error(error));
+	}
+	attach(renderer, id, slotId) {
+		const native = this.native(renderer, id);
+		const slot = this.slot(renderer, slotId);
+		if (slot.scope !== native.scope || slot.lease !== void 0 && slot.lease !== id || native.slot !== void 0 && native.slot !== slotId || slot.placement === void 0) return refuse("BROWSER_SLOT_UNAVAILABLE");
+		native.slot = slotId;
+		slot.lease = id;
+		this.compose(native, slot);
+		clearTimeout(native.documentTimer);
+		this.publish(id, native, native.state);
+		if (native.state.stage === "attached" && native.view.webContents.getURL() === "about:blank" && [...this.children.values()].some((child) => child.event.lease === id)) native.acknowledge?.();
+	}
+	compose(native, slot) {
+		const window = this.window(), placement = slot.placement;
+		if (window === void 0 || window.isDestroyed() || placement === void 0 || native.renderer !== window.webContents) return refuse("BROWSER_NATIVE_SURFACE_UNAVAILABLE");
+		const zoom = window.webContents.getZoomFactor();
+		const bounds = window.getContentBounds();
+		const x = Math.max(0, Math.min(bounds.width, Math.round(placement.x * zoom)));
+		const y = Math.max(0, Math.min(bounds.height, Math.round(placement.y * zoom)));
+		const width = Math.max(0, Math.min(bounds.width - x, Math.round(placement.width * zoom)));
+		const height = Math.max(0, Math.min(bounds.height - y, Math.round(placement.height * zoom)));
+		native.container.setBounds({
+			x,
+			y,
+			width,
+			height
+		});
+		native.view.setBounds({
+			x: 0,
+			y: 0,
+			width,
+			height
+		});
+		window.contentView.addChildView(native.container, placement.background ? 0 : void 0);
+		native.container.setVisible(width > 0 && height > 0 && (placement.visible || placement.background));
+	}
+	async command(renderer, id, method, params) {
+		const native = this.native(renderer, id);
+		if (native.slot === void 0) return refuse("BROWSER_SLOT_UNAVAILABLE");
+		this.slot(renderer, native.slot);
+		if (typeof method !== "string" || !methods.has(method)) return refuse("BROWSER_COMMAND_DENIED");
+		const input = params === void 0 ? {} : record$5(params);
+		if (method === "DshBrowser.armCredentialCapture") return this.armCredentialCapture(native, input);
+		if (method === "DshBrowser.pollCredentialCapture") return this.pollCredentialCapture(native);
+		if (method === "DshBrowser.disarmCredentialCapture") {
+			this.clearCredentialCapture(native);
+			return {};
+		}
+		if (method === "Storage.setCookies" && (!Array.isArray(input.cookies) || Object.keys(input).some((key) => key !== "cookies"))) return refuse("BROWSER_COMMAND_DENIED");
+		if (method === "Page.createIsolatedWorld" && input.grantUniveralAccess === true) return refuse("BROWSER_COMMAND_DENIED");
+		if (method === "Page.navigate" && (typeof input.url !== "string" || !this.policy.allowedNavigation(input.url))) return refuse("BROWSER_URL_DENIED");
+		if (native.state.stage !== "document" && !documentIndependentMethods.has(method)) return refuse("BROWSER_DOCUMENT_UNACKNOWLEDGED");
+		const expectedGeneration = documentIndependentMethods.has(method) ? void 0 : native.generation;
+		try {
+			const result = await this.send(native, method === "Storage.setCookies" ? "Network.setCookies" : method, input, expectedGeneration);
+			if (method === "Storage.setCookies" || method === "Runtime.evaluate") await this.policy.reconcilePersistent();
+			return result;
+		} catch (error) {
+			if (error instanceof DesktopNativeViewError && error.code === "BROWSER_DOCUMENT_TIMEOUT") this.fail(id, native, "BROWSER_DOCUMENT_TIMEOUT");
+			throw error;
+		}
+	}
+	clearCredentialCapture(native) {
+		if (native.credentialCapture === void 0) return;
+		clearTimeout(native.credentialCapture.timer);
+		native.credentialCapture = void 0;
+	}
+	credentialDebuggerMessage(native, method, params) {
+		const capture = native.credentialCapture;
+		if (capture === void 0 || method !== "Runtime.bindingCalled" || params?.name !== "__dshBrowserCredentialCapture") return;
+		const candidate = validCredentialPayload(params.payload, capture, native);
+		if (candidate !== undefined) capture.candidate = candidate;
+	}
+	async installCredentialCapture(native, capture) {
+		const debugger_ = native.view.webContents.debugger;
+		if (native.credentialCaptureListener === void 0) {
+			native.credentialCaptureListener = (_event, method, params) => this.credentialDebuggerMessage(native, method, params);
+			debugger_.on("message", native.credentialCaptureListener);
+		}
+		await this.send(native, "Page.enable");
+		await this.send(native, "Runtime.enable");
+		if (native.credentialBindingInstalled !== true) {
+			await this.send(native, "Runtime.addBinding", { name: "__dshBrowserCredentialCapture" });
+			native.credentialBindingInstalled = true;
+		}
+		const source = credentialCaptureScript(capture.token);
+		if (native.credentialCaptureScriptInstalled !== true) {
+			await this.send(native, "Page.addScriptToEvaluateOnNewDocument", { source });
+			native.credentialCaptureScriptInstalled = true;
+		}
+		await this.send(native, "Runtime.evaluate", { expression: source, returnByValue: true });
+	}
+	scheduleCredentialCaptureExpiry(native, capture, maxWaitMs) {
+		clearTimeout(capture.timer);
+		capture.expiresAt = Date.now() + maxWaitMs;
+		capture.timer = setTimeout(() => {
+			if (native.credentialCapture === capture) this.clearCredentialCapture(native);
+		}, maxWaitMs);
+		if (typeof capture.timer.unref === "function") capture.timer.unref();
+	}
+	async armCredentialCapture(native, input) {
+		const requested = Number(input.maxWaitMs);
+		const maxWaitMs = Number.isFinite(requested) ? Math.max(1000, Math.min(600000, requested)) : 120000;
+		let capture = native.credentialCapture;
+		if (capture !== void 0 && capture.expiresAt > Date.now()) {
+			this.scheduleCredentialCaptureExpiry(native, capture, maxWaitMs);
+			await this.installCredentialCapture(native, capture);
+			return { armed: true, expiresAt: capture.expiresAt };
+		}
+		this.clearCredentialCapture(native);
+		capture = { token: native.credentialCaptureToken ??= randomUUID(), expiresAt: 0, timer: setTimeout(() => {}, 0) };
+		clearTimeout(capture.timer);
+		this.scheduleCredentialCaptureExpiry(native, capture, maxWaitMs);
+		native.credentialCapture = capture;
+		try {
+			await this.installCredentialCapture(native, capture);
+		} catch (error) {
+			if (native.credentialCapture === capture) this.clearCredentialCapture(native);
+			throw error;
+		}
+		return { armed: true, expiresAt: capture.expiresAt };
+	}
+	pollCredentialCapture(native) {
+		const capture = native.credentialCapture;
+		if (capture === void 0 || capture.expiresAt <= Date.now()) {
+			this.clearCredentialCapture(native);
+			return {};
+		}
+		const candidate = capture.candidate;
+		capture.candidate = void 0;
+		return candidate === undefined ? {} : { candidate };
+	}
+	send(native, method, params = {}, expectedGeneration) {
+		let effect;
+		const execute = async () => {
+			if (![...this.views.values()].includes(native) || native.view.webContents.isDestroyed()) return refuse("BROWSER_GUEST_CLOSED");
+			if (expectedGeneration !== void 0 && (native.generation !== expectedGeneration || native.state.stage !== "document")) return refuse("BROWSER_DOCUMENT_UNACKNOWLEDGED");
+			const debugger_ = native.view.webContents.debugger;
+			if (!debugger_.isAttached()) debugger_.attach("1.3");
+			const running = debugger_.sendCommand(method, params);
+			effect = running.catch(() => {});
+			let timer;
+			try {
+				return await Promise.race([running, new Promise((_resolve, reject) => {
+					timer = setTimeout(() => {
+						reject(new DesktopNativeViewError("BROWSER_DOCUMENT_TIMEOUT"));
+					}, 15e3);
+				})]);
+			} finally {
+				clearTimeout(timer);
+			}
+		};
+		if (method === "Runtime.terminateExecution") return execute();
+		const pending = native.queue.then(execute);
+		native.queue = pending.catch(() => effect);
+		return pending;
+	}
+	async release(renderer, id) {
+		if (typeof id !== "string") return refuse("BROWSER_GUEST_CLOSED");
+		const native = this.views.get(id);
+		if (native === void 0) {
+			const pending = this.releasing.get(id);
+			if (pending !== void 0 && pending.renderer !== renderer) return refuse("BROWSER_OWNER_UNKNOWN");
+			return;
+		}
+		if (native.renderer !== renderer) return refuse("BROWSER_OWNER_UNKNOWN");
+		this.views.delete(id);
+		this.clearCredentialCapture(native);
+		this.endChild(id, "BROWSER_GUEST_CLOSED");
+		const children = this.closeChildren(renderer, id);
+		clearTimeout(native.documentTimer);
+		this.detach(native);
+		if (native.slot !== void 0) this.slots.delete(native.slot);
+		// Logical closure must not wait for renderer teardown.
+		this.publish(id, native, {
+			stage: "closed",
+			generation: native.generation
+		});
+		const completion = Promise.resolve().then(async () => {
+			await children;
+			await this.policy.release(renderer, native.reservation);
+		}).catch((error) => {
+			console.error(error);
+		}).finally(() => {
+			this.releasing.delete(id);
+		});
+		this.releasing.set(id, {
+			renderer,
+			completion
+		});
+	}
+	/** Trusted main extensions can enumerate only admitted native surfaces of the primary window. */
+	snapshot() {
+		const renderer = this.window()?.webContents;
+		return [...this.views].filter(([, native]) => native.renderer === renderer && native.slot !== void 0).map(([lease, native]) => ({
+			scope: native.scope,
+			lease,
+			state: { ...native.state },
+			url: native.view.webContents.getURL(),
+			title: native.view.webContents.getTitle()
+		}));
+	}
+	/** Release only the lease bound to this canonical scope. */
+	async scopedRelease(scope, lease) {
+		const renderer = this.window()?.webContents;
+		if (renderer === void 0) return refuse("BROWSER_NATIVE_SURFACE_UNAVAILABLE");
+		const native = this.views.get(lease);
+		if (native === void 0) return;
+		if (native.scope !== tab(scope).wire || native.renderer !== renderer) return refuse("BROWSER_OWNER_UNKNOWN");
+		await this.release(renderer, lease);
+	}
+	/** Download through the same scoped guest session and its network policy. */
+	async scopedFetch(scope, lease, url, signal) {
+		const renderer = this.window()?.webContents;
+		if (renderer === void 0) return refuse("BROWSER_NATIVE_SURFACE_UNAVAILABLE");
+		const native = this.native(renderer, lease);
+		if (native.scope !== tab(scope).wire) return refuse("BROWSER_OWNER_UNKNOWN");
+		if (!this.policy.allowedNavigation(url)) return refuse("BROWSER_URL_DENIED");
+		const response = await native.view.webContents.session.fetch(url, {
+			credentials: "include",
+			signal
+		});
+		await this.policy.reconcilePersistent();
+		return response;
+	}
+	/** Resolve the scoped binding again at dispatch, rather than exposing Electron guests. */
+	async scopedCommand(scope, lease, method, params) {
+		const renderer = this.window()?.webContents;
+		if (renderer === void 0) return refuse("BROWSER_NATIVE_SURFACE_UNAVAILABLE");
+		if (this.native(renderer, lease).scope !== tab(scope).wire) return refuse("BROWSER_OWNER_UNKNOWN");
+		return this.command(renderer, lease, method, params);
+	}
+	detach(native) {
+		const window = this.window();
+		if (window !== void 0 && !window.isDestroyed()) window.contentView.removeChildView(native.container);
+	}
+	async revoke(renderer, id) {
+		if (typeof id !== "string" || !this.slots.has(id)) return;
+		const slot = this.slot(renderer, id);
+		this.slots.delete(id);
+		for (const [lease, native] of this.views) if (native.renderer === renderer && native.scope === slot.scope) await this.release(renderer, lease);
+	}
+	/** Revoke admissions before releasing native objects on owner navigation or death. */
+	bind(window) {
+		const renderer = window.webContents;
+		const revoke = () => {
+			for (const [id, admission] of this.admissions) if (admission.renderer === renderer) this.admissions.delete(id);
+			for (const [id, slot] of this.slots) if (slot.renderer === renderer) this.slots.delete(id);
+			for (const [id, native] of this.views) if (native.renderer === renderer) this.release(renderer, id).catch((error) => console.error(error));
+		};
+		renderer.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
+			if (mainFrame && !inPlace) revoke();
+		});
+		renderer.on("render-process-gone", revoke);
+		renderer.once("destroyed", revoke);
+	}
+};
+
+
+function validRenderer(api, event) {
+	try {
+		if (typeof api?.assertProductSender === "function") {
+			api.assertProductSender(event);
+			return true;
+		}
+		if (typeof api?.isPrimaryFrame === "function") return api.isPrimaryFrame(event.sender) === true;
+	} catch (_error) {}
+	return false;
+}
+
+function envelope(error) {
+	return {
+		ok: false,
+		code: error?.code === undefined ? "BROWSER_NATIVE_SURFACE_UNAVAILABLE" : String(error.code),
+		message: String(error?.message ?? error)
+	};
+}
+
+/**
+ * Start the plugin-owned native Sidebar runtime inside Electron main.
+ *
+ * The host patch is deliberately only a loader plus capability pass-through. Everything here can
+ * evolve with the plugin package: native view leases, persistent partitions and cookie checkpoints,
+ * credential capture, recovery queueing and shutdown behavior.
+ */
+export function startNativeHostRuntime(api) {
+	app = api?.app ?? electronApp;
+	ipcMain = api?.ipcMain ?? electronIpcMain;
+	session = api?.session ?? electronSession;
+	View = api?.View ?? ElectronView;
+	WebContentsView = api?.WebContentsView ?? ElectronWebContentsView;
+	const browserGuests = new DesktopBrowserGuests(api?.hostUrl ?? (() => void 0), api?.dshHome);
+	const nativeViews = new DesktopNativeViews(() => api?.mainWindow?.(), browserGuests);
+	let boundWindow;
+	const bind = () => {
+		const window = api?.mainWindow?.();
+		if (window === void 0 || window.isDestroyed() || boundWindow === window) return;
+		boundWindow = window;
+		browserGuests.bind(window, (guest, name) => api?.attachGuest?.(window, guest, name));
+		nativeViews.bind(window);
+	};
+	app.on("browser-window-created", bind);
+	bind();
+
+	const unwrapNativeAnswer = answer => {
+		if (answer?.ok === true) return answer.result;
+		throw new HarnessError(typeof answer?.message === "string" ? answer.message : "Native Sidebar operation failed", typeof answer?.code === "string" ? answer.code : "BROWSER_NATIVE_SURFACE_UNAVAILABLE");
+	};
+	const handlers = new Map([
+		["dsh-browser:nativeViews.request", async (event, request) => unwrapNativeAnswer(await nativeViews.request(event.sender, request))],
+		["dsh-browser:browser.acquire", async (event, input) => {
+			const request = typeof input === "object" && input !== null ? input : {};
+			if (request.persistent === true) await browserGuests.preparePersistent();
+			return browserGuests.acquire(event.sender, request.workspace, request.persistent === true);
+		}],
+		["dsh-browser:browser.release", (event, input) => {
+			const request = typeof input === "object" && input !== null ? input : {};
+			return browserGuests.release(event.sender, request.lease);
+		}],
+	]);
+	const invokeChannel = "dsh-browser:invoke";
+	const invoke = async (event, input) => {
+		try {
+			if (!validRenderer(api, event)) throw new HarnessError("Desktop plugin IPC sender is not the primary application frame", "BROWSER_COMMAND_DENIED");
+			if (typeof input !== "object" || input === null || Array.isArray(input)) throw new HarnessError("Desktop plugin IPC request must be an object", "BROWSER_COMMAND_DENIED");
+			const channel = input.channel;
+			if (typeof channel !== "string" || !channel.startsWith("dsh-browser:") || channel === invokeChannel || channel.length > 256) {
+				throw new HarnessError("Desktop plugin IPC channel is outside the dsh-browser namespace", "BROWSER_COMMAND_DENIED");
+			}
+			const handler = handlers.get(channel);
+			if (handler === undefined) throw new HarnessError(`Desktop plugin IPC channel is unavailable: ${channel}`, "BROWSER_COMMAND_DENIED");
+			bind();
+			return { ok: true, result: await handler(event, input.payload) };
+		} catch (error) {
+			return envelope(error);
+		}
+	};
+	ipcMain.handle(invokeChannel, invoke);
+
+	let shutdownPromise;
+	let shutdownComplete = false;
+	const shutdown = () => {
+		shutdownPromise ??= (async () => {
+			ipcMain.removeHandler(invokeChannel);
+			await browserGuests.shutdown().catch(error => console.error(error));
+			shutdownComplete = true;
+		})();
+		return shutdownPromise;
+	};
+	const onBeforeQuit = event => {
+		if (shutdownComplete) return;
+		event?.preventDefault?.();
+		if (shutdownPromise !== undefined) return;
+		const watchdog = setTimeout(() => app.exit(0), 5e3);
+		watchdog.ref?.();
+		shutdown().finally(() => {
+			clearTimeout(watchdog);
+			// Prevention happens before window teardown, so re-entering quit is safe and lets the
+			// extension loader dispose the bridge through its normal will-quit hook.
+			app.quit();
+		});
+	};
+	if (typeof api?.onBeforeQuit === "function") api.onBeforeQuit(onBeforeQuit);
+	else app.once("before-quit", onBeforeQuit);
+
+	const capability = {
+		protocolVersion: 1,
+		snapshot: () => (bind(), nativeViews.snapshot()),
+		command: (scope, lease, method, params) => nativeViews.scopedCommand(scope, lease, method, params),
+		release: (scope, lease) => nativeViews.scopedRelease(scope, lease),
+		fetch: (scope, lease, url, signal) => nativeViews.scopedFetch(scope, lease, url, signal)
+	};
+	return {
+		browserGuests: capability,
+		nativeViews,
+		guests: browserGuests,
+		registerChannel(channel, handler) {
+			if (typeof channel !== "string" || !channel.startsWith("dsh-browser:") || channel === invokeChannel) throw new Error("plugin IPC channel must use the dsh-browser: namespace");
+			if (handlers.has(channel)) throw new Error(`duplicate plugin IPC channel: ${channel}`);
+			handlers.set(channel, handler);
+			return () => { if (handlers.get(channel) === handler) handlers.delete(channel); };
+		},
+		async stop() {
+			app.off("browser-window-created", bind);
+			app.off("before-quit", onBeforeQuit);
+			await shutdown();
+		}
+	};
+}
+
+export { DesktopBrowserGuests, DesktopNativeViews, SidebarSessionCookies };

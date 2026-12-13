@@ -94,7 +94,7 @@ for (const version of ['0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1']) test(
   }
 })
 
-test('the alpha3 main-extension patch imports the runtime helpers it inserts', () => {
+test('the alpha3 thin bootstrapper imports the runtime helpers it inserts', () => {
   const spec = JSON.parse(readFileSync(join(repo, 'dsh-host-patch', 'v023-alpha3.json'), 'utf8'))
   const main = spec.targets.find(target => target.id === 'main')
   assert.ok(main, 'alpha3 spec has a desktop main target')
@@ -105,38 +105,26 @@ test('the alpha3 main-extension patch imports the runtime helpers it inserts', (
   }
   const inserted = main.edits.map(edit => edit.after).join('\n')
   const use = name => new RegExp(`(?<![\\w$])${name}(?![\\w$])`)
-  for (const name of ['realpath', 'relative', 'pathToFileURL', 'chmod']) {
+  for (const name of ['realpath', 'relative', 'pathToFileURL']) {
     assert.match(inserted, use(name), `${name} is used by inserted main-extension code`)
   }
-  assert.match(importEdit('node:fs/promises'), /\bchmod\b/, 'chmod is imported for persistent browser profile preparation')
+  assert.equal(use('chmod').test(inserted), false, 'persistent browser profile preparation is plugin-owned runtime, not host surface')
   assert.match(importEdit('node:fs/promises'), /\brealpath\b/, 'realpath is imported for extension discovery')
   assert.match(importEdit('node:path'), /\brelative\b/, 'relative is imported for package containment checks')
   assert.match(importEdit('node:url'), /\bpathToFileURL\b/, 'pathToFileURL is imported for dynamic extension loading')
 })
 
-test('the alpha3 will-quit patch exits instead of re-quitting and keeps its watchdog referenced', () => {
-  // Regression: on signed alpha3 the sidebar-storage will-quit handler prevented the quit,
-  // flushed, then re-called app.quit() — but by then every window was closed, so Electron
-  // never emitted OnWindowAllClosed again, the quit FSM wedged, and the process stayed
-  // alive and windowless holding the single-instance lock (the maintenance quit timed out
-  // and cancelled the reinstall). Exiting directly is the fix; the bounded watchdog must
-  // also stay referenced so quit teardown cannot starve it.
+test('the alpha3 thin host leaves shutdown watchdog behavior to the plugin runtime', () => {
   const spec = JSON.parse(readFileSync(join(repo, 'dsh-host-patch', 'v023-alpha3.json'), 'utf8'))
   const main = spec.targets.find(target => target.id === 'main')
-  const quit = main.edits.find(edit => edit.after.includes('browserGuests.shutdown()'))
-  assert.ok(quit, 'the sidebar-storage will-quit edit is present')
-  assert.match(quit.after, /sidebarStorageClosed = true;[\s\S]*app\.exit\(0\);[\s\S]*\}\)/,
-    'the re-quit exits the process directly')
-  assert.equal(/sidebarStorageClosed = true;[\s\S]*app\.quit\(\);/.test(quit.after), false,
-    'no re-quit survives in the will-quit handler')
-  assert.equal(quit.after.includes('force.unref'), false,
-    'the watchdog must stay referenced or Electron teardown can starve it before it fires')
-  assert.ok(quit.after.includes('force.ref()'), 'the explicitly referenced watchdog is also the revision marker')
-  const wholeSpec = JSON.stringify(spec)
-  assert.equal(wholeSpec.includes('setTimeout(resolve, 15000)'), false, 'the superseded 15-second maintenance watchdog stays removed')
-  const pristine = quit.before
-  assert.match(patchText(pristine, { file: 'lib/main.js', marker: 'browserGuests.shutdown()', edits: [quit] }), /app\.exit\(0\)/,
-    'the patched block parses through patchText')
+  const inserted = main.edits.map(edit => edit.after).join('\n')
+  assert.equal(inserted.includes('browserGuests.shutdown()'), false, 'sidebar shutdown is plugin-owned runtime, not host surface')
+  assert.equal(inserted.includes('force.unref'), false, 'no unreferenced watchdog is reintroduced')
+  assert.equal(JSON.stringify(spec).includes('setTimeout(resolve, 15000)'), false, 'the superseded 15-second maintenance watchdog stays removed')
+  const runtime = readFileSync(join(repo, 'desktop-bridge', 'native-host-runtime.mjs'), 'utf8')
+  assert.match(runtime, /const watchdog = setTimeout\(\(\) => app\.exit\(0\), 5e3\)/, 'the plugin runtime exits directly on a wedged shutdown')
+  assert.ok(runtime.includes('watchdog.ref?.()'), 'the explicitly referenced watchdog is retained')
+  assert.ok(runtime.includes('app.quit()'), 'a before-quit prevention re-enters quit so normal will-quit disposal still runs')
 })
 
 test('the alpha-line spec resolves against the installed DSH artefacts when they are present', t => {
@@ -180,7 +168,7 @@ test('the alpha-line spec resolves against the installed DSH artefacts when they
 
     const target = join(copy, 'lib', 'client.js')
     if (installed === '0.2.3-alpha.3') {
-      for (const revision of [1, 2, 3, 4, 6, 7, 8, 9, 10]) {
+      for (const revision of [1, 2, 3, 4, 6, 7, 8, 9, 10, 11]) {
         const previous = JSON.parse(gunzipSync(readFileSync(join(repo, 'dsh-host-patch', `v023-alpha3-revision${revision}.json.gz`))).toString('utf8'))
         const previousTarget = previous.targets.find(item => item.id === 'client')
         writeFileSync(target, patchText(original, previousTarget))

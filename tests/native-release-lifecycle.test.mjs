@@ -1,75 +1,142 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { gunzipSync } from 'node:zlib'
 import vm from 'node:vm'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
-function region(source, name) {
-  const marker = `//#region lib/types/${name}.js\n`
-  const begin = source.indexOf(marker)
-  assert.notEqual(begin, -1, `${name} region exists`)
-  return source.slice(begin + marker.length, source.indexOf('//#endregion', begin))
-}
-
-function patchedRegion(name, context, exportName) {
-  const source = gunzipSync(readFileSync(new URL('./fixtures/dsh-host-patch/main.after.js.gz', import.meta.url))).toString('utf8')
-  vm.runInContext(`${region(source, name)}\nglobalThis.${exportName} = ${exportName}`, context)
-  return context
-}
-
-function harnessError() {
-  return class HarnessError extends Error {
-    constructor(message, code) {
-      super(message)
-      this.code = code
-    }
-  }
-}
-
-function nativeViewsClass(timerApi = { setTimeout, clearTimeout }) {
+function runtimeClasses(timerApi = { setTimeout, clearTimeout }) {
+  const source = readFileSync(new URL('../desktop-bridge/native-host-runtime.mjs', import.meta.url), 'utf8')
+    .replace(/^import .*;\n/gm, '')
+    .replace('export function startNativeHostRuntime', 'function startNativeHostRuntime')
+    .replace(/export \{[^}]+\};\s*$/, '')
   const context = vm.createContext({
-    HarnessError: harnessError(),
     console,
     randomUUID,
     setTimeout: timerApi.setTimeout,
     clearTimeout: timerApi.clearTimeout,
     URL,
-    WebContentsView: class {},
-    View: class {},
-    DESKTOP_IPC: { nativeViewState: 'native-state', nativeChildEvent: 'native-child' },
+    JSON,
+    Date,
+    Math,
+    Promise,
+    Set,
+    Map,
+    WeakMap,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Error,
+    TypeError,
+    Reflect,
+    Buffer,
+    TextDecoder,
+    encodeURIComponent,
+    decodeURIComponent,
+    process,
+    electronApp: { isPackaged: false, on: () => {}, once: () => {}, off: () => {}, exit: () => {} },
+    electronIpcMain: { handle: () => {}, removeHandler: () => {} },
+    electronSession: { fromPartition: () => ({ cookies: {}, setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, setDevicePermissionHandler: () => {}, setDisplayMediaRequestHandler: () => {}, on: () => {}, webRequest: { onBeforeRequest: () => {} } }) },
+    ElectronView: class {},
+    ElectronWebContentsView: class {},
+    execFile: () => {},
+    createHash,
+    chmod: async () => {},
+    mkdir: async () => {},
+    readFile$1: async () => '',
+    rename: async () => {},
+    rm: async () => {},
+    writeFile: async () => {},
+    dirname: value => value,
+    join: (...values) => values.join('/'),
+    setTimeout$1: async () => {},
+    promisify: fn => fn,
   })
-  return patchedRegion('native-views', context, 'DesktopNativeViews').DesktopNativeViews
+  vm.runInContext(`${source}\nglobalThis.DesktopNativeViews = DesktopNativeViews;\nglobalThis.DesktopBrowserGuests = DesktopBrowserGuests;\nglobalThis.startNativeHostRuntime = startNativeHostRuntime;`, context)
+  return context
+}
+
+function nativeViewsClass(timerApi = { setTimeout, clearTimeout }) {
+  return runtimeClasses(timerApi).DesktopNativeViews
 }
 
 function browserGuestsClass(setTimeoutImpl = setTimeout) {
-  const context = vm.createContext({
-    HarnessError: harnessError(),
-    console,
-    randomUUID,
-    setTimeout: setTimeoutImpl,
-    clearTimeout: () => {},
-    URL,
-    createHash: () => ({ update: () => ({ digest: () => '' }) }),
-    session: { fromPartition: () => ({}) },
-    SidebarSessionCookies: { forSession: () => ({ restore: async () => {}, flush: async () => {} }) },
-    app: { isPackaged: false },
-  })
-  return patchedRegion('browser-guests', context, 'DesktopBrowserGuests').DesktopBrowserGuests
+  return runtimeClasses({ setTimeout: setTimeoutImpl, clearTimeout: () => {} }).DesktopBrowserGuests
 }
 
-test('all supported host patches publish logical closure before renderer teardown', () => {
-  for (const name of ['rc3', 'rc5', 'v023-alpha3']) {
+test('supported thin host patches leave logical closure ordering to the plugin runtime', () => {
+  const runtime = readFileSync(new URL('../desktop-bridge/native-host-runtime.mjs', import.meta.url), 'utf8')
+  const marker = 'Logical closure must not wait for renderer teardown'
+  assert.ok(runtime.includes(marker), 'the plugin runtime marks the lifecycle revision')
+  assert.ok(runtime.indexOf('this.publish(id, native,') < runtime.indexOf('await this.policy.release(renderer, native.reservation)'), 'closure is published before teardown')
+  assert.ok(runtime.includes('if (method === "Runtime.terminateExecution") return execute();'), 'termination bypasses the page queue')
+  assert.ok(runtime.includes('const documentIndependentMethods = new Set'), 'one authority owns generation-independent commands')
+  for (const name of ['rc3', 'rc5', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4', 'v030-alpha1']) {
     const spec = JSON.parse(readFileSync(new URL(`../dsh-host-patch/${name}.json`, import.meta.url), 'utf8'))
     const main = spec.targets.find(target => target.id === 'main')
     const inserted = main.edits.map(edit => edit.after ?? '').join('\n')
-    const marker = 'Logical closure must not wait for renderer teardown'
-    assert.ok(inserted.includes(marker), `${name} marks the lifecycle revision`)
-    assert.ok(inserted.indexOf('this.publish(id, native,') < inserted.indexOf('await this.policy.release(renderer, native.reservation)'), `${name} publishes closure before teardown`)
-    assert.ok(inserted.includes('if (method === "Runtime.terminateExecution") return execute();'), `${name} bypasses the page queue for termination`)
-    assert.ok(inserted.includes('const documentIndependentMethods = new Set'), `${name} has one authority for generation-independent commands`)
-    assert.equal(main.marker, marker)
+    assert.equal(inserted.includes(marker), false, `${name} no longer carries native lifecycle logic`)
+    assert.equal(main.marker, 'dsh-browser thin bootstrapper revision 1')
+    for (const capability of ['BrowserWindow', 'WebContentsView', 'ipcMain', 'session', 'assertProductSender', 'onBeforeQuit', 'thinBootstrap']) {
+      assert.ok(inserted.includes(capability), `${name} passes ${capability} to the plugin main entry`)
+    }
   }
+})
+
+
+test('the Desktop main entry feature-detects thin bootstrapper capabilities', () => {
+  const main = readFileSync(new URL('../desktop-bridge/main.mjs', import.meta.url), 'utf8')
+  assert.ok(main.includes("typeof api?.thinBootstrap === 'string'"), 'thin bootstrap marker selects the plugin-owned runtime')
+  assert.ok(main.includes("await import('./native-host-runtime.mjs')"), 'legacy hosts do not load the thin runtime')
+  assert.equal(main.includes("from './native-host-runtime.mjs'"), false, 'the runtime import stays lazy')
+})
+
+test('the generic plugin IPC bridge is origin-checked and namespace-restricted', async () => {
+  const context = runtimeClasses()
+  const handlers = new Map()
+  context.electronIpcMain.handle = (channel, handler) => handlers.set(channel, handler)
+  const sender = { id: 'primary' }
+  const runtime = context.startNativeHostRuntime({
+    mainWindow: () => undefined,
+    hostUrl: () => undefined,
+    dshHome: '/tmp/dsh-home',
+    assertProductSender(event) {
+      if (event.sender !== sender) throw new Error('unowned renderer')
+    },
+    onBeforeQuit: () => {},
+  })
+  const invoke = handlers.get('dsh-browser:invoke')
+  assert.equal(typeof invoke, 'function')
+  runtime.registerChannel('dsh-browser:test', (_event, payload) => ({ echoed: payload }))
+  assert.deepEqual(JSON.parse(JSON.stringify(await invoke({ sender }, { channel: 'dsh-browser:test', payload: { value: 1 } }))), { ok: true, result: { echoed: { value: 1 } } })
+  for (const channel of ['other:test', 'dsh-browser:invoke']) {
+    const answer = await invoke({ sender }, { channel, payload: {} })
+    assert.equal(answer.ok, false, channel)
+    assert.equal(answer.code, 'BROWSER_COMMAND_DENIED')
+  }
+  const alien = await invoke({ sender: { id: 'alien' } }, { channel: 'dsh-browser:test', payload: {} })
+  assert.equal(alien.ok, false)
+  assert.equal(alien.code, 'BROWSER_COMMAND_DENIED')
+
+  const noValidatorHandlers = new Map()
+  context.electronIpcMain.handle = (channel, handler) => noValidatorHandlers.set(channel, handler)
+  const ownerContents = { on: () => {}, once: () => {}, off: () => {}, isDestroyed: () => false }
+  const noValidator = context.startNativeHostRuntime({ mainWindow: () => ({ webContents: ownerContents, isDestroyed: () => false, on: () => {}, once: () => {}, off: () => {} }) })
+  const unvalidated = await noValidatorHandlers.get('dsh-browser:invoke')({ sender }, { channel: 'dsh-browser:test', payload: {} })
+  assert.equal(unvalidated.ok, false)
+  assert.equal(unvalidated.code, 'BROWSER_COMMAND_DENIED')
+  await noValidator.stop()
+  const missing = await invoke({ sender }, { channel: 'dsh-browser:missing', payload: {} })
+  assert.equal(missing.ok, false)
+  assert.equal(missing.code, 'BROWSER_COMMAND_DENIED')
+  const invalidNative = await invoke({ sender }, { channel: 'dsh-browser:nativeViews.request', payload: {} })
+  assert.equal(invalidNative.ok, false)
+  assert.notEqual(invalidNative.result?.ok, false, 'native answers are not wrapped in a second envelope')
+  const entered = await invoke({ sender }, { channel: 'dsh-browser:nativeViews.request', payload: { op: 'enter', owner: 'owner' } })
+  assert.equal(entered.ok, true)
+  assert.equal(typeof entered.result, 'string', 'successful native answers are unwrapped exactly once')
 })
 
 test('native release closes the lease before wedged renderer teardown settles', async () => {
@@ -105,7 +172,7 @@ test('native release closes the lease before wedged renderer teardown settles', 
   assert.equal(service.views.has(lease), false)
   assert.equal(service.slots.has('slot'), false)
   assert.deepEqual(removed, [container])
-  assert.deepEqual(events.map(event => [event.channel, event.value.lease, event.value.state.stage]), [['native-state', lease, 'closed']])
+  assert.deepEqual(events.map(event => [event.channel, event.value.lease, event.value.state.stage]), [['dsh-browser:native-view-state', lease, 'closed']])
   assert.equal(service.snapshot().length, 0)
   await service.release(renderer, lease)
   await assert.rejects(service.release({ isDestroyed: () => false }, lease), /BROWSER_OWNER_UNKNOWN/)
