@@ -104,8 +104,26 @@ function embeddedSource(options: AutofillInpageOptions): string {
     const numeric = ['numeric', 'tel'].includes(String(input.inputMode || '').toLowerCase()) || ['tel', 'number'].includes(String(input.type || '').toLowerCase());
     return numeric && /otp|totp|2fa|two-factor|two factor|verif|one-time|security[ -]?code|auth[ -]?code/.test(hint);
   };
+  const paymentContext = input => {
+    const form = input.form;
+    if (form === null || form === undefined) return false;
+    const fields = typeof form.querySelectorAll === 'function' ? [...form.querySelectorAll('input')] : [];
+    if (fields.some(field => autocompleteTokens(field).some(token => token.startsWith('cc-')))) return true;
+    const hint = [form.autocomplete, form.name, form.id, form.action, typeof form.className === 'string' ? form.className : '', String(form.textContent || '').slice(0, 500)].join(' ').toLowerCase();
+    return /payment|checkout|credit[ -]?card|card|cvv|billing|\u4fe1\u7528\u5361/.test(hint);
+  };
+  const securityCodeInput = input => {
+    if (!paymentContext(input)) return false;
+    const type = String(input.type || 'text').toLowerCase();
+    const numeric = String(input.inputMode || '').toLowerCase() === 'numeric' || ['tel', 'number'].includes(type);
+    if (!numeric) return false;
+    const lengthBox = input.maxLength >= 3 && input.maxLength <= 4;
+    const value = String(input.value || '').replace(/\s/g, '');
+    return lengthBox || /^\d{3,4}$/.test(value);
+  };
   const paymentInput = input => {
     if (autocompleteTokens(input).some(token => token.startsWith('cc-'))) return true;
+    if (securityCodeInput(input)) return true;
     return /credit[ -]?card|card[ -]?(number|code)|cvv|cvc|csc|\u4fe1\u7528\u5361/.test(hintOf(input));
   };
   const sensitiveForm = input => {

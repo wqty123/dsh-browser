@@ -383,6 +383,7 @@ test('form submission records only allowed non-sensitive profile values', { skip
     + '<input id="phone" autocomplete="tel">'
     + '<input id="otp" type="tel" autocomplete="one-time-code">'
     + '<input id="card" type="tel" autocomplete="cc-number">'
+    + '<input id="cvv" type="tel" maxlength="4">'
     + '<input id="secret" type="password" value="not-a-profile-value">'
     + '</form>'
     + '<form id="login" method="post" action="/login" onsubmit="return false">'
@@ -403,6 +404,7 @@ test('form submission records only allowed non-sensitive profile values', { skip
   await type('#phone', '+1 555 0100')
   await type('#otp', '123456')
   await type('#card', '4111111111111111')
+  await type('#cvv', '123')
   await page.evaluate("document.querySelector('#contact').requestSubmit()")
   await new Promise(resolve => setTimeout(resolve, 200))
   const writes = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record')")
@@ -411,6 +413,7 @@ test('form submission records only allowed non-sensitive profile values', { skip
   assert.deepEqual(entries.map(entry => entry.kind).sort(), ['email', 'name', 'tel'])
   assert.equal(JSON.stringify(entries).includes('123456'), false)
   assert.equal(JSON.stringify(entries).includes('4111111111111111'), false)
+  assert.equal(entries.some(entry => entry.value === '123'), false)
   assert.equal(JSON.stringify(entries).includes('not-a-profile-value'), false)
   await type('#authuser', 'alice')
   await page.evaluate("document.querySelector('#login').requestSubmit()")
