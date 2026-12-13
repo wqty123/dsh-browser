@@ -9,11 +9,12 @@ import { sendUserAction } from './host-windows.ts'
 function copyImage(contents: import('electron').WebContents, params: { x: number; y: number; srcURL: string; frame?: import('electron').WebFrameMain | null }): void {
   contents.copyImageAt(params.x, params.y)
   // `copyImageAt` silently misses images in cross-site iframes (the point is in
-  // outer-frame coordinates while the image belongs to another renderer). The
-  // context-menu params carry the exact frame, which can be scripted even when
-  // the embedder cannot: rasterise that frame's image there and overwrite the
-  // clipboard only when extraction actually produced a PNG.
-  if (params.frame === undefined || params.frame === null || params.frame === contents.mainFrame) return
+  // outer-frame coordinates while the image belongs to another renderer). Same-process
+  // frames do not have that failure, so leave the native result untouched there.
+  // For an out-of-process frame the context-menu params carry the exact frame,
+  // which can be scripted even when the embedder cannot: rasterise that frame's
+  // image there and overwrite the clipboard only when extraction produced a PNG.
+  if (params.frame === undefined || params.frame === null || params.frame.processId === contents.mainFrame.processId) return
   if (typeof params.srcURL !== 'string' || params.srcURL === '') return
   void copyFrameImage(params.frame, params.srcURL).catch(() => { /* keep any native copy */ })
 }
@@ -22,7 +23,11 @@ function copyImage(contents: import('electron').WebContents, params: { x: number
 async function copyFrameImage(frame: import('electron').WebFrameMain, srcUrl: string): Promise<void> {
   const result = await frame.executeJavaScript(`(async () => {
     const wanted = ${JSON.stringify(srcUrl)}
-    const image = Array.from(document.images).find(candidate => candidate.currentSrc === wanted || candidate.src === wanted)
+    const images = Array.from(document.images)
+    // Context-menu srcURL is the resource Chromium actually displayed. Prefer
+    // currentSrc so a responsive image whose fallback happens to equal that URL
+    // cannot shadow the clicked image; the src fallback only covers older edge data.
+    const image = images.find(candidate => candidate.currentSrc === wanted) ?? images.find(candidate => candidate.src === wanted)
     if (!(image instanceof HTMLImageElement)) return undefined
     if (!image.complete || image.naturalWidth === 0) {
       try { await image.decode() } catch { /* use whatever is already decoded */ }

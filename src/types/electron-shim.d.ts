@@ -63,6 +63,7 @@ declare module 'electron' {
     resize(options: { width?: number; height?: number }): NativeImage
   }
   export interface WebFrameMain {
+    readonly processId: number
     executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>
   }
   export interface WebContents {
