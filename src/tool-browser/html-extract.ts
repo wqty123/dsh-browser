@@ -106,7 +106,7 @@ function closeOpenTag(stack: HtmlNode[], tags: ReadonlySet<string>, boundaries: 
 }
 
 function closeImpliedEndTags(stack: HtmlNode[], tag: string): void {
-  if (!HEAD_TAGS.has(tag) && tag !== 'html' && tag !== 'head') closeOpenTag(stack, new Set(['head']))
+  if (!HEAD_TAGS.has(tag) && tag !== 'html' && tag !== 'head') closeOpenTag(stack, new Set(['head']), IMPLIED_SCOPE_BOUNDARIES)
   if (P_CLOSING_TAGS.has(tag)) closeOpenTag(stack, new Set(['p']), IMPLIED_SCOPE_BOUNDARIES)
   if (tag === 'li') closeOpenTag(stack, new Set(['li']), new Set([...IMPLIED_SCOPE_BOUNDARIES, 'ul', 'ol']))
   if (tag === 'dt' || tag === 'dd') closeOpenTag(stack, new Set(['dt', 'dd']), new Set([...IMPLIED_SCOPE_BOUNDARIES, 'dl']))
@@ -115,10 +115,11 @@ function closeImpliedEndTags(stack: HtmlNode[], tag: string): void {
     closeOpenTag(stack, new Set(['tr']), new Set(['table', 'thead', 'tbody', 'tfoot']))
   }
   if (tag === 'td' || tag === 'th') closeOpenTag(stack, new Set(['td', 'th']), new Set(['tr', 'table', 'thead', 'tbody', 'tfoot']))
-  if (tag === 'option') closeOpenTag(stack, new Set(['option']), new Set(['select', 'datalist', 'optgroup']))
+  const optionBoundaries = new Set([...IMPLIED_SCOPE_BOUNDARIES, 'select', 'datalist', 'optgroup'])
+  if (tag === 'option') closeOpenTag(stack, new Set(['option']), optionBoundaries)
   if (tag === 'optgroup') {
-    closeOpenTag(stack, new Set(['option']), new Set(['select', 'datalist', 'optgroup']))
-    closeOpenTag(stack, new Set(['optgroup']), new Set(['select', 'datalist']))
+    closeOpenTag(stack, new Set(['option']), optionBoundaries)
+    closeOpenTag(stack, new Set(['optgroup']), new Set([...IMPLIED_SCOPE_BOUNDARIES, 'select', 'datalist']))
   }
 }
 

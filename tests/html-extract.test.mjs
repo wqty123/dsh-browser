@@ -134,6 +134,13 @@ test('html extraction concatenates preformatted child text without invented spac
   assert.match(out.markdown, /onetwo/)
 })
 
+test('html extraction keeps template markup from closing outer scope elements', () => {
+  assert.equal(extractHtml('<head><title>T</title><template><p>inert</p></template><p>visible</p>').markdown, 'visible')
+  const options = extractHtml('<select><option>one<template><option>inert</option></template><option>two</select>')
+  assert.match(options.cleanHtml, /<option>one<\/option><option>two<\/option>/)
+  assert.doesNotMatch(options.cleanHtml, /inert/)
+})
+
 test('html extraction closes unclosed head and option elements', () => {
   assert.equal(extractHtml('<head><title>T</title><p>visible</p>').markdown, 'visible')
   const options = extractHtml('<select><option>one<option>two</select>')
