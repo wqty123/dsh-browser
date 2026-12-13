@@ -74,6 +74,8 @@ export interface BrowserFrame extends HostObservable<BrowserFrameState> {
   readonly find?: BrowserFindControl
   /** Whether the carrier can apply the per-origin mobile user-agent/layout mode. */
   readonly mobileLayout?: boolean
+  /** Whether ordinary host DOM can float above the carrier viewport. */
+  readonly floatingChrome?: boolean
   /**
    * Optional carrier proof (`guest created`, `document ready`, bootstrap failure).
    * A frame without it still navigates; its initialization receipt simply stops

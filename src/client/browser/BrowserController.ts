@@ -262,6 +262,7 @@ export class BrowserController implements HostObservable<BrowserControllerState>
       zoom: this.page.frame.zoom !== undefined,
       find: this.page.frame.find !== undefined,
       mobileLayout: this.page.frame.mobileLayout === true,
+      floating: this.page.frame.floatingChrome === true,
     }
   }
 
@@ -463,6 +464,7 @@ export interface BrowserChromeCapabilities {
   readonly zoom: boolean
   readonly find: boolean
   readonly mobileLayout: boolean
+  readonly floating: boolean
 }
 
 /** Plain Slot callbacks and a framework-bound state source, not a desktop protocol. */
@@ -735,7 +737,7 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
     goBack: (id) => { controller(id)?.goBack() },
     goForward: (id) => { controller(id)?.goForward() },
     reload: (id) => { controller(id)?.reload() },
-    chromeCapabilities: id => controller(id)?.chromeCapabilities() ?? { stop: false, zoom: false, find: false, mobileLayout: false },
+    chromeCapabilities: id => controller(id)?.chromeCapabilities() ?? { stop: false, zoom: false, find: false, mobileLayout: false, floating: false },
     stop: (id) => { controller(id)?.stop() },
     setZoom: (id, factor) => { controller(id)?.setZoom(factor) },
     findInPage: (id, query, direction, restart) => controller(id)?.findInPage(query, direction, restart) ?? Promise.resolve({ matches: 0, active: 0 }),

@@ -189,6 +189,14 @@
   width: min(320px, calc(100% - 16px));
 }
 
+.findBarFloating {
+  position: absolute;
+  z-index: 12;
+  top: 4px;
+  right: 8px;
+  margin: 0;
+}
+
 .popupText {
   flex: 1 1 auto;
   min-width: 0;

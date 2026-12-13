@@ -611,6 +611,18 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
     aria-pressed={!sandboxed}
     onClick={() => { setSandbox(tab.id, !sandboxed) }}
   ><SandboxPolicyIcon sandboxed={sandboxed} /></button>
+  const findControl = !findOpen || !chrome.find ? undefined : <div className={[css.findBar, chrome.floating ? css.findBarFloating : ''].join(' ')} role="search">
+    <input ref={findInputRef} value={findQuery} aria-label={t('find.placeholder')} placeholder={t('find.placeholder')}
+      onChange={event => { findRequestRef.current++; setFindQuery(event.currentTarget.value) }}
+      onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); closeFind() }
+        else if (event.key === 'Enter') { event.preventDefault(); runFind(event.shiftKey ? 'backward' : 'forward') }
+      }} />
+    <span className={css.findCount}>{t('find.count', { active: findCount.active, matches: findCount.matches })}</span>
+    <button type="button" aria-label={t('find.previous')} title={t('find.previous')} disabled={findQuery === ''} onClick={() => { runFind('backward') }}>↑</button>
+    <button type="button" aria-label={t('find.next')} title={t('find.next')} disabled={findQuery === ''} onClick={() => { runFind('forward') }}>↓</button>
+    <button type="button" aria-label={t('find.close')} title={t('find.close')} onClick={closeFind}>×</button>
+  </div>
 
   return (
     <div className={css.root} ref={rootRef}>
@@ -717,18 +729,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         <button type="button" onClick={() => { window.open(popup.url, '_blank', 'noopener,noreferrer'); setPopup(undefined) }}>{t('popup.openExternal')}</button>
         <button type="button" aria-label={t('popup.dismiss')} onClick={() => { setPopup(undefined) }}>×</button>
       </div>}
-      {findOpen && chrome.find && <div className={css.findBar} role="search">
-        <input ref={findInputRef} value={findQuery} aria-label={t('find.placeholder')} placeholder={t('find.placeholder')}
-          onChange={event => { findRequestRef.current++; setFindQuery(event.currentTarget.value) }}
-          onKeyDown={event => {
-            if (event.key === 'Escape') { event.preventDefault(); closeFind() }
-            else if (event.key === 'Enter') { event.preventDefault(); runFind(event.shiftKey ? 'backward' : 'forward') }
-          }} />
-        <span className={css.findCount}>{t('find.count', { active: findCount.active, matches: findCount.matches })}</span>
-        <button type="button" aria-label={t('find.previous')} title={t('find.previous')} disabled={findQuery === ''} onClick={() => { runFind('backward') }}>↑</button>
-        <button type="button" aria-label={t('find.next')} title={t('find.next')} disabled={findQuery === ''} onClick={() => { runFind('forward') }}>↓</button>
-        <button type="button" aria-label={t('find.close')} title={t('find.close')} onClick={closeFind}>×</button>
-      </div>}
+      {!chrome.floating && findControl}
       {sandboxed === false && <div className={css.sandboxWarning} role="status">{t('sandbox.warning')}</div>}
       {error !== undefined && <div className={css.failure} role="status">{error.code !== undefined && error.description !== undefined
         ? t('load.failed.detail', { code: String(error.code), description: error.description })
@@ -741,6 +742,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       )}
       {engineFailure !== undefined && <div className={css.failure} role="alert">{t(`error.${engineFailure}`)}</div>}
       <div className={css.content} aria-busy={frame.loading}>
+        {chrome.floating && findControl}
         {frame.loading && <div className={css.loadProgress} aria-hidden="true" />}
         <div id={viewportId} className={css.viewport} aria-label={t('type.label')} />
         {restoreTarget !== undefined && <section className={css.restore} aria-label={t('restore.previous')}>
