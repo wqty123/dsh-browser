@@ -45,9 +45,10 @@ export async function interactionEffect(
   before: string | undefined,
   receipt?: { ok?: boolean; action?: string; target?: JsonValue },
   signal?: AbortSignal,
+  options?: { forceSnapshot?: boolean },
 ): Promise<{ ok: boolean } & Record<string, JsonValue>> {
   const effect = await observedEffect(browser, session, before, receipt)
-  if (effect.pageChanged !== true || typeof browser.snapshot !== 'function') return effect
+  if ((effect.pageChanged !== true && options?.forceSnapshot !== true) || typeof browser.snapshot !== 'function') return effect
   try {
     const prior = latestObservationRefs(state, taskKey(exec), session)
     const [epoch, snapshot] = await Promise.all([

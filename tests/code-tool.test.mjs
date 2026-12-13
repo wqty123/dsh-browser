@@ -424,6 +424,105 @@ test('dsh_browser_do returns compact post-action refs without an explicit snapsh
   assert.match(value.log[0].detail, /refs e1 new button "Go"/)
 })
 
+test('dsh_browser_do coalesces intermediate form-mutation probes and hoists final refs', async () => {
+  let fingerprints = 0
+  let urlReads = 0
+  let challengeReads = 0
+  let mutations = 0
+  const challengePoints = []
+  let snapshots = 0
+  const { tools, exec } = mount({
+    snapshot: async () => {
+      snapshots += 1
+      return { url: 'https://example.test/', title: 'Example', truncated: false, elements: [{ ref: 1, kind: 'button', label: snapshots === 1 ? 'Go' : 'Go again', selector: '#go', x: 1, y: 2 }] }
+    },
+    execute: async () => {
+      fingerprints += 1
+      return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, 0, 100]) }
+    },
+    detectChallenge: async () => { challengeReads += 1; challengePoints.push(mutations); return { blocked: false } },
+    click: async () => { mutations += 1; return { clicked: true } },
+    setValue: async (_session, request) => { mutations += 1; return { method: 'input', value: request.value, readbackVerified: true, submitted: request.submit === true } },
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') {
+        urlReads += 1
+        return { ok: true, value: JSON.stringify('https://example.test/') }
+      }
+      if (request.operation === 'text') return { ok: true, value: 'true' }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  fingerprints = 0
+  urlReads = 0
+  challengeReads = 0
+  mutations = 0
+  challengePoints.length = 0
+  snapshots = 0
+  const inputs = Array.from({ length: 5 }, (_, index) => ({
+    action: 'input',
+    target: { by: 'css', value: `#field-${index}` },
+    value: `value ${index}`,
+    mode: 'replace',
+  }))
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [...inputs, { action: 'click', target: 'Go' }],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.equal(fingerprints, 2, 'only the boundary click keeps before/after fingerprints')
+  assert.equal(urlReads, 1, 'only the batch-entry URL lookup is needed when the effect carries the URL')
+  assert.equal(challengeReads, 7, 'before each input/click plus after only the boundary click')
+  assert.deepEqual(challengePoints, [0, 1, 2, 3, 4, 5, 6], 'no duplicate after-probe is inserted between intermediate inputs')
+  assert.equal(value.log.length, 6)
+  for (const row of value.log.slice(0, 5)) {
+    assert.equal('state' in row, false, 'intermediate rows do not duplicate state.refs')
+    assert.equal(row.readbackVerified, true)
+  }
+  assert.equal(value.log[5].state.refs[0].ref, 1)
+  assert.equal(value.state.refs[0].ref, 1, 'the batch result carries the final reusable refs once')
+  assert.match(value.log[5].detail, /refs e1 new button "Go"/)
+  for (const row of value.log.slice(0, 5)) assert.doesNotMatch(row.detail, /refs e1/)
+
+  const checked = await tools.get('dsh_browser_do').execute({
+    steps: [...inputs.slice(0, 2), { action: 'check', text: 'value' }],
+  }, exec)
+  assert.equal(checked.ok, true, checked.reason)
+  const rendered = tools.get('dsh_browser_do').output.render({}, checked)[0].text
+  assert.match(rendered, /Final refs: e1 changed button "Go again"/)
+  assert.equal((rendered.match(/Final refs:/g) ?? []).length, 1, 'the render prints the final refs once')
+  assert.equal((rendered.match(/; refs e/g) ?? []).length, 0, 'no step detail repeats those refs')
+})
+
+test('dsh_browser_do perStepEffect keeps full receipts on intermediate steps', async () => {
+  let fingerprints = 0
+  const { tools, exec } = mount({
+    execute: async () => {
+      fingerprints += 1
+      return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, fingerprints, 100]) }
+    },
+    setValue: async (_session, request) => ({ method: 'input', value: request.value, readbackVerified: true }),
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  fingerprints = 0
+  const value = await tools.get('dsh_browser_do').execute({
+    perStepEffect: true,
+    steps: [
+      { action: 'input', target: { by: 'css', value: '#one' }, value: 'one', mode: 'replace' },
+      { action: 'input', target: { by: 'css', value: '#two' }, value: 'two', mode: 'replace' },
+    ],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.equal(fingerprints, 4, 'per-step debugging keeps before/after fingerprints for both inputs')
+  assert.equal(value.log[0].state.refs[0].ref, 1)
+  assert.equal('state' in value.log[1], true, 'the intermediate receipt keeps its state payload in debugging mode')
+})
+
 test('dsh_browser_do does not run wait_js or scroll on a challenged page', async () => {
   let scripts = 0
   let scrolls = 0
