@@ -572,7 +572,7 @@ const helpers = {
   evaluate_page: (script: string) => js(script),
   js: (script: string) => js(script),
   click_at_xy: (x: number, y: number) => text('click', { x, y }),
-  type_text: (input: string) => text('input', { value: input, mode: 'key-events' }),
+  type_text: (input: string) => text('input', { value: input, mode: 'insert' }),
   fill_input: (target: Target, input: string) => text('input', { ...targetArgs(target), value: input, mode: 'replace' }),
   press_key: (key: string) => text('key', { key }),
   scroll: async (...args: unknown[]) => {
@@ -671,7 +671,7 @@ const helpers = {
     if (typeof input !== 'string' && typeof target !== 'string') {
       throw new Error('type(target, text): text must be a string when target is an object')
     }
-    const toolArgs = typeof input === 'string' ? { ...targetArgs(target), value: input, mode: 'key-events' } : { value: target as string, mode: 'key-events' }
+    const toolArgs = typeof input === 'string' ? { ...targetArgs(target), value: input, mode: 'insert' } : { value: target as string, mode: 'insert' }
     if (typeof input === 'object' && input !== null) opts = input
     let out = await text('input', toolArgs)
     if (opts.submit === true) out += '\n' + await text('key', { key: 'Enter' })

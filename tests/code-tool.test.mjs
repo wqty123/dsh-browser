@@ -134,6 +134,7 @@ test('one code call batches open, click, type, press, read and js', async () => 
   // Action tools also probe the page through execute to verify effects; the order of the actions is what matters.
   assert.deepEqual(calls.map(([name]) => name).filter(name => name !== 'execute'), ['openUrl', 'click', 'type', 'key', 'content'])
   assert.deepEqual(calls.find(([name]) => name === 'click')[1].target, { by: 'text', value: 'Sign in' })
+  assert.equal(calls.find(([name]) => name === 'type')[1].keyEvents, false, 'scripted type keeps the legacy bulk-insert-plus-final-key behavior')
   const userExecutes = calls.filter(([name, request]) => name === 'execute' && request?.trustedInternal !== true)
   assert.match(userExecutes.at(-1)[1].script, /return \(1 \+ 1\)/)
   assert.match(value.output, /read # Example/)
