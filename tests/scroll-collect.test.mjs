@@ -120,7 +120,7 @@ test('scrape without scrollCollect keeps the single-pass extraction shape', asyn
   const r = await scrapePageOperation(p, sid, { item: 'div.card', fields: [{ name: 'title', selector: 'h3' }] })
   assert.equal(r.count, 1)
   assert.equal(r.scrollsPerformed, undefined)
-  assert.match(lastExpr, /const limit/)
+  assert.match(lastExpr, /const windowTake/)
   assert.equal(lastExpr.includes('scrollBy'), false)
   await p.close(sid)
 })
