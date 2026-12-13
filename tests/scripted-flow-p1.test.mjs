@@ -342,7 +342,11 @@ const snap = await tools.dsh_browser_snapshot({})
 JSON.stringify({ count: snap.elements.length, truncated: snap.truncated, first: snap.elements.slice(0, 3).map(el => el.label), last: snap.elements.at(-1)?.label, sibling: snap.elements.some(el => el.label === 'sibling shadow control') })`))
   assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), {
     count: 60,
-    truncated: true,
+    // The cap no longer guesses truncation from `count === cap`: collection scans every
+    // candidate before filling the budget, so exactly-at-cap with nothing omitted is a
+    // complete read. (The sibling shadow control does not exist for the page at all —
+    // outer-host's shadow root has no slot, so its light-DOM children never render.)
+    truncated: false,
     first: ['top control', 'outer shadow control', 'frame 1'],
     last: 'frame 58',
     sibling: false,
