@@ -474,12 +474,14 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   }, [])
 
   const [displayPreference, setDisplayPreference] = useState(() => originDisplayPreference(displayUrl))
+  const displayConfigurable = originOf(displayUrl) !== undefined
   useEffect(() => {
     const next = originDisplayPreference(displayUrl)
     setDisplayPreference(next)
     setZoom(tab.id, next.zoom)
-  }, [displayUrl, tab.id, setZoom])
-  const displayConfigurable = originOf(displayUrl) !== undefined
+    if (chrome.mobileLayout && displayConfigurable && frame.address === 'observed'
+      && displayPreference.mobileUa !== next.mobileUa) reload(tab.id)
+  }, [displayUrl, tab.id, setZoom, reload, chrome.mobileLayout, displayConfigurable, displayPreference.mobileUa, frame.address])
   const applyDisplayPreference = (patch: { zoom?: number; mobileUa?: boolean }): { zoom: number; mobileUa: boolean } => {
     const next = writeOriginDisplayPreference(displayUrl, patch)
     setDisplayPreference(next)
