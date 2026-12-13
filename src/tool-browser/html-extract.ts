@@ -461,13 +461,13 @@ function complexTable(table: HtmlNode): boolean {
   return complex
 }
 
-function markdownTable(table: HtmlNode): string {
+function markdownTable(table: HtmlNode, baseUrl?: string): string {
   if (complexTable(table)) return cleanNode(table)
   const rows = tableRows(table)
   if (rows.length === 0) return ''
   const width = Math.max(...rows.map(row => row.cells.length))
   if (width === 0) return ''
-  const bodyRows = rows.map(row => row.cells.map(cell => collapseInline(cell.children.map(child => inlineText(child)).join('')).replace(/\|/g, '\\|')))
+  const bodyRows = rows.map(row => row.cells.map(cell => collapseInline(cell.children.map(child => inlineText(child, baseUrl)).join('')).replace(/\|/g, '\\|').replace(/\n/g, '<br>')))
   const headerIndex = rows.findIndex(row => row.header)
   const header = headerIndex >= 0 ? bodyRows[headerIndex] : bodyRows[0]
   const data = bodyRows.filter((_row, index) => index !== (headerIndex >= 0 ? headerIndex : 0))
@@ -540,7 +540,7 @@ function renderBlock(node: HtmlNode | HtmlText, baseUrl: string | undefined, dep
     case 'dd':
       return renderInlineContainer(node, baseUrl)
     case 'table':
-      return markdownTable(node)
+      return markdownTable(node, baseUrl)
     case 'caption':
       return renderInlineContainer(node, baseUrl)
     case 'hr':

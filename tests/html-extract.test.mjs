@@ -122,3 +122,9 @@ test('html extraction closes an unclosed paragraph before menu content', () => {
   const out = extractHtml('<p>para<menu><li>item</li></menu><p>after</p>', { selector: 'p' })
   assert.equal(out.markdown, 'para\n\nafter')
 })
+
+test('html extraction resolves table links and keeps cell line breaks inside rows', () => {
+  const out = extractHtml('<table><tr><th>A</th></tr><tr><td><a href="/x">link</a><br>next</td></tr></table>', { baseUrl: 'https://example.test/docs/' })
+  assert.match(out.markdown, /\[link\]\(https:\/\/example\.test\/x\)<br>next/)
+  assert.equal((out.markdown.match(/\n\|/g) ?? []).length, 2)
+})
