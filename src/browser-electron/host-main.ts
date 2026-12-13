@@ -13,6 +13,7 @@ import {
   sendUserAction,
   setInteractiveCloseHandler,
   setRpcSocket,
+  setToolbarHistoryProvider,
   setWindowCloseHandler,
   SHARED_WINDOW_ID,
   showViewInWindow,
@@ -24,6 +25,7 @@ import {
   windows,
   windowFor,
   windowOfView,
+  wireAddressShortcut,
   wireFocusRouting,
   withTimeout,
 } from './host-windows.ts'
@@ -86,8 +88,14 @@ import { withTimeoutShared } from './timing.ts'
 import { dshHome } from '../host/paths.ts'
 import { CdpNetworkBuffer, CDP_NETWORK_ENABLE_PARAMS } from './cdp-network-buffer.ts'
 import { ElectronStabilityRuntime, type StabilityBrowserWindow, type StabilityEvent, type StabilityHostWindow, type StabilityWebContents } from './host-stability-runtime.ts'
+import { HistoryStore } from '../host/history-store.ts'
+import { upsertDownloadToast, type DownloadToastItem } from './download-toast.ts'
 
 const networkHistory = new CdpNetworkBuffer()
+const toolbarHistoryStore = new HistoryStore()
+setToolbarHistoryProvider(() => toolbarHistoryStore.list({ limit: 200 }))
+const downloadToastRowsByWindow = new Map<string, DownloadToastItem[]>()
+let downloadToastSeq = 0
 
 const stability = new ElectronStabilityRuntime({
   dialog,
@@ -258,7 +266,12 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
           syncToolbar(win)
         })
         view.webContents.on('did-navigate-in-page', () => syncToolbar(win))
+        view.webContents.on('did-start-loading', () => syncToolbar(win))
+        view.webContents.on('did-stop-loading', () => syncToolbar(win))
+        view.webContents.on('media-started-playing', () => syncToolbar(win))
+        view.webContents.on('media-paused', () => syncToolbar(win))
         wireFocusRouting(win, view, viewId)
+        wireAddressShortcut(win, view)
         const first = win.views.size === 1
         if (first) {
           view.setVisible(true)
@@ -771,6 +784,46 @@ export function disposeReferenceEntries(views: Iterable<import('electron').WebCo
   }
 }
 
+/** Wire Chromium downloads into the compact toolbar toast. */
+function attachDownloadToast(): void {
+  session.defaultSession.on('will-download', (_event, item, contents) => {
+    downloadToastSeq += 1
+    const id = `download-${downloadToastSeq}`
+    let windowId = windowIdForContents(contents)
+    if (windowId === undefined && windows.size === 1) windowId = windows.keys().next().value as string | undefined
+    if (windowId === undefined) return
+    const ownerWindowId = windowId
+    const publish = (state: DownloadToastItem['state']): void => {
+      let filename = ''
+      let received = 0
+      let total = 0
+      let path = ''
+      try { filename = item.getFilename() } catch { /* item gone */ }
+      try { received = item.getReceivedBytes() } catch { /* item gone */ }
+      try { total = item.getTotalBytes() } catch { /* item gone */ }
+      try { path = item.getSavePath() } catch { /* item gone */ }
+      const rows = upsertDownloadToast(downloadToastRowsByWindow.get(ownerWindowId) ?? [], {
+        id,
+        filename,
+        state,
+        received,
+        total,
+        ...path !== '' ? { path } : {},
+      })
+      downloadToastRowsByWindow.set(ownerWindowId, rows)
+      const win = windows.get(ownerWindowId)
+      try { win?.toolbarView?.webContents.send('downloads', { downloads: rows }) } catch { /* toolbar gone */ }
+    }
+    publish('progressing')
+    item.on('updated', (_updateEvent, updateState) => {
+      publish(updateState === 'interrupted' ? 'interrupted' : 'progressing')
+    })
+    item.once('done', (_doneEvent, doneState) => {
+      publish(doneState === 'completed' ? 'completed' : doneState === 'cancelled' ? 'cancelled' : 'interrupted')
+    })
+  })
+}
+
 /**
  * Electron entry: connect back to the parent's RPC server (port from
  * `--rpc-port`) and serve line-delimited JSON-RPC. `ELECTRON_RUN_AS_NODE` is
@@ -778,6 +831,26 @@ export function disposeReferenceEntries(views: Iterable<import('electron').WebCo
  * the app entry so `app` is available immediately.
  */
 void app.whenReady().then(() => {
+  // macOS does not give frameless child windows the system edit menu by
+  // default; without one Cmd+C/V/A/Z never reach the address bar or inputs.
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      {
+        label: 'Edit',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'selectAll' },
+        ],
+      },
+    ]))
+  }
+  attachDownloadToast()
   // Issue #416: the default session UA carries an `Electron/<version>` token
   // bot walls key on; strip it once, before any view exists, so every request
   // and `navigator.userAgent` present the plain Chromium UA.

@@ -345,6 +345,14 @@ export abstract class ProviderNavigation extends ProviderTabs {
     this.showActive(s)
   }
 
+  /** Stop the active tab's in-flight load without waiting for a replacement document. */
+  protected async stop(session: BrowserSessionId, signal?: AbortSignal): Promise<void> {
+    const s = this.session(session)
+    const tab = this.activeTab(s)
+    signal?.throwIfAborted()
+    await tab.handle.sendCommand('Page.stopLoading')
+  }
+
   /** Read the current URL of a view through CDP. */
   protected async currentUrl(handle: ElectronViewHandle): Promise<string> {
     // Bound the read: a wedged renderer would otherwise hang listTabs.

@@ -1,7 +1,7 @@
-import { BrowserWindow, WebContentsView } from 'electron'
+import { BrowserWindow, shell, WebContentsView } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { withTimeoutShared } from './timing.ts'
 
 /** CDP protocol version attached to every view's debugger. */
@@ -11,6 +11,9 @@ export { MAX_DOWNLOAD_BYTES } from './page-download.ts'
 
 /** Toolbar height in CSS px: nav row + tab strip. Page views sit below it. */
 export const TOOLBAR_HEIGHT = 64
+
+/** Temporary dropdown overlay height while history autocomplete is open. */
+export const TOOLBAR_OVERLAY_HEIGHT = 176
 
 /** One view: the Electron object plus its CDP-backed surface. */
 export interface HostView {
@@ -40,6 +43,8 @@ export interface HostWindow {
   lastFocusedViewId: string | undefined
   /** Deferred close: the last view may be re-created immediately (closeTab keeps one blank tab). */
   closeTimer: ReturnType<typeof setTimeout> | undefined
+  /** Whether the autocomplete dropdown is temporarily overlaying the page. */
+  toolbarOverlayOpen: boolean
 }
 
 /** Fallback group for views whose groupView never arrived (defensive only). */
@@ -79,6 +84,30 @@ export function setWindowCloseHandler(handler: WindowCloseHandler): void {
   windowCloseHandler = handler
 }
 
+/** Newest-first local visited-page entries exposed to the address bar. */
+type ToolbarHistoryEntry = { readonly url: string; readonly title?: string; readonly at?: number }
+let toolbarHistoryProvider: (() => readonly ToolbarHistoryEntry[]) | undefined
+let toolbarHistoryCache: readonly ToolbarHistoryEntry[] = []
+let toolbarHistoryReadAt = 0
+
+export function setToolbarHistoryProvider(provider: () => readonly ToolbarHistoryEntry[]): void {
+  toolbarHistoryProvider = provider
+  toolbarHistoryCache = []
+  toolbarHistoryReadAt = 0
+}
+
+function toolbarHistory(): readonly ToolbarHistoryEntry[] {
+  const now = Date.now()
+  if (now - toolbarHistoryReadAt < 2000) return toolbarHistoryCache
+  toolbarHistoryReadAt = now
+  try {
+    toolbarHistoryCache = toolbarHistoryProvider?.() ?? []
+  } catch {
+    toolbarHistoryCache = []
+  }
+  return toolbarHistoryCache
+}
+
 // ---------------------------------------------------------------------------
 // Toolbar: a small HTML strip (address bar, back/forward/reload, tab strip)
 // rendered in its own WebContentsView on top of every window. It talks to
@@ -90,7 +119,12 @@ const TOOLBAR_PRELOAD = `const { contextBridge, ipcRenderer } = require('electro
 contextBridge.exposeInMainWorld('bridge', {
   post: (action, payload) => ipcRenderer.send('toolbar-action', action, payload),
   onTabs: cb => ipcRenderer.on('tabs', (_e, payload) => cb(payload)),
+  onDownloads: cb => ipcRenderer.on('downloads', (_e, payload) => cb(payload)),
   onError: cb => ipcRenderer.on('user-action-error', (_e, text) => cb(text)),
+})
+ipcRenderer.on('focus-address', () => {
+  const el = document.getElementById('addr')
+  if (el) { el.focus(); el.select() }
 })
 `
 
@@ -102,11 +136,23 @@ const TOOLBAR_HTML = `<!doctype html>
 :root { color-scheme: light dark; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; overflow: hidden; font-family: system-ui, "Segoe UI", sans-serif; font-size: 12px; }
-body { display: flex; flex-direction: column; background: #2b2d31; color: #e8e8e8; }
-.nav { display: flex; align-items: center; gap: 4px; padding: 4px 6px; height: 32px; }
+body { display: flex; flex-direction: column; background: #2b2d31; color: #e8e8e8; position: relative; }
+#loadbar { position: absolute; left: 0; top: 0; width: 0; height: 2px; background: #59a8ff; opacity: 0; z-index: 4; transition: opacity .15s; }
+#loadbar.on { opacity: 1; width: 100%; animation: loadslide 1s linear infinite; }
+@keyframes loadslide { from { transform: translateX(-100%) scaleX(.35); } to { transform: translateX(100%) scaleX(.35); } }
+.nav { display: flex; align-items: center; gap: 4px; padding: 4px 6px; height: 32px; position: relative; z-index: 2; }
 button.tool { background: transparent; border: none; color: inherit; width: 28px; height: 24px; border-radius: 4px; cursor: pointer; font-size: 13px; line-height: 1; flex: 0 0 auto; }
 button.tool:hover { background: rgba(255,255,255,.12); }
-#addr { flex: 1; min-width: 0; height: 24px; border: 1px solid rgba(255,255,255,.18); border-radius: 12px; background: rgba(255,255,255,.08); color: inherit; padding: 0 12px; font-size: 12px; outline: none; }
+.addrwrap { flex: 1; min-width: 0; position: relative; height: 24px; }
+#addr { width: 100%; min-width: 0; height: 24px; border: 1px solid rgba(255,255,255,.18); border-radius: 12px; background: rgba(255,255,255,.08); color: inherit; padding: 0 12px; font-size: 12px; outline: none; }
+#suggest { display: none; position: absolute; left: 0; right: 0; top: 27px; z-index: 8; overflow: hidden; border: 1px solid rgba(255,255,255,.16); border-radius: 7px; background: #202226; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+#suggest.open { display: block; }
+.srow { padding: 3px 9px; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.srow .st, .srow .su { display: inline; }
+.srow .su { margin-left: 7px; }
+.srow.active, .srow:hover { background: rgba(255,255,255,.13); }
+.srow .st { font-size: 12px; }
+.srow .su { color: #9ca7b8; font-size: 10px; overflow: hidden; text-overflow: ellipsis; }
 #addr:focus { border-color: #4a90d9; background: rgba(255,255,255,.14); }
 #newtab { font-size: 15px; }
 .strip { display: flex; align-items: stretch; gap: 2px; padding: 0 6px 4px; height: 30px; overflow-x: auto; }
@@ -117,19 +163,27 @@ button.tool:hover { background: rgba(255,255,255,.12); }
 .tab .tt { overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .tab .x { width: 15px; height: 15px; border-radius: 3px; text-align: center; line-height: 15px; font-size: 10px; flex: 0 0 auto; }
 .tab .x:hover { background: rgba(255,255,255,.25); }
+.tab .audio { width: 16px; height: 16px; border-radius: 3px; text-align: center; line-height: 16px; font-size: 11px; flex: 0 0 auto; }
+.tab .audio:hover { background: rgba(255,255,255,.25); }
+#dls { position: absolute; right: 8px; bottom: 4px; z-index: 7; display: none; max-width: 300px; padding: 5px 7px; border: 1px solid rgba(255,255,255,.16); border-radius: 6px; background: #202226; box-shadow: 0 5px 18px rgba(0,0,0,.4); font-size: 11px; }
+#dls.open { display: flex; align-items: center; gap: 7px; }
+#dls .dname { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dls button { border: 0; border-radius: 4px; background: #3c6ea8; color: white; padding: 2px 6px; font-size: 10px; cursor: pointer; }
 #err { height: 0; overflow: hidden; font-size: 11px; color: #ff9090; padding: 0 8px; transition: height .15s; }
 #err.show { height: 17px; }
 </style>
 </head>
 <body>
+  <div id="loadbar"></div>
   <div class="nav">
     <button class="tool" id="back" title="Back">&#9664;</button>
     <button class="tool" id="fwd" title="Forward">&#9654;</button>
     <button class="tool" id="reload" title="Reload">&#10227;</button>
-    <input id="addr" placeholder="Search or enter address" spellcheck="false">
+    <div class="addrwrap"><input id="addr" placeholder="Search or enter address" spellcheck="false"><div id="suggest"></div></div>
     <button class="tool" id="newtab" title="New tab">&#43;</button>
   </div>
   <div class="strip" id="strip"></div>
+  <div id="dls"></div>
   <div id="err"></div>
 <script>
 // The body runs inside an IIFE on purpose. The preload above exposes
@@ -146,7 +200,17 @@ const tb = window.bridge
 const addr = document.getElementById('addr')
 const strip = document.getElementById('strip')
 const errBox = document.getElementById('err')
+const suggest = document.getElementById('suggest')
+const loadbar = document.getElementById('loadbar')
+const dls = document.getElementById('dls')
+const reloadBtn = document.getElementById('reload')
 let showErrT = 0
+let historyEntries = []
+let suggestions = []
+let suggestIndex = -1
+let suggestOpen = false
+let activeLoading = false
+let downloadHideT = 0
 function showErr(text) {
   errBox.textContent = String(text)
   errBox.classList.add('show')
@@ -154,22 +218,129 @@ function showErr(text) {
   showErrT = setTimeout(() => errBox.classList.remove('show'), 5000)
 }
 function post(action, payload) { tb.post(action, payload || {}) }
+function selectAddress() {
+  if (typeof addr.focus === 'function') addr.focus()
+  if (typeof addr.select === 'function') addr.select()
+}
+function rankHistory(query) {
+  const q = String(query || '').trim().toLowerCase()
+  if (q === '') return []
+  const seen = {}
+  const rows = []
+  for (const entry of historyEntries) {
+    const url = String(entry && entry.url || '')
+    if (url === '' || seen[url]) continue
+    seen[url] = true
+    const title = String(entry && entry.title || '')
+    const ul = url.toLowerCase()
+    const tl = title.toLowerCase()
+    const bare = ul.replace(new RegExp('^https?://'), '')
+    let host = bare
+    try { host = new URL(url).hostname.toLowerCase() } catch (error) {}
+    let score = 0
+    if (ul.indexOf(q) === 0) score = 120
+    else if (bare.indexOf(q) === 0) score = 110
+    else if (host.indexOf(q) === 0) score = 100
+    else if (tl.indexOf(q) === 0) score = 80
+    else if (tl.indexOf(q) !== -1) score = 45
+    else if (bare.indexOf(q) !== -1) score = 25
+    if (score > 0) rows.push({ url: url, title: title, score: score })
+  }
+  rows.sort((a, b) => b.score - a.score)
+  return rows.slice(0, 8)
+}
+function hideSuggestions() {
+  const wasOpen = suggestOpen
+  suggestOpen = false
+  suggestIndex = -1
+  suggestions = []
+  suggest.classList.remove('open')
+  suggest.textContent = ''
+  if (wasOpen) post('autocomplete-overlay', { open: false })
+}
+function chooseSuggestion(row) {
+  if (!row) return
+  addr.value = row.url
+  hideSuggestions()
+  post('navigate', { url: row.url })
+  addr.blur()
+}
+function renderSuggestions() {
+  suggestions = rankHistory(addr.value)
+  suggestIndex = -1
+  suggest.textContent = ''
+  if (suggestions.length === 0) { hideSuggestions(); return }
+  if (!suggestOpen) {
+    suggestOpen = true
+    post('autocomplete-overlay', { open: true })
+  }
+  for (const row of suggestions) {
+    const el = document.createElement('div')
+    el.className = 'srow'
+    const st = document.createElement('div')
+    st.className = 'st'
+    st.textContent = row.title !== '' ? row.title : row.url
+    const su = document.createElement('div')
+    su.className = 'su'
+    su.textContent = row.url
+    el.appendChild(st)
+    el.appendChild(su)
+    el.onmousedown = e => {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault()
+      chooseSuggestion(row)
+    }
+    suggest.appendChild(el)
+  }
+  suggest.classList.add('open')
+}
+function markSuggestion() {
+  for (let i = 0; i < suggest.children.length; i += 1) {
+    suggest.children[i].className = 'srow' + (i === suggestIndex ? ' active' : '')
+  }
+}
 document.getElementById('back').onclick = () => post('back')
 document.getElementById('fwd').onclick = () => post('forward')
-document.getElementById('reload').onclick = () => post('reload')
+document.getElementById('reload').onclick = () => post(activeLoading ? 'stop' : 'reload')
 document.getElementById('newtab').onclick = () => {
   const v = addr.value.trim()
   post('new-tab', v !== '' ? { url: v } : {})
   addr.value = ''
+  hideSuggestions()
 }
 addr.addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229) return
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (suggestions.length > 0) {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault()
+      suggestIndex = e.key === 'ArrowDown'
+        ? (suggestIndex + 1) % suggestions.length
+        : (suggestIndex <= 0 ? suggestions.length - 1 : suggestIndex - 1)
+      markSuggestion()
+    }
+    return
+  }
+  if (e.key === 'Escape') { hideSuggestions(); return }
   if (e.key === 'Enter') {
+    if (suggestIndex >= 0 && suggestions[suggestIndex]) { chooseSuggestion(suggestions[suggestIndex]); return }
     const v = addr.value.trim()
-    if (v !== '') { post('navigate', { url: v }); addr.blur() }
+    if (v !== '') { post('navigate', { url: v }); addr.blur(); hideSuggestions() }
   }
 })
+addr.addEventListener('input', renderSuggestions)
+addr.addEventListener('focus', selectAddress)
+addr.addEventListener('click', selectAddress)
+addr.addEventListener('blur', () => setTimeout(hideSuggestions, 120))
+if (typeof document.addEventListener === 'function') {
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key || '').toLowerCase() === 'l') {
+      if (typeof e.preventDefault === 'function') e.preventDefault()
+      selectAddress()
+    }
+  })
+}
 tb.onTabs(payload => {
   const tabs = (payload && payload.tabs) || []
+  historyEntries = (payload && payload.history) || []
   strip.textContent = ''
   for (const t of tabs) {
     const el = document.createElement('div')
@@ -179,6 +350,14 @@ tb.onTabs(payload => {
     tt.textContent = (t.title && t.title !== '') ? t.title : ((t.url && t.url !== '' && t.url !== 'about:blank') ? t.url : 'New tab')
     tt.title = t.url || ''
     el.appendChild(tt)
+    if (t.audible || t.muted) {
+      const audio = document.createElement('span')
+      audio.className = 'audio'
+      audio.textContent = t.muted ? '\\u{1f507}' : '\\u{1f50a}'
+      audio.title = t.muted ? 'Unmute tab' : 'Mute tab'
+      audio.onclick = e => { e.stopPropagation(); post('toggle-mute', { viewId: t.viewId }) }
+      el.appendChild(audio)
+    }
     const x = document.createElement('span')
     x.className = 'x'
     x.textContent = '\\u2715'
@@ -188,7 +367,45 @@ tb.onTabs(payload => {
     strip.appendChild(el)
   }
   const act = tabs.find(t => t.active)
+  activeLoading = !!(act && act.loading)
+  reloadBtn.textContent = activeLoading ? '\\u00d7' : '\\u27f3'
+  reloadBtn.title = activeLoading ? 'Stop loading' : 'Reload'
+  if (activeLoading) loadbar.classList.add('on')
+  else loadbar.classList.remove('on')
   if (act && document.activeElement !== addr) addr.value = act.url || ''
+})
+if (tb.onDownloads) tb.onDownloads(payload => {
+  const rows = (payload && payload.downloads) || []
+  const row = rows.find(d => d.state === 'progressing') || rows[0]
+  dls.textContent = ''
+  clearTimeout(downloadHideT)
+  downloadHideT = 0
+  if (!row) { dls.classList.remove('open'); return }
+  const name = document.createElement('span')
+  name.className = 'dname'
+  name.textContent = row.filename || 'download'
+  const state = document.createElement('span')
+  const total = Number(row.total || 0)
+  const received = Number(row.received || 0)
+  state.textContent = row.state === 'completed'
+    ? 'done'
+    : row.state === 'progressing' && total > 0
+      ? Math.floor(received * 100 / total) + '%'
+      : row.state === 'progressing'
+        ? Math.max(0, Math.floor(received / 1024)) + ' KB'
+        : String(row.state || '')
+  dls.appendChild(name)
+  dls.appendChild(state)
+  if (row.state === 'completed' && row.path) {
+    const show = document.createElement('button')
+    show.textContent = 'Show in folder'
+    show.onclick = () => post('show-download', { path: row.path })
+    dls.appendChild(show)
+  }
+  dls.classList.add('open')
+  if (!rows.some(d => d.state === 'progressing')) {
+    downloadHideT = setTimeout(() => dls.classList.remove('open'), row.state === 'completed' ? 8000 : 5000)
+  }
 })
 tb.onError(text => showErr(text))
 })()
@@ -311,6 +528,41 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
     case 'reload':
       sendUserAction({ type: 'reload', windowId })
       return
+    case 'stop':
+      sendUserAction({ type: 'stop', windowId })
+      return
+    case 'toggle-mute': {
+      const viewId = String(payload.viewId ?? '')
+      const entry = win.views.get(viewId)
+      if (entry === undefined) return
+      try {
+        const contents = entry.webContentsView.webContents
+        contents.setAudioMuted(!contents.isAudioMuted())
+        syncToolbar(win)
+      } catch { /* destroyed */ }
+      return
+    }
+    case 'show-download': {
+      const path = String(payload.path ?? '')
+      if (path !== '' && isAbsolute(path)) {
+        try { shell.showItemInFolder(path) } catch { /* path already gone */ }
+      }
+      return
+    }
+    case 'autocomplete-overlay': {
+      const open = payload.open === true
+      if (win.toolbarOverlayOpen !== open) {
+        win.toolbarOverlayOpen = open
+        if (open && win.toolbarView !== undefined) {
+          try {
+            win.window.contentView.removeChildView(win.toolbarView)
+            win.window.contentView.addChildView(win.toolbarView)
+          } catch { /* window closing */ }
+        }
+        layoutWindow(win)
+      }
+      return
+    }
     default:
       process.stderr.write(`[dsh-browser host] unknown toolbar action: ${action}\n`)
   }
@@ -364,7 +616,7 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
       // Socket already gone (parent shutting down): nothing left to report to.
     }
   })
-  const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined }
+  const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined, toolbarOverlayOpen: false }
   w.on('close', event => {
     windowCloseHandler?.(win, event)
   })
@@ -399,7 +651,7 @@ export function layoutWindow(win: HostWindow): void {
     const size = win.window.getContentSize() ?? [0, 0]
     const width = size[0] ?? 0
     const height = size[1] ?? 0
-    try { win.toolbarView?.setBounds({ x: 0, y: 0, width, height: TOOLBAR_HEIGHT }) } catch { /* destroyed */ }
+    try { win.toolbarView?.setBounds({ x: 0, y: 0, width, height: TOOLBAR_HEIGHT + (win.toolbarOverlayOpen ? TOOLBAR_OVERLAY_HEIGHT : 0) }) } catch { /* destroyed */ }
     for (const v of win.views.values()) {
       try { v.webContentsView.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width, height: Math.max(0, height - TOOLBAR_HEIGHT) }) } catch { /* destroyed */ }
     }
@@ -429,6 +681,20 @@ export function wireFocusRouting(win: HostWindow, view: WebContentsView, focusKe
   })
 }
 
+/** Bind Ctrl/Cmd+L at the webContents level so it also works while a page has focus. */
+export function wireAddressShortcut(win: HostWindow, view: WebContentsView): void {
+  view.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    if (String(input.key ?? '').toLowerCase() !== 'l') return
+    if ((input.control !== true && input.meta !== true) || input.alt === true) return
+    event.preventDefault()
+    try {
+      win.toolbarView?.webContents.focus()
+      win.toolbarView?.webContents.send('focus-address', {})
+    } catch { /* toolbar gone */ }
+  })
+}
+
 /** Create the toolbar view for a window (best-effort; never fatal). */
 export function createToolbar(win: HostWindow): WebContentsView | undefined {
   try {
@@ -453,6 +719,7 @@ export function createToolbar(win: HostWindow): WebContentsView | undefined {
     // empty until the first navigation event.
     view.webContents.on('dom-ready', () => syncToolbar(win))
     wireFocusRouting(win, view, TOOLBAR_FOCUS)
+    wireAddressShortcut(win, view)
     win.window.contentView.addChildView(view)
     return view
   } catch (error) {
@@ -464,18 +731,25 @@ export function createToolbar(win: HostWindow): WebContentsView | undefined {
 /** Push the window's tab strip state to its toolbar. */
 export function syncToolbar(win: HostWindow): void {
   if (win.toolbarView === undefined) return
-  const tabs: Array<{ viewId: string; title: string; url: string; active: boolean }> = []
+  const tabs: Array<{ viewId: string; title: string; url: string; active: boolean; loading: boolean; audible: boolean; muted: boolean }> = []
   for (const [viewId, v] of win.views) {
     let title = ''
     let url = ''
+    let loading = false
+    let audible = false
+    let muted = false
     try {
-      title = v.webContentsView.webContents.getTitle()
-      url = v.webContentsView.webContents.getURL()
+      const contents = v.webContentsView.webContents
+      title = contents.getTitle()
+      url = contents.getURL()
+      loading = contents.isLoading()
+      audible = contents.isCurrentlyAudible()
+      muted = contents.isAudioMuted()
     } catch { /* destroyed */ }
-    tabs.push({ viewId, title, url, active: viewId === win.visibleViewId })
+    tabs.push({ viewId, title, url, active: viewId === win.visibleViewId, loading, audible, muted })
   }
   try {
-    win.toolbarView.webContents.send('tabs', { tabs })
+    win.toolbarView.webContents.send('tabs', { tabs, history: toolbarHistory().slice(0, 200) })
   } catch { /* toolbar not loaded yet */ }
 }
 

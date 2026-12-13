@@ -531,6 +531,9 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
         case 'reload':
           await this.reload(s.id)
           return
+        case 'stop':
+          await this.stop(s.id)
+          return
       }
     } catch (error) {
       this.notifyUserActionError(action, error)
