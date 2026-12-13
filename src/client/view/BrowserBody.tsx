@@ -106,7 +106,7 @@ function CredentialSavePrompt(props: {
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [existingId, setExistingId] = useState<string>()
+  const [existing, setExisting] = useState<{ readonly candidate: string; readonly id: string | undefined }>()
   useEffect(() => subscribeCredentialCandidates(() => { setRevision(value => value + 1) }), [])
   void revision
   const candidate = credentialCandidate(owner, pageId)
@@ -119,14 +119,14 @@ function CredentialSavePrompt(props: {
   // A submission whose { origin, username } already has a saved login with a different
   // password is a password change, not a new account: the prompt becomes an update.
   useEffect(() => {
-    if (candidate === undefined) { setExistingId(undefined); return undefined }
+    if (candidate === undefined) { setExisting(undefined); return undefined }
     const lifetime = new AbortController()
     fetch(`${CREDENTIALS_ROUTE}?origin=${encodeURIComponent(candidate.origin)}`, { headers: { accept: 'application/json' }, signal: lifetime.signal })
       .then(async response => {
         const data = await response.json().catch(() => ({}))
         if (lifetime.signal.aborted || !response.ok || data.ok !== true || !Array.isArray(data.credentials)) return
         const match = data.credentials.find((row: { username?: string }) => row.username === candidate.username) as { id?: string } | undefined
-        setExistingId(typeof match?.id === 'string' ? match.id : undefined)
+        setExisting({ candidate: candidate.id, id: typeof match?.id === 'string' ? match.id : undefined })
       })
       .catch(() => {})
     return () => { lifetime.abort() }
@@ -143,6 +143,10 @@ function CredentialSavePrompt(props: {
       setRevision(value => value + 1)
       return
     }
+    // The lookup is keyed to the candidate it ran for: before it settles, saving is a
+    // no-op rather than a guess — a stale id would overwrite the wrong account.
+    if (existing === undefined || existing.candidate !== candidate.id) return
+    const existingId = existing.id
     setBusy(true)
     setFailed(false)
     try {
@@ -165,10 +169,12 @@ function CredentialSavePrompt(props: {
     }
   }
 
+  const displayExistingId = existing !== undefined && existing.candidate === candidate.id ? existing.id : undefined
+
   return (
     <div className={css.addressHint} role="status">
-      <span className={css.addressHintText}>{t(existingId === undefined ? 'password.savePrompt' : 'password.updatePrompt', { origin: candidate.origin, username: candidate.username })}</span>
-      <button type="button" className={css.addressHintAction} disabled={busy} onClick={() => { void save() }}>{t(existingId === undefined ? 'password.save' : 'password.update')}</button>
+      <span className={css.addressHintText}>{t(displayExistingId === undefined ? 'password.savePrompt' : 'password.updatePrompt', { origin: candidate.origin, username: candidate.username })}</span>
+      <button type="button" className={css.addressHintAction} disabled={busy} onClick={() => { void save() }}>{t(displayExistingId === undefined ? 'password.save' : 'password.update')}</button>
       <button type="button" className={css.addressHintAction} disabled={busy} onClick={close}>{t('password.notNow')}</button>
       {failed && <span className={css.addressHintError}>{t('password.saveFailed')}</span>}
     </div>
@@ -207,7 +213,12 @@ function OtpauthSetupBanner(props: {
       const list = await fetch(`${CREDENTIALS_ROUTE}?origin=${encodeURIComponent(offer.origin)}`, { headers: { accept: 'application/json' } })
       const data = await list.json().catch(() => ({}))
       if (!list.ok || data.ok !== true || !Array.isArray(data.credentials) || data.credentials.length === 0) throw new Error('no saved login for this site')
-      const target = data.credentials.find((row: { hasTotp?: boolean }) => row.hasTotp !== true) ?? data.credentials[0]
+      const capture = credentialCandidate(owner, pageId)
+      const codeless = data.credentials.filter((row: { hasTotp?: boolean }) => row.hasTotp !== true)
+      // Never silently replace an existing second factor, and when several accounts
+      // exist prefer the one the user just signed in with on this page.
+      const target = codeless.find((row: { username?: string }) => capture !== undefined && row.username === capture.username) ?? codeless[0]
+      if (target === undefined) throw new Error('every saved login already has a two-factor code')
       const response = await fetch(CREDENTIALS_ROUTE, {
         method: 'POST',
         headers: { accept: 'application/json', 'content-type': 'application/json' },
