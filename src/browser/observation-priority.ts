@@ -91,11 +91,15 @@ function __dshObsClipChain(el, box, depth) {
       // instead of clipping at the body box, and the viewport intersection test
       // already covers it.
       const style = getComputedStyle(node)
-      // Boxes that cannot clip and cannot anchor a containing block do not participate:
-      // display:contents generates no box at all, and transforms/overflow do not apply
-      // to non-replaced inline boxes.
+      // display:contents generates no box at all, so it neither clips nor anchors a
+      // containing block. Non-replaced inline boxes cannot clip and transforms do not
+      // apply to them — but a positioned inline element still anchors absolutely
+      // positioned descendants, so only the transform path skips it. SVG elements are
+      // transformable and clip at their viewport, so they participate fully.
       const display = style.display
-      if (display === 'contents' || display === 'inline') {
+      const tag = node.tagName
+      const boxless = display === 'contents' || (display === 'inline' && tag !== 'svg')
+      if (display === 'contents') {
         let past = node.parentElement
         if (!past) {
           const pastRoot = typeof node.getRootNode === 'function' ? node.getRootNode() : null
@@ -106,13 +110,17 @@ function __dshObsClipChain(el, box, depth) {
       }
       if (positioned) {
         const willChange = (style.willChange || 'auto').split(',')
-        const promises = willChange.some(entry => {
+        const promises = !boxless && willChange.some(entry => {
           const property = entry.trim()
           return property === 'transform' || property === 'filter' || property === 'perspective'
+            || property === 'backdrop-filter' || property === '-webkit-transform' || property === '-webkit-filter'
+            || property === '-webkit-perspective' || property === '-webkit-backdrop-filter'
         })
+        const visual = boxless ? false
+          : style.transform !== 'none' || style.filter !== 'none' || style.perspective !== 'none'
+            || style.backdropFilter !== 'none'
         const establishes = (pos === 'absolute' && style.position !== 'static')
-          || style.transform !== 'none' || style.filter !== 'none' || style.perspective !== 'none'
-          || promises
+          || visual || promises
         if (establishes) {
           // The containing block itself still clips, and whatever clips it clips the
           // control too — which is the block's own chain problem, not this one's.
@@ -121,7 +129,7 @@ function __dshObsClipChain(el, box, depth) {
           return
         }
       } else {
-        __dshObsClipStep(node, box)
+        if (!boxless) __dshObsClipStep(node, box)
         const nodePos = style.position
         if (nodePos === 'absolute' || nodePos === 'fixed') {
           __dshObsClipChain(node, box, depth + step + 1)

@@ -255,6 +255,14 @@ test('snapshot viewportOnly in real Chromium respects containing-block and per-a
       <span style="transform:translateX(0)">
         <button style="position:absolute;top:360px;left:480px;width:100px;height:20px;padding:0">inline escape</button>
       </span>
+    </div>
+    <div style="overflow:hidden;height:40px;width:150px">
+      <span style="position:relative">
+        <button style="position:absolute;top:60px;left:205px;width:100px;height:20px;padding:0">relspan clipped</button>
+      </span>
+    </div>
+    <div style="backdrop-filter:blur(2px);overflow:hidden;height:40px;width:150px">
+      <button style="position:fixed;top:60px;left:205px;width:100px;height:20px;padding:0">backdrop clipped</button>
     </div>`
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const chrome = await chromiumPage(t)
@@ -263,7 +271,7 @@ test('snapshot viewportOnly in real Chromium respects containing-block and per-a
   const result = await chrome.evaluate(script)
   const labels = result.elements.map(el => el.label)
   const expectVisible = ['fixed overlay', 'axis escape', 'abs escape', 'panel escape', 'origin escape', 'inline escape']
-  const expectHidden = ['clipped away', 'outer clipped', 'willchange clipped', 'transform clipped']
+  const expectHidden = ['clipped away', 'outer clipped', 'willchange clipped', 'transform clipped', 'relspan clipped', 'backdrop clipped']
   for (const label of expectVisible) assert.ok(labels.includes(label), `${label} should be visible (got ${labels.join(',')})`)
   for (const label of expectHidden) assert.ok(!labels.includes(label), `${label} should be clipped away (got ${labels.join(',')})`)
   await chrome.evaluate('document.body.style.overflow = "hidden"; true')
