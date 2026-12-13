@@ -582,6 +582,18 @@ export interface BrowserSnapshotRequest {
   readonly rootIndex?: number
   /** Maximum DOM depth below the scoped root; omitted means unlimited. */
   readonly depth?: number
+  /** Restrict collection to elements intersecting the current viewport. Default false. */
+  readonly viewportOnly?: boolean
+}
+
+/** Count of controls a truncated observation omitted within one landmark region. */
+export interface BrowserOmittedRegion {
+  /** Landmark region the omitted controls live in: nav | header | main | aside | footer | dialog | other. */
+  readonly region: string
+  /** Number of omitted controls in this region and position. */
+  readonly count: number
+  /** Where the omitted controls sit relative to the current viewport. */
+  readonly position?: 'above fold' | 'below fold' | 'in viewport'
 }
 
 /**
@@ -622,6 +634,8 @@ export interface BrowserSnapshotResult {
    * caller must switch to a screenshot and coordinate input rather than conclude the page is empty.
    */
   readonly canvas?: boolean
+  /** Landmark-region counts of controls left out when the snapshot was truncated. */
+  readonly omittedRegions?: readonly BrowserOmittedRegion[]
 }
 
 /**
@@ -681,6 +695,8 @@ export interface BrowserA11yRequest {
   readonly selector?: string
   /** Maximum depth below the scoped root; omitted means unlimited. */
   readonly depth?: number
+  /** Restrict collection to nodes intersecting the current viewport. Default false. */
+  readonly viewportOnly?: boolean
 }
 
 /** The page's accessibility tree, flattened into a numbered node list. */
@@ -697,6 +713,8 @@ export interface BrowserA11yResult {
   readonly truncated: boolean
   /** Probe mutation generation captured atomically with these nodes, when available. */
   readonly mutationGeneration?: number
+  /** Landmark-region counts of nodes left out when the tree was truncated. */
+  readonly omittedRegions?: readonly BrowserOmittedRegion[]
 }
 
 /**
