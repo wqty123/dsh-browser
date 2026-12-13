@@ -147,6 +147,17 @@ export function isPrivateIntranetUrl(url: string): boolean {
   let host = parsed.hostname.toLowerCase().replace(/^\[|\]$/gu, '')
   if (host === 'localhost' || host.endsWith('.localhost')) return true
   if (/\.(?:local|lan|internal|intranet|corp|home)$/u.test(host)) return true
+  const mapped = host.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/u)
+  if (mapped?.[1] !== undefined) {
+    const octets = mapped[1].split('.').map(part => Number(part))
+    return ipv4Private(octets)
+  }
+  const mappedHex = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/u)
+  if (mappedHex !== null) {
+    const high = Number.parseInt(mappedHex[1], 16)
+    const low = Number.parseInt(mappedHex[2], 16)
+    return ipv4Private([high >> 8, high & 255, low >> 8, low & 255])
+  }
   if (host.includes(':')) {
     return host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')
   }
@@ -155,11 +166,6 @@ export function isPrivateIntranetUrl(url: string): boolean {
   if (ipv4 !== null) {
     const octets = ipv4.slice(1).map(part => Number(part))
     if (octets.every(part => part >= 0 && part <= 255)) return ipv4Private(octets)
-  }
-  const mapped = host.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/u)
-  if (mapped?.[1] !== undefined) {
-    const octets = mapped[1].split('.').map(part => Number(part))
-    return ipv4Private(octets)
   }
   return false
 }
@@ -256,7 +262,7 @@ p { margin: 0 0 12px; line-height: 1.5; color: color-mix(in srgb, CanvasText 78%
 .warning { border-color: #b26a00; }
 </style>
 </head>
-<body>
+<body data-dsh-target="${encodeURIComponent(options.targetUrl)}">
 <main>
 <h1>${escapeHtml(title)}</h1>
 <p>${escapeHtml(explanation)}</p>

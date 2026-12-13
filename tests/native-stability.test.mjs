@@ -142,6 +142,12 @@ test('main-frame load failures render a retry page and ERR_ABORTED is ignored', 
   const recovery = contents.loads.at(-1)
   contents.emit('did-navigate-in-page', {}, recovery + '#dsh-stability-retry', true)
   assert.equal(contents.loads.at(-1), 'https://missing.example.test/')
+
+  const entityUrl = 'https://missing.example.test/?q=%26lt%3B'
+  contents.emit('did-fail-load', {}, -105, 'net::ERR_NAME_NOT_RESOLVED', entityUrl, true)
+  const entityRecovery = contents.loads.at(-1)
+  contents.emit('did-navigate-in-page', {}, entityRecovery + '#dsh-stability-retry', true)
+  assert.equal(contents.loads.at(-1), entityUrl)
 })
 
 test('private certificate failures offer a session-scoped proceed path', () => {
@@ -328,8 +334,10 @@ test('private intranet classification is limited to local and private addresses'
     'https://100.100.0.8/',
     'https://device.local/',
     'https://[fd00::1]/',
+    'https://[::ffff:192.168.1.20]/',
   ]) assert.equal(isPrivateIntranetUrl(url), true, url)
   assert.equal(isPrivateIntranetUrl('https://[2001:4860:4860::8888]/'), false)
+  assert.equal(isPrivateIntranetUrl('https://[::ffff:8.8.8.8]/'), false)
   for (const url of [
     'https://example.com/',
     'https://172.32.0.8/',

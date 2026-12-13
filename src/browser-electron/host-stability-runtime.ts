@@ -403,7 +403,9 @@ export class ElectronStabilityRuntime {
     const pageTarget = this.recoveryPageTarget(url)
     const state = this.state(contents.id)
     const targetUrl = pageTarget ?? state.targetUrl
-    const canProceed = pageTarget === undefined ? state.canProceed : url.includes('dsh-stability-proceed')
+    const canProceed = pageTarget !== undefined
+      ? state.canProceed && state.targetUrl === pageTarget && url.includes('dsh-stability-proceed')
+      : state.canProceed
     if (action === 'proceed') {
       if (!canProceed || targetUrl === undefined) return
       const key = certificateTrustKey(targetUrl)
@@ -420,10 +422,8 @@ export class ElectronStabilityRuntime {
     if (!isStabilityPageUrl(url)) return undefined
     try {
       const html = decodeURIComponent(url.slice('data:text/html;charset=utf-8,'.length))
-      const match = html.match(/<p class="url">([^<]*)<\/p>/u)
-      return match?.[1]
-        ?.replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>')
-        .replaceAll('&quot;', '"').replaceAll('&#39;', "'")
+      const match = html.match(/<body data-dsh-target="([^"]+)"/u)
+      return match?.[1] === undefined ? undefined : decodeURIComponent(match[1])
     } catch {
       return undefined
     }
