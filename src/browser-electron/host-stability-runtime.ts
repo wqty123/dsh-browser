@@ -76,6 +76,7 @@ interface ContentsState {
   readonly targetUrl?: string
   readonly canProceed: boolean
   readonly unresponsiveAt?: number
+  readonly recoveryLoadPending?: boolean
 }
 
 interface PendingClose {
@@ -170,6 +171,7 @@ export class ElectronStabilityRuntime {
     contents.on('did-fail-load', (_event, ...args) => {
       this.didFailLoad(contents, numberValue(args[0]), text(args[1]), text(args[2]), booleanValue(args[3], true))
     })
+    contents.on('did-start-loading', () => this.didStartLoading(contents))
     contents.on('did-navigate', (_event, ...args) => {
       this.didCommitNavigation(contents, text(args[0]))
     })
@@ -298,8 +300,17 @@ export class ElectronStabilityRuntime {
   }
 
   private async confirmWindowClose(hostWindow: StabilityHostWindow): Promise<void> {
-    const probes = [...hostWindow.views.values()]
-      .map(view => view.webContentsView.webContents)
+    const contentsToProbe = new Set<StabilityWebContents>()
+    for (const view of hostWindow.views.values()) contentsToProbe.add(view.webContentsView.webContents)
+    for (const popups of this.popupsByOpener.values()) {
+      for (const popup of popups) {
+        if (popup.webContents !== hostWindow.window.webContents) {
+          const popupContext = this.contexts.get(popup.webContents.id)
+          if (popupContext?.windowId === hostWindow.windowId) contentsToProbe.add(popup.webContents)
+        }
+      }
+    }
+    const probes = [...contentsToProbe]
       .filter(contents => !contents.isDestroyed())
       .map(contents => this.probeBeforeUnload(contents))
     const dirty = (await Promise.all(probes)).some(result => result)
@@ -367,6 +378,21 @@ export class ElectronStabilityRuntime {
     this.writeState(contents.id, { targetUrl: url, canProceed: false })
   }
 
+  private didStartLoading(contents: StabilityWebContents): void {
+    const current = this.currentUrl(contents)
+    if (!isStabilityPageUrl(current)) return
+    const state = this.state(contents.id)
+    if (state.recoveryLoadPending === true) {
+      this.writeState(contents.id, { recoveryLoadPending: false })
+      return
+    }
+    const targetUrl = state.targetUrl
+    if (targetUrl === undefined) return
+    void contents.loadURL(targetUrl).catch(error => {
+      this.log(`stability reload navigation failed: ${String(error)}`)
+    })
+  }
+
   private didNavigateInPage(contents: StabilityWebContents, url: string, isMainFrame: boolean): void {
     if (!isMainFrame) return
     const action = stabilityActionFromUrl(url)
@@ -374,17 +400,33 @@ export class ElectronStabilityRuntime {
       this.didCommitNavigation(contents, url)
       return
     }
+    const pageTarget = this.recoveryPageTarget(url)
     const state = this.state(contents.id)
+    const targetUrl = pageTarget ?? state.targetUrl
+    const canProceed = pageTarget === undefined ? state.canProceed : url.includes('dsh-stability-proceed')
     if (action === 'proceed') {
-      if (!state.canProceed || state.targetUrl === undefined) return
-      const key = certificateTrustKey(state.targetUrl)
+      if (!canProceed || targetUrl === undefined) return
+      const key = certificateTrustKey(targetUrl)
       if (key === undefined) return
       this.trustedCertificates.add(key)
     }
-    if (state.targetUrl === undefined) return
-    void contents.loadURL(state.targetUrl).catch(error => {
+    if (targetUrl === undefined) return
+    void contents.loadURL(targetUrl).catch(error => {
       this.log(`stability recovery navigation failed: ${String(error)}`)
     })
+  }
+
+  private recoveryPageTarget(url: string): string | undefined {
+    if (!isStabilityPageUrl(url)) return undefined
+    try {
+      const html = decodeURIComponent(url.slice('data:text/html;charset=utf-8,'.length))
+      const match = html.match(/<p class="url">([^<]*)<\/p>/u)
+      return match?.[1]
+        ?.replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"').replaceAll('&#39;', "'")
+    } catch {
+      return undefined
+    }
   }
 
   private renderProcessGone(contents: StabilityWebContents, reason: string): void {
@@ -531,7 +573,11 @@ export class ElectronStabilityRuntime {
       readonly canProceed: boolean
     },
   ): void {
-    this.writeState(contents.id, { targetUrl: options.targetUrl, canProceed: options.canProceed })
+    this.writeState(contents.id, {
+      targetUrl: options.targetUrl,
+      canProceed: options.canProceed,
+      recoveryLoadPending: true,
+    })
     void contents.loadURL(stabilityPageDataUrl(options)).catch(error => {
       this.log(`stability page failed: ${String(error)}`)
     })
