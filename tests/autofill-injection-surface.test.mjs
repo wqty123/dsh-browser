@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+
+test('the in-page autofill script is injected only into sidebar guests and built-in Electron views', () => {
+  const guestRuntime = read('../src/host/guest-runtime.ts')
+  assert.match(guestRuntime, /autofillInpageScript\(\{ transport: 'postmessage'/, 'proxied sidebar guest embeds the autofill runtime')
+  const hostMain = read('../src/browser-electron/host-main.ts')
+  assert.match(hostMain, /addScriptToEvaluateOnNewDocument/, 'built-in Electron installs the script before navigation')
+  assert.match(hostMain, /Runtime\.addBinding/, 'built-in Electron listens for the autofill binding')
+  const bridge = read('../desktop-bridge/native-host-runtime.mjs')
+  for (const method of ['DshBrowser.armAutofill', 'DshBrowser.pollAutofill', 'DshBrowser.disarmAutofill']) {
+    assert.ok(bridge.includes(method), `native sidebar guests expose ${method}`)
+  }
+  // System Chrome / Edge never receive the dropdown: they ship their own password managers.
+  for (const carrier of ['../src/browser-electron/extension-browser.ts', '../src/browser-electron/system-browser.ts', '../src/browser-electron/system-browser-lifecycle.ts']) {
+    const body = read(carrier)
+    assert.equal(body.includes('autofillInpageScript'), false, `${carrier} never injects the in-page autofill runtime`)
+    assert.equal(body.includes('__dshBrowserAutofill'), false, `${carrier} never installs the autofill binding`)
+  }
+})
+
+test('the sidebar chrome answers autofill messages for both guest kinds', () => {
+  const presentation = read('../src/client/view/IframePresentation.ts')
+  assert.ok(presentation.includes("data?.type === 'dsh.browser.guest.autofill'"), 'proxied guest messages reach the controller')
+  assert.ok(presentation.includes('dsh.browser.guest.autofill.reply'), 'replies return into the guest document')
+  const body = read('../src/client/view/BrowserBody.tsx')
+  assert.ok(body.includes('DshBrowser.armAutofill'), 'native guests are armed')
+  assert.ok(body.includes('DshBrowser.pollAutofill'), 'native guest autofill events are polled')
+  assert.ok(body.includes('useNativeAutofill('), 'the native autofill controller runs')
+})
+
+test('the sidebar prompts cover save, update, and 2FA attach', () => {
+  const body = read('../src/client/view/BrowserBody.tsx')
+  for (const required of ['password.updatePrompt', 'OtpauthSetupBanner', 'otpauth.offerPrompt']) {
+    assert.ok(body.includes(required), required)
+  }
+})
+
+test('the electron toolbar carries the banner and the quick-fill key', () => {
+  const windows = read('../src/browser-electron/host-windows.ts')
+  for (const required of ['credential-banner', 'credential-fill', 'fillkey']) {
+    assert.ok(windows.includes(required), required)
+  }
+})

@@ -1,0 +1,621 @@
+/**
+ * In-page autofill dropdown script shared by the Sidebar guest proxy, native sidebar
+ * guests, and the built-in Electron browser. Embedded source, not executed in Node.
+ *
+ * Security invariant: the dropdown only ever receives non-secret metadata
+ * (`id`, `username`, `origin`, `matchKind`). Plaintext passwords are sent into the
+ * page exactly once, after the user explicitly picks an account, inside the one-shot
+ * fill reply. TOTP codes are display-only one-time codes the user reads anyway.
+ *
+ * The embedded source must not use template literals: it lives inside a TypeScript
+ * template literal, so backticks and '${' sequences would terminate or interpolate
+ * the outer literal.
+ * @module dsh-browser/browser/autofill-inpage-script
+ */
+
+export interface AutofillInpageOptions {
+  /** How the page talks to its host: embedder postMessage (proxied sidebar) or a CDP binding. */
+  readonly transport: 'postmessage' | 'binding'
+  /** Protocol token the host echoes; messages without it are ignored both ways. */
+  readonly token: string
+  /** Capture pipeline: 'none' (no capture), 'partial' (two-step pairing halves only), 'full' (Electron). */
+  readonly capture?: 'none' | 'partial' | 'full'
+  /**
+   * JS expression evaluated in-page producing an object merged into every outgoing
+   * message (e.g. document identity for the proxied guest). Inside the guest runtime
+   * closure `{ loadId, documentId }` resolves lexically.
+   */
+  readonly extras?: string
+  /** Guest proxy route; when the page is proxied, the real origin hides in its `u` parameter. */
+  readonly proxyRoute?: string
+}
+
+function embeddedSource(options: AutofillInpageOptions): string {
+  const token = JSON.stringify(options.token).replace(/</gu, '\\u003c')
+  const capture = JSON.stringify(options.capture ?? 'none')
+  const extras = options.extras ?? 'undefined'
+  const proxyRoute = JSON.stringify(options.proxyRoute ?? '').replace(/</gu, '\\u003c')
+  const postmessage = options.transport === 'postmessage'
+  return `(() => {
+  // Proxied sidebar guests are the chrome's direct iframe child (parent === top, but
+  // window !== top); native guests and Electron views are their own top-level document.
+  // Anything deeper is a nested embedder's document and must never see credentials.
+  const framingOk = ${postmessage ? 'parent === top' : 'window === window.top'};
+  if (!framingOk || window.__dshAutofillInpage) return;
+  window.__dshAutofillInpage = true;
+  const TOKEN = ${token};
+  const CAPTURE = ${capture};
+  const PROXY_ROUTE = ${proxyRoute};
+  const BINDING = '__dshBrowserAutofill';
+  const TYPE = 'dsh.browser.guest.autofill';
+  const REPLY_TYPE = 'dsh.browser.guest.autofill.reply';
+  const attempt = fn => { try { return fn(); } catch {} };
+  const extrasFn = () => { const value = (() => { try { return ${extras}; } catch { return undefined; } })(); return value !== null && typeof value === 'object' ? value : {}; };
+  let nextRequestId = 1;
+  const realUrl = () => {
+    try {
+      if (PROXY_ROUTE !== '') {
+        const here = new URL(location.href);
+        if (here.pathname === PROXY_ROUTE) {
+          const inner = here.searchParams.get('u');
+          if (inner) return new URL(inner).href;
+        }
+      }
+      return location.href;
+    } catch { return location.href; }
+  };
+  const realOrigin = () => { try { return new URL(realUrl()).origin; } catch { return ''; } };
+  const send = message => {
+    try {
+      const out = Object.assign({ token: TOKEN }, extrasFn(), message);
+      ${postmessage
+        ? `if (parent !== window) parent.postMessage(Object.assign({ type: TYPE }, out), '*');`
+        : `const binding = window[BINDING]; if (typeof binding === 'function') binding(JSON.stringify(out));`}
+    } catch {}
+  };
+
+  /* ---------- field classification ---------- */
+  const visible = input => input.getClientRects().length > 0;
+  const hintOf = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').toLowerCase();
+  const usableText = input => {
+    const type = String(input.type || 'text').toLowerCase();
+    return !input.disabled && !input.readOnly && !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file', 'range', 'color'].includes(type);
+  };
+  const otpGroup = input => {
+    const container = input.form || (typeof input.closest === 'function' && input.closest('div,section,fieldset,main')) || document;
+    if (!container || typeof container.querySelectorAll !== 'function') return undefined;
+    const boxes = [...container.querySelectorAll('input')].filter(box => box.maxLength === 1
+      && ['text', 'tel', 'number', ''].includes(String(box.type || 'text').toLowerCase())
+      && !box.disabled && !box.readOnly && visible(box));
+    return boxes.length >= 4 && boxes.length <= 8 && boxes.includes(input) ? boxes : undefined;
+  };
+  const isOtp = input => {
+    if (!usableText(input) || !visible(input)) return false;
+    const hint = hintOf(input);
+    if ((input.autocomplete || '').toLowerCase().includes('one-time-code')) return true;
+    if (otpGroup(input) !== undefined) return true;
+    const numeric = ['numeric', 'tel'].includes(String(input.inputMode || '').toLowerCase()) || ['tel', 'number'].includes(String(input.type || '').toLowerCase());
+    return numeric && /otp|totp|2fa|two-factor|two factor|verif|one-time|security[ -]?code|auth[ -]?code/.test(hint);
+  };
+  const classify = input => {
+    if (!(input instanceof HTMLInputElement) || input.disabled || input.readOnly || !visible(input)) return undefined;
+    const type = String(input.type || 'text').toLowerCase();
+    const ac = String(input.autocomplete || '').toLowerCase();
+    if (type === 'password') return ac.includes('new-password') ? 'new-password' : 'password';
+    if (isOtp(input)) return 'otp';
+    if (!usableText(input)) return undefined;
+    if (type === 'email' || ac.includes('username') || ac === 'email' || /user|email|account|login/.test(hintOf(input))) return 'username';
+    return undefined;
+  };
+  const scopeOf = control => {
+    let node = control;
+    for (let depth = 0; node && depth < 12; depth += 1) {
+      if (node.tagName === 'FORM') return node;
+      node = node.parentNode;
+    }
+    return document;
+  };
+  const inputsOf = scope => {
+    const root = scope && typeof scope.querySelectorAll === 'function' ? scope : document;
+    return [...root.querySelectorAll('input')].filter(input => input instanceof HTMLInputElement);
+  };
+  const usernameInputIn = scope => {
+    const inputs = inputsOf(scope).filter(usableText);
+    const hinted = input => /user|email|account|login/.test(hintOf(input));
+    let user = inputs.find(hinted) || inputs.find(input => String(input.type || '').toLowerCase() === 'email');
+    if (user === undefined && scope !== document) {
+      const outside = [...document.querySelectorAll('input')].filter(input => !inputsOf(scope).includes(input) && usableText(input));
+      user = outside.find(hinted) || outside[0];
+    }
+    return user;
+  };
+  const passwordInputsIn = scope => inputsOf(scope).filter(input => String(input.type || '').toLowerCase() === 'password' && !input.disabled && !input.readOnly && visible(input));
+  const setValue = (input, value) => {
+    try {
+      const proto = Object.getPrototypeOf(input);
+      const descriptor = Object.getOwnPropertyDescriptor(proto, 'value') || Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      descriptor.set.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    } catch { return false; }
+  };
+
+  /* ---------- shadow DOM dropdown ---------- */
+  let hostNode;
+  let shadow;
+  let listNode;
+  const ui = () => {
+    if (hostNode !== undefined && document.documentElement.contains(hostNode)) return { hostNode, shadow, listNode };
+    hostNode = document.createElement('div');
+    hostNode.setAttribute('data-dsh-autofill', '');
+    hostNode.style.cssText = 'position:fixed;z-index:2147483647;display:none;';
+    shadow = hostNode.attachShadow({ mode: 'open' });
+    const style = document.createElement('style');
+    style.textContent = '.box{font:13px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;background:#fff;color:#1f2328;border:1px solid rgba(31,35,40,.18);border-radius:8px;box-shadow:0 8px 24px rgba(31,35,40,.22);min-width:220px;max-width:340px;overflow:hidden;padding:4px}'
+      + '.row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+      + '.row.active,.row:hover{background:#eef2f7}'
+      + '.main{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}'
+      + '.sub{display:block;font-size:11px;color:#6a737d;overflow:hidden;text-overflow:ellipsis}'
+      + '.tag{font-size:10px;color:#57606a;border:1px solid #d0d7de;border-radius:8px;padding:0 6px;flex:none}'
+      + '.code{font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:1px}'
+      + '@media (prefers-color-scheme:dark){.box{background:#22252a;color:#e6e8eb;border-color:rgba(240,242,245,.2)}.row.active,.row:hover{background:#31363d}.sub{color:#9aa4b0}.tag{color:#9aa4b0;border-color:#474c54}}';
+    shadow.appendChild(style);
+    listNode = document.createElement('div');
+    listNode.className = 'box';
+    listNode.setAttribute('role', 'listbox');
+    shadow.appendChild(listNode);
+    (document.documentElement || document.body || document).appendChild(hostNode);
+    return { hostNode, shadow, listNode };
+  };
+  const dropdown = { open: false, input: undefined, kind: undefined, items: [], index: 0, requestId: 0, totpRequest: 0 };
+  const position = () => {
+    if (!dropdown.open || dropdown.input === undefined) return;
+    const rect = dropdown.input.getBoundingClientRect();
+    const parts = ui();
+    const top = Math.min(window.innerHeight - 8, rect.bottom + 4);
+    parts.hostNode.style.top = top + 'px';
+    parts.hostNode.style.left = Math.max(4, Math.min(window.innerWidth - 240, rect.left)) + 'px';
+  };
+  const closeDropdown = () => {
+    dropdown.open = false;
+    dropdown.items = [];
+    dropdown.input = undefined;
+    dropdown.kind = undefined;
+    if (hostNode !== undefined) hostNode.style.display = 'none';
+  };
+  const render = () => {
+    const parts = ui();
+    parts.listNode.textContent = '';
+    dropdown.items.forEach((item, positionIndex) => {
+      const row = document.createElement('div');
+      row.className = 'row' + (positionIndex === dropdown.index ? ' active' : '');
+      row.setAttribute('role', 'option');
+      const main = document.createElement('div');
+      main.className = 'main';
+      if (item.sort === 'account') {
+        main.textContent = item.username;
+        const sub = document.createElement('span');
+        sub.className = 'sub';
+        sub.textContent = item.origin;
+        main.appendChild(sub);
+      } else if (item.sort === 'totp') {
+        const code = document.createElement('span');
+        code.className = 'code';
+        code.textContent = item.code;
+        main.appendChild(code);
+        const sub = document.createElement('span');
+        sub.className = 'sub';
+        sub.textContent = item.username + ' · ' + String(item.remaining) + 's';
+        main.appendChild(sub);
+      } else {
+        main.textContent = item.label;
+        if (item.hint !== undefined) {
+          const sub = document.createElement('span');
+          sub.className = 'sub';
+          sub.textContent = item.hint;
+          main.appendChild(sub);
+        }
+      }
+      row.appendChild(main);
+      if (item.sort === 'account' && item.matchKind === 'related') {
+        const tag = document.createElement('span');
+        tag.className = 'tag';
+        tag.textContent = item.origin.replace(/^https?:\\/\\//, '');
+        row.appendChild(tag);
+      }
+      row.addEventListener('mousedown', event => {
+        event.preventDefault();
+        choose(item);
+      });
+      row.addEventListener('mousemove', () => {
+        if (dropdown.index !== positionIndex) { dropdown.index = positionIndex; render(); }
+      });
+      parts.listNode.appendChild(row);
+    });
+  };
+  const openDropdown = (input, kind, items, requestId) => {
+    if (items.length === 0) { closeDropdown(); return; }
+    const sameInput = dropdown.input === input && dropdown.open;
+    dropdown.open = true;
+    dropdown.input = input;
+    dropdown.kind = kind;
+    dropdown.items = items;
+    if (!sameInput || dropdown.index >= items.length) dropdown.index = 0;
+    dropdown.requestId = requestId;
+    const parts = ui();
+    parts.hostNode.style.display = 'block';
+    render();
+    position();
+  };
+
+  /* ---------- fill execution ---------- */
+  const fillLogin = (username, password, expectedOrigin) => {
+    try {
+      if (expectedOrigin !== '' && realOrigin() !== expectedOrigin) return;
+      const anchor = dropdown.input !== undefined && document.contains(dropdown.input) ? dropdown.input : undefined;
+      const scope = anchor !== undefined ? scopeOf(anchor) : document;
+      const passwords = passwordInputsIn(scope).length > 0 ? passwordInputsIn(scope) : passwordInputsIn(document);
+      if (passwords.length === 0) return;
+      const user = usernameInputIn(scope);
+      if (user !== undefined && username !== '') setValue(user, username);
+      for (const passwordInput of passwords.slice(0, 1)) {
+        setValue(passwordInput, password);
+        passwordInput.__dshBrowserAutofilled = true;
+        const corrected = event => {
+          if (event.isTrusted !== true) return;
+          delete passwordInput.__dshBrowserAutofilled;
+          passwordInput.removeEventListener('input', corrected, true);
+        };
+        passwordInput.addEventListener('input', corrected, true);
+      }
+    } catch {} finally { closeDropdown(); }
+  };
+  const fillOtp = code => {
+    try {
+      const digits = String(code || '').replace(/\\D/g, '');
+      if (digits === '') return;
+      const anchor = dropdown.input;
+      if (anchor !== undefined && document.contains(anchor)) {
+        const group = otpGroup(anchor);
+        if (group !== undefined) {
+          group.forEach((box, position) => {
+            setValue(box, digits[position] || '');
+            if (position < group.length - 1 && digits[position] !== undefined) group[Math.min(position + 1, group.length - 1)].focus();
+          });
+          if (digits.length >= group.length) group[group.length - 1].focus();
+          anchor.focus();
+          return;
+        }
+        setValue(anchor, digits);
+      }
+    } catch {} finally { closeDropdown(); }
+  };
+  const fillStrongPassword = password => {
+    try {
+      const anchor = dropdown.input;
+      if (anchor === undefined || !document.contains(anchor)) return;
+      const scope = scopeOf(anchor);
+      const fields = passwordInputsIn(scope);
+      const targets = fields.length > 0 ? fields : [anchor];
+      for (const field of targets.slice(0, 2)) setValue(field, password);
+    } catch {} finally { closeDropdown(); }
+  };
+
+  /* ---------- host replies ---------- */
+  const handle = data => {
+    try {
+      if (data === null || typeof data !== 'object' || data.token !== TOKEN) return;
+      if (data.kind === 'accounts') {
+        const input = dropdown.input;
+        if (input === undefined || !document.contains(input)) return;
+        const items = (Array.isArray(data.accounts) ? data.accounts : []).slice(0, 8)
+          .filter(entry => entry !== null && typeof entry === 'object' && typeof entry.id === 'string' && typeof entry.username === 'string')
+          .map(entry => ({ sort: 'account', id: entry.id, username: String(entry.username).slice(0, 200), origin: String(entry.origin || '').slice(0, 300), matchKind: entry.matchKind === 'related' ? 'related' : 'exact' }));
+        openDropdown(input, 'login', items, Number(data.requestId) || 0);
+        return;
+      }
+      if (data.kind === 'totp') {
+        const input = dropdown.input;
+        if (input === undefined || !document.contains(input)) return;
+        if (typeof data.code !== 'string' || data.code === '') { closeDropdown(); return; }
+        openDropdown(input, 'otp', [{ sort: 'totp', code: data.code, username: String(data.username || ''), remaining: Number(data.remaining) || 0 }], Number(data.requestId) || 0);
+        return;
+      }
+      if (data.kind === 'strong-password') {
+        if (typeof data.password === 'string' && data.password !== '') fillStrongPassword(data.password);
+        return;
+      }
+      if (data.kind === 'fill') {
+        if (typeof data.username === 'string' && typeof data.password === 'string') fillLogin(data.username, data.password, String(data.origin || ''));
+        return;
+      }
+      if (data.kind === 'dismiss') closeDropdown();
+    } catch {}
+  };
+  ${postmessage
+    ? `window.addEventListener('message', event => {
+    if (event.source !== parent) return;
+    const data = event.data;
+    if (data === null || typeof data !== 'object' || data.type !== REPLY_TYPE) return;
+    handle(data);
+  });`
+    : `window.__dshAutofillDeliver = payload => {
+    try {
+      const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+      handle(data);
+    } catch {}
+  };`}
+
+  /* ---------- choosing ---------- */
+  const choose = item => {
+    try {
+      if (item.sort === 'account') {
+        send({ kind: 'fill', id: item.id, requestId: nextRequestId++ });
+      } else if (item.sort === 'totp') {
+        fillOtp(item.code);
+      } else if (item.sort === 'strong') {
+        send({ kind: 'strong-password', requestId: nextRequestId++ });
+      }
+    } catch {}
+  };
+
+  /* ---------- focus and keyboard ---------- */
+  const queryFor = (input, kind) => {
+    if (kind === 'username' || kind === 'password') {
+      dropdown.input = input;
+      dropdown.open = dropdown.open && dropdown.input === input;
+      send({ kind: 'query', context: 'login', requestId: nextRequestId++ });
+      return;
+    }
+    if (kind === 'otp') {
+      dropdown.input = input;
+      send({ kind: 'query', context: 'otp', requestId: nextRequestId++ });
+      return;
+    }
+    if (kind === 'new-password') {
+      openDropdown(input, 'new-password', [{ sort: 'strong', label: 'Use strong password', hint: 'Generated locally, saved after sign-up' }], 0);
+    }
+  };
+  document.addEventListener('focusin', event => {
+    attempt(() => {
+      const input = event.target;
+      const kind = classify(input);
+      if (kind === undefined) { if (dropdown.input !== input) closeDropdown(); return; }
+      queryFor(input, kind);
+    });
+  }, true);
+  document.addEventListener('focusout', event => {
+    attempt(() => {
+      if (dropdown.input !== event.target) return;
+      setTimeout(() => {
+        if (document.activeElement !== dropdown.input) closeDropdown();
+      }, 180);
+    });
+  }, true);
+  document.addEventListener('keydown', event => {
+    attempt(() => {
+      if (!dropdown.open) return;
+      if (event.key === 'Escape') { closeDropdown(); event.preventDefault(); event.stopPropagation(); return; }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        dropdown.index = (dropdown.index + (event.key === 'ArrowDown' ? 1 : dropdown.items.length - 1)) % dropdown.items.length;
+        render();
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if ((event.key === 'Enter' || event.key === 'NumpadEnter') && dropdown.items[dropdown.index] !== undefined && dropdown.kind !== undefined) {
+        if (dropdown.kind === 'otp' || dropdown.kind === 'new-password' || dropdown.input === event.target) {
+          choose(dropdown.items[dropdown.index]);
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }
+    });
+  }, true);
+  document.addEventListener('scroll', () => { if (dropdown.open) position(); }, true);
+  window.addEventListener('resize', () => { if (dropdown.open) position(); });
+
+  /* ---------- TOTP countdown refresh ---------- */
+  setInterval(() => {
+    try {
+      if (!dropdown.open || dropdown.kind !== 'otp') return;
+      const item = dropdown.items[0];
+      if (item === undefined || item.sort !== 'totp') return;
+      item.remaining -= 1;
+      if (item.remaining <= 0) {
+        if (dropdown.input !== undefined) send({ kind: 'query', context: 'otp', requestId: nextRequestId++ });
+        return;
+      }
+      render();
+    } catch {}
+  }, 1000);
+
+  /* ---------- otpauth:// 2FA setup detection ---------- */
+  const seenOtpauth = new Set();
+  const scanOtpauth = () => {
+    try {
+      if (document.body === null) return;
+      const found = new Set();
+      const harvest = text => {
+        if (typeof text !== 'string' || text.indexOf('otpauth://') < 0) return;
+        const matches = text.match(/otpauth:\\/\\/totp\\/?[^\\s"'<>)]{1,400}/g) || [];
+        for (const match of matches.slice(0, 4)) found.add(match);
+      };
+      harvest((document.body.innerText || '').slice(0, 100000));
+      for (const anchor of [...document.querySelectorAll('a[href*="otpauth://"]')].slice(0, 10)) harvest(anchor.getAttribute('href'));
+      for (const input of [...document.querySelectorAll('input')].slice(0, 100)) harvest(input.value);
+      for (const uri of found) {
+        if (seenOtpauth.has(uri)) continue;
+        seenOtpauth.add(uri);
+        send({ kind: 'otpauth', uri });
+      }
+    } catch {}
+  };
+  let scanAt = 0;
+  const throttledScan = () => {
+    const now = Date.now();
+    if (now - scanAt < 2000) return;
+    scanAt = now;
+    scanOtpauth();
+  };
+  document.addEventListener('click', throttledScan, true);
+  document.addEventListener('keydown', throttledScan, true);
+  setTimeout(scanOtpauth, 1500);
+  setTimeout(scanOtpauth, 6000);
+
+  /* ---------- credential capture ---------- */
+  if (CAPTURE !== 'none') {
+    let intent;
+    let lastCapture = '';
+    const snapshot = scope => {
+      const inputs = inputsOf(scope);
+      const passwords = inputs.filter(input => String(input.type || '').toLowerCase() === 'password' && !input.disabled && !input.readOnly && input.value !== '');
+      const user = usernameInputIn(scope);
+      const username = String(user && user.value || '').trim();
+      if (passwords.length === 1) {
+        const password = passwords[0];
+        if (password.__dshBrowserAutofilled === true) return undefined;
+        const secret = String(password.value || '');
+        if (secret === '' || secret.length > 1024) return undefined;
+        if (username !== '' && username.length <= 512) return { sort: 'full', username, secret };
+        if (username === '') return { sort: 'password-only', secret };
+        return undefined;
+      }
+      if (passwords.length === 0 && username !== '' && username.length <= 512) {
+        const hinted = user !== undefined && (/user|email|account|login/.test(hintOf(user)) || ['username', 'email'].includes(String(user.autocomplete || '').toLowerCase()) || String(user.type || '').toLowerCase() === 'email');
+        if (hinted) return { sort: 'username-only', username };
+      }
+      return undefined;
+    };
+    const emit = snap => {
+      try {
+        const key = snap.sort + ':' + (snap.username || '') + ':' + snap.secret || '';
+        const now = Date.now();
+        if (lastCapture === key + '@' + Math.floor(now / 2000)) return;
+        lastCapture = key + '@' + Math.floor(now / 2000);
+        if (snap.sort === 'full') {
+          if (CAPTURE === 'full') send({ kind: 'capture', username: snap.username, password: snap.secret });
+          return;
+        }
+        if (snap.sort === 'username-only') send({ kind: 'capture-username', username: snap.username });
+        else if (snap.sort === 'password-only') send({ kind: 'capture-password', password: snap.secret });
+      } catch {}
+    };
+    const captureNow = (scope, stored) => {
+      try {
+        const snap = stored || snapshot(scope);
+        if (snap !== undefined) emit(snap);
+      } catch {}
+    };
+    const activator = target => {
+      let node = target;
+      for (let depth = 0; node && depth < 8; depth += 1) {
+        const tag = String(node.tagName || '').toUpperCase();
+        const type = String(node.type || '').toLowerCase();
+        const role = String((node.getAttribute && node.getAttribute('role')) || '').toLowerCase();
+        if (!(tag === 'BUTTON' || tag === 'A' || role === 'button' || (tag === 'INPUT' && ['submit', 'button', 'image'].includes(type)))) {
+          node = node.parentNode;
+          continue;
+        }
+        const label = [node.textContent, node.value, node.name, node.id, node.title, typeof node.className === 'string' ? node.className : '', node.getAttribute && node.getAttribute('aria-label')].join(' ').toLowerCase();
+        const confident = ['submit', 'image'].includes(type) || ['login', 'log in', 'signin', 'sign in', 'continue', 'next', 'submit', '\\u767b\\u5f55', '\\u767b\\u5165', '\\u767b\\u9646'].some(word => label.includes(word));
+        return { control: node, confident };
+      }
+      return undefined;
+    };
+    document.addEventListener('click', event => {
+      attempt(() => {
+        const activation = activator(event.composedPath && typeof event.composedPath === 'function' ? event.composedPath()[0] : event.target);
+        if (activation === undefined) return;
+        const snap = snapshot(scopeOf(activation.control));
+        if (snap !== undefined) intent = { snap, confident: activation.confident, at: Date.now() };
+      });
+    }, true);
+    document.addEventListener('keydown', event => {
+      attempt(() => {
+        if (!['Enter', 'NumpadEnter'].includes(String(event.key || ''))) return;
+        const target = event.target;
+        if (!['INPUT', 'TEXTAREA'].includes(String(target && target.tagName || '').toUpperCase())) return;
+        const snap = snapshot(scopeOf(target));
+        if (snap !== undefined) intent = { snap, confident: true, at: Date.now() };
+      });
+    }, true);
+    document.addEventListener('submit', event => {
+      attempt(() => {
+        if (event.isTrusted !== false) captureNow(event.target && event.target.tagName === 'FORM' ? event.target : document);
+        intent = undefined;
+      });
+    }, true);
+    attempt(() => {
+      const nativeSubmit = HTMLFormElement.prototype.submit;
+      HTMLFormElement.prototype.submit = function() {
+        try { captureNow(this); } catch {}
+        intent = undefined;
+        return nativeSubmit.call(this);
+      };
+    });
+    const bodyText = body => {
+      try {
+        if (typeof body === 'string') return body;
+        if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return body.toString();
+        if (typeof FormData !== 'undefined' && body instanceof FormData) return [...body.entries()].map(([, value]) => typeof value === 'string' ? value : '').join(' ');
+        if (typeof ArrayBuffer !== 'undefined' && body instanceof ArrayBuffer && typeof TextDecoder !== 'undefined') return new TextDecoder().decode(body);
+        if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(body) && typeof TextDecoder !== 'undefined') return new TextDecoder().decode(body);
+      } catch {}
+      return '';
+    };
+    const bodyConfirms = (body, snap) => {
+      const text = bodyText(body);
+      if (text === '') return false;
+      const encoded = value => {
+        const escaped = encodeURIComponent(value);
+        return [value, escaped, escaped.replace(/%20/g, '+')];
+      };
+      if (snap.secret !== undefined && encoded(snap.secret).some(value => value !== '' && text.includes(value))) return true;
+      return snap.username !== undefined && encoded(snap.username).some(value => value !== '' && text.includes(value));
+    };
+    const captureNetwork = (method, body) => {
+      try {
+        if (!['POST', 'PUT', 'PATCH'].includes(String(method || 'GET').toUpperCase())) return;
+        const current = intent;
+        if (current === undefined || Date.now() - current.at > 5000) return;
+        if (current.confident || bodyConfirms(body, current.snap)) {
+          intent = undefined;
+          captureNow(undefined, current.snap);
+        }
+      } catch {}
+    };
+    attempt(() => {
+      const nativeFetch = window.fetch;
+      if (typeof nativeFetch === 'function') {
+        window.fetch = function(input, init) {
+          try {
+            const body = init && init.body !== undefined ? init.body : (typeof Request !== 'undefined' && input instanceof Request ? input : undefined);
+            captureNetwork((init && init.method) || (typeof Request !== 'undefined' && input instanceof Request ? input.method : undefined) || 'GET', body);
+          } catch {}
+          return nativeFetch.apply(this, arguments);
+        };
+      }
+    });
+    attempt(() => {
+      const open = XMLHttpRequest.prototype.open;
+      const sendXhr = XMLHttpRequest.prototype.send;
+      const methods = new WeakMap();
+      XMLHttpRequest.prototype.open = function(method, url, ...args) {
+        methods.set(this, String(method || 'GET').toUpperCase());
+        return open.call(this, method, url, ...args);
+      };
+      XMLHttpRequest.prototype.send = function(...args) {
+        try { captureNetwork(methods.get(this) || 'GET', args[0]); } catch {}
+        return sendXhr.apply(this, args);
+      };
+    });
+  }
+})();`
+}
+
+/** In-page autofill dropdown + capture source for one injection surface. */
+export function autofillInpageScript(options: AutofillInpageOptions): string {
+  return embeddedSource(options)
+}

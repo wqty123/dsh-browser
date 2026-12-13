@@ -12,6 +12,7 @@ import type { TakeoverSummary } from '../../takeover-protocol.ts'
 import { sameReferenceDocument } from '../../reference-page.ts'
 import { childTabTargetUrl, dispatchChildTab } from '../browser/child-tabs.ts'
 import { discardCredentialCandidates, publishCredentialCandidate } from '../browser/credential-candidates.ts'
+import { handleAutofillMessage } from '../browser/autofill-controller.ts'
 import { reportReferenceCaptureFailure } from '../reference-intents.ts'
 import type { BrowserChildTabRequest } from '../../types.ts'
 import { isGuestProxyUrl } from '../browser/guest-proxy-url.ts'
@@ -114,6 +115,24 @@ export class IframePresentation implements BrowserPresentation {
       if (request.mode === 'native-opener' && targetUrl !== undefined) this.events.popupRequested?.(targetUrl)
       const result = dispatchChildTab(request, location.origin, url => { this.events.childRequested?.(url) })
       if (result.status === 'unsupported' && !(request.mode === 'native-opener' && targetUrl !== undefined)) this.events.capabilityFailed?.(result.code)
+      return
+    }
+    if (data?.type === 'dsh.browser.guest.autofill') {
+      if (this.owner !== undefined && data.loadId === this.loadId && data.documentId === this.documentId && typeof data.kind === 'string') {
+        const owner = this.owner
+        const pageId = this.pageId
+        const url = this.observedUrl
+        const element = this.element
+        void handleAutofillMessage({
+          owner,
+          pageId,
+          url,
+          token: 'sidebar-proxied',
+          deliver: message => {
+            try { element?.contentWindow?.postMessage({ type: 'dsh.browser.guest.autofill.reply', ...message }, '*') } catch { /* unloading document */ }
+          },
+        }, data as Record<string, unknown>).catch(() => {})
+      }
       return
     }
     if (data?.type === 'dsh.browser.guest.credentials.candidate') {

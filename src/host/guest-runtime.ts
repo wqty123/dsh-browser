@@ -2,6 +2,7 @@ import { guestReferenceHandlerScript } from '../browser-reference/page-script.ts
 import { guestStorageScript, type GuestStorageConfig } from './guest-storage-runtime.ts'
 import { guestCssRuntimeScript } from './guest-css-runtime.ts'
 import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../../assets/browser-policy.mjs'
+import { autofillInpageScript } from '../browser/autofill-inpage-script.ts'
 
 /** Early, self-contained interception for documents served from the guest proxy. */
 export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig, referrerPolicy = '', accessToken = ''): string {
@@ -836,5 +837,6 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       if (!attempt(() => prepareForm(this))) return submit.call(this);
     };
   });
+  ${autofillInpageScript({ transport: 'postmessage', token: 'sidebar-proxied', capture: 'partial', extras: '{ loadId, documentId }', proxyRoute: GUEST_ROUTE })}
 })();`;
 }

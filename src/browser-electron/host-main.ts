@@ -1,3 +1,4 @@
+import { ElectronAutofillHost } from './autofill-host.ts'
 import {
   assignments,
   CDP_VERSION,
@@ -11,6 +12,7 @@ import {
   revealViewInWindow,
   scheduleWindowClose,
   sendUserAction,
+  setCredentialToolbarHandler,
   setInteractiveCloseHandler,
   setRpcSocket,
   setWindowCloseHandler,
@@ -94,6 +96,36 @@ const stability = new ElectronStabilityRuntime({
   shell,
   sendUserAction,
   log: line => process.stderr.write(`[dsh-browser host] ${line}\n`),
+})
+
+const autofill = new ElectronAutofillHost({
+  evaluate: (viewId, expression) => {
+    const win = windowOfView(viewId)
+    const entry = win?.views.get(viewId)
+    if (entry === undefined) return
+    void entry.webContentsView.webContents.debugger.sendCommand('Runtime.evaluate', { expression, returnByValue: true }).catch(() => {})
+  },
+  showBanner: (windowId, banner) => {
+    const win = windows.get(windowId)
+    try { win?.toolbarView?.webContents.send('credential-banner', banner) } catch { /* toolbar not loaded */ }
+  },
+  log: line => process.stderr.write(`[dsh-browser host] ${line}\n`),
+})
+
+setCredentialToolbarHandler((win, action, payload) => {
+  if (action === 'credential-banner') {
+    void autofill.bannerAction(win.windowId, payload)
+    return true
+  }
+  if (action === 'credential-fill') {
+    const viewId = win.visibleViewId
+    const entry = viewId === undefined ? undefined : win.views.get(viewId)
+    if (viewId !== undefined && entry !== undefined) {
+      void autofill.fillActive({ viewId, windowId: win.windowId, url: entry.webContentsView.webContents.getURL() })
+    }
+    return true
+  }
+  return false
 })
 
 setInteractiveCloseHandler((win, viewId) => {
@@ -233,8 +265,30 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         const guard = webdriverGuardCommand()
         void view.webContents.debugger.sendCommand(guard.method, guard.params)
           .catch(() => { /* stealth parity is best-effort; see above */ })
+        // Zero-settings in-page autofill: installed before the first navigation so no
+        // document ever runs without it. Best-effort like the stealth guard.
+        const autofillInstall = autofill.install(viewId)
+        void (async () => {
+          try {
+            await view.webContents.debugger.sendCommand('Page.enable')
+            await view.webContents.debugger.sendCommand('Runtime.enable')
+            await view.webContents.debugger.sendCommand('Runtime.addBinding', { name: '__dshBrowserAutofill' })
+            await view.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: autofillInstall.source })
+          } catch { /* autofill is best-effort */ }
+        })()
         view.webContents.debugger.on('message', (_event, method, params) => {
           networkHistory.handleEvent(viewId, method, params)
+          if (method === 'Runtime.bindingCalled' && (params as { name?: unknown })?.name === '__dshBrowserAutofill') {
+            const payload = (params as { payload?: unknown }).payload
+            if (typeof payload === 'string' && payload.length < 65536) {
+              try {
+                const message = JSON.parse(payload) as Record<string, unknown>
+                if (message !== null && typeof message === 'object' && !Array.isArray(message)) {
+                  void autofill.handleMessage({ viewId, windowId: win.windowId, url: view.webContents.getURL() }, message)
+                }
+              } catch { /* malformed binding payloads are ignored */ }
+            }
+          }
         })
         // Metadata-only Network events: zero resource buffering keeps the CDP domain lightweight.
         await withTimeout(
@@ -301,6 +355,7 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         }
         assignments.delete(viewId)
         networkHistory.clear(viewId)
+        autofill.dropView(viewId)
         reply(msg.id, { ok: true })
         return
       }

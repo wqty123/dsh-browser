@@ -79,6 +79,14 @@ export function setWindowCloseHandler(handler: WindowCloseHandler): void {
   windowCloseHandler = handler
 }
 
+/** Credential banner / quick-fill actions are local to this child; host-main installs the handler. */
+type CredentialToolbarHandler = (win: HostWindow, action: string, payload: Record<string, unknown>) => boolean
+let credentialToolbarHandler: CredentialToolbarHandler | undefined
+
+export function setCredentialToolbarHandler(handler: CredentialToolbarHandler): void {
+  credentialToolbarHandler = handler
+}
+
 // ---------------------------------------------------------------------------
 // Toolbar: a small HTML strip (address bar, back/forward/reload, tab strip)
 // rendered in its own WebContentsView on top of every window. It talks to
@@ -91,6 +99,7 @@ contextBridge.exposeInMainWorld('bridge', {
   post: (action, payload) => ipcRenderer.send('toolbar-action', action, payload),
   onTabs: cb => ipcRenderer.on('tabs', (_e, payload) => cb(payload)),
   onError: cb => ipcRenderer.on('user-action-error', (_e, text) => cb(text)),
+  onBanner: cb => ipcRenderer.on('credential-banner', (_e, payload) => cb(payload)),
 })
 `
 
@@ -119,6 +128,11 @@ button.tool:hover { background: rgba(255,255,255,.12); }
 .tab .x:hover { background: rgba(255,255,255,.25); }
 #err { height: 0; overflow: hidden; font-size: 11px; color: #ff9090; padding: 0 8px; transition: height .15s; }
 #err.show { height: 17px; }
+#banner { display: none; align-items: center; gap: 6px; padding: 3px 8px; font-size: 11px; background: rgba(74,144,217,.16); }
+#banner.show { display: flex; }
+#banner .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#banner button { background: rgba(255,255,255,.14); border: none; color: inherit; border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 11px; }
+#banner button:hover { background: rgba(255,255,255,.28); }
 </style>
 </head>
 <body>
@@ -127,9 +141,11 @@ button.tool:hover { background: rgba(255,255,255,.12); }
     <button class="tool" id="fwd" title="Forward">&#9654;</button>
     <button class="tool" id="reload" title="Reload">&#10227;</button>
     <input id="addr" placeholder="Search or enter address" spellcheck="false">
+    <button class="tool" id="fillkey" title="Fill saved sign-in">&#128273;</button>
     <button class="tool" id="newtab" title="New tab">&#43;</button>
   </div>
   <div class="strip" id="strip"></div>
+  <div id="banner"><span class="text" id="bannertext"></span><button id="bannerok"></button><button id="bannerno">Not now</button></div>
   <div id="err"></div>
 <script>
 // The body runs inside an IIFE on purpose. The preload above exposes
@@ -191,6 +207,34 @@ tb.onTabs(payload => {
   if (act && document.activeElement !== addr) addr.value = act.url || ''
 })
 tb.onError(text => showErr(text))
+document.getElementById('fillkey').onclick = () => post('credential-fill')
+const bannerBox = document.getElementById('banner')
+const bannerText = document.getElementById('bannertext')
+const bannerOk = document.getElementById('bannerok')
+let bannerId = ''
+tb.onBanner(payload => {
+  if (!payload || typeof payload.id !== 'string') {
+    bannerId = ''
+    bannerBox.classList.remove('show')
+    return
+  }
+  bannerId = payload.id
+  const origin = String(payload.origin || '')
+  const username = String(payload.username || '')
+  if (payload.kind === 'update') {
+    bannerText.textContent = 'Update the saved password for ' + username + ' on ' + origin + '?'
+    bannerOk.textContent = 'Update'
+  } else if (payload.kind === 'otpauth') {
+    bannerText.textContent = 'Attach two-factor codes to the saved login for ' + origin + '?'
+    bannerOk.textContent = 'Attach 2FA'
+  } else {
+    bannerText.textContent = 'Save the password for ' + username + ' on ' + origin + '?'
+    bannerOk.textContent = 'Save'
+  }
+  bannerBox.classList.add('show')
+})
+bannerOk.onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'confirm' }) }
+document.getElementById('bannerno').onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'dismiss' }) }
 })()
 </script>
 </body>
@@ -311,7 +355,14 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
     case 'reload':
       sendUserAction({ type: 'reload', windowId })
       return
+    // Credential banner answers and the quick-fill key are local to this child:
+    // they never reach the parent's session model.
+    case 'credential-banner':
+    case 'credential-fill':
+      credentialToolbarHandler?.(win, action, payload)
+      return
     default:
+      if (credentialToolbarHandler?.(win, action, payload) === true) return
       process.stderr.write(`[dsh-browser host] unknown toolbar action: ${action}\n`)
   }
 }
