@@ -36,7 +36,7 @@ test('every operation the child handles is in the manifest', () => {
   const handled = caseLabels(['src/browser-electron/host-main.ts', 'src/browser-electron/host-windows.ts'])
   const listed = new Set(RPC_OPS)
   // The toolbar routes its own actions through the same switch shape; those are not RPC ops.
-  const toolbar = new Set(['navigate', 'new-tab', 'activate', 'close', 'back', 'forward', 'reload', 'stop', 'toggle-mute', 'show-download', 'autocomplete-overlay', 'reopen-closed-tab', 'find-open', 'find-query', 'find-step', 'find-close', 'credential-banner', 'credential-fill'])
+  const toolbar = new Set(['navigate', 'new-tab', 'activate', 'close', 'back', 'forward', 'reload', 'stop', 'toggle-mute', 'show-download', 'autocomplete-overlay', 'reopen-closed-tab', 'find-open', 'find-query', 'find-step', 'find-close', 'credential-banner', 'credential-fill', 'credential-banner-overlay'])
   const unlisted = handled.filter(op => !listed.has(op) && !toolbar.has(op))
   assert.deepEqual(unlisted, [], `handled by the child but absent from the manifest: ${unlisted.join(', ')}`)
 })

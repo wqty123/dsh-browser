@@ -394,6 +394,7 @@ if (tb.onBanner) tb.onBanner(payload => {
   if (!payload || typeof payload.id !== 'string') {
     bannerId = ''
     bannerBox.classList.remove('show')
+    post('credential-banner-overlay', { open: false })
     return
   }
   bannerId = payload.id
@@ -410,9 +411,11 @@ if (tb.onBanner) tb.onBanner(payload => {
     bannerOk.textContent = 'Save'
   }
   bannerBox.classList.add('show')
+  post('credential-banner-overlay', { open: true })
 })
-bannerOk.onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'confirm' }) }
-document.getElementById('bannerno').onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'dismiss' }) }
+const closeBanner = () => { bannerBox.classList.remove('show'); post('credential-banner-overlay', { open: false }) }
+bannerOk.onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'confirm' }); closeBanner() }
+document.getElementById('bannerno').onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'dismiss' }); closeBanner() }
 tb.onError(text => showErr(text))
 if (tb.onFind) tb.onFind(renderFindState)
 })()

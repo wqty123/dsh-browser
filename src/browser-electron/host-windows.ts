@@ -16,6 +16,7 @@ export { MAX_DOWNLOAD_BYTES } from './page-download.ts'
 
 /** Toolbar height in CSS px: nav row + tab strip. Page views sit below it. */
 export const TOOLBAR_HEIGHT = 64
+export const TOOLBAR_BANNER_HEIGHT = 24
 
 /** Temporary dropdown overlay height while history autocomplete is open. */
 export const TOOLBAR_OVERLAY_HEIGHT = 176
@@ -50,6 +51,7 @@ export interface HostWindow {
   closeTimer: ReturnType<typeof setTimeout> | undefined
   /** Whether the autocomplete dropdown is temporarily overlaying the page. */
   toolbarOverlayOpen: boolean
+  credentialBannerOpen?: boolean
   /** Recently closed restorable tab URLs, newest first. */
   closedTabs: string[]
   /** Current in-page find bar state. */
@@ -393,6 +395,14 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
       }
       return
     }
+    case 'credential-banner-overlay': {
+      const open = payload.open === true
+      if (win.credentialBannerOpen !== open) {
+        win.credentialBannerOpen = open
+        layoutWindow(win)
+      }
+      return
+    }
     case 'autocomplete-overlay': {
       const open = payload.open === true
       if (win.toolbarOverlayOpen !== open) {
@@ -546,7 +556,7 @@ export function layoutWindow(win: HostWindow): void {
     const size = win.window.getContentSize() ?? [0, 0]
     const width = size[0] ?? 0
     const height = size[1] ?? 0
-    try { win.toolbarView?.setBounds({ x: 0, y: 0, width, height: TOOLBAR_HEIGHT + (win.toolbarOverlayOpen ? TOOLBAR_OVERLAY_HEIGHT : 0) }) } catch { /* destroyed */ }
+    try { win.toolbarView?.setBounds({ x: 0, y: 0, width, height: TOOLBAR_HEIGHT + (win.toolbarOverlayOpen ? TOOLBAR_OVERLAY_HEIGHT : 0) + (win.credentialBannerOpen ? TOOLBAR_BANNER_HEIGHT : 0) }) } catch { /* destroyed */ }
     for (const v of win.views.values()) {
       try { v.webContentsView.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width, height: Math.max(0, height - TOOLBAR_HEIGHT) }) } catch { /* destroyed */ }
     }
