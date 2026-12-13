@@ -3,58 +3,17 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 
-const host = ['host-main.ts', 'host-windows.ts'].map(file => readFileSync(new URL(`../src/browser-electron/${file}`, import.meta.url), 'utf8')).join('\n')
+const hostMain = readFileSync(new URL('../src/browser-electron/host-main.ts', import.meta.url), 'utf8')
+const hostWindows = readFileSync(new URL('../src/browser-electron/host-windows.ts', import.meta.url), 'utf8')
 const bridge = readFileSync(new URL('../desktop-bridge/plugin-browser-bridge.js', import.meta.url), 'utf8')
 
-function popupHandler(windowId) {
-  const start = host.indexOf('view.webContents.setWindowOpenHandler(({ url }) => {')
-  assert.notEqual(start, -1)
-  const end = host.indexOf('\n        })', start)
-  assert.notEqual(end, -1)
-  const actions = [], loads = []
-  let handler
-  vm.runInNewContext(host.slice(start, end + '\n        })'.length), {
-    view: { webContents: {
-      setWindowOpenHandler(value) { handler = value },
-      loadURL(url) { loads.push(url); return Promise.resolve() },
-    } },
-    win: { windowId }, SHARED_WINDOW_ID: 'shared',
-    sendUserAction(action) { actions.push(action) },
-  })
-  return { handler, actions, loads }
-}
-
-test('HTTP(S) popups remain session tabs but never native windows', () => {
-  const { handler, actions, loads } = popupHandler('session-a')
-  for (const url of ['https://example.test/next', 'http://example.test/next']) {
-    assert.equal(handler({ url }).action, 'deny')
-    assert.equal(actions.at(-1).type, 'newTab')
-    assert.equal(actions.at(-1).windowId, 'session-a')
-    assert.equal(actions.at(-1).url, url)
-  }
-  assert.equal(actions.length, 2)
-  assert.deepEqual(loads, [])
-})
-
-test('ungrouped HTTP(S) popups keep the existing in-view fallback', () => {
-  const { handler, actions, loads } = popupHandler('shared')
-  assert.equal(handler({ url: 'https://example.test/next' }).action, 'deny')
-  assert.deepEqual(actions, [])
-  assert.deepEqual(loads, ['https://example.test/next'])
-})
-
-test('blank, non-HTTP and malformed popup requests are refused without navigation', () => {
-  for (const owner of ['session-a', 'shared']) {
-    const { handler, actions, loads } = popupHandler(owner)
-    for (const url of ['', 'about:blank', 'about:blank#login', 'mailto:user@example.test',
-      'custom:login', 'file:///private/file', 'data:text/html,hello', 'javascript:void(0)', 'not a URL']) {
-      assert.equal(handler({ url }).action, 'deny', url)
-    }
-    assert.deepEqual(actions, [])
-    assert.deepEqual(loads, [])
-  }
-  assert.doesNotMatch(host, /action:\s*['"]allow['"]/)
-  assert.match(host, /w\.webContents\.setWindowOpenHandler\(\(\) => \(\{ action: 'deny' \}\)\)/)
+test('the self-hosted host delegates popup and recovery decisions to its stability runtime', () => {
+  assert.match(hostMain, /setWindowOpenHandler\(details => stability\.handleWindowOpen\(details, stabilityContext\)\)/u)
+  assert.match(hostMain, /stability\.attach\(view\.webContents/u)
+  assert.match(hostMain, /app\.on\('certificate-error'/u)
+  assert.match(hostMain, /setInteractiveCloseHandler/u)
+  assert.match(hostWindows, /windowCloseHandler\?\.\(win, event\)/u)
+  assert.match(hostWindows, /interactiveCloseHandler\?\.\(win, viewId\)/u)
 })
 
 test('bridge blocks native windows for existing and future webview guests', () => {

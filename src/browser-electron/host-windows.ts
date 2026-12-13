@@ -65,6 +65,20 @@ export function setRpcSocket(socket: import('node:net').Socket | undefined): voi
   rpcSocket = socket
 }
 
+/** Interactive close hooks installed by host-main once its stability runtime exists. */
+type InteractiveCloseHandler = (win: HostWindow, viewId: string) => boolean
+type WindowCloseHandler = (win: HostWindow, event: { preventDefault(): void }) => boolean
+let interactiveCloseHandler: InteractiveCloseHandler | undefined
+let windowCloseHandler: WindowCloseHandler | undefined
+
+export function setInteractiveCloseHandler(handler: InteractiveCloseHandler): void {
+  interactiveCloseHandler = handler
+}
+
+export function setWindowCloseHandler(handler: WindowCloseHandler): void {
+  windowCloseHandler = handler
+}
+
 // ---------------------------------------------------------------------------
 // Toolbar: a small HTML strip (address bar, back/forward/reload, tab strip)
 // rendered in its own WebContentsView on top of every window. It talks to
@@ -282,9 +296,12 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
     case 'activate':
       sendUserAction({ type: 'activateTab', windowId, viewId: String(payload.viewId ?? '') })
       return
-    case 'close':
-      sendUserAction({ type: 'closeTab', windowId, viewId: String(payload.viewId ?? '') })
+    case 'close': {
+      const viewId = String(payload.viewId ?? '')
+      if (interactiveCloseHandler?.(win, viewId) === true) return
+      sendUserAction({ type: 'closeTab', windowId, viewId })
       return
+    }
     case 'back':
       sendUserAction({ type: 'back', windowId })
       return
@@ -348,6 +365,9 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
     }
   })
   const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined }
+  w.on('close', event => {
+    windowCloseHandler?.(win, event)
+  })
   // Keep every view (and the toolbar) filling the window as the human
   // resizes it; otherwise pages stay at their original size and break.
   w.on('resize', () => layoutWindow(win))
