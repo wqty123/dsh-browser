@@ -89,9 +89,7 @@ async function extractPdfTextInWorker(bytes: Uint8Array, options: { maxChars: nu
     if (pdf !== undefined) await pdf.loadingTask.destroy().catch(() => undefined)
   }
   const text = pages.join('\n\n')
-  const scannedPdf = !encrypted && !parseFailed && pageCount > 0 && (
-    embeddedTextLength < 30 || embeddedTextLength / Math.max(1, extractedPages) < 10
-  )
+  const scannedPdf = !encrypted && !parseFailed && pageCount > 0 && embeddedTextLength === 0
   return {
     text: scannedPdf || encrypted || parseFailed ? '' : text,
     pageCount,
