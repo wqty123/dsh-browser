@@ -10,6 +10,7 @@
  *
  * Inject {@link OBSERVATION_PRIORITY_SOURCE} into a page script, then use
  * `__dshObsClimb(el)`, `__dshObsViewport(rect, vw, vh)`,
+ * `__dshObsClip(el, rect)`,
  * `__dshObsSelect(candidates, budget, viewportOnly)` and
  * `__dshObsOmitted(omitted)`. No backticks or template interpolations may appear
  * in the source string: it is embedded inside other template literals.
@@ -48,6 +49,43 @@ function __dshObsClimb(el) {
   }
   const chrome = landmark !== null && landmark !== 'main' && landmark !== 'dialog' && !inMainDialog
   return { landmark: landmark || 'other', chrome }
+}
+function __dshObsClip(el, rect) {
+  // Intersect an element's box with the clip boxes of its scroll/clipping ancestors.
+  // getBoundingClientRect is layout geometry only: a control inside an overflow-hidden
+  // container scrolled out of view keeps a perfectly visible-looking rectangle, so
+  // viewport classification and visibility filtering must measure the clipped box.
+  let x1 = rect.x
+  let y1 = rect.y
+  let x2 = rect.x + rect.width
+  let y2 = rect.y + rect.height
+  let node = el.parentElement
+  if (!node) {
+    const root = typeof el.getRootNode === 'function' ? el.getRootNode() : null
+    node = root && root.nodeType === 11 ? root.host : null
+  }
+  for (let depth = 0; node && depth < 100; depth += 1) {
+    const style = getComputedStyle(node)
+    const ox = style.overflowX
+    const oy = style.overflowY
+    if (ox !== 'visible' || oy !== 'visible') {
+      const clip = node.getBoundingClientRect()
+      // Overflow clipping applies inside the padding box; the border width is small
+      // enough that using the border box here only overestimates the clip by a few px.
+      if (x1 < clip.x) x1 = clip.x
+      if (y1 < clip.y) y1 = clip.y
+      if (x2 > clip.x + clip.width) x2 = clip.x + clip.width
+      if (y2 > clip.y + clip.height) y2 = clip.y + clip.height
+      if (x2 - x1 <= 0 || y2 - y1 <= 0) return { x: x1, y: y1, width: 0, height: 0 }
+    }
+    let parent = node.parentElement
+    if (!parent) {
+      const root = typeof node.getRootNode === 'function' ? node.getRootNode() : null
+      parent = root && root.nodeType === 11 ? root.host : null
+    }
+    node = parent
+  }
+  return { x: x1, y: y1, width: Math.max(0, x2 - x1), height: Math.max(0, y2 - y1) }
 }
 function __dshObsViewport(a, vw, vh) {
   const inView = a.w > 0 && a.h > 0 && a.x < vw && a.x + a.w > 0 && a.y < vh && a.y + a.h > 0

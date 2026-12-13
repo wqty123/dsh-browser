@@ -320,7 +320,17 @@ export abstract class ProviderObservation extends ProviderNavigation {
         const label = (el.getAttribute('aria-label') || el.placeholder || el.textContent || imageAlt
           || (el.tagName === 'INPUT' && String(el.type || '').toLowerCase() === 'password' ? '' : el.value) || el.name || el.id || '').toString().replace(/\\s+/g, ' ').trim().slice(0, ${String(SNAPSHOT_LABEL_MAX)})
         if (!label && kind !== 'link') continue
-        const a = absRect(el, el.ownerDocument, r)
+        let a = absRect(el, el.ownerDocument, r)
+        if (classifyNeeded) {
+          // Layout geometry ignores scroll-container clipping: a control inside an
+          // overflow-hidden container scrolled out of view still reports a perfectly
+          // visible-looking box. Measure the clipped box so viewport classification
+          // (and the coordinates a click would land on) match what the user sees.
+          const clipped = __dshObsClip(el, r)
+          a = clipped.width > 0 && clipped.height > 0
+            ? absRect(el, el.ownerDocument, clipped)
+            : { x: a.x, y: a.y, w: 0, h: 0 }
+        }
         const candidate = { el, inFrame, kind, label, a, scanIndex, inView: true, near: true, position: 'in viewport', landmark: 'other', chrome: false }
         if (classifyNeeded) {
           const vp = __dshObsViewport(a, vw, vh)
@@ -618,8 +628,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
         }
         return d
       }
-      const absRect = (el, doc) => {
-        const r = el.getBoundingClientRect()
+      const absRect = (el, doc, rect) => {
+        const r = rect || el.getBoundingClientRect()
         let x = r.x, y = r.y
         let d = doc
         while (d && d.defaultView && d.defaultView.frameElement) {
@@ -672,8 +682,17 @@ export abstract class ProviderObservation extends ProviderNavigation {
         if (role === 'none' || role === 'presentation' || role === 'generic') return
         const name = nameOf(el, role)
         if (!name && !ACTIONABLE.has(role)) return
-        const a = absRect(el, el.ownerDocument)
+        const rawRect = el.getBoundingClientRect()
+        let a = absRect(el, el.ownerDocument, rawRect)
         if (!includeHidden && !visible(el, a)) return
+        if (scopeSelector === '' || viewportOnly) {
+          // Same clipping correction as the snapshot collector: viewport classification
+          // must measure the box the scroll containers leave visible, not layout geometry.
+          const clipped = __dshObsClip(el, rawRect)
+          a = clipped.width > 0 && clipped.height > 0
+            ? absRect(el, el.ownerDocument, clipped)
+            : { x: a.x, y: a.y, w: 0, h: 0 }
+        }
         emitted.add(el)
         candidates.push({
           el,
