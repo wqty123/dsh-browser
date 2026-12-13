@@ -8,8 +8,10 @@ test('the in-page autofill script is injected only into sidebar guests and built
   const guestRuntime = read('../src/host/guest-runtime.ts')
   assert.match(guestRuntime, /autofillInpageScript\(\{ transport: 'postmessage'/, 'proxied sidebar guest embeds the autofill runtime')
   const hostMain = read('../src/browser-electron/host-main.ts')
-  assert.match(hostMain, /addScriptToEvaluateOnNewDocument/, 'built-in Electron installs the script before navigation')
-  assert.match(hostMain, /Runtime\.addBinding/, 'built-in Electron listens for the autofill binding')
+  assert.ok(hostMain.includes('autofill.attachView('), 'built-in Electron installs the script before navigation')
+  const electronHost = read('../src/browser-electron/autofill-host.ts')
+  assert.match(electronHost, /addScriptToEvaluateOnNewDocument/, 'the Electron autofill host ships the new-document script')
+  assert.match(electronHost, /Runtime\.addBinding/, 'the Electron autofill host listens for the autofill binding')
   const bridge = read('../desktop-bridge/native-host-runtime.mjs')
   for (const method of ['DshBrowser.armAutofill', 'DshBrowser.pollAutofill', 'DshBrowser.disarmAutofill']) {
     assert.ok(bridge.includes(method), `native sidebar guests expose ${method}`)

@@ -50,6 +50,49 @@ function originOf(url: string): string | undefined {
   } catch { return undefined }
 }
 
+export interface ElectronShellDeps {
+  /** Resolve one view's webContents by id (undefined when the view is gone). */
+  readonly viewContents: (viewId: string) => { readonly debugger: { readonly sendCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown> } } | undefined
+  /** Push one banner object (or null) to a window's toolbar webContents. */
+  readonly toolbarSend: (windowId: string, channel: string, banner: Record<string, unknown> | null) => void
+  readonly log?: (line: string) => void
+}
+
+/** Wire the autofill host against the child process's view/window lookup. */
+export function wireElectronAutofill(shellDeps: ElectronShellDeps): ElectronAutofillHost {
+  return new ElectronAutofillHost({
+    evaluate: (viewId, expression) => {
+      const contents = shellDeps.viewContents(viewId)
+      if (contents !== undefined) void contents.debugger.sendCommand('Runtime.evaluate', { expression, returnByValue: true }).catch(() => {})
+    },
+    showBanner: (windowId, banner) => shellDeps.toolbarSend(windowId, 'credential-banner', banner),
+    ...(shellDeps.log === undefined ? {} : { log: shellDeps.log }),
+  })
+}
+
+interface ToolbarWindowLike {
+  readonly windowId: string
+  readonly visibleViewId: string | undefined
+  readonly views: ReadonlyMap<string, { readonly webContentsView: { readonly webContents: { readonly getURL: () => string } } }>
+}
+
+/** Toolbar 'credential-banner' answers and the quick-fill key, local to the child process. */
+export function autofillToolbarAction(host: ElectronAutofillHost, win: ToolbarWindowLike, action: string, payload: Record<string, unknown>): boolean {
+  if (action === 'credential-banner') {
+    void host.bannerAction(win.windowId, payload)
+    return true
+  }
+  if (action === 'credential-fill') {
+    const viewId = win.visibleViewId
+    const entry = viewId === undefined ? undefined : win.views.get(viewId)
+    if (viewId !== undefined && entry !== undefined) {
+      void host.fillActive({ viewId, windowId: win.windowId, url: entry.webContentsView.webContents.getURL() })
+    }
+    return true
+  }
+  return false
+}
+
 export class ElectronAutofillHost {
   private readonly deps: Required<Omit<AutofillHostDeps, 'log' | 'openVault'>> & { readonly openVault: () => Promise<CredentialVault>; readonly log: (line: string) => void }
   private readonly tokens = new Map<string, string>()
@@ -73,6 +116,31 @@ export class ElectronAutofillHost {
       this.tokens.set(viewId, token)
     }
     return { source: autofillInpageScript({ transport: 'binding', token, capture: 'full' }), token }
+  }
+
+  /** CDP install of the in-page script into one view, best-effort like the stealth guard. */
+  attachView(viewId: string, sendCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown>): void {
+    const install = this.install(viewId)
+    void (async () => {
+      try {
+        await sendCommand('Page.enable')
+        await sendCommand('Runtime.enable')
+        await sendCommand('Runtime.addBinding', { name: '__dshBrowserAutofill' })
+        await sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: install.source })
+      } catch { /* autofill is best-effort */ }
+    })()
+  }
+
+  /** Route one CDP debugger event; returns true when it carried an autofill binding call. */
+  handleDebuggerEvent(context: AutofillViewContext, method: string, params: unknown): boolean {
+    if (method !== 'Runtime.bindingCalled' || (params as { name?: unknown } | null)?.name !== '__dshBrowserAutofill') return false
+    const payload = (params as { payload?: unknown }).payload
+    if (typeof payload !== 'string' || payload.length >= 65536) return true
+    try {
+      const message = JSON.parse(payload) as Record<string, unknown>
+      if (message !== null && typeof message === 'object' && !Array.isArray(message)) void this.handleMessage(context, message)
+    } catch { /* malformed binding payloads are ignored */ }
+    return true
   }
 
   dropView(viewId: string): void {
