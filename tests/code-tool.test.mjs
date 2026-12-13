@@ -424,6 +424,28 @@ test('dsh_browser_do returns compact post-action refs without an explicit snapsh
   assert.match(value.log[0].detail, /refs e1 new button "Go"/)
 })
 
+test('dsh_browser_do does not hoist stale refs across an explicit snapshot', async () => {
+  let generation = 0
+  const { tools, exec } = mount({
+    execute: async () => {
+      generation += 1
+      return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, generation, 100]) }
+    },
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'click', target: 'Go' }, { action: 'snapshot' }],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.equal(value.log[0].pageChanged, true, 'the click still produces an effect receipt')
+  assert.equal('state' in value, false, 'the explicit snapshot replaces the ref generation instead of leaving stale hoisted refs')
+})
+
 test('dsh_browser_do coalesces intermediate form-mutation probes and hoists final refs', async () => {
   let fingerprints = 0
   let urlReads = 0
