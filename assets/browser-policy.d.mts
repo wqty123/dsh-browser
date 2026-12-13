@@ -52,6 +52,7 @@ export const PREVIEW_SESSIONS_ROUTE: string
 export const BRIDGE_STATUS_ROUTE: string
 export const GUEST_ROUTE: string
 export const GUEST_ACCESS_ROUTE: string
+export const GUEST_DOCUMENT_ROUTE: string
 export const GUEST_ACCESS_REVOKE_ROUTE: string
 export const GUEST_ACCESS_PARAM: string
 export const GUEST_DOWNLOAD_PARAM: string

@@ -5,7 +5,7 @@ import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../../ass
 import { autofillInpageScript } from '../browser/autofill-inpage-script.ts'
 
 /** Early, self-contained interception for documents served from the guest proxy. */
-export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig, referrerPolicy = '', accessToken = ''): string {
+export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig, referrerPolicy = '', accessToken = '', mintedId = ''): string {
   return `(() => {
   if (window.__dshGuestRuntime) return;
   window.__dshGuestRuntime = true;
@@ -178,6 +178,13 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         return result;
       }
       const next = attempt(() => realURL(url));
+      // A document can never history-navigate across origins in a real browser, and the
+      // proxy document's effective origin is its upstream one: rewriting the upstream
+      // origin here is how a hostile page would impersonate another site, so it throws
+      // the same SecurityError instead of moving the tracked real URL onto it.
+      if (next !== undefined && next.origin !== new URL(real).origin) {
+        throw typeof DOMException === 'function' ? new DOMException('Cannot pushState or replaceState to a different origin', 'SecurityError') : new Error('Cannot pushState or replaceState to a different origin');
+      }
       const result = original.call(this, state, title, toProxy(url));
       if (next && /^https?:$/.test(next.protocol)) real = next.href;
       report(reason);
@@ -185,7 +192,8 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     };
   });
   let loadId;
-  const documentId = String(Date.now()) + ':' + String(Math.random());
+  const mintedDocumentId = ${JSON.stringify(mintedId)};
+  const documentId = mintedDocumentId !== '' ? mintedDocumentId : String(Date.now()) + ':' + String(Math.random());
   let referenceRequestId = 0;
   const reference = ${guestReferenceHandlerScript()};
   const autoFilledPasswords = new WeakSet();
@@ -244,6 +252,11 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     parent.postMessage({ type: 'dsh.browser.guest.chrome.shortcut', shortcut }, '*');
   }, true));
   const report = (reason) => attempt(() => {
+    // A nested guest's parent is another embedder, not the browser chrome, and the chrome ignores
+    // reports whose source is not the owned frame. Emitting one anyway would hand this document's
+    // server-minted identity to the embedder, which could then claim it for its own frame — the
+    // identity is exactly what the chrome verifies credential decisions against.
+    if (typeof parent !== 'undefined' && typeof top !== 'undefined' && parent !== top) return;
     const navigationType = navType();
     parent.postMessage({
       type: 'dsh.browser.guest.navigation',
@@ -456,7 +469,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   attempt(() => window.addEventListener('pageshow', event => { if (event && event.persisted) report('pageshow'); }));
   attempt(() => window.addEventListener('popstate', () => {
     const next = attempt(() => realURL(location.href));
-    if (next) real = next.href;
+    if (next && next.origin === attempt(() => new URL(real).origin)) real = next.href;
     report('pop');
   }));
   attempt(() => {

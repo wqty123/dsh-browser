@@ -1,5 +1,5 @@
 /// <reference path="../css-modules.d.ts" />
-import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM, GUEST_ROUTE, RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../../../assets/browser-policy.mjs'
+import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM, GUEST_DOCUMENT_ROUTE, GUEST_ROUTE, RELAXED_BROWSER_SANDBOX, WEB_BROWSER_SANDBOX } from '../../../assets/browser-policy.mjs'
 /** Iframe DOM and revision-tagged load observations. */
 import type { BrowserTarget } from '../browser/url.ts'
 import type { BrowserPresentation } from './BrowserPresentation.ts'
@@ -77,6 +77,15 @@ export class IframePresentation implements BrowserPresentation {
   private readonly sourceLifetime = new AbortController()
   private sourceConnection: Promise<void> | undefined
   private observedUrl: string | undefined
+  /**
+   * The upstream URL the proxy server records for this document's minted identity — the only
+   * URL allowed to key credential capture and autofill. A guest reports its own URL and can
+   * pushState or forge reports to lie about it, but it cannot change what the proxy served,
+   * so verifiedUrl can never name another origin unless that origin's document truly loads
+   * in this frame (at which point the hostile page is gone).
+   */
+  private verifiedUrl: string | undefined
+  private verifyingDocumentId: string | undefined
   private unregisterPage: (() => void) | undefined
   private nextRequestId = 0
   private readonly pending = new Map<number, { readonly loadId: number; readonly url: string; readonly resolve: (value: Record<string, unknown>) => void; readonly reject: (error: Error) => void }>()
@@ -121,7 +130,7 @@ export class IframePresentation implements BrowserPresentation {
       if (this.owner !== undefined && data.loadId === this.loadId && data.documentId === this.documentId && typeof data.kind === 'string') {
         const owner = this.owner
         const pageId = this.pageId
-        const url = this.observedUrl
+        const url = this.verifiedUrl
         const element = this.element
         void handleAutofillMessage({
           owner,
@@ -137,9 +146,9 @@ export class IframePresentation implements BrowserPresentation {
     }
     if (data?.type === 'dsh.browser.guest.credentials.candidate') {
       // Never label a save prompt with the guest-supplied URL: a hostile document could otherwise
-      // make its credentials look like another site's. The chrome-owned observation for the exact
-      // document identity is the only URL that may label or key the candidate.
-      const url = this.observedUrl
+      // make its credentials look like another site's. Only the proxy-verified record for the exact
+      // document identity may label or key the candidate — observedUrl is guest-influenced.
+      const url = this.verifiedUrl
       if (this.owner !== undefined && url !== undefined && data.loadId === this.loadId && data.documentId === this.documentId
         && typeof data.username === 'string' && typeof data.password === 'string') {
         publishCredentialCandidate({ owner: this.owner, pageId: this.pageId, url, username: data.username.trim(), password: data.password })
@@ -184,6 +193,8 @@ export class IframePresentation implements BrowserPresentation {
       this.frameHistory.noteDocumentChange()
       this.loadId = ++this.nextLoadId
       this.documentId = data.documentId
+      this.verifiedUrl = undefined
+      this.verifyingDocumentId = undefined
       if (nativeLoaded) this.nativeLoadId = this.loadId
       this.awaitIdentity()
       this.requestNavigation()
@@ -197,6 +208,7 @@ export class IframePresentation implements BrowserPresentation {
     clearTimeout(this.identityTimer)
     this.identityTimer = undefined
     this.identityRetried = false
+    this.verifyDocument(this.documentId)
     this.frameHistory.record({
       depth: Number.isSafeInteger(data.depth) && data.depth > 0 ? data.depth : 1,
       reason: typeof data.reason === 'string' ? data.reason : undefined,
@@ -252,6 +264,27 @@ export class IframePresentation implements BrowserPresentation {
     })
   }
 
+  /**
+   * Verify the current document identity against the proxy's own record. The lookup is keyed by
+   * the server-minted document id and answered only with what was genuinely served; a missing or
+   * unknown record fails closed (no credential decisions) rather than trusting the page.
+   */
+  private verifyDocument(documentId: string): void {
+    if (this.verifyingDocumentId === documentId) return
+    this.verifyingDocumentId = documentId
+    this.verifiedUrl = undefined
+    void fetch(`${GUEST_DOCUMENT_ROUTE}?id=${encodeURIComponent(documentId)}`).then(async response => {
+      if (!response.ok) return undefined
+      const body = await response.json() as { url?: unknown }
+      return typeof body.url === 'string' && /^https?:\/\//iu.test(body.url) ? body.url : undefined
+    }).then(url => {
+      if (this.verifyingDocumentId !== documentId) return
+      this.verifiedUrl = url
+    }).catch(() => {
+      if (this.verifyingDocumentId === documentId) this.verifyingDocumentId = undefined
+    })
+  }
+
   private invalidateGuest(): void {
     this.unregisterPage?.()
     this.unregisterPage = undefined
@@ -264,6 +297,8 @@ export class IframePresentation implements BrowserPresentation {
     this.loadedId = undefined
     this.nativeLoadId = undefined
     this.observedUrl = undefined
+    this.verifiedUrl = undefined
+    this.verifyingDocumentId = undefined
     for (const request of this.pending.values()) request.reject(new Error('source iframe document changed'))
     this.events.guestPending?.()
   }

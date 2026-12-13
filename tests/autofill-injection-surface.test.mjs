@@ -43,7 +43,32 @@ test('the sidebar prompts cover save, update, and 2FA attach', () => {
 
 test('the electron toolbar carries the banner and the quick-fill key', () => {
   const windows = read('../src/browser-electron/host-windows.ts')
-  for (const required of ['credential-banner', 'credential-fill', 'fillkey']) {
+  for (const required of ['credential-banner', 'credential-fill']) {
     assert.ok(windows.includes(required), required)
   }
+  const page = read('../src/browser-electron/toolbar-page.ts')
+  for (const required of ['credential-banner', 'fillkey', 'bannerok']) {
+    assert.ok(page.includes(required), required)
+  }
+})
+
+test('credential decisions are keyed by the proxy-verified document identity, never the guest-reported URL', () => {
+  const presentation = read('../src/client/view/IframePresentation.ts')
+  // Both credential surfaces (capture prompts and autofill reads/fills) must consume only the
+  // server-verified URL. The guest-reported observedUrl remains for display and history only.
+  const autofillBranch = presentation.split("data?.type === 'dsh.browser.guest.autofill'")[1]?.split('return')[0] ?? ''
+  assert.ok(autofillBranch.includes('this.verifiedUrl'), 'autofill is keyed by the verified document URL')
+  assert.ok(!autofillBranch.includes('this.observedUrl'), 'autofill never trusts the guest-reported URL')
+  const captureBranch = presentation.split('dsh.browser.guest.credentials.candidate')[1]?.split('return')[0] ?? ''
+  assert.ok(captureBranch.includes('this.verifiedUrl'), 'capture is keyed by the verified document URL')
+  assert.ok(!captureBranch.includes('this.observedUrl'), 'capture never trusts the guest-reported URL')
+  assert.ok(presentation.includes('GUEST_DOCUMENT_ROUTE'), 'the chrome verifies identities against the proxy registry')
+})
+
+test('the proxy mints document identities only for genuine navigation loads', () => {
+  const route = read('../src/host/guest-route.ts')
+  assert.match(route, /sec-fetch-mode'\] === 'navigate'[\s\S]{0,200}registerGuestDocument\(target\.href\)/,
+    'minting requires browser-controlled navigation fetch metadata')
+  const runtime = read('../src/host/guest-runtime.ts')
+  assert.match(runtime, /different origin/, 'pushState cannot rewrite the document onto another origin')
 })

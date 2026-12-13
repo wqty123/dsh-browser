@@ -3,8 +3,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { overlayScript } from './browser-reference/entry.ts'
-import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM, GUEST_ACCESS_ROUTE, GUEST_ACCESS_REVOKE_ROUTE } from '../assets/browser-policy.mjs'
-import { GUEST_ROUTE, handleGuest } from './host/guest-route.ts'
+import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM, GUEST_ACCESS_ROUTE, GUEST_ACCESS_REVOKE_ROUTE, GUEST_DOCUMENT_ROUTE } from '../assets/browser-policy.mjs'
+import { GUEST_ROUTE, guestDocumentUrl, handleGuest } from './host/guest-route.ts'
 import { authenticatedRoute, type BrowserConnection, type BrowserHttpHandler, type BrowserHttpPeer } from './host/authenticated-route.ts'
 import { readJsonBody } from './host/http-body.ts'
 import { replyJson } from './host/json-reply.ts'
@@ -246,6 +246,22 @@ async function handleGuestAccessRevocation(request: IncomingMessage, response: S
 }
 
 /**
+ * Chrome-side lookup of the upstream URL the proxy truly served for one document id. Only the
+ * authenticated app document may ask: the answer keys credential autofill and capture decisions,
+ * and a browsed page must never influence it.
+ */
+async function handleGuestDocument(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  if ((request.method ?? 'GET').toUpperCase() !== 'GET') {
+    replyJson(response, 405, { error: 'method-not-allowed' })
+    return
+  }
+  const id = new URL(request.url ?? '/', 'http://localhost').searchParams.get('id') ?? ''
+  const url = guestDocumentUrl(id)
+  if (url === undefined) replyJson(response, 404, { error: 'unknown-document' })
+  else replyJson(response, 200, { url })
+}
+
+/**
  * Registers guest proxy routes on the host (requires `webServer`; environments without it skip quietly).
  * @param ctx - plugin context.
  */
@@ -263,6 +279,12 @@ export function registerWebGuest(ctx: Context): void {
         auth: 'anonymous',
         handler: (request, response) => handleGuestAccessRevocation(request, response),
       }, 'dsh-builtin-browser: web guest access revocation')
+      const unregisterDocument = host.webServer.register({
+        kind: 'exact',
+        path: GUEST_DOCUMENT_ROUTE,
+        auth: 'required',
+        handler: authenticated(ctx, (request, response) => handleGuestDocument(request as IncomingMessage, response as ServerResponse)),
+      }, 'dsh-builtin-browser: web guest document lookup')
       const unregisterAccess = host.webServer.register({
         kind: 'exact',
         path: GUEST_ACCESS_ROUTE,
@@ -275,7 +297,7 @@ export function registerWebGuest(ctx: Context): void {
         auth: 'anonymous',
         handler: (request, response) => handleGuest(request as never, response as never, overlayTag(), ''),
       }, 'dsh-builtin-browser: web guest proxy (root row)')
-      return () => { admission(); unregisterRevocation(); unregisterAccess(); unregister() }
+      return () => { admission(); unregisterRevocation(); unregisterAccess(); unregisterDocument(); unregister() }
     }, 'dsh-builtin-browser: web guest proxy')
   })
 }
