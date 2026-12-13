@@ -47,6 +47,7 @@ async function harness(t) {
   t.after(() => { if (previous === undefined) delete process.env.DSH_BROWSER_BLOCK_RETRY_MS; else process.env.DSH_BROWSER_BLOCK_RETRY_MS = previous })
   const site = await wallSite(t)
   const browser = await codeBrowser(t)
+  await browser.tools.get('dsh_browser_load_tools').execute({ groups: ['navigation', 'debug'] }, { signal: new AbortController().signal, agent: browser.agent, callId: 'load-tools' })
   let call = 0
   const open = path => browser.tools.get('dsh_browser_open').execute({ url: site.url(path) }, { signal: new AbortController().signal, agent: browser.agent, callId: `open-${++call}` })
   return { site, open, ...browser }
