@@ -30,7 +30,7 @@ import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
 import type { TakeoverNotice } from '../../takeover-protocol.ts'
 import css from './Browser.module.css'
-import { originDisplayPreference, writeOriginDisplayPreference } from '../browser/display-preferences.ts'
+import { originDisplayPreference, originOf, writeOriginDisplayPreference } from '../browser/display-preferences.ts'
 import { BROWSER_POPUP_EVENT, BROWSER_SHORTCUT_EVENT, type BrowserPopupEventDetail, type BrowserShortcutEventDetail } from '../browser/chrome-events.ts'
 
 const EMPTY_FRAME = emptyBrowserFrame()
@@ -479,6 +479,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
     setDisplayPreference(next)
     setZoom(tab.id, next.zoom)
   }, [displayUrl, tab.id, setZoom])
+  const displayConfigurable = originOf(displayUrl) !== undefined
   const applyDisplayPreference = (patch: { zoom?: number; mobileUa?: boolean }): { zoom: number; mobileUa: boolean } => {
     const next = writeOriginDisplayPreference(displayUrl, patch)
     setDisplayPreference(next)
@@ -557,7 +558,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         findInputRef.current?.focus()
         findInputRef.current?.select()
       })
-    } else if (chrome.zoom) {
+    } else if (chrome.zoom && displayConfigurable) {
       if (shortcut === 'zoom-in') changeZoom(1)
       else if (shortcut === 'zoom-out') changeZoom(-1)
       else changeZoom(0)
@@ -601,7 +602,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
     onClick={externalUrl === undefined ? undefined : () => { window.open(externalUrl, '_blank', 'noopener,noreferrer') }}
   ><IconRightUpOutlineRegular size={14} /></button>
   const sandboxTitle = t(sandboxed === true ? 'sandbox.disable' : 'sandbox.enable') + ' — ' + t('manual.automationUnavailable')
-  const overflowHasContent = chrome.zoom || chrome.mobileLayout || toolbarNarrow
+  const overflowHasContent = (chrome.zoom || chrome.mobileLayout) && displayConfigurable || toolbarNarrow
   const sandboxControl = sandboxed === undefined ? undefined : <button
     type="button"
     className={[css.tool, sandboxed ? '' : css.sandboxOff].join(' ')}
@@ -669,14 +670,14 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           <button type="button" className={css.tool} aria-label={t('menu.more')} title={t('menu.more')} aria-expanded={overflowOpen}
             onClick={() => { setOverflowOpen(open => !open) }}>⋯</button>
           {overflowOpen && <div className={css.overflowMenu} role="menu">
-            {chrome.zoom && <div className={css.zoomRow}>
+            {chrome.zoom && displayConfigurable && <div className={css.zoomRow}>
               <span>{t('zoom.label')}</span>
               <button type="button" onClick={() => { changeZoom(-1) }} aria-label={t('zoom.out')}>−</button>
               <span className={css.zoomValue}>{Math.round(displayPreference.zoom * 100)}%</span>
               <button type="button" onClick={() => { changeZoom(1) }} aria-label={t('zoom.in')}>+</button>
               <button type="button" onClick={() => { changeZoom(0) }}>{t('zoom.reset')}</button>
             </div>}
-            {chrome.mobileLayout && <button type="button" className={css.menuAction} aria-pressed={displayPreference.mobileUa}
+            {chrome.mobileLayout && displayConfigurable && <button type="button" className={css.menuAction} aria-pressed={displayPreference.mobileUa}
               onClick={() => { applyDisplayPreference({ mobileUa: !displayPreference.mobileUa }); reload(tab.id) }}>
               {t(displayPreference.mobileUa ? 'layout.mobileOn' : 'layout.mobileOff')}
             </button>}
