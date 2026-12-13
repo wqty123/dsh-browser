@@ -72,6 +72,8 @@ export interface BrowserFrame extends HostObservable<BrowserFrameState> {
   readonly sandbox?: BrowserSandboxControl
   readonly zoom?: BrowserZoomControl
   readonly find?: BrowserFindControl
+  /** Whether the carrier can apply the per-origin mobile user-agent/layout mode. */
+  readonly mobileLayout?: boolean
   /**
    * Optional carrier proof (`guest created`, `document ready`, bootstrap failure).
    * A frame without it still navigates; its initialization receipt simply stops

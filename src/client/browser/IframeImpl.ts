@@ -27,6 +27,7 @@ export class IframeImpl implements BrowserFrame {
   private readonly carrier = createSnapshotStore<BrowserCarrierState>({ stage: 'idle' })
   readonly lifecycle = { getSnapshot: () => this.carrier.getSnapshot(), subscribe: (listener: () => void) => this.carrier.subscribe(listener) }
   readonly sandbox: BrowserSandboxControl = { setEnabled: (enabled) => { this.setSandbox(enabled) } }
+  readonly mobileLayout = true
   readonly zoom = { setFactor: (factor: number) => { this.presentation.setZoomFactor(factor) } }
   readonly find = {
     find: (query: string, direction: 'forward' | 'backward', restart?: boolean) => this.presentation.findInPage(query, direction, undefined, restart),

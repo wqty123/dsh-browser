@@ -324,7 +324,7 @@ function useBrowserDraft(url: string | undefined, revision: number): readonly [s
 /** Render provider-neutral navigation state and optional controls. */
 export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const {
-    mount, loadUrl, submitInput, restore, goBack, goForward, reload, stop, setZoom, findInPage, stopFind, setSandbox, shortcuts, engines,
+    mount, loadUrl, submitInput, restore, goBack, goForward, reload, chromeCapabilities, stop, setZoom, findInPage, stopFind, setSandbox, shortcuts, engines,
     bindAddressFocus, dismissShortcut, useBrowserState, useStartPage, useStore, useTabInfo, useContextMenu, t, sessionId,
   } = props
   const { tab } = useTabInfo()
@@ -334,6 +334,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const rootRef = useRef<HTMLDivElement>(null)
   const toolbarRef = useRef<HTMLFormElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
+  const overflowRef = useRef<HTMLDivElement>(null)
   useEffect(() => bindAddressFocus(tab.id, () => {
     const input = addressRef.current
     if (input === null) return
@@ -385,6 +386,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   }, [sessionId, tab.id, pageId])
   const startPage = useStartPage(value => value)
   const frame = state?.frame ?? EMPTY_FRAME
+  const chrome = chromeCapabilities(tab.id)
   const restoreTarget = state === undefined ? currentBrowserTarget(initial.current) : state.restoreTarget
   const target = frame.target ?? restoreTarget
   const [draft, setDraft, resetDraft] = useBrowserDraft(target?.url ?? initialUrl.current, state?.commandRevision ?? 0)
@@ -493,7 +495,8 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   useEffect(() => {
     if (!overflowOpen) return
     const close = (event: MouseEvent): void => {
-      if (event.target instanceof Node && rootRef.current?.contains(event.target) !== true) setOverflowOpen(false)
+      const portaledMenu = event.target instanceof Element && event.target.closest('[data-menu-material]') !== null
+      if (event.target instanceof Node && overflowRef.current?.contains(event.target) !== true && !portaledMenu) setOverflowOpen(false)
     }
     document.addEventListener('mousedown', close)
     return () => { document.removeEventListener('mousedown', close) }
@@ -513,7 +516,9 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const [findOpen, setFindOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [findCount, setFindCount] = useState({ matches: 0, active: 0 })
+  const findRequestRef = useRef(0)
   const closeFind = (): void => {
+    findRequestRef.current++
     setFindOpen(false)
     setFindCount({ matches: 0, active: 0 })
     stopFind(tab.id)
@@ -524,7 +529,10 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       stopFind(tab.id)
       return
     }
-    void findInPage(tab.id, findQuery, direction, restart).then(result => { setFindCount(result) })
+    const request = ++findRequestRef.current
+    void findInPage(tab.id, findQuery, direction, restart).then(result => {
+      if (request === findRequestRef.current) setFindCount(result)
+    })
   }
   useEffect(() => {
     if (!findOpen || findQuery === '') return
@@ -535,6 +543,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
     if (findOpen) findInputRef.current?.focus()
   }, [findOpen])
   useEffect(() => {
+    findRequestRef.current++
     setFindOpen(false)
     setFindQuery('')
     setFindCount({ matches: 0, active: 0 })
@@ -542,10 +551,18 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   }, [tab.id, pageUrl, stopFind])
 
   const handleChromeShortcut = (shortcut: BrowserShortcutEventDetail['shortcut']): void => {
-    if (shortcut === 'find') setFindOpen(true)
-    else if (shortcut === 'zoom-in') changeZoom(1)
-    else if (shortcut === 'zoom-out') changeZoom(-1)
-    else changeZoom(0)
+    if (shortcut === 'find') {
+      if (!chrome.find) return
+      setFindOpen(true)
+      requestAnimationFrame(() => {
+        findInputRef.current?.focus()
+        findInputRef.current?.select()
+      })
+    } else if (chrome.zoom) {
+      if (shortcut === 'zoom-in') changeZoom(1)
+      else if (shortcut === 'zoom-out') changeZoom(-1)
+      else changeZoom(0)
+    }
   }
   useEffect(() => {
     const custom = (event: Event): void => {
@@ -585,6 +602,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
     onClick={externalUrl === undefined ? undefined : () => { window.open(externalUrl, '_blank', 'noopener,noreferrer') }}
   ><IconRightUpOutlineRegular size={14} /></button>
   const sandboxTitle = t(sandboxed === true ? 'sandbox.disable' : 'sandbox.enable') + ' — ' + t('manual.automationUnavailable')
+  const overflowHasContent = chrome.zoom || chrome.mobileLayout || toolbarNarrow
   const sandboxControl = sandboxed === undefined ? undefined : <button
     type="button"
     className={[css.tool, sandboxed ? '' : css.sandboxOff].join(' ')}
@@ -614,9 +632,9 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       <form className={css.toolbar} ref={toolbarRef} onSubmit={submit}>
         <button type="button" className={css.tool} aria-label={t('back')} title={t('back')} disabled={!frame.canGoBack} onClick={() => { goBack(tab.id) }}><IconChevronLeftOutlineRegular /></button>
         <button type="button" className={css.tool} aria-label={t('forward')} title={t('forward')} disabled={!frame.canGoForward} onClick={() => { goForward(tab.id) }}><IconChevronRightOutlineRegular /></button>
-        <Tooltip label={t(frame.loading ? 'stop' : 'reload')} shortcutKeys={tab.refreshShortcut?.keys} side="bottom" delayMs={500}>
-          <button type="button" className={css.tool} aria-label={t(frame.loading ? 'stop' : 'reload')} aria-keyshortcuts={tab.refreshShortcut?.aria} disabled={target === undefined || mountEpoch === 0}
-            onClick={() => { if (frame.loading) stop(tab.id); else reload(tab.id) }}>{frame.loading ? '×' : <IconRefreshOutlineRegular />}</button>
+        <Tooltip label={t(frame.loading && chrome.stop ? 'stop' : 'reload')} shortcutKeys={tab.refreshShortcut?.keys} side="bottom" delayMs={500}>
+          <button type="button" className={css.tool} aria-label={t(frame.loading && chrome.stop ? 'stop' : 'reload')} aria-keyshortcuts={tab.refreshShortcut?.aria} disabled={target === undefined || mountEpoch === 0}
+            onClick={() => { if (frame.loading && chrome.stop) stop(tab.id); else reload(tab.id) }}>{frame.loading && chrome.stop ? '×' : <IconRefreshOutlineRegular />}</button>
         </Tooltip>
         {!toolbarNarrow && searchEngineControl}
         <div className={css.addressBox}>
@@ -648,24 +666,24 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         <PasswordFillControl owner={sessionId} pageId={takeoverWebPage?.pageId} nativePageId={takeoverWebPage === undefined ? pageId : undefined} url={takeoverWebPage?.url ?? observedPage?.url ?? pageUrl} t={t} />
         {!toolbarNarrow && externalControl}
         {!toolbarNarrow && sandboxControl}
-        <div className={css.overflowWrap}>
+        {overflowHasContent && <div className={css.overflowWrap} ref={overflowRef}>
           <button type="button" className={css.tool} aria-label={t('menu.more')} title={t('menu.more')} aria-expanded={overflowOpen}
             onClick={() => { setOverflowOpen(open => !open) }}>⋯</button>
           {overflowOpen && <div className={css.overflowMenu} role="menu">
-            <div className={css.zoomRow}>
+            {chrome.zoom && <div className={css.zoomRow}>
               <span>{t('zoom.label')}</span>
               <button type="button" onClick={() => { changeZoom(-1) }} aria-label={t('zoom.out')}>−</button>
               <span className={css.zoomValue}>{Math.round(displayPreference.zoom * 100)}%</span>
               <button type="button" onClick={() => { changeZoom(1) }} aria-label={t('zoom.in')}>+</button>
               <button type="button" onClick={() => { changeZoom(0) }}>{t('zoom.reset')}</button>
-            </div>
-            <button type="button" className={css.menuAction} aria-pressed={displayPreference.mobileUa}
+            </div>}
+            {chrome.mobileLayout && <button type="button" className={css.menuAction} aria-pressed={displayPreference.mobileUa}
               onClick={() => { applyDisplayPreference({ mobileUa: !displayPreference.mobileUa }); reload(tab.id) }}>
               {t(displayPreference.mobileUa ? 'layout.mobileOn' : 'layout.mobileOff')}
-            </button>
+            </button>}
             {toolbarNarrow && <div className={css.menuTools}>{searchEngineControl}{externalControl}{sandboxControl}</div>}
           </div>}
-        </div>
+        </div>}
       </form>
       <CredentialSavePrompt owner={sessionId} pageId={pageId} t={t} />
       {focused && preview?.kind === 'resolved' && (
@@ -693,14 +711,13 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       {popup !== undefined && <div key={popup.id} className={css.popupBanner} role="status">
         <span className={css.popupText}>{t('popup.message', { url: popup.url })}</span>
         <button type="button" onClick={() => {
-          const outcome = loadUrl(tab.id, popup.url)
-          if (outcome !== undefined) setInitFailure(outcome.ok ? undefined : outcome.reason)
+          tab.actions.openTab('browser', { params: { url: popup.url }, revealIfOpened: false })
           setPopup(undefined)
         }}>{t('popup.openHere')}</button>
         <button type="button" onClick={() => { window.open(popup.url, '_blank', 'noopener,noreferrer'); setPopup(undefined) }}>{t('popup.openExternal')}</button>
         <button type="button" aria-label={t('popup.dismiss')} onClick={() => { setPopup(undefined) }}>×</button>
       </div>}
-      {findOpen && <div className={css.findBar} role="search">
+      {findOpen && chrome.find && <div className={css.findBar} role="search">
         <input ref={findInputRef} value={findQuery} aria-label={t('find.placeholder')} placeholder={t('find.placeholder')}
           onChange={event => { setFindQuery(event.currentTarget.value) }}
           onKeyDown={event => {
