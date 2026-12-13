@@ -128,6 +128,10 @@ const stability = new ElectronStabilityRuntime({
   dialog,
   shell,
   sendUserAction,
+  interactiveTabClosed(windowId, viewId, url) {
+    const win = windows.get(windowId)
+    if (win?.views.has(viewId) === true) recordClosedTab(win, url)
+  },
   log: line => process.stderr.write(`[dsh-browser host] ${line}\n`),
 })
 
