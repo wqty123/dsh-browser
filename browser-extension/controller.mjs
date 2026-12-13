@@ -81,6 +81,7 @@ export class ExtensionController {
     this.expectedDetach.add(tabId)
     try { await this.api.debugger.detach({ tabId }) }
     finally { this.expectedDetach.delete(tabId) }
+    this.tabLeases.get(tabId)?.frameSessions?.clear()
     this.active = undefined
     this.activeReady = false
     await this.api.alarms?.clear(DEBUGGER_IDLE_ALARM)
@@ -108,6 +109,10 @@ export class ExtensionController {
         await this.api.debugger.sendCommand({ tabId: lease.tabId }, 'Page.addScriptToEvaluateOnNewDocument', { source: permissionGuard })
         await this.api.debugger.sendCommand({ tabId: lease.tabId }, 'Runtime.evaluate', { expression: permissionGuard })
       }
+      // Auto-attach belongs to one debugger attachment. Re-establish it after every quiet-mode
+      // tab switch so flattened OOPIF sessions are reported again; unsupported Target-domain
+      // carriers keep the provider's explicit graceful fallback.
+      await this.api.debugger.sendCommand({ tabId: lease.tabId }, 'Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => {})
       if (generation !== this.generation || !this.leases.has(lease.id)) throw Error('connection released')
       this.activeReady = true
     } catch (error) {
