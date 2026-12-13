@@ -326,13 +326,13 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
   const updateCombined = state => {
     if (dropdown.input !== state.input) return;
-    const wasOpen = dropdown.open;
+    const active = dropdown.index >= 0 ? dropdown.items[dropdown.index] : undefined;
     const items = [...state.accounts, ...state.profiles];
     dropdown.open = items.length > 0;
     dropdown.kind = 'profile';
     dropdown.allItems = items;
     dropdown.items = items.slice(0, 8);
-    if (!wasOpen || dropdown.index >= items.length) dropdown.index = -1;
+    dropdown.index = active !== undefined && dropdown.items.includes(active) ? dropdown.items.indexOf(active) : -1;
     if (items.length === 0) {
       if (hostNode !== undefined) hostNode.style.display = 'none';
       return;
