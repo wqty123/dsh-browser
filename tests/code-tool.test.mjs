@@ -335,6 +335,10 @@ test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for la
   assert.deepEqual(calls.find(([name]) => name === 'selectOption')[1], { target: { by: 'css', value: '#country' }, optionIndex: 1 })
   assert.deepEqual(calls.find(([name]) => name === 'clearField')[1], { target: { by: 'css', value: '#field' } })
 
+  const invalidBooleanSubmit = await tools.get('dsh_browser_do').execute({ steps: [{ action: 'input', target: { by: 'css', value: '#terms' }, value: true, submit: true }] }, exec)
+  assert.equal(invalidBooleanSubmit.ok, false)
+  assert.match(invalidBooleanSubmit.reason, /does not take submit/)
+
   const appended = await tools.get('dsh_browser_do').execute({ steps: [{ action: 'input', target: { by: 'css', value: '#field' }, value: 'tail', mode: 'append' }] }, exec)
   assert.equal(appended.ok, true, appended.reason)
   assert.deepEqual([...calls].reverse().find(([name]) => name === 'setValue')[1], { target: { by: 'css', value: '#field' }, value: 'tail', append: true })

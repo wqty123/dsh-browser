@@ -914,7 +914,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
         if (setter) setter.call(el, v)
         else el.value = v
       }
-      setNative(el, HTMLSelectElement.prototype, opt.value)
+      opt.selected = true
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
       return { ok: true, value: opt.value, text: (opt.textContent || '').trim() }
@@ -945,7 +945,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
         method = 'textarea'; setNative(el, HTMLTextAreaElement.prototype)
         el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
       } else if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
-        method = el.type; if (el.checked) el.click()
+        method = el.type
+        if (el.checked) {
+          if (el.type === 'radio') {
+            el.checked = false
+            el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
+          } else el.click()
+        }
       } else {
         setNative(el, HTMLInputElement.prototype)
         el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))

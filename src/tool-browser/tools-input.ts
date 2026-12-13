@@ -92,7 +92,7 @@ export function inputTool(scope: ToolScope): ToolDefinition {
             : explicitSelect
               ? ['dsh_browser_select', 'dsh_browser_set_value']
               : args.submit === true
-                ? ['dsh_browser_fill', 'dsh_browser_set_value']
+                ? ['dsh_browser_fill']
                 : mode === 'replace' || mode === 'append'
                   ? ['dsh_browser_set_value']
                   : ['dsh_browser_type']

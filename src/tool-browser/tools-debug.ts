@@ -682,6 +682,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
               dispatched = true
               detail = `cleared ${target.value}`
             } else if (typeof spec?.checked === 'boolean' || typeof inputValue === 'boolean') {
+              if (spec?.submit === true) throw new Error('input checkbox/radio state does not take submit')
               if (mode !== 'replace') throw new Error('input checked/boolean state applies to mode=replace')
               if (target === undefined) throw new Error('input checkbox/radio state needs a target')
               const desired = typeof spec.checked === 'boolean' ? spec.checked : inputValue === true

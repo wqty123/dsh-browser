@@ -94,6 +94,12 @@ test('legacy check/select/clear allowlists admit the matching folded input opera
   }
 })
 
+test('legacy value-setting permission alone cannot submit through folded input', async () => {
+  const { tools, exec } = mount({ allowedActions: ['dsh_browser_open', 'dsh_browser_set_value'] })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  await assert.rejects(tools.get('dsh_browser_input').execute({ target: { by: 'css', value: '#field' }, value: 'abc', submit: true }, exec), /restricted/)
+})
+
 test('input control modes fail closed on contradictory or incomplete control input', async () => {
   const { tools, exec } = mount()
   await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
