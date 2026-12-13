@@ -40,8 +40,12 @@ function embeddedSource(options: AutofillInpageOptions): string {
   // Proxied sidebar guests are the chrome's direct iframe child (parent === top, but
   // window !== top); native guests and Electron views are their own top-level document.
   // Anything deeper is a nested embedder's document and must never see credentials.
-  const framingOk = ${postmessage ? 'parent === top' : 'window === window.top'};
+  const framingOk = ${postmessage ? "typeof parent === 'undefined' || typeof top === 'undefined' || parent === top" : "typeof window.top === 'undefined' || window === window.top"};
   if (!framingOk || window.__dshAutofillInpage) return;
+  // The guest runtime is installed in whatever the page environment provides; autofill
+  // is optional chrome and must never make the host runtime throw at install time.
+  if (typeof document === 'undefined' || typeof document.addEventListener !== 'function'
+    || typeof window.addEventListener !== 'function') return;
   window.__dshAutofillInpage = true;
   const TOKEN = ${token};
   const CAPTURE = ${capture};
@@ -65,6 +69,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
     } catch { return location.href; }
   };
   const realOrigin = () => { try { return new URL(realUrl()).origin; } catch { return ''; } };
+  const timeout = typeof setTimeout === 'function' ? setTimeout : () => 0;
+  const interval = typeof setInterval === 'function' ? setInterval : () => 0;
   const send = message => {
     try {
       const out = Object.assign({ token: TOKEN }, extrasFn(), message);
@@ -388,7 +394,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
   document.addEventListener('focusout', event => {
     attempt(() => {
       if (dropdown.input !== event.target) return;
-      setTimeout(() => {
+      timeout(() => {
         if (document.activeElement !== dropdown.input) closeDropdown();
       }, 180);
     });
@@ -417,7 +423,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
   window.addEventListener('resize', () => { if (dropdown.open) position(); });
 
   /* ---------- TOTP countdown refresh ---------- */
-  setInterval(() => {
+  interval(() => {
     try {
       if (!dropdown.open || dropdown.kind !== 'otp') return;
       const item = dropdown.items[0];
@@ -461,8 +467,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
   document.addEventListener('click', throttledScan, true);
   document.addEventListener('keydown', throttledScan, true);
-  setTimeout(scanOtpauth, 1500);
-  setTimeout(scanOtpauth, 6000);
+  timeout(scanOtpauth, 1500);
+  timeout(scanOtpauth, 6000);
 
   /* ---------- credential capture ---------- */
   if (CAPTURE !== 'none') {

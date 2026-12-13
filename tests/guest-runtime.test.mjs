@@ -33,13 +33,24 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
     URL, URLSearchParams, Headers, Request, Element, HTMLFormElement: Form, XMLHttpRequest: XHR, location, history, Storage: class {},
     FormData: class { constructor(form, submitter) { this.values = [...form.fields]; if (submitter) this.values.push(['button', 'search']) }
       [Symbol.iterator]() { return this.values[Symbol.iterator]() } },
-    document: { addEventListener(name, listener) { listeners.set('document:' + name, listener) } }, navigator: {},
+    document: { addEventListener(name, listener) { addListener('document:' + name, listener) } }, navigator: {},
     MutationObserver: class {
       constructor(callback) { this.callback = callback; observers.push(this) }
       observe(target, options) { this.target = target; this.options = options }
     },
     fetch: async (input, init) => { requests.push({ input, init }); return new Response('ok') },
-    addEventListener(name, listener) { listeners.set(name, listener) },
+    addEventListener(name, listener) { addListener(name, listener) },
+  }
+  // A browser dispatches one event to every registered listener; model that by
+  // fanning out instead of letting a later registration shadow an earlier one.
+  const registry = new Map()
+  function addListener(name, listener) {
+    if (!registry.has(name)) {
+      const registered = []
+      registry.set(name, registered)
+      listeners.set(name, event => { for (const fn of registered) fn(event) })
+    }
+    registry.get(name).push(listener)
   }
   for (const [name, prop] of [['HTMLImageElement', 'src'], ['HTMLScriptElement', 'src'], ['HTMLIFrameElement', 'src'],
     ['HTMLLinkElement', 'href'], ['HTMLSourceElement', 'src']]) {
