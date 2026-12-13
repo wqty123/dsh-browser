@@ -11,7 +11,9 @@ import {
   revealViewInWindow,
   scheduleWindowClose,
   sendUserAction,
+  setInteractiveCloseHandler,
   setRpcSocket,
+  setWindowCloseHandler,
   SHARED_WINDOW_ID,
   showViewInWindow,
   syncToolbar,
@@ -55,7 +57,7 @@ import { LOOPBACK_IPV4, BROWSER_PROFILE_DIR } from '../../assets/browser-policy.
  * @module dsh-browser/browser-electron/host-main
  */
 
-import { app, BrowserWindow, Menu, session, WebContentsView } from 'electron'
+import { app, BrowserWindow, dialog, Menu, session, shell, WebContentsView } from 'electron'
 import {
   AUTOMATION_CONTROLLED_SWITCH,
   AUTOMATION_CONTROLLED_VALUE,
@@ -83,8 +85,30 @@ import { isAbsolute, join } from 'node:path'
 import { withTimeoutShared } from './timing.ts'
 import { dshHome } from '../host/paths.ts'
 import { CdpNetworkBuffer, CDP_NETWORK_ENABLE_PARAMS } from './cdp-network-buffer.ts'
+import { ElectronStabilityRuntime, type StabilityBrowserWindow, type StabilityEvent, type StabilityHostWindow, type StabilityWebContents } from './host-stability-runtime.ts'
 
 const networkHistory = new CdpNetworkBuffer()
+
+const stability = new ElectronStabilityRuntime({
+  dialog,
+  shell,
+  sendUserAction,
+  log: line => process.stderr.write(`[dsh-browser host] ${line}\n`),
+})
+
+setInteractiveCloseHandler((win, viewId) => {
+  const entry = win.views.get(viewId)
+  if (entry === undefined) return false
+  return stability.closeInteractively(
+    entry.webContentsView.webContents as unknown as StabilityWebContents,
+    win.windowId,
+    viewId,
+  )
+})
+setWindowCloseHandler((win, event) => stability.handleWindowClose(
+  win as unknown as StabilityHostWindow,
+  event as StabilityEvent,
+))
 
 // Report the binary actually running this child, even when ELECTRON_PATH
 // intentionally selects a different version from the plugin's dependency.
@@ -187,29 +211,18 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
           for (const id of viewIds) networkHistory.clear(id)
         })
         const view = new WebContentsView()
-        // Route popups (window.open / target=_blank) into the session/tab
-        // model instead of letting Electron open untracked native windows.
-        view.webContents.setWindowOpenHandler(({ url }) => {
-          // HTTP(S) popups open as a NEW TAB of this view's session: the
-          // parent (provider) owns the session model and its newTab action
-          // creates the tab in the same window, navigates it, and records it
-          // in the session history. Overriding THIS view with loadURL()
-          // destroyed the opener page — pages that need their opener context
-          // (portal dashboards carrying token/referer to the new window)
-          // lost it and the target page then 403'd (issue #8); the tab strip
-          // now keeps the original page alive like a real browser.
-          if (/^https?:/i.test(url)) {
-            if (win.windowId !== SHARED_WINDOW_ID) {
-              sendUserAction({ type: 'newTab', windowId: win.windowId, url })
-            } else {
-              // Ungrouped view (no live session to attach a tab to,
-              // defensive only): fall back to navigating this view.
-              void view.webContents.loadURL(url).catch(() => { /* navigation failures surface on the next snapshot */ })
-            }
-            return { action: 'deny' }
-          }
-          return { action: 'deny' }
-        })
+        const stabilityContext = {
+          contents: view.webContents as unknown as StabilityWebContents,
+          parentWindow: win.window as unknown as StabilityBrowserWindow,
+          windowId: win.windowId,
+          sharedWindow: win.windowId === SHARED_WINDOW_ID,
+        }
+        // Route ordinary target=_blank navigations into the session/tab model,
+        // while bounded popup windows survive where window.opener is part of
+        // the page's contract (OAuth/SSO). External schemes are handed off
+        // only after one explicit user approval per scheme.
+        view.webContents.setWindowOpenHandler(details => stability.handleWindowOpen(details, stabilityContext))
+        stability.attach(view.webContents as unknown as StabilityWebContents, stabilityContext)
         // Attach the debugger BEFORE the view can be seen: an attach failure
         // then leaves nothing in the window (no visible ghost view).
         view.webContents.debugger.attach(CDP_VERSION)
@@ -733,6 +746,17 @@ function attachReferenceEntry(contents: import('electron').WebContents): void {
       .catch(() => { /* an extension-managed page owns its own entry */ })
   })
 }
+
+app.on('certificate-error', (event, contents, url, error, _certificate, callback, isMainFrame) => {
+  stability.handleCertificateError(
+    event,
+    contents as unknown as StabilityWebContents,
+    url,
+    error,
+    callback,
+    isMainFrame !== false,
+  )
+})
 
 app.on('web-contents-created', (_event, contents) => {
   try { attachReferenceEntry(contents) } catch (error) {
