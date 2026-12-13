@@ -28,6 +28,13 @@ export interface ContenteditableInputResult {
   readonly hostLost?: boolean
 }
 
+/** Frame-scoped evaluation and coordinate conversion for a contenteditable inside an OOPIF. */
+export interface ContenteditableInputFrame {
+  readonly evaluate?: (script: string) => Promise<{ ok: boolean; value?: unknown; exception?: string }>
+  readonly topPoint?: (point: { x: number; y: number }) => Promise<{ x: number; y: number }>
+  readonly forceActivationClick?: boolean
+}
+
 /**
  * Drive trusted CDP input into a prepared contenteditable editing host. Never touches the
  * DOM from page script: focus falls back to a real click, clearing goes through Select-All +
@@ -46,6 +53,7 @@ export async function runContenteditableCdpInput(
   submit: boolean,
   timeoutMs: number,
   signal?: AbortSignal,
+  frame: ContenteditableInputFrame = {},
 ): Promise<ContenteditableInputResult> {
   const token = String(prep.token ?? '')
   if (token === '') throw new BrowserError('browser: contenteditable preparation did not stamp the editing host', 'BROWSER_SET_VALUE_FAILED')
@@ -73,27 +81,33 @@ export async function runContenteditableCdpInput(
     // is reliable across platforms whose contenteditable key bindings differ.
     await press('a', 'KeyA', 65, modifierKey, { commands: ['selectAll'] }, 'select-all')
   }
+  const evaluate = async (script: string, label: string): Promise<{ ok: boolean; value?: unknown; exception?: string }> => {
+    const pending = frame.evaluate === undefined ? handleSendEvaluate(handle, script, signal) : frame.evaluate(script)
+    return await withTimeout(pending, PROVIDER_TIMEOUTS.interaction, signal, `browser: contenteditable ${label} timed out`)
+  }
   const readback = async (unstamp: boolean, expected?: string): Promise<{ ok: boolean; text?: string; matches?: boolean; submitted?: boolean; error?: string }> => {
     const script = contenteditableReadbackScript(token, { unstamp, ...(submit && unstamp ? { submit: true } : {}), ...expected !== undefined ? { expected } : {} })
-    const result = await withTimeout(handleSendEvaluate(handle, script, signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable readback timed out')
+    const result = await evaluate(script, 'readback')
     if (!result.ok) return { ok: false, error: result.exception }
     return result.value as { ok: boolean; text?: string; empty?: boolean; matches?: boolean; submitted?: boolean; error?: string }
   }
   // Editors that ignore programmatic focus (Slate/ProseMirror install their selection on real
-  // pointer input) get one trusted click at the host's center before any key input.
-  if (prep.focused !== true && point !== undefined) {
+  // pointer input) get one trusted click at the host's center before any key input. An OOPIF
+  // always needs it because JavaScript focus inside the child does not move browser input focus.
+  const clickPoint = point !== undefined && frame.topPoint !== undefined ? await frame.topPoint(point) : point
+  if ((prep.focused !== true || frame.forceActivationClick === true) && clickPoint !== undefined) {
     await deps.markAgentInput(handle, 'mouse', signal)
     signal?.throwIfAborted()
     const mouse = (params: CdpMouseParams) => withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { ...params }), timeoutMs, signal, 'browser: contenteditable focus click timed out')
-    await mouse({ type: 'mouseMoved', x: point.x, y: point.y, buttons: 0 })
-    await mouse({ type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 })
-    await mouse({ type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 })
+    await mouse({ type: 'mouseMoved', x: clickPoint.x, y: clickPoint.y, buttons: 0 })
+    await mouse({ type: 'mousePressed', x: clickPoint.x, y: clickPoint.y, button: 'left', buttons: 1, clickCount: 1 })
+    await mouse({ type: 'mouseReleased', x: clickPoint.x, y: clickPoint.y, button: 'left', buttons: 0, clickCount: 1 })
     // Whatever the click hit now holds focus: when that is not inside the host (an overlapping
     // control, an embedded input, a frame-local point that missed the editor entirely) every
     // following keystroke would land there, so the write fails before the first key instead.
     // For scoped rows the same script also re-applies the covering selection the click collapsed.
     const scopedReselect = prep.scoped === true && mode !== 'append'
-    const verified = await withTimeout(handleSendEvaluate(handle, contenteditablePointScript(token, scopedReselect), signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable focus verification timed out').catch(() => undefined)
+    const verified = await evaluate(contenteditablePointScript(token, scopedReselect), 'focus verification').catch(() => undefined)
     const landing = verified?.ok === true ? verified.value as { ok?: boolean; focused?: boolean; error?: string } : undefined
     if (landing?.ok !== true && scopedReselect) throw new Error(`browser: contenteditable scope lost before input${typeof landing?.error === 'string' ? ` (${landing.error})` : ''}`)
     // The write continues only when focus verifiably sits inside the editor AFTER the script's

@@ -11,7 +11,7 @@ import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { FOCUSED_EDITABLE_SCRIPT } from './focused-editable-script.ts'
 import { setValueBody } from './set-value-script.ts'
 import { CONTENTEDITABLE_PREPARE_SOURCE } from './contenteditable-cdp.ts'
-import { runContenteditableCdpInput, fillContenteditableRows, runClickSequence, verifyTypeReadback, expectedTypeValue, type TrustedInputDeps } from './provider-trusted-input.ts'
+import { runContenteditableCdpInput, fillContenteditableRows, runClickSequence, verifyTypeReadback, expectedTypeValue, type TrustedInputDeps, type ContenteditableInputFrame } from './provider-trusted-input.ts'
 import { fixedOperationEvidence, fixedOperationJournal } from './provider-fixed-operation-journal.ts'
 import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
@@ -100,8 +100,19 @@ export abstract class ProviderInteraction extends ProviderObservation {
     submit: boolean,
     timeoutMs: number,
     signal?: AbortSignal,
+    target?: BrowserElementTarget,
   ) {
-    return runContenteditableCdpInput(this.trustedInputDeps(session, s), tab, prep, mode, point, submit, timeoutMs, signal)
+    const frameTargetId = target?.frameTargetId
+    const frame: ContenteditableInputFrame = frameTargetId === undefined ? {} : {
+      evaluate: script => this.evaluateFrameCollector(tab, frameTargetId, script, timeoutMs, signal),
+      topPoint: async framePoint => {
+        await assertCdpFrameClickUncovered(this.frameInputHost(), tab, frameTargetId, framePoint.x, framePoint.y)
+        const offset = await this.cdpFrameOffset(tab, frameTargetId)
+        return { x: framePoint.x + Math.round(offset.x), y: framePoint.y + Math.round(offset.y) }
+      },
+      forceActivationClick: true,
+    }
+    return runContenteditableCdpInput(this.trustedInputDeps(session, s), tab, prep, mode, point, submit, timeoutMs, signal, frame)
   }
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
@@ -787,7 +798,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const cursorPoint = scriptPoint(out)
     if (cursorPoint !== undefined) this.showCursor(tab.handle, cursorPoint.x, cursorPoint.y, 'click')
     if (out.cdp === true) {
-      const cdp = await this.contenteditableCdpInput(session, s, tab, out, request.append === true ? 'append' : 'replace', cursorPoint, request.submit === true, timeoutMs, signal)
+      const cdp = await this.contenteditableCdpInput(session, s, tab, out, request.append === true ? 'append' : 'replace', cursorPoint, request.submit === true, timeoutMs, signal, request.target)
       this.record(s, 'setValue', { target: request.target, value: String(request.value), ...request.append === true ? { append: true } : {} }, true, { result: 'contenteditable' })
       return {
         method: 'contenteditable',
@@ -909,7 +920,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const cursorPoint = scriptPoint(out)
     if (cursorPoint !== undefined) this.showCursor(tab.handle, cursorPoint.x, cursorPoint.y, 'click')
     if (out.cdp === true) {
-      const cdp = await this.contenteditableCdpInput(session, s, tab, out, 'clear', cursorPoint, false, timeoutMs, signal)
+      const cdp = await this.contenteditableCdpInput(session, s, tab, out, 'clear', cursorPoint, false, timeoutMs, signal, request.target)
       this.record(s, 'clear', { target: request.target }, true)
       return { cleared: true, method: 'contenteditable', ...typeof cdp.verified === 'boolean' ? { readbackVerified: cdp.verified } : {}, ...typeof cdp.text === 'string' ? { actualValue: cdp.text } : {}, inputType: 'contenteditable' }
     }
