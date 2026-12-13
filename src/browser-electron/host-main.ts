@@ -15,6 +15,8 @@ import {
   setCredentialToolbarHandler,
   setInteractiveCloseHandler,
   setRpcSocket,
+  setToolbarHistoryProvider,
+  invalidateToolbarHistoryCache,
   setWindowCloseHandler,
   SHARED_WINDOW_ID,
   showViewInWindow,
@@ -26,6 +28,7 @@ import {
   windows,
   windowFor,
   windowOfView,
+  wireAddressShortcut,
   wireFocusRouting,
   withTimeout,
 } from './host-windows.ts'
@@ -78,18 +81,45 @@ import {
 import { validateFrozenCapture } from '../browser-reference/page-script.ts'
 import { createInterface } from 'node:readline'
 import { createConnection } from 'node:net'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, watch, writeFileSync } from 'node:fs'
 import { downloadSystemBrowserPage } from './system-browser-download.ts'
 import { electronRuntimeDiagnosticLines } from './runtime-diagnostics.ts'
 import { createRpcLineReader } from './rpc-input.ts'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { withTimeoutShared } from './timing.ts'
 import { dshHome } from '../host/paths.ts'
 import { CdpNetworkBuffer, CDP_NETWORK_ENABLE_PARAMS } from './cdp-network-buffer.ts'
 import { ElectronStabilityRuntime, type StabilityBrowserWindow, type StabilityEvent, type StabilityHostWindow, type StabilityWebContents } from './host-stability-runtime.ts'
+import { HistoryStore, visitedHistoryPath } from '../host/history-store.ts'
+import { SettingsStore, settingsPath } from '../host/settings-store.ts'
+import { upsertDownloadToast, type DownloadToastItem } from './download-toast.ts'
 
 const networkHistory = new CdpNetworkBuffer()
+const toolbarHistoryStore = new HistoryStore()
+const toolbarSettings = new SettingsStore()
+setToolbarHistoryProvider(() => {
+  const history = toolbarSettings.get().history
+  toolbarHistoryStore.updateLimits({ maxEntries: history.maxEntries, maxAgeDays: history.maxAgeDays })
+  return toolbarHistoryStore.list({ limit: 200 })
+})
+
+// The parent process owns visit writes; the file is the shared truth. Watching its
+// directory refreshes open toolbars after quick navigations or retention edits,
+// where no tab event would otherwise arrive before the user's next autocomplete key.
+try {
+  const historyFile = visitedHistoryPath()
+  const watchedFiles = new Set([basename(historyFile), basename(settingsPath())])
+  mkdirSync(dirname(historyFile), { recursive: true })
+  const watcher = watch(dirname(historyFile), { persistent: false }, (_event, filename) => {
+    if (filename !== undefined && !watchedFiles.has(String(filename))) return
+    invalidateToolbarHistoryCache()
+    for (const win of windows.values()) syncToolbar(win)
+  })
+  watcher.on('error', () => { /* autocomplete falls back to the tab-event snapshots */ })
+} catch { /* history autocomplete still refreshes on tab events */ }
+const downloadToastRowsByWindow = new Map<string, DownloadToastItem[]>()
+let downloadToastSeq = 0
 
 const stability = new ElectronStabilityRuntime({
   dialog,
@@ -258,24 +288,6 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         // Attach the debugger BEFORE the view can be seen: an attach failure
         // then leaves nothing in the window (no visible ghost view).
         view.webContents.debugger.attach(CDP_VERSION)
-        // Issue #416: register the navigator.webdriver guard before the view
-        // can navigate anywhere, so no document ever exposes the marker.
-        // A failed registration leaves a view that works exactly as before
-        // the parity change, so it must not fail view creation.
-        const guard = webdriverGuardCommand()
-        void view.webContents.debugger.sendCommand(guard.method, guard.params)
-          .catch(() => { /* stealth parity is best-effort; see above */ })
-        // Zero-settings in-page autofill: installed before the first navigation so no
-        // document ever runs without it. Best-effort like the stealth guard.
-        const autofillInstall = autofill.install(viewId)
-        void (async () => {
-          try {
-            await view.webContents.debugger.sendCommand('Page.enable')
-            await view.webContents.debugger.sendCommand('Runtime.enable')
-            await view.webContents.debugger.sendCommand('Runtime.addBinding', { name: '__dshBrowserAutofill' })
-            await view.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: autofillInstall.source })
-          } catch { /* autofill is best-effort */ }
-        })()
         view.webContents.debugger.on('message', (_event, method, params) => {
           networkHistory.handleEvent(viewId, method, params)
           if (method === 'Runtime.bindingCalled' && (params as { name?: unknown })?.name === '__dshBrowserAutofill') {
@@ -290,6 +302,28 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
             }
           }
         })
+        // CDP commands sent to a renderer-less view never settle. Prime before
+        // the first one; loading about:blank is host-internal, while the guard
+        // below still precedes every caller-controlled navigation.
+        await primeRenderer(view)
+        // Issue #416: register the navigator.webdriver guard before the view
+        // can navigate anywhere caller-controlled, so no document ever exposes
+        // the marker. A failed registration leaves a view that works exactly as
+        // before the parity change, so it must not fail view creation.
+        const guard = webdriverGuardCommand()
+        void view.webContents.debugger.sendCommand(guard.method, guard.params)
+          .catch(() => { /* stealth parity is best-effort; see above */ })
+        // Zero-settings in-page autofill: installed before the first caller-controlled
+        // navigation so no document ever runs without it. Best-effort like the stealth guard.
+        const autofillInstall = autofill.install(viewId)
+        void (async () => {
+          try {
+            await view.webContents.debugger.sendCommand('Page.enable')
+            await view.webContents.debugger.sendCommand('Runtime.enable')
+            await view.webContents.debugger.sendCommand('Runtime.addBinding', { name: '__dshBrowserAutofill' })
+            await view.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: autofillInstall.source })
+          } catch { /* autofill is best-effort */ }
+        })()
         // Metadata-only Network events: zero resource buffering keeps the CDP domain lightweight.
         await withTimeout(
           view.webContents.debugger.sendCommand('Network.enable', CDP_NETWORK_ENABLE_PARAMS),
@@ -312,7 +346,12 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
           syncToolbar(win)
         })
         view.webContents.on('did-navigate-in-page', () => syncToolbar(win))
+        view.webContents.on('did-start-loading', () => syncToolbar(win))
+        view.webContents.on('did-stop-loading', () => syncToolbar(win))
+        view.webContents.on('media-started-playing', () => syncToolbar(win))
+        view.webContents.on('media-paused', () => syncToolbar(win))
         wireFocusRouting(win, view, viewId)
+        wireAddressShortcut(win, view)
         const first = win.views.size === 1
         if (first) {
           view.setVisible(true)
@@ -321,10 +360,6 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         layoutWindow(win)
         if (first) updateWindowTitle(win, viewId, undefined)
         syncToolbar(win)
-        // Prime the renderer BEFORE replying: the parent's next command
-        // (a location.href read) would otherwise hang on a view that has no
-        // renderer yet — the root of "host restarted and never recovers".
-        await primeRenderer(view)
         reply(msg.id, { ok: true })
         return
       }
@@ -826,6 +861,46 @@ export function disposeReferenceEntries(views: Iterable<import('electron').WebCo
   }
 }
 
+/** Wire Chromium downloads into the compact toolbar toast. */
+function attachDownloadToast(): void {
+  session.defaultSession.on('will-download', (_event, item, contents) => {
+    downloadToastSeq += 1
+    const id = `download-${downloadToastSeq}`
+    let windowId = windowIdForContents(contents)
+    if (windowId === undefined && windows.size === 1) windowId = windows.keys().next().value as string | undefined
+    if (windowId === undefined) return
+    const ownerWindowId = windowId
+    const publish = (state: DownloadToastItem['state']): void => {
+      let filename = ''
+      let received = 0
+      let total = 0
+      let path = ''
+      try { filename = item.getFilename() } catch { /* item gone */ }
+      try { received = item.getReceivedBytes() } catch { /* item gone */ }
+      try { total = item.getTotalBytes() } catch { /* item gone */ }
+      try { path = item.getSavePath() } catch { /* item gone */ }
+      const rows = upsertDownloadToast(downloadToastRowsByWindow.get(ownerWindowId) ?? [], {
+        id,
+        filename,
+        state,
+        received,
+        total,
+        ...path !== '' ? { path } : {},
+      })
+      downloadToastRowsByWindow.set(ownerWindowId, rows)
+      const win = windows.get(ownerWindowId)
+      try { win?.toolbarView?.webContents.send('downloads', { downloads: rows }) } catch { /* toolbar gone */ }
+    }
+    publish('progressing')
+    item.on('updated', (_updateEvent, updateState) => {
+      publish(updateState === 'interrupted' ? 'interrupted' : 'progressing')
+    })
+    item.once('done', (_doneEvent, doneState) => {
+      publish(doneState === 'completed' ? 'completed' : doneState === 'cancelled' ? 'cancelled' : 'interrupted')
+    })
+  })
+}
+
 /**
  * Electron entry: connect back to the parent's RPC server (port from
  * `--rpc-port`) and serve line-delimited JSON-RPC. `ELECTRON_RUN_AS_NODE` is
@@ -833,6 +908,26 @@ export function disposeReferenceEntries(views: Iterable<import('electron').WebCo
  * the app entry so `app` is available immediately.
  */
 void app.whenReady().then(() => {
+  // macOS does not give frameless child windows the system edit menu by
+  // default; without one Cmd+C/V/A/Z never reach the address bar or inputs.
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      {
+        label: 'Edit',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'selectAll' },
+        ],
+      },
+    ]))
+  }
+  attachDownloadToast()
   // Issue #416: the default session UA carries an `Electron/<version>` token
   // bot walls key on; strip it once, before any view exists, so every request
   // and `navigator.userAgent` present the plain Chromium UA.

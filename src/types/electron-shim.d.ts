@@ -16,6 +16,12 @@ declare module 'electron' {
   }
   export interface DownloadItem {
     setSavePath(path: string): void
+    getSavePath(): string
+    getFilename(): string
+    getReceivedBytes(): number
+    getTotalBytes(): number
+    on(event: 'updated', listener: (event: unknown, state: 'progressing' | 'interrupted') => void): void
+    once(event: 'done', listener: (event: unknown, state: 'completed' | 'cancelled' | 'interrupted') => void): void
   }
   export interface Cookie {
     domain: string
@@ -41,7 +47,8 @@ declare module 'electron' {
     setPreloads(preloads: string[]): void
     getUserAgent(): string
     setUserAgent(userAgent: string): void
-    once(event: 'will-download', listener: (event: Event, item: DownloadItem) => void): void
+    once(event: 'will-download', listener: (event: Event, item: DownloadItem, contents: WebContents) => void): void
+    on(event: 'will-download', listener: (event: Event, item: DownloadItem, contents: WebContents) => void): void
     readonly cookies: {
       get(filter: Record<string, unknown>): Promise<Cookie[]>
       set(details: CookieSetter): Promise<void>
@@ -71,13 +78,19 @@ declare module 'electron' {
     setWindowOpenHandler(handler: (details: { url: string; features?: string; frameName?: string; disposition?: string }) => { action: 'deny' } | { action: 'allow'; outlivesOpener?: boolean; overrideBrowserWindowOptions?: Record<string, unknown> }): void
     getTitle(): string
     getURL(): string
+    isLoading(): boolean
+    isCurrentlyAudible(): boolean
+    isAudioMuted(): boolean
+    setAudioMuted(muted: boolean): void
+    stop(): void
     on(event: 'ipc-message', listener: (event: unknown, channel: string, ...args: unknown[]) => void): this
     on(event: 'context-menu', listener: (event: unknown, params: { selectionText: string; mediaType: string; srcURL: string; x: number; y: number }) => void): this
     // Windows keyboard focus routing: clicks reach any view, but keyboard
     // events go only to the focused webContents (electron#28163). `input` is
     // the raw input event; only its `type` is consumed here.
     on(event: 'input-event', listener: (event: unknown, input: { type: string }) => void): this
-    on(event: 'page-title-updated' | 'did-navigate' | 'did-navigate-in-page' | 'dom-ready' | 'did-fail-load' | 'render-process-gone' | 'unresponsive' | 'will-prevent-unload' | 'destroyed' | 'will-navigate' | 'did-create-window', listener: (event: unknown, ...args: unknown[]) => void): this
+    on(event: 'before-input-event', listener: (event: { preventDefault(): void }, input: { type: string; key?: string; control?: boolean; meta?: boolean; alt?: boolean }) => void): this
+    on(event: 'page-title-updated' | 'did-navigate' | 'did-navigate-in-page' | 'did-start-loading' | 'did-stop-loading' | 'media-started-playing' | 'media-paused' | 'dom-ready' | 'did-fail-load' | 'render-process-gone' | 'unresponsive' | 'will-prevent-unload' | 'destroyed' | 'will-navigate' | 'did-create-window', listener: (event: unknown, ...args: unknown[]) => void): this
     on(event: string, listener: (event: unknown, ...args: unknown[]) => void): this
   }
   export interface WebContentsView {
@@ -148,9 +161,19 @@ declare module 'electron' {
   }
   export const shell: {
     openExternal(url: string): Promise<void>
+    showItemInFolder(path: string): void
+  }
+  export interface MenuTemplateItem {
+    type?: 'separator'
+    role?: string
+    label?: string
+    id?: string
+    click?: () => void
+    submenu?: MenuTemplateItem[]
   }
   export const Menu: {
-    buildFromTemplate(template: Array<{ type?: 'separator'; role?: string; label?: string; id?: string; click?: () => void }>): { popup(): void }
+    buildFromTemplate(template: MenuTemplateItem[]): { popup(): void }
+    setApplicationMenu(menu: { popup(): void }): void
   }
   export interface BrowserWindowConstructor {
     new(options?: Record<string, unknown>): BrowserWindow

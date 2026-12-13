@@ -345,6 +345,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
     this.showActive(s)
   }
 
+
   /** Read the current URL of a view through CDP. */
   protected async currentUrl(handle: ElectronViewHandle): Promise<string> {
     // Bound the read: a wedged renderer would otherwise hang listTabs.
