@@ -91,6 +91,18 @@ function closeTag(stack: HtmlNode[], tag: string): void {
   }
 }
 
+function tagEnd(html: string, open: number): number {
+  let quote: string | undefined
+  for (let index = open + 1; index < html.length; index += 1) {
+    const char = html[index]
+    if (quote !== undefined) {
+      if (char === quote) quote = undefined
+    } else if (char === '"' || char === "'") quote = char
+    else if (char === '>') return index
+  }
+  return -1
+}
+
 function parseHtml(html: string): HtmlNode {
   const root: HtmlNode = { tag: '#document', attrs: {}, children: [] }
   const stack: HtmlNode[] = [root]
@@ -129,7 +141,7 @@ function parseHtml(html: string): HtmlNode {
       cursor = end + 1
       continue
     }
-    const end = html.indexOf('>', open + 1)
+    const end = tagEnd(html, open)
     if (end < 0) {
       appendText(parent, html.slice(open + 1))
       break
