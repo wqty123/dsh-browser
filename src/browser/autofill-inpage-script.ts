@@ -315,8 +315,9 @@ function embeddedSource(options: AutofillInpageOptions): string {
   const syncProfileFilter = () => {
     if (dropdown.kind !== 'profile' || dropdown.input === undefined) return;
     const prefix = String(dropdown.input.value || '').trim().toLowerCase();
+    const active = dropdown.index >= 0 ? dropdown.items[dropdown.index] : undefined;
     dropdown.items = dropdown.allItems.filter(item => item.sort !== 'profile' || prefix === '' || item.value.toLowerCase().startsWith(prefix)).slice(0, 8);
-    if (dropdown.index >= dropdown.items.length) dropdown.index = -1;
+    dropdown.index = active !== undefined && dropdown.items.includes(active) ? dropdown.items.indexOf(active) : -1;
     if (!dropdown.open) return;
     const parts = ui();
     parts.hostNode.style.display = dropdown.items.length === 0 ? 'none' : 'block';
@@ -325,12 +326,13 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
   const updateCombined = state => {
     if (dropdown.input !== state.input) return;
+    const wasOpen = dropdown.open;
     const items = [...state.accounts, ...state.profiles];
     dropdown.open = items.length > 0;
     dropdown.kind = 'profile';
     dropdown.allItems = items;
     dropdown.items = items.slice(0, 8);
-    if (dropdown.index >= items.length) dropdown.index = -1;
+    if (!wasOpen || dropdown.index >= items.length) dropdown.index = -1;
     if (items.length === 0) {
       if (hostNode !== undefined) hostNode.style.display = 'none';
       return;

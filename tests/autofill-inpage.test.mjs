@@ -462,3 +462,26 @@ test('an email-first field merges saved accounts with profile history', { skip, 
   assert.ok(shadowText.includes('saved@example.test'), shadowText)
   assert.ok(shadowText.includes('typed@example.test'), shadowText)
 })
+
+test('filtering away a highlighted profile row resets the implicit selection', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<form onsubmit="return false"><input id="email" type="email"></form>') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__dshBrowserAutofill = payload => {
+    const data = JSON.parse(payload);
+    if (data.kind === 'query' && data.context === 'profile') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'profile', requestId: data.requestId, entries: [
+      { id: 'one', value: 'aa-person@example.test' }, { id: 'two', value: 'ab-person@example.test' },
+    ] }));
+  }; ${source}`)
+  await page.evaluate("document.querySelector('#email').focus()")
+  await new Promise(resolve => setTimeout(resolve, 150))
+  await pressKeys(page, 'ArrowDown')
+  await page.evaluate("(() => { const input = document.querySelector('#email'); input.value = 'ab'; input.dispatchEvent(new Event('input', { bubbles: true })) })()")
+  await new Promise(resolve => setTimeout(resolve, 50))
+  await pressKeys(page, 'Enter')
+  await new Promise(resolve => setTimeout(resolve, 80))
+  assert.equal(await page.evaluate("document.querySelector('#email').value"), 'ab')
+})
