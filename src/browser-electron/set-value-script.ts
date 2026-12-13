@@ -7,6 +7,7 @@ import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { REQUEST_SUBMIT_SOURCE } from './form-submit-script.ts'
 import { TEXTAREA_READBACK_SOURCE } from './textarea-readback-script.ts'
 import { COMMIT_EVENTS_SOURCE, OTP_GUARD_SOURCE, READBACK_CLASSIFICATION_SOURCE } from './readback-classification.ts'
+import { CONTENTEDITABLE_PREPARE_SOURCE } from './contenteditable-cdp.ts'
 
 /** Build the in-page setter body for one already stringified value. */
 export function setValueBody(value: string, submit: boolean | undefined, append?: boolean): string {
@@ -19,6 +20,7 @@ export function setValueBody(value: string, submit: boolean | undefined, append?
       ${READBACK_CLASSIFICATION_SOURCE}
       ${OTP_GUARD_SOURCE}
       ${COMMIT_EVENTS_SOURCE}
+      ${CONTENTEDITABLE_PREPARE_SOURCE}
       const finish = (row) => {
         if (!submitRequested) return row
         if (row.readbackVerified === false) return { ...row, submitted: false }
@@ -83,18 +85,22 @@ export function setValueBody(value: string, submit: boolean | undefined, append?
         return finish({ ok: true, method: 'select', value: selectActual, readbackVerified: selectReadback, ...selectReadback === false ? { readbackMismatch: 'mismatch' } : {}, inputType: 'select', sensitive: false })
       }
       if (el.isContentEditable) {
-        if (appendRequested) {
-          let container = el
-          while (container.lastChild && container.lastChild.nodeType === 1) container = container.lastChild
-          const lastText = container.lastChild && container.lastChild.nodeType === 3 ? container.lastChild : null
-          if (lastText) lastText.appendData(value.slice(appendPrefix.length))
-          else container.append(document.createTextNode(value.slice(appendPrefix.length)))
-        } else el.textContent = value
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-        __dshCommitEvents(el)
-        const actual = String(el.textContent ?? '')
-        const editableReadback = actual === value
-        return finish({ ok: true, method: 'contenteditable', value: actual, readbackVerified: editableReadback, ...editableReadback === false ? { readbackMismatch: __dshClassifyReadback(value, actual) } : {}, inputType: 'contenteditable', sensitive: false })
+        // Rich-text editors (ProseMirror/Slate/Lexical/Quill) reconcile their DOM from trusted
+        // input only; mutating textContent here would desynchronize or be reverted. Prepare the
+        // editing host and hand the insertion to the provider's trusted CDP pipeline instead.
+        const prepare = __dshPrepareContenteditable(el, appendRequested)
+        return {
+          ok: true,
+          method: 'contenteditable',
+          cdp: true,
+          token: prepare.token,
+          focused: prepare.focused,
+          mac: prepare.mac,
+          before: prepare.before,
+          insert: appendRequested ? value.slice(appendPrefix.length) : value,
+          inputType: 'contenteditable',
+          sensitive: false,
+        }
       }
       if (tag === 'TEXTAREA') {
         setNative(el, HTMLTextAreaElement.prototype, value)

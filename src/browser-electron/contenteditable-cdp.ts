@@ -1,0 +1,113 @@
+/**
+ * Trusted-CDP contenteditable pipeline helpers.
+ *
+ * Modern rich-text editors (ProseMirror, Slate, Lexical, Quill, CodeMirror) own their DOM
+ * through an internal document state machine and reconcile it against trusted beforeinput /
+ * InputEvent sequences. Writing `el.textContent` from page script destroys their internal
+ * block/leaf nodes and either reverts on the next animation frame or crashes the reconciler,
+ * so contenteditable targets are never mutated in-page: the in-page scripts below only locate,
+ * focus and read back, while the provider drives real selection/keyboard/insertText input.
+ *
+ * The `*_SOURCE` strings are embedded page source, not executed in Node.
+ * @module dsh-browser/browser-electron/contenteditable-cdp
+ */
+import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
+import { REQUEST_SUBMIT_SOURCE } from './form-submit-script.ts'
+
+/**
+ * In-page preparation for one already retargeted element. Resolves the outermost editing
+ * host, stamps it with a short-lived identity attribute (editors re-render their children, so
+ * the original target node may not survive the input), scrolls it into view, focuses it, and
+ * reports whether focus landed inside the host (when not, the provider clicks it for real so
+ * Slate/ProseMirror initialize their selection), the platform modifier family, and the
+ * normalized text before any input. For append input the selection is collapsed to the end of
+ * the host so insertion lands after existing content.
+ */
+export const CONTENTEDITABLE_PREPARE_SOURCE = `
+const __dshPrepareContenteditable = (el, forAppend) => {
+  const token = 'e' + Math.random().toString(36).slice(2) + Date.now().toString(36)
+  let host = el
+  while (host.parentElement && host.parentElement.isContentEditable === true) host = host.parentElement
+  try { host.setAttribute('data-dsh-cdp-edit', token) } catch {}
+  host.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' })
+  const doc = host.ownerDocument
+  const activeWithin = () => {
+    let active = doc.activeElement
+    for (;;) {
+      if (!active) return false
+      if (active === host || host.contains(active)) return true
+      if (active.shadowRoot && active.shadowRoot.activeElement) { active = active.shadowRoot.activeElement; continue }
+      return false
+    }
+  }
+  if (!activeWithin()) {
+    // Editors that only install their internal selection on real pointer input ignore this
+    // programmatic focus; the provider answers focused:false with a trusted CDP click.
+    try { host.focus() } catch {}
+  }
+  if (forAppend === true) {
+    try {
+      const selection = doc.getSelection()
+      selection.selectAllChildren(host)
+      selection.collapseToEnd()
+    } catch {}
+  }
+  const text = () => String(host.innerText ?? '').replace(/\\u200B/g, '').replace(/\\n+$/u, '')
+  return {
+    host,
+    focused: activeWithin(),
+    mac: /mac|iphone|ipad|ipod/iu.test(String(navigator.platform || navigator.userAgent || '')),
+    before: text(),
+    token,
+  }
+}
+`
+
+/**
+ * Build a standalone readback script for the stamped editing host. Waits one animation frame
+ * plus a macrotask so framework reconcilers that revert foreign mutations on the next frame
+ * have run, then answers the normalized visible text (zero-width characters and the trailing
+ * newline an empty ProseMirror/Slate paragraph keeps are stripped). With `unstamp` the
+ * identity attribute is removed again — the final read of a sequence passes it.
+ */
+export function contenteditableReadbackScript(token: string, options: { unstamp?: boolean; submit?: boolean; expected?: string } = {}): string {
+  const { unstamp = false, submit = false, expected } = options
+  return `(async () => {
+    ${DEEP_DOM_SOURCE}
+    ${submit ? REQUEST_SUBMIT_SOURCE : ''}
+    const host = __dshQuery('[data-dsh-cdp-edit="${token}"]')
+    if (!host) return { ok: false, error: 'editor host disappeared during input' }
+    await new Promise(resolve => {
+      if (typeof requestAnimationFrame !== 'function') { setTimeout(resolve, 20); return }
+      requestAnimationFrame(() => setTimeout(resolve, 0))
+    })
+    const text = String(host.innerText ?? '').replace(/\\u200B/gu, '').replace(/\\n+$/u, '')
+    ${unstamp ? 'try { host.removeAttribute(\'data-dsh-cdp-edit\') } catch {}' : ''}
+    ${expected !== undefined ? `
+    const expected = ${JSON.stringify(expected)}.replace(/\\u200B/gu, '').replace(/\\n+$/u, '')
+    const squash = value => value.replace(/\\s+/gu, '')
+    const matches = text === expected || (expected !== '' && squash(text) === squash(expected))` : ''}
+    let submitted
+    if (${submit} && (${expected !== undefined} ? matches !== false : true)) {
+      const form = host.form || host.closest('form')
+      submitted = form ? requestFormSubmit(form) : false
+    }
+    return { ok: true, text${expected !== undefined ? ', matches' : ''}, ...(submitted !== undefined ? { submitted } : {}) }
+  })()`
+}
+
+/** Normalize the requested text the same way the in-page readback normalizes visible text. */
+export function normalizeEditableText(text: string): string {
+  return text.replace(/\u200B/gu, '').replace(/\n+$/u, '')
+}
+
+/**
+ * Compare a readback with the expected text. Editors join blocks with their own newline
+ * placement (a Shift+Enter soft break and a paragraph split both render as line breaks), so
+ * exact equality is preferred but whitespace-run equality still verifies the characters.
+ */
+export function editableTextMatches(actual: string, expected: string): boolean {
+  if (actual === expected) return true
+  const squash = (value: string) => value.replace(/\s+/gu, '')
+  return expected !== '' && squash(actual) === squash(expected)
+}

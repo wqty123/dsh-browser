@@ -1,0 +1,259 @@
+/**
+ * Trusted-input pipelines shared by the interaction tools. Extracted from the provider so
+ * each piece of input policy (presentation barrier, agent-input marking, cross-tab dispatch
+ * refusal) is written once against a small dependency surface instead of the provider class.
+ * @module dsh-browser/browser-electron/provider-trusted-input
+ */
+import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
+import type { BrowserClickSequenceRequest, BrowserClickSequenceResult } from '../browser/types.ts'
+import { BrowserError } from '../browser/types.ts'
+import { PROVIDER_TIMEOUTS, withTimeout, handleSendEvaluate, type ElectronViewHandle, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
+import { contenteditableReadbackScript, editableTextMatches, normalizeEditableText } from './contenteditable-cdp.ts'
+import { classifyReadbackMismatch } from './readback-classification.ts'
+
+/** The provider operations every trusted-input pipeline is allowed to lean on. */
+export interface TrustedInputDeps {
+  readonly present: (signal?: AbortSignal) => Promise<ElectronViewHandle>
+  readonly focusView: (handle: ElectronViewHandle) => Promise<void>
+  readonly markAgentInput: (handle: ElectronViewHandle, kind: 'mouse' | 'key', signal?: AbortSignal) => Promise<void>
+  readonly assertSameView: (locateHandle: ElectronViewHandle, liveHandle: ElectronViewHandle) => void
+  readonly nonVisual: () => boolean
+}
+
+/** The result of one contenteditable pipeline run. */
+export interface ContenteditableInputResult {
+  readonly text?: string
+  readonly verified?: boolean
+  readonly submitted?: boolean
+  readonly hostLost?: boolean
+}
+
+/**
+ * Drive trusted CDP input into a prepared contenteditable editing host. Never touches the
+ * DOM from page script: focus falls back to a real click, clearing goes through Select-All +
+ * Backspace (retried once as Select-All + Delete when a multi-block editor keeps residue),
+ * text is inserted with Input.insertText line by line, and lines are joined by Shift+Enter —
+ * never bare Enter, which SUBMITS chat composers (Slack/Discord/WeChat) mid-input, while a
+ * soft break is a faithful newline in document editors. The readback waits out one frame so
+ * async framework reverts are seen rather than reported as success.
+ */
+export async function runContenteditableCdpInput(
+  deps: TrustedInputDeps,
+  tab: Tab,
+  prep: { token?: unknown; focused?: unknown; mac?: unknown; before?: unknown; insert?: unknown },
+  mode: 'replace' | 'append' | 'clear',
+  point: { x: number; y: number } | undefined,
+  submit: boolean,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ContenteditableInputResult> {
+  const token = String(prep.token ?? '')
+  if (token === '') throw new BrowserError('browser: contenteditable preparation did not stamp the editing host', 'BROWSER_SET_VALUE_FAILED')
+  const insert = mode === 'clear' ? '' : String(prep.insert ?? '')
+  const handle = await deps.present(signal)
+  deps.assertSameView(tab.handle, handle)
+  await deps.focusView(handle)
+  const keyEvent = async (params: Record<string, unknown>, label: string): Promise<void> => {
+    await deps.markAgentInput(handle, 'key', signal)
+    signal?.throwIfAborted()
+    await withTimeout(handle.sendCommand('Input.dispatchKeyEvent', params), timeoutMs, signal, `browser: contenteditable ${label} timed out after ${timeoutMs}ms`)
+  }
+  const press = async (key: string, code: string, vk: number, modifiers: number, extra: Record<string, unknown>, label: string): Promise<void> => {
+    const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers, ...extra }
+    await keyEvent({ type: 'keyDown', ...base }, label)
+    try {
+      await keyEvent({ type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers }, `${label} release`)
+    } catch {
+      void handle.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers }).catch(() => {})
+    }
+  }
+  const modifierKey = prep.mac === true ? 4 : 2
+  const selectAll = async (): Promise<void> => {
+    // `commands` makes Chromium run the native editing command on the keyDown itself, which
+    // is reliable across platforms whose contenteditable key bindings differ.
+    await press('a', 'KeyA', 65, modifierKey, { commands: ['selectAll'] }, 'select-all')
+  }
+  const readback = async (unstamp: boolean, expected?: string): Promise<{ ok: boolean; text?: string; matches?: boolean; submitted?: boolean; error?: string }> => {
+    const script = contenteditableReadbackScript(token, { unstamp, ...(submit && unstamp ? { submit: true } : {}), ...expected !== undefined ? { expected } : {} })
+    const result = await withTimeout(handleSendEvaluate(handle, script, signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable readback timed out')
+    if (!result.ok) return { ok: false, error: result.exception }
+    return result.value as { ok: boolean; text?: string; matches?: boolean; submitted?: boolean; error?: string }
+  }
+  // Editors that ignore programmatic focus (Slate/ProseMirror install their selection on real
+  // pointer input) get one trusted click at the host's center before any key input.
+  if (prep.focused !== true && point !== undefined) {
+    await deps.markAgentInput(handle, 'mouse', signal)
+    signal?.throwIfAborted()
+    const mouse = (params: CdpMouseParams) => withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { ...params }), timeoutMs, signal, 'browser: contenteditable focus click timed out')
+    await mouse({ type: 'mouseMoved', x: point.x, y: point.y, buttons: 0 })
+    await mouse({ type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 })
+    await mouse({ type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 })
+  }
+  if (mode !== 'append') {
+    await selectAll()
+    await press('Backspace', 'Backspace', 8, 0, {}, 'clear backspace')
+    // A multi-block Slate/ProseMirror document can survive the first Backspace with the
+    // selection merely collapsed; retry once as Select-All + Delete before inserting.
+    const mid = await readback(false)
+    if (mid.ok && typeof mid.text === 'string' && mid.text !== '') {
+      await selectAll()
+      await press('Delete', 'Delete', 46, 0, {}, 'clear delete')
+    }
+  } else {
+    // Move the caret behind the existing content: Ctrl+End (Cmd+End on macOS) is the editing
+    // movement every contenteditable honors, and it cannot submit anything.
+    await press('End', 'End', 35, modifierKey, {}, 'append caret-to-end')
+  }
+  if (insert !== '') {
+    const lines = insert.split(/\r\n|\r|\n/u)
+    for (const [index, line] of lines.entries()) {
+      signal?.throwIfAborted()
+      if (line !== '') {
+        await deps.markAgentInput(handle, 'key', signal)
+        await withTimeout(handle.sendCommand('Input.insertText', { text: line } satisfies CdpInsertTextParams), timeoutMs, signal, `browser: contenteditable insert timed out after ${timeoutMs}ms`)
+      }
+      if (index < lines.length - 1) await press('Enter', 'Enter', 13, 8, { text: '\r', unmodifiedText: '\r' }, 'line break')
+    }
+  }
+  const expected = mode === 'clear' ? '' : mode === 'append' ? normalizeEditableText(String(prep.before ?? '') + insert) : normalizeEditableText(insert)
+  const final = await readback(true, expected)
+  if (!final.ok) return { verified: undefined, hostLost: true }
+  return { text: final.text, verified: final.matches ?? (typeof final.text === 'string' ? editableTextMatches(final.text, expected) : undefined), ...typeof final.submitted === 'boolean' ? { submitted: final.submitted } : {} }
+}
+
+/**
+ * Fill the prepared contenteditable rows of a fillForm batch through the trusted pipeline in
+ * document order. The batch script fills every other control in-page; these rows come back
+ * stamped but unfilled because editors reconcile trusted input only. Submitting rides the
+ * last contenteditable row's readback, and only once every other row verified.
+ */
+export async function fillContenteditableRows(
+  deps: TrustedInputDeps,
+  tab: Tab,
+  rows: Array<Record<string, unknown>>,
+  submitFlag: boolean,
+  submitted: boolean,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ rows: Array<Record<string, unknown>>; submitted: boolean }> {
+  let formSubmitted = submitted
+  for (const [index, row] of rows.entries()) {
+    if (row.cdp !== true) continue
+    const lastCdp = !rows.slice(index + 1).some(later => later.cdp === true)
+    const complete = (entry: Record<string, unknown>) => entry.ok === true && (entry as { readbackVerified?: boolean }).readbackVerified !== false
+    const othersComplete = rows.every((other, at) => at === index || other.cdp === true || complete(other))
+    const priorCdpComplete = rows.slice(0, index).every(other => other.cdp !== true || complete(other))
+    const wantSubmit = submitFlag && lastCdp && !formSubmitted && othersComplete && priorCdpComplete
+    const point = Number.isFinite(Number(row.x)) && Number.isFinite(Number(row.y)) ? { x: Number(row.x), y: Number(row.y) } : undefined
+    try {
+      const cdp = await runContenteditableCdpInput(deps, tab, row, 'replace', point, wantSubmit, timeoutMs, signal)
+      const { cdp: _cdp, token: _token, focused: _focused, mac: _mac, before: _before, insert: _insert, x: _x, y: _y, ...rest } = row
+      rows[index] = {
+        ...rest,
+        ...typeof cdp.verified === 'boolean' ? { readbackVerified: cdp.verified } : {},
+        ...typeof cdp.text === 'string' ? { actualValue: cdp.text } : {},
+        ...cdp.verified === false && typeof cdp.text === 'string' ? { readbackMismatch: classifyReadbackMismatch(String(row.insert ?? ''), cdp.text) } : {},
+      }
+      if (cdp.submitted === true) formSubmitted = true
+    } catch (error) {
+      rows[index] = { ok: false, error: String(error instanceof Error ? error.message : error), target: row.target }
+    }
+  }
+  return { rows, submitted: formSubmitted }
+}
+
+/**
+ * Click many points in order, once.
+ *
+ * The same wire sequence as a single click, looped — only the round-trip count changes.
+ * Presenting happens ONCE: the display-surface barrier is per view, not per press, and paying
+ * it for every point is what made an 86-cell board expensive.
+ *
+ * Stops at the first point that fails and reports where: a run that pressed through a page
+ * which had navigated or lost its surface would fill the wrong cells and still answer success.
+ */
+export async function runClickSequence(
+  deps: TrustedInputDeps,
+  request: BrowserClickSequenceRequest,
+  signal?: AbortSignal,
+): Promise<BrowserClickSequenceResult> {
+  const points = Array.isArray(request.points) ? request.points : []
+  if (points.length === 0) return { clicked: 0 }
+  if (deps.nonVisual()) {
+    throw new BrowserError(
+      'browser: the configured non-visual strategy refuses coordinate clicks — pass a semantic target instead.',
+      'BROWSER_NON_VISUAL_COORDINATES',
+    )
+  }
+  // One barrier for the whole run: cheap, and it is the view that needs a surface, not each press.
+  const handle = await deps.present(signal)
+  const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
+  // 40 ms avoids both dropped presses and accidental double-click grouping.
+  const gap = typeof request.intervalMs === 'number' && request.intervalMs >= 0 ? request.intervalMs : 40
+  const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
+    await deps.markAgentInput(handle, 'mouse', signal)
+    signal?.throwIfAborted()
+    return withTimeout(
+      handle.sendCommand('Input.dispatchMouseEvent', params),
+      timeoutMs,
+      signal,
+      `browser: click sequence ${label} timed out after ${timeoutMs}ms`,
+    )
+  }
+  let clicked = 0
+  for (const [index, point] of points.entries()) {
+    signal?.throwIfAborted()
+    const x = Number(point?.x)
+    const y = Number(point?.y)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return { clicked, failedAt: index, error: `point ${index} has no finite x/y` }
+    }
+    try {
+      // Move first: Chromium otherwise presses the stale/absent hover target.
+      await send({ type: 'mouseMoved', x, y, buttons: 0 } satisfies CdpMouseParams, 'move')
+      await send({ type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 } satisfies CdpMouseParams, 'press')
+      await send({ type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 } satisfies CdpMouseParams, 'release')
+      clicked += 1
+    } catch (error) {
+      // Best-effort release so a failed press cannot leave the button stuck down.
+      void handle
+        .sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 })
+        .catch(() => {})
+      return { clicked, failedAt: index, error: String(error instanceof Error ? error.message : error) }
+    }
+    if (index < points.length - 1 && gap > 0) await new Promise(resolve => setTimeout(resolve, gap))
+  }
+  return { clicked }
+}
+
+/** Compare a bounded editable readback with the requested text without exposing password values. */
+export function verifyTypeReadback(before: { value?: unknown; valueLength?: unknown; sensitive?: unknown; selectionStart?: unknown; selectionEnd?: unknown } | null, text: string, after: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null): boolean | undefined {
+  if (after === null || typeof after !== 'object') return undefined
+  const beforeLength = Number(before?.valueLength ?? 0)
+  const afterLength = Number(after.valueLength ?? NaN)
+  if (!Number.isFinite(afterLength)) return undefined
+  if (after.sensitive === true || before?.sensitive === true) return afterLength === beforeLength + text.length || afterLength === text.length
+  if (typeof after.value !== 'string') return undefined
+  const afterValue = after.value
+  const beforeValue = typeof before?.value === 'string' ? before.value : ''
+  if (afterValue === beforeValue && text !== '') return false
+  if (!afterValue.includes(text)) return false
+  // Typing replaces the focused selection: the expected result is the before value with the
+  // selected range swapped for the typed text, which neither pure insertion nor whole-value
+  // equality captures.
+  const selectionStart = Number(before?.selectionStart)
+  const selectionEnd = Number(before?.selectionEnd)
+  if (Number.isInteger(selectionStart) && Number.isInteger(selectionEnd) && selectionStart >= 0 && selectionEnd >= selectionStart) {
+    return afterValue === beforeValue.slice(0, selectionStart) + text + beforeValue.slice(selectionEnd)
+  }
+  return afterLength === beforeLength + text.length || afterValue === text
+}
+
+/** The before value with the focused selection replaced by the typed text. */
+export function expectedTypeValue(before: { value?: unknown; selectionStart?: unknown; selectionEnd?: unknown } | null, text: string): string {
+  const beforeValue = typeof before?.value === 'string' ? before.value : ''
+  const selectionStart = Number(before?.selectionStart)
+  const selectionEnd = Number(before?.selectionEnd)
+  if (Number.isInteger(selectionStart) && Number.isInteger(selectionEnd) && selectionStart >= 0 && selectionEnd >= selectionStart) return beforeValue.slice(0, selectionStart) + text + beforeValue.slice(selectionEnd)
+  return beforeValue + text
+}

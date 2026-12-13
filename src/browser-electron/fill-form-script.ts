@@ -4,6 +4,7 @@ import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { REQUEST_SUBMIT_SOURCE } from './form-submit-script.ts'
 import { TEXTAREA_READBACK_SOURCE } from './textarea-readback-script.ts'
 import { COMMIT_EVENTS_SOURCE, OTP_GUARD_SOURCE, READBACK_CLASSIFICATION_SOURCE } from './readback-classification.ts'
+import { CONTENTEDITABLE_PREPARE_SOURCE } from './contenteditable-cdp.ts'
 
 export function fillFormScript(request: BrowserFillRequest): string {
     const specs = JSON.stringify(request.fields.map(f => ({
@@ -137,6 +138,7 @@ export function fillFormScript(request: BrowserFillRequest): string {
           el = els[0]
         }
           ${EDITABLE_RETARGET_SOURCE}
+          ${CONTENTEDITABLE_PREPARE_SOURCE}
         const beforeTag = el.tagName
         const beforeType = (el.type || '').toLowerCase()
         const directControl = el.isContentEditable === true || beforeTag === 'TEXTAREA' || beforeTag === 'SELECT' || beforeTag === 'INPUT'
@@ -194,12 +196,11 @@ export function fillFormScript(request: BrowserFillRequest): string {
             if (!radio.checked) radio.click()
             out.push({ ok: true, method: 'radio', target: describe(spec), readbackVerified: radio.checked === true, actualValue: String(radio.checked), inputType: 'radio' })
           } else if (el.isContentEditable) {
-            el.textContent = String(spec.value)
-            el.dispatchEvent(new Event('input', { bubbles: true }))
-            __dshCommitEvents(el)
-            const editableActual = String(el.textContent ?? '')
-            const editableReadback = editableActual === String(spec.value)
-            out.push({ ok: true, method: 'contenteditable', target: describe(spec), readbackVerified: editableReadback, ...editableReadback === false ? { readbackMismatch: __dshClassifyReadback(String(spec.value), editableActual) } : {}, actualValue: editableActual, inputType: 'contenteditable' })
+            // Rich-text editors reconcile trusted input only: prepare the host here and let
+            // the provider fill it through the CDP pipeline after this batch script returns.
+            const prepare = __dshPrepareContenteditable(el, false)
+            const rect = prepare.host.getBoundingClientRect()
+            out.push({ ok: true, method: 'contenteditable', cdp: true, token: prepare.token, focused: prepare.focused, mac: prepare.mac, before: prepare.before, insert: String(spec.value), x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), target: describe(spec), inputType: 'contenteditable' })
           } else if (tag === 'TEXTAREA') {
             setNative(el, HTMLTextAreaElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))
@@ -223,7 +224,7 @@ export function fillFormScript(request: BrowserFillRequest): string {
         }
       }
       let submitted = false
-      const fieldsComplete = out.length === specs.length && out.every(row => row.ok === true && row.readbackVerified !== false)
+      const fieldsComplete = out.length === specs.length && out.every(row => row.ok === true && row.readbackVerified !== false && row.cdp !== true)
       if (${submitFlag} && fieldsComplete) {
         let last = null
         for (const spec of specs) {
