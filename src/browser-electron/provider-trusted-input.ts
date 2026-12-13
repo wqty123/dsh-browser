@@ -77,17 +77,22 @@ export async function runContenteditableCdpInput(
     const script = contenteditableReadbackScript(token, { unstamp, ...(submit && unstamp ? { submit: true } : {}), ...expected !== undefined ? { expected } : {} })
     const result = await withTimeout(handleSendEvaluate(handle, script, signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable readback timed out')
     if (!result.ok) return { ok: false, error: result.exception }
-    return result.value as { ok: boolean; text?: string; matches?: boolean; submitted?: boolean; error?: string }
+    return result.value as { ok: boolean; text?: string; empty?: boolean; matches?: boolean; submitted?: boolean; error?: string }
   }
   // Editors that ignore programmatic focus (Slate/ProseMirror install their selection on real
   // pointer input) get one trusted click at the host's center before any key input.
-  if (prep.focused !== true && point !== undefined && prep.scoped !== true) {
+  if (prep.focused !== true && point !== undefined) {
     await deps.markAgentInput(handle, 'mouse', signal)
     signal?.throwIfAborted()
     const mouse = (params: CdpMouseParams) => withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { ...params }), timeoutMs, signal, 'browser: contenteditable focus click timed out')
     await mouse({ type: 'mouseMoved', x: point.x, y: point.y, buttons: 0 })
     await mouse({ type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 })
     await mouse({ type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 })
+    if (prep.scoped === true) {
+      // The click collapsed the covering selection the scoped write depends on; re-apply it now
+      // that the editor is activated, so activation and scoping survive together.
+      await withTimeout(handleSendEvaluate(handle, contenteditablePointScript(token, true), signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable reselection timed out').catch(() => {})
+    }
   }
   // A child-scoped target already carries an in-page selection over exactly its own contents;
   // insertText replaces a non-collapsed selection atomically (one beforeinput), which keeps
@@ -97,7 +102,7 @@ export async function runContenteditableCdpInput(
     let scopedEmpty = false
     if (prep.scoped === true) {
       const before = await readback(false)
-      scopedEmpty = before.ok === true && typeof before.text === 'string' && before.text === ''
+      scopedEmpty = before.ok === true && (before as { empty?: boolean }).empty === true
     }
     if (prep.scoped !== true) await selectAll()
     if (!scopedEmpty) await press('Backspace', 'Backspace', 8, 0, {}, 'clear backspace')

@@ -102,6 +102,9 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
     })
     const reading = __dshQuery('[data-dsh-cdp-scope="${token}"]') || host
     const text = String(reading.innerText ?? '').replace(/\\u200B/gu, '').replace(/\\n+$/u, '')
+    // Structural emptiness, not textual: a paragraph holding only an image or embed reads as
+    // empty text but clearing it still owes a deletion.
+    const empty = String(reading.textContent ?? '').replace(/\\u200B/gu, '').trim() === '' && ![...reading.querySelectorAll('*')].some(node => node.tagName !== 'BR')
     ${unstamp ? `try { host.removeAttribute('data-dsh-cdp-edit') } catch {}
     try { host.ownerDocument.querySelectorAll('[data-dsh-cdp-scope="${token}"]').forEach(node => node.removeAttribute('data-dsh-cdp-scope')) } catch {}` : ''}
     ${expected !== undefined ? `
@@ -113,7 +116,7 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
       const form = host.form || host.closest('form')
       submitted = form ? requestFormSubmit(form) : false
     }
-    return { ok: true, text${expected !== undefined ? ', matches' : ''}, ...(submitted !== undefined ? { submitted } : {}) }
+    return { ok: true, text, empty${expected !== undefined ? ', matches' : ''}, ...(submitted !== undefined ? { submitted } : {}) }
   })()`
 }
 
