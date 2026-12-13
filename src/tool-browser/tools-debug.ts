@@ -14,6 +14,7 @@ import type { JsonValue } from './download-handoff.ts'
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { selectAutocompleteSuggestion } from './autocomplete.ts'
 import { isFillValue } from './form-values.ts'
+import { asTarget, canonicalBatchStep, usesRefTarget } from './do-steps.ts'
 import { projectElement } from './element-fields.ts'
 import { redactBodyText } from '../browser/body-redaction.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
@@ -470,7 +471,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         recipes: 'Common flows: inspect = snapshot(diff after the first) or a11y -> act with dsh_browser_do refs -> wait. Load the interaction group for single click/input/type/fill primitives and the debug group for assert/network evidence. Extract a repeated list = scrape with required/validate, then check validation coverage. Diagnose a failed submit = wait_for_response + network(waterfall when needed) + console. Login = load the auth group, auth/login_status first, exact-origin fill_saved_login only after fresh human approval; CAPTCHA/2FA = request_takeover, then re-read state. Download = load the navigation group, keep its path/bytes/sha256 evidence, then call the delivery/upload tool separately. Shared control = state/diff warn on trusted human input; re-observe before acting on old refs.',
         locate: 'Prefer dsh_browser_find (text, regex, or semantic mode), dsh_browser_a11y (roles, names, states; use selector to scope large pages), or dsh_browser_snapshot (numbered elements), then act with {target:{ref:n}} or {target:{by:"text"|css|xpath, value, index?}}. Ambiguous visible text is refused rather than guessed; use the error candidates to pass index explicitly or narrow with CSS. Elements carry a stable CSS selector when one can be derived.',
         wait: 'dsh_browser_wait waits for text to appear/disappear, a URL or selector, or fixed time, and returns met/missing conditions. Load the debug group for dsh_browser_wait_for_response, which waits for a server answer (that is the "did it submit" wait). dsh_browser_console/network then explain what the page did.',
-        batch: 'dsh_browser_do runs several steps in one call. Prefer canonical {action:"click"|"input"|..., target:{ref:n}} steps; mutating steps return compact state.refs after page changes. Legacy open/tap/input/select/clear/field/type/key/scroll/back/forward/refresh/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check/snapshot forms also work; check with target/checked toggles a checkbox or radio, while check with selector/text/url/js asserts page state. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
+        batch: 'dsh_browser_do runs several steps in one call. Prefer canonical {action:"click"|"input"|..., target:{ref:n}} steps; mutating steps return compact state.refs after page changes. Intermediate same-page form mutations share one boundary probe; use perStepEffect only when debugging a step. Legacy open/tap/input/select/clear/field/type/key/scroll/back/forward/refresh/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check/snapshot forms also work; check with target/checked toggles a checkbox or radio, while check with selector/text/url/js asserts page state. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
         code: 'dsh_browser_code is an advanced host-side JavaScript worker, not a page object environment. There is no page, browser, document, window or DOM object in the host cell. Use open_url(url), evaluate_page("...page JavaScript string..."), page_info(), list_tabs(), with_tab(tabId, fn), snapshot(), click({ref:3}), type({ref:3}, "text"), wait_for_text(text), fetch_json(url). evaluate_page and wait_until take JavaScript as a string; functions are not serializable. Object.keys(tools) lists callable dsh_browser_* bindings. Use it only for loops, branching, parallel read-only evidence gathering, or repeated extraction that deterministic tools cannot express; print findings as you go and call write_artifact(path, contents) for partial artifacts early.',
         dialogs: 'JavaScript dialogs are answered automatically (default: dismiss). Load the forms group for dsh_browser_dialog, which reports them and can switch to "accept". A dialog from the browser itself (beforeunload, HTTP auth) is not covered — expect a stalled call there and reload.',
         network: 'Load the debug group for dsh_browser_network, which lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). Only fetch/XHR rows carry a real status. waterfall adds timing/size evidence; format=har returns a HAR-like JSON trace without response bodies.',
@@ -495,6 +496,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       steps: { type: 'array', items: { oneOf: DO_STEP_SCHEMAS }, required: true, description: 'Steps, in order (max 40). Prefer canonical objects such as {action:"click", target:{ref:3}}; legacy one-key step objects are also accepted.' },
       timeoutMs: { type: 'number', description: 'Budget for the whole batch (default 60000, capped by the tool timeout).' },
       autoDismiss: { type: 'boolean', description: 'Clear a covering banner before a tap (default true).' },
+      perStepEffect: { type: 'boolean', description: 'Capture full effect receipts after every step for debugging (default false: intermediate same-page form mutations are coalesced).' },
     },
     output: {
       schema: {
@@ -507,6 +509,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
           stoppedAt: { type: 'number' },
           reason: { type: 'string' },
           sideEffectMayHaveHappened: { type: 'boolean' },
+          state: { type: 'object', additionalProperties: true },
           log: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true },
         },
       },
@@ -518,7 +521,12 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         const warning = value.ok === false && value.sideEffectMayHaveHappened === true
           ? '\nA step that can change the page already ran: the site may have acted on it. Read the site\'s own record before retrying — do not repeat it on the assumption that it failed.'
           : ''
-        return [{ type: 'text', text: [head + warning, ...rows.map(row => `  ${String(row.index)} ${String(row.kind)}: ${String(row.detail)}`)].join('\n') }]
+        const refs = Array.isArray((value.state as { refs?: unknown } | undefined)?.refs) ? (value.state as { refs: Array<{ ref?: unknown; change?: unknown; kind?: unknown; label?: unknown }> }).refs : []
+        const lines = [head + warning, ...rows.map(row => `  ${String(row.index)} ${String(row.kind)}: ${String(row.detail)}`)]
+        if (refs.length > 0 && !rows.some(row => /; refs e\d/.test(String(row.detail)))) {
+          lines.push(`Final refs: ${refs.map(row => `e${String(row.ref)} ${String(row.change ?? 'new')} ${String(row.kind ?? 'element')} "${String(row.label ?? '').slice(0, 40)}"`).join(', ')}`)
+        }
+        return [{ type: 'text', text: lines.join('\n') }]
       },
     },
     timeoutMs,
@@ -545,6 +553,8 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const budget = Math.min(args.timeoutMs ?? timeoutMs, maxWaitMs)
       const deadline = Date.now() + budget
       const log: Array<Record<string, JsonValue>> = []
+      let latestState: JsonValue | undefined
+      const withLatestState = <T extends object>(result: T): T => latestState === undefined ? result : { ...result, state: latestState }
       // Set once a step that can change server state has run. A failure after that point must not
       // read like a failure before it: measured on the first real benchmark run, where a batch died
       // after the form had already been submitted and the message said nothing about it.
@@ -553,11 +563,14 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       const challengeInputSteps = new Set(['tap', 'input', 'select', 'clear', 'field', 'type', 'key', 'eval', 'check', 'wait_js', 'scroll', 'back', 'forward', 'refresh'])
       const challengeMutationSteps = new Set(['open', ...challengeInputSteps])
       const effectReceiptSteps = new Set(['open', 'tap', 'input', 'select', 'clear', 'field', 'type', 'key', 'scroll', 'back', 'forward', 'refresh', 'eval'])
+      const localMutationSteps = new Set(['input', 'field', 'type', 'scroll'])
+      const perStepEffect = args.perStepEffect === true
       const kinds: readonly string[] = DO_STEP_KINDS
       const currentUrl = async (): Promise<string | null> => {
         try { return (await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { return null }
       }
       let previousUrl = await currentUrl()
+      let coalescedMutations = false
       const challengeReason = async (when: 'before' | 'after'): Promise<string | undefined> => {
         try {
           const challenge = await browser.detectChallenge(session, exec.signal)
@@ -568,56 +581,24 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         }
       }
 
-      /** Resolve a target: a string is visible text; an object passes through. */
-      const asTarget = (value: unknown): { by?: 'css' | 'text' | 'xpath'; value?: string; index?: number; ref?: unknown } | undefined => {
-        if (typeof value === 'string' && value !== '') return { by: 'text', value }
-        if (value !== null && typeof value === 'object') {
-          const raw = value as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }
-          if (raw.ref !== undefined) return { ref: raw.ref }
-          if (typeof raw.value === 'string' && raw.value !== '') {
-            const by = raw.by === 'css' || raw.by === 'xpath' || raw.by === 'text' ? raw.by : 'text'
-            return { by, value: raw.value, ...typeof raw.index === 'number' ? { index: raw.index } : {} }
-          }
-        }
-        return undefined
-      }
-
-      const canonicalStep = (raw: Record<string, unknown>): Record<string, unknown> => {
-        const action = typeof raw.action === 'string' ? raw.action : ''
-        if (action === '') return raw
-        const target = raw.target
-        if (action === 'open') return { open: { url: raw.url ?? raw.value } }
-        if (action === 'click' || action === 'tap') return { tap: { target } }
-        if (action === 'input') return { input: { target, text: raw.text ?? raw.value, mode: raw.mode, selectSuggestion: raw.selectSuggestion, submit: raw.submit, checked: raw.checked, optionValue: raw.optionValue, optionText: raw.optionText, optionIndex: raw.optionIndex } }
-        if (action === 'select') return { select: { target, optionValue: raw.optionValue ?? raw.value, optionText: raw.optionText, optionIndex: raw.optionIndex } }
-        if (action === 'clear') return { clear: { target } }
-        if (action === 'fill' || action === 'set_value') return { field: { target, text: raw.text ?? raw.value } }
-        if (action === 'type') return { type: { target, text: raw.text ?? raw.value } }
-        if (action === 'key' || action === 'press') return { key: { key: raw.key ?? raw.value } }
-        if (action === 'scroll') return { scroll: { deltaY: raw.deltaY } }
-        if (action === 'back' || action === 'forward' || action === 'refresh') return { [action]: {} }
-        if (action === 'sleep') return { sleep_ms: { ms: raw.ms } }
-        if (action === 'wait_text' || action === 'wait_gone') return { [action]: { text: raw.text ?? raw.value } }
-        if (action === 'wait_url') return { wait_url: { url: raw.url ?? raw.value } }
-        if (action === 'wait_idle') return { wait_idle: {} }
-        if (action === 'wait_js') return { wait_js: { script: raw.script ?? raw.js, ...raw.intervalMs !== undefined ? { intervalMs: raw.intervalMs } : {} } }
-        if (action === 'eval') return { eval: { script: raw.script ?? raw.js } }
-        if (action === 'check') {
-          if (raw.target !== undefined || raw.checked !== undefined) return { check: { target, checked: raw.checked } }
-          return { check: { ...raw.selector !== undefined ? { selector: raw.selector } : {}, ...raw.text !== undefined ? { text: raw.text } : {}, ...raw.url !== undefined ? { url: raw.url } : {}, ...raw.js !== undefined ? { js: raw.js } : {} } }
-        }
-        if (action === 'snapshot') return { snapshot: {} }
-        return raw
-      }
-
       for (let index = 0; index < steps.length; index += 1) {
-        const step = canonicalStep(steps[index] ?? {})
+        const step = canonicalBatchStep(steps[index] ?? {})
         const keys = Object.keys(step)
         if (keys.length !== 1 || !kinds.includes(keys[0] as string)) {
           return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: `step ${index + 1} must have exactly one of: ${kinds.join(', ')}`, log }
         }
         const kind = keys[0] as string
         const value = step[kind]
+        const nextStep = index + 1 < steps.length ? canonicalBatchStep(steps[index + 1] ?? {}) : undefined
+        const nextKeys = nextStep === undefined ? [] : Object.keys(nextStep)
+        const nextKind = nextKeys[0] as string | undefined
+        const followedByObservation = nextKind !== undefined && (nextKind === 'check' || nextKind === 'snapshot' || nextKind === 'sleep_ms' || nextKind.startsWith('wait'))
+        const followedByInvalidStep = nextStep !== undefined && (nextKeys.length !== 1 || nextKind === undefined || !kinds.includes(nextKind))
+        const followedByRefTarget = nextStep !== undefined && nextKind !== undefined && usesRefTarget(nextStep, nextKind)
+        const inputSubmits = kind === 'input' && (value as { submit?: unknown })?.submit === true
+        const localMutation = localMutationSteps.has(kind) && !inputSubmits
+        const boundaryStep = index === steps.length - 1 || !localMutation || followedByObservation || followedByInvalidStep || followedByRefTarget
+        const effectPlanned = effectReceiptSteps.has(kind) && (perStepEffect || boundaryStep)
         if (Date.now() > deadline) {
           return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: `budget of ${Math.round(budget / 1000)}s exhausted`, log }
         }
@@ -630,10 +611,12 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: `budget of ${Math.round(budget / 1000)}s exhausted`, log }
           }
         }
+        let stepEffectBefore: string | undefined
         try {
-          const effectBefore = effectReceiptSteps.has(kind) ? await pageFingerprint(browser, session) : undefined
+          if (effectPlanned) stepEffectBefore = await pageFingerprint(browser, session)
           let detail = 'ok'
           let stepOk = true
+          let readbackVerified: boolean | undefined
           let receiptTarget: unknown
           if (kind === 'open') {
             const url = typeof value === 'string' ? value : (value as { url?: unknown })?.url
@@ -678,6 +661,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             if (mode === 'clear') {
               if (target === undefined) throw new Error('input mode=clear needs a target')
               const result = await browser.clearField(session, { target }, exec.signal)
+              readbackVerified = typeof result?.readbackVerified === 'boolean' ? result.readbackVerified : undefined
               stepOk = result?.readbackVerified !== false
               dispatched = true
               detail = `cleared ${target.value}`
@@ -709,6 +693,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
               if (mode === 'replace' || mode === 'append') {
                 if (target === undefined) throw new Error(`input mode=${mode} needs a target (or use mode=insert/key-events for the focused editable element)`)
                 const result = await browser.setValue(session, { target, value: inputValue, ...spec?.submit === true ? { submit: true } : {}, ...mode === 'append' ? { append: true } : {} }, exec.signal)
+                readbackVerified = typeof result?.readbackVerified === 'boolean' ? result.readbackVerified : undefined
                 stepOk = result?.readbackVerified !== false && (spec?.submit !== true || result?.submitted === true)
                 // The setter already fired the page's input/change handlers even when the readback
                 // or the submit failed, so a retry must be warned that side effects may have happened.
@@ -749,6 +734,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
             receiptTarget = target
             const result = await browser.clearField(session, { target }, exec.signal)
+            readbackVerified = typeof result?.readbackVerified === 'boolean' ? result.readbackVerified : undefined
             stepOk = result?.readbackVerified !== false
             dispatched = true
             detail = `cleared ${target.value}`
@@ -760,6 +746,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
             receiptTarget = target
             const result = await browser.setValue(session, { target, value: spec.text }, exec.signal)
+            readbackVerified = typeof result?.readbackVerified === 'boolean' ? result.readbackVerified : undefined
             detail = `${target.value} ← ${result?.sensitive === true ? `<${spec.text.length} characters, hidden>` : spec.text.slice(0, 40)}`
           } else if (kind === 'type') {
             const spec = value as { target?: unknown; text?: unknown }
@@ -881,45 +868,66 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const projected = { url: snapshot.url, ...snapshot.title !== undefined ? { title: snapshot.title } : {}, elements: snapshot.elements.map(el => projectElement(el)) }
             const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
             rememberObservationRefs(state, taskKey(exec), session, projected.url, 'snapshot', snapshot.elements, epoch, undefined, snapshot.mutationGeneration)
+            latestState = undefined
             const text = formatSnapshot({ ...projected, truncated: snapshot.truncated, ...snapshot.blank !== undefined ? { blank: snapshot.blank } : {}, ...snapshot.note !== undefined ? { note: snapshot.note } : {}, ...snapshot.canvas !== undefined ? { canvas: snapshot.canvas } : {} }, {})
             detail = text.length <= 4000 ? text : `${text.slice(0, 4000)}\n(snapshot step truncated; call dsh_browser_snapshot for the full ref list)`
           }
           if (dispatchable.has(kind)) dispatched = true
-          const effect: Record<string, JsonValue> = effectReceiptSteps.has(kind)
-            ? await interactionEffect(browser, state, exec, session, effectBefore, { ok: stepOk, action: kind, target: receiptTarget === undefined ? null : receiptTarget as never }, exec.signal)
+          const effectNeeded = effectReceiptSteps.has(kind) && (effectPlanned || !stepOk)
+          const effect: Record<string, JsonValue> = effectNeeded
+            ? await interactionEffect(browser, state, exec, session, stepEffectBefore, { ok: stepOk, action: kind, target: receiptTarget === undefined ? null : receiptTarget as never }, exec.signal, { forceSnapshot: coalescedMutations || !stepOk })
             : {}
-          const fallbackUrl = await currentUrl()
-          const url = typeof effect.url === 'string' ? effect.url : fallbackUrl
+          if (effectNeeded) coalescedMutations = false
+          else if (effectReceiptSteps.has(kind)) coalescedMutations = true
+          if (effect.state !== undefined) latestState = effect.state
+          const finalLogStep = perStepEffect || !stepOk || index === steps.length - 1
+          const effectForLog = { ...effect }
+          if (!finalLogStep) delete effectForLog.state
+          const url = typeof effect.url === 'string'
+            ? effect.url
+            : effectNeeded || !effectReceiptSteps.has(kind) || !stepOk
+              ? await currentUrl()
+              : previousUrl
           const pageChanged = typeof effect.pageChanged === 'boolean' ? effect.pageChanged : url !== null && previousUrl !== null ? url !== previousUrl : null
-          const receiptDetail = Object.keys(effect).length === 0 ? '' : effectText(effect).trim()
-          log.push({ index: index + 1, kind, detail: receiptDetail === '' ? detail : `${detail}; ${receiptDetail}`, ...effect, done: stepOk, pageChanged, url, reason: stepOk ? null : 'the requested input mutation did not complete' })
-          previousUrl = fallbackUrl
+          const fullReceiptDetail = Object.keys(effect).length === 0 ? '' : effectText(effect).trim()
+          const receiptDetail = finalLogStep ? fullReceiptDetail : fullReceiptDetail.replace(/; refs .*$/, '')
+          log.push({ index: index + 1, kind, detail: receiptDetail === '' ? detail : `${detail}; ${receiptDetail}`, ...effectForLog, ...readbackVerified !== undefined ? { readbackVerified } : {}, done: stepOk, pageChanged, url, reason: stepOk ? null : 'the requested input mutation did not complete' })
+          previousUrl = url
+          const blocked = challengeMutationSteps.has(kind) && (perStepEffect || boundaryStep || !stepOk)
+            ? await challengeReason('after')
+            : undefined
           if (!stepOk) {
-            return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: 'the requested input mutation did not complete', sideEffectMayHaveHappened: dispatched, log }
+            return withLatestState({ ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: 'the requested input mutation did not complete', sideEffectMayHaveHappened: dispatched, log })
           }
-          if (challengeMutationSteps.has(kind)) {
-            const blocked = await challengeReason('after')
-            if (blocked !== undefined) {
-              return { ok: false, completed: index + 1, total: steps.length, stoppedAt: index + 1, reason: blocked, sideEffectMayHaveHappened: true, log }
-            }
+          if (blocked !== undefined) {
+            return withLatestState({ ok: false, completed: index + 1, total: steps.length, stoppedAt: index + 1, reason: blocked, sideEffectMayHaveHappened: true, log })
           }
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error)
-          const url = await currentUrl()
+          let failureEffect: Record<string, JsonValue> = {}
+          if (effectReceiptSteps.has(kind)) {
+            try {
+              failureEffect = await interactionEffect(browser, state, exec, session, stepEffectBefore, { ok: false, action: kind, target: null }, exec.signal, { forceSnapshot: true })
+              coalescedMutations = false
+              if (failureEffect.state !== undefined) latestState = failureEffect.state
+            } catch { /* keep the original step failure as the result */ }
+          }
+          if (challengeMutationSteps.has(kind)) await challengeReason('after')
+          const url = typeof failureEffect.url === 'string' ? failureEffect.url : await currentUrl()
           const pageChanged = url !== null && previousUrl !== null ? url !== previousUrl : null
           previousUrl = url
-          return {
+          return withLatestState({
             ok: false,
             completed: index,
             total: steps.length,
             stoppedAt: index + 1,
             reason,
             sideEffectMayHaveHappened: dispatched,
-            log: [...log, { index: index + 1, kind, detail: `failed: ${reason}`, done: false, pageChanged, url, reason }],
-          }
+            log: [...log, { index: index + 1, kind, detail: `failed: ${reason}`, ...failureEffect, done: false, pageChanged, url, reason }],
+          })
         }
       }
-      return { ok: true, completed: steps.length, total: steps.length, log }
+      return withLatestState({ ok: true, completed: steps.length, total: steps.length, log })
     },
   }))
 
