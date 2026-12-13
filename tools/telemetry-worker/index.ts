@@ -38,6 +38,10 @@ function token(value: unknown, max = 80): boolean {
   return typeof value === 'string' && value.length > 0 && value.length <= max && /^[A-Za-z0-9_.:-]+$/u.test(value)
 }
 
+function errorToken(value: unknown): boolean {
+  return typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,47}$/u.test(value)
+}
+
 function finite(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
 }
@@ -110,7 +114,7 @@ function validSnapshot(value: unknown): value is Record<string, unknown> {
     for (const item of rows) {
       if (typeof item !== 'object' || item === null || Array.isArray(item)) return false
       const record = item as Record<string, unknown>
-      if (!keysExactly(record, [labelKey, 'count']) || !token(record[labelKey]) || !finite(record.count)) return false
+      if (!keysExactly(record, [labelKey, 'count']) || !errorToken(record[labelKey]) || !finite(record.count)) return false
     }
     return true
   }

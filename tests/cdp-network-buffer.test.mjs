@@ -44,6 +44,13 @@ test('entries survive navigation and document loader increments navigationSeq', 
   assert.deepEqual(buffer.entries('view'), [])
 })
 
+test('data URLs keep only their media type', () => {
+  assert.equal(redactNetworkUrl('data:text/html,<script>secret</script>'), 'data:text/html,[redacted]')
+  assert.equal(redactNetworkUrl('data:image/png;base64,c2VjcmV0'), 'data:image/png;base64,[redacted]')
+  assert.equal(redactNetworkUrl('data:,secret'), 'data:,[redacted]')
+  assert.equal(redactNetworkUrl('data:text/html'), 'data:,[redacted]')
+})
+
 test('query values are redacted by default and sensitive headers are never stored', () => {
   assert.equal(redactNetworkUrl('http://[::1?token=abc').includes('abc'), false)
   assert.equal(

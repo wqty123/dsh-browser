@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer, request as httpRequest } from 'node:http'
@@ -105,6 +105,50 @@ test('telemetry events are a strict metadata allowlist and never carry sensitive
   const serialized = JSON.stringify(event)
   assert.doesNotMatch(serialized, /secret-value|example\.test|page body|\/home\/alice|password/i)
   assert.match(event.ts, /T\d{2}:\d{2}:00\.000Z$/, 'timestamps are truncated to minutes')
+})
+
+test('dirty error tokens normalize before telemetry is written or aggregated', () => {
+  const dirty = 'https://secret.corp.local/login?token=abc123'
+  const event = telemetryEvent(input({ ok: false, errorCode: dirty, errorClass: dirty }))
+  assert.ok(event)
+  assert.equal(event.errorCode, 'unknown_error')
+  assert.equal(event.errorClass, 'unknown_error')
+
+  const directory = root()
+  const store = new TelemetryStore(directory)
+  assert.equal(store.append(input({ ok: false, errorCode: dirty, errorClass: dirty })), true)
+  const today = join(directory, `events-${new Date().toISOString().slice(0, 10)}.jsonl`)
+  const raw = readFileSync(today, 'utf8')
+  assert.doesNotMatch(raw, /secret\.corp|abc123|\/login/)
+  const [stored] = store.readEvents(7)
+  assert.equal(stored.errorCode, 'unknown_error')
+  assert.equal(stored.errorClass, 'unknown_error')
+
+  const snapshot = buildTelemetrySnapshot(7, store, true)
+  assert.equal(validTelemetrySnapshot(snapshot), true)
+  assert.deepEqual(snapshot.topErrorCodes, [{ code: 'unknown_error', count: 1 }])
+  assert.deepEqual(snapshot.topErrorClasses, [{ name: 'unknown_error', count: 1 }])
+  assert.doesNotMatch(JSON.stringify(snapshot), /secret\.corp|abc123|\/login/)
+})
+
+test('legacy overlong error tokens stay counted without entering new snapshots', () => {
+  const directory = root()
+  mkdirSync(directory, { recursive: true })
+  const event = telemetryEvent(input({ ok: false, errorCode: 'ERR_TIMEOUT', errorClass: 'timeout' }))
+  const legacyCode = 'BROWSER_FETCH_JSON_MUTATION_REQUIRES_CONFIRMATION'
+  assert.equal(legacyCode.length, 49)
+  const legacy = { ...event, errorCode: legacyCode, errorClass: 'legacy.error-class' }
+  writeFileSync(join(directory, `events-${new Date().toISOString().slice(0, 10)}.jsonl`), `${JSON.stringify(legacy)}\n`, { mode: 0o600 })
+
+  const store = new TelemetryStore(directory)
+  const events = store.readEvents(7)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].errorCode, 'unknown_error')
+  assert.equal(events[0].errorClass, 'unknown_error')
+  const snapshot = buildTelemetrySnapshot(7, store, true)
+  assert.equal(snapshot.totalCalls, 1)
+  assert.equal(validTelemetrySnapshot(snapshot), true)
+  assert.deepEqual(snapshot.topErrorCodes, [{ code: 'unknown_error', count: 1 }])
 })
 
 test('finished invocation receipts project only the fixed telemetry skeleton', () => {
@@ -294,6 +338,32 @@ test('manual upload is explicit, validates the endpoint, and degrades cleanly wh
   }
 })
 
+test('proxied manual upload closes its dispatcher on success and failure', async () => {
+  for (const succeed of [true, false]) {
+    const directory = root()
+    const store = new TelemetryStore(directory)
+    store.append(input())
+    let closes = 0
+    const response = await serve((req, res) => void handleTelemetryUpload(req, res, {
+      settings: () => ({
+        ...DEFAULT_SETTINGS,
+        telemetry: { ...DEFAULT_SETTINGS.telemetry, uploadEndpoint: 'https://reports.example/v1/report' },
+        network: { ...DEFAULT_SETTINGS.network, webFetchProxyUrl: 'http://127.0.0.1:9' },
+      }),
+      store,
+      fetcher: async (_url, init) => {
+        assert.ok(init.dispatcher, 'a proxied upload uses an explicit dispatcher')
+        assert.equal(typeof init.dispatcher.close, 'function')
+        init.dispatcher.close = async () => { closes += 1 }
+        if (!succeed) throw new Error('offline')
+        return { ok: true, status: 200, async json() { return { reportId: 'proxied' } } }
+      },
+    }), '/upload', 'POST')
+    assert.equal(response.statusCode, succeed ? 200 : 502)
+    assert.equal(closes, 1)
+  }
+})
+
 test('preview exposes the exact payload and clear requires a direct local request', async () => {
   const directory = root()
   const store = new TelemetryStore(directory)
@@ -359,6 +429,26 @@ test('worker accepts only the strict schema and rejects unknown keys or oversize
     body: JSON.stringify(incompleteRank),
   }), { TELEMETRY_DB: db })
   assert.equal(incompleteRankResponse.status, 400)
+
+  const dirtyCode = structuredClone(snapshot)
+  dirtyCode.topErrorCodes = [{ code: 'https:secret.corp.locallogintokenabc123', count: 1 }]
+  assert.equal(validTelemetrySnapshot(dirtyCode), false)
+  const dirtyCodeResponse = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.18' },
+    body: JSON.stringify(dirtyCode),
+  }), { TELEMETRY_DB: db })
+  assert.equal(dirtyCodeResponse.status, 400)
+
+  const dirtyClass = structuredClone(snapshot)
+  dirtyClass.topErrorClasses = [{ name: '/tmp/secret-error', count: 1 }]
+  assert.equal(validTelemetrySnapshot(dirtyClass), false)
+  const dirtyClassResponse = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.19' },
+    body: JSON.stringify(dirtyClass),
+  }), { TELEMETRY_DB: db })
+  assert.equal(dirtyClassResponse.status, 400)
 
   const oversized = await worker.fetch(new Request('https://worker.test/v1/report', {
     method: 'POST',
