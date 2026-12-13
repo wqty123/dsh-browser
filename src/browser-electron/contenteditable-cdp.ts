@@ -125,7 +125,8 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
           // Non-collapsible characters (zero-width included) are real payload; collapsible
           // whitespace is serialization indentation — unless pre-like white-space renders it.
           if (payload.replace(/[\\t\\n\\r ]/gu, '') !== '') return false
-          if (payload !== '' && /pre/iu.test(String(getComputedStyle(node).whiteSpace ?? ''))) return false
+          // pre, pre-wrap and break-spaces all preserve spaces visibly; pre-line collapses them.
+          if (payload !== '' && ['pre', 'pre-wrap', 'break-spaces'].includes(String(getComputedStyle(node).whiteSpace ?? ''))) return false
         } else if (child.nodeType === 1) {
           sawChild = true
           if (!breakOnly(child)) return false
