@@ -49,7 +49,7 @@ test('nested OOPIFs and closed shadow roots are observed and actionable through 
 }, async t => {
   const rootRows = Array.from({ length: 600 }, (_, index) => `<div class="product"><span class="name">Root Item${index}</span><span class="price">${index}.00</span></div>`).join('')
   const nested = await listen('127.0.0.1', `<html><body><button id="nestedBtn" onclick="this.textContent='nested-clicked'">Nested Pay</button><input id="nestedInput" aria-label="Nested card"></body></html>`)
-  const middle = await listen('127.0.0.2', `<html><body><button id="midBtn" onclick="this.textContent='mid-clicked'">Stripe Button</button><input id="midInput" aria-label="Card number"><div id="editor" contenteditable="true" aria-label="Frame editor">old frame text</div><div class="product frame-product"><span class="name">Frame Item</span><span class="price">9.99</span></div><iframe id="deep" style="width:300px;height:120px" src="${nested.origin}/deep"></iframe><div id="closedHost"></div><script>const root=document.getElementById('closedHost').attachShadow({mode:'closed'});root.innerHTML='<button id="closedBtn" onclick="this.textContent=\\'closed-clicked\\'">Closed Pay</button><input id="closedInput" aria-label="Closed card">';</script></body></html>`)
+  const middle = await listen('127.0.0.2', `<html><body><button id="midBtn" onclick="this.textContent='mid-clicked'">Stripe Button</button><input id="midInput" aria-label="Card number"><div id="editor" contenteditable="true" aria-label="Frame editor">old frame text</div><div id="frameCover" style="display:none;position:fixed;left:0;top:0;width:500px;height:320px;background:white;z-index:50"><button id="decoy">Decoy</button></div><div class="product frame-product"><span class="name">Frame Item</span><span class="price">9.99</span></div><iframe id="deep" style="width:300px;height:120px" src="${nested.origin}/deep"></iframe><div id="closedHost"></div><script>const root=document.getElementById('closedHost').attachShadow({mode:'closed'});root.innerHTML='<button id="closedBtn" onclick="this.textContent=\\'closed-clicked\\'">Closed Pay</button><input id="closedInput" aria-label="Closed card">';</script></body></html>`)
   const top = await listen('127.0.0.1', `<html><body><button id="topBtn">Top Button</button><div style="height:0;overflow:hidden">${rootRows}</div><iframe id="pay" style="width:500px;height:320px" src="${middle.origin}/frame"></iframe></body></html>`)
   const root = mkdtempSync(join(tmpdir(), 'dsh-oopif-cdp-'))
   const host = new SystemBrowserViewHost(
@@ -113,6 +113,15 @@ test('nested OOPIFs and closed shadow roots are observed and actionable through 
   await provider.pageOperation(session, { operation: 'clearField', target: citedTarget(editor) })
   const clearedEditor = await provider.pageOperation(session, { operation: 'getValue', target: citedTarget(editor) })
   assert.equal(clearedEditor.value.value, '')
+  const active = provider.activeTab(provider.session(session))
+  const cover = await provider.evaluateFrameCollector(active, editor.frameTargetId, "document.getElementById('frameCover').style.display='block'", 1000)
+  assert.equal(cover.ok, true)
+  await assert.rejects(
+    provider.pageOperation(session, { operation: 'setValue', target: citedTarget(editor), value: 'must not land' }),
+    error => String(error?.message ?? error).includes('covered'),
+  )
+  const uncover = await provider.evaluateFrameCollector(active, editor.frameTargetId, "document.getElementById('frameCover').style.display='none'", 1000)
+  assert.equal(uncover.ok, true)
 
   await provider.click(session, { target: citedTarget(closedPay) })
   await provider.pageOperation(session, { operation: 'setValue', target: citedTarget(closedCard), value: '9999' })

@@ -94,8 +94,18 @@ export async function runContenteditableCdpInput(
   // Editors that ignore programmatic focus (Slate/ProseMirror install their selection on real
   // pointer input) get one trusted click at the host's center before any key input. An OOPIF
   // always needs it because JavaScript focus inside the child does not move browser input focus.
-  const clickPoint = point !== undefined && frame.topPoint !== undefined ? await frame.topPoint(point) : point
-  if ((prep.focused !== true || frame.forceActivationClick === true) && clickPoint !== undefined) {
+  const scopedReselect = prep.scoped === true && mode !== 'append'
+  const needsActivationClick = prep.focused !== true || frame.forceActivationClick === true
+  let localPoint = point
+  if (needsActivationClick && localPoint !== undefined) {
+    const checked = await evaluate(contenteditablePointScript(token, scopedReselect), 'activation point check')
+    if (!checked.ok) throw new Error(`browser: contenteditable activation point could not be verified: ${checked.exception ?? 'evaluation failed'}`)
+    const visible = checked.value as { ok?: boolean; x?: number; y?: number; error?: string } | undefined
+    if (visible?.ok !== true) throw new Error(`browser: contenteditable activation click refused: ${visible?.error ?? 'editor host unavailable'}`)
+    if (Number.isFinite(visible.x) && Number.isFinite(visible.y)) localPoint = { x: Number(visible.x), y: Number(visible.y) }
+  }
+  const clickPoint = localPoint !== undefined && frame.topPoint !== undefined ? await frame.topPoint(localPoint) : localPoint
+  if (needsActivationClick && clickPoint !== undefined) {
     await deps.markAgentInput(handle, 'mouse', signal)
     signal?.throwIfAborted()
     const mouse = (params: CdpMouseParams) => withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { ...params }), timeoutMs, signal, 'browser: contenteditable focus click timed out')
@@ -106,7 +116,6 @@ export async function runContenteditableCdpInput(
     // control, an embedded input, a frame-local point that missed the editor entirely) every
     // following keystroke would land there, so the write fails before the first key instead.
     // For scoped rows the same script also re-applies the covering selection the click collapsed.
-    const scopedReselect = prep.scoped === true && mode !== 'append'
     const verified = await evaluate(contenteditablePointScript(token, scopedReselect), 'focus verification').catch(() => undefined)
     const landing = verified?.ok === true ? verified.value as { ok?: boolean; focused?: boolean; error?: string } : undefined
     if (landing?.ok !== true && scopedReselect) throw new Error(`browser: contenteditable scope lost before input${typeof landing?.error === 'string' ? ` (${landing.error})` : ''}`)
