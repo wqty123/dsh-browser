@@ -28,7 +28,7 @@ import { webFetchProxyDiagnostics } from '../host/web-fetch-proxy.ts'
  * @returns the tool definitions, for the entry to register.
  */
 const takeoverApprovalZh = (reason: string, instructions?: string): string => `请接管浏览器：${reason}（完成后点「允许一次」或侧栏「确认完成」）${instructions ? '\n' + instructions : ''}`
-const DO_STEP_KINDS = ['open', 'tap', 'input', 'field', 'type', 'key', 'scroll', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot']
+const DO_STEP_KINDS = ['open', 'tap', 'input', 'field', 'type', 'key', 'scroll', 'back', 'forward', 'refresh', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot']
 const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { open: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { tap: { type: 'json', required: true } } },
@@ -37,6 +37,9 @@ const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { type: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { key: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { scroll: { type: 'json', required: true } } },
+  { type: 'object', additionalProperties: false, properties: { back: { type: 'json', required: true } } },
+  { type: 'object', additionalProperties: false, properties: { forward: { type: 'json', required: true } } },
+  { type: 'object', additionalProperties: false, properties: { refresh: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { sleep_ms: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { wait_text: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { wait_gone: { type: 'json', required: true } } },
@@ -47,7 +50,7 @@ const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { check: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { snapshot: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: {
-    action: { type: 'string', required: true, enum: ['open', 'click', 'tap', 'input', 'fill', 'set_value', 'type', 'key', 'press', 'scroll', 'sleep', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot'] },
+    action: { type: 'string', required: true, enum: ['open', 'click', 'tap', 'input', 'fill', 'set_value', 'type', 'key', 'press', 'scroll', 'back', 'forward', 'refresh', 'sleep', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot'] },
     target: { type: 'json' }, text: { type: 'json' }, value: { type: 'json' }, key: { type: 'string' }, url: { type: 'string' },
     deltaY: { type: 'number' }, ms: { type: 'number' }, script: { type: 'string' }, intervalMs: { type: 'number' }, mode: { type: 'string', enum: ['replace', 'insert', 'key-events'] }, selectSuggestion: { type: 'string' }, submit: { type: 'boolean' },
     selector: { type: 'string' }, js: { type: 'string' },
@@ -60,7 +63,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_restrict',
-    description: 'Allow only the listed browser tools; any other dsh_browser_* call is refused. Empty list or omitted lifts it. Never blocked whatever the list says — the observing tools (snapshot/a11y/content/scrape/screenshot/get_value/wait/challenge/list_tabs/session/history/visited) and restrict/reset — so a restriction can always be read around and undone. A SOFT guardrail against stray clicks, NOT a security boundary: you can lift it with an empty list.',
+    description: 'Allow only the listed browser tools; any other dsh_browser_* call is refused. Empty list or omitted lifts it. Never blocked whatever the list says — the observing tools (snapshot/a11y/content/scrape/screenshot/get_value/wait/challenge/tab listing/session/history/visited) and restrict/reset — so a restriction can always be read around and undone. A SOFT guardrail against stray clicks, NOT a security boundary: you can lift it with an empty list.',
     parameters: {
       allowed: {
         type: 'array',
@@ -470,7 +473,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         dialogs: 'JavaScript dialogs are answered automatically (default: dismiss). Load the forms group for dsh_browser_dialog, which reports them and can switch to "accept". A dialog from the browser itself (beforeunload, HTTP auth) is not covered — expect a stalled call there and reload.',
         network: 'Load the debug group for dsh_browser_network, which lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). Only fetch/XHR rows carry a real status. waterfall adds timing/size evidence; format=har returns a HAR-like JSON trace without response bodies.',
         verify: 'Load the debug group for dsh_browser_assert, which asserts selector/text/url/js and returns evidence per assertion. Prefer it over reading a screenshot: "clicked" and "the form accepted it" are different claims, and a retry of an unverified submit can double it.',
-        recovery: 'Load the session group for dsh_browser_reset with scope "session", which closes this task\'s browser session without touching others, and the navigation group for dsh_browser_refresh, which reloads the page. If a carrier was lost, the page context is gone: re-read the page before continuing, and never re-submit something whose result you did not verify.',
+        recovery: 'Load the session group for dsh_browser_reset with scope "session", which closes this task\'s browser session without touching others, and the navigation group for dsh_browser_navigate action=refresh, which reloads the page. If a carrier was lost, the page context is gone: re-read the page before continuing, and never re-submit something whose result you did not verify.',
         limits: 'There is no CDP escape hatch and no network interception: the probe sees what the page sees. Load the navigation group for dsh_browser_download; downloads use a directory admission gate. Executing page JavaScript is a settings switch the model cannot lift.',
         deliver: 'The browser saves a file and returns an absolute path; sending it to Feishu drive, Baidu Netdisk or any MCP-connected storage is a separate tool call with that path. Report where it sits locally AND what the upload tool answered, never just one. If the upload tool is missing or fails, keep the local file and say so — do not retry somewhere else silently.',
       }
@@ -544,10 +547,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       // read like a failure before it: measured on the first real benchmark run, where a batch died
       // after the form had already been submitted and the message said nothing about it.
       let dispatched = false
-      const dispatchable = new Set(['tap', 'key', 'eval'])
-      const challengeInputSteps = new Set(['tap', 'input', 'field', 'type', 'key', 'eval', 'check', 'wait_js', 'scroll'])
+      const dispatchable = new Set(['tap', 'key', 'eval', 'back', 'forward', 'refresh'])
+      const challengeInputSteps = new Set(['tap', 'input', 'field', 'type', 'key', 'eval', 'check', 'wait_js', 'scroll', 'back', 'forward', 'refresh'])
       const challengeMutationSteps = new Set(['open', ...challengeInputSteps])
-      const effectReceiptSteps = new Set(['open', 'tap', 'input', 'field', 'type', 'key', 'scroll', 'eval'])
+      const effectReceiptSteps = new Set(['open', 'tap', 'input', 'field', 'type', 'key', 'scroll', 'back', 'forward', 'refresh', 'eval'])
       const kinds: readonly string[] = DO_STEP_KINDS
       const currentUrl = async (): Promise<string | null> => {
         try { return (await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { return null }
@@ -588,6 +591,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         if (action === 'type') return { type: { target, text: raw.text ?? raw.value } }
         if (action === 'key' || action === 'press') return { key: { key: raw.key ?? raw.value } }
         if (action === 'scroll') return { scroll: { deltaY: raw.deltaY } }
+        if (action === 'back' || action === 'forward' || action === 'refresh') return { [action]: {} }
         if (action === 'sleep') return { sleep_ms: { ms: raw.ms } }
         if (action === 'wait_text' || action === 'wait_gone') return { [action]: { text: raw.text ?? raw.value } }
         if (action === 'wait_url') return { wait_url: { url: raw.url ?? raw.value } }
@@ -715,6 +719,12 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             receiptTarget = { deltaY }
             await browser.scroll(session, { deltaY }, exec.signal)
             detail = String(deltaY)
+          } else if (kind === 'back' || kind === 'forward' || kind === 'refresh') {
+            receiptTarget = kind === 'refresh' ? 'page' : 'history'
+            if (kind === 'back') await browser.back(session, exec.signal)
+            else if (kind === 'forward') await browser.forward(session, exec.signal)
+            else await browser.reload(session, exec.signal)
+            detail = kind
           } else if (kind === 'sleep_ms') {
             const requestedMs = typeof value === 'number' ? value : (value as { ms?: unknown })?.ms
             if (typeof requestedMs !== 'number' || !Number.isFinite(requestedMs) || requestedMs < 0) throw new Error('sleep_ms needs a non-negative number or {ms}')

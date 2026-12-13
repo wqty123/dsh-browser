@@ -58,7 +58,7 @@ interface ImageAttachment { attachmentId: string; mediaType: string; bytes: numb
 const TABS = '__tabs'
 const WRITE_ARTIFACT = '__write_artifact'
 const MAX_ARTIFACT_CHARS = 2_000_000
-const LIST_TABS = 'dsh_browser_list_tabs'
+const LIST_TABS = 'dsh_browser_tabs'
 
 function artifactText(value: unknown): string {
   if (typeof value === 'string') return value
@@ -109,12 +109,12 @@ async function writeArtifact(toolArgs: Record<string, unknown>, exec: ToolRunCon
   return { path: target, relativePath, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex'), appended }
 }
 
-/** One tab as dsh_browser_list_tabs reports it. */
+/** One tab as dsh_browser_tabs action=list reports it. */
 export interface TabRow { readonly id: string; readonly url: string; readonly active: boolean }
 
 async function tabsOf(tool: CatalogTool, exec: never): Promise<readonly TabRow[] | undefined> {
   try {
-    const value = await tool.execute({} as never, exec) as { tabs?: readonly TabRow[] }
+    const value = await tool.execute({ action: 'list' } as never, exec) as { tabs?: readonly TabRow[] }
     return Array.isArray(value?.tabs) ? value.tabs : undefined
   } catch {
     return undefined
@@ -644,7 +644,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 controller.signal.throwIfAborted()
                 const runContext = { ...exec, signal: controller.signal } as never
                 if (name === TABS) {
-                  worker.send({ type: 'reply', id, value: structuredClone(await resolve(LIST_TABS).execute({} as never, runContext)) })
+                  worker.send({ type: 'reply', id, value: structuredClone(await resolve(LIST_TABS).execute({ action: 'list' } as never, runContext)) })
                   return
                 }
                 if (name === WRITE_ARTIFACT) {
@@ -664,7 +664,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                 entry = { tool: target.name, status: 'interrupted' }
                 trace.push(entry)
                 emitProgress({ type: 'call', tool: target.name, status: 'started' })
-                // list_tabs never starts a browser, so reading it around an action has no side effects.
+                // Listing tabs never starts a browser, so reading them around an action has no side effects.
                 const summarized = !concurrencySafe(name, toolArgs) && !WATCHERS.has(target.name) && catalog.has(LIST_TABS)
                 const [before, pageBefore] = summarized
                   ? await Promise.all([tabsOf(resolve(LIST_TABS), runContext), pulse?.(runContext)])

@@ -13,7 +13,7 @@ export abstract class ProviderTabs extends ProviderCore {
    * through the address bar, so no session of ours names it and nothing injects the
    * selection bar into it. The shell DOES expose the panel's pages by conversation id
    * (`listPages`), and can hand one over (`adoptPage`) — the same pair the tools use
-   * for `dsh_browser_list_tabs`. Doing it on a timer means the bar appears on a page
+   * for `dsh_browser_tabs action=list`. Doing it on a timer means the bar appears on a page
    * the human opened themselves, which is the only entry they actually take.
    *
    * Rescans are spaced by one idle tick, not five: the listing crosses the
@@ -176,7 +176,7 @@ export abstract class ProviderTabs extends ProviderCore {
     // A sidebar panel and an installed browser both open pages on their own: a click on a link
     // that targets a new page, or any `window.open`, produces a page nothing tells us about.
     // Reporting only our own tabs made those invisible to this tool and unclosable through
-    // `dsh_browser_close_tab`, so they accumulated for the life of the browser. Measured on the
+    // `dsh_browser_tabs action=close`, so they accumulated for the life of the browser. Measured on the
     // sidebar carrier: three clicks produced three webview guests while this listed one tab.
     //
     // Hosts exclude pages already attached to provider views.
@@ -195,7 +195,7 @@ export abstract class ProviderTabs extends ProviderCore {
     const user = options?.user === true
     const s = this.session(session)
     // A page the carrier owns. Before this, switching to one threw "not open in this session" —
-    // while `dsh_browser_list_tabs` was happily listing it, so the two tools disagreed and the
+    // while `dsh_browser_tabs action=list` was happily listing it, so the two tools disagreed and the
     // page the human was looking at could not be reached (reported as a defect).
     const carrierId = this.carrierId(s, tabId)
     if (carrierId !== undefined) {

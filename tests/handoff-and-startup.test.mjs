@@ -5,7 +5,7 @@
 // browser that was starting normally. Exit code 0 is the hand-off story, and it needs a retry.
 //
 // Bug 2: the launch args ended with `about:blank`, so every browser opened a startup tab that the
-// plugin never created and never closes. `dsh_browser_list_tabs` reported only the real page while
+// plugin never created and never closes. `dsh_browser_tabs action=list` reported only the real page while
 // the tab strip showed two.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

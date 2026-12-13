@@ -10,7 +10,7 @@ const root = await mkdtemp(join(tmpdir(), 'dsh-dynamic-tools-'))
 process.env.DSH_HOME = root
 const settingsFile = join(root, 'dsh-builtin-browser-host', 'settings.json')
 
-function mount(surface = 'tools') {
+function mount(surface = 'tools', config = {}) {
   const tools = new Map()
   const disposers = []
   const ctx = {
@@ -25,7 +25,7 @@ function mount(surface = 'tools') {
     effect: fn => { disposers.push(fn()) },
     logger: { warn() {} },
   }
-  apply(ctx, { surface })
+  apply(ctx, { ...config, surface })
   return { tools, dispose: () => { for (const dispose of disposers.splice(0)) dispose?.() } }
 }
 
@@ -61,6 +61,47 @@ test('credential gate changes unregister and restore the auth tool without resta
     )
   } finally {
     mounted.dispose()
+  }
+})
+
+test('navigation loads only consolidated tools, history/replay stay in more, and tab validation is explicit', async () => {
+  await mkdir(join(root, 'dsh-builtin-browser-host'), { recursive: true })
+  await writeFile(settingsFile, JSON.stringify({ actions: { allowCredentialWrite: true } }))
+  const mounted = mount('core')
+  try {
+    const exec = { agent: { id: 'navigation-consolidation-task' } }
+    await mounted.tools.get('dsh_browser_load_tools').execute({ groups: ['navigation'] }, exec)
+    assert.equal(mounted.tools.has('dsh_browser_navigate'), true)
+    assert.equal(mounted.tools.has('dsh_browser_tabs'), true)
+    assert.equal(mounted.tools.has('dsh_browser_download'), true)
+    assert.equal(mounted.tools.has('dsh_browser_visited'), true)
+    for (const removed of ['dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_list_tabs', 'dsh_browser_switch_tab', 'dsh_browser_close_tab']) {
+      assert.equal(mounted.tools.has(removed), false, `${removed} must not remain a standalone tool`)
+    }
+    assert.equal(mounted.tools.has('dsh_browser_history'), false, 'history does not load with navigation')
+    assert.equal(mounted.tools.has('dsh_browser_replay'), false, 'replay does not load with navigation')
+
+    await mounted.tools.get('dsh_browser_load_tools').execute({ groups: ['more'] }, exec)
+    assert.equal(mounted.tools.has('dsh_browser_history'), true)
+    assert.equal(mounted.tools.has('dsh_browser_replay'), true)
+
+    await assert.rejects(
+      mounted.tools.get('dsh_browser_tabs').execute({ action: 'switch' }, exec),
+      /requires tabId/,
+    )
+    await assert.rejects(
+      mounted.tools.get('dsh_browser_navigate').execute({ action: 'sideways' }, exec),
+      /action must be/,
+    )
+  } finally {
+    mounted.dispose()
+  }
+
+  const withoutTabs = mount('tools', { tabTools: false })
+  try {
+    assert.equal(withoutTabs.tools.has('dsh_browser_tabs'), false, 'tabTools=false still gates the consolidated tab tool')
+  } finally {
+    withoutTabs.dispose()
   }
 })
 

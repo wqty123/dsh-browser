@@ -542,9 +542,9 @@ const helpers = {
     return true
   },
   page_info: () => js('({ url: location.href, title: document.title, w: innerWidth, h: innerHeight, sx: scrollX, sy: scrollY, pw: document.documentElement.scrollWidth, ph: document.documentElement.scrollHeight })'),
-  list_tabs: () => value('list_tabs'),
-  switch_tab: (tabId: string) => text('switch_tab', { tabId }),
-  close_tab: (tabId: string) => text('close_tab', { tabId }),
+  list_tabs: () => value('tabs', { action: 'list' }),
+  switch_tab: (tabId: string) => text('tabs', { action: 'switch', tabId }),
+  close_tab: (tabId: string) => text('tabs', { action: 'close', tabId }),
   wait_for_new_tab: async (trigger?: (() => unknown) | number, timeoutMs?: number): Promise<TabRow> => {
     const budget = typeof trigger === 'number' ? trigger : timeoutMs ?? 10_000
     const known = new Set((await tabs()).map(tab => tab.id))
@@ -560,12 +560,12 @@ const helpers = {
   with_tab: async <T>(tabId: string, fn: () => T | Promise<T>): Promise<T> => {
     if (typeof fn !== 'function') throw new TypeError('with_tab(tabId, fn) needs a function')
     const previous = (await tabs()).find(tab => tab.active)?.id
-    if (previous !== tabId) await text('switch_tab', { tabId })
+    if (previous !== tabId) await text('tabs', { action: 'switch', tabId })
     try {
       return await fn()
     } finally {
       const now = await tabs()
-      if (previous !== undefined && now.find(tab => tab.active)?.id !== previous && now.some(tab => tab.id === previous)) await text('switch_tab', { tabId: previous })
+      if (previous !== undefined && now.find(tab => tab.active)?.id !== previous && now.some(tab => tab.id === previous)) await text('tabs', { action: 'switch', tabId: previous })
     }
   },
   write_artifact: (path: string, contents: unknown, opts: { append?: boolean } = {}) => value('__write_artifact', { path, contents, append: opts.append === true }),
@@ -684,9 +684,9 @@ const helpers = {
     if (failed.length > 0) throw new Error(`fill: ${failed.length} field(s) failed: ${failed.map(field => `${field.target ?? '?'}: ${field.error ?? 'failed'}`).join('; ')}`)
     return out
   },
-  back: () => text('back'),
-  forward: () => text('forward'),
-  refresh: () => text('refresh'),
+  back: () => text('navigate', { action: 'back' }),
+  forward: () => text('navigate', { action: 'forward' }),
+  refresh: () => text('navigate', { action: 'refresh' }),
   read: async (opts: Record<string, unknown> = {}) => {
     const maxChars = Math.max(200, Math.min(Number(opts.maxChars ?? 20000), 50000))
     const out = await value('content', { format: 'markdown', maxChars: 20000, ...opts }) as { content?: string; truncated?: boolean; artifactPath?: string }
