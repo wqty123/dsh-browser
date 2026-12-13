@@ -839,6 +839,9 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         throw new Error(`dsh_browser_reset scope must be "tabs" or "session", got ${JSON.stringify(args.scope)}`)
       }
       const scope = args.scope === 'session' ? 'session' : 'tabs'
+      if (scope === 'tabs' && config.tabTools === false) {
+        throw new Error('browser tab tools are disabled in this configuration; use scope "session" to rebuild this task\'s browser session instead')
+      }
       assertAllowed(state, 'dsh_browser_reset', taskKey(exec), scope === 'session' ? 'dsh_browser_reset_session' : undefined)
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
