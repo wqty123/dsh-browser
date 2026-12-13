@@ -778,16 +778,15 @@ test('interaction renderers expose success, failure, readback, and evidence bran
 
   assert.match(render('dsh_browser_click', {}, { clicked: true, verified: true, next: 're-observe' }), /Visible change observed\. next=re-observe/)
   assert.match(render('dsh_browser_click', {}, { clicked: false }), /^Click dispatch failed\.$/)
-  assert.match(render('dsh_browser_type', { text: 'abcd' }, { typed: true, readbackVerified: true, verified: true }), /Typed 4 chars \(outcome unverified\)\. Readback verified\./)
-  assert.match(render('dsh_browser_type', { text: 'abcd' }, { typed: true, readbackVerified: false }), /Readback did not match/)
-  assert.match(render('dsh_browser_type', { text: 'abcd' }, { typed: false }), /^Type dispatch failed\.$/)
+  assert.match(render('dsh_browser_input', { value: 'abcd' }, { mode: 'insert', method: 'insert', readbackVerified: true, verified: true }), /Input dispatched \(insert via insert, outcome unverified\)\. Readback verified\./)
+  assert.match(render('dsh_browser_input', { value: 'abcd' }, { mode: 'insert', readbackVerified: false }), /Readback did not match/)
   assert.match(render('dsh_browser_click_sequence', {}, { clicked: 2, verified: false, note: 'note', next: 'inspect' }), /Clicked 2 point\(s\)\. note next=inspect/)
   assert.match(render('dsh_browser_click_sequence', {}, { clicked: 1, failedAt: 1, error: 'missed' }), /stopped at index 1: missed/)
   assert.match(render('dsh_browser_scroll', {}, { scrolled: true, verified: true }), /^Scrolled\./)
   assert.equal(render('dsh_browser_scroll', {}, { scrolled: false }), 'Scroll failed.')
-  assert.match(render('dsh_browser_set_value', {}, { method: 'input', verified: true }), /^Set via input \(outcome unverified\)\./)
-  assert.match(render('dsh_browser_set_value', {}, { method: 'input', readbackVerified: true }), /^Set via input \(outcome unverified\)\. Readback verified\./)
-  assert.match(render('dsh_browser_set_value', {}, { method: 'input', readbackVerified: false }), /Readback did not match/)
+  assert.match(render('dsh_browser_input', {}, { mode: 'replace', method: 'input', verified: true }), /^Input dispatched \(replace via input, outcome unverified\)\./)
+  assert.match(render('dsh_browser_input', {}, { mode: 'replace', method: 'input', readbackVerified: true }), /^Input dispatched \(replace via input, outcome unverified\)\. Readback verified\./)
+  assert.match(render('dsh_browser_input', {}, { mode: 'replace', method: 'input', readbackVerified: false }), /Readback did not match/)
   assert.match(render('dsh_browser_check', {}, { checked: true, verified: true }), /^Checked\./)
   assert.match(render('dsh_browser_check', {}, { checked: false }), /^Unchecked\./)
   assert.match(render('dsh_browser_select', {}, { text: 'Option', verified: true }), /^Selected "Option"\./)
@@ -812,16 +811,16 @@ test('targeted interaction tools fail closed on absent or malformed targets', as
   apply(ctx, { surface: 'tools' })
   const exec = { task: 'target-errors' }
   await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
-  for (const name of ['dsh_browser_set_value', 'dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_select']) {
+  for (const name of ['dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_select']) {
     await assert.rejects(tools.get(name).execute({}, exec), /target/)
   }
   await assert.rejects(tools.get('dsh_browser_click').execute({ target: { by: 'css', value: '' } }, exec), /target\.value is required/)
-  await assert.rejects(tools.get('dsh_browser_type').execute({ text: 'x', target: { by: 'css', value: '' } }, exec), /target\.value is required/)
+  await assert.rejects(tools.get('dsh_browser_input').execute({ value: 'x', target: { by: 'css', value: '' } }, exec), /target\.value is required/)
   await assert.rejects(tools.get('dsh_browser_click').execute({ target: { ref: 'nope' } }, exec), /target\.ref must be/)
   await assert.rejects(tools.get('dsh_browser_click').execute({ target: { ref: 1, value: '#x' } }, exec), /not both/)
 })
 
-test('click and type execute semantic and coordinate success branches', async () => {
+test('click and input execute semantic and coordinate success branches', async () => {
   const fingerprint = JSON.stringify(['https://example.com/', 'Example'])
   const setValueCalls = []
   const browser = fakeBrowser({
@@ -839,12 +838,12 @@ test('click and type execute semantic and coordinate success branches', async ()
   assert.equal(clicked.clicked, true)
   const xy = await tools.get('dsh_browser_click').execute({ x: 4, y: 5 }, exec)
   assert.equal(xy.clicked, true)
-  const typed = await tools.get('dsh_browser_type').execute({ text: 'abc', target: { by: 'css', value: '#field' } }, exec)
+  const typed = await tools.get('dsh_browser_input').execute({ value: 'abc', target: { by: 'css', value: '#field' }, mode: 'insert' }, exec)
   assert.equal(typed.readbackVerified, true)
-  assert.equal(typed.method, 'batch-insert+final-key-events')
-  const focused = await tools.get('dsh_browser_type').execute({ text: 'abc' }, exec)
-  assert.equal(focused.typed, true)
-  const set = await tools.get('dsh_browser_set_value').execute({ target: { by: 'css', value: '#field' }, value: 'abc' }, exec)
+  assert.equal(typed.method, 'insert')
+  const focused = await tools.get('dsh_browser_input').execute({ value: 'abc' }, exec)
+  assert.equal(focused.mode, 'insert')
+  const set = await tools.get('dsh_browser_input').execute({ target: { by: 'css', value: '#field' }, value: 'abc' }, exec)
   assert.equal(set.readbackVerified, true)
   assert.equal(set.inputType, 'text')
   const input = await tools.get('dsh_browser_input').execute({ target: { by: 'css', value: '#field' }, value: 'abc', mode: 'replace' }, exec)
@@ -883,9 +882,6 @@ test('dsh_browser_input fills a form through the single intent contract', async 
   const { ctx, tools } = makeContext({ browser })
   apply(ctx, { surface: 'core' })
   assert.equal(tools.has('dsh_browser_input'), false, 'the intent-level input contract loads with the interaction group, not the minimal core')
-  assert.equal(tools.has('dsh_browser_fill'), false, 'legacy batch primitive stays out of core')
-  assert.equal(tools.has('dsh_browser_type'), false, 'legacy typing primitive stays out of core')
-  assert.equal(tools.has('dsh_browser_set_value'), false, 'legacy setter primitive stays out of core')
   const exec = { task: 'input-form' }
   await tools.get('dsh_browser_load_tools').execute({ groups: ['interaction'] }, exec)
   assert.equal(tools.has('dsh_browser_input'), true)

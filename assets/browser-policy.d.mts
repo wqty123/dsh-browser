@@ -26,7 +26,7 @@ export const TOOL_DEFAULT_TIMEOUT_MS: number
 export const TOOL_WAIT_RESERVE_MS: number
 /** Shortest wait budget a tool call is given, whatever its budget. */
 export const TOOL_WAIT_MIN_MS: number
-/** Most fields dsh_browser_fill accepts in one batch. */
+/** Most fields dsh_browser_input accepts in one batch. */
 export const MAX_FILL_FIELDS: number
 /** Default and largest per-cell deadline of dsh_browser_code. */
 export const CODE_TOOL_DEFAULT_TIMEOUT_MS: number

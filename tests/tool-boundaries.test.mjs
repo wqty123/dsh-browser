@@ -241,7 +241,7 @@ test('auth is hidden only when both cookie gates are off, and operation gates fa
   await unlink(file).catch(() => {})
 })
 
-test('fill and set_value pass boolean/number values through losslessly and reject non-scalars', async () => {
+test('input passes boolean/number values through losslessly and rejects non-scalars', async () => {
   const fillCalls = []
   const setCalls = []
   const fingerprint = JSON.stringify(['https://fixture.test/page', 'Fixture'])
@@ -262,7 +262,7 @@ test('fill and set_value pass boolean/number values through losslessly and rejec
   }
   const { run } = await mount(browser)
 
-  await run('fill', { fields: [
+  await run('input', { fields: [
     { selector: '#terms', kind: 'checkbox', value: true },
     { selector: '#count', value: 42 },
     { selector: '#account', value: '007' },
@@ -274,18 +274,18 @@ test('fill and set_value pass boolean/number values through losslessly and rejec
   assert.equal(fillCalls[0].fields[3].value, false, 'the string "false" keeps its checkbox meaning')
 
   for (const bad of [{ nested: true }, null, Number.NaN, [1], undefined]) {
-    await assert.rejects(run('fill', { fields: [{ selector: '#x', value: bad }] }), /strings, numbers, or booleans|has no "value"|lossless JSON|missing required/u)
+    await assert.rejects(run('input', { fields: [{ selector: '#x', value: bad }] }), /strings, numbers, or booleans|has no "value"|lossless JSON|missing required/u)
   }
   assert.equal(fillCalls.length, 1, 'rejected values never reach the page')
 
-  await run('set_value', { target: { by: 'css', value: '#count' }, value: 7 })
+  await run('input', { target: { by: 'css', value: '#count' }, value: 7, mode: 'replace' })
   assert.equal(setCalls[0].value, 7)
-  await run('set_value', { target: { by: 'css', value: '#account' }, value: '007' })
-  assert.equal(setCalls[1].value, '007', 'set_value keeps zero-padded strings lossless')
-  await run('set_value', { target: { by: 'css', value: '#terms' }, value: 'true' })
+  await run('input', { target: { by: 'css', value: '#account' }, value: '007', mode: 'replace' })
+  assert.equal(setCalls[1].value, '007', 'input keeps zero-padded strings lossless')
+  await run('input', { target: { by: 'css', value: '#terms' }, value: 'true', mode: 'replace' })
   assert.equal(setCalls[2].value, true, 'the string "true" means check')
   for (const bad of [{ nested: true }, null, Number.NaN, [1]]) {
-    await assert.rejects(run('set_value', { target: { by: 'css', value: '#x' }, value: bad }), /string, number, or boolean|lossless JSON|missing required/u)
+    await assert.rejects(run('input', { target: { by: 'css', value: '#x' }, value: bad, mode: 'replace' }), /string, number, or boolean|lossless JSON|missing required/u)
   }
   assert.equal(setCalls.length, 3, 'rejected values never reach the page')
 })

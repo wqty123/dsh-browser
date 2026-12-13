@@ -53,7 +53,7 @@ function mount(overrides = {}, config = {}, services = {}) {
 test('the default surface is the core tools, the loader and the code tool', async () => {
   const { tools, exec } = mount()
   for (const name of ['dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot', 'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact', 'dsh_browser_request_takeover', 'dsh_browser_help', 'dsh_browser_code', 'dsh_browser_load_tools']) assert.ok(tools.has(name), name)
-  for (const name of ['dsh_browser_click', 'dsh_browser_type', 'dsh_browser_network', 'dsh_browser_task_start', 'dsh_browser_reference_capture']) assert.equal(tools.has(name), false, `${name} stays out of the default core`)
+  for (const name of ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_network', 'dsh_browser_task_start', 'dsh_browser_reference_capture']) assert.equal(tools.has(name), false, `${name} stays out of the default core`)
   const value = await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)
   assert.ok(value.loaded.includes('dsh_browser_network') && tools.has('dsh_browser_network'))
   assert.deepEqual((await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)).loaded, [])
@@ -294,6 +294,14 @@ test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for la
   }, exec)
   assert.equal(input.ok, true, input.reason)
   assert.deepEqual(calls.find(([name]) => name === 'setValue')[1].target, { by: 'css', value: '#go' })
+
+  for (const action of ['fill', 'set_value']) {
+    const legacy = await tools.get('dsh_browser_do').execute({
+      steps: [{ action: 'snapshot' }, { action, target: { ref: 1 }, value: 'abc' }],
+    }, exec)
+    assert.equal(legacy.ok, true, legacy.reason)
+    assert.deepEqual([...calls].reverse().find(([name]) => name === 'setValue')[1].target, { by: 'css', value: '#go' }, `${action} remains a batch-step alias`)
+  }
 
   const targetless = await tools.get('dsh_browser_do').execute({
     steps: [{ action: 'input', value: 'abc' }],

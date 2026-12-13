@@ -55,7 +55,7 @@ async function mount(samples, operationError) {
 
 const inputs = [
   ['click', { target: { value: '#button' } }, 'clicked', true, 'click'],
-  ['type', { text: 'hello' }, 'typed', true, 'type'],
+  ['input', { value: 'hello' }, 'ok', true, 'type'],
   ['key', { key: 'Enter' }, 'pressed', true, 'key'],
   ['scroll', { deltaY: 100 }, 'scrolled', true, 'scroll'],
   ['click_sequence', { points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }, 'clicked', 2, 'clickSequence'],
@@ -96,7 +96,7 @@ for (const [name, args, flag, success, operation] of inputs) {
 
 test('fingerprints notice ordinary input, focus and scroll changes without returning field contents', async () => {
   const h = await mount([ok('same'), ok('same')])
-  await h.tools.get('dsh_browser_type').execute({ text: 'hello' }, {})
+  await h.tools.get('dsh_browser_input').execute({ value: 'hello' }, {})
   const active = { tagName: 'INPUT', id: 'field', value: '', selectionStart: 0, selectionEnd: 0 }
   const context = { location: { href: 'https://example.test/' }, document: {
     title: 'Example', activeElement: active, body: { childElementCount: 1, innerHTML: '<input>' },

@@ -148,7 +148,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
  * prompt-prefix cacheability. Any tool not named here or in CORE_TOOLS belongs to `more`.
  */
 export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
-  interaction: ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_type', 'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_fill', 'dsh_browser_check', 'dsh_browser_select', 'dsh_browser_clear', 'dsh_browser_set_value', 'dsh_browser_get_value', 'dsh_browser_hover', 'dsh_browser_click_sequence', 'dsh_browser_pointer', 'dsh_browser_drag'],
+  interaction: ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_check', 'dsh_browser_select', 'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_hover', 'dsh_browser_click_sequence', 'dsh_browser_pointer', 'dsh_browser_drag'],
   locate: ['dsh_browser_find', 'dsh_browser_locate'],
   forms: ['dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_dialog', 'dsh_browser_checkout_evidence'],
   navigation: ['dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_list_tabs', 'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_download'],

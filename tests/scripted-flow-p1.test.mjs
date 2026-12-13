@@ -29,7 +29,7 @@ await click('Create account')
 print(await js('document.getElementById("error").textContent'))`))
   const firstFields = JSON.parse(result.output.trim().split('\n')[0])
   assert.deepEqual(firstFields.map(field => [field.target, field.readbackVerified]), [['Full name', true], ['Email', true], ['Phone number', true]])
-  assert.match(result.output.trim().split('\n')[1], /^Set via input \(outcome unverified\)\. Readback verified\./)
+  assert.match(result.output.trim().split('\n')[1], /^Input dispatched \(replace via input, outcome unverified\)\. Readback verified\./)
   assert.equal(site.state.forms.length, 0, 'client-side validation blocked the first submit')
   const done = ok(await run(`const termsFill = await fill([{ label: 'I accept the terms', kind: 'checkbox', value: 'true' }])
 print(JSON.stringify(termsFill.fields))
@@ -57,11 +57,11 @@ print(await fill_input('#party-date', '2026-02-03'))
 print(await fill_input('#volume', '7'))`))
   assert.match(typed.output, /dateError=.*date value must use YYYY-MM-DD format/)
   assert.match(typed.output, /rangeError=.*outside min\/max 1\/10/)
-  assert.match(typed.output, /Set via input \(outcome unverified\)\. Readback verified\./)
+  assert.match(typed.output, /Input dispatched \(replace via input, outcome unverified\)\. Readback verified\./)
 
-  const suggestion = ok(await run(`await tools.dsh_browser_type({ target: { by: 'css', value: '#query' }, text: 'alp', selectSuggestion: 'Alpha result' })
+  const suggestion = ok(await run(`await tools.dsh_browser_input({ target: { by: 'css', value: '#query' }, value: 'alp', mode: 'key-events', selectSuggestion: 'Alpha result' })
 print('chosen=' + await js('document.getElementById("suggestion-chosen").textContent'))
-try { await tools.dsh_browser_type({ target: { by: 'css', value: '#query' }, text: 'zzz', selectSuggestion: 'Missing result' }) } catch (error) { print('missing=' + error.message) }`))
+try { await tools.dsh_browser_input({ target: { by: 'css', value: '#query' }, value: 'zzz', mode: 'key-events', selectSuggestion: 'Missing result' }) } catch (error) { print('missing=' + error.message) }`))
   assert.match(suggestion.output, /chosen=alpha/)
   assert.match(suggestion.output, /missing=.*suggestion_not_found: typed text was inserted/)
 })
@@ -70,7 +70,7 @@ test('editable wrappers retarget deterministically while decoys and sibling inpu
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)
   const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/overlay-type'))})
-await tools.dsh_browser_set_value({ target: { by: 'css', value: '#card-wrapper' }, value: '411111' })
+await tools.dsh_browser_input({ target: { by: 'css', value: '#card-wrapper' }, value: '411111', mode: 'replace' })
 print('wrapper=' + await js('document.getElementById("real-card").value'))
 try { await type('#decoy-wrapper', '123') } catch (error) { print('decoy=' + error.message) }
 try { await type('#multi-wrapper', '123') } catch (error) { print('multi=' + error.message) }
@@ -86,9 +86,9 @@ test('click and input failures expose actionability classes instead of silent mi
   const { run } = await codeBrowser(t)
   const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/overlay-type'))})
 try { await tools.dsh_browser_click({ target: { by: 'css', value: '#covered-action' } }) } catch (error) { print('covered=' + error.message) }
-try { await tools.dsh_browser_type({ target: { by: 'css', value: '#readonly-note' }, text: 'x' }) } catch (error) { print('readonly=' + error.message) }
-try { await tools.dsh_browser_type({ target: { by: 'css', value: '#volume' }, text: '7' }) } catch (error) { print('range=' + error.message) }
-const filled = await tools.dsh_browser_fill({ fields: [{ selector: '#readonly-note', value: 'changed' }] })
+try { await tools.dsh_browser_input({ target: { by: 'css', value: '#readonly-note' }, value: 'x', mode: 'insert' }) } catch (error) { print('readonly=' + error.message) }
+try { await tools.dsh_browser_input({ target: { by: 'css', value: '#volume' }, value: '7', mode: 'insert' }) } catch (error) { print('range=' + error.message) }
+const filled = await tools.dsh_browser_input({ fields: [{ selector: '#readonly-note', value: 'changed' }] })
 print('fillReadonly=' + filled.fields[0].errorClass + ':' + filled.fields[0].error)`))
   assert.match(result.output, /covered=.*covered:/)
   assert.match(result.output, /readonly=.*not_editable: target is read-only/)

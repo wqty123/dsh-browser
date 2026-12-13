@@ -161,16 +161,15 @@ test('input receipts say dispatch happened with the outcome unverified, and name
   const { ctx, tools } = makeContext({ browser: fakeBrowser() })
   apply(ctx, { surface: 'tools' })
   const render = (name, args, value) => tools.get(name).output.render(args, value)[0].text
-  assert.match(render('dsh_browser_type', { text: 'abcd' }, { typed: true, readbackVerified: true }), /Typed 4 chars \(outcome unverified\)\. Readback verified\./)
-  assert.equal(render('dsh_browser_type', { text: 'abcd' }, { typed: false }), 'Type dispatch failed.')
-  const reordered = render('dsh_browser_type', { text: 'abcd' }, { typed: true, readbackVerified: false, readbackMismatch: 'reordered' })
+  assert.match(render('dsh_browser_input', { value: 'abcd' }, { mode: 'insert', method: 'insert', readbackVerified: true }), /Input dispatched \(insert via insert, outcome unverified\)\. Readback verified\./)
+  const reordered = render('dsh_browser_input', { value: 'abcd' }, { mode: 'insert', readbackVerified: false, readbackMismatch: 'reordered' })
   assert.match(reordered, /reordered/)
   assert.match(reordered, /one-time code/)
   assert.match(reordered, /never blind-retype/)
-  const filtered = render('dsh_browser_type', { text: 'abcd' }, { typed: true, readbackVerified: false, readbackMismatch: 'filtered_or_truncated' })
+  const filtered = render('dsh_browser_input', { value: 'abcd' }, { mode: 'insert', readbackVerified: false, readbackMismatch: 'filtered_or_truncated' })
   assert.match(filtered, /filtered\/truncated/)
   assert.match(filtered, /do not re-fill/)
-  assert.match(render('dsh_browser_set_value', {}, { method: 'input', readbackVerified: false, readbackMismatch: 'reordered' }), /Set via input \(outcome unverified\)\..*reordered/)
+  assert.match(render('dsh_browser_input', {}, { mode: 'replace', method: 'input', readbackVerified: false, readbackMismatch: 'reordered' }), /Input dispatched \(replace via input, outcome unverified\)\..*reordered/)
 })
 
 test('readback classification distinguishes filtering from reordering, and the in-page twin agrees', () => {

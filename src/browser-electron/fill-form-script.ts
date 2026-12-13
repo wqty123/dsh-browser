@@ -13,7 +13,7 @@ export function fillFormScript(request: BrowserFillRequest): string {
       placeholder: f.placeholder ?? null,
       // A field with NO kind is a field with no kind FILTER: absent, not 'text'. Defaulting
       // it to 'text' here made `if (spec.kind)` above always true, so every unspecified
-      // field was narrowed to an <input> — dsh_browser_fill on a <textarea> reported
+      // field was narrowed to an <input> — dsh_browser_input on a <textarea> reported
       // `no "text" control matched`, and a contenteditable could not match any kind at all.
       // The value stays a string or null (never undefined): the in-page check tests truthiness,
       // and JSON drops an undefined member entirely, which is the same thing here.
