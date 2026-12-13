@@ -1568,8 +1568,12 @@ export function startNativeHostRuntime(api) {
 			app.quit();
 		});
 	};
-	if (typeof api?.onBeforeQuit === "function") api.onBeforeQuit(onBeforeQuit);
-	else app.once("before-quit", onBeforeQuit);
+	let unsubscribeBeforeQuit;
+	if (typeof api?.onBeforeQuit === "function") unsubscribeBeforeQuit = api.onBeforeQuit(onBeforeQuit);
+	else {
+		app.once("before-quit", onBeforeQuit);
+		unsubscribeBeforeQuit = () => app.off("before-quit", onBeforeQuit);
+	}
 
 	const capability = {
 		protocolVersion: 1,
@@ -1590,7 +1594,7 @@ export function startNativeHostRuntime(api) {
 		},
 		async stop() {
 			app.off("browser-window-created", bind);
-			app.off("before-quit", onBeforeQuit);
+			unsubscribeBeforeQuit?.();
 			await shutdown();
 		}
 	};
