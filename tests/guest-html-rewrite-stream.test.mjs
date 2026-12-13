@@ -42,3 +42,14 @@ test('XML CDATA streams incrementally without buffering the section', () => {
   assert.equal(Buffer.from(second).toString('utf8'), 'nt second segme')
   assert.equal(Buffer.from(stream.end()).toString('utf8'), 'nt')
 })
+
+test('XML CDATA chunk output does not split Unicode surrogate pairs', () => {
+  const stream = new DocumentRewriteStream({ base: new URL('https://ordinary.example/page'), xml: true })
+  const emoji = String.fromCodePoint(0x1f600)
+  const output = Buffer.concat([
+    stream.write(Buffer.from('<html><body><![CDATA[' + emoji + 'x')),
+    stream.write(Buffer.from(' tail]]>')),
+    stream.end(),
+  ]).toString('utf8')
+  assert.ok(output.includes(emoji + 'x tail]]>'))
+})

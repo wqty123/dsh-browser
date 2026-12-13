@@ -184,13 +184,23 @@ export class DocumentRewriteStream implements BodyTransform {
 
   private readonly decoder = new TextDecoder('utf-8')
   private readonly encoder = new TextEncoder()
+  private outputCarry = ''
 
   write(chunk: Uint8Array): Uint8Array {
-    return this.encoder.encode(this.writeString(this.decoder.decode(chunk, { stream: true })))
+    let output = this.outputCarry + this.writeString(this.decoder.decode(chunk, { stream: true }))
+    this.outputCarry = ''
+    const last = output.charCodeAt(output.length - 1)
+    if (last >= 0xd800 && last <= 0xdbff) {
+      this.outputCarry = output.slice(-1)
+      output = output.slice(0, -1)
+    }
+    return this.encoder.encode(output)
   }
 
   end(): Uint8Array {
-    return this.encoder.encode(this.endString(this.decoder.decode()))
+    const output = this.outputCarry + this.endString(this.decoder.decode())
+    this.outputCarry = ''
+    return this.encoder.encode(output)
   }
 
   writeString(text: string): string {
