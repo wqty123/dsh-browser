@@ -495,15 +495,10 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   useEffect(() => {
     if (!overflowOpen) return
     const close = (event: MouseEvent): void => {
-      const portaledMenu = event.target instanceof Element && event.target.closest('[data-menu-material]') !== null
-      if (portaledMenu) {
-        window.setTimeout(() => { setOverflowOpen(false) }, 0)
-        return
-      }
       if (event.target instanceof Node && overflowRef.current?.contains(event.target) !== true) setOverflowOpen(false)
     }
-    document.addEventListener('mousedown', close)
-    return () => { document.removeEventListener('mousedown', close) }
+    document.addEventListener('click', close)
+    return () => { document.removeEventListener('click', close) }
   }, [overflowOpen])
 
   const [popup, setPopup] = useState<{ url: string; id: number } | undefined>()
