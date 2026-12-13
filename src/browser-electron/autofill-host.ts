@@ -221,7 +221,8 @@ export class ElectronAutofillHost {
       if (kind === 'query' && payload.context === 'otp') {
         if (origin === undefined) return
         const rows = vault.listRelated(origin)
-        const exact = rows.find(row => row.hasTotp === true && row.matchKind !== 'related') ?? rows.find(row => row.hasTotp === true)
+        // A live second factor never crosses into a sibling site: exact origin only.
+        const exact = rows.find(row => row.hasTotp === true && row.matchKind !== 'related')
         if (exact === undefined) {
           this.deliver(view.viewId, { kind: 'totp', requestId, token, code: '' })
           return
@@ -274,7 +275,10 @@ export class ElectronAutofillHost {
         if (secret === undefined) return
         const rows = vault.list(origin)
         if (rows.length === 0) return
-        const target = rows.find(row => row.hasTotp !== true) ?? rows[0]
+        // Never silently replace an existing second factor; with several accounts and no
+        // way to know which one is being configured, only a codeless account qualifies.
+        const target = rows.find(row => row.hasTotp !== true)
+        if (target === undefined) return
         await this.newBanner(view, 'otpauth', origin, target.username, { totpSecret: secret }, target.id)
         return
       }
@@ -290,7 +294,8 @@ export class ElectronAutofillHost {
     try {
       const vault = await this.deps.openVault()
       const rows = vault.listRelated(origin)
-      const exact = rows.find(row => row.matchKind !== 'related') ?? rows[0]
+      // Secrets only ever fill into their exact origin, even from the toolbar key.
+      const exact = rows.find(row => row.matchKind !== 'related')
       if (exact === undefined) return
       const credential = await vault.use(exact.id, origin)
       const token = this.tokens.get(view.viewId) ?? ''

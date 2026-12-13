@@ -74,7 +74,8 @@ export async function handleAutofillMessage(ctx: AutofillHostContext, data: Reco
     if (kind === 'query' && data.context === 'otp') {
       if (origin === undefined) return
       const rows = await listRelated(origin)
-      const exact = rows.find(row => row.hasTotp === true && row.matchKind !== 'related') ?? rows.find(row => row.hasTotp === true)
+      // A live second factor never crosses into a sibling site: exact origin only.
+      const exact = rows.find(row => row.hasTotp === true && row.matchKind !== 'related')
       if (exact === undefined) {
         reply(ctx, { kind: 'totp', requestId, code: '' })
         return
