@@ -89,11 +89,17 @@ import { dshHome } from '../host/paths.ts'
 import { CdpNetworkBuffer, CDP_NETWORK_ENABLE_PARAMS } from './cdp-network-buffer.ts'
 import { ElectronStabilityRuntime, type StabilityBrowserWindow, type StabilityEvent, type StabilityHostWindow, type StabilityWebContents } from './host-stability-runtime.ts'
 import { HistoryStore } from '../host/history-store.ts'
+import { SettingsStore } from '../host/settings-store.ts'
 import { upsertDownloadToast, type DownloadToastItem } from './download-toast.ts'
 
 const networkHistory = new CdpNetworkBuffer()
 const toolbarHistoryStore = new HistoryStore()
-setToolbarHistoryProvider(() => toolbarHistoryStore.list({ limit: 200 }))
+const toolbarSettings = new SettingsStore()
+setToolbarHistoryProvider(() => {
+  const history = toolbarSettings.get().history
+  toolbarHistoryStore.updateLimits({ maxEntries: history.maxEntries, maxAgeDays: history.maxAgeDays })
+  return toolbarHistoryStore.list({ limit: 200 })
+})
 const downloadToastRowsByWindow = new Map<string, DownloadToastItem[]>()
 let downloadToastSeq = 0
 
