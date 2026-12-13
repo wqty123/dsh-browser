@@ -297,3 +297,14 @@ test('clearing a scoped paragraph holding only a sized widget span removes the w
   // drop the emptied paragraph itself, so only the surviving neighbors are asserted.
   assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.innerText.replace(/\\n+$/u, ""))'), ['alpha', 'omega'])
 })
+
+test('clearing a scoped paragraph of placeholder-break spans leaves the paragraph intact', { skip, timeout: 60000 }, async t => {
+  const html = `<!doctype html><body><div id="ed" contenteditable="true"><p id="p1">alpha</p><p id="p2"><span><br></span></p><p id="p3">omega</p></div></body>`
+  const { provider, page } = await providerOnPage(t)
+  const url = await site(t, html)
+  await page.navigate(url)
+  const session = await provider.open()
+  await provider.openUrl(session, { url })
+  await provider.clearField(session, { target: { by: 'css', value: '#p2' } })
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.id)'), ['p1', 'p2', 'p3'])
+})

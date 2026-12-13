@@ -88,15 +88,15 @@ export async function runContenteditableCdpInput(
     await mouse({ type: 'mouseMoved', x: point.x, y: point.y, buttons: 0 })
     await mouse({ type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 })
     await mouse({ type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 })
-    if (prep.scoped === true && mode !== 'append') {
-      // The click collapsed the covering selection the scoped write depends on; re-apply it now
-      // that the editor is activated, so activation and scoping survive together. When the
-      // editor re-rendered the target away the script answers ok:false — typing would land at
-      // the click's caret in a sibling, so the write fails here instead.
-      const reselected = await withTimeout(handleSendEvaluate(handle, contenteditablePointScript(token, true), signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable reselection timed out').catch(() => undefined)
-      const value = reselected?.ok === true ? reselected.value as { ok?: boolean; error?: string } : undefined
-      if (value?.ok !== true) throw new Error(`browser: contenteditable scope lost before input${typeof value?.error === 'string' ? ` (${value.error})` : ''}`)
-    }
+    // Whatever the click hit now holds focus: when that is not inside the host (an overlapping
+    // control, an embedded input, a frame-local point that missed the editor entirely) every
+    // following keystroke would land there, so the write fails before the first key instead.
+    // For scoped rows the same script also re-applies the covering selection the click collapsed.
+    const scopedReselect = prep.scoped === true && mode !== 'append'
+    const verified = await withTimeout(handleSendEvaluate(handle, contenteditablePointScript(token, scopedReselect), signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable focus verification timed out').catch(() => undefined)
+    const landing = verified?.ok === true ? verified.value as { ok?: boolean; focused?: boolean; error?: string } : undefined
+    if (landing?.ok !== true && scopedReselect) throw new Error(`browser: contenteditable scope lost before input${typeof landing?.error === 'string' ? ` (${landing.error})` : ''}`)
+    if (landing?.focused !== true) throw new Error('browser: contenteditable activation click did not land inside the editor')
   }
   // A child-scoped target already carries an in-page selection over exactly its own contents;
   // insertText replaces a non-collapsed selection atomically (one beforeinput), which keeps

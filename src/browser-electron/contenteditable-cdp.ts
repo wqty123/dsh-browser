@@ -109,8 +109,25 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
     // (editors use them as placeholders), so only collapsible whitespace is discounted; empty
     // formatting spans carry nothing, so only elements with inherent content count.
     const stripped = String(reading.textContent ?? '').replace(/\\u200B/gu, '').replace(/[\\t\\n\\r ]/gu, '')
+    // An element whose entire payload is placeholder line breaks (editors wrap trailing <br>
+    // in spans) is as empty as the break itself; a leaf element is never break-only, so the
+    // rendered-size check below decides it (zero-size formatting spans out, widgets in).
+    const brOnly = node => {
+      if (node.tagName === 'BR') return true
+      let sawChild = false
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) {
+          if (String(child.textContent ?? '').replace(/\\u200B/gu, '').replace(/[\\t\\n\\r ]/gu, '') !== '') return false
+          sawChild = true
+        } else if (child.nodeType === 1) {
+          sawChild = true
+          if (!brOnly(child)) return false
+        }
+      }
+      return sawChild
+    }
     const empty = stripped === '' && ![...reading.querySelectorAll('*')].some(node => {
-      if (node.tagName === 'BR') return false
+      if (node.tagName === 'BR' || brOnly(node)) return false
       const rect = node.getBoundingClientRect()
       return rect.width > 0 || rect.height > 0
     })
