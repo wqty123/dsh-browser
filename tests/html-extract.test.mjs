@@ -117,3 +117,8 @@ test('html extraction closes tags after empty attribute values', () => {
   assert.match(out.markdown, /^x/)
   assert.match(out.markdown, /\[next\]\(https:\/\/example\.test\/next\)/)
 })
+
+test('html extraction closes an unclosed paragraph before menu content', () => {
+  const out = extractHtml('<p>para<menu><li>item</li></menu><p>after</p>', { selector: 'p' })
+  assert.equal(out.markdown, 'para\n\nafter')
+})
