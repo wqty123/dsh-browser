@@ -64,6 +64,21 @@ const __dshComboOpen = async (trigger) => {
   const preexisting = new Set(__dshComboOverlayCandidates())
   const before = __dshComboControlled(trigger)
   if (before && trigger.getAttribute('aria-expanded') === 'true') return { overlay: before, preexisting }
+  if (trigger.getAttribute('aria-expanded') === 'true' && preexisting.size > 0) {
+    // The popup is already open but the trigger names no controlled node. Clicking again would
+    // TOGGLE it closed; the open overlay nearest the trigger is the one it expanded.
+    let nearest = null
+    let nearestDistance = Infinity
+    const triggerRect = trigger.getBoundingClientRect()
+    for (const candidate of preexisting) {
+      const rect = candidate.getBoundingClientRect()
+      const dx = Math.max(rect.left - triggerRect.right, triggerRect.left - rect.right, 0)
+      const dy = Math.max(rect.top - triggerRect.bottom, triggerRect.top - rect.bottom, 0)
+      const distance = dx * dx + dy * dy
+      if (distance < nearestDistance) { nearestDistance = distance; nearest = candidate }
+    }
+    if (nearest) return { overlay: nearest, preexisting }
+  }
   for (const type of ['mousedown', 'mouseup', 'click']) trigger.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }))
   if (typeof trigger.focus === 'function') trigger.focus()
   const deadline = Date.now() + 1500
@@ -119,12 +134,14 @@ const __dshComboSelectOption = async (el, mode) => {
     hit = __dshComboMatch(items, mode)
   }
   if (!hit) return { ok: false, error: 'option not found: ' + String(mode.text !== null ? mode.text : (mode.value !== null ? mode.value : mode.index)), errorClass: 'option_not_found', inputType: 'combobox' }
+  const preClickText = trigger.tagName === 'INPUT' ? __dshComboNorm(trigger.value) : ''
   if (typeof hit.scrollIntoView === 'function') hit.scrollIntoView({ block: 'nearest' })
   await sleep(30)
   for (const type of ['mousedown', 'mouseup', 'click']) hit.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }))
   await sleep(150)
   const chosenText = __dshComboNorm(hit.textContent)
   const ariaSelected = hit.getAttribute('aria-selected') === 'true'
+  const inputChanged = trigger.tagName === 'INPUT' && __dshComboNorm(trigger.value) !== preClickText
   // Readback compares against the CHOSEN option, never the typed filter: for an input trigger the
   // value is the helper's own filter text until the library commits the selection, so accepting it
   // would verify a selection that never happened.
@@ -132,7 +149,9 @@ const __dshComboSelectOption = async (el, mode) => {
   const closed = !__dshComboVisible(overlay) || !overlay.isConnected
   // For an input trigger the value alone cannot prove the commit (the helper typed that very text
   // as the filter); the popup closing after the click is the committing library's visible signal.
-  const inputCommitted = trigger.tagName === 'INPUT' ? triggerText === chosenText && (closed || ariaSelected) : triggerText.indexOf(chosenText) !== -1
+  const inputCommitted = trigger.tagName === 'INPUT'
+    ? triggerText === chosenText && (inputChanged || closed || ariaSelected)
+    : triggerText.indexOf(chosenText) !== -1
   const readback = ariaSelected || (chosenText !== '' && inputCommitted)
   return {
     ok: true,

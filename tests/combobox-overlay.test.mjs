@@ -145,6 +145,48 @@ test('combobox selection finds the option when typing the filter replaces the li
   assert.equal(await page.evaluate('window.chosen'), 'Cherry')
 })
 
+test('already-open popup without an aria-controls link is reused, not toggled closed', { skip, timeout: 30000 }, async t => {
+  const html = `<!doctype html><body>
+    <button id="combo-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="true"><span id="trigger-label">Pick</span></button>
+    <div id="lb" role="listbox" style="position:absolute;top:30px;left:0;width:150px;height:60px">
+      <div role="option" style="display:block;width:140px;height:20px" onclick="window.chosen='Cherry';document.getElementById('trigger-label').textContent='Cherry'">Cherry</div>
+    </div>
+    <script>
+      document.getElementById('combo-trigger').addEventListener('click', () => {
+        // A real toggle would close the popup here; the helper must not re-click at all.
+        document.getElementById('lb').style.display = 'none'
+      })
+    </script>
+  </body>`
+  const page = await chromiumPage(t)
+  await page.navigate(await site(t, html))
+  const result = await comboboxSelect(page, 'document.getElementById("combo-trigger")', { value: null, text: 'Cherry', index: -1 })
+  assert.equal(result.ok, true)
+  assert.equal(await page.evaluate('window.chosen'), 'Cherry', 'the pre-opened listbox is used instead of being closed by a second click')
+})
+
+test('readback verifies a selection that updates the input while the popup stays open', { skip, timeout: 30000 }, async t => {
+  const html = `<!doctype html><body>
+    <input id="combo-input" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="lb">
+    <script>
+      const input = document.getElementById('combo-input')
+      input.addEventListener('click', () => {
+        input.setAttribute('aria-expanded', 'true')
+        document.getElementById('lb').style.display = 'block'
+      })
+    </script>
+    <div id="lb" role="listbox" style="display:none;position:absolute;top:30px;left:0;width:150px;height:60px">
+      <div role="option" style="display:block;width:140px;height:20px" onclick="document.getElementById('combo-input').value='Cherry';window.chosen='Cherry'">Cherry</div>
+    </div>
+  </body>`
+  const page = await chromiumPage(t)
+  await page.navigate(await site(t, html))
+  const result = await comboboxSelect(page, 'document.getElementById("combo-input")', { value: null, text: 'Cherry', index: -1 })
+  assert.equal(result.ok, true)
+  assert.equal(result.readbackVerified, true, 'the input change the click caused is evidence even with the popup still open')
+  assert.equal(await page.evaluate('window.chosen'), 'Cherry')
+})
+
 test('overlay probe lists a detached portal listbox with positional selectors for its options', { skip, timeout: 30000 }, async t => {
   const page = await chromiumPage(t)
   await page.navigate(await site(t, comboboxPage()))
