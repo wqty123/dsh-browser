@@ -1,54 +1,15 @@
 import './helpers/register-fixture-compat-probes.mjs'
 // dsh_browser_code is the model's whole browser surface: one script batches many actions, and
 // every helper goes through the same registered tool (gates, sessions, rendering) as before.
-import { test, after } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { apply } from '../lib/tool-browser/index.js'
 import { targetArgs, prepare } from '../lib/tool-browser/code-worker.js'
 import { sanitizeUnicodeText } from '../lib/tool-browser/unicode-text.js'
-
-const executeHome = mkdtempSync(join(tmpdir(), 'dsh-execute-enabled-'))
-process.env.DSH_HOME = executeHome
-mkdirSync(join(executeHome, 'dsh-builtin-browser-host'), { recursive: true })
-writeFileSync(join(executeHome, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({ actions: { allowExecute: true } }))
-
-function mount(overrides = {}, config = {}, services = {}) {
-  const { content: contentOverride, ...browserOverrides } = overrides
-  const tools = new Map()
-  const options = new Map()
-  const calls = []
-  const sections = []
-  const disposers = []
-  after(() => { for (const dispose of disposers) dispose?.() })
-  const record = (name, result) => async (...args) => { calls.push([name, args[1]]); return typeof result === 'function' ? result(...args) : result }
-  const browser = {
-    open: async () => 'session-1',
-    exists: () => true,
-    close: async () => {},
-    openUrl: record('openUrl', undefined),
-    snapshot: async () => ({ url: 'https://example.test/', title: 'Example', truncated: false, elements: [{ ref: 1, kind: 'button', label: 'Go', selector: '#go', x: 1, y: 2 }] }),
-    click: record('click', { clicked: true }),
-    type: record('type', { typed: true }),
-    key: record('key', { pressed: true }),
-    content: contentOverride ?? record('content', { content: '# Example\nHello', truncated: false }),
-    execute: record('execute', (_session, request) => ({ ok: true, value: JSON.stringify({ script: request.script ?? request }) })),
-    pageOperation: async (_session, request) => ({ ok: true, value: request.operation === 'probe' && request.method === 'summary' ? JSON.stringify({}) : '1' }),
-    ...browserOverrides,
-  }
-  apply({
-    tools: { ...services.tools, register: (tool, opts) => { tools.set(tool.name, tool); if (opts) options.set(tool.name, opts) } },
-    systemPrompt: { section: section => { sections.push(section) } },
-    effect: fn => { disposers.push(fn()) },
-    get: name => name === 'browser' ? browser : services[name],
-  }, config)
-  const exec = { agent: { id: 'code-owner' } }
-  const run = code => tools.get('dsh_browser_code').execute({ code }, exec)
-  return { tools, options, calls, sections, run, exec }
-}
+import { mountCodeTools as mount } from './helpers/mount-code-tools.mjs'
 
 test('the default surface is the core tools, the loader and the code tool', async () => {
   const { tools, exec } = mount()
@@ -374,6 +335,33 @@ test('dsh_browser_do refreshes refs before a ref-targeted follow-up step', async
   assert.equal(value.ok, true, value.reason)
   assert.equal(clicks, 1)
   assert.equal(fingerprints, 4, 'the input becomes a boundary so its mutation refreshes refs before the ref-targeted click')
+})
+
+test('dsh_browser_do refreshes refs before a shorthand clear ref step', async () => {
+  let mutations = 0
+  let clears = 0
+  let fingerprints = 0
+  const { tools, exec } = mount({
+    snapshot: async () => ({ url: 'https://example.test/', title: 'Example', truncated: false, mutationGeneration: mutations, elements: [{ ref: 1, kind: 'input', label: 'Name', selector: '#name', x: 1, y: 2 }] }),
+    execute: async () => { fingerprints += 1; return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, fingerprints, 100]) } },
+    setValue: async (_session, request) => { mutations += 1; return { method: 'input', value: request.value, readbackVerified: true } },
+    clearField: async () => { clears += 1; return { readbackVerified: true } },
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({ url: 'https://example.test/', mutationGeneration: mutations }) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [
+      { action: 'snapshot' },
+      { action: 'input', target: { by: 'css', value: '#other' }, value: 'Ada', mode: 'replace' },
+      { clear: { ref: 1 } },
+    ],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.equal(clears, 1)
 })
 
 test('dsh_browser_do stops when a requested input submission does not happen', async () => {

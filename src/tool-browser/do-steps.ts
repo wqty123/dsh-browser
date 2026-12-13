@@ -57,8 +57,7 @@ export function canonicalBatchStep(raw: Record<string, unknown>): Record<string,
 export function usesRefTarget(step: Record<string, unknown>, kind: string): boolean {
   if (!['tap', 'input', 'select', 'clear', 'field', 'type', 'check'].includes(kind)) return false
   const value = step[kind]
-  const rawTarget = kind === 'tap'
-    ? (value as { target?: unknown } | undefined)?.target ?? value
-    : (value as { target?: unknown } | undefined)?.target
+  const nestedTarget = (value as { target?: unknown } | undefined)?.target
+  const rawTarget = kind === 'tap' || kind === 'clear' ? nestedTarget ?? value : nestedTarget
   return asTarget(rawTarget)?.ref !== undefined
 }
