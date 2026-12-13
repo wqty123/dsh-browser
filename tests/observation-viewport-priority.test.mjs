@@ -218,6 +218,9 @@ test('snapshot viewportOnly in real Chromium respects containing-block and per-a
   // or will-change promising it, anchors them; transform-origin or inline boxes do not),
   // and scroll containers above the containing block still clip.
   const html = `
+    <fieldset style="position:relative;overflow:hidden;display:inline;width:50px;height:20px;border:0;padding:0;margin:0">
+      <button style="position:absolute;top:70px;left:5px;width:100px;height:20px;padding:0">fieldset clipped</button>
+    </fieldset>
     <span style="position:relative;overflow:hidden;display:inline;width:50px;height:20px">
       <button style="position:absolute;top:400px;left:480px;width:100px;height:20px;padding:0">inline overflow escape</button>
     </span>
@@ -275,7 +278,7 @@ test('snapshot viewportOnly in real Chromium respects containing-block and per-a
   const result = await chrome.evaluate(script)
   const labels = result.elements.map(el => el.label)
   const expectVisible = ['fixed overlay', 'axis escape', 'abs escape', 'panel escape', 'origin escape', 'inline escape', 'inline overflow escape']
-  const expectHidden = ['clipped away', 'outer clipped', 'willchange clipped', 'transform clipped', 'relspan clipped', 'backdrop clipped']
+  const expectHidden = ['clipped away', 'outer clipped', 'willchange clipped', 'transform clipped', 'relspan clipped', 'backdrop clipped', 'fieldset clipped']
   for (const label of expectVisible) assert.ok(labels.includes(label), `${label} should be visible (got ${labels.join(',')})`)
   for (const label of expectHidden) assert.ok(!labels.includes(label), `${label} should be clipped away (got ${labels.join(',')})`)
   await chrome.evaluate('document.body.style.overflow = "hidden"; true')

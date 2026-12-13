@@ -98,7 +98,13 @@ function __dshObsClipChain(el, box, depth) {
       // transformable and clip at their viewport, so they participate fully.
       const display = style.display
       const tag = node.tagName
-      const boxless = display === 'contents' || (display === 'inline' && tag !== 'svg')
+      // Replaced and form-control elements generate atomic boxes that clip and carry
+      // transforms even at display:inline — fieldset included, however it is styled.
+      const atomic = tag === 'svg' || tag === 'FIELDSET' || tag === 'BUTTON' || tag === 'INPUT'
+        || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'IMG' || tag === 'VIDEO' || tag === 'AUDIO'
+        || tag === 'CANVAS' || tag === 'IFRAME' || tag === 'OBJECT' || tag === 'EMBED'
+        || tag === 'METER' || tag === 'PROGRESS'
+      const boxless = display === 'contents' || (display === 'inline' && !atomic)
       if (display === 'contents') {
         let past = node.parentElement
         if (!past) {
