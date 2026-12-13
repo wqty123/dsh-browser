@@ -582,7 +582,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     const handle = await this.present(s, signal)
     if (hasTarget) this.assertSameView(session, locateHandle, handle)
-    if (hasTarget && cursorPoint !== undefined) {
+    if (target?.frameTargetId !== undefined && cursorPoint !== undefined) {
       // OOPIF focus is hierarchical: JS focus() inside the child document does not reliably move
       // the browser's input focus across the embedding boundary. Focus the located editable with
       // the same trusted top-document mouse sequence a semantic click uses, then let Input.insertText
