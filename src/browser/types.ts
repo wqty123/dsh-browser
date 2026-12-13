@@ -90,14 +90,14 @@ export interface BrowserKeyRequest {
   /** Key name from the supported set (see the dsh_browser_key tool). */
   readonly key: string
 }
-
+export interface BrowserObservationFrameMetadata { readonly frameTargetId?: string; readonly frameId?: string; readonly frameOrigin?: string; readonly backendNodeId?: number; readonly closedShadow?: boolean; readonly observationPosition?: 'above fold' | 'below fold' | 'in viewport'; readonly observationInView?: boolean; readonly observationNear?: boolean; readonly observationLandmark?: string; readonly observationChrome?: boolean; readonly observationWidth?: number; readonly observationHeight?: number }
 /**
  * How to find one element for a targeted interaction (form controls, clicks,
  * typing). `text` matches visible text or an accessible label — exact
  * first, then contains, deepest element preferred. Several visible logical
  * matches are ambiguous and refused unless `index` explicitly chooses one.
  */
-export interface BrowserElementTarget {
+export interface BrowserElementTarget extends BrowserObservationFrameMetadata {
   /** Locator kind. */
   readonly by: 'css' | 'text' | 'xpath'
   /** The CSS selector / visible text / XPath expression. */
@@ -106,16 +106,6 @@ export interface BrowserElementTarget {
   readonly index?: number
   /** Internal observation citation: index of the document/shadow root captured with the selector. */
   readonly rootIndex?: number
-  /** Internal CDP frame target containing this element, when it crosses an OOPIF boundary. */
-  readonly frameTargetId?: string
-  /** Internal CDP frame id for diagnostics/staleness evidence. */
-  readonly frameId?: string
-  /** Internal exact frame origin for evidence; never used as an authorization boundary. */
-  readonly frameOrigin?: string
-  /** Internal CDP backend node id for closed-shadow nodes that JavaScript cannot resolve. */
-  readonly backendNodeId?: number
-  /** Internal marker for a node collected inside a closed shadow root. */
-  readonly closedShadow?: boolean
 }
 
 /** Set the value of one input/textarea/select/contenteditable. */
@@ -527,8 +517,7 @@ export type BrowserPageOperationRequest =
   | ({ readonly operation: 'a11y' } & BrowserA11yRequest)
   | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string; readonly timeoutMs?: number; readonly maxBytes?: number; readonly redirect?: 'follow' | 'error' } }
   | { readonly operation: 'drag'; readonly from: { x: number; y: number }; readonly to: { x: number; y: number }; readonly steps: number }
-  | { readonly operation: 'pointer'; readonly action: 'down' | 'move' | 'up'; readonly x?: number; readonly y?: number }
-  | { readonly operation: 'hover'; readonly x: number; readonly y: number }
+  | { readonly operation: 'pointer'; readonly action: 'down' | 'move' | 'up'; readonly x?: number; readonly y?: number } | { readonly operation: 'hover'; readonly x: number; readonly y: number }
   | { readonly operation: 'upload'; readonly target: { by: 'css' | 'text' | 'xpath'; value: string }; readonly file: { name: string; mime: string; base64: string } }
   | ({ readonly operation: 'scrape' } & BrowserScrapeRequest)
   | ({ readonly operation: 'content' } & BrowserContentRequest)
@@ -563,7 +552,7 @@ export type BrowserExecuteResult =
  * One interactive element in a snapshot, with a stable reference number the
  * tool layer (and the model) can cite to target the element.
  */
-export interface BrowserSnapshotElement {
+export interface BrowserSnapshotElement extends BrowserObservationFrameMetadata {
   /** 1-based reference number, stable for the lifetime of one snapshot. */
   readonly ref: number
   /** Element kind: 'input' | 'button' | 'link' | 'textarea' | 'select' | 'checkbox' | 'other'. */
@@ -583,24 +572,6 @@ export interface BrowserSnapshotElement {
   readonly frame?: boolean
   /** Internal observation citation: deep-DOM root index that owns selector. Not model-facing output. */
   readonly rootIndex?: number
-  /** Internal CDP target id for a cross-origin frame element. */
-  readonly frameTargetId?: string
-  /** Internal CDP frame id for a cross-origin frame element. */
-  readonly frameId?: string
-  /** Internal exact origin of the frame document. */
-  readonly frameOrigin?: string
-  /** Internal CDP backend node id for a closed-shadow element. */
-  readonly backendNodeId?: number
-  /** Internal marker for an element inside a closed shadow root. */
-  readonly closedShadow?: boolean
-  /** Internal viewport priority evidence used when frame observations are merged. */
-  readonly observationPosition?: 'above fold' | 'below fold' | 'in viewport'
-  readonly observationInView?: boolean
-  readonly observationNear?: boolean
-  readonly observationLandmark?: string
-  readonly observationChrome?: boolean
-  readonly observationWidth?: number
-  readonly observationHeight?: number
 }
 
 /** Bounded scope for the fixed snapshot operation. */
@@ -673,7 +644,7 @@ export interface BrowserSnapshotResult {
  * with tag/attribute inference as fallback; coordinates are top-document
  * viewport-relative so the node can also be driven by click/type.
  */
-export interface BrowserA11yNode {
+export interface BrowserA11yNode extends BrowserObservationFrameMetadata {
   /** 1-based reference number, stable for the lifetime of one a11y call. */
   readonly ref: number
   /** ARIA role: button | link | textbox | checkbox | radio | combobox | … */
@@ -710,24 +681,6 @@ export interface BrowserA11yNode {
   readonly frame?: boolean
   /** Internal observation citation: deep-DOM root index that owns selector. Not model-facing output. */
   readonly rootIndex?: number
-  /** Internal CDP target id for a cross-origin frame node. */
-  readonly frameTargetId?: string
-  /** Internal CDP frame id for a cross-origin frame node. */
-  readonly frameId?: string
-  /** Internal exact origin of the frame document. */
-  readonly frameOrigin?: string
-  /** Internal CDP backend node id for a closed-shadow node. */
-  readonly backendNodeId?: number
-  /** Internal marker for a node inside a closed shadow root. */
-  readonly closedShadow?: boolean
-  /** Internal viewport priority evidence used when frame observations are merged. */
-  readonly observationPosition?: 'above fold' | 'below fold' | 'in viewport'
-  readonly observationInView?: boolean
-  readonly observationNear?: boolean
-  readonly observationLandmark?: string
-  readonly observationChrome?: boolean
-  readonly observationWidth?: number
-  readonly observationHeight?: number
 }
 
 /** A11y tree request: what to include, where to look, and how many nodes to return. */
