@@ -39,7 +39,8 @@ export function setValueBody(value: string, submit: boolean | undefined, append?
       if (!appendRequested && beforeTag !== 'SELECT') {
         const comboRole = (el.getAttribute && el.getAttribute('role')) || ''
         const comboPopup = (el.getAttribute && el.getAttribute('aria-haspopup')) || ''
-        const nearCombo = comboRole === 'combobox' || comboPopup === 'listbox' || comboPopup === 'menu' || comboPopup === 'grid' || comboPopup === 'tree' || (el.closest && el.closest('[role="combobox"]') !== null)
+        const comboAncestor = el.closest ? el.closest('[role="combobox"]') : null
+        const nearCombo = comboRole === 'combobox' || comboPopup === 'listbox' || comboPopup === 'menu' || comboPopup === 'grid' || comboPopup === 'tree' || (comboAncestor !== null && typeof comboAncestor.getAttribute === 'function' && comboAncestor.getAttribute('role') === 'combobox')
         if (nearCombo) {
           ${COMBOBOX_SELECT_SOURCE}
           const comboMode = { value: null, text: String(value).replace(/\\s+/g, ' ').trim(), index: -1 }
