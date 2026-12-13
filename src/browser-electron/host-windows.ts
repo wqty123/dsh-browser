@@ -60,6 +60,8 @@ export interface HostWindow {
   readonly favicons: Map<string, string>
   /** Debounced bounds writer. */
   boundsSaveTimer: ReturnType<typeof setTimeout> | undefined
+  /** Maximize once presentation first makes the window visible. */
+  restoreMaximized: boolean
 }
 
 /** Fallback group for views whose groupView never arrived (defensive only). */
@@ -443,7 +445,6 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
     : storedBounds
   const { maximized: restoreMaximized, ...initialWindowOptions } = initialBounds
   const w = new BrowserWindow({ ...initialWindowOptions, show: false, title: 'dsh-browser' })
-  if (restoreMaximized === true) w.maximize()
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   w.on('closed', () => {
     const closing = windows.get(key)
@@ -473,7 +474,7 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
       // Socket already gone (parent shutting down): nothing left to report to.
     }
   })
-  const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined, toolbarOverlayOpen: false, closedTabs: [], findState: EMPTY_FIND_STATE, findRequestId: 0, favicons: new Map(), boundsSaveTimer: undefined }
+  const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined, toolbarOverlayOpen: false, closedTabs: [], findState: EMPTY_FIND_STATE, findRequestId: 0, favicons: new Map(), boundsSaveTimer: undefined, restoreMaximized: restoreMaximized === true }
   w.on('close', event => {
     if (win.boundsSaveTimer !== undefined) clearTimeout(win.boundsSaveTimer)
     try { saveWindowBounds(currentWindowBounds(win)) } catch { /* already gone */ }
@@ -509,6 +510,14 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
   win.toolbarView = createToolbar(win)
   layoutWindow(win)
   return win
+}
+
+/** Apply a persisted maximized state only once the window is being presented. */
+function applyRestoredMaximized(win: HostWindow): void {
+  if (win.restoreMaximized !== true) return
+  if (!win.window.isVisible()) return
+  win.restoreMaximized = false
+  try { win.window.maximize() } catch { /* closing */ }
 }
 
 /** Position the toolbar and every page view within a window. */
@@ -727,6 +736,7 @@ export function showViewInWindow(win: HostWindow, viewId: string, label?: string
       win.window.setFocusable(true)
     }
     if (!win.window.isVisible()) win.window.showInactive()
+    applyRestoredMaximized(win)
     return
   }
   revealViewInWindow(win, viewId, label)
@@ -738,6 +748,7 @@ export function showViewInWindow(win: HostWindow, viewId: string, label?: string
     }
     if (!win.window.isVisible()) win.window.show()
     win.window.moveTop()
+    applyRestoredMaximized(win)
   } catch { /* closing */ }
 }
 
