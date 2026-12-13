@@ -113,14 +113,19 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
     // except wrappers whose only payload is placeholder breaks: those borrow the break's line
     // height and must not count. Zero-width TEXT is not whitespace here, so a sized widget
     // holding only zero-width characters still fails breakOnly and stays content.
+    const REPLACED = new Set(['IMG', 'VIDEO', 'AUDIO', 'IFRAME', 'CANVAS', 'OBJECT', 'EMBED', 'INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'HR', 'SVG', 'MATH'])
     const breakOnly = node => {
       if (node.tagName === 'BR') return true
+      // Replaced elements render their own content whatever their child nodes look like.
+      if (REPLACED.has(node.tagName)) return false
       let sawChild = false
       for (const child of node.childNodes) {
         if (child.nodeType === 3) {
-          // Any text at all disqualifies: whitespace between a media element's tags is how the
-          // markup serializes, not placeholder payload, and pre-rendered spaces are visible.
-          if (String(child.textContent ?? '') !== '') return false
+          const payload = String(child.textContent ?? '')
+          // Non-collapsible characters (zero-width included) are real payload; collapsible
+          // whitespace is serialization indentation — unless pre-like white-space renders it.
+          if (payload.replace(/[\\t\\n\\r ]/gu, '') !== '') return false
+          if (payload !== '' && /pre/iu.test(String(getComputedStyle(node).whiteSpace ?? ''))) return false
         } else if (child.nodeType === 1) {
           sawChild = true
           if (!breakOnly(child)) return false
