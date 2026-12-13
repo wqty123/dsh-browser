@@ -182,12 +182,15 @@ export class DocumentRewriteStream implements BodyTransform {
     this.tailDone = this.bodyTail === ''
   }
 
+  private readonly decoder = new TextDecoder('utf-8')
+  private readonly encoder = new TextEncoder()
+
   write(chunk: Uint8Array): Uint8Array {
-    return Buffer.from(this.writeString(Buffer.from(chunk).toString('latin1')), 'latin1')
+    return this.encoder.encode(this.writeString(this.decoder.decode(chunk, { stream: true })))
   }
 
   end(): Uint8Array {
-    return Buffer.from(this.endString(), 'latin1')
+    return this.encoder.encode(this.endString(this.decoder.decode()))
   }
 
   writeString(text: string): string {
@@ -195,7 +198,8 @@ export class DocumentRewriteStream implements BodyTransform {
     return this.process(false)
   }
 
-  endString(): string {
+  endString(text = ''): string {
+    this.pending += text
     return this.process(true)
   }
 
@@ -331,6 +335,16 @@ export class DocumentRewriteStream implements BodyTransform {
         output += '<!--'
         this.pending = this.pending.slice(4)
         this.state = 'comment'
+        continue
+      }
+      if (this.pending.startsWith('<!') || this.pending.startsWith('<?')) {
+        const end = findTagEnd(this.pending, 0)
+        if (end === -1) {
+          if (final) { output += this.pending; this.pending = '' }
+          break
+        }
+        output += this.pending.slice(0, end)
+        this.pending = this.pending.slice(end)
         continue
       }
       const closing = this.pending[1] === '/'

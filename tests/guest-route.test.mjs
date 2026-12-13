@@ -849,6 +849,20 @@ test('HTML rewriting streams bytes before the upstream document completes', () =
   assert.equal(Buffer.from(stream.end()).toString('latin1'), '')
 })
 
+test('streaming rewriting preserves doctypes and UTF-8 across chunk boundaries', () => {
+  const base = new URL('https://ordinary.example/dir/page')
+  const stream = new DocumentRewriteStream({ base })
+  const output = Buffer.concat([
+    stream.write(Buffer.from('<!doctype html><html><body><a href="/中')),
+    stream.write(Buffer.from('文">中文')),
+    stream.write(Buffer.from('</a></body></html>')),
+    stream.end(),
+  ]).toString('utf8')
+  assert.match(output, /^<!doctype html>/iu)
+  assert.ok(output.includes(guestPath('https://ordinary.example/dir/%E4%B8%AD%E6%96%87')))
+  assert.ok(output.includes('>中文</a>'))
+})
+
 test('HTML rewriting does not reinterpret raw text, comments or attribute values as markup', () => {
   const base = new URL('https://ordinary.example/dir/page')
   for (const kind of ['script', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes']) {

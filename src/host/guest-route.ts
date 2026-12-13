@@ -707,12 +707,13 @@ export async function handleGuest(
       out.set('content-disposition', attachmentDisposition(upstreamName ?? downloadName, target))
     }
     const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
+    const attachment = downloadName !== undefined || /\battachment\b/iu.test(upstream.headers.get('content-disposition') ?? '')
     if (method === 'HEAD' || upstream.body === null) {
       writeHead(upstream.status, Object.fromEntries(out))
       response.end()
       return
     }
-    if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
+    if (attachment && !(upstream.status >= 300 && upstream.status < 400)) {
       upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
       writeHead(upstream.status, Object.fromEntries(out))
       await pipeCapturedBody(upstreamCapture, response)
@@ -756,8 +757,11 @@ export async function handleGuest(
     const storageConfig = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
       && /^[\w:-]{16,128}$/u.test(context)
       ? { token: (storage ?? localGuestStorage()).issue(target.origin, context), context, cookies: cookieJar.getDocumentCookie(target), accessToken } : undefined
-    const runtime = '<script data-dsh-guest-runtime="1">' + guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken) + '</script>'
-    const tail = '\n' + overlayScript + '\n' + relayTag(session)
+    const script = (content: string, attribute = ''): string => xmlDocument
+      ? `<script${attribute}><![CDATA[${content.replaceAll(']]>', ']]]]><![CDATA[>')}]]></script>`
+      : `<script${attribute}>${content}</script>`
+    const runtime = script(guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken), ' data-dsh-guest-runtime="1"')
+    const tail = '\n' + script(overlayScript) + '\n' + script(relayTag(session).replace(/^<script[^>]*>|<\/script>$/gu, ''))
     out.delete('etag')
     out.delete('content-md5')
     out.set('content-type', type)
