@@ -1,0 +1,75 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { extractHtml } from '../lib/tool-browser/html-extract.js'
+
+test('html extraction converts simple tables to GFM markdown', () => {
+  const out = extractHtml('<table><tr><th>Name</th><th>Price</th></tr><tr><td>Basic</td><td>$10</td></tr></table>')
+  assert.match(out.markdown, /\| Name \| Price \|\n\| --- \| --- \|\n\| Basic \| \$10 \|/)
+  assert.equal(out.hasComplexTable, false)
+})
+
+test('html extraction preserves complex tables as pruned table HTML', () => {
+  const html = '<table class="x"><caption>Plans</caption><tr><th colspan="2">Feature</th></tr><tr><td>A</td><td rowspan="2">B</td></tr></table>'
+  const out = extractHtml(html)
+  assert.equal(out.hasComplexTable, true)
+  assert.match(out.markdown, /<table>/)
+  assert.match(out.markdown, /colspan="2"/)
+  assert.match(out.markdown, /rowspan="2"/)
+  assert.doesNotMatch(out.markdown, /class=/)
+  assert.match(out.cleanHtml, /^<table>/)
+  assert.match(out.cleanHtml, /<caption>Plans<\/caption>/)
+})
+
+test('html extraction preserves preformatted code and nested lists', () => {
+  const html = '<pre><code class="language-js">if (ok) {\n  run()\n}</code></pre><ul><li>one<ul><li>nested</li></ul></li><li>two</li></ul><ol><li>first</li><li>second</li></ol>'
+  const out = extractHtml(html)
+  assert.match(out.markdown, /```js\nif \(ok\) \{\n  run\(\)\n\}\n```/)
+  assert.match(out.markdown, /- one\n  - nested\n- two/)
+  assert.match(out.markdown, /1\. first\n2\. second/)
+  assert.match(out.cleanHtml, /<pre><code>if \(ok\) \{\n  run\(\)\n\}<\/code><\/pre>/)
+})
+
+test('html extraction strips page chrome and scopes main content', () => {
+  const filler = 'useful content '.repeat(20)
+  const html = `<html><head><title>Page title</title><style>bad</style><script>bad()</script></head><body><nav>navigation</nav><main><article><p>${filler}</p><svg><path/></svg></article></main><aside>aside</aside><footer>footer</footer></body></html>`
+  const out = extractHtml(html)
+  assert.equal(out.title, 'Page title')
+  assert.match(out.markdown, /useful content/)
+  assert.doesNotMatch(out.markdown, /navigation|aside|footer|bad\(\)/)
+  assert.doesNotMatch(out.cleanHtml, /<script|<style|<svg|<nav|<footer|<aside/)
+})
+
+test('clean_html allowlists attributes and strips unsafe URLs and wrappers', () => {
+  const html = '<div class="outer" onclick="x()"><span style="color:red"><p>Hello</p></span></div><a href="javascript:alert(1)" data-x="1" title="bad">bad link</a><a href="https://example.test" aria-label="good">good</a><img src="data:image/png;base64,' + 'x'.repeat(200) + '" alt="pix">'
+  const out = extractHtml(html)
+  assert.match(out.cleanHtml, /<p>Hello<\/p>/)
+  assert.doesNotMatch(out.cleanHtml, /class=|style=|onclick=|data-x=|javascript:|data:image/)
+  assert.match(out.cleanHtml, /<a title="bad">bad link<\/a>/)
+  assert.match(out.cleanHtml, /<a href="https:\/\/example\.test" aria-label="good">good<\/a>/)
+  assert.match(out.cleanHtml, /<img alt="pix">/)
+})
+
+test('selector extraction supports tag id class attributes and descendants', () => {
+  const html = '<main><section id="content"><div class="card featured" data-kind="product"><p>First</p></div><div class="card"><p>Second</p></div></section><table class="pricing"><tr><td>price</td></tr></table></main>'
+  assert.match(extractHtml(html, { selector: '#content .card' }).markdown, /First/)
+  assert.match(extractHtml(html, { selector: '#content .card' }).markdown, /Second/)
+  assert.match(extractHtml(html, { selector: 'table.pricing' }).markdown, /price/)
+  assert.match(extractHtml(html, { selector: '[data-kind="product"]' }).markdown, /First/)
+  assert.match(extractHtml(html, { selector: 'main section' }).markdown, /First/)
+  const missing = extractHtml(html, { selector: '.missing' })
+  assert.equal(missing.selectorMatched, false)
+  assert.equal(missing.markdown, '')
+})
+
+test('html extraction detects javascript-only SPA shells', () => {
+  const scripts = `<script type="module">${'x'.repeat(9000)}</script>`
+  const out = extractHtml(`<html><head>${scripts}</head><body><div id="root"></div><noscript>JavaScript is required</noscript></body></html>`)
+  assert.equal(out.spaShell, true)
+  assert.equal(out.visibleChars < 200, true)
+})
+
+test('html extraction decodes entities and resolves markdown links', () => {
+  const out = extractHtml('<p>Fish &amp; Chips &mdash; &#x1F600; &#169;</p><a href="../guide?q=1">Guide</a>', { baseUrl: 'https://example.test/docs/page.html' })
+  assert.match(out.markdown, /Fish & Chips — 😀 ©/)
+  assert.match(out.markdown, /\[Guide\]\(https:\/\/example\.test\/guide\?q=1\)/)
+})
