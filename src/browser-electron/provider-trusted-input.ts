@@ -98,7 +98,7 @@ export async function runContenteditableCdpInput(
   const needsActivationClick = prep.focused !== true || frame.forceActivationClick === true
   let localPoint = point
   if (needsActivationClick && localPoint !== undefined) {
-    const checked = await evaluate(contenteditablePointScript(token, scopedReselect), 'activation point check')
+    const checked = await evaluate(contenteditablePointScript(token, scopedReselect, true), 'activation point check')
     if (!checked.ok) throw new Error(`browser: contenteditable activation point could not be verified: ${checked.exception ?? 'evaluation failed'}`)
     const visible = checked.value as { ok?: boolean; x?: number; y?: number; error?: string } | undefined
     if (visible?.ok !== true) throw new Error(`browser: contenteditable activation click refused: ${visible?.error ?? 'editor host unavailable'}`)

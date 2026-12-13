@@ -114,6 +114,13 @@ test('nested OOPIFs and closed shadow roots are observed and actionable through 
   const clearedEditor = await provider.pageOperation(session, { operation: 'getValue', target: citedTarget(editor) })
   assert.equal(clearedEditor.value.value, '')
   const active = provider.activeTab(provider.session(session))
+  const armed = await provider.evaluateFrameCollector(active, editor.frameTargetId, "(document.getElementById('editor').addEventListener('mousedown',()=>{document.getElementById('frameCover').style.display='block'},{once:true}),true)", 1000)
+  assert.equal(armed.ok, true)
+  await provider.pageOperation(session, { operation: 'setValue', target: citedTarget(editor), value: 'popup survives activation' })
+  const popupEditor = await provider.pageOperation(session, { operation: 'getValue', target: citedTarget(editor) })
+  assert.equal(popupEditor.value.value, 'popup survives activation')
+  const hidePopup = await provider.evaluateFrameCollector(active, editor.frameTargetId, "document.getElementById('frameCover').style.display='none'", 1000)
+  assert.equal(hidePopup.ok, true)
   const cover = await provider.evaluateFrameCollector(active, editor.frameTargetId, "document.getElementById('frameCover').style.display='block'", 1000)
   assert.equal(cover.ok, true)
   await assert.rejects(

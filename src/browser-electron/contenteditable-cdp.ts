@@ -159,7 +159,7 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
  * view. Batch fills prepare every field in one pass, so a point captured then is stale by the
  * time later prepares scrolled the page.
  */
-export function contenteditablePointScript(token: string, scoped = false): string {
+export function contenteditablePointScript(token: string, scoped = false, checkCover = false): string {
   return `(() => {
     ${DEEP_DOM_SOURCE}
     let host = __dshQuery('[data-dsh-cdp-edit="${token}"]')
@@ -211,14 +211,14 @@ export function contenteditablePointScript(token: string, scoped = false): strin
       }
       return false
     }
-    let hit = host.ownerDocument.elementFromPoint(pointX, pointY)
+    ${checkCover ? `let hit = host.ownerDocument.elementFromPoint(pointX, pointY)
     for (let root = host.getRootNode && host.getRootNode(); root && root.host; root = root.host.getRootNode()) {
       if (hit === root.host && typeof root.elementFromPoint === 'function') hit = root.elementFromPoint(pointX, pointY) || hit
     }
     if (!hit || (hit !== host && !composedContains(host, hit) && !composedContains(hit, host))) {
       const name = hit ? hit.tagName + (hit.id ? '#' + hit.id : '') : 'nothing'
       return { ok: false, error: 'covered: ' + name + ' receives the activation click at the editor center; dismiss the overlay or choose the visible control', errorClass: 'covered' }
-    }
+    }` : ''}
     const afterState = (() => {
       const doc = host.ownerDocument
       let active = doc.activeElement
