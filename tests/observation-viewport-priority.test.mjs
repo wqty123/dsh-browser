@@ -212,8 +212,13 @@ test('snapshot viewportOnly in real Chromium respects containing-block and per-a
   try { await provider.pageOperation(sid, { operation: 'snapshot', viewportOnly: true }) } catch { /* capture only */ }
   const script = host.events.evaluates.find(expression => expression.includes('const cap ='))
   await provider.close(sid).catch(() => {})
+  // Every case verified against Chromium hit-testing: fixed controls escape plain
+  // overflow ancestors, in-flow controls are clipped per axis, absolute controls are
+  // clipped only along their containing-block chain (a static wrapper with transform,
+  // or will-change promising it, anchors them; transform-origin or inline boxes do not),
+  // and scroll containers above the containing block still clip.
   const html = `
-    <div style="overflow:hidden;height:100px;width:200px">
+    <div style="overflow:hidden;height:30px;width:200px">
       <button style="position:fixed;top:120px;left:10px;width:150px;height:30px;padding:0">fixed overlay</button>
     </div>
     <div style="overflow-x:clip;overflow-y:visible;height:40px;width:120px">
@@ -222,40 +227,45 @@ test('snapshot viewportOnly in real Chromium respects containing-block and per-a
     <div style="overflow:hidden;height:40px;width:120px">
       <button style="display:block;margin-top:60px;height:20px;width:80px;padding:0">clipped away</button>
     </div>
-    <div style="position:relative;height:200px;width:200px">
+    <div style="position:relative;height:150px;width:200px">
       <div style="overflow:hidden;height:40px;width:100px">
         <button style="position:absolute;top:100px;left:5px;width:100px;height:20px;padding:0">abs escape</button>
       </div>
     </div>
-    <div style="overflow:hidden;height:50px;width:200px;position:absolute;top:420px;left:0">
-      <div style="position:relative;height:200px">
-        <button style="position:absolute;top:80px;left:5px;width:100px;height:20px;padding:0">outer clipped</button>
+    <div style="overflow:hidden;height:50px;width:200px">
+      <div style="position:relative;height:150px">
+        <button style="position:absolute;top:80px;left:205px;width:100px;height:20px;padding:0">outer clipped</button>
       </div>
     </div>
-    <div style="will-change:transform;overflow:hidden;height:40px;width:200px;position:absolute;top:520px;left:0">
-      <button style="position:fixed;top:50px;left:5px;width:100px;height:20px;padding:0">willchange clipped</button>
+    <div style="will-change:transform;overflow:hidden;height:40px;width:200px">
+      <button style="position:fixed;top:50px;left:205px;width:100px;height:20px;padding:0">willchange clipped</button>
     </div>
-    <div style="overflow:hidden;height:30px;width:200px;position:absolute;top:300px;left:300px">
+    <div style="overflow:hidden;height:30px;width:200px">
       <div style="position:fixed;top:340px;left:300px;width:150px;height:60px">
         <button style="width:100px;height:20px;padding:0">panel escape</button>
       </div>
     </div>
-    <div style="transform:translateX(0);overflow:hidden;height:40px;width:150px;position:absolute;top:100px;left:300px">
-      <button style="position:absolute;top:60px;left:5px;width:100px;height:20px;padding:0">transform clipped</button>
+    <div style="transform:translateX(0);overflow:hidden;height:40px;width:150px">
+      <button style="position:absolute;top:60px;left:205px;width:100px;height:20px;padding:0">transform clipped</button>
+    </div>
+    <div style="will-change:transform-origin;overflow:hidden;height:40px;width:150px">
+      <button style="position:absolute;top:60px;left:5px;width:100px;height:20px;padding:0">origin escape</button>
+    </div>
+    <div style="overflow:hidden;height:40px;width:150px">
+      <span style="transform:translateX(0)">
+        <button style="position:absolute;top:360px;left:480px;width:100px;height:20px;padding:0">inline escape</button>
+      </span>
     </div>`
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const chrome = await chromiumPage(t)
+  await chrome.command('Emulation.setDeviceMetricsOverride', { width: 800, height: 700, deviceScaleFactor: 1, mobile: false })
   await chrome.evaluate(`document.body.innerHTML = ${JSON.stringify(html)}; true`)
   const result = await chrome.evaluate(script)
   const labels = result.elements.map(el => el.label)
-  assert.ok(labels.includes('fixed overlay'), `a fixed control is not clipped by overflow ancestors outside its containing block (got ${labels.join(',')})`)
-  assert.ok(labels.includes('axis escape'), `the visible axis of an overflow-x:clip container does not clip (got ${labels.join(',')})`)
-  assert.ok(!labels.includes('clipped away'), 'a control fully clipped by its scroll container is not treated as visible')
-  assert.ok(labels.includes('abs escape'), `an absolute control escapes overflow ancestors below its containing block (got ${labels.join(',')})`)
-  assert.ok(!labels.includes('outer clipped'), 'a scroll container above the containing block still clips the control')
-  assert.ok(!labels.includes('willchange clipped'), 'a will-change containing block clips its fixed control')
-  assert.ok(labels.includes('panel escape'), `a control inside a fixed panel escapes the outer overflow wrapper (got ${labels.join(',')})`)
-  assert.ok(!labels.includes('transform clipped'), 'a static transform container is the containing block and clips its absolute control')
+  const expectVisible = ['fixed overlay', 'axis escape', 'abs escape', 'panel escape', 'origin escape', 'inline escape']
+  const expectHidden = ['clipped away', 'outer clipped', 'willchange clipped', 'transform clipped']
+  for (const label of expectVisible) assert.ok(labels.includes(label), `${label} should be visible (got ${labels.join(',')})`)
+  for (const label of expectHidden) assert.ok(!labels.includes(label), `${label} should be clipped away (got ${labels.join(',')})`)
   await chrome.evaluate('document.body.style.overflow = "hidden"; true')
   const rooted = await chrome.evaluate(script)
   const rootedLabels = rooted.elements.map(el => el.label)

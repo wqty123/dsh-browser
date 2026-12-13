@@ -91,10 +91,28 @@ function __dshObsClipChain(el, box, depth) {
       // instead of clipping at the body box, and the viewport intersection test
       // already covers it.
       const style = getComputedStyle(node)
+      // Boxes that cannot clip and cannot anchor a containing block do not participate:
+      // display:contents generates no box at all, and transforms/overflow do not apply
+      // to non-replaced inline boxes.
+      const display = style.display
+      if (display === 'contents' || display === 'inline') {
+        let past = node.parentElement
+        if (!past) {
+          const pastRoot = typeof node.getRootNode === 'function' ? node.getRootNode() : null
+          past = pastRoot && pastRoot.nodeType === 11 ? pastRoot.host : null
+        }
+        node = past
+        continue
+      }
       if (positioned) {
+        const willChange = (style.willChange || 'auto').split(',')
+        const promises = willChange.some(entry => {
+          const property = entry.trim()
+          return property === 'transform' || property === 'filter' || property === 'perspective'
+        })
         const establishes = (pos === 'absolute' && style.position !== 'static')
           || style.transform !== 'none' || style.filter !== 'none' || style.perspective !== 'none'
-          || /transform|filter|perspective/.test(style.willChange || '')
+          || promises
         if (establishes) {
           // The containing block itself still clips, and whatever clips it clips the
           // control too — which is the block's own chain problem, not this one's.
