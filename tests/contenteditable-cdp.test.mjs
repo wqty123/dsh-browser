@@ -260,3 +260,26 @@ test('clearing a scoped paragraph that holds only an image still deletes the ima
   assert.equal(await page.evaluate('document.querySelectorAll("#p2 img").length'), 0)
   assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.innerText.replace(/\\n+$/u, ""))'), ['alpha', '', 'omega'])
 })
+
+test('clearing a scoped paragraph of nonbreaking spaces still removes them', { skip, timeout: 60000 }, async t => {
+  const html = `<!doctype html><body><div id="ed" contenteditable="true"><p id="p1">alpha</p><p id="p2">&nbsp;&nbsp;</p><p id="p3">omega</p></div></body>`
+  const { provider, page } = await providerOnPage(t)
+  const url = await site(t, html)
+  await page.navigate(url)
+  const session = await provider.open()
+  await provider.openUrl(session, { url })
+  await provider.clearField(session, { target: { by: 'css', value: '#p2' } })
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.textContent)'), ['alpha', '', 'omega'])
+})
+
+test('clearing a scoped paragraph holding only an empty span does not merge its neighbors', { skip, timeout: 60000 }, async t => {
+  const html = `<!doctype html><body><div id="ed" contenteditable="true"><p id="p1">alpha</p><p id="p2"><span></span></p><p id="p3">omega</p></div></body>`
+  const { provider, page } = await providerOnPage(t)
+  const url = await site(t, html)
+  await page.navigate(url)
+  const session = await provider.open()
+  await provider.openUrl(session, { url })
+  await provider.clearField(session, { target: { by: 'css', value: '#p2' } })
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.id)'), ['p1', 'p2', 'p3'])
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.innerText.replace(/\\n+$/u, ""))'), ['alpha', '', 'omega'])
+})

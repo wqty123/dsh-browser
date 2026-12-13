@@ -103,8 +103,11 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
     const reading = __dshQuery('[data-dsh-cdp-scope="${token}"]') || host
     const text = String(reading.innerText ?? '').replace(/\\u200B/gu, '').replace(/\\n+$/u, '')
     // Structural emptiness, not textual: a paragraph holding only an image or embed reads as
-    // empty text but clearing it still owes a deletion.
-    const empty = String(reading.textContent ?? '').replace(/\\u200B/gu, '').trim() === '' && ![...reading.querySelectorAll('*')].some(node => node.tagName !== 'BR')
+    // empty text but clearing it still owes a deletion. Nonbreaking spaces are visible content
+    // (editors use them as placeholders), so only collapsible whitespace is discounted; empty
+    // formatting spans carry nothing, so only elements with inherent content count.
+    const stripped = String(reading.textContent ?? '').replace(/\\u200B/gu, '').replace(/[\\t\\n\\r ]/gu, '')
+    const empty = stripped === '' && reading.querySelectorAll('img,video,audio,iframe,canvas,object,embed,input,select,textarea,button,hr,svg,math,table') .length === 0
     ${unstamp ? `try { host.removeAttribute('data-dsh-cdp-edit') } catch {}
     try { host.ownerDocument.querySelectorAll('[data-dsh-cdp-scope="${token}"]').forEach(node => node.removeAttribute('data-dsh-cdp-scope')) } catch {}` : ''}
     ${expected !== undefined ? `
@@ -141,6 +144,19 @@ export function contenteditablePointScript(token: string, scoped = false): strin
       }
     }
     if (!host) return { ok: false }
+    // Live focus is captured BEFORE the programmatic focus below: batch rows were prepared in
+    // one pass, so the prepare-time focus answer is stale by the time this row is filled.
+    const focused = (() => {
+      const doc = host.ownerDocument
+      let active = doc.activeElement
+      for (;;) {
+        if (!active) return false
+        if (active === host) return true
+        if (host.contains(active) && active.tagName !== 'INPUT' && active.tagName !== 'TEXTAREA') return true
+        if (active.shadowRoot && active.shadowRoot.activeElement) { active = active.shadowRoot.activeElement; continue }
+        return false
+      }
+    })()
     host.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' })
     try { host.ownerDocument.activeElement !== host && host.focus() } catch {}
     ${scoped ? `const scope = __dshQuery('[data-dsh-cdp-scope="${token}"]')
@@ -149,9 +165,13 @@ export function contenteditablePointScript(token: string, scoped = false): strin
         const selection = host.ownerDocument.getSelection()
         selection.selectAllChildren(scope)
       } catch {}
+    } else {
+      // The editor re-rendered the target away (a click in a sibling can trigger it): typing
+      // now would land at whatever caret the click left, so the write must fail instead.
+      return { ok: false, error: 'scope element lost to a re-render' }
     }` : ''}
     const rect = host.getBoundingClientRect()
-    return { ok: true, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) }
+    return { ok: true, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), focused }
   })()`
 }
 

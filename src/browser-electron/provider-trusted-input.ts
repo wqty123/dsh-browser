@@ -88,10 +88,14 @@ export async function runContenteditableCdpInput(
     await mouse({ type: 'mouseMoved', x: point.x, y: point.y, buttons: 0 })
     await mouse({ type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 })
     await mouse({ type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 })
-    if (prep.scoped === true) {
+    if (prep.scoped === true && mode !== 'append') {
       // The click collapsed the covering selection the scoped write depends on; re-apply it now
-      // that the editor is activated, so activation and scoping survive together.
-      await withTimeout(handleSendEvaluate(handle, contenteditablePointScript(token, true), signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable reselection timed out').catch(() => {})
+      // that the editor is activated, so activation and scoping survive together. When the
+      // editor re-rendered the target away the script answers ok:false — typing would land at
+      // the click's caret in a sibling, so the write fails here instead.
+      const reselected = await withTimeout(handleSendEvaluate(handle, contenteditablePointScript(token, true), signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable reselection timed out').catch(() => undefined)
+      const value = reselected?.ok === true ? reselected.value as { ok?: boolean; error?: string } : undefined
+      if (value?.ok !== true) throw new Error(`browser: contenteditable scope lost before input${typeof value?.error === 'string' ? ` (${value.error})` : ''}`)
     }
   }
   // A child-scoped target already carries an in-page selection over exactly its own contents;
@@ -160,15 +164,23 @@ export async function fillContenteditableRows(
     const wantSubmit = submitFlag && lastCdp && !formSubmitted && othersComplete && priorCdpComplete
     // The batch prepared every field before any input ran, so the captured point predates the
     // scrolling of every later prepare; re-resolve the host's center against the live layout.
+    let rowFocused = false
     let point = Number.isFinite(Number(row.x)) && Number.isFinite(Number(row.y)) ? { x: Number(row.x), y: Number(row.y) } : undefined
     if (typeof row.token === 'string' && row.token !== '') {
       const handle = await deps.present(signal)
       const fresh = await withTimeout(handleSendEvaluate(handle, contenteditablePointScript(row.token, row.scoped === true), signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable point refresh timed out').catch(() => undefined)
-      const value = fresh?.ok === true ? fresh.value as { ok?: boolean; x?: number; y?: number } : undefined
+      const value = fresh?.ok === true ? fresh.value as { ok?: boolean; x?: number; y?: number; focused?: boolean; error?: string } : undefined
+      if (fresh?.ok === true && value?.ok !== true && row.scoped === true) {
+        // The target was re-rendered away before this row's turn; typing would land in a
+        // sibling, so the row fails honestly instead.
+        rows[index] = { ok: false, error: `contenteditable scope lost before input${typeof value?.error === 'string' ? ` (${value.error})` : ''}`, target: row.target }
+        continue
+      }
       if (value?.ok === true && Number.isFinite(value.x) && Number.isFinite(value.y)) point = { x: Number(value.x), y: Number(value.y) }
+      if (value?.ok === true) rowFocused = value.focused === true
     }
     try {
-      const cdp = await runContenteditableCdpInput(deps, tab, { ...row, focused: false }, 'replace', point, wantSubmit, timeoutMs, signal)
+      const cdp = await runContenteditableCdpInput(deps, tab, { ...row, focused: rowFocused }, 'replace', point, wantSubmit, timeoutMs, signal)
       const { cdp: _cdp, token: _token, focused: _focused, mac: _mac, before: _before, insert: _insert, x: _x, y: _y, ...rest } = row
       rows[index] = {
         ...rest,
