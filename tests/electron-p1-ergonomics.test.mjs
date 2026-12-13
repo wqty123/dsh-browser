@@ -15,6 +15,18 @@ test('download toast state machine tracks progress, completion and interruption'
   assert.equal(rows[0].id, 'b', 'the newest terminal download is the visible row')
 })
 
+test('the built-in Electron host primes the renderer before every CDP command', () => {
+  const source = readFileSync(new URL('../src/browser-electron/host-main.ts', import.meta.url), 'utf8')
+  const attach = source.indexOf('debugger.attach(CDP_VERSION)')
+  const prime = source.indexOf('await primeRenderer(view)', attach)
+  const guard = source.indexOf('sendCommand(guard.method', attach)
+  const network = source.indexOf("sendCommand('Network.enable'", attach)
+  assert.ok(attach > 0 && prime > attach, 'createView must prime the renderer after attaching the debugger')
+  assert.equal(source.slice(attach, prime).includes('sendCommand('), false, 'a pre-prime debugger command can wedge createView')
+  assert.ok(guard > prime, 'the webdriver guard must not queue ahead of renderer priming')
+  assert.ok(network > guard, 'Network.enable must follow the renderer prime and guard registration')
+})
+
 test('the built-in Electron host installs the macOS edit menu and download listener', () => {
   const source = readFileSync(new URL('../src/browser-electron/host-main.ts', import.meta.url), 'utf8')
   assert.ok(source.includes('Menu.setApplicationMenu'), 'macOS shortcut roles must be installed')

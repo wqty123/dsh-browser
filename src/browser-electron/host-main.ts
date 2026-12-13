@@ -256,16 +256,20 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         // Attach the debugger BEFORE the view can be seen: an attach failure
         // then leaves nothing in the window (no visible ghost view).
         view.webContents.debugger.attach(CDP_VERSION)
-        // Issue #416: register the navigator.webdriver guard before the view
-        // can navigate anywhere, so no document ever exposes the marker.
-        // A failed registration leaves a view that works exactly as before
-        // the parity change, so it must not fail view creation.
-        const guard = webdriverGuardCommand()
-        void view.webContents.debugger.sendCommand(guard.method, guard.params)
-          .catch(() => { /* stealth parity is best-effort; see above */ })
         view.webContents.debugger.on('message', (_event, method, params) => {
           networkHistory.handleEvent(viewId, method, params)
         })
+        // CDP commands sent to a renderer-less view never settle. Prime before
+        // the first one; loading about:blank is host-internal, while the guard
+        // below still precedes every caller-controlled navigation.
+        await primeRenderer(view)
+        // Issue #416: register the navigator.webdriver guard before the view
+        // can navigate anywhere caller-controlled, so no document ever exposes
+        // the marker. A failed registration leaves a view that works exactly as
+        // before the parity change, so it must not fail view creation.
+        const guard = webdriverGuardCommand()
+        void view.webContents.debugger.sendCommand(guard.method, guard.params)
+          .catch(() => { /* stealth parity is best-effort; see above */ })
         // Metadata-only Network events: zero resource buffering keeps the CDP domain lightweight.
         await withTimeout(
           view.webContents.debugger.sendCommand('Network.enable', CDP_NETWORK_ENABLE_PARAMS),
@@ -302,10 +306,6 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         layoutWindow(win)
         if (first) updateWindowTitle(win, viewId, undefined)
         syncToolbar(win)
-        // Prime the renderer BEFORE replying: the parent's next command
-        // (a location.href read) would otherwise hang on a view that has no
-        // renderer yet — the root of "host restarted and never recovers".
-        await primeRenderer(view)
         reply(msg.id, { ok: true })
         return
       }
