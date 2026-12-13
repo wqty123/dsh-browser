@@ -8,6 +8,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { BrowserScrapeRequest } from './scrape-types.ts'
 
 /**
  * Stable identity of one browser session, resolved by the Host through a
@@ -180,6 +181,10 @@ export interface BrowserSelectResult {
   readonly value: string
   /** The selected option's visible text. */
   readonly text: string
+  /** Readback verification when available (ARIA combobox selections). */
+  readonly readbackVerified?: boolean
+  /** Control kind when the target was not a native <select>. */
+  readonly inputType?: string
 }
 
 
@@ -223,40 +228,8 @@ export interface BrowserGetValueResult {
   readonly selectedText?: string
 }
 
-/** One field of a scrape: a name plus a selector (optionally `selector@attr`). */
-export interface BrowserScrapeField {
-  /** Output key. */
-  readonly name: string
-  /**
-   * CSS selector relative to each item; append `@attr` to take an attribute
-   * instead of text (`a@href` returns an absolute URL for links).
-   */
-  readonly selector: string
-}
+export type { BrowserScrapeField, BrowserScrapeRequest, BrowserScrapeResult, BrowserScrapeScrollCollect } from './scrape-types.ts'
 
-/** Extract structured data from repeated DOM items (static, CSP-safe). */
-export interface BrowserScrapeRequest {
-  /** Required: CSS selector of each result container (e.g. `div.card`). */
-  readonly item: string
-  /** Field map: name -> selector[@attr]. */
-  readonly fields: readonly BrowserScrapeField[]
-  /** Wait budget for the item selector to appear. Default 5000. */
-  readonly timeoutMs?: number
-  /** Number of matching containers to skip before extracting. Default 0. */
-  readonly offset?: number
-  /** Maximum containers to extract in this call. Default all remaining, capped at 500. */
-  readonly limit?: number
-}
-
-/** Structured extraction result. */
-export interface BrowserScrapeResult {
-  /** Number of items extracted in this window. */
-  readonly count: number
-  /** Number of item containers that matched before offset/limit. */
-  readonly total?: number
-  /** One object per item; missing fields are null. */
-  readonly items: readonly Record<string, string | null>[]
-}
 
 /** One field of a batch form fill. Match by selector, or by name/label/placeholder. */
 export interface BrowserFillField {

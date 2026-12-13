@@ -76,7 +76,9 @@ for (const [name, args, flag, success, operation] of inputs) {
       const value = await tool.execute(args, {})
       assert.equal(value[flag], success)
       assert.equal(value.verified, verified)
-      assert.deepEqual(h.calls, ['fingerprint', operation, 'fingerprint'])
+      // A changed page triggers the post-action snapshot and the portal-overlay probe, which
+      // is one more in-page evaluation after the fingerprint pair.
+      assert.deepEqual(h.calls, verified === true ? ['fingerprint', operation, 'fingerprint', 'fingerprint'] : ['fingerprint', operation, 'fingerprint'])
       assert.ok(tool.output.schema.properties.verified)
       const text = tool.output.render(args, value)[0].text
       assert.doesNotMatch(text, /failed/i)

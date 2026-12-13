@@ -312,7 +312,8 @@ test('dsh_browser_do refreshes refs before a ref-targeted follow-up step', async
   let clicks = 0
   const { tools, exec } = mount({
     snapshot: async () => ({ url: 'https://example.test/', title: 'Example', truncated: false, mutationGeneration: mutations, elements: [{ ref: 1, kind: 'button', label: 'Go', selector: '#go', x: 1, y: 2 }] }),
-    execute: async () => {
+    execute: async (_session, request) => {
+      if (typeof request?.script === 'string' && request.script.includes('__dshOverlayProbe')) return { ok: true, value: [] }
       fingerprints += 1
       return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, fingerprints, 100]) }
     },
@@ -477,7 +478,8 @@ test('dsh_browser_do coalesces intermediate form-mutation probes and hoists fina
       snapshots += 1
       return { url: 'https://example.test/', title: 'Example', truncated: false, elements: [{ ref: 1, kind: 'button', label: snapshots === 1 ? 'Go' : 'Go again', selector: '#go', x: 1, y: 2 }] }
     },
-    execute: async () => {
+    execute: async (_session, request) => {
+      if (typeof request?.script === 'string' && request.script.includes('__dshOverlayProbe')) return { ok: true, value: [] }
       fingerprints += 1
       return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, 0, 100]) }
     },
@@ -538,7 +540,8 @@ test('dsh_browser_do coalesces intermediate form-mutation probes and hoists fina
 test('dsh_browser_do perStepEffect keeps full receipts on intermediate steps', async () => {
   let fingerprints = 0
   const { tools, exec } = mount({
-    execute: async () => {
+    execute: async (_session, request) => {
+      if (typeof request?.script === 'string' && request.script.includes('__dshOverlayProbe')) return { ok: true, value: [] }
       fingerprints += 1
       return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, fingerprints, 100]) }
     },

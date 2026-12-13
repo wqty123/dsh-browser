@@ -11,6 +11,7 @@ import { fillFormScript } from './fill-form-script.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { FOCUSED_EDITABLE_SCRIPT } from './focused-editable-script.ts'
 import { setValueBody } from './set-value-script.ts'
+import { selectOptionBody } from './select-option-script.ts'
 import { CONTENTEDITABLE_PREPARE_SOURCE } from './contenteditable-cdp.ts'
 import { runContenteditableCdpInput, fillContenteditableRows, runClickSequence, verifyTypeReadback, expectedTypeValue, type TrustedInputDeps } from './provider-trusted-input.ts'
 import { fixedOperationEvidence, fixedOperationJournal } from './provider-fixed-operation-journal.ts'
@@ -851,28 +852,18 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
     const timeoutMs = request.timeoutMs ?? PROVIDER_TIMEOUTS.interaction
-    const body = `
-      if (el.tagName !== 'SELECT') return { ok: false, error: 'element is not a <select> (' + el.tagName + ')' }
-      const optionValue = ${JSON.stringify(request.optionValue ?? null)}
-      const optionText = ${JSON.stringify(request.optionText ?? null)}
-      const optionIndex = ${String(request.optionIndex ?? -1)}
-      let opt = null
-      if (optionValue !== null) opt = [...el.options].find(o => o.value === optionValue)
-      if (!opt && optionText !== null) opt = [...el.options].find(o => (o.textContent || '').trim() === optionText)
-      if (!opt && optionIndex >= 0) opt = el.options[optionIndex] ?? null
-      if (!opt) return { ok: false, error: 'option not found' }
-      for (const option of el.options) option.selected = false
-      opt.selected = true
-      el.dispatchEvent(new Event('input', { bubbles: true }))
-      el.dispatchEvent(new Event('change', { bubbles: true }))
-      return { ok: true, value: opt.value, text: (opt.textContent || '').trim() }
-    `
+    const body = selectOptionBody(request)
     const script = this.buildTargetScript(request.target, timeoutMs, body)
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_SELECT_FAILED', 'browser: select')
     const cursorPoint = scriptPoint(out)
     if (cursorPoint !== undefined) this.showCursor(tab.handle, cursorPoint.x, cursorPoint.y, 'click')
     this.record(s, 'select', { target: request.target, optionValue: request.optionValue ?? null, optionText: request.optionText ?? null, optionIndex: request.optionIndex ?? null }, true)
-    return { value: out.value as string, text: out.text as string }
+    return {
+      value: out.value as string,
+      text: out.text as string,
+      ...typeof out.readbackVerified === 'boolean' ? { readbackVerified: out.readbackVerified } : {},
+      ...typeof out.inputType === 'string' ? { inputType: out.inputType } : {},
+    }
   }
   /** Clear one input/textarea/contenteditable (or uncheck a checkbox/radio). */
   protected async clearField(session: BrowserSessionId, request: BrowserClearRequest, signal?: AbortSignal): Promise<import('../browser/types.ts').BrowserClearResult> {
