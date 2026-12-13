@@ -64,7 +64,7 @@ test('the surface is read from DSH_HOME only, never a machine-specific path', ()
   }
 })
 
-for (const version of ['0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1']) test(`the host patch recognizes DSH ${version} and refuses mismatched artefacts`, () => {
+for (const version of ['0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1']) test(`the host patch recognizes DSH ${version} and refuses mismatched artefacts`, () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-host-patch-023-'))
   try {
     const pkg = JSON.stringify({ name: '@deepseek-ai/dsh-client-ui-sidebar-right', version })
@@ -91,6 +91,21 @@ for (const version of ['0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1']) test(
     assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), pkg)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('host patch spec selection is exact across the 0.3.0 prerelease line', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-host-patch-exact-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-client-ui-sidebar-right', version: '0.3.0-rc.2' }))
+  const script = join(repo, 'dsh-host-patch', 'apply.mjs')
+  try {
+    execFileSync(process.execPath, [script, 'status', dir], { encoding: 'utf8', stdio: 'pipe' })
+    assert.fail('an unlisted prerelease must not select another 0.3.0 spec')
+  } catch (error) {
+    const result = JSON.parse(error.stdout)
+    assert.equal(result.status, 'unsupported version')
+    assert.match(result.reason, /0\.3\.0-rc\.1/)
   }
 })
 
@@ -136,7 +151,7 @@ test('the alpha-line spec resolves against the installed DSH artefacts when they
     return
   }
   const installed = JSON.parse(readFileSync(manifestPath, 'utf8')).version
-  const specVersions = ['0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1']
+  const specVersions = ['0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1']
   if (!specVersions.includes(installed)) {
     t.skip(`installed sidebar is ${installed}; no alpha-line spec claims it`)
     return
