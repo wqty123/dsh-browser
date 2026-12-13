@@ -699,7 +699,10 @@ export abstract class ProviderObservation extends ProviderNavigation {
           // truncated rather than timing out into quarantine. Scoped reads keep the old
           // cost profile: collection stops once the budget is filled in scan order.
           if (scanHalted || candidates.length >= SCAN_CAP) { scanHalted = true; return }
-          if (scopeSelector !== '' && candidates.length >= maxNodes) return
+          // Scoped reads keep scan order, so collection stops once the budget is full —
+          // but stopping early is truncation exactly like hitting the cap, and must be
+          // reported as such instead of looking like a complete read.
+          if (scopeSelector !== '' && candidates.length >= maxNodes) { scanHalted = true; return }
           if (SKIP.has(el.tagName)) continue
           if (el.shadowRoot) walkWithin(el.shadowRoot, inFrame, baseDepth + 1, stopAt)
           if (el.tagName === 'IFRAME') {
