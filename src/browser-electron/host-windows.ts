@@ -96,6 +96,12 @@ export function setToolbarHistoryProvider(provider: () => readonly ToolbarHistor
   toolbarHistoryReadAt = 0
 }
 
+/** Drop the short read cache when the shared history file changes underneath it. */
+export function invalidateToolbarHistoryCache(): void {
+  toolbarHistoryCache = []
+  toolbarHistoryReadAt = 0
+}
+
 function toolbarHistory(): readonly ToolbarHistoryEntry[] {
   const now = Date.now()
   if (now - toolbarHistoryReadAt < 2000) return toolbarHistoryCache

@@ -14,6 +14,7 @@ import {
   setInteractiveCloseHandler,
   setRpcSocket,
   setToolbarHistoryProvider,
+  invalidateToolbarHistoryCache,
   setWindowCloseHandler,
   SHARED_WINDOW_ID,
   showViewInWindow,
@@ -78,17 +79,17 @@ import {
 import { validateFrozenCapture } from '../browser-reference/page-script.ts'
 import { createInterface } from 'node:readline'
 import { createConnection } from 'node:net'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, watch, writeFileSync } from 'node:fs'
 import { downloadSystemBrowserPage } from './system-browser-download.ts'
 import { electronRuntimeDiagnosticLines } from './runtime-diagnostics.ts'
 import { createRpcLineReader } from './rpc-input.ts'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { withTimeoutShared } from './timing.ts'
 import { dshHome } from '../host/paths.ts'
 import { CdpNetworkBuffer, CDP_NETWORK_ENABLE_PARAMS } from './cdp-network-buffer.ts'
 import { ElectronStabilityRuntime, type StabilityBrowserWindow, type StabilityEvent, type StabilityHostWindow, type StabilityWebContents } from './host-stability-runtime.ts'
-import { HistoryStore } from '../host/history-store.ts'
+import { HistoryStore, visitedHistoryPath } from '../host/history-store.ts'
 import { SettingsStore } from '../host/settings-store.ts'
 import { upsertDownloadToast, type DownloadToastItem } from './download-toast.ts'
 
@@ -100,6 +101,20 @@ setToolbarHistoryProvider(() => {
   toolbarHistoryStore.updateLimits({ maxEntries: history.maxEntries, maxAgeDays: history.maxAgeDays })
   return toolbarHistoryStore.list({ limit: 200 })
 })
+
+// The parent process owns visit writes; the file is the shared truth. Watching its
+// directory refreshes open toolbars after quick navigations, where no tab event
+// would otherwise arrive between the append and the user's first autocomplete key.
+try {
+  const historyFile = visitedHistoryPath()
+  mkdirSync(dirname(historyFile), { recursive: true })
+  const watcher = watch(dirname(historyFile), { persistent: false }, (_event, filename) => {
+    if (filename !== undefined && String(filename) !== basename(historyFile)) return
+    invalidateToolbarHistoryCache()
+    for (const win of windows.values()) syncToolbar(win)
+  })
+  watcher.on('error', () => { /* autocomplete falls back to the tab-event snapshots */ })
+} catch { /* history autocomplete still refreshes on tab events */ }
 const downloadToastRowsByWindow = new Map<string, DownloadToastItem[]>()
 let downloadToastSeq = 0
 
