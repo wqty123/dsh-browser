@@ -202,6 +202,36 @@ test('snapshot viewportOnly in real Chromium returns only elements intersecting 
   assert.equal(result.truncated, false, 'viewport narrowing is not truncation')
 })
 
+test('snapshot viewportOnly in real Chromium respects containing-block and per-axis clipping', { skip: CHROME_SKIP }, async t => {
+  const { ElectronBrowserProvider } = await import('../lib/browser-electron/provider.js')
+  const { makeHost } = await import('./helpers/provider-host.mjs')
+  const host = makeHost()
+  const provider = new ElectronBrowserProvider(host)
+  const sid = await provider.open()
+  await provider.openUrl(sid, { url: 'https://fixture.test/' })
+  try { await provider.pageOperation(sid, { operation: 'snapshot', viewportOnly: true }) } catch { /* capture only */ }
+  const script = host.events.evaluates.find(expression => expression.includes('const cap ='))
+  await provider.close(sid).catch(() => {})
+  const html = `
+    <div style="overflow:hidden;height:100px;width:200px">
+      <button style="position:fixed;top:120px;left:10px;width:150px;height:30px;padding:0">fixed overlay</button>
+    </div>
+    <div style="overflow-x:clip;overflow-y:visible;height:40px;width:120px">
+      <button style="display:block;margin-top:50px;height:20px;width:80px;padding:0">axis escape</button>
+    </div>
+    <div style="overflow:hidden;height:40px;width:120px">
+      <button style="display:block;margin-top:60px;height:20px;width:80px;padding:0">clipped away</button>
+    </div>`
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const chrome = await chromiumPage(t)
+  await chrome.evaluate(`document.body.innerHTML = ${JSON.stringify(html)}; true`)
+  const result = await chrome.evaluate(script)
+  const labels = result.elements.map(el => el.label)
+  assert.ok(labels.includes('fixed overlay'), `a fixed control is not clipped by overflow ancestors outside its containing block (got ${labels.join(',')})`)
+  assert.ok(labels.includes('axis escape'), `the visible axis of an overflow-x:clip container does not clip (got ${labels.join(',')})`)
+  assert.ok(!labels.includes('clipped away'), 'a control fully clipped by its scroll container is not treated as visible')
+})
+
 test('a11y in real Chromium prioritizes viewport nodes and computes selector chains for the selected only', { skip: CHROME_SKIP }, async t => {
   const script = await captureA11yScript()
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')

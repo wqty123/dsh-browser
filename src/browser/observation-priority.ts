@@ -55,6 +55,12 @@ function __dshObsClip(el, rect) {
   // getBoundingClientRect is layout geometry only: a control inside an overflow-hidden
   // container scrolled out of view keeps a perfectly visible-looking rectangle, so
   // viewport classification and visibility filtering must measure the clipped box.
+  // Clipping follows the containing-block chain, not the raw ancestor chain: an
+  // absolutely positioned control is clipped only up to (and including) its nearest
+  // positioned ancestor, and a fixed control only by an ancestor that establishes a
+  // containing block for it (transform/filter/perspective). Anything further up the
+  // tree renders outside those ancestors' overflow and must not be clipped here.
+  const elPosition = getComputedStyle(el).position
   let x1 = rect.x
   let y1 = rect.y
   let x2 = rect.x + rect.width
@@ -66,24 +72,39 @@ function __dshObsClip(el, rect) {
   }
   for (let depth = 0; node && depth < 100; depth += 1) {
     const style = getComputedStyle(node)
-    const ox = style.overflowX
-    const oy = style.overflowY
-    if (ox !== 'visible' || oy !== 'visible') {
-      const clip = node.getBoundingClientRect()
-      // Overflow clipping applies inside the padding box; the border width is small
-      // enough that using the border box here only overestimates the clip by a few px.
-      // The axes are independent: computed values already reflect the visible-to-auto
-      // upgrade, so a genuinely visible axis (only possible beside 'clip') must not clip.
-      if (ox !== 'visible') {
-        if (x1 < clip.x) x1 = clip.x
-        if (x2 > clip.x + clip.width) x2 = clip.x + clip.width
-      }
-      if (oy !== 'visible') {
-        if (y1 < clip.y) y1 = clip.y
-        if (y2 > clip.y + clip.height) y2 = clip.y + clip.height
-      }
-      if (x2 - x1 <= 0 || y2 - y1 <= 0) return { x: x1, y: y1, width: 0, height: 0 }
+    let clips = true
+    let boundary = false
+    if (elPosition === 'fixed') {
+      // Only an ancestor establishing the fixed control's containing block clips it.
+      const establishes = style.transform !== 'none' || style.filter !== 'none' || style.perspective !== 'none'
+      clips = establishes
+      boundary = establishes
+    } else if (elPosition === 'absolute') {
+      // The nearest positioned ancestor is the containing block: it still clips, but
+      // the walk stops there instead of climbing the whole tree.
+      boundary = style.position !== 'static'
     }
+    if (clips) {
+      const ox = style.overflowX
+      const oy = style.overflowY
+      if (ox !== 'visible' || oy !== 'visible') {
+        const clip = node.getBoundingClientRect()
+        // Overflow clipping applies inside the padding box; the border width is small
+        // enough that using the border box here only overestimates the clip by a few px.
+        // The axes are independent: computed values already reflect the visible-to-auto
+        // upgrade, so a genuinely visible axis (only possible beside 'clip') must not clip.
+        if (ox !== 'visible') {
+          if (x1 < clip.x) x1 = clip.x
+          if (x2 > clip.x + clip.width) x2 = clip.x + clip.width
+        }
+        if (oy !== 'visible') {
+          if (y1 < clip.y) y1 = clip.y
+          if (y2 > clip.y + clip.height) y2 = clip.y + clip.height
+        }
+        if (x2 - x1 <= 0 || y2 - y1 <= 0) return { x: x1, y: y1, width: 0, height: 0 }
+      }
+    }
+    if (boundary) break
     let parent = node.parentElement
     if (!parent) {
       const root = typeof node.getRootNode === 'function' ? node.getRootNode() : null
