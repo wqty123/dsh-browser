@@ -123,6 +123,28 @@ test('combobox selection reports a missing option and a missing overlay distinct
   assert.equal(plain.errorClass, 'not_combobox')
 })
 
+test('combobox opening beside an already-visible menu never selects inside the wrong popup', { skip, timeout: 30000 }, async t => {
+  const menu = '<div role="menu" style="position:absolute;top:200px;left:0;width:100px;height:60px"><div role="menuitem" style="display:block;width:90px;height:20px">Unrelated</div></div>'
+  const page = await chromiumPage(t)
+  const html = comboboxPage().replace('<body>', `<body>${menu}`)
+  await page.navigate(await site(t, html))
+  const result = await comboboxSelect(page, 'document.getElementById("combo-trigger")', { value: null, text: 'Cherry', index: -1 })
+  assert.equal(result.ok, true)
+  assert.equal(result.text, 'Cherry', 'the pre-existing menu is not mistaken for the combobox listbox')
+  assert.equal(await page.evaluate('window.chosen'), 'Cherry')
+})
+
+test('combobox selection finds the option when typing the filter replaces the listbox element', { skip, timeout: 30000 }, async t => {
+  // The fixture re-renders (replaces) #portal-listbox on every input event, so the overlay node
+  // the helper opened is detached by the time the filtered options exist.
+  const page = await chromiumPage(t)
+  await page.navigate(await site(t, comboboxPage({ searchable: true })))
+  const result = await comboboxSelect(page, 'document.getElementById("combo-input")', { value: null, text: 'Cherry', index: -1 })
+  assert.equal(result.ok, true)
+  assert.equal(result.text, 'Cherry')
+  assert.equal(await page.evaluate('window.chosen'), 'Cherry')
+})
+
 test('overlay probe lists a detached portal listbox with positional selectors for its options', { skip, timeout: 30000 }, async t => {
   const page = await chromiumPage(t)
   await page.navigate(await site(t, comboboxPage()))

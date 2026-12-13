@@ -37,34 +37,42 @@ const __dshComboTrigger = (el) => {
   }
   return null
 }
+const __dshComboOverlayCandidates = () => {
+  const candidates = document.querySelectorAll('[role="listbox"],[role="menu"],[role="grid"],[data-radix-popper-content-wrapper],[data-radix-select-viewport]')
+  return [...candidates].filter(n => __dshComboVisible(n))
+}
+const __dshComboControlled = (trigger) => {
+  for (const attr of ['aria-controls', 'aria-owns']) {
+    const id = trigger.getAttribute(attr)
+    if (!id) continue
+    const node = document.getElementById(id)
+    if (node && __dshComboVisible(node)) return node
+  }
+  return null
+}
+// The trigger's own overlay is either the one it names through aria-controls/aria-owns or one that
+// APPEARED after the click. An overlay that was already visible (an unrelated open menu) is never
+// the combobox's listbox, so the opener ignores it instead of selecting inside the wrong popup.
+const __dshComboFindOverlay = (trigger, preexisting) => {
+  const controlled = __dshComboControlled(trigger)
+  if (controlled) return controlled
+  const fresh = __dshComboOverlayCandidates().filter(n => !preexisting.has(n))
+  return fresh.length > 0 ? fresh[fresh.length - 1] : null
+}
 const __dshComboOpen = async (trigger) => {
   const sleep = ms => new Promise(r => setTimeout(r, ms))
-  const controlled = () => {
-    for (const attr of ['aria-controls', 'aria-owns']) {
-      const id = trigger.getAttribute(attr)
-      if (!id) continue
-      const node = document.getElementById(id)
-      if (node && __dshComboVisible(node)) return node
-    }
-    return null
-  }
-  const anyOverlay = () => {
-    const candidates = document.querySelectorAll('[role="listbox"],[role="menu"],[role="grid"],[data-radix-popper-content-wrapper],[data-radix-select-viewport]')
-    const visible = [...candidates].filter(n => __dshComboVisible(n))
-    return visible.length > 0 ? visible[visible.length - 1] : null
-  }
-  let overlay = controlled()
-  if (!overlay) overlay = anyOverlay()
-  if (overlay && trigger.getAttribute('aria-expanded') === 'true') return overlay
+  const preexisting = new Set(__dshComboOverlayCandidates())
+  const before = __dshComboControlled(trigger)
+  if (before && trigger.getAttribute('aria-expanded') === 'true') return { overlay: before, preexisting }
   for (const type of ['mousedown', 'mouseup', 'click']) trigger.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }))
   if (typeof trigger.focus === 'function') trigger.focus()
   const deadline = Date.now() + 1500
   while (Date.now() < deadline) {
-    overlay = controlled() || anyOverlay()
-    if (overlay) return overlay
+    const overlay = __dshComboFindOverlay(trigger, preexisting)
+    if (overlay) return { overlay, preexisting }
     await sleep(50)
   }
-  return null
+  return { overlay: null, preexisting }
 }
 const __dshComboItems = (overlay) => {
   const primary = [...overlay.querySelectorAll('[role="option"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]')].filter(n => __dshComboVisible(n))
@@ -92,7 +100,8 @@ const __dshComboSelectOption = async (el, mode) => {
   const trigger = __dshComboTrigger(el)
   if (!trigger) return { ok: false, error: 'not_combobox', errorClass: 'not_combobox' }
   if (trigger.getAttribute('aria-disabled') === 'true' || trigger.disabled === true) return { ok: false, error: 'not_enabled: combobox trigger is disabled', errorClass: 'not_enabled', inputType: 'combobox' }
-  const overlay = await __dshComboOpen(trigger)
+  const opened = await __dshComboOpen(trigger)
+  let overlay = opened.overlay
   if (!overlay) return { ok: false, error: 'combobox_no_listbox: clicking the trigger did not open a visible role=listbox/menu overlay', errorClass: 'no_overlay', inputType: 'combobox' }
   let items = __dshComboItems(overlay)
   let hit = __dshComboMatch(items, mode)
@@ -103,6 +112,9 @@ const __dshComboSelectOption = async (el, mode) => {
     search.dispatchEvent(new Event('input', { bubbles: true }))
     search.dispatchEvent(new Event('change', { bubbles: true }))
     await sleep(350)
+    // Filtering can REPLACE the listbox element (libraries re-render the portal); re-resolve it
+    // instead of searching a detached tree.
+    if (!overlay.isConnected || !__dshComboVisible(overlay)) overlay = __dshComboFindOverlay(trigger, opened.preexisting) || overlay
     items = __dshComboItems(overlay)
     hit = __dshComboMatch(items, mode)
   }
@@ -112,9 +124,16 @@ const __dshComboSelectOption = async (el, mode) => {
   for (const type of ['mousedown', 'mouseup', 'click']) hit.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }))
   await sleep(150)
   const chosenText = __dshComboNorm(hit.textContent)
-  const triggerText = __dshComboNorm(trigger.tagName === 'INPUT' ? trigger.value : trigger.textContent)
   const ariaSelected = hit.getAttribute('aria-selected') === 'true'
-  const readback = ariaSelected || (chosenText !== '' && triggerText.indexOf(chosenText) !== -1) || (mode.text !== null && triggerText !== '' && triggerText.indexOf(mode.text) !== -1)
+  // Readback compares against the CHOSEN option, never the typed filter: for an input trigger the
+  // value is the helper's own filter text until the library commits the selection, so accepting it
+  // would verify a selection that never happened.
+  const triggerText = __dshComboNorm(trigger.tagName === 'INPUT' ? trigger.value : trigger.textContent)
+  const closed = !__dshComboVisible(overlay) || !overlay.isConnected
+  // For an input trigger the value alone cannot prove the commit (the helper typed that very text
+  // as the filter); the popup closing after the click is the committing library's visible signal.
+  const inputCommitted = trigger.tagName === 'INPUT' ? triggerText === chosenText && (closed || ariaSelected) : triggerText.indexOf(chosenText) !== -1
+  const readback = ariaSelected || (chosenText !== '' && inputCommitted)
   return {
     ok: true,
     method: 'combobox',
@@ -122,7 +141,7 @@ const __dshComboSelectOption = async (el, mode) => {
     text: chosenText,
     readbackVerified: readback,
     inputType: 'combobox',
-    listboxClosed: !__dshComboVisible(overlay),
+    listboxClosed: closed,
     sensitive: false
   }
 }
