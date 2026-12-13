@@ -197,6 +197,17 @@ export function telemetryEventFromReceipt(receipt: ActionReceipt): TelemetryEven
 
 const EVENT_KEYS = new Set(['ts', 'pluginVersion', 'carrier', 'surface', 'toolName', 'durationMs', 'ok', 'errorCode', 'errorClass', 'staleRef', 'repeatedFailure', 'takeoverTriggered', 'outputBytes', 'artifactWritten'])
 
+function migrateLegacyErrorTokens(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value
+  const event = { ...value as Record<string, unknown> }
+  for (const key of ['errorCode', 'errorClass'] as const) {
+    const token = event[key]
+    if (typeof token === 'string' && token !== '' && !ERROR_TOKEN_PATTERN.test(token)) event[key] = 'unknown_error'
+    else if (token !== undefined && typeof token !== 'string') delete event[key]
+  }
+  return event
+}
+
 function validEvent(value: unknown): value is TelemetryEvent {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   if (!Object.keys(value).every(key => EVENT_KEYS.has(key))) return false
@@ -311,7 +322,7 @@ export class TelemetryStore {
         const trimmed = line.trim()
         if (trimmed === '') continue
         try {
-          const parsed = JSON.parse(trimmed) as unknown
+          const parsed = migrateLegacyErrorTokens(JSON.parse(trimmed) as unknown)
           if (validEvent(parsed) && Date.parse(parsed.ts) >= cutoff) events.push(parsed)
         } catch { /* Drop a crash-truncated row, not the file. */ }
       }

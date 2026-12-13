@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer, request as httpRequest } from 'node:http'
@@ -129,6 +129,26 @@ test('dirty error tokens normalize before telemetry is written or aggregated', (
   assert.deepEqual(snapshot.topErrorCodes, [{ code: 'unknown_error', count: 1 }])
   assert.deepEqual(snapshot.topErrorClasses, [{ name: 'unknown_error', count: 1 }])
   assert.doesNotMatch(JSON.stringify(snapshot), /secret\.corp|abc123|\/login/)
+})
+
+test('legacy overlong error tokens stay counted without entering new snapshots', () => {
+  const directory = root()
+  mkdirSync(directory, { recursive: true })
+  const event = telemetryEvent(input({ ok: false, errorCode: 'ERR_TIMEOUT', errorClass: 'timeout' }))
+  const legacyCode = 'BROWSER_FETCH_JSON_MUTATION_REQUIRES_CONFIRMATION'
+  assert.equal(legacyCode.length, 49)
+  const legacy = { ...event, errorCode: legacyCode, errorClass: 'legacy.error-class' }
+  writeFileSync(join(directory, `events-${new Date().toISOString().slice(0, 10)}.jsonl`), `${JSON.stringify(legacy)}\n`, { mode: 0o600 })
+
+  const store = new TelemetryStore(directory)
+  const events = store.readEvents(7)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].errorCode, 'unknown_error')
+  assert.equal(events[0].errorClass, 'unknown_error')
+  const snapshot = buildTelemetrySnapshot(7, store, true)
+  assert.equal(snapshot.totalCalls, 1)
+  assert.equal(validTelemetrySnapshot(snapshot), true)
+  assert.deepEqual(snapshot.topErrorCodes, [{ code: 'unknown_error', count: 1 }])
 })
 
 test('finished invocation receipts project only the fixed telemetry skeleton', () => {
