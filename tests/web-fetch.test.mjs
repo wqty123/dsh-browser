@@ -879,7 +879,7 @@ test('web_fetch_batch extracts PDF text in each successful result', async () => 
 test('web_fetch_batch artifact PDF output does not render raw source', async () => {
   const pdf = pdfFixture([['Artifact-only PDF text should stay out of the batch row.']])
   const fixture = await serve((req, res) => {
-    res.writeHead(200, { 'content-type': 'application/pdf' })
+    res.writeHead(200, { 'content-type': 'application/octet-stream' })
     res.end(pdf)
   })
   const tools = webFetchToolset()

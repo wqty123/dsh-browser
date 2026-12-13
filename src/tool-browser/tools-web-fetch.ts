@@ -338,11 +338,12 @@ export async function workspaceFor(ctx: ToolScope['ctx'], exec: Parameters<ToolD
   return workspace
 }
 
-async function writeFetchArtifact(workspace: string, result: { contentType: string; format: string; bodyBytes?: Uint8Array }): Promise<string> {
+async function writeFetchArtifact(workspace: string, result: { contentType: string; finalUrl: string; format: string; bodyBytes?: Uint8Array }): Promise<string> {
   const directory = join(workspace, '.dsh-browser', 'web-fetch')
   await mkdir(directory, { recursive: true })
-  const artifactPath = join(directory, randomUUID() + extensionFor(result.contentType, result.format))
   if (result.bodyBytes === undefined) fail('artifact_failed', 'the bounded response bytes were unavailable')
+  const extension = pdfResponse(result.contentType, result.bodyBytes, new URL(result.finalUrl)) ? '.pdf' : extensionFor(result.contentType, result.format)
+  const artifactPath = join(directory, randomUUID() + extension)
   await writeFile(artifactPath, result.bodyBytes)
   return artifactPath
 }
