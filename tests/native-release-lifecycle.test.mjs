@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
 import vm from 'node:vm'
 import { createHash, randomUUID } from 'node:crypto'
 
@@ -91,6 +92,33 @@ test('the Desktop main entry feature-detects thin bootstrapper capabilities', ()
   assert.ok(main.includes("typeof api?.thinBootstrap === 'string'"), 'thin bootstrap marker selects the plugin-owned runtime')
   assert.ok(main.includes("await import('./native-host-runtime.mjs')"), 'legacy hosts do not load the thin runtime')
   assert.equal(main.includes("from './native-host-runtime.mjs'"), false, 'the runtime import stays lazy')
+})
+
+
+test('quit cancellation before will-quit leaves the plugin IPC surface alive', async () => {
+  const context = runtimeClasses()
+  const app = new EventEmitter()
+  app.isPackaged = false
+  app.exit = () => {}
+  app.quit = () => {}
+  const handlers = new Map()
+  const ipc = {
+    handle: (channel, handler) => handlers.set(channel, handler),
+    removeHandler: channel => handlers.delete(channel),
+  }
+  const runtime = context.startNativeHostRuntime({
+    app,
+    ipcMain: ipc,
+    mainWindow: () => undefined,
+    hostUrl: () => undefined,
+    assertProductSender: () => {},
+  })
+  assert.equal(handlers.has('dsh-browser:invoke'), true)
+  app.emit('before-quit', { preventDefault: () => {} })
+  assert.equal(handlers.has('dsh-browser:invoke'), true, 'a canceled quit confirmation must not drain the runtime')
+  app.emit('will-quit', { preventDefault: () => {} })
+  assert.equal(handlers.has('dsh-browser:invoke'), false, 'an approved quit drains the runtime')
+  await runtime.stop()
 })
 
 test('the generic plugin IPC bridge is origin-checked and namespace-restricted', async () => {

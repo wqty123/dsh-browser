@@ -120,7 +120,7 @@ test('the plugin-owned sidebar shutdown watchdog stays referenced so it can fire
   assert.ok(runtime.includes('browserGuests.shutdown()'), 'the plugin runtime owns sidebar-storage shutdown')
   assert.equal(runtime.includes('watchdog.unref'), false, 'an unreferenced watchdog can be starved by quit teardown')
   assert.ok(runtime.includes('watchdog.ref?.()'), 'the explicitly referenced watchdog is retained')
-  assert.ok(runtime.includes('api.onBeforeQuit'), 'the thin host supplies the quit hook')
+  assert.ok(inserted.includes('onBeforeQuit'), 'the thin host supplies the quit hook capability')
 })
 
 test('sidebar hashes are resolved from the target, including the laptop prefix and other modules', () => {

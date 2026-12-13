@@ -124,7 +124,7 @@ test('the alpha3 thin host leaves shutdown watchdog behavior to the plugin runti
   const runtime = readFileSync(join(repo, 'desktop-bridge', 'native-host-runtime.mjs'), 'utf8')
   assert.match(runtime, /const watchdog = setTimeout\(\(\) => app\.exit\(0\), 5e3\)/, 'the plugin runtime exits directly on a wedged shutdown')
   assert.ok(runtime.includes('watchdog.ref?.()'), 'the explicitly referenced watchdog is retained')
-  assert.ok(runtime.includes('app.quit()'), 'a before-quit prevention re-enters quit so normal will-quit disposal still runs')
+  assert.ok(runtime.includes('app.quit()'), 'a will-quit prevention re-enters quit after the shutdown drain')
 })
 
 test('the alpha-line spec resolves against the installed DSH artefacts when they are present', t => {

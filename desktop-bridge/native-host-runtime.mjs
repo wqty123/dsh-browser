@@ -1555,7 +1555,9 @@ export function startNativeHostRuntime(api) {
 		})();
 		return shutdownPromise;
 	};
-	const onBeforeQuit = event => {
+	// Quit confirmation happens in before-quit. Cleanup must wait for will-quit: draining on
+	// before-quit would close the plugin IPC surface even when the user cancels that confirmation.
+	const onWillQuit = event => {
 		if (shutdownComplete) return;
 		event?.preventDefault?.();
 		if (shutdownPromise !== undefined) return;
@@ -1563,17 +1565,11 @@ export function startNativeHostRuntime(api) {
 		watchdog.ref?.();
 		shutdown().finally(() => {
 			clearTimeout(watchdog);
-			// Prevention happens before window teardown, so re-entering quit is safe and lets the
-			// extension loader dispose the bridge through its normal will-quit hook.
 			app.quit();
 		});
 	};
-	let unsubscribeBeforeQuit;
-	if (typeof api?.onBeforeQuit === "function") unsubscribeBeforeQuit = api.onBeforeQuit(onBeforeQuit);
-	else {
-		app.once("before-quit", onBeforeQuit);
-		unsubscribeBeforeQuit = () => app.off("before-quit", onBeforeQuit);
-	}
+	app.on("will-quit", onWillQuit);
+	const unsubscribeQuit = () => app.off("will-quit", onWillQuit);
 
 	const capability = {
 		protocolVersion: 1,
@@ -1594,8 +1590,11 @@ export function startNativeHostRuntime(api) {
 		},
 		async stop() {
 			app.off("browser-window-created", bind);
-			unsubscribeBeforeQuit?.();
-			await shutdown();
+			try {
+				await shutdown();
+			} finally {
+				unsubscribeQuit();
+			}
 		}
 	};
 }
