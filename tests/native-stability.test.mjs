@@ -80,6 +80,7 @@ class FakeContents extends EventEmitter {
 
 function harness(options = {}) {
   const actions = []
+  const closedTabs = []
   const opened = []
   const syncChoices = [...(options.syncChoices ?? [0])]
   const asyncChoices = [...(options.asyncChoices ?? [0])]
@@ -105,6 +106,9 @@ function harness(options = {}) {
     sendUserAction(action) {
       actions.push(action)
     },
+    interactiveTabClosed(windowId, viewId, url) {
+      closedTabs.push({ windowId, viewId, url })
+    },
   })
   const contents = new FakeContents(options.id ?? 1)
   const parentWindow = new FakeWindow()
@@ -115,7 +119,7 @@ function harness(options = {}) {
     sharedWindow: options.sharedWindow ?? false,
   }
   runtime.attach(contents, context)
-  return { runtime, contents, parentWindow, context, actions, opened, syncDialogs, asyncDialogs }
+  return { runtime, contents, parentWindow, context, actions, closedTabs, opened, syncDialogs, asyncDialogs }
 }
 
 function decodeDataPage(url) {
@@ -187,7 +191,7 @@ test('public certificate failures render an error without a proceed action', () 
 })
 
 test('beforeunload asks natively and Stay leaves the tab model untouched', () => {
-  const { runtime, contents, actions, syncDialogs } = harness({ syncChoices: [1, 0] })
+  const { runtime, contents, actions, closedTabs, syncDialogs } = harness({ syncChoices: [1, 0] })
   contents.beforeUnload = true
   assert.equal(runtime.closeInteractively(contents, 'session-a', 'view-a'), true)
   assert.equal(contents.destroyed, false)
@@ -195,10 +199,12 @@ test('beforeunload asks natively and Stay leaves the tab model untouched', () =>
   assert.equal(syncDialogs.length, 1)
   assert.equal(syncDialogs[0].message, 'Leave site?')
   assert.equal(syncDialogs[0].detail, 'Changes you made may not be saved.')
+  assert.deepEqual(closedTabs, [])
 
   assert.equal(runtime.closeInteractively(contents, 'session-a', 'view-a'), true)
   assert.equal(contents.destroyed, true)
   assert.deepEqual(actions, [{ type: 'closeTab', windowId: 'session-a', viewId: 'view-a' }])
+  assert.deepEqual(closedTabs, [{ windowId: 'session-a', viewId: 'view-a', url: 'https://example.test/start' }])
 })
 
 test('renderer crashes render inline reload recovery and unresponsive pages are crashed once', () => {

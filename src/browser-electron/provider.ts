@@ -487,6 +487,11 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
       if (propagate) throw new Error('no live browser session')
       return
     }
+    const activateClickedTab = async (viewId?: string): Promise<void> => {
+      if (viewId === undefined) return
+      const tab = this.tabByViewId(s, viewId)
+      if (tab !== undefined) await this.switchTab(s.id, tab.id, { user: true })
+    }
     try {
       switch (action.type) {
         case 'capture-reference':
@@ -523,12 +528,15 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
           return
         }
         case 'back':
+          await activateClickedTab(action.viewId)
           await this.back(s.id)
           return
         case 'forward':
+          await activateClickedTab(action.viewId)
           await this.forward(s.id)
           return
         case 'reload':
+          await activateClickedTab(action.viewId)
           await this.reload(s.id)
           return
       }

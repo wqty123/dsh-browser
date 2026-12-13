@@ -47,6 +47,8 @@ declare module 'electron' {
     setPreloads(preloads: string[]): void
     getUserAgent(): string
     setUserAgent(userAgent: string): void
+    setPermissionCheckHandler(handler: (contents: WebContents | null, permission: string, requestingOrigin?: string, details?: Record<string, unknown>) => boolean): void
+    setPermissionRequestHandler(handler: (contents: WebContents, permission: string, callback: (allowed: boolean) => void, details?: Record<string, unknown>) => void): void
     once(event: 'will-download', listener: (event: Event, item: DownloadItem, contents: WebContents) => void): void
     on(event: 'will-download', listener: (event: Event, item: DownloadItem, contents: WebContents) => void): void
     readonly cookies: {
@@ -60,7 +62,12 @@ declare module 'electron' {
     getSize(): { width: number; height: number }
     resize(options: { width?: number; height?: number }): NativeImage
   }
+  export interface WebFrameMain {
+    readonly processId: number
+    executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>
+  }
   export interface WebContents {
+    readonly mainFrame: WebFrameMain
     readonly id: number
     readonly debugger: WebContentsDebugger
     readonly session: Session
@@ -83,13 +90,20 @@ declare module 'electron' {
     isAudioMuted(): boolean
     setAudioMuted(muted: boolean): void
     stop(): void
+    canGoBack(): boolean
+    canGoForward(): boolean
+    findInPage(text: string, options?: { forward?: boolean; findNext?: boolean }): number
+    stopFindInPage(action: 'clearSelection' | 'keepSelection' | 'activateSelection'): void
+    getZoomLevel(): number
+    setZoomLevel(level: number): void
+    copyImageAt(x: number, y: number): void
     on(event: 'ipc-message', listener: (event: unknown, channel: string, ...args: unknown[]) => void): this
-    on(event: 'context-menu', listener: (event: unknown, params: { selectionText: string; mediaType: string; srcURL: string; x: number; y: number }) => void): this
+    on(event: 'context-menu', listener: (event: unknown, params: { selectionText: string; mediaType: string; srcURL: string; linkURL: string; x: number; y: number; frame?: WebFrameMain | null }) => void): this
     // Windows keyboard focus routing: clicks reach any view, but keyboard
     // events go only to the focused webContents (electron#28163). `input` is
     // the raw input event; only its `type` is consumed here.
-    on(event: 'input-event', listener: (event: unknown, input: { type: string }) => void): this
-    on(event: 'before-input-event', listener: (event: { preventDefault(): void }, input: { type: string; key?: string; control?: boolean; meta?: boolean; alt?: boolean }) => void): this
+    on(event: 'input-event', listener: (event: { preventDefault(): void }, input: { type: string }) => void): this
+    on(event: 'before-input-event', listener: (event: { preventDefault(): void }, input: { type: string; key?: string; control?: boolean; meta?: boolean; alt?: boolean; shift?: boolean }) => void): this
     on(event: 'page-title-updated' | 'did-navigate' | 'did-navigate-in-page' | 'did-start-loading' | 'did-stop-loading' | 'media-started-playing' | 'media-paused' | 'dom-ready' | 'did-fail-load' | 'render-process-gone' | 'unresponsive' | 'will-prevent-unload' | 'destroyed' | 'will-navigate' | 'did-create-window', listener: (event: unknown, ...args: unknown[]) => void): this
     on(event: string, listener: (event: unknown, ...args: unknown[]) => void): this
   }
@@ -108,6 +122,10 @@ declare module 'electron' {
       readonly children: WebContentsView[]
     }
     getContentSize(): [number, number]
+    getBounds(): { x: number; y: number; width: number; height: number }
+    getNormalBounds(): { x: number; y: number; width: number; height: number }
+    isMaximized(): boolean
+    maximize(): void
     isVisible(): boolean
     isMinimized(): boolean
     isFocused(): boolean
@@ -130,9 +148,10 @@ declare module 'electron' {
     setSkipTaskbar(skip: boolean): void
     setFocusable(focusable: boolean): void
     on(event: 'closed', listener: () => void): this
-    on(event: 'resize', listener: () => void): this
+    on(event: 'resize' | 'move' | 'maximize' | 'unmaximize', listener: () => void): this
     on(event: 'close', listener: (event: { preventDefault(): void }) => void): this
     on(event: 'focus', listener: () => void): this
+    on(event: 'app-command', listener: (event: unknown, command: string) => void): this
     off(event: 'closed', listener: () => void): this
     off(event: 'resize', listener: () => void): this
     off(event: 'focus', listener: () => void): this
@@ -169,11 +188,22 @@ declare module 'electron' {
     label?: string
     id?: string
     click?: () => void
+    enabled?: boolean
     submenu?: MenuTemplateItem[]
   }
   export const Menu: {
     buildFromTemplate(template: MenuTemplateItem[]): { popup(): void }
     setApplicationMenu(menu: { popup(): void }): void
+  }
+  export const screen: {
+    getDisplayMatching(rect: { x: number; y: number; width: number; height: number }): {
+      workArea: { x: number; y: number; width: number; height: number }
+    }
+  }
+  export const ClipboardItem: new (items: Record<string, Blob>) => unknown
+  export const clipboard: {
+    writeText(text: string): void
+    write(items: unknown[]): Promise<void>
   }
   export interface BrowserWindowConstructor {
     new(options?: Record<string, unknown>): BrowserWindow

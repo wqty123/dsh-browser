@@ -20,18 +20,18 @@ import vm from 'node:vm'
  * instead of in the user's browser window.
  */
 
-const HOST_MAIN = fileURLToPath(new URL('../lib/browser-electron/host-windows.js', import.meta.url))
+const TOOLBAR_PAGE = fileURLToPath(new URL('../lib/browser-electron/toolbar-page.js', import.meta.url))
 
 /**
- * Resolve a `const NAME = \`...\`` template literal out of host-windows.js as the
- * string the JS engine would produce. host-windows.js cannot be imported here (it
+ * Resolve a `const NAME = \`...\`` template literal out of toolbar-page.js as the
+ * string the JS engine would produce. toolbar-page.js cannot be imported here (it
  * requires Electron and starts the child-side RPC loop), so the shipped source
  * text is resolved the same way the engine resolves it.
  */
 function readTemplate(source, name) {
   const marker = `const ${name} = \``
   const start = source.indexOf(marker)
-  assert.notEqual(start, -1, `${name} not found in the shipped lib/browser-electron/host-windows.js`)
+  assert.notEqual(start, -1, `${name} not found in the shipped lib/browser-electron/toolbar-page.js`)
   const from = start + marker.length
   const end = source.indexOf('`', from)
   assert.notEqual(end, -1, `${name} template literal is unterminated`)
@@ -42,7 +42,7 @@ function readTemplate(source, name) {
   return new Function(`return \`${raw}\``)()
 }
 
-const HOST_MAIN_SOURCE = readFileSync(HOST_MAIN, 'utf8')
+const HOST_MAIN_SOURCE = readFileSync(TOOLBAR_PAGE, 'utf8')
 const TOOLBAR_PRELOAD = readTemplate(HOST_MAIN_SOURCE, 'TOOLBAR_PRELOAD')
 const TOOLBAR_HTML = readTemplate(HOST_MAIN_SOURCE, 'TOOLBAR_HTML')
 
@@ -190,6 +190,7 @@ function startToolbar({ restrictedGlobals = [...new Set([...EXPOSED_GLOBALS, ...
     onTabs: cb => { bridge.tabsHandler = cb },
     onError: cb => { bridge.errorHandler = cb },
     onBanner: cb => { bridge.bannerHandler = cb },
+    onFind: cb => { bridge.findHandler = cb },
   }
 
   const sandbox = {
@@ -418,4 +419,33 @@ test('loading state turns reload into stop and audio icons toggle mute', () => {
   })
   assert.equal(reload.textContent, '⟳')
   assert.equal(reload.title, 'Reload')
+})
+
+test('find bar actions, middle-click close and favicons use the tab strip contract', () => {
+  const page = startToolbar()
+  assert.equal(typeof page.bridge.findHandler, 'function', 'find-state updates must be subscribed')
+  page.bridge.findHandler({ open: true, query: 'browser', matches: 12, activeMatch: 3 })
+  assert.equal(page.element('findinput').value, 'browser')
+  assert.equal(page.element('findcount').textContent, '3/12')
+
+  const findinput = page.element('findinput')
+  findinput.value = 'find me'
+  findinput.fire('input')
+  assert.deepEqual(page.actions.at(-1), { action: 'find-query', payload: { query: 'find me' } })
+  findinput.fire('keydown', { key: 'Enter', shiftKey: true })
+  assert.deepEqual(page.actions.at(-1), { action: 'find-step', payload: { backward: true } })
+  findinput.fire('keydown', { key: 'Escape' })
+  assert.deepEqual(page.actions.at(-1), { action: 'find-close', payload: {} })
+
+  page.bridge.tabsHandler({
+    tabs: [{ viewId: 'v1', title: 'First', url: 'https://first.test/', active: true, favicon: 'https://first.test/favicon.ico' }],
+    history: [],
+  })
+  const tab = page.element('strip').children[0]
+  assert.equal(tab.children[2].tagName, 'img')
+  assert.equal(tab.children[2].src, 'https://first.test/favicon.ico')
+  assert.equal(typeof tab.onauxclick, 'function')
+  tab.onauxclick({ button: 1, preventDefault: () => { tab.defaultPrevented = true } })
+  assert.deepEqual(page.actions.at(-1), { action: 'close', payload: { viewId: 'v1' } })
+  assert.equal(tab.defaultPrevented, true)
 })

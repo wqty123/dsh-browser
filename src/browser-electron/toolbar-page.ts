@@ -1,0 +1,435 @@
+/**
+ * Toolbar page assets for the self-hosted Electron browser. Kept out of the
+ * window manager because the inline DOM script is large and independently
+ * testable.
+ * @module dsh-browser/browser-electron/toolbar-page
+ */
+
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+export const TOOLBAR_PRELOAD = `const { contextBridge, ipcRenderer } = require('electron')
+contextBridge.exposeInMainWorld('bridge', {
+  post: (action, payload) => ipcRenderer.send('toolbar-action', action, payload),
+  onTabs: cb => ipcRenderer.on('tabs', (_e, payload) => cb(payload)),
+  onDownloads: cb => ipcRenderer.on('downloads', (_e, payload) => cb(payload)),
+  onError: cb => ipcRenderer.on('user-action-error', (_e, text) => cb(text)),
+  onBanner: cb => ipcRenderer.on('credential-banner', (_e, payload) => cb(payload)),
+  onFind: cb => ipcRenderer.on('find-state', (_e, state) => cb(state)),
+})
+ipcRenderer.on('focus-address', () => {
+  const el = document.getElementById('addr')
+  if (el) { el.focus(); el.select() }
+})
+ipcRenderer.on('focus-find', () => {
+  const el = document.getElementById('findinput')
+  if (el) { el.focus(); el.select() }
+})
+`
+
+
+export const TOOLBAR_HTML = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; font-family: system-ui, "Segoe UI", sans-serif; font-size: 12px; }
+body { display: flex; flex-direction: column; background: #2b2d31; color: #e8e8e8; position: relative; }
+#loadbar { position: absolute; left: 0; top: 0; width: 0; height: 2px; background: #59a8ff; opacity: 0; z-index: 4; transition: opacity .15s; }
+#loadbar.on { opacity: 1; width: 100%; animation: loadslide 1s linear infinite; }
+@keyframes loadslide { from { transform: translateX(-100%) scaleX(.35); } to { transform: translateX(100%) scaleX(.35); } }
+.nav { display: flex; align-items: center; gap: 4px; padding: 4px 6px; height: 32px; position: relative; z-index: 2; }
+button.tool { background: transparent; border: none; color: inherit; width: 28px; height: 24px; border-radius: 4px; cursor: pointer; font-size: 13px; line-height: 1; flex: 0 0 auto; }
+button.tool:hover { background: rgba(255,255,255,.12); }
+.addrwrap { flex: 1; min-width: 0; position: relative; height: 24px; }
+#addr { width: 100%; min-width: 0; height: 24px; border: 1px solid rgba(255,255,255,.18); border-radius: 12px; background: rgba(255,255,255,.08); color: inherit; padding: 0 12px; font-size: 12px; outline: none; }
+#suggest { display: none; position: absolute; left: 0; right: 0; top: 27px; z-index: 8; overflow: hidden; border: 1px solid rgba(255,255,255,.16); border-radius: 7px; background: #202226; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+#suggest.open { display: block; }
+.srow { padding: 3px 9px; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.srow .st, .srow .su { display: inline; }
+.srow .su { margin-left: 7px; }
+.srow.active, .srow:hover { background: rgba(255,255,255,.13); }
+.srow .st { font-size: 12px; }
+.srow .su { color: #9ca7b8; font-size: 10px; overflow: hidden; text-overflow: ellipsis; }
+#addr:focus { border-color: #4a90d9; background: rgba(255,255,255,.14); }
+#newtab { font-size: 15px; }
+.strip { display: flex; align-items: stretch; gap: 2px; padding: 0 6px 4px; height: 30px; overflow-x: auto; }
+.strip::-webkit-scrollbar { height: 4px; }
+.tab { display: flex; align-items: center; gap: 6px; max-width: 180px; min-width: 90px; height: 24px; padding: 0 4px 0 10px; border-radius: 6px; background: rgba(255,255,255,.06); cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
+.tab:hover { background: rgba(255,255,255,.12); }
+.tab.active { background: #3d4148; }
+.tab .tt { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.tab .x { width: 15px; height: 15px; border-radius: 3px; text-align: center; line-height: 15px; font-size: 10px; flex: 0 0 auto; }
+.tab .x:hover { background: rgba(255,255,255,.25); }
+.tab .audio { width: 16px; height: 16px; border-radius: 3px; text-align: center; line-height: 16px; font-size: 11px; flex: 0 0 auto; }
+.tab .audio:hover { background: rgba(255,255,255,.25); }
+#dls { position: absolute; right: 8px; bottom: 4px; z-index: 7; display: none; max-width: 300px; padding: 5px 7px; border: 1px solid rgba(255,255,255,.16); border-radius: 6px; background: #202226; box-shadow: 0 5px 18px rgba(0,0,0,.4); font-size: 11px; }
+#dls.open { display: flex; align-items: center; gap: 7px; }
+#dls .dname { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dls button { border: 0; border-radius: 4px; background: #3c6ea8; color: white; padding: 2px 6px; font-size: 10px; cursor: pointer; }
+#err { height: 0; overflow: hidden; font-size: 11px; color: #ff9090; padding: 0 8px; transition: height .15s; }
+#err.show { height: 17px; }
+#banner { display: none; align-items: center; gap: 6px; padding: 3px 8px; font-size: 11px; background: rgba(74,144,217,.16); }
+#banner.show { display: flex; }
+#banner .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#banner button { background: rgba(255,255,255,.14); border: none; color: inherit; border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 11px; }
+#banner button:hover { background: rgba(255,255,255,.28); }
+#findbar { display: none; position: absolute; right: 8px; top: 33px; z-index: 9; align-items: center; gap: 3px; height: 28px; padding: 2px 4px; border: 1px solid rgba(255,255,255,.18); border-radius: 7px; background: #202226; box-shadow: 0 7px 22px rgba(0,0,0,.48); }
+#findbar.open { display: flex; }
+#findinput { width: 170px; height: 22px; border: 1px solid rgba(255,255,255,.16); border-radius: 5px; background: rgba(255,255,255,.08); color: inherit; padding: 0 7px; font-size: 12px; outline: none; }
+#findinput:focus { border-color: #4a90d9; }
+#findcount { min-width: 38px; color: #9ca7b8; text-align: center; font-size: 11px; }
+#findbar button { width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font-size: 12px; }
+#findbar button:hover { background: rgba(255,255,255,.12); }
+.tab .favicon { width: 14px; height: 14px; flex: 0 0 auto; order: -1; border-radius: 2px; }
+</style>
+</head>
+<body>
+  <div id="loadbar"></div>
+  <div class="nav">
+    <button class="tool" id="back" title="Back">&#9664;</button>
+    <button class="tool" id="fwd" title="Forward">&#9654;</button>
+    <button class="tool" id="reload" title="Reload">&#10227;</button>
+    <div class="addrwrap"><input id="addr" placeholder="Search or enter address" spellcheck="false"><div id="suggest"></div></div>
+    <button class="tool" id="fillkey" title="Fill saved sign-in">&#128273;</button>
+    <button class="tool" id="newtab" title="New tab">&#43;</button>
+  </div>
+  <div id="findbar">
+    <input id="findinput" placeholder="Find in page" spellcheck="false">
+    <span id="findcount">0/0</span>
+    <button id="findprev" title="Previous match">&#9650;</button>
+    <button id="findnext" title="Next match">&#9660;</button>
+    <button id="findclose" title="Close find">&#10005;</button>
+  </div>
+  <div id="banner"><span class="text" id="bannertext"></span><button id="bannerok"></button><button id="bannerno">Not now</button></div>
+  <div class="strip" id="strip"></div>
+  <div id="dls"></div>
+  <div id="err"></div>
+<script>
+// The body runs inside an IIFE on purpose. The preload above exposes
+// window.bridge via contextBridge.exposeInMainWorld(), which installs a
+// NON-CONFIGURABLE global property. A top-level const/let named bridge here
+// would hit HasRestrictedGlobalProperty and throw a SyntaxError at PARSE time
+// — an early error, so the whole script is discarded: nothing gets bound, the
+// address bar and nav buttons go silently dead, and the user sees no error.
+// Function scope sidesteps that check (the tb name below stops the collision
+// from returning by habit) and keeps these bindings off the page global.
+// Keep this block free of backticks — it lives inside a TS template literal.
+(() => {
+const tb = window.bridge
+const addr = document.getElementById('addr')
+const strip = document.getElementById('strip')
+const errBox = document.getElementById('err')
+const suggest = document.getElementById('suggest')
+const loadbar = document.getElementById('loadbar')
+const dls = document.getElementById('dls')
+const reloadBtn = document.getElementById('reload')
+const findbar = document.getElementById('findbar')
+const findinput = document.getElementById('findinput')
+const findcount = document.getElementById('findcount')
+let showErrT = 0
+let historyEntries = []
+let suggestions = []
+let suggestIndex = -1
+let suggestOpen = false
+let activeLoading = false
+let activeViewId = ''
+let downloadHideT = 0
+function showErr(text) {
+  errBox.textContent = String(text)
+  errBox.classList.add('show')
+  clearTimeout(showErrT)
+  showErrT = setTimeout(() => errBox.classList.remove('show'), 5000)
+}
+function post(action, payload) { tb.post(action, payload || {}) }
+function selectAddress() {
+  if (typeof addr.focus === 'function') addr.focus()
+  if (typeof addr.select === 'function') addr.select()
+}
+function renderFindState(state) {
+  const value = state || {}
+  const query = String(value.query || '')
+  if (findinput.value !== query) findinput.value = query
+  const matches = Number(value.matches || 0)
+  const active = Number(value.activeMatch || 0)
+  findcount.textContent = matches > 0 ? String(active) + '/' + String(matches) : '0/0'
+  if (value.open === true) findbar.classList.add('open')
+  else findbar.classList.remove('open')
+}
+function closeFindBar() {
+  renderFindState({ open: false, query: '', matches: 0, activeMatch: 0 })
+  post('find-close')
+}
+function rankHistory(query) {
+  const q = String(query || '').trim().toLowerCase()
+  if (q === '') return []
+  const seen = {}
+  const rows = []
+  for (const entry of historyEntries) {
+    const url = String(entry && entry.url || '')
+    if (url === '' || seen[url]) continue
+    seen[url] = true
+    const title = String(entry && entry.title || '')
+    const ul = url.toLowerCase()
+    const tl = title.toLowerCase()
+    const bare = ul.replace(new RegExp('^https?://'), '')
+    let host = bare
+    try { host = new URL(url).hostname.toLowerCase() } catch (error) {}
+    let score = 0
+    if (ul.indexOf(q) === 0) score = 120
+    else if (bare.indexOf(q) === 0) score = 110
+    else if (host.indexOf(q) === 0) score = 100
+    else if (tl.indexOf(q) === 0) score = 80
+    else if (tl.indexOf(q) !== -1) score = 45
+    else if (bare.indexOf(q) !== -1) score = 25
+    if (score > 0) rows.push({ url: url, title: title, score: score })
+  }
+  rows.sort((a, b) => b.score - a.score)
+  return rows.slice(0, 8)
+}
+function hideSuggestions() {
+  const wasOpen = suggestOpen
+  suggestOpen = false
+  suggestIndex = -1
+  suggestions = []
+  suggest.classList.remove('open')
+  suggest.textContent = ''
+  if (wasOpen) post('autocomplete-overlay', { open: false })
+}
+function chooseSuggestion(row) {
+  if (!row) return
+  addr.value = row.url
+  hideSuggestions()
+  post('navigate', { url: row.url })
+  addr.blur()
+}
+function renderSuggestions() {
+  suggestions = rankHistory(addr.value)
+  suggestIndex = -1
+  suggest.textContent = ''
+  if (suggestions.length === 0) { hideSuggestions(); return }
+  if (!suggestOpen) {
+    suggestOpen = true
+    post('autocomplete-overlay', { open: true })
+  }
+  for (const row of suggestions) {
+    const el = document.createElement('div')
+    el.className = 'srow'
+    const st = document.createElement('div')
+    st.className = 'st'
+    st.textContent = row.title !== '' ? row.title : row.url
+    const su = document.createElement('div')
+    su.className = 'su'
+    su.textContent = row.url
+    el.appendChild(st)
+    el.appendChild(su)
+    el.onmousedown = e => {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault()
+      chooseSuggestion(row)
+    }
+    suggest.appendChild(el)
+  }
+  suggest.classList.add('open')
+}
+function markSuggestion() {
+  for (let i = 0; i < suggest.children.length; i += 1) {
+    suggest.children[i].className = 'srow' + (i === suggestIndex ? ' active' : '')
+  }
+}
+document.getElementById('back').onclick = () => post('back')
+document.getElementById('fwd').onclick = () => post('forward')
+document.getElementById('reload').onclick = () => post(activeLoading ? 'stop' : 'reload', activeLoading && activeViewId !== '' ? { viewId: activeViewId } : {})
+document.getElementById('findprev').onclick = () => post('find-step', { backward: true })
+document.getElementById('findnext').onclick = () => post('find-step', {})
+document.getElementById('findclose').onclick = closeFindBar
+findinput.addEventListener('input', () => post('find-query', { query: findinput.value }))
+findinput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    if (typeof e.preventDefault === 'function') e.preventDefault()
+    post('find-step', { backward: e.shiftKey === true })
+  }
+  if (e.key === 'Escape') {
+    if (typeof e.preventDefault === 'function') e.preventDefault()
+    closeFindBar()
+  }
+})
+document.getElementById('newtab').onclick = () => {
+  const v = addr.value.trim()
+  post('new-tab', v !== '' ? { url: v } : {})
+  addr.value = ''
+  hideSuggestions()
+}
+addr.addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229) return
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (suggestions.length > 0) {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault()
+      suggestIndex = e.key === 'ArrowDown'
+        ? (suggestIndex + 1) % suggestions.length
+        : (suggestIndex <= 0 ? suggestions.length - 1 : suggestIndex - 1)
+      markSuggestion()
+    }
+    return
+  }
+  if (e.key === 'Escape') { hideSuggestions(); return }
+  if (e.key === 'Enter') {
+    if (suggestIndex >= 0 && suggestions[suggestIndex]) { chooseSuggestion(suggestions[suggestIndex]); return }
+    const v = addr.value.trim()
+    if (v !== '') { post('navigate', { url: v }); addr.blur(); hideSuggestions() }
+  }
+})
+addr.addEventListener('input', renderSuggestions)
+addr.addEventListener('focus', selectAddress)
+addr.addEventListener('click', selectAddress)
+addr.addEventListener('blur', () => setTimeout(hideSuggestions, 120))
+if (typeof document.addEventListener === 'function') {
+  document.addEventListener('keydown', e => {
+    const key = String(e.key || '').toLowerCase()
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === 'l') {
+      if (typeof e.preventDefault === 'function') e.preventDefault()
+      selectAddress()
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === 'f') {
+      if (typeof e.preventDefault === 'function') e.preventDefault()
+      post('find-open')
+    }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && key === 't') {
+      if (typeof e.preventDefault === 'function') e.preventDefault()
+      post('reopen-closed-tab')
+    }
+  })
+}
+tb.onTabs(payload => {
+  const tabs = (payload && payload.tabs) || []
+  historyEntries = (payload && payload.history) || []
+  strip.textContent = ''
+  for (const t of tabs) {
+    const el = document.createElement('div')
+    el.className = 'tab' + (t.active ? ' active' : '')
+    const tt = document.createElement('span')
+    tt.className = 'tt'
+    tt.textContent = (t.title && t.title !== '') ? t.title : ((t.url && t.url !== '' && t.url !== 'about:blank') ? t.url : 'New tab')
+    tt.title = t.url || ''
+    el.appendChild(tt)
+    if (t.audible || t.muted) {
+      const audio = document.createElement('span')
+      audio.className = 'audio'
+      audio.textContent = t.muted ? '\\u{1f507}' : '\\u{1f50a}'
+      audio.title = t.muted ? 'Unmute tab' : 'Mute tab'
+      audio.onclick = e => { e.stopPropagation(); post('toggle-mute', { viewId: t.viewId }) }
+      el.appendChild(audio)
+    }
+    const x = document.createElement('span')
+    x.className = 'x'
+    x.textContent = '\\u2715'
+    x.onclick = e => { e.stopPropagation(); post('close', { viewId: t.viewId }) }
+    el.appendChild(x)
+    if (t.favicon) {
+      const favicon = document.createElement('img')
+      favicon.className = 'favicon'
+      favicon.src = t.favicon
+      favicon.alt = ''
+      el.appendChild(favicon)
+    }
+    el.onclick = () => post('activate', { viewId: t.viewId })
+    el.onauxclick = e => {
+      if (e && e.button === 1) {
+        if (typeof e.preventDefault === 'function') e.preventDefault()
+        post('close', { viewId: t.viewId })
+      }
+    }
+    strip.appendChild(el)
+  }
+  const act = tabs.find(t => t.active)
+  activeViewId = act && act.viewId ? String(act.viewId) : ''
+  activeLoading = !!(act && act.loading)
+  reloadBtn.textContent = activeLoading ? '\\u00d7' : '\\u27f3'
+  reloadBtn.title = activeLoading ? 'Stop loading' : 'Reload'
+  if (activeLoading) loadbar.classList.add('on')
+  else loadbar.classList.remove('on')
+  if (act && document.activeElement !== addr) addr.value = act.url || ''
+})
+if (tb.onDownloads) tb.onDownloads(payload => {
+  const rows = (payload && payload.downloads) || []
+  const row = rows.find(d => d.state === 'progressing') || rows[0]
+  dls.textContent = ''
+  clearTimeout(downloadHideT)
+  downloadHideT = 0
+  if (!row) { dls.classList.remove('open'); return }
+  const name = document.createElement('span')
+  name.className = 'dname'
+  name.textContent = row.filename || 'download'
+  const state = document.createElement('span')
+  const total = Number(row.total || 0)
+  const received = Number(row.received || 0)
+  state.textContent = row.state === 'completed'
+    ? 'done'
+    : row.state === 'progressing' && total > 0
+      ? Math.floor(received * 100 / total) + '%'
+      : row.state === 'progressing'
+        ? Math.max(0, Math.floor(received / 1024)) + ' KB'
+        : String(row.state || '')
+  dls.appendChild(name)
+  dls.appendChild(state)
+  if (row.state === 'completed' && row.path) {
+    const show = document.createElement('button')
+    show.textContent = 'Show in folder'
+    show.onclick = () => post('show-download', { path: row.path })
+    dls.appendChild(show)
+  }
+  dls.classList.add('open')
+  if (!rows.some(d => d.state === 'progressing')) {
+    downloadHideT = setTimeout(() => dls.classList.remove('open'), row.state === 'completed' ? 8000 : 5000)
+  }
+})
+document.getElementById('fillkey').onclick = () => post('credential-fill')
+const bannerBox = document.getElementById('banner')
+const bannerText = document.getElementById('bannertext')
+const bannerOk = document.getElementById('bannerok')
+let bannerId = ''
+if (tb.onBanner) tb.onBanner(payload => {
+  if (!payload || typeof payload.id !== 'string') {
+    bannerId = ''
+    bannerBox.classList.remove('show')
+    return
+  }
+  bannerId = payload.id
+  const origin = String(payload.origin || '')
+  const username = String(payload.username || '')
+  if (payload.kind === 'update') {
+    bannerText.textContent = 'Update the saved password for ' + username + ' on ' + origin + '?'
+    bannerOk.textContent = 'Update'
+  } else if (payload.kind === 'otpauth') {
+    bannerText.textContent = 'Attach two-factor codes to the saved login for ' + origin + '?'
+    bannerOk.textContent = 'Attach 2FA'
+  } else {
+    bannerText.textContent = 'Save the password for ' + username + ' on ' + origin + '?'
+    bannerOk.textContent = 'Save'
+  }
+  bannerBox.classList.add('show')
+})
+bannerOk.onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'confirm' }) }
+document.getElementById('bannerno').onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'dismiss' }) }
+tb.onError(text => showErr(text))
+if (tb.onFind) tb.onFind(renderFindState)
+})()
+</script>
+</body>
+</html>
+`
+
+/** Temp dir for the toolbar files; written once per process. */
+export const TOOLBAR_DIR = join(tmpdir(), `dsh-browser-toolbar-${process.pid}`)
+let toolbarFilesReady = false
+
+/** Write the toolbar's html + preload to disk once. */
+export function ensureToolbarFiles(): void {
+  if (toolbarFilesReady) return
+  toolbarFilesReady = true
+  mkdirSync(TOOLBAR_DIR, { recursive: true })
+  writeFileSync(join(TOOLBAR_DIR, 'preload.js'), TOOLBAR_PRELOAD)
+  writeFileSync(join(TOOLBAR_DIR, 'toolbar.html'), TOOLBAR_HTML)
+}

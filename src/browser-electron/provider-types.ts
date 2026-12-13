@@ -226,9 +226,9 @@ export type BrowserUserAction =
   | { readonly type: 'newTab'; readonly windowId: string; readonly url?: string }
   | { readonly type: 'activateTab'; readonly windowId: string; readonly viewId: string }
   | { readonly type: 'closeTab'; readonly windowId: string; readonly viewId: string }
-  | { readonly type: 'back'; readonly windowId: string }
-  | { readonly type: 'forward'; readonly windowId: string }
-  | { readonly type: 'reload'; readonly windowId: string }
+  | { readonly type: 'back'; readonly windowId: string; readonly viewId?: string }
+  | { readonly type: 'forward'; readonly windowId: string; readonly viewId?: string }
+  | { readonly type: 'reload'; readonly windowId: string; readonly viewId?: string }
   | {
     readonly type: 'capture-reference'
     readonly windowId: string

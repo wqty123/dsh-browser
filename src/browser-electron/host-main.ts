@@ -6,10 +6,14 @@ import {
   FOCUS_SETTLE_MS,
   layoutWindow,
   normalizeUrl,
+  noteFindResult,
   primeRenderer,
   reply,
   RENDERER_PRIME_TIMEOUT_MS,
   revealViewInWindow,
+  recordClosedTab,
+  refreshFindInWindow,
+  forgetTabState,
   scheduleWindowClose,
   sendUserAction,
   setCredentialToolbarHandler,
@@ -27,6 +31,8 @@ import {
   updateWindowTitle,
   windows,
   windowFor,
+  tabTargetForContents,
+  windowIdForContents,
   windowOfView,
   wireAddressShortcut,
   wireFocusRouting,
@@ -72,7 +78,6 @@ import {
 import {
   overlayScript,
   overlayDisposeScript,
-  referenceMenuTemplate,
   standaloneScript,
   REFERENCE_INTENT_CHANNEL,
   MAX_REFERENCE_COMMENT,
@@ -93,7 +98,10 @@ import { CdpNetworkBuffer, CDP_NETWORK_ENABLE_PARAMS } from './cdp-network-buffe
 import { ElectronStabilityRuntime, type StabilityBrowserWindow, type StabilityEvent, type StabilityHostWindow, type StabilityWebContents } from './host-stability-runtime.ts'
 import { HistoryStore, visitedHistoryPath } from '../host/history-store.ts'
 import { SettingsStore, settingsPath } from '../host/settings-store.ts'
-import { upsertDownloadToast, type DownloadToastItem } from './download-toast.ts'
+import { attachDownloadToast } from './host-downloads.ts'
+import { permissionDecision } from './permission-policy.ts'
+import { zoomLevelAfter } from './zoom-policy.ts'
+import { attachBrowserContextMenu } from './host-context-menu.ts'
 
 const networkHistory = new CdpNetworkBuffer()
 const toolbarHistoryStore = new HistoryStore()
@@ -118,13 +126,15 @@ try {
   })
   watcher.on('error', () => { /* autocomplete falls back to the tab-event snapshots */ })
 } catch { /* history autocomplete still refreshes on tab events */ }
-const downloadToastRowsByWindow = new Map<string, DownloadToastItem[]>()
-let downloadToastSeq = 0
 
 const stability = new ElectronStabilityRuntime({
   dialog,
   shell,
   sendUserAction,
+  interactiveTabClosed(windowId, viewId, url) {
+    const win = windows.get(windowId)
+    if (win?.views.has(viewId) === true) recordClosedTab(win, url)
+  },
   log: line => process.stderr.write(`[dsh-browser host] ${line}\n`),
 })
 
@@ -300,6 +310,7 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         // changes (navigations, title updates).
         view.webContents.on('page-title-updated', () => { updateWindowTitle(win, viewId, undefined); syncToolbar(win) })
         view.webContents.on('did-navigate', () => {
+          win.favicons.delete(viewId)
           // The renderer process was just replaced: mark the view so the next
           // show forces a fresh display surface (see showViewInWindow).
           const current = win.views.get(viewId)
@@ -309,9 +320,22 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         })
         view.webContents.on('did-navigate-in-page', () => syncToolbar(win))
         view.webContents.on('did-start-loading', () => syncToolbar(win))
-        view.webContents.on('did-stop-loading', () => syncToolbar(win))
+        view.webContents.on('did-stop-loading', () => {
+          if (win.visibleViewId === viewId) refreshFindInWindow(win)
+          syncToolbar(win)
+        })
         view.webContents.on('media-started-playing', () => syncToolbar(win))
         view.webContents.on('media-paused', () => syncToolbar(win))
+        view.webContents.on('page-favicon-updated', (_event, favicons) => {
+          const icon = Array.isArray(favicons) ? favicons.find(item => typeof item === 'string' && item !== '') : undefined
+          if (typeof icon === 'string') {
+            win.favicons.set(viewId, icon)
+            syncToolbar(win)
+          }
+        })
+        view.webContents.on('found-in-page', (_event, result) => {
+          noteFindResult(win, viewId, result as { requestId?: unknown; matches?: unknown; activeMatchOrdinal?: unknown })
+        })
         wireFocusRouting(win, view, viewId)
         wireAddressShortcut(win, view)
         const first = win.views.size === 1
@@ -331,7 +355,9 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         const win = windowOfView(viewId)
         if (win !== undefined) {
           const entry = win.views.get(viewId)
+          try { recordClosedTab(win, entry?.webContentsView.webContents.getURL()) } catch { /* already destroyed */ }
           win.views.delete(viewId)
+          forgetTabState(win, viewId)
           if (win.visibleViewId === viewId) win.visibleViewId = undefined
           try { entry?.webContentsView.webContents.debugger.detach() } catch { /* already detached */ }
           try { entry?.webContentsView.webContents.close() } catch { /* destroyed */ }
@@ -705,67 +731,55 @@ try {
     intent: payload => ipcRenderer.send('dsh-reference-intent', payload),
   })
 } catch (error) { /* another preload already owns this name */ }
+let zoomWheelCarry = 0
+let zoomWheelAt = 0
+window.addEventListener('wheel', event => {
+  if (event.isTrusted !== true) return
+  if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+    event.preventDefault()
+    // Wheel input is high-resolution on touchpads: aggregate one browser zoom
+    // step per conventional notch instead of jumping several levels per swipe.
+    const unit = event.deltaMode === 1 ? 100 / 3 : event.deltaMode === 2 ? (window.innerHeight || 800) : 1
+    const delta = event.deltaY * unit
+    const now = Date.now()
+    if (now - zoomWheelAt > 250 || Math.sign(delta) !== Math.sign(zoomWheelCarry)) zoomWheelCarry = 0
+    zoomWheelAt = now
+    zoomWheelCarry += delta
+    if (Math.abs(zoomWheelCarry) >= 100) {
+      const deltaY = zoomWheelCarry
+      zoomWheelCarry = 0
+      ipcRenderer.send('dsh-browser-zoom', { deltaY })
+    }
+  }
+}, { capture: true, passive: false })
 `
 const REFERENCE_PRELOAD_PATH = join(TOOLBAR_DIR, 'reference-preload.js')
 
 function isToolbarContents(contents: import('electron').WebContents): boolean {
-  try { return contents.getURL().endsWith('/toolbar.html') } catch { return false }
-}
-
-/** Find the session/window id whose view owns these webContents. */
-function windowIdForContents(contents: import('electron').WebContents): string | undefined {
-  for (const [key, win] of windows) {
-    for (const entry of win.views.values()) {
-      try {
-        if (entry.webContentsView.webContents === contents) return key
-      } catch { /* view was destroyed mid-iteration */ }
-    }
+  for (const win of windows.values()) {
+    try {
+      if (win.toolbarView?.webContents === contents) return true
+    } catch { /* toolbar gone */ }
   }
-  return undefined
+  return false
 }
 
 /** Install the single merged context menu and the resident selection entry. */
 function attachReferenceEntry(contents: import('electron').WebContents): void {
   if (isToolbarContents(contents)) return
-  contents.on('context-menu', (_event, params) => {
-    const windowId = windowIdForContents(contents)
-    if (windowId === undefined) return
-    // The browser's ordinary edit items are kept in the SAME menu, so no second
-    // adapter can pop another one over it (design §3.1:59). The real params
-    // decide which reference actions exist, and the target travels with the
-    // action so a collapsed selection cannot change what was clicked (§3.2/§3.3).
-    const hasSelection = typeof params.selectionText === 'string' && params.selectionText.trim() !== ''
-    const mediaType = typeof params.mediaType === 'string' ? params.mediaType : undefined
-    const template = referenceMenuTemplate({
-      hasSelection,
-      ...mediaType !== undefined ? { mediaType } : {},
-    }).map(item => {
-      if (item.kind === 'separator') return { type: 'separator' as const }
-      if (item.kind === 'role') {
-        if (item.role === undefined) return { type: 'separator' as const }
-        return { role: item.role, label: item.label }
-      }
-      const target = item.target === undefined ? undefined : {
-        kind: item.target,
-        ...item.target === 'image' && typeof params.srcURL === 'string' && params.srcURL !== ''
-          ? { srcUrl: params.srcURL } : {},
-        ...Number.isFinite(params.x) ? { x: params.x } : {},
-        ...Number.isFinite(params.y) ? { y: params.y } : {},
-      }
-      return {
-        id: item.id,
-        label: item.label,
-        click: () => sendUserAction({
-          type: 'capture-reference', windowId, entry: 'native-menu',
-          ...target !== undefined ? { target } : {},
-        }),
-      }
-    })
-    try { Menu.buildFromTemplate(template).popup() } catch (error) {
-      process.stderr.write(`[dsh-browser host] reference menu failed: ${String(error)}\n`)
-    }
-  })
+  attachBrowserContextMenu(contents, tabTargetForContents, isToolbarContents)
   contents.on('ipc-message', (_event, channel, ...args) => {
+    // web-contents-created fires before the toolbar view is assigned to its
+    // window, so re-check identity here; the toolbar must never zoom its own chrome.
+    if (isToolbarContents(contents)) return
+    if (channel === 'dsh-browser-zoom') {
+      const payload = args[0] as { deltaY?: unknown } | undefined
+      if (typeof payload?.deltaY !== 'number' || payload.deltaY === 0) return
+      try {
+        contents.setZoomLevel(zoomLevelAfter(contents.getZoomLevel(), payload.deltaY < 0 ? 'in' : 'out'))
+      } catch { /* contents gone */ }
+      return
+    }
     if (channel !== 'dsh-reference-intent') return
     const intent = args[0] as Record<string, unknown> | undefined
     if (intent === undefined || intent.type !== REFERENCE_INTENT_CHANNEL) return
@@ -823,46 +837,6 @@ export function disposeReferenceEntries(views: Iterable<import('electron').WebCo
   }
 }
 
-/** Wire Chromium downloads into the compact toolbar toast. */
-function attachDownloadToast(): void {
-  session.defaultSession.on('will-download', (_event, item, contents) => {
-    downloadToastSeq += 1
-    const id = `download-${downloadToastSeq}`
-    let windowId = windowIdForContents(contents)
-    if (windowId === undefined && windows.size === 1) windowId = windows.keys().next().value as string | undefined
-    if (windowId === undefined) return
-    const ownerWindowId = windowId
-    const publish = (state: DownloadToastItem['state']): void => {
-      let filename = ''
-      let received = 0
-      let total = 0
-      let path = ''
-      try { filename = item.getFilename() } catch { /* item gone */ }
-      try { received = item.getReceivedBytes() } catch { /* item gone */ }
-      try { total = item.getTotalBytes() } catch { /* item gone */ }
-      try { path = item.getSavePath() } catch { /* item gone */ }
-      const rows = upsertDownloadToast(downloadToastRowsByWindow.get(ownerWindowId) ?? [], {
-        id,
-        filename,
-        state,
-        received,
-        total,
-        ...path !== '' ? { path } : {},
-      })
-      downloadToastRowsByWindow.set(ownerWindowId, rows)
-      const win = windows.get(ownerWindowId)
-      try { win?.toolbarView?.webContents.send('downloads', { downloads: rows }) } catch { /* toolbar gone */ }
-    }
-    publish('progressing')
-    item.on('updated', (_updateEvent, updateState) => {
-      publish(updateState === 'interrupted' ? 'interrupted' : 'progressing')
-    })
-    item.once('done', (_doneEvent, doneState) => {
-      publish(doneState === 'completed' ? 'completed' : doneState === 'cancelled' ? 'cancelled' : 'interrupted')
-    })
-  })
-}
-
 /**
  * Electron entry: connect back to the parent's RPC server (port from
  * `--rpc-port`) and serve line-delimited JSON-RPC. `ELECTRON_RUN_AS_NODE` is
@@ -889,6 +863,10 @@ void app.whenReady().then(() => {
       },
     ]))
   }
+  session.defaultSession.setPermissionCheckHandler((_contents, permission) => permissionDecision(permission) === 'allow')
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
+    callback(permissionDecision(permission) === 'allow')
+  })
   attachDownloadToast()
   // Issue #416: the default session UA carries an `Electron/<version>` token
   // bot walls key on; strip it once, before any view exists, so every request
