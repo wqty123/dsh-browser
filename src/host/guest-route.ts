@@ -18,7 +18,7 @@ import { localGuestCookies } from './guest-cookie-store.ts'
 import { rewriteCss } from './guest-css.ts'
 import { GuestStorage, localGuestStorage } from './guest-storage.ts'
 import { captureBody, pipeCapturedBody, type CapturedBody } from './guest-body.ts'
-import { DocumentPolicyStripStream, decodeHtmlAttribute, stripDocumentPolicies } from './guest-html-stream.ts'
+import { DocumentPolicyStripStream } from './guest-html-stream.ts'
 
 /** Captured at load time so production uses undici's matching fetch while tests mocking globalThis.fetch still work. */
 const defaultGlobalFetch = globalThis.fetch
@@ -101,19 +101,6 @@ function pruneWarmRoots(attempts: Map<string, number>, now: number): void {
     if (oldest === undefined) return
     attempts.delete(oldest)
   }
-}
-
-function warmRootRecently(jar: GuestCookieJar, origin: string): boolean {
-  const attempts = warmRootAttempts.get(jar)
-  const expiresAt = attempts?.get(origin)
-  if (attempts === undefined || expiresAt === undefined) return false
-  if (expiresAt <= Date.now()) {
-    attempts.delete(origin)
-    return false
-  }
-  attempts.delete(origin)
-  attempts.set(origin, expiresAt)
-  return true
 }
 
 function rememberWarmRoot(jar: GuestCookieJar, origin: string, ttlMs: number): void {
@@ -250,7 +237,7 @@ async function fetchVetted(url: URL, init: RequestInit, host: string, ownAddress
 
 class UnsafeGuestTargetError extends Error {}
 
-/** HTML responses larger than this pass through without rewriting. */
+/** CSS responses larger than this pass through without rewriting. HTML documents stream regardless of size. */
 const MAX_REWRITE_BYTES = 4 * 1024 * 1024
 /**
  * Pass-through responses are read this far before headers so small or immediately failing upstream bodies
@@ -258,13 +245,12 @@ const MAX_REWRITE_BYTES = 4 * 1024 * 1024
  */
 const MAX_PASSTHROUGH_PREFETCH_BYTES = 256 * 1024
 const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
-
-/** Only identity bodies have a decoded length before capture; compressed bytes can expand or shrink. */
-function definitelyOverRewriteCap(headers: Headers): boolean {
-  const encoding = headers.get('content-encoding')
-  if (encoding !== null && encoding.trim().toLowerCase() !== 'identity') return false
-  return Number(headers.get('content-length') ?? '0') > MAX_REWRITE_BYTES
-}
+/**
+ * Bytes inspected before a navigation response streams: enough for the anti-bot classifier's own
+ * 64 KB window, small enough that even a slow upstream delays byte one by a fraction of the old
+ * full-document capture. Challenge pages are tiny, so one completing inside this window classifies.
+ */
+const BLOCK_SNIFF_BYTES = 64 * 1024
 
 const UPSTREAM_ERROR_CODES = new Set([
   'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT',
@@ -350,130 +336,10 @@ const DROP_RESPONSE_HEADERS = new Set([
   'cross-origin-resource-policy', 'permissions-policy', 'set-cookie', 'refresh',
 ])
 
-/**
- * Encode a target URL for the proxy prefix.
- * @param target - absolute http(s) URL.
- * @param accessToken - opaque-guest capability to preserve in the rewritten reference.
- * @returns the path the iframe navigates to.
- */
-export function guestPath(target: string, accessToken = ''): string {
-  // The host's route registry only registers EXACT paths, so the target rides in a query parameter
-  // instead of the path. Every rewritten reference keeps the same shape, including the opaque-guest capability.
-  return `${GUEST_ROUTE}?u=${encodeURIComponent(target)}` + (accessToken === '' ? '' : `&${GUEST_ACCESS_PARAM}=${encodeURIComponent(accessToken)}`)
-}
+import { guestPath, guestTarget } from './guest-paths.ts'
+import { DocumentRewriteStream, proxyReference, rewriteDocument } from './guest-html-rewrite.ts'
 
-/**
- * Decode a request path back to a target URL.
- * @param rawUrl - the incoming request URL (path + query).
- * @returns the absolute target, or undefined when the request is not a canonical proxied URL.
- */
-export function guestTarget(rawUrl: string): URL | undefined {
-  const index = rawUrl.indexOf('?')
-  if (index === -1) return undefined
-  const path = rawUrl.slice(0, index)
-  if (path !== GUEST_ROUTE) return undefined
-  let decoded: string
-  try {
-    decoded = new URLSearchParams(rawUrl.slice(index + 1)).get('u') ?? ''
-  } catch {
-    return undefined
-  }
-  if (decoded === '') return undefined
-  try {
-    const url = new URL(decoded)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
-    return url
-  } catch {
-    return undefined
-  }
-}
-
-function escapeAttribute(value: string, quote: string): string {
-  return value.replace(/[&<>"'`=\s]/gu, char => {
-    if (char === '&') return '&amp;'
-    if (char === '<') return '&lt;'
-    if (char === '>') return '&gt;'
-    return quote === '' || char === quote ? `&#${char.codePointAt(0)};` : char
-  })
-}
-
-function proxyReference(raw: string, base: URL, accessToken = ''): string | undefined {
-  const trimmed = raw.trim()
-  if (trimmed === '' || trimmed.startsWith('#')) return undefined
-  try {
-    const absolute = new URL(trimmed, base)
-    if (absolute.protocol !== 'http:' && absolute.protocol !== 'https:') return undefined
-    return guestPath(absolute.href, accessToken)
-  } catch {
-    return undefined
-  }
-}
-
-function downloadReference(rewritten: string | undefined, downloadName: string | undefined): string | undefined {
-  if (rewritten === undefined || downloadName === undefined) return rewritten
-  const url = new URL(rewritten, 'https://guest.invalid')
-  url.searchParams.set(GUEST_DOWNLOAD_PARAM, downloadName)
-  return url.pathname + url.search + url.hash
-}
-
-function tagDownloadName(tag: string): string | undefined {
-  if (!/^<a\b/iu.test(tag)) return undefined
-  for (const attribute of tag.matchAll(/\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu)) {
-    if (attribute[1]?.toLowerCase() === 'download') return decodeHtmlAttribute(attribute[2] ?? attribute[3] ?? attribute[4] ?? '')
-  }
-  return undefined
-}
-
-/**
- * Rewrite one document so its own links and assets stay inside the proxy.
- * @param html - the fetched document.
- * @param base - the original document URL used for relative references.
- * @param accessToken - opaque-guest capability to preserve in every rewritten reference.
- * @returns the rewritten document.
- */
-export function rewriteDocument(html: string, base: URL, accessToken = '', xml = false): string {
-  const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken)
-  const attributes = (tag: string): string => {
-    const isLink = /^<link\b/iu.test(tag)
-    const downloadName = tagDownloadName(tag)
-    return tag.replace(
-      /(\s+)([^\s"'<>/=]+)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+))/gu,
-      (match, space: string, name: string, equals: string, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
-        const value = decodeHtmlAttribute(doubleQuoted ?? singleQuoted ?? bare ?? '')
-        const attribute = name.toLowerCase()
-        if (isLink && attribute === 'integrity') return ''
-        if (attribute === 'crossorigin' && value.trim().toLowerCase() === 'use-credentials') {
-          const quote = singleQuoted === undefined ? '"' : "'"
-          return space + name + equals + quote + 'anonymous' + quote
-        }
-        let next: string | undefined
-        if (['href', 'src', 'poster', 'data-src', 'action'].includes(attribute)) {
-          next = proxied(value)
-          if (attribute === 'href') next = downloadReference(next, downloadName)
-        }
-        else if (attribute === 'srcset') {
-          next = value.split(',').map(part => {
-            const [url, descriptor] = part.trim().split(/\s+/u)
-            const rewritten = url === undefined ? undefined : proxied(url)
-            if (rewritten === undefined) return part.trim()
-            return descriptor === undefined ? rewritten : `${rewritten} ${descriptor}`
-          }).join(', ')
-        } else if (attribute === 'style') next = rewriteCss(value, proxied)
-        if (next === undefined) return match
-        const quote = singleQuoted === undefined ? '"' : "'"
-        return space + name + equals + quote + escapeAttribute(next, quote) + quote
-      },
-    )
-  }
-  return stripDocumentPolicies(html, xml).replace(
-    /<!--[\s\S]*?-->|(<(script|style|textarea|title|xmp|iframe|noembed|noframes)\b(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/\2\s*>|$)|<[a-z][a-z\d:-]*\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu,
-    (markup, open: string | undefined, kind: string | undefined, content: string, close: string) => {
-      if (markup.startsWith('<!--')) return markup
-      if (open === undefined) return attributes(markup)
-      return attributes(open) + (kind?.toLowerCase() === 'style' ? rewriteCss(content, proxied) : content) + close
-    },
-  )
-}
+export { guestPath, guestTarget, rewriteDocument }
 
 /** Relay reference data to the owning app frame, never authenticated API requests. */
 export function relayTag(_sessionId: string): string {
@@ -755,15 +621,9 @@ export async function handleGuest(
       throw error
     } finally { refreshCookies() }
   }
-  // Deep-link warm-up: when directly fetching a page such as `https://host/s?…`, the site sees a first
-  // hit without its cookies, and Baidu returns “security verification”. Fetch the site root first, keep
-  // server-set cookies in our jar, and point Referer at that root; the navigation then becomes normal
-  // same-site navigation. Do this once only when the jar has no cookie for the site and the target is
-  // not the root path, then suppress duplicate warm-ups briefly so a cookie-less site cannot add an RTT
-  // to every navigation.
-  if (safeNavigation && !headers.has('cookie') && target.pathname !== '/' && !headers.has('referer') && !warmRootRecently(cookieJar, target.origin)) {
-    try { await warmRoot() } catch { /* If warm-up fails, send the original request unchanged. */ }
-  }
+  // Deep-link visits used to fetch the site root ahead of every first navigation, adding a full RTT to
+  // sites that never challenge anyone. The anti-bot retry below still warms the root reactively when a
+  // challenge page actually arrives, so a cooperative site costs exactly one upstream request.
   let upstream: Response
   let upstreamCapture: CapturedBody | undefined
   try {
@@ -801,9 +661,8 @@ export async function handleGuest(
     // human-verification classes: pause, fetch the site root to replenish cookies, then retry with the root
     // as Referer. If it still fails, hand the original page upward (in-page detection recommends takeover
     // or another route); network/IP blocks are not retried.
-    if (safeNavigation && target.pathname !== '/' && /^text\/html/iu.test(upstream.headers.get('content-type') ?? '')
-      && !definitelyOverRewriteCap(upstream.headers)) {
-      upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
+    if (safeNavigation && target.pathname !== '/' && /^text\/html/iu.test(upstream.headers.get('content-type') ?? '')) {
+      upstreamCapture = await captureBody(upstream, BLOCK_SNIFF_BYTES, response)
       if (!upstreamCapture.oversized) {
         const probe = Buffer.concat(upstreamCapture.chunks).toString('utf8')
         const verdict = classifyBlock({ status: upstream.status, text: probe.slice(0, 64 * 1024) })
@@ -885,34 +744,31 @@ export async function handleGuest(
     const xmlDocument = /^application\/xhtml\+xml(?:;|$)/iu.test(type)
     const redirect = upstream.status >= 300 && upstream.status < 400
     const rewriteCandidate = !subRequest && htmlDocument && !redirect && REWRITABLE.test(type)
-    if (rewriteCandidate && upstreamCapture === undefined && !definitelyOverRewriteCap(upstream.headers)) upstreamCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
-    if (!rewriteCandidate || upstreamCapture === undefined || upstreamCapture.oversized) {
+    if (!rewriteCandidate) {
       upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
       writeHead(upstream.status, Object.fromEntries(out))
       const transform = htmlDocument ? new DocumentPolicyStripStream(xmlDocument) : undefined
       await pipeCapturedBody(upstreamCapture, response, transform)
       return
     }
-    const raw = Buffer.concat(upstreamCapture.chunks).toString('utf8')
     // Fetch metadata is browser-controlled: scripts must not fetch another site's storage capability.
     const context = query.get('storage-context') ?? randomUUID()
     const storageConfig = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
       && /^[\w:-]{16,128}$/u.test(context)
       ? { token: (storage ?? localGuestStorage()).issue(target.origin, context), context, cookies: cookieJar.getDocumentCookie(target), accessToken } : undefined
     const runtime = '<script data-dsh-guest-runtime="1">' + guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken) + '</script>'
-    let body = rewriteDocument(raw, target, accessToken, xmlDocument)
-    if (/<head\b[^>]*>/iu.test(body)) body = body.replace(/<head\b[^>]*>/iu, match => match + runtime)
-    else if (/<html\b[^>]*>/iu.test(body)) body = body.replace(/<html\b[^>]*>/iu, match => match + '<head>' + runtime + '</head>')
-    else body = runtime + body
     const tail = '\n' + overlayScript + '\n' + relayTag(session)
-    body = /<\/body\s*>/iu.test(body) ? body.replace(/<\/body\s*>/iu, match => tail + match) : body + tail
     out.delete('etag')
     out.delete('content-md5')
     out.set('content-type', type)
     out.delete('last-modified')
     out.set('cache-control', 'no-store')
     writeHead(upstream.status, Object.fromEntries(out))
-    response.end(body)
+    // Documents of any size stream through the rewriter: sniffed bytes go first, the live reader
+    // follows, and byte one leaves as soon as the (small) classification window is in.
+    upstreamCapture ??= { chunks: [], oversized: true, reader: upstream.body.getReader() }
+    const transform = new DocumentRewriteStream({ base: target, accessToken, xml: xmlDocument, headInsert: runtime, bodyTail: tail })
+    await pipeCapturedBody(upstreamCapture, response, transform)
   } catch (error) {
     failUpstream('response', error)
   }

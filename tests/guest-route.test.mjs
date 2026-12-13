@@ -4,6 +4,7 @@ import { createServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { promises as dns } from 'node:dns'
 import { handleGuest, guestPath, rewriteDocument, fetchGuestResource } from '../src/host/guest-route.ts'
+import { DocumentRewriteStream } from '../src/host/guest-html-rewrite.ts'
 import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
 import { loadGuestCookies } from '../src/host/guest-cookie-store.ts'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -469,14 +470,14 @@ for (const failure of ['corrupt', 'invalid-entry', 'unreadable']) {
     cookieJar = loadGuestCookies(directory)
     const account = await call(guestPath('https://ordinary.example/account'))
     assert.equal(account.status, 200)
-    assert.equal(JSON.parse(account.body).headers.cookie, failure === 'invalid-entry' ? 'VALID=yes' : failure === 'unreadable' ? undefined : 'VISITED=root')
+    assert.equal(JSON.parse(account.body).headers.cookie, failure === 'invalid-entry' ? 'VALID=yes' : undefined)
     if (failure === 'unreadable') {
       rmSync(file, { recursive: true })
       const login = await call(guestPath('https://ordinary.example/persistent-login'), { method: 'POST' })
       assert.equal(login.status, 303)
     }
     const saved = JSON.parse(readFileSync(file, 'utf8'))
-    assert.equal(saved.cookies.length, failure === 'unreadable' ? 2 : 1, 'writes made while storage was unusable remain memory-only; only the new explicit login is persisted')
+    assert.equal(saved.cookies.length, failure === 'unreadable' ? 2 : failure === 'invalid-entry' ? 1 : 0, 'writes made while storage was unusable remain memory-only; only the new explicit login is persisted')
     if (failure === 'invalid-entry') assert.equal(saved.cookies[0].origin, 'https://ordinary.example')
     assert.equal(readFileSync(file, 'utf8').includes('SECRET'), false)
     cookieJar = loadGuestCookies(directory)
@@ -633,23 +634,21 @@ test('sub-requests use cors metadata, origin for POST, and never navigation-only
   }
 })
 
-test('GET and HEAD deep links warm the root once and reuse root cookies and referer', async () => {
+test('GET and HEAD deep links send one upstream request without a proactive warm-up', async () => {
   for (const [host, method] of [['warm-get.example', 'GET'], ['warm-head.example', 'HEAD']]) {
     const before = forwarded.length
     await call(guestPath('https://' + host + '/echo'), { method })
     const requests = forwarded.slice(before)
-    assert.deepEqual(requests.map(item => item.target), ['https://' + host + '/', 'https://' + host + '/echo'])
-    assert.equal(requests[0].options.method, 'GET')
-    assert.equal(requests[0].options.redirect, 'manual')
-    assert.equal(requests[1].options.method, method)
-    assert.equal(requests[1].options.headers.get('cookie'), 'VISITED=root')
-    assert.equal(requests[1].options.headers.get('referer'), 'https://' + host + '/')
+    assert.deepEqual(requests.map(item => item.target), ['https://' + host + '/echo'])
+    assert.equal(requests[0].options.method, method)
+    assert.equal(requests[0].options.headers.get('cookie'), null)
+    assert.equal(requests[0].options.headers.get('referer'), null)
   }
 })
 
-test('a cookie-less warm root does not add another upstream RTT to every nearby deep link', async () => {
+test('a cookie-less site does not add another upstream RTT to nearby deep links', async () => {
   const before = forwarded.length; await call(guestPath('https://empty.example/first')); await call(guestPath('https://empty.example/second'))
-  assert.deepEqual(forwarded.slice(before).map(item => item.target), ['https://empty.example/', 'https://empty.example/first', 'https://empty.example/second'])
+  assert.deepEqual(forwarded.slice(before).map(item => item.target), ['https://empty.example/first', 'https://empty.example/second'])
 })
 
 test('GET challenge warms once and retries once, merging challenge, root and inbound cookies', async () => {
@@ -687,9 +686,10 @@ test('POST and sub-request challenges are never warmed or retried', async () => 
   }
 })
 
-test('large HTML responses bypass rewriting and challenge probing', async () => {
+test('large HTML responses stream through rewriting without challenge probing', async () => {
   const result = await call(guestPath('https://ordinary.example/large'))
-  assert.equal(result.body, '<a href="/raw">' + 'x'.repeat(4 * 1024 * 1024) + '</a>')
+  assert.match(result.body, new RegExp(`^<script data-dsh-guest-runtime="1">`))
+  assert.ok(result.body.includes(`<a href="${guestPath('https://ordinary.example/raw')}">` + 'x'.repeat(4 * 1024 * 1024) + '</a>'))
 })
 
 test('HTML sub-requests stay raw by explicit marker or fetch destination; framing headers are stripped', async () => {
@@ -839,6 +839,14 @@ test('credentialed CORS resource attributes become anonymous in the opaque guest
   )
   assert.equal(rewriteDocument('<img crossorigin="anonymous" src="/a.png">', base),
     `<img crossorigin="anonymous" src="${guestPath('https://ordinary.example/a.png')}">`)
+})
+
+test('HTML rewriting streams bytes before the upstream document completes', () => {
+  const stream = new DocumentRewriteStream({ base: new URL('https://ordinary.example/dir/page') })
+  const first = Buffer.from(stream.write(Buffer.from('<img src="/actual.png">'))).toString('latin1')
+  assert.ok(first.includes(guestPath('https://ordinary.example/actual.png')))
+  assert.equal(Buffer.from(stream.write(Buffer.from('<p>tail'))).toString('latin1'), '<p>tail')
+  assert.equal(Buffer.from(stream.end()).toString('latin1'), '')
 })
 
 test('HTML rewriting does not reinterpret raw text, comments or attribute values as markup', () => {

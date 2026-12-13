@@ -326,19 +326,10 @@ export class IframePresentation implements BrowserPresentation {
   }
 
   private awaitIdentity(): void {
-    if (this.identityTimer !== undefined) return
-    const revision = this.document?.revision
-    this.identityTimer = setTimeout(() => {
-      this.identityTimer = undefined
-      if (revision === undefined || this.document?.revision !== revision) return
-      // Nothing answers this handshake today: the guest overlay listens for `dsh-browser-ref:intent`
-      // and never posts a `dsh.browser.guest.navigation` identity, and a directly loaded document
-      // carries no overlay at all. Failing the document here painted a five-second "load failed"
-      // banner over a page that had already loaded, and `guestFailed` also marked the whole carrier
-      // unusable. Report the document as loaded instead; the reference channel stays unavailable,
-      // which is what the states actually are.
-      this.markLoaded()
-    }, 5000)
+    // Native iframe load is authoritative for the visible document. Identity is an optional
+    // enhancement for HTML guests, so do not keep a timer that can outlive a PDF/native load.
+    clearTimeout(this.identityTimer)
+    this.identityTimer = undefined
   }
 
   private markLoaded(): void {
