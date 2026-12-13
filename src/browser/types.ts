@@ -117,7 +117,7 @@ export interface BrowserSetValueRequest {
   /** Element-lookup budget in ms. Default 5000. */
   readonly timeoutMs?: number
   /** Submit the containing form after replacing the value. */
-  readonly submit?: boolean
+  readonly submit?: boolean; readonly append?: boolean
 }
 
 /** Result of a single setValue. */

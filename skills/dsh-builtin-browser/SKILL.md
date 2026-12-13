@@ -11,11 +11,11 @@ If an operation reports a missing or stale carrier, explain the limitation and a
 to repair the bridge or select another supported carrier. Do not open another browser
 as a fallback on your own.
 
-The default surface exposes core `dsh_browser_*` tools: open/observe/read, `dsh_browser_do`,
+The default surface exposes core `dsh_browser_*` tools: open/observe/read/find, `dsh_browser_do`,
 `dsh_browser_wait`, public web fetch, artifact readback, human takeover and help. Direct input
 primitives stay out of the default surface; use `dsh_browser_do` first. For a missing native
 tool, use `dsh_browser_load_tools` with an array of group names, such as `{groups: ['debug']}`.
-Groups: `interaction`, `locate`, `forms`, `navigation`, `debug`, `session`, `more`.
+Groups: `interaction`, `forms`, `navigation`, `debug`, `auth`, `reference`, `tasks`, `session`, `more`.
 
 Use `dsh_browser_do` for a fixed list of steps. In standard mode, use `dsh_browser_code`
 for loops and branching; in PTC mode with the default surface, use DSH's `run_code`.
@@ -65,7 +65,7 @@ never retry an old number. When a page is a bot wall or its data is public, pref
   and returns parsed JSON; a non-2xx status throws with the status and the start of the body.
 - References: `refs.capture({excerptText})`, `refs.list()`, `refs.reveal({referenceId})`.
 - Everything else: `call(name, args)` (download, console, network, wait_for_response, dialog, hover,
-  drag, set_value, check, scrape, a11y, assert, do, reset_session, ...). `await help()` lists the
+  drag, input, scrape, a11y, assert, do, reset, ...). `await help()` lists the
   actions and `await help(name)` describes one.
 
 ## Data before DOM

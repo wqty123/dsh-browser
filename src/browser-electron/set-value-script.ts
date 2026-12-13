@@ -9,10 +9,11 @@ import { TEXTAREA_READBACK_SOURCE } from './textarea-readback-script.ts'
 import { COMMIT_EVENTS_SOURCE, OTP_GUARD_SOURCE, READBACK_CLASSIFICATION_SOURCE } from './readback-classification.ts'
 
 /** Build the in-page setter body for one already stringified value. */
-export function setValueBody(value: string, submit: boolean | undefined): string {
+export function setValueBody(value: string, submit: boolean | undefined, append?: boolean): string {
   return `
-      const value = ${JSON.stringify(value)}
+      let value = ${JSON.stringify(value)}
       const submitRequested = ${submit === true}
+      const appendRequested = ${append === true}
       ${REQUEST_SUBMIT_SOURCE}
       ${TEXTAREA_READBACK_SOURCE}
       ${READBACK_CLASSIFICATION_SOURCE}
@@ -43,6 +44,12 @@ export function setValueBody(value: string, submit: boolean | undefined): string
       ${TYPED_INPUT_VALIDATION_SOURCE}
       if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && el.disabled === true) return { ok: false, error: 'not_enabled: target is disabled; enable it or choose another control', errorClass: 'not_enabled', inputType: type || tag.toLowerCase() }
       if ((tag === 'INPUT' || tag === 'TEXTAREA') && el.readOnly === true) return { ok: false, error: 'not_editable: target is read-only; choose an editable input', errorClass: 'not_editable', inputType: type || tag.toLowerCase() }
+      let appendPrefix = ''
+      if (appendRequested) {
+        if (tag === 'SELECT' || (tag === 'INPUT' && (type === 'checkbox' || type === 'radio'))) return { ok: false, error: 'not_editable: append applies to text-editable inputs, textareas, and contenteditable elements', errorClass: 'not_editable', inputType: type || tag.toLowerCase() }
+        appendPrefix = el.isContentEditable ? String(el.textContent ?? '') : String(el.value ?? '')
+        value = appendPrefix + value
+      }
       if (tag === 'INPUT') {
         const invalid = typedValueError(el, type, value)
         if (invalid !== '') return { ok: false, error: invalid, errorClass: 'invalid_typed_value', inputType: type || 'input' }
@@ -76,7 +83,13 @@ export function setValueBody(value: string, submit: boolean | undefined): string
         return finish({ ok: true, method: 'select', value: selectActual, readbackVerified: selectReadback, ...selectReadback === false ? { readbackMismatch: 'mismatch' } : {}, inputType: 'select', sensitive: false })
       }
       if (el.isContentEditable) {
-        el.textContent = value
+        if (appendRequested) {
+          let container = el
+          while (container.lastChild && container.lastChild.nodeType === 1) container = container.lastChild
+          const lastText = container.lastChild && container.lastChild.nodeType === 3 ? container.lastChild : null
+          if (lastText) lastText.appendData(value.slice(appendPrefix.length))
+          else container.append(document.createTextNode(value.slice(appendPrefix.length)))
+        } else el.textContent = value
         el.dispatchEvent(new Event('input', { bubbles: true }))
         __dshCommitEvents(el)
         const actual = String(el.textContent ?? '')

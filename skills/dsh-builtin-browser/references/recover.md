@@ -1,7 +1,7 @@
 # Recovering
 
-- Page stuck or a script half-applied: `dsh_browser_refresh`.
-- Session wedged after a carrier loss: `dsh_browser_reset_session` (this task only), then re-open
+- Page stuck or a script half-applied: `dsh_browser_navigate` with action `refresh`.
+- Session wedged after a carrier loss: `dsh_browser_reset` with scope `session` (this task only), then re-open
   and re-read the page. A lost carrier means the page context is gone — nothing you knew about it
   still holds.
 - A call fails with a reason you cannot place: `dsh_browser_doctor` (session, page state, probe

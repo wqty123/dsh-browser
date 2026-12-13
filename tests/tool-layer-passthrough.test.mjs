@@ -298,7 +298,7 @@ test('checkout evidence refuses to mix evidence across a redirect', async () => 
   await assert.rejects(tools.get('dsh_browser_checkout_evidence').execute({}, { task: 'test' }), /navigated while evidence/u)
 })
 
-test('semantic locate forwards explicit and default limits and renders its evidence', async () => {
+test('semantic find forwards explicit and default limits and renders its evidence', async () => {
   const seen = []
   const browser = fakeBrowser({
     pageOperation: async (_session, request) => {
@@ -317,13 +317,15 @@ test('semantic locate forwards explicit and default limits and renders its evide
   const { ctx, tools } = makeContext({ browser })
   apply(ctx, { surface: 'tools' })
   await open(tools)
-  const explicit = await tools.get('dsh_browser_locate').execute({ description: 'save button', limit: 2 }, { task: 'test' })
-  const fallback = await tools.get('dsh_browser_locate').execute({ description: 'save button' }, { task: 'test' })
+  const explicit = await tools.get('dsh_browser_find').execute({ mode: 'semantic', description: 'save button', limit: 2 }, { task: 'test' })
+  const fallback = await tools.get('dsh_browser_find').execute({ mode: 'semantic', description: 'save button' }, { task: 'test' })
   assert.deepEqual(seen, [['save button', 2], ['save button', 5]])
   assert.equal(explicit.status, 'found')
   assert.equal(fallback.confidence, 0.91)
-  const rendered = tools.get('dsh_browser_locate').output.render({}, explicit)[0].text
+  assert.deepEqual([explicit.count, explicit.hits[0].ref, explicit.hits[0].role, explicit.hits[0].name, explicit.hits[0].x, explicit.hits[0].confidence], [1, 1, 'control', 'Save button', 10, 0.91])
+  const rendered = tools.get('dsh_browser_find').output.render({}, explicit)[0].text
   assert.equal(rendered, 'found (0.91): [1] Save button')
+  assert.equal(tools.has('dsh_browser_locate'), false, 'the standalone locate tool is folded into find')
 })
 
 test('fixed observation probes render empty, populated, and compact evidence states', async () => {
@@ -789,18 +791,15 @@ test('interaction renderers expose success, failure, readback, and evidence bran
   assert.match(render('dsh_browser_click', {}, { clicked: false }), /^Click dispatch failed\.$/)
   assert.match(render('dsh_browser_input', { value: 'abcd' }, { mode: 'insert', method: 'insert', readbackVerified: true, verified: true }), /Input dispatched \(insert via insert, outcome unverified\)\. Readback verified\./)
   assert.match(render('dsh_browser_input', { value: 'abcd' }, { mode: 'insert', readbackVerified: false }), /Readback did not match/)
-  assert.match(render('dsh_browser_click_sequence', {}, { clicked: 2, verified: false, note: 'note', next: 'inspect' }), /Clicked 2 point\(s\)\. note next=inspect/)
-  assert.match(render('dsh_browser_click_sequence', {}, { clicked: 1, failedAt: 1, error: 'missed' }), /stopped at index 1: missed/)
   assert.match(render('dsh_browser_scroll', {}, { scrolled: true, verified: true }), /^Scrolled\./)
   assert.equal(render('dsh_browser_scroll', {}, { scrolled: false }), 'Scroll failed.')
   assert.match(render('dsh_browser_input', {}, { mode: 'replace', method: 'input', verified: true }), /^Input dispatched \(replace via input, outcome unverified\)\./)
   assert.match(render('dsh_browser_input', {}, { mode: 'replace', method: 'input', readbackVerified: true }), /^Input dispatched \(replace via input, outcome unverified\)\. Readback verified\./)
   assert.match(render('dsh_browser_input', {}, { mode: 'replace', method: 'input', readbackVerified: false }), /Readback did not match/)
-  assert.match(render('dsh_browser_check', {}, { checked: true, verified: true }), /^Checked\./)
-  assert.match(render('dsh_browser_check', {}, { checked: false }), /^Unchecked\./)
-  assert.match(render('dsh_browser_select', {}, { text: 'Option', verified: true }), /^Selected "Option"\./)
-  assert.match(render('dsh_browser_clear', {}, { cleared: true }), /^Cleared\./)
-  assert.match(render('dsh_browser_clear', {}, { cleared: false }), /^Failed\./)
+  assert.match(render('dsh_browser_input', {}, { mode: 'replace', method: 'checkbox', checked: true, readbackVerified: true }), /Readback verified\./)
+  assert.match(render('dsh_browser_input', {}, { mode: 'replace', method: 'select', value: 'opt', text: 'Option' }), /^Input dispatched \(replace via select/)
+  assert.match(render('dsh_browser_input', {}, { mode: 'clear', method: 'input', cleared: true, readbackVerified: true }), /Readback verified\./)
+  for (const removed of ['dsh_browser_click_sequence', 'dsh_browser_check', 'dsh_browser_select', 'dsh_browser_clear']) assert.equal(tools.has(removed), false, `${removed} is folded or removed`)
   assert.equal(render('dsh_browser_get_value', {}, { checked: true }), 'checked=true')
   assert.equal(render('dsh_browser_get_value', {}, { selectedText: 'Choice' }), 'selected: Choice')
   assert.equal(render('dsh_browser_get_value', {}, {}), 'value: (none)')
@@ -820,8 +819,13 @@ test('targeted interaction tools fail closed on absent or malformed targets', as
   apply(ctx, { surface: 'tools' })
   const exec = { task: 'target-errors' }
   await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
-  for (const name of ['dsh_browser_check', 'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_select']) {
-    await assert.rejects(tools.get(name).execute({}, exec), /target/)
+  await assert.rejects(tools.get('dsh_browser_get_value').execute({}, exec), /target/)
+  for (const args of [
+    { mode: 'clear' },
+    { mode: 'replace', checked: true },
+    { mode: 'replace', optionIndex: 0 },
+  ]) {
+    await assert.rejects(tools.get('dsh_browser_input').execute(args, exec), /target/)
   }
   await assert.rejects(tools.get('dsh_browser_click').execute({ target: { by: 'css', value: '' } }, exec), /target\.value is required/)
   await assert.rejects(tools.get('dsh_browser_input').execute({ value: 'x', target: { by: 'css', value: '' } }, exec), /target\.value is required/)
@@ -1073,5 +1077,4 @@ test('network request body details artifact the complete bounded capture', async
   assert.match(rendered, /artifact:/)
   const inline = await tools.get('dsh_browser_network_request').execute({ index: 7, part: 'response-body', output: 'inline' }, exec)
   assert.equal(inline.entry.artifactPath, undefined)
-  assert.equal(inline.entry.responseBodySnippet, redactedBody.slice(0, 4000))
-})
+  assert.equal(inline.entry.responseBodySnippet, redactedBody.slice(0, 4000)) })

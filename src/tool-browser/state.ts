@@ -174,7 +174,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence',
   'dsh_browser_assert', 'dsh_browser_doctor', 'dsh_browser_help',
   // Reading the page's own digest and searching its text: observation like the rest.
-  'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_state', 'dsh_browser_task_status',
+  'dsh_browser_find', 'dsh_browser_state', 'dsh_browser_task_status',
   // Where the page keeps its data: shapes of what the page already holds, never a request.
   'dsh_browser_data_sources',
   // Browser-outside public GETs: observation without page state or cookies.
@@ -207,7 +207,7 @@ export function isReadOnlyToolCall(toolName: string, args: unknown): boolean {
  * @param state - the calling context's tool state.
  * @param toolName - the browser tool about to run.
  */
-export function assertAllowed(state: ToolBrowserState, toolName: string, task: string, compatibilityName?: string): void {
+export function assertAllowed(state: ToolBrowserState, toolName: string, task: string, compatibilityName?: string | readonly string[]): void {
   // dsh_browser_restrict must stay usable, or a task that restricted everything
   // could never lift it again.
   // An allow-list is a statement about ACTIONS, so it must not take away the ability to
@@ -216,7 +216,8 @@ export function assertAllowed(state: ToolBrowserState, toolName: string, task: s
   // dsh_browser_restrict itself was exempt — a narrow list then locked dsh_browser_history,
   // dsh_browser_reset and dsh_browser_auth away with no way back.
   if (READ_ONLY_TOOLS.has(toolName) || toolName === 'dsh_browser_restrict') return
-  const admits = (list: readonly string[]): boolean => list.includes(toolName) || (compatibilityName !== undefined && list.includes(compatibilityName))
+  const compatibilityNames = compatibilityName === undefined ? [] : Array.isArray(compatibilityName) ? compatibilityName : [compatibilityName]
+  const admits = (list: readonly string[]): boolean => list.includes(toolName) || compatibilityNames.some(name => list.includes(name))
   const config = state.configRestrictedTo
   if (config !== undefined && !admits(config)) {
     throw new Error(`browser action "${toolName}" is restricted by the plugin configuration (allow-list: ${config.join(', ')})`)
@@ -344,16 +345,15 @@ export { MAX_FILL_FIELDS }
 export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_request_takeover', 'dsh_browser_shortcuts', 'dsh_browser_open', 'dsh_browser_snapshot',
   'dsh_browser_a11y', 'dsh_browser_challenge', 'dsh_browser_wait', 'dsh_browser_execute',
-  'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_click', 'dsh_browser_click_sequence',
+  'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_click',
   'dsh_browser_input', 'dsh_browser_scroll', 'dsh_browser_navigate',
-  'dsh_browser_key', 'dsh_browser_check', 'dsh_browser_select',
-  'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_screenshot', 'dsh_browser_tabs',
+  'dsh_browser_key', 'dsh_browser_get_value', 'dsh_browser_screenshot', 'dsh_browser_tabs',
   'dsh_browser_reset', 'dsh_browser_history',
   'dsh_browser_visited', 'dsh_browser_replay', 'dsh_browser_download', 'dsh_browser_session',
   'dsh_browser_restrict', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_console',
   'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_dialog', 'dsh_browser_wait_for_response', 'dsh_browser_assert',
   'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_file_grant', 'dsh_browser_upload',
-  'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_state', 'dsh_browser_task_status', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence', 'dsh_browser_reference_capture',
+  'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_state', 'dsh_browser_task_status', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence', 'dsh_browser_reference_capture',
   'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_data_sources', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_fetch_json', 'dsh_browser_read_artifact',
   'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_question', 'dsh_browser_task_answer',
 ]

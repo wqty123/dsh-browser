@@ -58,7 +58,6 @@ const inputs = [
   ['input', { value: 'hello' }, 'ok', true, 'type'],
   ['key', { key: 'Enter' }, 'pressed', true, 'key'],
   ['scroll', { deltaY: 100 }, 'scrolled', true, 'scroll'],
-  ['click_sequence', { points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }, 'clicked', 2, 'clickSequence'],
 ]
 const ok = value => ({ ok: true, value })
 

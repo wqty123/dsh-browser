@@ -67,6 +67,17 @@ test('setValue submit is true only when the submit event fires', () => {
   }
 })
 
+test('setValue append appends in-page before one replacement commit', () => {
+  const HTMLInputElement = inputClass()
+  const { root, form } = submitHarness(false)
+  const el = inputFor(HTMLInputElement, form, false)
+  el.value = 'he'
+  const result = vm.runInNewContext(`(() => { ${setValueBody('llo', false, true)} })()`, { el, HTMLInputElement, document: root, Event: FakeEvent })
+  assert.equal(el.value, 'hello')
+  assert.equal(result.value, 'hello')
+  assert.equal(result.readbackVerified, true)
+})
+
 test('setValue does not submit a value that failed readback', () => {
   const HTMLInputElement = inputClass()
   const { root, form } = submitHarness(true)
