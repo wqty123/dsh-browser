@@ -109,7 +109,8 @@ export function routePopupOpen(details: PopupOpenDetails): PopupRoute {
   const parsed = parsedUrl(url)
   const features = parsePopupFeatures(details.features)
   const blankPopup = url === '' || url === 'about:blank' || url === 'about:blank#blocked'
-  if (blankPopup && features.explicitPopup) {
+  if (blankPopup) {
+    if (!features.explicitPopup) return { kind: 'deny' }
     return {
       kind: 'popup',
       width: clamp(features.width ?? 560, 360, 1400),
@@ -145,8 +146,11 @@ export function isPrivateIntranetUrl(url: string): boolean {
   if (parsed === undefined || parsed.protocol !== 'https:') return false
   let host = parsed.hostname.toLowerCase().replace(/^\[|\]$/gu, '')
   if (host === 'localhost' || host.endsWith('.localhost')) return true
-  if (/^[^.]+$/u.test(host)) return true
   if (/\.(?:local|lan|internal|intranet|corp|home)$/u.test(host)) return true
+  if (host.includes(':')) {
+    return host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')
+  }
+  if (/^[^.]+$/u.test(host)) return true
   const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u)
   if (ipv4 !== null) {
     const octets = ipv4.slice(1).map(part => Number(part))
@@ -157,7 +161,7 @@ export function isPrivateIntranetUrl(url: string): boolean {
     const octets = mapped[1].split('.').map(part => Number(part))
     return ipv4Private(octets)
   }
-  return host === '::1' || (host.includes(':') && (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')))
+  return false
 }
 
 /** Certificate exceptions are keyed by origin, so a port or host change asks again. */

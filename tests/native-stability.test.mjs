@@ -138,6 +138,10 @@ test('main-frame load failures render a retry page and ERR_ABORTED is ignored', 
 
   contents.emit('did-fail-load', {}, -105, 'net::ERR_NAME_NOT_RESOLVED', 'https://frame.example.test/', false)
   assert.equal(contents.loads.length, 1)
+
+  const recovery = contents.loads.at(-1)
+  contents.emit('did-navigate-in-page', {}, recovery + '#dsh-stability-retry', true)
+  assert.equal(contents.loads.at(-1), 'https://missing.example.test/')
 })
 
 test('private certificate failures offer a session-scoped proceed path', () => {
@@ -234,6 +238,7 @@ test('popup policy pure routes cover target blanks, features, OAuth, blanks and 
   assert.equal(routePopupOpen({ url: 'https://example.test/x', features: 'width=500,height=600' }).kind, 'popup')
   assert.equal(routePopupOpen({ url: 'https://example.test/oauth/authorize', features: '' }).kind, 'popup')
   assert.equal(routePopupOpen({ url: 'about:blank', features: 'width=500' }).kind, 'popup')
+  assert.equal(routePopupOpen({ url: 'about:blank', features: '' }).kind, 'deny')
   assert.equal(routePopupOpen({ url: '', features: 'width=500,height=500' }).kind, 'popup')
   assert.equal(routePopupOpen({ url: '', features: '' }).kind, 'deny')
   assert.equal(routePopupOpen({ url: 'not a URL', features: 'width=500' }).kind, 'deny')
@@ -324,6 +329,7 @@ test('private intranet classification is limited to local and private addresses'
     'https://device.local/',
     'https://[fd00::1]/',
   ]) assert.equal(isPrivateIntranetUrl(url), true, url)
+  assert.equal(isPrivateIntranetUrl('https://[2001:4860:4860::8888]/'), false)
   for (const url of [
     'https://example.com/',
     'https://172.32.0.8/',
