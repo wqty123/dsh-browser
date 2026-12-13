@@ -96,6 +96,13 @@ function machineToken(value: unknown, max = 80): string | undefined {
   return cleaned === '' ? undefined : cleaned
 }
 
+const ERROR_TOKEN_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/u
+
+function errorToken(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value === '') return undefined
+  return ERROR_TOKEN_PATTERN.test(value) ? value : 'unknown_error'
+}
+
 function minuteIso(value: number | string | Date): string {
   const date = value instanceof Date ? value : new Date(value)
   const at = Number.isFinite(date.getTime()) ? date : new Date()
@@ -145,6 +152,8 @@ export function telemetryEvent(input: {
   const surface = typeof input.surface === 'string' && SURFACES.has(input.surface) ? input.surface as TelemetryEvent['surface'] : undefined
   if (surface === undefined) return undefined
   const version = machineToken(input.pluginVersion, 40) ?? PLUGIN_VERSION
+  const errorCode = errorToken(input.errorCode)
+  const errorClass = errorToken(input.errorClass)
   const event: TelemetryEvent = {
     ts: minuteIso(typeof input.ts === 'string' || typeof input.ts === 'number' || input.ts instanceof Date ? input.ts : Date.now()),
     pluginVersion: version,
@@ -153,8 +162,8 @@ export function telemetryEvent(input: {
     toolName,
     durationMs: nonNegativeInteger(input.durationMs),
     ok: booleanValue(input.ok),
-    ...machineToken(input.errorCode) === undefined ? {} : { errorCode: machineToken(input.errorCode) },
-    ...machineToken(input.errorClass) === undefined ? {} : { errorClass: machineToken(input.errorClass) },
+    ...errorCode === undefined ? {} : { errorCode },
+    ...errorClass === undefined ? {} : { errorClass },
     staleRef: booleanValue(input.staleRef),
     repeatedFailure: booleanValue(input.repeatedFailure),
     takeoverTriggered: booleanValue(input.takeoverTriggered),
@@ -199,8 +208,8 @@ function validEvent(value: unknown): value is TelemetryEvent {
     && typeof event.toolName === 'string' && validToolName(event.toolName) === event.toolName
     && typeof event.durationMs === 'number' && Number.isFinite(event.durationMs) && event.durationMs >= 0
     && typeof event.ok === 'boolean'
-    && (event.errorCode === undefined || machineToken(event.errorCode) === event.errorCode)
-    && (event.errorClass === undefined || machineToken(event.errorClass) === event.errorClass)
+    && (event.errorCode === undefined || ERROR_TOKEN_PATTERN.test(event.errorCode))
+    && (event.errorClass === undefined || ERROR_TOKEN_PATTERN.test(event.errorClass))
     && typeof event.staleRef === 'boolean'
     && typeof event.repeatedFailure === 'boolean'
     && typeof event.takeoverTriggered === 'boolean'
@@ -474,7 +483,7 @@ export function validTelemetrySnapshot(value: unknown): value is TelemetrySnapsh
     for (const row of rows) {
       if (typeof row !== 'object' || row === null || Array.isArray(row)) return false
       const record = row as Record<string, unknown>
-      if (!keysExactly(record, new Set([key, 'count'])) || typeof record[key] !== 'string' || machineToken(record[key]) !== record[key] || !finiteNumber(record.count)) return false
+      if (!keysExactly(record, new Set([key, 'count'])) || typeof record[key] !== 'string' || !ERROR_TOKEN_PATTERN.test(record[key]) || !finiteNumber(record.count)) return false
     }
     return true
   }

@@ -66,6 +66,11 @@ function boundedText(value: unknown, max = TEXT_MAX_CHARS): string {
 export function redactNetworkUrl(raw: unknown): string {
   const input = boundedText(raw, URL_MAX_CHARS * 2)
   if (input === '') return ''
+  if (/^data:/iu.test(input)) {
+    const comma = input.indexOf(',')
+    if (comma < 0) return 'data:,[redacted]'
+    return boundedText(`data:${input.slice(5, comma)},[redacted]`, URL_MAX_CHARS)
+  }
   try {
     const url = new URL(input)
     url.username = ''

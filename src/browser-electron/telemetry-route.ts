@@ -151,6 +151,7 @@ export async function handleTelemetryUpload(
     const fetcher = deps.fetcher ?? undiciFetch
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 10_000)
+    const dispatcher = proxy === undefined ? undefined : new ProxyAgent(proxy.url.toString())
     try {
       const result = await fetcher(endpoint, {
         method: 'POST',
@@ -158,7 +159,7 @@ export async function handleTelemetryUpload(
         body,
         redirect: 'manual',
         signal: controller.signal,
-        ...proxy === undefined ? {} : { dispatcher: new ProxyAgent(proxy.url.toString()) },
+        ...dispatcher === undefined ? {} : { dispatcher },
       } as Parameters<typeof undiciFetch>[1])
       let reportId: string | undefined
       try {
@@ -168,7 +169,6 @@ export async function handleTelemetryUpload(
         if (controller.signal.aborted) throw error
         /* A report id is diagnostic only; malformed success bodies do not invalidate the upload. */
       }
-      clearTimeout(timeout)
       if (!result.ok) {
         json(response, 502, { ok: false, error: `telemetry-upload-http-${result.status}` })
         return
@@ -176,9 +176,11 @@ export async function handleTelemetryUpload(
       json(response, 200, { ok: true, ...reportId === undefined ? {} : { reportId } })
       return
     } catch {
-      clearTimeout(timeout)
       json(response, 502, { ok: false, error: 'telemetry-endpoint-unreachable' })
       return
+    } finally {
+      clearTimeout(timeout)
+      void dispatcher?.close().catch(() => {})
     }
   } catch {
     json(response, 500, { ok: false, error: 'telemetry-upload-failed' })
