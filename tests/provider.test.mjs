@@ -670,6 +670,7 @@ test('click/type with a target locate in-page first', async () => {
   // Regression: typing with a target must NOT drop the text (it used to send
   // an empty insert when a target was present).
   assert.equal(host.events.insertText, 'hi', 'type with target still inserts the text')
+  assert.equal(host.events.press, 1, 'type does not replay the locate click on the top document')
   assert.deepEqual((await p.operationJournal.entries(sid)).at(-1).params, { text: 'hi', target: { by: 'css', value: '#in' } })
   await p.close(sid)
 })
