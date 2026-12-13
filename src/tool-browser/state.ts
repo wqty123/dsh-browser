@@ -195,11 +195,13 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * Guard one browser tool call against the active restriction. Refuses calls
- * not on the allow-list when a restriction is in effect.
+ * not on the allow-list when a restriction is in effect. `compatibilityName` names the
+ * removed single-purpose tool a replacement call is equivalent to, so existing action
+ * allow-lists keep their meaning across the migration.
  * @param state - the calling context's tool state.
  * @param toolName - the browser tool about to run.
  */
-export function assertAllowed(state: ToolBrowserState, toolName: string, task: string): void {
+export function assertAllowed(state: ToolBrowserState, toolName: string, task: string, compatibilityName?: string): void {
   // dsh_browser_restrict must stay usable, or a task that restricted everything
   // could never lift it again.
   // An allow-list is a statement about ACTIONS, so it must not take away the ability to
@@ -208,13 +210,14 @@ export function assertAllowed(state: ToolBrowserState, toolName: string, task: s
   // dsh_browser_restrict itself was exempt — a narrow list then locked dsh_browser_history,
   // dsh_browser_reset_session and dsh_browser_auth away with no way back.
   if (READ_ONLY_TOOLS.has(toolName) || toolName === 'dsh_browser_restrict') return
+  const admits = (list: readonly string[]): boolean => list.includes(toolName) || (compatibilityName !== undefined && list.includes(compatibilityName))
   const config = state.configRestrictedTo
-  if (config !== undefined && !config.includes(toolName)) {
+  if (config !== undefined && !admits(config)) {
     throw new Error(`browser action "${toolName}" is restricted by the plugin configuration (allow-list: ${config.join(', ')})`)
   }
   const workerOwner = task.match(/^(.+):worker:bt[0-9a-f]{12}$/)?.[1]
   const allowed = state.restrictedByTask.get(workerOwner ?? task)
-  if (allowed === undefined || allowed.includes(toolName)) return
+  if (allowed === undefined || admits(allowed)) return
   throw new Error(`browser action "${toolName}" is restricted (allow-list: ${allowed.join(', ')})`)
 }
 

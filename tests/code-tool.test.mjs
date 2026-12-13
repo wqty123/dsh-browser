@@ -438,6 +438,23 @@ test('call() reaches any action, and the allow-list still applies inside code', 
   assert.match(unknown.output, /unknown browser action "teleport"/)
 })
 
+test('legacy action allowlists admit the matching scripted input helpers', async () => {
+  const { run } = mount({
+    fillForm: async () => ({ fields: [{ ok: true, target: '#email' }], submitted: false }),
+    setValue: async () => ({ method: 'input', value: 'abc' }),
+  }, { allowedActions: ['dsh_browser_open', 'dsh_browser_type', 'dsh_browser_fill', 'dsh_browser_set_value'] })
+  assert.equal((await run(`await call('open', { url: 'https://example.test/', surface: 'builtin' })`)).ok, true)
+  for (const code of [
+    `await type('#q', 'abc')`,
+    `await type_text('abc')`,
+    `await fill_input('#q', 'abc')`,
+    `await fill([{ selector: '#email', value: 'a@example.test' }])`,
+  ]) {
+    const value = await run(code)
+    assert.equal(value.ok, true, `${code}: ${value.output}`)
+  }
+})
+
 test('the REPL keeps variables across calls and prints the last expression', async () => {
   const { run } = mount()
   assert.equal((await run('const items = [1, 2, 3]\nfunction double(x) { return x * 2 }')).ok, true)

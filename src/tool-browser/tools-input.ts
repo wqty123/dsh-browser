@@ -73,12 +73,13 @@ export function inputTool(scope: ToolScope): ToolDefinition {
     timeoutMs,
     isConcurrencySafe: () => false,
     async execute(args, exec) {
-      assertAllowed(state, 'dsh_browser_input', taskKey(exec))
+      const mode = args.mode === 'replace' || args.mode === 'insert' || args.mode === 'key-events' ? args.mode : (args.selectSuggestion !== undefined || (args.target === undefined && !Array.isArray(args.fields))) ? 'insert' : 'replace'
+      const compatibilityName = Array.isArray(args.fields) || args.submit === true ? 'dsh_browser_fill' : mode === 'replace' ? 'dsh_browser_set_value' : 'dsh_browser_type'
+      assertAllowed(state, 'dsh_browser_input', taskKey(exec), compatibilityName)
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
       const session = await ensureSession(browser, state, key, agentOf(exec))
-      const mode = args.mode === 'replace' || args.mode === 'insert' || args.mode === 'key-events' ? args.mode : (args.selectSuggestion !== undefined || (args.target === undefined && !Array.isArray(args.fields))) ? 'insert' : 'replace'
       const before = await pageFingerprint(browser, session)
       if (Array.isArray(args.fields)) {
         if (args.target !== undefined || args.value !== undefined) throw codedError('dsh_browser_input:invalid_target: pass either fields or target+value, not both', 'BROWSER_INPUT_INVALID_TARGET', 'invalid_target')
