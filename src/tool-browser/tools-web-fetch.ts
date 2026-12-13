@@ -19,6 +19,7 @@ import { assertAllowed, agentOf, executionSnapshotFor, taskKey, type ToolScope, 
 import { codedError } from './errors.ts'
 import { resolveWebFetchProxy, ProxyResolutionError, type ProxySpec } from '../host/web-fetch-proxy.ts'
 import type { JsonValue } from './download-handoff.ts'
+import { extractHtml } from './html-extract.ts'
 
 const DEFAULT_MAX_BYTES = 1_000_000
 const HARD_MAX_BYTES = 10_000_000
@@ -295,6 +296,7 @@ function safeHeaders(headers: Headers): Record<string, string> {
 
 function extensionFor(contentType: string, format: string): string {
   if (format === 'markdown') return '.md'
+  if (format === 'clean_html') return '.html'
   if (contentType.includes('json')) return '.json'
   if (contentType.includes('html')) return '.html'
   if (contentType.startsWith('text/')) return '.txt'
@@ -304,27 +306,6 @@ function extensionFor(contentType: string, format: string): string {
   if (contentType.includes('zip')) return '.zip'
   return '.bin'
 }
-
-function htmlToMarkdown(html: string): string {
-  let text = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-  text = text.replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_all, href, label) => `[${stripTags(String(label)).trim() || href}](${href})`)
-  text = text.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_all, level, body) => `\n\n${'#'.repeat(Number(level))} ${stripTags(String(body)).trim()}\n\n`)
-  text = text.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_all, body) => `\n- ${stripTags(String(body)).trim()}`)
-  text = text.replace(/<\/(p|div|section|article|main|header|footer|table|tr|ul|ol)>/gi, '\n\n')
-  text = stripTags(text)
-  return text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
-}
-
-function stripTags(value: string): string {
-  return value.replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ')
-}
-
 
 function pathParts(path: string): Array<string | number> {
   const parts: Array<string | number> = []
@@ -367,7 +348,7 @@ async function writeFetchArtifact(workspace: string, result: { contentType: stri
 
 interface FetchSpec {
   readonly url: string
-  readonly format: 'auto' | 'text' | 'markdown' | 'json' | 'bytes'
+  readonly format: 'auto' | 'text' | 'markdown' | 'clean_html' | 'json' | 'bytes'
   readonly headers?: Record<string, string>
   readonly timeoutMs: number
   readonly maxBytes: number
@@ -380,6 +361,7 @@ interface FetchSpec {
   readonly cacheTtlMs?: number
   readonly cacheKey?: string
   readonly proxyUrl?: string
+  readonly selector?: string
 }
 
 function validRange(value: string): string {
@@ -399,7 +381,7 @@ function cacheHeadersKey(headers: Record<string, string> | undefined): string {
 }
 
 function cacheKeyFor(spec: FetchSpec): string {
-  return [spec.cacheKey ?? 'global', spec.url, spec.format, cacheHeadersKey(spec.headers), spec.range ?? '', String(spec.maxBytes), String(spec.maxChars), String(spec.followRedirects), String(spec.allowPrivateNetwork), String(spec.proxyUrl ?? '')].join('\0')
+  return [spec.cacheKey ?? 'global', spec.url, spec.format, spec.selector ?? '', cacheHeadersKey(spec.headers), spec.range ?? '', String(spec.maxBytes), String(spec.maxChars), String(spec.followRedirects), String(spec.allowPrivateNetwork), String(spec.proxyUrl ?? '')].join('\0')
 }
 
 function cachedWebFetchResult(key: string): WebFetchCacheResult | undefined {
@@ -450,6 +432,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   cached?: boolean
   cacheAgeMs?: number
   proxyMode?: string
+  hints?: { title?: string; spaShell?: boolean; hasComplexTable?: boolean; selectorMatched?: boolean }
   bodyBytes?: Uint8Array
 }> {
   const started = Date.now()
@@ -543,11 +526,24 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
   }
   let text: string | undefined
   let json: unknown
+  let hints: { title?: string; spaShell?: boolean; hasComplexTable?: boolean; selectorMatched?: boolean } | undefined
   if (format === 'json') {
     try { json = JSON.parse(decoded) } catch { fail('non_json', `${redactedUrl(response.url || current.toString())} answered ${response.status} with ${contentType || 'no content type'}, not JSON: ${decoded.slice(0, 160)}`) }
     text = JSON.stringify(json, null, 2)
-  } else if (format === 'markdown') {
-    text = contentType.includes('html') ? htmlToMarkdown(decoded) : decoded
+  } else if (format === 'markdown' || format === 'clean_html') {
+    if (contentType.includes('html')) {
+      const extraction = extractHtml(decoded, {
+        baseUrl: current.toString(),
+        ...spec.selector !== undefined ? { selector: spec.selector } : {},
+      })
+      text = format === 'markdown' ? extraction.markdown : extraction.cleanHtml
+      hints = {
+        ...extraction.title !== undefined ? { title: extraction.title } : {},
+        ...extraction.spaShell ? { spaShell: true } : {},
+        ...extraction.hasComplexTable ? { hasComplexTable: true } : {},
+        ...extraction.selectorMatched !== undefined ? { selectorMatched: extraction.selectorMatched } : {},
+      }
+    } else text = decoded
   } else if (format === 'text') {
     text = decoded
   }
@@ -565,6 +561,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     format,
     ...text !== undefined ? { text } : {},
     ...json !== undefined ? { json } : {},
+    ...hints !== undefined && Object.keys(hints).length > 0 ? { hints } : {},
     headers: safeHeaders(response.headers),
     sha256,
     durationMs: Date.now() - started,
@@ -609,8 +606,9 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
     description: 'GET a public URL without opening the browser or sending browser cookies (static pages, public APIs, docs). Use dsh_browser_fetch_json instead when the request needs the page login state. GET only: it cannot submit or mutate. Use output=artifact for large payloads. Honors webFetchAllowPrivateNetwork, an operator webFetchProxyUrl, or the inherited system proxy. Failures return BROWSER_WEB_FETCH_* codes; range/cache/schema details live on the parameters.',
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
-      format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },
+      format: { type: 'string', enum: ['auto', 'markdown', 'clean_html', 'text', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML, text for text, bytes otherwise).' },
       headers: { type: 'object', additionalProperties: true, description: 'Optional public request headers as string values. Do not pass secrets unless the task explicitly requires them; receipts redact sensitive response headers.' },
+      selector: { type: 'string', description: 'Optional lightweight CSS selector for HTML extraction (tag, #id, .class, [attr], descendant); ignored for non-HTML.' },
       timeoutMs: { type: 'number', description: 'Fetch timeout (default 15000, capped by tool timeout).' },
       maxBytes: { type: 'number', description: 'Hard body limit (default 1000000, max 10000000).' },
       maxChars: { type: 'number', description: 'Maximum inline characters (default 20000); use output=artifact for large content.' },
@@ -646,15 +644,18 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
           cached: { type: 'boolean' },
           cacheAgeMs: { type: 'number' },
           proxyMode: { type: 'string' },
+          hints: { type: 'object', additionalProperties: true },
         },
       },
       render: (_args, value) => {
         const evidence = `${value.cached === true ? ', cache hit' : ''}${typeof value.range === 'string' ? `, range ${String(value.range)}${value.rangeIgnored === true ? ' ignored' : ''}` : ''}`
         const head = `${String(value.status)} ${String(value.finalUrl)} (${String(value.bytes)} bytes, ${String(value.format)}${evidence}, sha256 ${String(value.sha256).slice(0, 12)})`
-        if (typeof value.artifactPath === 'string') return [{ type: 'text', text: `${head}\nartifact: ${value.artifactPath}` }]
-        if (value.extracted !== undefined) return [{ type: 'text', text: `${head}\n${JSON.stringify(value.extracted)}` }]
-        if (typeof value.text === 'string') return [{ type: 'text', text: `${head}\n${value.text}${value.truncated === true ? '\n(truncated; use output=artifact or raise maxChars)' : ''}` }]
-        return [{ type: 'text', text: head }]
+        const hints = value.hints as { spaShell?: boolean; selectorMatched?: boolean } | undefined
+        const note = `${hints?.spaShell === true ? '\n[hint] JS-rendered SPA shell detected; retry with dsh_browser_open.' : ''}${hints?.selectorMatched === false ? '\n[hint] selector matched no HTML elements.' : ''}`
+        if (typeof value.artifactPath === 'string') return [{ type: 'text', text: `${head}${note}\nartifact: ${value.artifactPath}` }]
+        if (value.extracted !== undefined) return [{ type: 'text', text: `${head}${note}\n${JSON.stringify(value.extracted)}` }]
+        if (typeof value.text === 'string') return [{ type: 'text', text: `${head}${note}\n${value.text}${value.truncated === true ? '\n(truncated; use output=artifact or raise maxChars)' : ''}` }]
+        return [{ type: 'text', text: head + note }]
       },
     },
     timeoutMs,
@@ -677,6 +678,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
         output: (args.output ?? 'auto') as FetchSpec['output'],
         allowPrivateNetwork: networkControls(exec).allowPrivateNetwork,
         ...typeof args.range === 'string' ? { range: args.range } : {},
+        ...typeof args.selector === 'string' ? { selector: args.selector } : {},
         cache: (args.cache ?? 'off') as 'off' | 'reuse' | 'refresh',
         cacheTtlMs: Number(args.cacheTtlMs ?? 30_000),
         cacheKey: taskKey(exec),
@@ -702,8 +704,9 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
     description: 'Fetch up to 25 independent public URLs in parallel without browser cookies. Use after the URL list is known for pagination, detail pages or public APIs; one failed URL does not cancel the others. GET only, same private-network and artifact rules as dsh_browser_web_fetch. Raw artifacts are evidence inputs, not finished deliverables.',
     parameters: {
       urls: { type: 'array', items: { type: 'string' }, required: true, description: 'Absolute http/https URLs (1-25). Each is fetched independently; per-URL errors are returned in-place.' },
-      format: { type: 'string', enum: ['auto', 'text', 'markdown', 'json', 'bytes'], description: 'Output format applied to every URL (default auto).' },
+      format: { type: 'string', enum: ['auto', 'markdown', 'clean_html', 'text', 'json', 'bytes'], description: 'Output format applied to every URL (default auto).' },
       timeoutMs: { type: 'number', description: 'Per-URL fetch timeout (default 15000, capped by tool timeout).' },
+      selector: { type: 'string', description: 'Optional lightweight CSS selector applied to every HTML response; ignored for non-HTML.' },
       maxBytes: { type: 'number', description: 'Per-URL hard body limit (default 1000000, max 10000000).' },
       maxChars: { type: 'number', description: 'Maximum inline characters per URL (default 4000); use output=artifact for large content.' },
       followRedirects: { type: 'boolean', description: 'Follow up to 5 redirects per URL (default true).' },
@@ -723,9 +726,12 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
       },
       render: (_args, value) => {
         const rows = value.results as Array<Record<string, unknown>>
-        const lines = rows.map(row => row.ok === true
-          ? `ok ${String(row.status)} ${String(row.finalUrl)} (${String(row.bytes)} bytes${typeof row.artifactPath === 'string' ? `, artifact: ${row.artifactPath}` : ''})${typeof row.text === 'string' ? `\n${row.text}${row.truncated === true ? '\n(truncated; use output=artifact or raise maxChars)' : ''}` : ''}${row.extracted !== undefined ? `\n${JSON.stringify(row.extracted)}` : ''}`
-          : `error ${String(row.url)}: ${String(row.error)}`)
+        const lines = rows.map(row => {
+          if (row.ok !== true) return `error ${String(row.url)}: ${String(row.error)}`
+          const hints = row.hints as { spaShell?: boolean; selectorMatched?: boolean } | undefined
+          const note = `${hints?.spaShell === true ? '\n[hint] JS-rendered SPA shell detected; retry with dsh_browser_open.' : ''}${hints?.selectorMatched === false ? '\n[hint] selector matched no HTML elements.' : ''}`
+          return `ok ${String(row.status)} ${String(row.finalUrl)} (${String(row.bytes)} bytes${typeof row.artifactPath === 'string' ? `, artifact: ${row.artifactPath}` : ''})${note}${typeof row.text === 'string' ? `\n${row.text}${row.truncated === true ? '\n(truncated; use output=artifact or raise maxChars)' : ''}` : ''}${row.extracted !== undefined ? `\n${JSON.stringify(row.extracted)}` : ''}`
+        })
         return [{ type: 'text', text: `${String(value.okCount)}/${String(value.count)} fetched\n${lines.join('\n')}` }]
       },
     },
@@ -754,6 +760,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
               output: (args.output ?? 'auto') as FetchSpec['output'],
               allowPrivateNetwork: networkControls(exec).allowPrivateNetwork,
               ...typeof args.range === 'string' ? { range: args.range } : {},
+              ...typeof args.selector === 'string' ? { selector: args.selector } : {},
               cache: (args.cache ?? 'off') as 'off' | 'reuse' | 'refresh',
               cacheTtlMs: Number(args.cacheTtlMs ?? 30_000),
               cacheKey: taskKey(exec),

@@ -309,7 +309,7 @@ test('web_fetch converts HTML to compact markdown', async () => {
     const out = await runWebFetch(spec(fixture.url))
     assert.equal(out.format, 'markdown')
     assert.match(out.text, /^# Title/)
-    assert.match(out.text, /\[link\]\(\/x\)/)
+    assert.match(out.text, /\[link\]\(http:\/\/127\.0\.0\.1:\d+\/x\)/)
     assert.doesNotMatch(out.text, /bad\(\)/)
   } finally { await fixture.close() }
 })
@@ -733,4 +733,60 @@ test('operator-configured static proxy rejects unsafe proxy URLs', async () => {
   await assert.rejects(runWebFetch({ ...spec('http://127.0.0.1:9/'), proxyUrl: 'socks5://proxy.example:1080' }), /web_fetch:invalid_proxy/)
   await assert.rejects(runWebFetch({ ...spec('http://127.0.0.1:9/'), proxyUrl: 'http://user:pass@proxy.example:8080' }), /must not embed credentials/)
   await assert.rejects(runWebFetch({ ...spec('http://127.0.0.1:9/'), proxyUrl: 'http://proxy.example:8080/path' }), /must be an origin/)
+})
+
+test('web_fetch supports clean_html and selector extraction hints', async () => {
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    res.end('<html><head><title>Docs</title></head><body><nav>chrome</nav><main><section id="content"><table><tr><th>A</th></tr><tr><td>1</td></tr></table></section></main></body></html>')
+  })
+  try {
+    const out = await runWebFetch({ ...spec(fixture.url), format: 'clean_html', selector: '#content table' })
+    assert.equal(out.format, 'clean_html')
+    assert.equal(out.hints.title, 'Docs')
+    assert.equal(out.hints.selectorMatched, true)
+    assert.match(out.text, /^<table>/)
+    assert.match(out.text, /<th>A<\/th>/)
+    assert.doesNotMatch(out.text, /chrome|class=|<nav/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch reports unmatched selectors and SPA shell hints in rendered output', async () => {
+  const shell = `<html><head><script type="module">${'x'.repeat(9000)}</script></head><body><div id="root"></div></body></html>`
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' })
+    res.end(shell)
+  })
+  const tools = new Map(webFetchTools({
+    ctx: { get: () => undefined },
+    state: { restrictedByTask: new Map(), configRestrictedTo: undefined },
+    config: { webFetchAllowPrivateNetwork: true },
+    timeoutMs: 5000,
+  }).map(tool => [tool.name, tool]))
+  try {
+    const exec = { agent: { id: 'selector-hint-test', session: { header: { cwd: process.cwd() } } } }
+    const value = await tools.get('dsh_browser_web_fetch').execute({ url: fixture.url, selector: '.missing', output: 'inline' }, exec)
+    assert.equal(value.hints.selectorMatched, false)
+    assert.equal(value.hints.spaShell, true)
+    const rendered = tools.get('dsh_browser_web_fetch').output.render({}, value)[0].text
+    assert.match(rendered, /JS-rendered SPA shell detected; retry with dsh_browser_open/)
+    assert.match(rendered, /selector matched no HTML elements/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch cache keys isolate selector and format representations', async () => {
+  let hits = 0
+  const fixture = await serve((req, res) => {
+    hits += 1
+    res.writeHead(200, { 'content-type': 'text/html' })
+    res.end('<main><p>Alpha</p><section><p>Beta</p></section></main>')
+  })
+  try {
+    const base = { ...spec(fixture.url), cache: 'reuse', cacheKey: 'selector-cache-test', cacheTtlMs: 5000, maxChars: 2000 }
+    await runWebFetch({ ...base, selector: 'main' })
+    await runWebFetch({ ...base, selector: 'main' })
+    await runWebFetch({ ...base, selector: 'section' })
+    await runWebFetch({ ...base, selector: 'section', format: 'clean_html' })
+    assert.equal(hits, 3, 'selector and format variations must not share cached representations')
+  } finally { await fixture.close() }
 })
