@@ -6,6 +6,7 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectJson, runWebFetch, webFetchTools } from '../lib/tool-browser/tools-web-fetch.js'
 import { extractPdfText } from '../lib/tool-browser/pdf-extract.js'
+import { pdfFixture, webFetchToolset } from './web-fetch-pdf-fixture.mjs'
 import { noProxyMatches, resolveWebFetchProxy, webFetchProxyDiagnostics, clearWebFetchProxyCacheForTests } from '../lib/host/web-fetch-proxy.js'
 import { DEFAULT_SETTINGS } from '../lib/browser/settings.js'
 
@@ -792,48 +793,6 @@ test('web_fetch cache keys isolate selector and format representations', async (
   } finally { await fixture.close() }
 })
 
-function pdfFixture(pages) {
-  const escapePdf = value => value.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-  ]
-  const kids = []
-  pages.forEach((lines, index) => {
-    const pageObject = 4 + index * 2
-    const contentObject = pageObject + 1
-    kids.push(`${pageObject} 0 R`)
-    const operations = lines.map(line => `0 -24 Td (${escapePdf(line)}) Tj`).join('\n')
-    const content = `BT /F1 16 Tf 72 744 Td\n${operations}\nET`
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentObject} 0 R >>`)
-    objects.push(`<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n${content}\nendstream`)
-  })
-  objects[1] = `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${pages.length} >>`
-  const infoObject = objects.length + 1
-  objects.push('<< /Title (Readable PDF fixture) >>')
-  let output = '%PDF-1.4\n'
-  const offsets = [0]
-  for (const [index, body] of objects.entries()) {
-    offsets.push(output.length)
-    output += `${index + 1} 0 obj\n${body}\nendobj\n`
-  }
-  const xref = output.length
-  output += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
-  for (let index = 1; index <= objects.length; index += 1) output += `${String(offsets[index]).padStart(10, '0')} 00000 n \n`
-  output += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info ${infoObject} 0 R >>\nstartxref\n${xref}\n%%EOF\n`
-  return Buffer.from(output, 'latin1')
-}
-
-function webFetchToolset() {
-  return new Map(webFetchTools({
-    ctx: { get: () => undefined },
-    state: { restrictedByTask: new Map(), configRestrictedTo: undefined },
-    config: { webFetchAllowPrivateNetwork: true },
-    timeoutMs: 5000,
-  }).map(tool => [tool.name, tool]))
-}
-
 const encryptedPdfBase64 = 'JVBERi0xLjQKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgPDVjOThiOWFkMzY+Cj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9UeXBlIC9QYWdlcwovQ291bnQgMQovS2lkcyBbIDQgMCBSIF0KPj4KZW5kb2JqCjMgMCBvYmoKPDwKL1R5cGUgL0NhdGFsb2cKL1BhZ2VzIDIgMCBSCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9UeXBlIC9QYWdlCi9NZWRpYUJveCBbIDAgMCA2MTIgNzkyIF0KL1Jlc291cmNlcyA8PAovRm9udCA8PAovRjEgNSAwIFIKPj4KPj4KL0NvbnRlbnRzIDYgMCBSCi9QYXJlbnQgMiAwIFIKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL1R5cGUgL0ZvbnQKL1N1YnR5cGUgL1R5cGUxCi9CYXNlRm9udCAvSGVsdmV0aWNhCj4+CmVuZG9iago2IDAgb2JqCjw8Ci9MZW5ndGggNzIKPj4Kc3RyZWFtCg1bBy0P/lufXk1FTceQTpN7CGuGtpt3pzBJokoa48J4AK9pcI+dNzh77cbtu1nX9EyYqJWbt4hHsbzjSjC47vpUllTU1BOr/wplbmRzdHJlYW0KZW5kb2JqCjcgMCBvYmoKPDwKL1YgMgovUiAzCi9MZW5ndGggMTI4Ci9QIDQyOTQ5NjcyOTIKL0ZpbHRlciAvU3RhbmRhcmQKL08gPDBkYjU4NTVmYzUzMjY1NjllNzY1OTA2Y2FmNjRlNDQyOWE0YzIwZDZlOTk2ZmRlZjk2M2U5YjUwODBmOWUwODM+Ci9VIDxmODA5NGI1MjA1YjdhNWUzY2RkM2U0OTA3ZGVjMjFiYTI4YmY0ZTVlNGU3NThhNDE2NDAwNGU1NmZmZmEwMTA4Pgo+PgplbmRvYmoKeHJlZgowIDgKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDE1IDAwMDAwIG4gCjAwMDAwMDAwNTkgMDAwMDAgbiAKMDAwMDAwMDExOCAwMDAwMCBuIAowMDAwMDAwMTY3IDAwMDAwIG4gCjAwMDAwMDAyOTUgMDAwMDAgbiAKMDAwMDAwMDM2NSAwMDAwMCBuIAowMDAwMDAwNDg3IDAwMDAwIG4gCnRyYWlsZXIKPDwKL1NpemUgOAovUm9vdCAzIDAgUgovSW5mbyAxIDAgUgovSUQgWyA8NzQxM2IyY2FjNmJhZDM1NDM2NTU2MzdkOWI3YzZmYmM+IDw3NDEzYjJjYWM2YmFkMzU0MzY1NTYzN2Q5YjdjNmZiYz4gXQovRW5jcnlwdCA3IDAgUgo+PgpzdGFydHhyZWYKNzAyCiUlRU9GCg=='
 
 test('web_fetch extracts readable multi-page PDF text with page metadata', async () => {
@@ -869,6 +828,13 @@ test('pdf extraction caps work at one hundred pages', async () => {
   assert.doesNotMatch(out.text, /\[Page 101\/101\]/)
 })
 
+test('pdf extraction keeps short embedded text instead of scan fallback', async () => {
+  const pdf = pdfFixture([['Yes']])
+  const out = await extractPdfText(new Uint8Array(pdf), { maxChars: 1000 })
+  assert.equal(out.scannedPdf, false)
+  assert.match(out.text, /Yes/)
+})
+
 test('web_fetch detects PDF magic on octet-stream pdf URLs and truncates extraction', async () => {
   const pdf = pdfFixture([Array.from({ length: 12 }, (_, index) => `Readable line ${index + 1} carries enough embedded PDF text for truncation.`)])
   const fixture = await serve((req, res) => {
@@ -900,6 +866,48 @@ test('web_fetch_batch extracts PDF text in each successful result', async () => 
     assert.equal(value.results[0].hints.pageCount, 1)
     assert.match(value.results[0].text, /Batch PDF extraction/)
     assert.match(tools.get('dsh_browser_web_fetch_batch').output.render({}, value)[0].text, /Batch PDF extraction/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch_batch artifact PDF output does not render raw source', async () => {
+  const pdf = pdfFixture([['Artifact-only PDF text should stay out of the batch row.']])
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/pdf' })
+    res.end(pdf)
+  })
+  const tools = webFetchToolset()
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-pdf-batch-artifact-'))
+    const value = await tools.get('dsh_browser_web_fetch_batch').execute({
+      urls: [`${fixture.url}/batch.pdf`], output: 'artifact',
+    }, { agent: { id: 'pdf-batch-artifact-test', session: { header: { cwd } } } })
+    assert.equal(value.okCount, 1)
+    assert.equal(value.results[0].artifactPath.endsWith('.pdf'), true)
+    assert.equal(value.results[0].text, undefined)
+    const rendered = tools.get('dsh_browser_web_fetch_batch').output.render({}, value)[0].text
+    assert.doesNotMatch(rendered, /%PDF-/)
+    assert.doesNotMatch(rendered, /Artifact-only PDF text/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch cache keys isolate inline and artifact PDF representations', async () => {
+  const pdf = pdfFixture([['Cached inline PDF extraction remains readable after artifact reuse.']])
+  let hits = 0
+  const fixture = await serve((req, res) => {
+    hits += 1
+    res.writeHead(200, { 'content-type': 'application/pdf' })
+    res.end(pdf)
+  })
+  try {
+    const base = { ...spec(`${fixture.url}/cached.pdf`), cache: 'reuse', cacheKey: 'pdf-output-cache-test', cacheTtlMs: 5000 }
+    const artifact = await runWebFetch({ ...base, output: 'artifact' })
+    const inline = await runWebFetch({ ...base, output: 'inline' })
+    const repeated = await runWebFetch({ ...base, output: 'inline' })
+    assert.equal(artifact.text, undefined)
+    assert.match(inline.text, /Cached inline PDF extraction/)
+    assert.equal(inline.cached, undefined)
+    assert.equal(repeated.cached, true)
+    assert.equal(hits, 2, 'artifact and inline PDF representations use separate cache entries')
   } finally { await fixture.close() }
 })
 
