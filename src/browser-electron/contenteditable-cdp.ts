@@ -108,11 +108,27 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
     // empty text but clearing it still owes a deletion. Nonbreaking spaces are visible content
     // (editors use them as placeholders), so only collapsible whitespace is discounted; empty
     // formatting spans carry nothing, so only elements with inherent content count.
-    const stripped = String(reading.textContent ?? '').replace(/\\u200B/gu, '').replace(/[\\t\\n\\r ]/gu, '')
-    // Content is what renders with both width and height: a break-only line has no width, an
-    // empty formatting span has neither, while images, embeds and sized widgets have both.
+    const stripped = String(reading.textContent ?? '').replace(/[\\u200B\\uFEFF]/gu, '').replace(/[\\t\\n\\r ]/gu, '')
+    // Content is what renders with both width and height — images, embeds and sized widgets —
+    // except wrappers whose only payload is placeholder breaks: those borrow the break's line
+    // height and must not count. Zero-width TEXT is not whitespace here, so a sized widget
+    // holding only zero-width characters still fails breakOnly and stays content.
+    const breakOnly = node => {
+      if (node.tagName === 'BR') return true
+      let sawChild = false
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) {
+          if (String(child.textContent ?? '').replace(/[\\t\\n\\r ]/gu, '') !== '') return false
+          sawChild = true
+        } else if (child.nodeType === 1) {
+          sawChild = true
+          if (!breakOnly(child)) return false
+        }
+      }
+      return sawChild
+    }
     const empty = stripped === '' && ![...reading.querySelectorAll('*')].some(node => {
-      if (node.tagName === 'BR') return false
+      if (node.tagName === 'BR' || breakOnly(node)) return false
       const rect = node.getBoundingClientRect()
       return rect.width > 0 && rect.height > 0
     })
@@ -179,7 +195,18 @@ export function contenteditablePointScript(token: string, scoped = false): strin
       return { ok: false, error: 'scope element lost to a re-render' }
     }` : ''}
     const rect = host.getBoundingClientRect()
-    return { ok: true, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), focused: focusState === 'inside', focusState }
+    const afterState = (() => {
+      const doc = host.ownerDocument
+      let active = doc.activeElement
+      for (;;) {
+        if (!active) return 'outside'
+        if (active === host) return 'inside'
+        if (host.contains(active)) return active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' ? 'embedded' : 'inside'
+        if (active.shadowRoot && active.shadowRoot.activeElement) { active = active.shadowRoot.activeElement; continue }
+        return 'outside'
+      }
+    })()
+    return { ok: true, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), focused: afterState === 'inside', focusState, afterState }
   })()`
 }
 

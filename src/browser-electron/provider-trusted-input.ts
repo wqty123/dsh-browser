@@ -96,11 +96,14 @@ export async function runContenteditableCdpInput(
     const verified = await withTimeout(handleSendEvaluate(handle, contenteditablePointScript(token, scopedReselect), signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable focus verification timed out').catch(() => undefined)
     const landing = verified?.ok === true ? verified.value as { ok?: boolean; focused?: boolean; error?: string } : undefined
     if (landing?.ok !== true && scopedReselect) throw new Error(`browser: contenteditable scope lost before input${typeof landing?.error === 'string' ? ` (${landing.error})` : ''}`)
-    // Focus the click sent outside the host entirely (an overlapping control, a frame-local
-    // point that missed) would receive every following keystroke — fail before the first key.
-    // Focus inside an embedded control of the editor is recoverable: the verification script
-    // has already refocused the host and re-applied the selection, so the write continues.
-    if ((landing as { focusState?: string } | undefined)?.focusState === 'outside') throw new Error('browser: contenteditable activation click did not land inside the editor')
+    // The write continues only when focus verifiably sits inside the editor AFTER the script's
+    // refocus and reselection: a host the click removed, an overlapping control the click hit,
+    // or an embedded input that kept focus through the refocus would otherwise receive the
+    // Select-All/Backspace/replacement keystrokes itself.
+    const afterState = (landing as { afterState?: string } | undefined)?.afterState
+    if (landing?.ok !== true || afterState !== 'inside') {
+      throw new Error(`browser: contenteditable activation click did not land inside the editor${typeof afterState === 'string' ? ` (focus ${afterState})` : ''}`)
+    }
   }
   // A child-scoped target already carries an in-page selection over exactly its own contents;
   // insertText replaces a non-collapsed selection atomically (one beforeinput), which keeps
