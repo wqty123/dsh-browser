@@ -403,7 +403,7 @@ function cacheHeadersKey(headers: Record<string, string> | undefined): string {
 }
 
 function cacheKeyFor(spec: FetchSpec): string {
-  return [spec.cacheKey ?? 'global', spec.url, spec.format, spec.selector ?? '', cacheHeadersKey(spec.headers), spec.range ?? '', String(spec.maxBytes), String(spec.maxChars), String(spec.followRedirects), String(spec.allowPrivateNetwork), String(spec.proxyUrl ?? '')].join('\0')
+  return [spec.cacheKey ?? 'global', spec.url, spec.format, spec.output, spec.selector ?? '', cacheHeadersKey(spec.headers), spec.range ?? '', String(spec.maxBytes), String(spec.maxChars), String(spec.followRedirects), String(spec.allowPrivateNetwork), String(spec.proxyUrl ?? '')].join('\0')
 }
 
 function cachedWebFetchResult(key: string): WebFetchCacheResult | undefined {
@@ -578,9 +578,9 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
         ...extraction.hasComplexTable ? { hasComplexTable: true } : {},
         ...extraction.selectorMatched !== undefined ? { selectorMatched: extraction.selectorMatched } : {},
       }
-    } else text = decoded
+    } else if (!isPdf) text = decoded
   } else if (format === 'text') {
-    text = decoded
+    if (!isPdf) text = decoded
   }
   const responseContentRange = response.headers.get('content-range')
   const truncated = text !== undefined && text.length > spec.maxChars
@@ -764,7 +764,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
         const lines = rows.map(row => {
           if (row.ok !== true) return `error ${String(row.url)}: ${String(row.error)}`
           const hints = row.hints as { spaShell?: boolean; selectorMatched?: boolean } | undefined
-          const note = `${hints?.spaShell === true ? '\n[hint] JS-rendered SPA shell detected; retry with dsh_browser_open.' : ''}${hints?.selectorMatched === false ? '\n[hint] selector matched no HTML elements.' : ''}`
+          const note = `${hints?.spaShell === true ? '\n[hint] JS-rendered SPA shell detected; retry with dsh_browser_open.' : ''}${hints?.selectorMatched === false ? '\n[hint] selector matched no HTML elements.' : ''}${pdfHintNotes(row)}`
           return `ok ${String(row.status)} ${String(row.finalUrl)} (${String(row.bytes)} bytes${typeof row.artifactPath === 'string' ? `, artifact: ${row.artifactPath}` : ''})${note}${typeof row.text === 'string' ? `\n${row.text}${row.truncated === true ? '\n(truncated; use output=artifact or raise maxChars)' : ''}` : ''}${row.extracted !== undefined ? `\n${JSON.stringify(row.extracted)}` : ''}`
         })
         return [{ type: 'text', text: `${String(value.okCount)}/${String(value.count)} fetched\n${lines.join('\n')}` }]
