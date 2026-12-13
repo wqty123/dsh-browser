@@ -194,3 +194,32 @@ test('fillForm fills contenteditable fields through the trusted pipeline beside 
   assert.equal(result.submitted, true, JSON.stringify(result))
   assert.equal(await page.evaluate('window.submitted'), true)
 })
+
+test('a batch with two editors fills each in its own host', { skip, timeout: 60000 }, async t => {
+  const html = `<!doctype html><body><div id="a" contenteditable="true" style="min-height:30px">aaa</div><div id="b" contenteditable="true" style="min-height:30px">bbb</div></body>`
+  const { provider, page } = await providerOnPage(t)
+  const url = await site(t, html)
+  await page.navigate(url)
+  const session = await provider.open()
+  await provider.openUrl(session, { url })
+  const result = await provider.fillForm(session, { fields: [
+    { selector: '#a', value: 'first editor' },
+    { selector: '#b', value: 'second editor' },
+  ] })
+  assert.equal(result.fields.every(row => row.readbackVerified === true), true, JSON.stringify(result.fields))
+  assert.equal(await page.evaluate('document.getElementById("a").innerText.trim()'), 'first editor')
+  assert.equal(await page.evaluate('document.getElementById("b").innerText.trim()'), 'second editor')
+})
+
+test('targeting one paragraph inside a larger document scopes the write to it', { skip, timeout: 60000 }, async t => {
+  const html = `<!doctype html><body><div id="ed" contenteditable="true"><p id="p1">keep me</p><p id="p2">replace me</p><p id="p3">keep me too</p></div></body>`
+  const { provider, page } = await providerOnPage(t)
+  const url = await site(t, html)
+  await page.navigate(url)
+  const session = await provider.open()
+  await provider.openUrl(session, { url })
+  await provider.setValue(session, { target: { by: 'css', value: '#p2' }, value: 'swapped' })
+  assert.equal(await page.evaluate('document.getElementById("p1").innerText.trim()'), 'keep me')
+  assert.equal(await page.evaluate('document.getElementById("p3").innerText.trim()'), 'keep me too')
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.innerText)'), ['keep me', 'swapped', 'keep me too'])
+})

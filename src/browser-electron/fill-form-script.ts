@@ -200,7 +200,7 @@ export function fillFormScript(request: BrowserFillRequest): string {
             // the provider fill it through the CDP pipeline after this batch script returns.
             const prepare = __dshPrepareContenteditable(el, false)
             const rect = prepare.host.getBoundingClientRect()
-            out.push({ ok: true, method: 'contenteditable', cdp: true, token: prepare.token, focused: prepare.focused, mac: prepare.mac, before: prepare.before, insert: String(spec.value), x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), target: describe(spec), inputType: 'contenteditable' })
+            out.push({ ok: true, method: 'contenteditable', cdp: true, token: prepare.token, focused: prepare.focused, mac: prepare.mac, before: prepare.before, scoped: prepare.scoped, insert: String(spec.value), x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), target: describe(spec), inputType: 'contenteditable' })
           } else if (tag === 'TEXTAREA') {
             setNative(el, HTMLTextAreaElement.prototype, String(spec.value))
             el.dispatchEvent(new Event('input', { bubbles: true }))

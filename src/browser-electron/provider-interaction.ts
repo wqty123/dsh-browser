@@ -892,7 +892,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
         // Rich-text editors reconcile trusted input only; clearing mutates nothing in-page and
         // the provider's Select-All + Backspace pipeline does it through real key input.
         const prepare = __dshPrepareContenteditable(el, false)
-        return { ok: true, method: 'contenteditable', cdp: true, token: prepare.token, focused: prepare.focused, mac: prepare.mac, before: prepare.before, inputType: 'contenteditable' }
+        return { ok: true, method: 'contenteditable', cdp: true, token: prepare.token, focused: prepare.focused, mac: prepare.mac, before: prepare.before, scoped: prepare.scoped, inputType: 'contenteditable' }
       }
       if (el.tagName === 'TEXTAREA') {
         method = 'textarea'; setNative(el, HTMLTextAreaElement.prototype)

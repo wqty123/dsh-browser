@@ -8,7 +8,7 @@ import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import type { BrowserClickSequenceRequest, BrowserClickSequenceResult } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, withTimeout, handleSendEvaluate, type ElectronViewHandle, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
-import { contenteditableReadbackScript, editableTextMatches, normalizeEditableText } from './contenteditable-cdp.ts'
+import { contenteditableReadbackScript, contenteditablePointScript, editableTextMatches, normalizeEditableText } from './contenteditable-cdp.ts'
 import { classifyReadbackMismatch } from './readback-classification.ts'
 
 /** The provider operations every trusted-input pipeline is allowed to lean on. */
@@ -40,7 +40,7 @@ export interface ContenteditableInputResult {
 export async function runContenteditableCdpInput(
   deps: TrustedInputDeps,
   tab: Tab,
-  prep: { token?: unknown; focused?: unknown; mac?: unknown; before?: unknown; insert?: unknown },
+  prep: { token?: unknown; focused?: unknown; mac?: unknown; before?: unknown; insert?: unknown; scoped?: unknown },
   mode: 'replace' | 'append' | 'clear',
   point: { x: number; y: number } | undefined,
   submit: boolean,
@@ -89,17 +89,21 @@ export async function runContenteditableCdpInput(
     await mouse({ type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 })
     await mouse({ type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 })
   }
-  if (mode !== 'append') {
-    await selectAll()
+  // A child-scoped target already carries an in-page selection over exactly its own contents;
+  // insertText replaces a non-collapsed selection atomically (one beforeinput), which keeps
+  // the block structure intact where a delete-then-insert would merge sibling paragraphs.
+  const replaceSelectionAtomically = prep.scoped === true && mode === 'replace' && insert !== ''
+  if (mode !== 'append' && !replaceSelectionAtomically) {
+    if (prep.scoped !== true) await selectAll()
     await press('Backspace', 'Backspace', 8, 0, {}, 'clear backspace')
     // A multi-block Slate/ProseMirror document can survive the first Backspace with the
     // selection merely collapsed; retry once as Select-All + Delete before inserting.
     const mid = await readback(false)
-    if (mid.ok && typeof mid.text === 'string' && mid.text !== '') {
+    if (mid.ok && typeof mid.text === 'string' && mid.text !== '' && prep.scoped !== true) {
       await selectAll()
       await press('Delete', 'Delete', 46, 0, {}, 'clear delete')
     }
-  } else {
+  } else if (mode === 'append') {
     // Move the caret behind the existing content: Ctrl+End (Cmd+End on macOS) is the editing
     // movement every contenteditable honors, and it cannot submit anything.
     await press('End', 'End', 35, modifierKey, {}, 'append caret-to-end')
@@ -144,9 +148,17 @@ export async function fillContenteditableRows(
     const othersComplete = rows.every((other, at) => at === index || other.cdp === true || complete(other))
     const priorCdpComplete = rows.slice(0, index).every(other => other.cdp !== true || complete(other))
     const wantSubmit = submitFlag && lastCdp && !formSubmitted && othersComplete && priorCdpComplete
-    const point = Number.isFinite(Number(row.x)) && Number.isFinite(Number(row.y)) ? { x: Number(row.x), y: Number(row.y) } : undefined
+    // The batch prepared every field before any input ran, so the captured point predates the
+    // scrolling of every later prepare; re-resolve the host's center against the live layout.
+    let point = Number.isFinite(Number(row.x)) && Number.isFinite(Number(row.y)) ? { x: Number(row.x), y: Number(row.y) } : undefined
+    if (typeof row.token === 'string' && row.token !== '') {
+      const handle = await deps.present(signal)
+      const fresh = await withTimeout(handleSendEvaluate(handle, contenteditablePointScript(row.token, row.scoped === true), signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable point refresh timed out').catch(() => undefined)
+      const value = fresh?.ok === true ? fresh.value as { ok?: boolean; x?: number; y?: number } : undefined
+      if (value?.ok === true && Number.isFinite(value.x) && Number.isFinite(value.y)) point = { x: Number(value.x), y: Number(value.y) }
+    }
     try {
-      const cdp = await runContenteditableCdpInput(deps, tab, row, 'replace', point, wantSubmit, timeoutMs, signal)
+      const cdp = await runContenteditableCdpInput(deps, tab, { ...row, focused: false }, 'replace', point, wantSubmit, timeoutMs, signal)
       const { cdp: _cdp, token: _token, focused: _focused, mac: _mac, before: _before, insert: _insert, x: _x, y: _y, ...rest } = row
       rows[index] = {
         ...rest,

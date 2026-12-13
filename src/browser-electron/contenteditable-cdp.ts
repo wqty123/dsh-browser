@@ -35,7 +35,10 @@ const __dshPrepareContenteditable = (el, forAppend) => {
     let active = doc.activeElement
     for (;;) {
       if (!active) return false
-      if (active === host || host.contains(active)) return true
+      if (active === host) return true
+      // An embedded native input/textarea inside the host swallows the key input for itself;
+      // only contenteditable content inside the host counts as editor focus.
+      if (host.contains(active) && active.tagName !== 'INPUT' && active.tagName !== 'TEXTAREA') return true
       if (active.shadowRoot && active.shadowRoot.activeElement) { active = active.shadowRoot.activeElement; continue }
       return false
     }
@@ -45,19 +48,26 @@ const __dshPrepareContenteditable = (el, forAppend) => {
     // programmatic focus; the provider answers focused:false with a trusted CDP click.
     try { host.focus() } catch {}
   }
-  if (forAppend === true) {
-    try {
-      const selection = doc.getSelection()
+  try {
+    const selection = doc.getSelection()
+    if (forAppend === true) {
       selection.selectAllChildren(host)
       selection.collapseToEnd()
-    } catch {}
-  }
+    } else if (host !== el) {
+      // A child target (one paragraph inside a larger document) keeps the write scoped to
+      // itself: the covering selection is set here and the pipeline skips Select-All, so the
+      // worst failure is an insertion at the caret — never the loss of sibling content.
+      try { el.setAttribute('data-dsh-cdp-scope', token) } catch {}
+      selection.selectAllChildren(el)
+    }
+  } catch {}
   const text = () => String(host.innerText ?? '').replace(/\\u200B/g, '').replace(/\\n+$/u, '')
   return {
     host,
     focused: activeWithin(),
     mac: /mac|iphone|ipad|ipod/iu.test(String(navigator.platform || navigator.userAgent || '')),
     before: text(),
+    scoped: host !== el,
     token,
   }
 }
@@ -78,11 +88,17 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
     const host = __dshQuery('[data-dsh-cdp-edit="${token}"]')
     if (!host) return { ok: false, error: 'editor host disappeared during input' }
     await new Promise(resolve => {
-      if (typeof requestAnimationFrame !== 'function') { setTimeout(resolve, 20); return }
-      requestAnimationFrame(() => setTimeout(resolve, 0))
+      // Background tabs never fire rAF (the memory note: minimized windows stop it), so the
+      // frame wait races a plain timer; either alone is enough for the revert frame to pass.
+      let done = false
+      const finish = () => { if (!done) { done = true; resolve() } }
+      const timer = setTimeout(finish, 100)
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(() => { clearTimeout(timer); finish() }, 0))
     })
-    const text = String(host.innerText ?? '').replace(/\\u200B/gu, '').replace(/\\n+$/u, '')
-    ${unstamp ? 'try { host.removeAttribute(\'data-dsh-cdp-edit\') } catch {}' : ''}
+    const reading = __dshQuery('[data-dsh-cdp-scope="${token}"]') || host
+    const text = String(reading.innerText ?? '').replace(/\\u200B/gu, '').replace(/\\n+$/u, '')
+    ${unstamp ? `try { host.removeAttribute('data-dsh-cdp-edit') } catch {}
+    try { host.ownerDocument.querySelectorAll('[data-dsh-cdp-scope="${token}"]').forEach(node => node.removeAttribute('data-dsh-cdp-scope')) } catch {}` : ''}
     ${expected !== undefined ? `
     const expected = ${JSON.stringify(expected)}.replace(/\\u200B/gu, '').replace(/\\n+$/u, '')
     const squash = value => value.replace(/\\s+/gu, '')
@@ -93,6 +109,29 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
       submitted = form ? requestFormSubmit(form) : false
     }
     return { ok: true, text${expected !== undefined ? ', matches' : ''}, ...(submitted !== undefined ? { submitted } : {}) }
+  })()`
+}
+
+/**
+ * Build a script re-resolving the stamped host's viewport center after scrolling it back into
+ * view. Batch fills prepare every field in one pass, so a point captured then is stale by the
+ * time later prepares scrolled the page.
+ */
+export function contenteditablePointScript(token: string, scoped = false): string {
+  return `(() => {
+    ${DEEP_DOM_SOURCE}
+    const host = __dshQuery('[data-dsh-cdp-edit="${token}"]')
+    if (!host) return { ok: false }
+    host.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' })
+    ${scoped ? `const scope = __dshQuery('[data-dsh-cdp-scope="${token}"]')
+    if (scope) {
+      try {
+        const selection = host.ownerDocument.getSelection()
+        selection.selectAllChildren(scope)
+      } catch {}
+    }` : ''}
+    const rect = host.getBoundingClientRect()
+    return { ok: true, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) }
   })()`
 }
 

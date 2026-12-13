@@ -97,6 +97,7 @@ export function setValueBody(value: string, submit: boolean | undefined, append?
           focused: prepare.focused,
           mac: prepare.mac,
           before: prepare.before,
+          scoped: prepare.scoped,
           insert: appendRequested ? value.slice(appendPrefix.length) : value,
           inputType: 'contenteditable',
           sensitive: false,
