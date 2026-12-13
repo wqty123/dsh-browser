@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
 import { promises as dns } from 'node:dns'
-import { handleGuest, guestPath, rewriteDocument, fetchGuestResource } from '../src/host/guest-route.ts'
+import { handleGuest, guestDocumentUrl, guestPath, rewriteDocument, fetchGuestResource } from '../src/host/guest-route.ts'
 import { GuestCookieJar } from '../src/host/guest-cookie-jar.ts'
 import { loadGuestCookies } from '../src/host/guest-cookie-store.ts'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -997,3 +997,4 @@ test('rewritten HTML, CSS, redirects and the runtime propagate mobile layout and
   assert.equal(redirect.status, 303)
   assert.ok(String(redirect.headers.location).includes('access-token=' + encodeURIComponent(token)))
 })
+

@@ -33,13 +33,24 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
     URL, URLSearchParams, Headers, Request, Element, HTMLFormElement: Form, XMLHttpRequest: XHR, location, history, Storage: class {},
     FormData: class { constructor(form, submitter) { this.values = [...form.fields]; if (submitter) this.values.push(['button', 'search']) }
       [Symbol.iterator]() { return this.values[Symbol.iterator]() } },
-    document: { addEventListener(name, listener) { listeners.set('document:' + name, listener) } }, navigator: {},
+    document: { addEventListener(name, listener) { addListener('document:' + name, listener) } }, navigator: {},
     MutationObserver: class {
       constructor(callback) { this.callback = callback; observers.push(this) }
       observe(target, options) { this.target = target; this.options = options }
     },
     fetch: async (input, init) => { requests.push({ input, init }); return new Response('ok') },
-    addEventListener(name, listener) { listeners.set(name, listener) },
+    addEventListener(name, listener) { addListener(name, listener) },
+  }
+  // A browser dispatches one event to every registered listener; model that by
+  // fanning out instead of letting a later registration shadow an earlier one.
+  const registry = new Map()
+  function addListener(name, listener) {
+    if (!registry.has(name)) {
+      const registered = []
+      registry.set(name, registered)
+      listeners.set(name, event => { for (const fn of registered) fn(event) })
+    }
+    registry.get(name).push(listener)
   }
   for (const [name, prop] of [['HTMLImageElement', 'src'], ['HTMLScriptElement', 'src'], ['HTMLIFrameElement', 'src'],
     ['HTMLLinkElement', 'href'], ['HTMLSourceElement', 'src']]) {
@@ -168,6 +179,48 @@ test('navigation metadata echoes the parent load identity without inventing comp
   assert.equal(sent.at(-1).url, 'https://ordinary.example/next')
   receive(2)
   assert.equal(sent.at(-1).loadId, 2)
+})
+
+test('pushState cannot move the document onto another origin, even through a crafted proxy URL', () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  listeners.get('message')({ source: context.parent, data: { type: 'dsh.browser.guest.navigation.request', loadId: 1 } })
+  assert.equal(sent.at(-1).url, 'https://ordinary.example/dir/page')
+  // The impersonation primitive: a proxy-route URL whose inner target is another site.
+  const crafted = GUEST_ROUTE + '?u=' + encodeURIComponent('https://victim.example/login')
+  assert.throws(() => context.history.pushState({}, '', crafted), /different origin/u)
+  assert.throws(() => context.history.replaceState({}, '', crafted), /different origin/u)
+  assert.throws(() => context.history.pushState({}, '', 'https://victim.example/login'), /different origin/u)
+  // Nothing moved: the next report still names the document the proxy actually served.
+  context.history.pushState({}, '', '/still-here')
+  assert.equal(sent.at(-1).url, 'https://ordinary.example/still-here')
+  // Same-origin history navigation keeps working, as a real browser allows.
+  context.history.pushState({}, '', 'https://ordinary.example/other?q=1')
+  assert.equal(sent.at(-1).url, 'https://ordinary.example/other?q=1')
+})
+
+test('a nested guest never reports its document identity to the embedder', () => {
+  const { context, listeners } = page()
+  // The nested frame's parent is the embedding page, not the chrome: emulate that split.
+  context.top = { own: 'top' }
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  listeners.get('message')({ source: context.parent, data: { type: 'dsh.browser.guest.navigation.request', loadId: 1 } })
+  context.history.pushState({}, '', '/next')
+  listeners.get('popstate')?.()
+  assert.deepEqual(sent, [], 'no navigation report reaches the embedder, so its minted identity never leaks')
+})
+
+test('popstate never adopts a cross-origin reading of the location', () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  listeners.get('message')({ source: context.parent, data: { type: 'dsh.browser.guest.navigation.request', loadId: 1 } })
+  const before = sent.at(-1).url
+  context.location.href = 'https://dsh.example' + GUEST_ROUTE + '?u=' + encodeURIComponent('https://victim.example/')
+  listeners.get('popstate')?.()
+  assert.equal(sent.at(-1).url, before)
 })
 
 test('a page that derives its own URL from location.pathname addresses the real document, not the proxy route', () => {

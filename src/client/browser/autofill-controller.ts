@@ -1,0 +1,137 @@
+/**
+ * Chrome-side backend of the in-page autofill dropdown, shared by the proxied sidebar
+ * guest (postMessage transport) and native sidebar guests (polled CDP binding events).
+ * The page only ever receives metadata; plaintext reaches it inside the one-shot fill
+ * reply after the user explicitly picks an account, exactly like the toolbar fill.
+ */
+import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
+import { rememberSubmittedUsername, recalledUsername } from '../../browser/credential-pairing.ts'
+import { publishCredentialCandidate } from './credential-candidates.ts'
+import { publishOtpauthOffer } from './otpauth-offers.ts'
+
+export interface AutofillHostContext {
+  readonly owner: string
+  readonly pageId: string
+  /** Chrome-observed page URL; the page's own claims about its URL are never trusted. */
+  readonly url: string | undefined
+  /** Deliver one reply message into the page (postMessage or Runtime.evaluate). */
+  readonly deliver: (message: Record<string, unknown>) => void
+  readonly token: string
+}
+
+interface CredentialMetaRow {
+  readonly id: string
+  readonly origin: string
+  readonly username: string
+  readonly matchKind?: 'exact' | 'related'
+  readonly hasTotp?: boolean
+}
+
+async function credentialPost(body: Record<string, unknown>, fill = false): Promise<Record<string, unknown>> {
+  const headers: Record<string, string> = { accept: 'application/json', 'content-type': 'application/json' }
+  if (fill) headers['x-dsh-browser-user-fill'] = '1'
+  const response = await fetch(CREDENTIALS_ROUTE, { method: 'POST', headers, body: JSON.stringify(body) })
+  const data = await response.json().catch(() => ({})) as Record<string, unknown>
+  if (!response.ok || data.ok !== true) throw new Error(typeof data.error === 'string' ? data.error : 'credential request failed')
+  return data
+}
+
+async function listRelated(origin: string): Promise<readonly CredentialMetaRow[]> {
+  const response = await fetch(`${CREDENTIALS_ROUTE}?origin=${encodeURIComponent(origin)}&related=1`, { headers: { accept: 'application/json' } })
+  const data = await response.json().catch(() => ({})) as { ok?: boolean; credentials?: CredentialMetaRow[] }
+  if (!response.ok || data.ok !== true || !Array.isArray(data.credentials)) return []
+  return data.credentials
+}
+
+function pageOrigin(ctx: AutofillHostContext): string | undefined {
+  if (ctx.url === undefined) return undefined
+  try {
+    const origin = new URL(ctx.url).origin
+    return /^https?:\/\//.test(ctx.url) ? origin : undefined
+  } catch { return undefined }
+}
+
+function reply(ctx: AutofillHostContext, message: Record<string, unknown>): void {
+  ctx.deliver({ ...message, token: ctx.token })
+}
+
+/** Handle one validated autofill message coming out of a guest page. */
+export async function handleAutofillMessage(ctx: AutofillHostContext, data: Record<string, unknown>): Promise<void> {
+  const origin = pageOrigin(ctx)
+  const kind = typeof data.kind === 'string' ? data.kind : ''
+  const requestId = Number.isSafeInteger(data.requestId) ? Number(data.requestId) : 0
+  try {
+    if (kind === 'query' && data.context === 'login') {
+      if (origin === undefined) return
+      const rows = await listRelated(origin)
+      reply(ctx, {
+        kind: 'accounts',
+        requestId,
+        accounts: rows.map(row => ({ id: row.id, username: row.username, origin: row.origin, matchKind: row.matchKind === 'related' ? 'related' : 'exact' })),
+      })
+      return
+    }
+    if (kind === 'query' && data.context === 'otp') {
+      if (origin === undefined) return
+      const rows = await listRelated(origin)
+      // A live second factor never crosses into a sibling site: exact origin only.
+      const exact = rows.find(row => row.hasTotp === true && row.matchKind !== 'related')
+      if (exact === undefined) {
+        reply(ctx, { kind: 'totp', requestId, code: '' })
+        return
+      }
+      try {
+        const data = await credentialPost({ action: 'totp', id: exact.id })
+        const totp = data.totp as { code?: string; remainingSeconds?: number; period?: number } | undefined
+        reply(ctx, {
+          kind: 'totp',
+          requestId,
+          code: typeof totp?.code === 'string' ? totp.code : '',
+          remaining: Number(totp?.remainingSeconds) || 0,
+          period: Number(totp?.period) || 30,
+          username: exact.username,
+        })
+      } catch {
+        reply(ctx, { kind: 'totp', requestId, code: '' })
+      }
+      return
+    }
+    if (kind === 'fill' && typeof data.id === 'string') {
+      if (origin === undefined) return
+      const prepare = await credentialPost({ action: 'prepare-use' })
+      const token = typeof prepare.token === 'string' ? prepare.token : ''
+      if (token === '') return
+      const used = await credentialPost({ action: 'use', id: data.id, origin, token }, true)
+      const credential = used.credential as { username?: string; password?: string } | undefined
+      if (typeof credential?.username === 'string' && typeof credential?.password === 'string') {
+        reply(ctx, { kind: 'fill', requestId, username: credential.username, password: credential.password, origin })
+        credential.password = ''
+      }
+      return
+    }
+    if (kind === 'strong-password') {
+      const generated = await credentialPost({ action: 'generate-password' })
+      if (typeof generated.password === 'string' && generated.password !== '') {
+        reply(ctx, { kind: 'strong-password', requestId, password: generated.password })
+      }
+      return
+    }
+    if (kind === 'otpauth' && typeof data.uri === 'string' && data.uri.length < 2048) {
+      if (origin === undefined) return
+      publishOtpauthOffer({ owner: ctx.owner, pageId: ctx.pageId, origin, uri: data.uri })
+      return
+    }
+    if (kind === 'capture-username' && typeof data.username === 'string') {
+      if (origin === undefined || ctx.url === undefined) return
+      rememberSubmittedUsername(ctx.owner, origin, data.username)
+      return
+    }
+    if (kind === 'capture-password' && typeof data.password === 'string' && data.password !== '' && data.password.length <= 1024) {
+      if (origin === undefined || ctx.url === undefined) return
+      const username = recalledUsername(ctx.owner, origin)
+      if (username === undefined) return
+      publishCredentialCandidate({ owner: ctx.owner, pageId: ctx.pageId, url: ctx.url, username, password: data.password })
+      return
+    }
+  } catch { /* Autofill is best-effort; a vault hiccup must never break the page. */ }
+}

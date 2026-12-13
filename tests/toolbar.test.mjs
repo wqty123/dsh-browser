@@ -189,6 +189,7 @@ function startToolbar({ restrictedGlobals = [...new Set([...EXPOSED_GLOBALS, ...
     post: (action, payload) => actions.push(JSON.parse(JSON.stringify({ action, payload: payload || {} }))),
     onTabs: cb => { bridge.tabsHandler = cb },
     onError: cb => { bridge.errorHandler = cb },
+    onBanner: cb => { bridge.bannerHandler = cb },
     onFind: cb => { bridge.findHandler = cb },
   }
 

@@ -436,6 +436,43 @@ function attachmentDisposition(rawName: string, target: URL): string {
 }
 
 /** Forward a document or sub-request, keeping upstream cookies off the DSH origin. */
+/**
+ * Server-anchored document identity. Every genuine navigation load of a proxied document is
+ * minted an id here, keyed to the upstream URL the proxy actually served — never to anything
+ * the page reports about itself. The browser chrome verifies a guest's document id against
+ * this registry before any credential decision, so a hostile page cannot impersonate another
+ * origin by rewriting its own URL (pushState) or forging navigation reports: it can only ever
+ * present ids that resolve to what was truly served into its frame.
+ */
+const guestDocuments = new Map<string, { readonly url: string; readonly at: number }>()
+const GUEST_DOCUMENT_TTL_MS = 30 * 60_000
+const MAX_GUEST_DOCUMENTS = 1000
+
+function registerGuestDocument(url: string): string {
+  const now = Date.now()
+  for (const [id, entry] of guestDocuments) {
+    if (now - entry.at > GUEST_DOCUMENT_TTL_MS) guestDocuments.delete(id)
+  }
+  if (guestDocuments.size >= MAX_GUEST_DOCUMENTS) {
+    const oldest = guestDocuments.keys().next().value
+    if (oldest !== undefined) guestDocuments.delete(oldest)
+  }
+  const id = randomUUID()
+  guestDocuments.set(id, { url, at: now })
+  return id
+}
+
+/** The upstream URL the proxy served for one minted document id, or undefined when unknown/expired. */
+export function guestDocumentUrl(id: string): string | undefined {
+  const entry = guestDocuments.get(id)
+  if (entry === undefined) return undefined
+  if (Date.now() - entry.at > GUEST_DOCUMENT_TTL_MS) {
+    guestDocuments.delete(id)
+    return undefined
+  }
+  return entry.url
+}
+
 export async function handleGuest(
   request: IncomingMessage,
   response: ServerResponse,
@@ -773,7 +810,9 @@ export async function handleGuest(
       ? `<script${attribute}><![CDATA[${content.replaceAll(']]>', ']]]]><![CDATA[>')}]]></script>`
       : `<script${attribute}>${content}</script>`
     const unwrapScript = (tag: string): string => tag.replace(/^<script\b[^>]*>/iu, '').replace(/<\/script>\s*$/iu, '')
-    const runtime = script(guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken), ' data-dsh-guest-runtime="1"')
+    const navigationDocument = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
+    const documentId = navigationDocument ? registerGuestDocument(target.href) : ''
+    const runtime = script(guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken, documentId), ' data-dsh-guest-runtime="1"')
     const overlay = xmlDocument ? script(unwrapScript(overlayScript)) : overlayScript
     const relay = xmlDocument ? script(unwrapScript(relayTag(session))) : relayTag(session)
     const tail = '\n' + overlay + '\n' + relay

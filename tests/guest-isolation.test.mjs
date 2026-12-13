@@ -20,6 +20,7 @@ test('the root registers only the isolated endpoint, never the old DSH-origin gu
   } })
   assert.deepEqual(routes.map(route => route.path), [
     '/dsh-builtin-browser/browser-view/guest-access/revoke',
+    '/dsh-builtin-browser/browser-view/guest-document',
     '/dsh-builtin-browser/browser-view/guest-access',
     '/dsh-builtin-browser/browser-view/isolated-guest',
   ])

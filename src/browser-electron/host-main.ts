@@ -1,3 +1,4 @@
+import { autofillToolbarAction, wireElectronAutofill } from './autofill-host.ts'
 import {
   assignments,
   CDP_VERSION,
@@ -15,6 +16,7 @@ import {
   forgetTabState,
   scheduleWindowClose,
   sendUserAction,
+  setCredentialToolbarHandler,
   setInteractiveCloseHandler,
   setRpcSocket,
   setToolbarHistoryProvider,
@@ -135,6 +137,16 @@ const stability = new ElectronStabilityRuntime({
   },
   log: line => process.stderr.write(`[dsh-browser host] ${line}\n`),
 })
+
+const autofill = wireElectronAutofill({
+  viewContents: viewId => windowOfView(viewId)?.views.get(viewId)?.webContentsView.webContents,
+  toolbarSend: (windowId, channel, banner) => {
+    try { windows.get(windowId)?.toolbarView?.webContents.send(channel, banner) } catch { /* toolbar not loaded */ }
+  },
+  log: line => process.stderr.write(`[dsh-browser host] ${line}\n`),
+})
+
+setCredentialToolbarHandler((win, action, payload) => autofillToolbarAction(autofill, win, action, payload))
 
 setInteractiveCloseHandler((win, viewId) => {
   const entry = win.views.get(viewId)
@@ -268,6 +280,7 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         view.webContents.debugger.attach(CDP_VERSION)
         view.webContents.debugger.on('message', (_event, method, params) => {
           networkHistory.handleEvent(viewId, method, params)
+          autofill.handleDebuggerEvent({ viewId, windowId: win.windowId, url: view.webContents.getURL() }, method, params)
         })
         // CDP commands sent to a renderer-less view never settle. Prime before
         // the first one; loading about:blank is host-internal, while the guard
@@ -280,6 +293,9 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         const guard = webdriverGuardCommand()
         void view.webContents.debugger.sendCommand(guard.method, guard.params)
           .catch(() => { /* stealth parity is best-effort; see above */ })
+        // Zero-settings in-page autofill: installed before the first caller-controlled
+        // navigation so no document ever runs without it. Best-effort like the stealth guard.
+        autofill.attachView(viewId, (method, params) => view.webContents.debugger.sendCommand(method, params))
         // Metadata-only Network events: zero resource buffering keeps the CDP domain lightweight.
         await withTimeout(
           view.webContents.debugger.sendCommand('Network.enable', CDP_NETWORK_ENABLE_PARAMS),
@@ -362,6 +378,7 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         }
         assignments.delete(viewId)
         networkHistory.clear(viewId)
+        autofill.dropView(viewId)
         reply(msg.id, { ok: true })
         return
       }

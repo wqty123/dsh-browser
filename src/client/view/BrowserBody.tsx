@@ -26,6 +26,9 @@ import { TakeoverBanner } from './TakeoverBanner.tsx'
 import { connectBrowserTakeover } from '../browser/takeover-channel.ts'
 import { autofillIframePage, iframePage, subscribeIframePages } from '../browser/iframe-reference.ts'
 import { consumeCredentialCandidate, credentialCandidate, publishCredentialCandidate, subscribeCredentialCandidates } from '../browser/credential-candidates.ts'
+import { consumeOtpauthOffer, otpauthOffer, subscribeOtpauthOffers } from '../browser/otpauth-offers.ts'
+import { handleAutofillMessage } from '../browser/autofill-controller.ts'
+import { autofillInpageScript } from '../../browser/autofill-inpage-script.ts'
 import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
 import type { TakeoverNotice } from '../../takeover-protocol.ts'
@@ -103,6 +106,7 @@ function CredentialSavePrompt(props: {
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [existing, setExisting] = useState<{ readonly candidate: string; readonly id: string | undefined }>()
   useEffect(() => subscribeCredentialCandidates(() => { setRevision(value => value + 1) }), [])
   void revision
   const candidate = credentialCandidate(owner, pageId)
@@ -112,6 +116,21 @@ function CredentialSavePrompt(props: {
     const timer = setTimeout(() => { setRevision(value => value + 1) }, Math.max(0, remaining))
     return () => { clearTimeout(timer) }
   }, [candidate?.id, candidate?.createdAt])
+  // A submission whose { origin, username } already has a saved login with a different
+  // password is a password change, not a new account: the prompt becomes an update.
+  useEffect(() => {
+    if (candidate === undefined) { setExisting(undefined); return undefined }
+    const lifetime = new AbortController()
+    fetch(`${CREDENTIALS_ROUTE}?origin=${encodeURIComponent(candidate.origin)}`, { headers: { accept: 'application/json' }, signal: lifetime.signal })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}))
+        if (lifetime.signal.aborted || !response.ok || data.ok !== true || !Array.isArray(data.credentials)) return
+        const match = data.credentials.find((row: { username?: string }) => row.username === candidate.username) as { id?: string } | undefined
+        setExisting({ candidate: candidate.id, id: typeof match?.id === 'string' ? match.id : undefined })
+      })
+      .catch(() => {})
+    return () => { lifetime.abort() }
+  }, [candidate?.id, candidate?.origin, candidate?.username])
   if (candidate === undefined) return null
 
   const close = (): void => {
@@ -124,13 +143,20 @@ function CredentialSavePrompt(props: {
       setRevision(value => value + 1)
       return
     }
+    // The lookup is keyed to the candidate it ran for: before it settles, saving is a
+    // no-op rather than a guess — a stale id would overwrite the wrong account.
+    if (existing === undefined || existing.candidate !== candidate.id) return
+    const existingId = existing.id
     setBusy(true)
     setFailed(false)
     try {
+      const body = existingId === undefined
+        ? { action: 'add', origin: candidate.origin, username: candidate.username, password: candidate.password }
+        : { action: 'update', id: existingId, password: candidate.password }
       const response = await fetch(CREDENTIALS_ROUTE, {
         method: 'POST',
         headers: { accept: 'application/json', 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'add', origin: candidate.origin, username: candidate.username, password: candidate.password }),
+        body: JSON.stringify(body),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok || data.ok !== true) throw new Error('credential save failed')
@@ -143,12 +169,78 @@ function CredentialSavePrompt(props: {
     }
   }
 
+  const displayExistingId = existing !== undefined && existing.candidate === candidate.id ? existing.id : undefined
+
   return (
     <div className={css.addressHint} role="status">
-      <span className={css.addressHintText}>{t('password.savePrompt', { origin: candidate.origin, username: candidate.username })}</span>
-      <button type="button" className={css.addressHintAction} disabled={busy} onClick={() => { void save() }}>{t('password.save')}</button>
+      <span className={css.addressHintText}>{t(displayExistingId === undefined ? 'password.savePrompt' : 'password.updatePrompt', { origin: candidate.origin, username: candidate.username })}</span>
+      <button type="button" className={css.addressHintAction} disabled={busy} onClick={() => { void save() }}>{t(displayExistingId === undefined ? 'password.save' : 'password.update')}</button>
       <button type="button" className={css.addressHintAction} disabled={busy} onClick={close}>{t('password.notNow')}</button>
       {failed && <span className={css.addressHintError}>{t('password.saveFailed')}</span>}
+    </div>
+  )
+}
+
+function OtpauthSetupBanner(props: {
+  readonly owner: string
+  readonly pageId: string | undefined
+  readonly t: BrowserBodyProps['t']
+}): ReactNode {
+  const { owner, pageId, t } = props
+  const [revision, setRevision] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => subscribeOtpauthOffers(() => { setRevision(value => value + 1) }), [])
+  void revision
+  const offer = otpauthOffer(owner, pageId)
+  useEffect(() => {
+    if (offer === undefined) return undefined
+    const remaining = offer.createdAt + 2 * 60_000 - Date.now()
+    const timer = setTimeout(() => { setRevision(value => value + 1) }, Math.max(0, remaining))
+    return () => { clearTimeout(timer) }
+  }, [offer?.id, offer?.createdAt])
+  if (offer === undefined) return null
+
+  const close = (): void => {
+    consumeOtpauthOffer(offer)
+    setRevision(value => value + 1)
+  }
+  const attach = async (): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    setFailed(false)
+    try {
+      const list = await fetch(`${CREDENTIALS_ROUTE}?origin=${encodeURIComponent(offer.origin)}`, { headers: { accept: 'application/json' } })
+      const data = await list.json().catch(() => ({}))
+      if (!list.ok || data.ok !== true || !Array.isArray(data.credentials) || data.credentials.length === 0) throw new Error('no saved login for this site')
+      const capture = credentialCandidate(owner, pageId)
+      const codeless = data.credentials.filter((row: { hasTotp?: boolean }) => row.hasTotp !== true)
+      // Never silently replace an existing second factor, and when several accounts
+      // exist prefer the one the user just signed in with on this page.
+      const target = codeless.find((row: { username?: string }) => capture !== undefined && row.username === capture.username) ?? codeless[0]
+      if (target === undefined) throw new Error('every saved login already has a two-factor code')
+      const response = await fetch(CREDENTIALS_ROUTE, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'update', id: target.id, totpSecret: offer.secret }),
+      })
+      const updated = await response.json().catch(() => ({}))
+      if (!response.ok || updated.ok !== true) throw new Error('totp attach failed')
+      announceCredentialsChanged()
+      close()
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className={css.addressHint} role="status">
+      <span className={css.addressHintText}>{t('otpauth.offerPrompt', { origin: offer.origin })}</span>
+      <button type="button" className={css.addressHintAction} disabled={busy} onClick={() => { void attach() }}>{t('otpauth.attach')}</button>
+      <button type="button" className={css.addressHintAction} disabled={busy} onClick={close}>{t('password.notNow')}</button>
+      {failed && <span className={css.addressHintError}>{t('otpauth.failed')}</span>}
     </div>
   )
 }
@@ -197,6 +289,61 @@ function useNativeCredentialCapture(owner: string, pageId: string | undefined): 
       stopped = true
       if (timer !== undefined) clearTimeout(timer)
       if (armed) void views.command(pageId, 'DshBrowser.disarmCredentialCapture', {}).catch(() => {})
+    }
+  }, [owner, pageId])
+}
+
+function useNativeAutofill(owner: string, pageId: string | undefined, url: string | undefined): void {
+  const urlRef = useRef(url)
+  urlRef.current = url
+  useEffect(() => {
+    if (pageId === undefined) return undefined
+    const views = nativeViews()
+    if (views === undefined) return undefined
+    let stopped = false
+    let armed = false
+    let polling = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let armedAt = 0
+    const token = `native-autofill:${pageId}`
+    const source = autofillInpageScript({ transport: 'binding', token, capture: 'partial' })
+    const deliver = (message: Record<string, unknown>): void => {
+      const expression = `window.__dshAutofillDeliver && window.__dshAutofillDeliver(${JSON.stringify(JSON.stringify(message))})`
+      void views.command(pageId, 'Runtime.evaluate', { expression, returnByValue: true }).catch(() => {})
+    }
+    const arm = async (): Promise<void> => {
+      await views.command(pageId, 'DshBrowser.armAutofill', { source, token, maxWaitMs: 600_000 })
+      if (stopped) {
+        void views.command(pageId, 'DshBrowser.disarmAutofill', {}).catch(() => {})
+        return
+      }
+      armed = true
+      armedAt = Date.now()
+    }
+    const tick = async (): Promise<void> => {
+      if (stopped || polling) return
+      polling = true
+      try {
+        if (!armed || Date.now() - armedAt > 300_000) await arm()
+        const answer = await views.command(pageId, 'DshBrowser.pollAutofill', {}) as { events?: unknown }
+        if (!stopped && Array.isArray(answer.events)) {
+          for (const event of answer.events) {
+            if (typeof event !== 'object' || event === null || Array.isArray(event)) continue
+            await handleAutofillMessage({ owner, pageId, url: urlRef.current, token, deliver }, event as Record<string, unknown>).catch(() => {})
+          }
+        }
+        if (!stopped) timer = setTimeout(() => { void tick() }, 500)
+      } catch {
+        stopped = true
+      } finally {
+        polling = false
+      }
+    }
+    void tick()
+    return () => {
+      stopped = true
+      if (timer !== undefined) clearTimeout(timer)
+      if (armed) void views.command(pageId, 'DshBrowser.disarmAutofill', {}).catch(() => {})
     }
   }, [owner, pageId])
 }
@@ -595,6 +742,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   })
 
   useNativeCredentialCapture(sessionId, takeoverWebPage === undefined ? pageId : undefined)
+  useNativeAutofill(sessionId, takeoverWebPage === undefined ? pageId : undefined, takeoverWebPage?.url ?? observedPage?.url)
 
   const searchEngineControl = <SearchEngineMenu data={startPage} t={t} actions={engines} onManage={() => { setEnginesOpen(true) }}
     onFailure={setEngineFailure} />
@@ -686,6 +834,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         </div>}
       </form>
       <CredentialSavePrompt owner={sessionId} pageId={pageId} t={t} />
+      <OtpauthSetupBanner owner={sessionId} pageId={pageId} t={t} />
       {focused && preview?.kind === 'resolved' && (
         <div className={css.addressHint} role="status">
           <span className={css.addressHintText}>

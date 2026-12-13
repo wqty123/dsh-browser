@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { registerWebGuest, GUEST_ACCESS_IDLE_TIMEOUT_MS, MAX_GUEST_ACCESS_TOKENS } from '../src/web-guest.ts'
 import { guestPath } from '../src/host/guest-route.ts'
-import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM, GUEST_ACCESS_ROUTE, GUEST_ACCESS_REVOKE_ROUTE, GUEST_ROUTE } from '../assets/browser-policy.mjs'
+import { GUEST_ACCESS_GLOBAL, GUEST_ACCESS_PARAM, GUEST_ACCESS_ROUTE, GUEST_ACCESS_REVOKE_ROUTE, GUEST_DOCUMENT_ROUTE, GUEST_ROUTE } from '../assets/browser-policy.mjs'
 
 function mount() {
   const listeners = {}
@@ -64,10 +64,11 @@ async function guestDelegated(listeners, token) {
 
 test('the host hook mints a document capability and owns only credentialed exact guest requests', async () => {
   const { listeners, routes } = mount()
-  assert.equal(routes.length, 3)
+  assert.equal(routes.length, 4)
   assert.equal(routes[0].path, GUEST_ACCESS_REVOKE_ROUTE)
-  assert.equal(routes[1].path, GUEST_ACCESS_ROUTE)
-  assert.equal(routes[2].path, GUEST_ROUTE)
+  assert.equal(routes[1].path, GUEST_DOCUMENT_ROUTE)
+  assert.equal(routes[2].path, GUEST_ACCESS_ROUTE)
+  assert.equal(routes[3].path, GUEST_ROUTE)
   assert.equal(typeof listeners['webserver/index-inject'], 'function')
   assert.equal(typeof listeners['webserver/request'], 'function')
 

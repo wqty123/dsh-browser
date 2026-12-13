@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('bridge', {
   onTabs: cb => ipcRenderer.on('tabs', (_e, payload) => cb(payload)),
   onDownloads: cb => ipcRenderer.on('downloads', (_e, payload) => cb(payload)),
   onError: cb => ipcRenderer.on('user-action-error', (_e, text) => cb(text)),
+  onBanner: cb => ipcRenderer.on('credential-banner', (_e, payload) => cb(payload)),
   onFind: cb => ipcRenderer.on('find-state', (_e, state) => cb(state)),
 })
 ipcRenderer.on('focus-address', () => {
@@ -71,6 +72,11 @@ button.tool:hover { background: rgba(255,255,255,.12); }
 #dls button { border: 0; border-radius: 4px; background: #3c6ea8; color: white; padding: 2px 6px; font-size: 10px; cursor: pointer; }
 #err { height: 0; overflow: hidden; font-size: 11px; color: #ff9090; padding: 0 8px; transition: height .15s; }
 #err.show { height: 17px; }
+#banner { display: none; align-items: center; gap: 6px; padding: 3px 8px; font-size: 11px; background: rgba(74,144,217,.16); }
+#banner.show { display: flex; }
+#banner .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#banner button { background: rgba(255,255,255,.14); border: none; color: inherit; border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 11px; }
+#banner button:hover { background: rgba(255,255,255,.28); }
 #findbar { display: none; position: absolute; right: 8px; top: 33px; z-index: 9; align-items: center; gap: 3px; height: 28px; padding: 2px 4px; border: 1px solid rgba(255,255,255,.18); border-radius: 7px; background: #202226; box-shadow: 0 7px 22px rgba(0,0,0,.48); }
 #findbar.open { display: flex; }
 #findinput { width: 170px; height: 22px; border: 1px solid rgba(255,255,255,.16); border-radius: 5px; background: rgba(255,255,255,.08); color: inherit; padding: 0 7px; font-size: 12px; outline: none; }
@@ -88,6 +94,7 @@ button.tool:hover { background: rgba(255,255,255,.12); }
     <button class="tool" id="fwd" title="Forward">&#9654;</button>
     <button class="tool" id="reload" title="Reload">&#10227;</button>
     <div class="addrwrap"><input id="addr" placeholder="Search or enter address" spellcheck="false"><div id="suggest"></div></div>
+    <button class="tool" id="fillkey" title="Fill saved sign-in">&#128273;</button>
     <button class="tool" id="newtab" title="New tab">&#43;</button>
   </div>
   <div id="findbar">
@@ -97,6 +104,7 @@ button.tool:hover { background: rgba(255,255,255,.12); }
     <button id="findnext" title="Next match">&#9660;</button>
     <button id="findclose" title="Close find">&#10005;</button>
   </div>
+  <div id="banner"><span class="text" id="bannertext"></span><button id="bannerok"></button><button id="bannerno">Not now</button></div>
   <div class="strip" id="strip"></div>
   <div id="dls"></div>
   <div id="err"></div>
@@ -377,6 +385,37 @@ if (tb.onDownloads) tb.onDownloads(payload => {
     downloadHideT = setTimeout(() => dls.classList.remove('open'), row.state === 'completed' ? 8000 : 5000)
   }
 })
+document.getElementById('fillkey').onclick = () => post('credential-fill')
+const bannerBox = document.getElementById('banner')
+const bannerText = document.getElementById('bannertext')
+const bannerOk = document.getElementById('bannerok')
+let bannerId = ''
+if (tb.onBanner) tb.onBanner(payload => {
+  if (!payload || typeof payload.id !== 'string') {
+    bannerId = ''
+    bannerBox.classList.remove('show')
+    post('credential-banner-overlay', { open: false })
+    return
+  }
+  bannerId = payload.id
+  const origin = String(payload.origin || '')
+  const username = String(payload.username || '')
+  if (payload.kind === 'update') {
+    bannerText.textContent = 'Update the saved password for ' + username + ' on ' + origin + '?'
+    bannerOk.textContent = 'Update'
+  } else if (payload.kind === 'otpauth') {
+    bannerText.textContent = 'Attach two-factor codes to the saved login for ' + origin + '?'
+    bannerOk.textContent = 'Attach 2FA'
+  } else {
+    bannerText.textContent = 'Save the password for ' + username + ' on ' + origin + '?'
+    bannerOk.textContent = 'Save'
+  }
+  bannerBox.classList.add('show')
+  post('credential-banner-overlay', { open: true })
+})
+const closeBanner = () => { bannerBox.classList.remove('show'); post('credential-banner-overlay', { open: false }) }
+bannerOk.onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'confirm' }); closeBanner() }
+document.getElementById('bannerno').onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'dismiss' }); closeBanner() }
 tb.onError(text => showErr(text))
 if (tb.onFind) tb.onFind(renderFindState)
 })()

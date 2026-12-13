@@ -598,7 +598,10 @@ const methods = new Set([
 	"Storage.setCookies",
 	"DshBrowser.armCredentialCapture",
 	"DshBrowser.pollCredentialCapture",
-	"DshBrowser.disarmCredentialCapture"
+	"DshBrowser.disarmCredentialCapture",
+	"DshBrowser.armAutofill",
+	"DshBrowser.pollAutofill",
+	"DshBrowser.disarmAutofill"
 ]);
 const documentIndependentMethods = new Set([
 	"Page.navigate",
@@ -1265,6 +1268,12 @@ var DesktopNativeViews = class {
 			this.clearCredentialCapture(native);
 			return {};
 		}
+		if (method === "DshBrowser.armAutofill") return this.armAutofill(native, input);
+		if (method === "DshBrowser.pollAutofill") return this.pollAutofill(native);
+		if (method === "DshBrowser.disarmAutofill") {
+			this.clearAutofill(native);
+			return {};
+		}
 		if (method === "Storage.setCookies" && (!Array.isArray(input.cookies) || Object.keys(input).some((key) => key !== "cookies"))) return refuse("BROWSER_COMMAND_DENIED");
 		if (method === "Page.createIsolatedWorld" && input.grantUniveralAccess === true) return refuse("BROWSER_COMMAND_DENIED");
 		if (method === "Page.navigate" && (typeof input.url !== "string" || !this.policy.allowedNavigation(input.url))) return refuse("BROWSER_URL_DENIED");
@@ -1285,10 +1294,93 @@ var DesktopNativeViews = class {
 		native.credentialCapture = void 0;
 	}
 	credentialDebuggerMessage(native, method, params) {
+		if (method === "Runtime.bindingCalled" && params?.name === "__dshBrowserAutofill") {
+			this.autofillBindingMessage(native, params);
+			return;
+		}
 		const capture = native.credentialCapture;
 		if (capture === void 0 || method !== "Runtime.bindingCalled" || params?.name !== "__dshBrowserCredentialCapture") return;
 		const candidate = validCredentialPayload(params.payload, capture, native);
 		if (candidate !== undefined) capture.candidate = candidate;
+	}
+	autofillBindingMessage(native, params) {
+		const autofill = native.autofill;
+		if (autofill === void 0) return;
+		const value = params?.payload;
+		if (typeof value !== "string" || value.length > 65536) return;
+		let payload;
+		try { payload = JSON.parse(value); } catch (_error) { return; }
+		if (typeof payload !== "object" || payload === null || Array.isArray(payload) || payload.token !== autofill.token) return;
+		if (typeof payload.kind !== "string" || payload.kind.length > 64) return;
+		autofill.events.push(payload);
+		if (autofill.events.length > 100) autofill.events.splice(0, autofill.events.length - 100);
+	}
+	clearAutofill(native) {
+		if (native.autofill === void 0) return;
+		clearTimeout(native.autofill.timer);
+		native.autofill = void 0;
+	}
+	async installAutofill(native, autofill) {
+		const debugger_ = native.view.webContents.debugger;
+		if (native.credentialCaptureListener === void 0) {
+			native.credentialCaptureListener = (_event, method, params) => this.credentialDebuggerMessage(native, method, params);
+			debugger_.on("message", native.credentialCaptureListener);
+		}
+		await this.send(native, "Page.enable");
+		await this.send(native, "Runtime.enable");
+		if (native.autofillBindingInstalled !== true) {
+			await this.send(native, "Runtime.addBinding", { name: "__dshBrowserAutofill" });
+			native.autofillBindingInstalled = true;
+		}
+		if (native.autofillScriptInstalled !== true) {
+			await this.send(native, "Page.addScriptToEvaluateOnNewDocument", { source: autofill.source });
+			native.autofillScriptInstalled = true;
+		}
+		await this.send(native, "Runtime.evaluate", { expression: autofill.source, returnByValue: true });
+	}
+	scheduleAutofillExpiry(native, autofill, maxWaitMs) {
+		clearTimeout(autofill.timer);
+		autofill.expiresAt = Date.now() + maxWaitMs;
+		autofill.timer = setTimeout(() => {
+			if (native.autofill === autofill) this.clearAutofill(native);
+		}, maxWaitMs);
+		if (typeof autofill.timer.unref === "function") autofill.timer.unref();
+	}
+	async armAutofill(native, input) {
+		const source = input.source;
+		if (typeof source !== "string" || source.length === 0 || source.length > 200000) return refuse("BROWSER_COMMAND_DENIED");
+		const token = input.token;
+		if (typeof token !== "string" || token.length === 0 || token.length > 128) return refuse("BROWSER_COMMAND_DENIED");
+		const requested = Number(input.maxWaitMs);
+		const maxWaitMs = Number.isFinite(requested) ? Math.max(1000, Math.min(600000, requested)) : 120000;
+		let autofill = native.autofill;
+		if (autofill !== void 0 && autofill.expiresAt > Date.now() && autofill.source === source && autofill.token === token) {
+			this.scheduleAutofillExpiry(native, autofill, maxWaitMs);
+			await this.installAutofill(native, autofill);
+			return { armed: true, expiresAt: autofill.expiresAt };
+		}
+		this.clearAutofill(native);
+		autofill = { source, token, events: [], expiresAt: 0, timer: setTimeout(() => {}, 0) };
+		clearTimeout(autofill.timer);
+		this.scheduleAutofillExpiry(native, autofill, maxWaitMs);
+		native.autofill = autofill;
+		try {
+			await this.installAutofill(native, autofill);
+		} catch (error) {
+			if (native.autofill === autofill) this.clearAutofill(native);
+			throw error;
+		}
+		return { armed: true, expiresAt: autofill.expiresAt };
+	}
+	pollAutofill(native) {
+		const autofill = native.autofill;
+		if (autofill === void 0 || autofill.expiresAt <= Date.now()) {
+			this.clearAutofill(native);
+			return {};
+		}
+		const events = autofill.events;
+		autofill.events = [];
+		return events.length === 0 ? {} : { events };
 	}
 	async installCredentialCapture(native, capture) {
 		const debugger_ = native.view.webContents.debugger;
@@ -1385,6 +1477,7 @@ var DesktopNativeViews = class {
 		if (native.renderer !== renderer) return refuse("BROWSER_OWNER_UNKNOWN");
 		this.views.delete(id);
 		this.clearCredentialCapture(native);
+		this.clearAutofill(native);
 		this.endChild(id, "BROWSER_GUEST_CLOSED");
 		const children = this.closeChildren(renderer, id);
 		clearTimeout(native.documentTimer);
