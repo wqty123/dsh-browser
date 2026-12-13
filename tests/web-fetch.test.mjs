@@ -835,11 +835,11 @@ test('pdf extraction keeps short embedded text instead of scan fallback', async 
   assert.match(out.text, /Yes/)
 })
 
-test('pdf extraction treats pagination-only text as a scan', async () => {
-  const pdf = pdfFixture([['1'], ['2']])
+test('pdf extraction keeps numeric content matching its page number', async () => {
+  const pdf = pdfFixture([['1']])
   const out = await extractPdfText(new Uint8Array(pdf), { maxChars: 1000 })
-  assert.equal(out.scannedPdf, true)
-  assert.equal(out.text, '')
+  assert.equal(out.scannedPdf, false)
+  assert.match(out.text, /1/)
 })
 
 test('web_fetch detects PDF magic on octet-stream pdf URLs and truncates extraction', async () => {
@@ -940,7 +940,7 @@ test('web_fetch preserves raw PDF bytes for bytes and artifact output', async ()
   try {
     const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-pdf-artifact-'))
     const exec = { agent: { id: 'pdf-artifact-test', session: { header: { cwd } } } }
-    for (const args of [{ format: 'bytes' }, { output: 'artifact' }]) {
+    for (const args of [{ format: 'bytes' }, { output: 'artifact' }, { output: 'artifact', format: 'clean_html' }]) {
       const value = await tools.get('dsh_browser_web_fetch').execute({ url: `${fixture.url}/raw.pdf`, ...args }, exec)
       assert.equal(value.artifactPath.endsWith('.pdf'), true)
       assert.deepEqual([...readFileSync(value.artifactPath)], [...pdf])
