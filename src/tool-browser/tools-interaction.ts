@@ -142,7 +142,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   }))
   tools.push(defineTool({
     name: 'dsh_browser_click',
-    description: 'Click an element by ref (for example e12), selector, text, or XPath. Use refs from the latest snapshot/a11y when available; use x/y coordinates only for screenshot-derived or canvas targets. Do not click a native <select> to open it and then click options: use dsh_browser_select or dsh_browser_input directly. The element is located in the DOM, scrolled into view, and clicked at its centre. Provide exactly one of target or x/y.',
+    description: 'Click an element by ref (for example e12), selector, text, or XPath. Use refs from the latest snapshot/a11y when available; use x/y coordinates only for screenshot-derived or canvas targets. Do not click a native <select> to open it and then click options: use dsh_browser_input directly. The element is located in the DOM, scrolled into view, and clicked at its centre. Provide exactly one of target or x/y.',
     parameters: {
       target: {
         type: 'object',
@@ -151,9 +151,9 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           by: { type: 'string', enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches visible text or accessible labels, exact first then contains; multiple visible logical matches are refused unless index explicitly chooses one.' },
           value: { type: 'string', description: 'The CSS selector, visible text, or XPath expression. Omit when ref is passed.' },
           index: { type: 'number', description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
-          ref: { type: 'json', description: 'Element reference printed by the latest dsh_browser_snapshot/a11y/find/locate (for example e3, ref=e3, [ref=3], or 3). Do not combine with by/value.' },
+          ref: { type: 'json', description: 'Element reference printed by the latest dsh_browser_snapshot/a11y/find (for example e3, ref=e3, [ref=3], or 3). Do not combine with by/value.' },
         },
-        description: 'Element to click, preferably as a ref from the latest snapshot/a11y/find/locate; css/text/xpath are explicit fallbacks.',
+        description: 'Element to click, preferably as a ref from the latest snapshot/a11y/find; css/text/xpath are explicit fallbacks.',
       },
       x: { type: 'number', description: 'Viewport x coordinate (CSS px), taken from a dsh_browser_screenshot read by a vision model. Prefer a ref or role target — it works without image input.' },
       y: { type: 'number', description: 'Viewport y coordinate (CSS px), taken from the same screenshot as x.' },
@@ -197,57 +197,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         await browser.click(session, { x: args.x, y: args.y }, exec.signal)
       }
       return { clicked: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'click', target: args.target ?? (typeof args.x === 'number' ? { x: args.x, y: args.y ?? 0 } : null) }, exec.signal) }
-    },
-  }))
-  tools.push(defineTool({
-    name: 'dsh_browser_click_sequence',
-    description: 'Click many points in order, in one call. Use this instead of repeated dsh_browser_click when a page needs a run of coordinate clicks — a canvas board, a map, a drawing surface. Each point is clicked with the same real input sequence the single click uses; between points the call waits intervalMs (default 40 ms), which is what stops a page from reading two presses as a double click. Stops at the first point that fails and says where, so a run that half-landed is reported rather than looking complete.',
-    parameters: {
-      points: {
-        type: 'array',
-        required: true,
-        description: 'Points to click, in order, in viewport CSS pixels — the same space dsh_browser_screenshot reports.',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            x: { type: 'number', required: true, description: 'Viewport x in CSS px.' },
-            y: { type: 'number', required: true, description: 'Viewport y in CSS px.' },
-          },
-        },
-      },
-      intervalMs: { type: 'number', description: 'Milliseconds between points (default 40).' },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          clicked: { type: 'number', required: true, description: 'How many points landed.' },
-          ...effectProperties,
-          failedAt: { type: 'number', description: 'Index of the point that failed, when one did.' },
-          error: { type: 'string', description: 'Why that point failed.' },
-        },
-      },
-      render: (_args, value) => [{
-        type: 'text',
-        text: value.failedAt === undefined
-          ? `Clicked ${String(value.clicked)} point(s).` + effectText(value)
-          : `Clicked ${String(value.clicked)} point(s), then stopped at index ${String(value.failedAt)}: ${String(value.error ?? 'unknown')}`,
-      }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => false,
-    async execute(args, exec) {
-      assertAllowed(state, 'dsh_browser_click_sequence', taskKey(exec))
-      const browser = ctx.get('browser')
-      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const points = Array.isArray(args.points) ? args.points : []
-      const intervalMs = typeof args.intervalMs === 'number' ? args.intervalMs : undefined
-      const before = await pageFingerprint(browser, session)
-      const result = await browser.clickSequence(session, { points, ...intervalMs === undefined ? {} : { intervalMs } })
-      return { ...result, ...await interactionEffect(browser, state, exec, session, before, { ok: result.failedAt === undefined, action: 'click', target: points.map(point => [point.x, point.y]) }, exec.signal) }
     },
   }))
   tools.push(defineTool({
@@ -308,116 +257,6 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
   // Single-control form primitives, all target-based (css/text/xpath).
   // ---------------------------------------------------------------------------
   tools.push(inputTool(scope))
-
-  tools.push(defineTool({
-    name: 'dsh_browser_check',
-    description: 'Check (or uncheck, with checked=false) a checkbox or radio button, located by snapshot/a11y ref or css/text/xpath.',
-    parameters: {
-      target: targetParam,
-      checked: { type: 'boolean', description: 'Desired state (default true = check).' },
-    },
-    output: {
-      schema: { type: 'object', additionalProperties: false, properties: { checked: { type: 'boolean', required: true }, method: { type: 'string' }, valueMatches: { type: 'boolean' }, actualValue: { type: 'string' }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: (value.checked ? 'Checked.' : 'Unchecked.') + effectText(value) }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => false, // mutates a field; exclusive within a task
-    async execute(args, exec) {
-      assertAllowed(state, 'dsh_browser_check', taskKey(exec))
-      const browser = ctx.get('browser')
-      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const key = taskKey(exec)
-      const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_check')
-      if (target === undefined) throw codedError('dsh_browser_check:invalid_target: target is required', 'BROWSER_CHECK_INVALID_TARGET', 'invalid_target')
-      const before = await pageFingerprint(browser, session)
-      const result = await browser.check(session, {
-        target: {
-          by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
-          value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
-        },
-        ...args.checked !== undefined ? { checked: args.checked } : {},
-      }, exec.signal)
-      return { checked: result.checked, method: 'checkbox', ...args.checked !== undefined ? { valueMatches: result.checked === args.checked } : {}, actualValue: String(result.checked), ...await interactionEffect(browser, state, exec, session, before, { action: 'check', target }, exec.signal) }
-    },
-  }))
-
-  tools.push(defineTool({
-    name: 'dsh_browser_select',
-    description: 'Select one option of a <select>, located by snapshot/a11y ref or css/text/xpath — by option value, visible text, or 0-based index (provide exactly one).',
-    parameters: {
-      target: targetParam,
-      optionValue: { type: 'string', description: 'Match the option by its value attribute.' },
-      optionText: { type: 'string', description: 'Match the option by its visible text.' },
-      optionIndex: { type: 'number', description: 'Match the option by its 0-based index.' },
-    },
-    output: {
-      schema: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          value: { type: 'string', required: true }, text: { type: 'string', required: true }, method: { type: 'string' },
-          valueMatches: { type: 'boolean' }, actualValue: { type: 'string' }, ...effectProperties,
-        },
-      },
-      render: (_args, value) => [{ type: 'text', text: `Selected "${value.text}".` + effectText(value) }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => false, // mutates a field; exclusive within a task
-    async execute(args, exec) {
-      assertAllowed(state, 'dsh_browser_select', taskKey(exec))
-      const browser = ctx.get('browser')
-      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const key = taskKey(exec)
-      const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_select')
-      if (target === undefined) throw codedError('dsh_browser_select:invalid_target: target is required', 'BROWSER_SELECT_INVALID_TARGET', 'invalid_target')
-      const before = await pageFingerprint(browser, session)
-      const result = await browser.selectOption(session, {
-        target: {
-          by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
-          value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
-        },
-        ...args.optionValue !== undefined ? { optionValue: args.optionValue } : {},
-        ...args.optionText !== undefined ? { optionText: args.optionText } : {},
-        ...args.optionIndex !== undefined ? { optionIndex: args.optionIndex } : {},
-      }, exec.signal)
-      return { value: result.value, text: result.text, method: 'select', valueMatches: true, actualValue: result.value, ...await interactionEffect(browser, state, exec, session, before, { action: 'select', target }, exec.signal) }
-    },
-  }))
-
-  tools.push(defineTool({
-    name: 'dsh_browser_clear',
-    description: 'Clear an input/textarea/contenteditable, or uncheck a checkbox/radio, located by snapshot/a11y ref or css/text/xpath.',
-    parameters: {
-      target: targetParam,
-    },
-    output: {
-      schema: { type: 'object', additionalProperties: false, properties: { cleared: { type: 'boolean', required: true }, method: { type: 'string' }, readbackVerified: { type: 'boolean' }, valueMatches: { type: 'boolean' }, actualValue: { type: 'string' }, inputType: { type: 'string' }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: (value.cleared ? 'Cleared.' : 'Failed.') + (value.readbackVerified === true ? ' Readback verified.' : value.readbackVerified === false ? ' READBACK MISMATCH; verify before relying on the clear.' : '') + effectText(value) }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => false, // mutates a field; exclusive within a task
-    async execute(args, exec) {
-      assertAllowed(state, 'dsh_browser_clear', taskKey(exec))
-      const browser = ctx.get('browser')
-      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const key = taskKey(exec)
-      const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_clear')
-      if (target === undefined) throw codedError('dsh_browser_clear:invalid_target: target is required', 'BROWSER_CLEAR_INVALID_TARGET', 'invalid_target')
-      const before = await pageFingerprint(browser, session)
-      const result = await browser.clearField(session, {
-        target: {
-          by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
-          value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
-        },
-      }, exec.signal)
-      return { cleared: true, ...result?.method !== undefined ? { method: result.method } : {}, ...result.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {}, ...result?.actualValue !== undefined ? { actualValue: result.actualValue } : {}, ...result.inputType !== undefined ? { inputType: result.inputType } : {}, ...await interactionEffect(browser, state, exec, session, before, { action: 'clear', target }, exec.signal) }
-    },
-  }))
 
   tools.push(defineTool({
     name: 'dsh_browser_get_value',

@@ -43,6 +43,26 @@ JSON.parse(await js('document.getElementById("echo").textContent'))`))
     plan: 'pro', notes: 'line one\r\nline two', nick: 'ALLY', terms: 'yes' }])
 })
 
+test('folded input controls a select, checkbox, radio and clear in a real browser', { skip, timeout: 60000 }, async t => {
+  const site = await fixtureSite(t)
+  const { run } = await codeBrowser(t)
+  const result = ok(await run(`await goto_url(${JSON.stringify(site.url('/form'))})
+const input = tools.dsh_browser_input
+await input({ target: { by: 'css', value: '#full' }, value: 'Alice', mode: 'replace' })
+await input({ target: { by: 'css', value: '#full' }, value: ' Zhang', mode: 'append' })
+print('appended=' + await js('document.getElementById("full").value'))
+await input({ target: { by: 'css', value: '#full' }, mode: 'clear' })
+await input({ target: { by: 'css', value: '#country' }, value: 'jp', mode: 'replace' })
+await wait_for_element('#region:not([disabled]) option')
+await input({ target: { by: 'css', value: '#region' }, optionIndex: 1 })
+await input({ target: { by: 'css', value: 'input[name=plan][value=free]' }, checked: false })
+await input({ target: { by: 'css', value: 'input[name=plan][value=pro]' }, value: true })
+await input({ target: { by: 'css', value: 'input[name=terms]' }, checked: true })
+await js('JSON.stringify({ full: full.value, country: country.value, region: region.value, free: signup.plan[0].checked, pro: signup.plan[1].checked, terms: signup.terms.checked })')`))
+  assert.match(result.output, /^appended=Alice Zhang$/m)
+  assert.deepEqual(JSON.parse(result.output.trim().split('\n').at(-1)), { full: '', country: 'jp', region: 'Osaka', free: false, pro: true, terms: true })
+})
+
 test('typing into a clicked input follows focus into an autocomplete overlay input', { skip, timeout: 60000 }, async t => {
   const site = await fixtureSite(t)
   const { run } = await codeBrowser(t)

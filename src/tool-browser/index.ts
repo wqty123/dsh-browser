@@ -137,7 +137,7 @@ export const LOAD_TOOL = 'dsh_browser_load_tools'
 /** Tools the model sees from the start on the default `core` surface. */
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot',
-  'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait',
+  'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_find',
   'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact',
   'dsh_browser_request_takeover', 'dsh_browser_help',
 ])
@@ -148,8 +148,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
  * prompt-prefix cacheability. Any tool not named here or in CORE_TOOLS belongs to `more`.
  */
 export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
-  interaction: ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_check', 'dsh_browser_select', 'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_hover', 'dsh_browser_click_sequence', 'dsh_browser_pointer', 'dsh_browser_drag'],
-  locate: ['dsh_browser_find', 'dsh_browser_locate'],
+  interaction: ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_get_value', 'dsh_browser_hover', 'dsh_browser_pointer', 'dsh_browser_drag'],
   forms: ['dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_dialog', 'dsh_browser_checkout_evidence'],
   navigation: ['dsh_browser_navigate', 'dsh_browser_tabs', 'dsh_browser_download', 'dsh_browser_visited'],
   debug: ['dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor', 'dsh_browser_challenge'],
@@ -168,8 +167,7 @@ export const WORKER_ONLY_TOOLS: ReadonlySet<string> = new Set(['dsh_browser_task
 
 /** Short model-facing meaning of each loadable group; exact names are returned after loading. */
 const TOOL_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
-  interaction: 'click/type/form/pointer input',
-  locate: 'text/visual lookup',
+  interaction: 'click/input/form/pointer input',
   forms: 'uploads/dialogs/checkout evidence',
   navigation: 'navigation/tabs/downloads',
   debug: 'console/network/assertions',

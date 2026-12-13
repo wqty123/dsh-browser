@@ -61,7 +61,7 @@ test('clear returns bounded post-action readback evidence', async () => {
   apply(ctx, { surface: 'tools' })
   const exec = { agent: { id: 'clear-readback' } }
   await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
-  const value = await tools.get('dsh_browser_clear').execute({ target: { by: 'css', value: '#q' } }, exec)
+  const value = await tools.get('dsh_browser_input').execute({ target: { by: 'css', value: '#q' }, mode: 'clear' }, exec)
   assert.equal(value.method, 'input')
   assert.equal(value.readbackVerified, true)
   assert.equal(value.valueMatches, true)

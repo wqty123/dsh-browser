@@ -10,7 +10,7 @@ import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeRepor
 import { NODE_ITEM_SCHEMA, projectElement, projectNode } from './element-fields.ts'
 import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
-import { installProbe, probe, pageOperationValue, type ProbeRow } from './probe-client.ts'
+import { installProbe, probe, type ProbeRow } from './probe-client.ts'
 import { rememberObservationRefs, resolveTargetRef } from './refs.ts'
 import { codedError } from './errors.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
@@ -19,6 +19,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
+import { semanticFind } from './tools-find-semantic.ts'
 import type { JsonValue } from './download-handoff.ts'
 /**
  * Format a snapshot element list for the model.
@@ -720,19 +721,26 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_find',
-    description: 'Search the current accessibility tree by text or regular expression and return matching nodes with refs, roles, names, states and nearby context. Use the returned refs directly as action targets; coordinates are only secondary visual evidence. Prefer this over reading a whole large a11y tree when the target text or pattern is already known.',
+    description: 'Find visible page elements or accessibility nodes. mode text/regex searches the accessibility tree and returns matching nodes with refs, roles, names, states and nearby context; mode semantic locates a visible control from a natural-language description with confidence and candidates. Use returned refs directly as action targets. Prefer this over reading a whole large a11y tree when the target text, pattern, or visual description is already known.',
     parameters: {
-      text: { type: 'string', description: 'Case-insensitive substring to find in accessible names/values. Pass exactly one of text or regex.' },
-      regex: { type: 'string', description: 'JavaScript regular-expression source matched case-insensitively against accessible names/values, for example "^zip|postal". Pass exactly one of text or regex.' },
-      maxResults: { type: 'number', description: 'Maximum matches (default 5, capped at 50).' },
+      mode: { type: 'string', enum: ['text', 'regex', 'semantic'], description: 'Lookup mode: accessibility text search (default), regex search, or semantic natural-language visible-control location.' },
+      text: { type: 'string', description: 'Case-insensitive substring to find in accessible names/values. In mode regex, this is the pattern source when no separate regex string is passed.' },
+      regex: { type: 'json', description: 'JavaScript regular-expression source matched case-insensitively against accessible names/values, for example "^zip|postal". Compatibility form regex:true treats text as the pattern.' },
+      description: { type: 'string', description: 'For mode semantic, a visible natural-language description of the control or text carrier to locate.' },
+      limit: { type: 'number', description: 'For mode semantic, maximum candidates to return (default 5, capped at 10).' },
+      maxResults: { type: 'number', description: 'Maximum text/regex matches (default 5, capped at 50).' },
       all: { type: 'boolean', description: 'Compatibility form: return up to 50 matches when maxResults is omitted.' },
       selector: { type: 'string', description: 'CSS selector limiting the search to matching region(s), useful on large pages.' },
       includeHidden: { type: 'boolean', description: 'Include hidden elements (default false).' },
       output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints hits; artifact writes the full rendered result inside the task workspace; auto does that when the rendered result is large (default auto).' },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, truncated: { type: 'boolean' }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, artifactPath: { type: 'string' }, artifactSha256: { type: 'string' }, artifactBytes: { type: 'number' } } },
+      schema: { type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, truncated: { type: 'boolean' }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, status: { type: 'string' }, confidence: { type: 'number' }, candidates: { type: 'array', items: { type: 'object', additionalProperties: true } }, evidence: { type: 'array', items: { type: 'string' } }, artifactPath: { type: 'string' }, artifactSha256: { type: 'string' }, artifactBytes: { type: 'number' } } },
       render: (_args, value) => {
+        if (typeof value.status === 'string') {
+          const candidates = (value.candidates ?? []) as Array<{ ref?: unknown; described?: unknown; targetText?: unknown; name?: unknown }>
+          return [{ type: 'text', text: `${String(value.status)} (${String(value.confidence ?? 0)}): ${candidates.map(candidate => `[${String(candidate.ref)}] ${String(candidate.described ?? candidate.targetText ?? candidate.name ?? '')}`).join('; ') || '0 candidate(s)'}` }]
+        }
         const hits = value.hits as Array<{ ref?: unknown; role?: unknown; name?: unknown; context?: unknown; x?: unknown; y?: unknown }>
         if (hits.length === 0) return [{ type: 'text', text: 'No accessibility-tree match. Broaden the text/regex or inspect dsh_browser_a11y.' + artifactNote(value) }]
         if (typeof value.artifactPath === 'string') return [{ type: 'text', text: `${hits.length} accessibility hit(s).` + artifactNote(value) }]
@@ -744,18 +752,33 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     async execute(args, exec) {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
+      const semantic = args.mode === 'semantic' || (args.mode === undefined && typeof args.description === 'string' && args.description !== '')
+      if (semantic) return semanticFind(browser, state, args, exec)
       const hasText = typeof args.text === 'string' && args.text !== ''
-      const hasRegex = typeof args.regex === 'string' && args.regex !== ''
-      if (hasText === hasRegex) throw new Error('dsh_browser_find: pass exactly one of text or regex')
+      const regexText = typeof args.regex === 'string' && args.regex !== '' ? args.regex : undefined
+      const regexCompatibilityFlag = args.regex === true
       let matcher: ((value: string) => boolean) | undefined
       let regexSource: string | undefined
-      if (hasText) {
+      if (args.mode === 'text') {
+        if (regexText !== undefined || regexCompatibilityFlag || !hasText) throw new Error('dsh_browser_find: mode text needs text and does not take regex')
         const needle = String(args.text).toLowerCase()
         matcher = value => value.toLowerCase().includes(needle)
+      } else if (regexCompatibilityFlag) {
+        if (!hasText || regexText !== undefined) throw new Error('dsh_browser_find: regex:true compatibility needs text as the pattern and no separate regex source')
+        regexSource = String(args.text)
+      } else if (args.mode === 'regex') {
+        if (hasText && regexText !== undefined) throw new Error('dsh_browser_find: pass exactly one of text or regex')
+        if (!hasText && regexText === undefined) throw new Error('dsh_browser_find: mode regex needs a regex string, or text as the pattern')
+        regexSource = regexText ?? String(args.text)
+      } else if (regexText !== undefined) {
+        if (hasText) throw new Error('dsh_browser_find: pass exactly one of text or regex')
+        regexSource = regexText
       } else {
-        try { new RegExp(String(args.regex), 'i') } catch (error) { throw codedError(`dsh_browser_find:invalid_regex: ${error instanceof Error ? error.message : String(error)}`, 'BROWSER_FIND_INVALID_REGEX', 'invalid_regex') }
-        regexSource = String(args.regex)
+        if (!hasText) throw new Error('dsh_browser_find: pass exactly one of text or regex')
+        const needle = String(args.text).toLowerCase()
+        matcher = value => value.toLowerCase().includes(needle)
       }
+      if (regexSource !== undefined) try { new RegExp(regexSource, 'i') } catch (error) { throw codedError(`dsh_browser_find:invalid_regex: ${error instanceof Error ? error.message : String(error)}`, 'BROWSER_FIND_INVALID_REGEX', 'invalid_regex') }
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       const requestedResults = Number(args.maxResults ?? (args.all === true ? 50 : 5))
@@ -895,39 +918,6 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       await installProbe(browser, session, exec.signal)
       return await probe<{ status: string; codeFields: Record<string, JsonValue>[]; evidence: string[]; exactOrigin: string; providerButtons: Record<string, JsonValue>[]; usernameField?: JsonValue; passwordField?: JsonValue }>(browser, session, 'loginStatus', [], exec.signal)
-    },
-  }))
-  tools.push(defineTool({
-    name: 'dsh_browser_locate',
-    description: 'Read-only element location. Describe a visible control or text carrier in natural language; returns status, confidence, candidate refs and coordinates/descriptions without clicking or changing the page. Use it to evaluate whether a visual fallback is viable; ambiguous or not_visible means do not act.',
-    parameters: {
-      description: { type: 'string', required: true, description: 'Visible description of the element to locate.' },
-      limit: { type: 'number', description: 'Maximum candidates to return (default 5, capped at 10).' },
-    },
-    output: {
-      schema: { type: 'object', additionalProperties: false, properties: {
-        status: { type: 'string', required: true }, confidence: { type: 'number', required: true },
-        candidates: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true },
-        evidence: { type: 'array', items: { type: 'string' }, required: true },
-      } },
-      render: (_args, value) => [{ type: 'text', text: `${String(value.status)} (${String(value.confidence)}): ${(value.candidates as Array<{ref?: unknown; described?: unknown}>).map(c => `[${String(c.ref)}] ${String(c.described ?? "")}`).join("; ") || "0 candidate(s)"}` }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => true,
-    async execute(args, exec) {
-      assertAllowed(state, 'dsh_browser_locate', taskKey(exec))
-      const browser = ctx.get('browser')
-      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      await installProbe(browser, session, exec.signal)
-      const result = await probe<{ status?: string; confidence?: number; candidates?: ProbeRow[]; evidence?: unknown[] }>(browser, session, 'locate', [args.description, args.limit ?? 5], exec.signal)
-      const candidates = (result.candidates ?? []).map((candidate, index) => ({ ...candidate, ref: index + 1 }) as ProbeRow & { ref: number })
-      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
-      let url = epoch?.url ?? ''
-      if (url === '') try { url = String(await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { url = '' }
-      const generation = url === '' ? undefined : await probe<{ mutationGeneration?: number }>(browser, session, 'summary', [], exec.signal).then(summary => Number.isFinite(Number(summary.mutationGeneration)) ? Number(summary.mutationGeneration) : undefined, () => undefined)
-      if (url !== '') rememberObservationRefs(state, taskKey(exec), session, url, 'snapshot', candidates.map(candidate => ({ ref: Number(candidate.ref), kind: 'control', label: String(candidate.targetText ?? ''), ...typeof candidate.selector === 'string' && candidate.selector !== '' ? { selector: candidate.selector } : {}, ...typeof candidate.rootIndex === 'number' && candidate.rootIndex > 0 ? { rootIndex: candidate.rootIndex } : {} })), epoch, undefined, generation)
-      return { status: String(result.status ?? 'not_visible'), confidence: Number(result.confidence ?? 0), candidates: candidates as never, evidence: (result.evidence ?? []) as string[] }
     },
   }))
   tools.push(defineTool({

@@ -140,7 +140,7 @@ test('the worker-only task question gate never registers on either agent surface
   const mounted = mount('core')
   try {
     const exec = { agent: { id: 'dynamic-loader-task' } }
-    await mounted.tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'locate', 'forms', 'navigation', 'debug', 'auth', 'reference', 'tasks', 'session', 'more'] }, exec)
+    await mounted.tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'forms', 'navigation', 'debug', 'auth', 'reference', 'tasks', 'session', 'more'] }, exec)
     await waitFor(() => mounted.tools.has('dsh_browser_task_start'), 'dsh_browser_task_start registration after loading tasks')
     assert.equal(mounted.tools.has('dsh_browser_task_question'), false, 'a loaded tasks group must not expose the worker-only gate')
   } finally {

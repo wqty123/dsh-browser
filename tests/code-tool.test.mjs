@@ -52,12 +52,12 @@ function mount(overrides = {}, config = {}, services = {}) {
 
 test('the default surface is the core tools, the loader and the code tool', async () => {
   const { tools, exec } = mount()
-  for (const name of ['dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot', 'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact', 'dsh_browser_request_takeover', 'dsh_browser_help', 'dsh_browser_code', 'dsh_browser_load_tools']) assert.ok(tools.has(name), name)
+  for (const name of ['dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot', 'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_find', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact', 'dsh_browser_request_takeover', 'dsh_browser_help', 'dsh_browser_code', 'dsh_browser_load_tools']) assert.ok(tools.has(name), name)
   for (const name of ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_network', 'dsh_browser_task_start', 'dsh_browser_reference_capture']) assert.equal(tools.has(name), false, `${name} stays out of the default core`)
   const value = await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)
   assert.ok(value.loaded.includes('dsh_browser_network') && tools.has('dsh_browser_network'))
   assert.deepEqual((await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)).loaded, [])
-  const more = await tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'locate', 'forms', 'navigation', 'auth', 'reference', 'tasks', 'session', 'more'] }, exec)
+  const more = await tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'forms', 'navigation', 'debug', 'auth', 'reference', 'tasks', 'session', 'more'] }, exec)
   assert.ok(more.available.length > 0)
   assert.ok(tools.has('dsh_browser_click') && tools.has('dsh_browser_task_start') && tools.has('dsh_browser_reference_capture'))
   const { tools: all } = mount({}, { surface: 'tools' })
@@ -269,6 +269,9 @@ test('dsh_browser_read_artifact reads bounded workspace windows and refuses outs
 test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for later steps', async () => {
   const { tools, exec, calls } = mount({
     setValue: async (_session, request) => { calls.push(['setValue', request]); return { method: 'input', value: request.value, readbackVerified: true, submitted: request.submit === true } },
+    check: async (_session, request) => { calls.push(['check', request]); return { checked: request.checked !== false } },
+    selectOption: async (_session, request) => { calls.push(['selectOption', request]); return { value: 'option-value', text: 'Option text' } },
+    clearField: async (_session, request) => { calls.push(['clearField', request]); return { cleared: true, method: 'input', readbackVerified: true, actualValue: '' } },
     pageOperation: async (_session, request) => {
       if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
       if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
@@ -319,6 +322,22 @@ test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for la
   const submitRequest = [...calls].reverse().find(([name]) => name === 'setValue')[1]
   assert.equal(submitRequest.submit, true)
   assert.equal(submitted.log.at(-1).ok, true)
+
+  const controlAliases = await tools.get('dsh_browser_do').execute({
+    steps: [
+      { action: 'check', target: { by: 'css', value: '#terms' }, checked: false },
+      { select: { target: { by: 'css', value: '#country' }, optionIndex: 1 } },
+      { clear: { target: { by: 'css', value: '#field' } } },
+    ],
+  }, exec)
+  assert.equal(controlAliases.ok, true, controlAliases.reason)
+  assert.deepEqual(calls.find(([name]) => name === 'check')[1], { target: { by: 'css', value: '#terms' }, checked: false })
+  assert.deepEqual(calls.find(([name]) => name === 'selectOption')[1], { target: { by: 'css', value: '#country' }, optionIndex: 1 })
+  assert.deepEqual(calls.find(([name]) => name === 'clearField')[1], { target: { by: 'css', value: '#field' } })
+
+  const appended = await tools.get('dsh_browser_do').execute({ steps: [{ action: 'input', target: { by: 'css', value: '#field' }, value: 'tail', mode: 'append' }] }, exec)
+  assert.equal(appended.ok, true, appended.reason)
+  assert.deepEqual([...calls].reverse().find(([name]) => name === 'setValue')[1], { target: { by: 'css', value: '#field' }, value: 'tail', append: true })
 })
 
 
