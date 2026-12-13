@@ -74,3 +74,8 @@ test('html extraction decodes entities and resolves markdown links', () => {
   assert.match(out.markdown, /Fish & Chips — 😀 ©/)
   assert.match(out.markdown, /\[Guide\]\(https:\/\/example\.test\/guide\?q=1\)/)
 })
+
+test('html extraction keeps invalid numeric character references as text', () => {
+  const out = extractHtml('<p>before &#x110000; after</p>')
+  assert.match(out.markdown, /before &#x110000; after/)
+})

@@ -56,13 +56,9 @@ function isElement(value: HtmlNode | HtmlText | undefined): value is HtmlNode {
 function decodeEntities(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (entity, body: string) => {
     const key = body.toLowerCase()
-    if (key.startsWith('#x')) {
-      const code = Number.parseInt(key.slice(2), 16)
-      return Number.isFinite(code) ? String.fromCodePoint(code) : entity
-    }
-    if (key.startsWith('#')) {
-      const code = Number.parseInt(key.slice(1), 10)
-      return Number.isFinite(code) ? String.fromCodePoint(code) : entity
+    if (key.startsWith('#x') || key.startsWith('#')) {
+      const code = Number.parseInt(key.slice(key.startsWith('#x') ? 2 : 1), key.startsWith('#x') ? 16 : 10)
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity
     }
     return NAMED_ENTITIES[key] ?? entity
   })
