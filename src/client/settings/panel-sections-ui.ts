@@ -1,4 +1,5 @@
 import { compatUserAction } from '../../compat/user-actions.ts'
+import { createTotpCode } from './credentials-totp-code.ts'
 import {
   AUTOMATIC_MAINTENANCE_ROUTE,
   COMPAT_REPORT_ROUTE,
@@ -31,6 +32,7 @@ export function createPanelSections({
 }) {
   const { Dropdown, Toggle } = controls
   const translateNow = key => getTranslate()(key)
+  const TotpCode = createTotpCode({ h, useEffect, useState })
   const ROUTE = SETTINGS_ROUTE
 function DeliverySettings({ delivery, busy, onSave }) {
   const t = translateNow
@@ -168,23 +170,39 @@ function CookieDiagnostics() {
 /** Account/password vault management. Metadata only is listed; passwords are write-only. */
 function CredentialsSettings() {
   const t = translateNow
+  const tt = (key, fallback) => {
+    const value = t(key)
+    return value === key ? fallback : value
+  }
   const [items, setItems] = useState(null)
   const [protection, setProtection] = useState(null)
+  const [audit, setAudit] = useState(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(null)
   const [formOpen, setFormOpen] = useState(false)
+  const [query, setQuery] = useState("")
+  const [filter, setFilter] = useState("all")
   const alive = useRef(true)
 
   const load = useCallback(() => {
     setError("")
-    fetch(CREDENTIALS_ROUTE, { headers: { accept: "application/json" } })
+    fetch(CREDENTIALS_ROUTE + "?includeDeleted=1", { headers: { accept: "application/json" } })
       .then(async response => {
         const data = await response.json().catch(() => ({}))
         if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
         if (!alive.current) return
         setItems(data.credentials || [])
         setProtection(data.protection || null)
+        return fetch(CREDENTIALS_ROUTE, {
+          method: "POST",
+          headers: { accept: "application/json", "content-type": "application/json" },
+          body: JSON.stringify({ action: "audit" }),
+        })
+      }).then(async response => {
+        if (response === undefined) return
+        const data = await response.json().catch(() => ({}))
+        if (response.ok && data.ok === true && alive.current) setAudit(data.audit)
       })
       .catch(failure => { if (alive.current) setError(String(failure && failure.message ? failure.message : failure)) })
   }, [])
@@ -203,12 +221,13 @@ function CredentialsSettings() {
     const username = fields.namedItem("username").value.trim()
     const password = fields.namedItem("password").value
     const note = fields.namedItem("note").value.trim()
+    const totpSecret = fields.namedItem("totpSecret").value.trim()
     if (busy || origin === "" || username === "" || (editing === null && password === "")) return
     setBusy(true)
     setError("")
     const body = editing === null
-      ? { action: "add", origin, username, password, note }
-      : { action: "update", id: editing.id, username, note, ...(password === "" ? {} : { password }) }
+      ? { action: "add", origin, username, password, note, totpSecret }
+      : { action: "update", id: editing.id, username, note, ...(totpSecret === "" ? {} : { totpSecret }), ...(password === "" ? {} : { password }) }
     fetch(CREDENTIALS_ROUTE, {
       method: "POST",
       headers: { accept: "application/json", "content-type": "application/json" },
@@ -218,6 +237,7 @@ function CredentialsSettings() {
       if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
       if (!alive.current) return
       fields.namedItem("password").value = ""
+      fields.namedItem("totpSecret").value = ""
       setEditing(null)
       setFormOpen(false)
       announceCredentialsChanged()
@@ -226,14 +246,14 @@ function CredentialsSettings() {
       .finally(() => { if (alive.current) setBusy(false) })
   }
 
-  const remove = item => {
-    if (!window.confirm(t("passwords.confirmDelete").replace("{account}", `${item.username} · ${item.origin}`))) return
+  const credentialAction = (item, action, confirmKey) => {
+    if (confirmKey !== undefined && !window.confirm(tt(confirmKey, confirmKey === "passwords.confirmDelete" ? "Delete the saved password for {account}?" : "Permanently delete this credential?").replace("{account}", `${item.username} · ${item.origin}`))) return
     setBusy(true)
     setError("")
     fetch(CREDENTIALS_ROUTE, {
       method: "POST",
       headers: { accept: "application/json", "content-type": "application/json" },
-      body: JSON.stringify({ action: "remove", id: item.id }),
+      body: JSON.stringify({ action, id: item.id }),
     }).then(async response => {
       const data = await response.json().catch(() => ({}))
       if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
@@ -244,34 +264,108 @@ function CredentialsSettings() {
   }
 
   const field = (name, control, hintKey) => h("label", { key: name, style: styles.label }, [
-    h("span", { key: "label" }, t("passwords." + name)),
+    h("span", { key: "label" }, tt("passwords." + name, name === "totpSecret" ? "2FA secret" : name[0].toUpperCase() + name.slice(1))),
     control,
     hintKey ? h("span", { key: "hint", style: styles.hint }, t(hintKey)) : null,
   ])
 
+  const generatePassword = event => {
+    const form = event.currentTarget.closest("form")
+    const input = form?.elements.namedItem("password")
+    if (input === null || input === undefined) return
+    fetch(CREDENTIALS_ROUTE, {
+      method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify({ action: "generate-password" }),
+    }).then(async response => {
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.ok !== true) throw new Error(data.error || `HTTP ${response.status}`)
+      input.value = data.password
+    }).catch(failure => setError(String(failure && failure.message ? failure.message : failure)))
+  }
+
+  const auditFlags = new Map((audit?.entries ?? []).map(row => [row.id, row.flags]))
+  const insecure = item => {
+    const flags = auditFlags.get(item.id)
+    return flags !== undefined && (flags.weak || flags.reused || flags.insecureHttp)
+  }
+  const rows = items ?? []
+  const activeRows = rows.filter(item => item.deletedAt === undefined)
+  const searched = rows.filter(item => query.trim() === "" || `${item.username} ${item.origin} ${item.note ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const visible = searched.filter(item => {
+    if (filter === "deleted") return item.deletedAt !== undefined
+    if (item.deletedAt !== undefined) return false
+    if (filter === "totp") return item.hasTotp === true
+    if (filter === "security") return insecure(item)
+    return true
+  })
+  const counts = {
+    all: activeRows.length,
+    totp: activeRows.filter(item => item.hasTotp === true).length,
+    security: activeRows.filter(item => insecure(item)).length,
+    deleted: rows.filter(item => item.deletedAt !== undefined).length,
+  }
+  const pill = (name, label) => h("button", {
+    key: name,
+    type: "button",
+    style: { ...styles.button, padding: "2px 8px", fontSize: "12px", opacity: filter === name ? 1 : 0.72 },
+    "aria-pressed": filter === name,
+    onClick: () => setFilter(name),
+  }, `${label} ${counts[name]}`)
+
   return h("div", { key: "passwords" }, [
     protection?.backend ? h("p", { key: "protection", role: "status", style: styles.hint }, t("passwords.protection").replace("{backend}", protection.displayName || protection.backend).replace("{level}", t("passwords.security." + (protection.securityLevel || "file-only")))) : null,
-    protection?.migrationRecommended ? h("p", { key: "migration", role: "status", style: styles.hint }, t("passwords.migrationRecommended")) : null,
-    protection?.warning ? h("p", { key: "warning", role: "status", style: styles.hint }, t("passwords.fileKeyWarning")) : null,
     items === null && error === "" ? h("p", { key: "loading", role: "status", style: styles.hint }, t("loading")) : null,
     error !== "" ? h("p", { key: "error", role: "alert", style: styles.error }, error) : null,
-    ...(items || []).map(item => h("div", { key: item.id, className: "dsh-bb-row", style: styles.row }, [
-      h("span", { key: "text", style: styles.label }, [
-        h("span", { key: "label" }, item.username),
-        h("span", { key: "hint", style: styles.hint }, item.origin + (item.lastUsedAt ? " · " + item.lastUsedAt.slice(0, 10) : "")),
-      ]),
-      h("span", { key: "actions", style: { display: "flex", gap: "6px" } }, [
-        h("button", { key: "edit", type: "button", style: styles.button, disabled: busy, onClick: () => { setEditing(item); setFormOpen(true) } }, t("passwords.edit")),
-        h("button", { key: "delete", type: "button", style: styles.button, disabled: busy, onClick: () => remove(item) }, t("passwords.delete")),
-      ]),
-    ])),
+    h("input", {
+      key: "search",
+      className: "dsh-bb-input",
+      value: query,
+      placeholder: tt("passwords.search", "Search accounts"),
+      "aria-label": tt("passwords.search", "Search accounts"),
+      onInput: event => setQuery(event.currentTarget.value),
+    }),
+    h("div", { key: "filters", style: { display: "flex", gap: "6px", flexWrap: "wrap", margin: "8px 0" } }, [
+      pill("all", tt("passwords.filter.all", "All")),
+      pill("totp", tt("passwords.filter.totp", "2FA Codes")),
+      pill("security", tt("passwords.filter.security", "Security")),
+      pill("deleted", tt("passwords.filter.deleted", "Deleted")),
+    ]),
+    ...visible.map(item => {
+      const flags = auditFlags.get(item.id)
+      const warnings = flags === undefined ? [] : [
+        flags.weak ? tt("passwords.audit.weak", "weak") : "",
+        flags.reused ? tt("passwords.audit.reused", "reused") : "",
+        flags.insecureHttp ? tt("passwords.audit.insecureHttp", "HTTP") : "",
+      ].filter(Boolean)
+      return h("div", { key: item.id, className: "dsh-bb-row", style: styles.row }, [
+        h("span", { key: "text", style: styles.label }, [
+          h("span", { key: "label" }, item.username),
+          h("span", { key: "hint", style: styles.hint }, item.origin + (item.deletedAt ? ` · ${tt("passwords.deleted", "deleted")} ${item.deletedAt.slice(0, 10)}` : item.lastUsedAt ? " · " + item.lastUsedAt.slice(0, 10) : "")),
+          warnings.length > 0 ? h("span", { key: "warnings", role: "status", style: styles.error }, warnings.join(" · ")) : null,
+          filter === "totp" && item.hasTotp === true ? h(TotpCode, { key: "totp", item }) : null,
+        ]),
+        h("span", { key: "actions", style: { display: "flex", gap: "6px" } }, item.deletedAt !== undefined ? [
+          h("button", { key: "restore", type: "button", style: styles.button, disabled: busy, onClick: () => credentialAction(item, "restore") }, tt("passwords.restore", "Restore")),
+          h("button", { key: "purge", type: "button", style: styles.button, disabled: busy, onClick: () => credentialAction(item, "purge", "passwords.confirmPurge") }, tt("passwords.purge", "Purge")),
+        ] : [
+          h("button", { key: "edit", type: "button", style: styles.button, disabled: busy, onClick: () => { setEditing(item); setFormOpen(true) } }, t("passwords.edit")),
+          h("button", { key: "delete", type: "button", style: styles.button, disabled: busy, onClick: () => credentialAction(item, "remove", "passwords.confirmDelete") }, t("passwords.delete")),
+        ]),
+      ])
+    }),
+    visible.length === 0 && items !== null ? h("p", { key: "empty", style: styles.hint }, tt("passwords.empty", "No matching accounts.")) : null,
     h("details", { key: "editor", open: formOpen, onToggle: event => setFormOpen(event.currentTarget.open), style: { marginTop: "8px" } }, [
       h("summary", { key: "summary", style: { cursor: "pointer" } }, editing === null ? t("passwords.add") : t("passwords.edit")),
       h("form", { key: editing?.id ?? "new", onSubmit: submit, style: { marginTop: "8px" } }, [
         h("fieldset", { key: "fields", disabled: busy, style: { border: 0, margin: 0, padding: 0, display: "grid", gap: "10px" } }, [
-          editing === null ? field("origin", h("input", { key: "control", name: "origin", className: "dsh-bb-input", required: true, placeholder: "https://example.com" }), "passwords.originHint") : null,
+          editing === null ? field("origin", h("input", { key: "control", name: "origin", className: "dsh-bb-input", required: true, placeholder: "https://example.com" })) : null,
           field("username", h("input", { key: "control", name: "username", className: "dsh-bb-input", required: true, defaultValue: editing?.username ?? "", autoComplete: "off" })),
-          field("password", h("input", { key: "control", name: "password", type: "password", className: "dsh-bb-input", required: editing === null, autoComplete: "new-password" }), editing === null ? undefined : "passwords.keepPassword"),
+          field("password", h("span", { key: "control", style: { display: "flex", gap: "6px" } }, [
+            h("input", { key: "input", name: "password", type: "password", className: "dsh-bb-input", required: editing === null, autoComplete: "new-password", style: { flex: 1 } }),
+            h("button", { key: "generate", type: "button", style: styles.button, onClick: generatePassword }, tt("passwords.generate", "Generate")),
+          ])),
+          field("totpSecret", h("input", { key: "control", name: "totpSecret", className: "dsh-bb-input", autoComplete: "off", placeholder: "Base32 or otpauth://totp/…" })),
           field("note", h("input", { key: "control", name: "note", className: "dsh-bb-input", defaultValue: editing?.note ?? "", autoComplete: "off" })),
           h("div", { key: "actions", style: { display: "flex", gap: "8px" } }, [
             h("button", { key: "save", type: "submit", style: styles.button, disabled: busy }, editing === null ? t("passwords.add") : t("passwords.save")),
