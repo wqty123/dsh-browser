@@ -862,8 +862,8 @@ export function probeCallScript(method: string, args: readonly unknown[] = []): 
  *
  * Uses `PointerEvent` when the page has it and `MouseEvent` otherwise, because a canvas app that
  * listens for `mousedown` never sees a pointer event. This is a page-level gesture: a page that
- * demands trusted input (some canvas editors) ignores it, exactly like `click_sequence`'s
- * coordinate clicks are the trusted counterpart.
+ * demands trusted input (some canvas editors) ignores it; trusted CDP pointer input is the
+ * counterpart for those pages.
  * @param from - start point in viewport CSS pixels.
  * @param to - end point.
  * @param steps - intermediate moves; more steps make a slider or a canvas app follow the path.

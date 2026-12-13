@@ -28,11 +28,13 @@ import { webFetchProxyDiagnostics } from '../host/web-fetch-proxy.ts'
  * @returns the tool definitions, for the entry to register.
  */
 const takeoverApprovalZh = (reason: string, instructions?: string): string => `请接管浏览器：${reason}（完成后点「允许一次」或侧栏「确认完成」）${instructions ? '\n' + instructions : ''}`
-const DO_STEP_KINDS = ['open', 'tap', 'input', 'field', 'type', 'key', 'scroll', 'back', 'forward', 'refresh', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot']
+const DO_STEP_KINDS = ['open', 'tap', 'input', 'select', 'clear', 'field', 'type', 'key', 'scroll', 'back', 'forward', 'refresh', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot']
 const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { open: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { tap: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { input: { type: 'json', required: true } } },
+  { type: 'object', additionalProperties: false, properties: { select: { type: 'json', required: true } } },
+  { type: 'object', additionalProperties: false, properties: { clear: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { field: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { type: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { key: { type: 'json', required: true } } },
@@ -50,9 +52,9 @@ const DO_STEP_SCHEMAS = [
   { type: 'object', additionalProperties: false, properties: { check: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: { snapshot: { type: 'json', required: true } } },
   { type: 'object', additionalProperties: false, properties: {
-    action: { type: 'string', required: true, enum: ['open', 'click', 'tap', 'input', 'fill', 'set_value', 'type', 'key', 'press', 'scroll', 'back', 'forward', 'refresh', 'sleep', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot'] },
+    action: { type: 'string', required: true, enum: ['open', 'click', 'tap', 'input', 'select', 'clear', 'fill', 'set_value', 'type', 'key', 'press', 'scroll', 'back', 'forward', 'refresh', 'sleep', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot'] },
     target: { type: 'json' }, text: { type: 'json' }, value: { type: 'json' }, key: { type: 'string' }, url: { type: 'string' },
-    deltaY: { type: 'number' }, ms: { type: 'number' }, script: { type: 'string' }, intervalMs: { type: 'number' }, mode: { type: 'string', enum: ['replace', 'insert', 'key-events'] }, selectSuggestion: { type: 'string' }, submit: { type: 'boolean' },
+    deltaY: { type: 'number' }, ms: { type: 'number' }, script: { type: 'string' }, intervalMs: { type: 'number' }, mode: { type: 'string', enum: ['replace', 'insert', 'append', 'key-events', 'clear'] }, selectSuggestion: { type: 'string' }, submit: { type: 'boolean' }, checked: { type: 'boolean' }, optionValue: { type: 'string' }, optionText: { type: 'string' }, optionIndex: { type: 'number' },
     selector: { type: 'string' }, js: { type: 'string' },
   } },
 ] as const
@@ -466,9 +468,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
     async execute(args) {
       const topics: Record<string, string> = {
         recipes: 'Common flows: inspect = snapshot(diff after the first) or a11y -> act with dsh_browser_do refs -> wait. Load the interaction group for single click/input/type/fill primitives and the debug group for assert/network evidence. Extract a repeated list = scrape with required/validate, then check validation coverage. Diagnose a failed submit = wait_for_response + network(waterfall when needed) + console. Login = load the auth group, auth/login_status first, exact-origin fill_saved_login only after fresh human approval; CAPTCHA/2FA = request_takeover, then re-read state. Download = load the navigation group, keep its path/bytes/sha256 evidence, then call the delivery/upload tool separately. Shared control = state/diff warn on trusted human input; re-observe before acting on old refs.',
-        locate: 'Prefer dsh_browser_a11y (roles, names, states; use selector to scope large pages) or dsh_browser_snapshot (numbered elements), then act with {target:{ref:n}} or {target:{by:"text"|css|xpath, value, index?}}. Ambiguous visible text is refused rather than guessed; use the error candidates to pass index explicitly or narrow with CSS. Elements carry a stable CSS selector when one can be derived.',
+        locate: 'Prefer dsh_browser_find (text, regex, or semantic mode), dsh_browser_a11y (roles, names, states; use selector to scope large pages), or dsh_browser_snapshot (numbered elements), then act with {target:{ref:n}} or {target:{by:"text"|css|xpath, value, index?}}. Ambiguous visible text is refused rather than guessed; use the error candidates to pass index explicitly or narrow with CSS. Elements carry a stable CSS selector when one can be derived.',
         wait: 'dsh_browser_wait waits for text to appear/disappear, a URL or selector, or fixed time, and returns met/missing conditions. Load the debug group for dsh_browser_wait_for_response, which waits for a server answer (that is the "did it submit" wait). dsh_browser_console/network then explain what the page did.',
-        batch: 'dsh_browser_do runs several steps in one call. Prefer canonical {action:"click"|"input"|..., target:{ref:n}} steps; mutating steps return compact state.refs after page changes. Legacy open/tap/field/type/key/scroll/back/forward/refresh/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check/snapshot forms also work. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
+        batch: 'dsh_browser_do runs several steps in one call. Prefer canonical {action:"click"|"input"|..., target:{ref:n}} steps; mutating steps return compact state.refs after page changes. Legacy open/tap/input/select/clear/field/type/key/scroll/back/forward/refresh/sleep_ms/wait_text/wait_gone/wait_url/wait_idle/wait_js/eval/check/snapshot forms also work; check with target/checked toggles a checkbox or radio, while check with selector/text/url/js asserts page state. It stops at the first step that cannot proceed and reports which one; a tap whose target is covered by a cookie banner dismisses the banner first.',
         code: 'dsh_browser_code is an advanced host-side JavaScript worker, not a page object environment. There is no page, browser, document, window or DOM object in the host cell. Use open_url(url), evaluate_page("...page JavaScript string..."), page_info(), list_tabs(), with_tab(tabId, fn), snapshot(), click({ref:3}), type({ref:3}, "text"), wait_for_text(text), fetch_json(url). evaluate_page and wait_until take JavaScript as a string; functions are not serializable. Object.keys(tools) lists callable dsh_browser_* bindings. Use it only for loops, branching, parallel read-only evidence gathering, or repeated extraction that deterministic tools cannot express; print findings as you go and call write_artifact(path, contents) for partial artifacts early.',
         dialogs: 'JavaScript dialogs are answered automatically (default: dismiss). Load the forms group for dsh_browser_dialog, which reports them and can switch to "accept". A dialog from the browser itself (beforeunload, HTTP auth) is not covered — expect a stalled call there and reload.',
         network: 'Load the debug group for dsh_browser_network, which lists fetch/XHR/resource rows. Status 0 means the page never saw a status (aborted, blocked, or a resource-timing row). Only fetch/XHR rows carry a real status. waterfall adds timing/size evidence; format=har returns a HAR-like JSON trace without response bodies.',
@@ -548,9 +550,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
       // after the form had already been submitted and the message said nothing about it.
       let dispatched = false
       const dispatchable = new Set(['tap', 'key', 'eval', 'back', 'forward', 'refresh'])
-      const challengeInputSteps = new Set(['tap', 'input', 'field', 'type', 'key', 'eval', 'check', 'wait_js', 'scroll', 'back', 'forward', 'refresh'])
+      const challengeInputSteps = new Set(['tap', 'input', 'select', 'clear', 'field', 'type', 'key', 'eval', 'check', 'wait_js', 'scroll', 'back', 'forward', 'refresh'])
       const challengeMutationSteps = new Set(['open', ...challengeInputSteps])
-      const effectReceiptSteps = new Set(['open', 'tap', 'input', 'field', 'type', 'key', 'scroll', 'back', 'forward', 'refresh', 'eval'])
+      const effectReceiptSteps = new Set(['open', 'tap', 'input', 'select', 'clear', 'field', 'type', 'key', 'scroll', 'back', 'forward', 'refresh', 'eval'])
       const kinds: readonly string[] = DO_STEP_KINDS
       const currentUrl = async (): Promise<string | null> => {
         try { return (await pageOperationValue(browser, session, { operation: 'url' }, exec.signal)).replace(/^"|"$/g, '') } catch { return null }
@@ -586,7 +588,9 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         const target = raw.target
         if (action === 'open') return { open: { url: raw.url ?? raw.value } }
         if (action === 'click' || action === 'tap') return { tap: { target } }
-        if (action === 'input') return { input: { target, text: raw.text ?? raw.value, mode: raw.mode, selectSuggestion: raw.selectSuggestion, submit: raw.submit } }
+        if (action === 'input') return { input: { target, text: raw.text ?? raw.value, mode: raw.mode, selectSuggestion: raw.selectSuggestion, submit: raw.submit, checked: raw.checked, optionValue: raw.optionValue, optionText: raw.optionText, optionIndex: raw.optionIndex } }
+        if (action === 'select') return { select: { target, optionValue: raw.optionValue ?? raw.value, optionText: raw.optionText, optionIndex: raw.optionIndex } }
+        if (action === 'clear') return { clear: { target } }
         if (action === 'fill' || action === 'set_value') return { field: { target, text: raw.text ?? raw.value } }
         if (action === 'type') return { type: { target, text: raw.text ?? raw.value } }
         if (action === 'key' || action === 'press') return { key: { key: raw.key ?? raw.value } }
@@ -598,7 +602,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         if (action === 'wait_idle') return { wait_idle: {} }
         if (action === 'wait_js') return { wait_js: { script: raw.script ?? raw.js, ...raw.intervalMs !== undefined ? { intervalMs: raw.intervalMs } : {} } }
         if (action === 'eval') return { eval: { script: raw.script ?? raw.js } }
-        if (action === 'check') return { check: { ...raw.selector !== undefined ? { selector: raw.selector } : {}, ...raw.text !== undefined ? { text: raw.text } : {}, ...raw.url !== undefined ? { url: raw.url } : {}, ...raw.js !== undefined ? { js: raw.js } : {} } }
+        if (action === 'check') {
+          if (raw.target !== undefined || raw.checked !== undefined) return { check: { target, checked: raw.checked } }
+          return { check: { ...raw.selector !== undefined ? { selector: raw.selector } : {}, ...raw.text !== undefined ? { text: raw.text } : {}, ...raw.url !== undefined ? { url: raw.url } : {}, ...raw.js !== undefined ? { js: raw.js } : {} } }
+        }
         if (action === 'snapshot') return { snapshot: {} }
         return raw
       }
@@ -659,33 +666,92 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             dispatched = true
             await browser.click(session, { target }, exec.signal)
           } else if (kind === 'input') {
-            const spec = value as { target?: unknown; text?: unknown; mode?: unknown; selectSuggestion?: unknown; submit?: unknown }
+            const spec = value as { target?: unknown; text?: unknown; mode?: unknown; selectSuggestion?: unknown; submit?: unknown; checked?: unknown; optionValue?: unknown; optionText?: unknown; optionIndex?: unknown }
             const inputValue = typeof value === 'string' ? value : (spec?.text ?? (spec as { value?: unknown }).value)
-            if (!isFillValue(inputValue)) throw new Error('input needs a string, number, or boolean value or {target, value, mode}')
-            const text = String(inputValue)
             const requestedTarget = asTarget(spec?.target)
             if (spec?.target !== undefined && requestedTarget === undefined) throw new Error('input target must be visible text, {by, value, index?}, or {ref}')
-            const mode = spec?.mode === 'replace' || spec?.mode === 'insert' || spec?.mode === 'key-events' ? spec.mode : (spec?.selectSuggestion !== undefined || requestedTarget === undefined) ? 'insert' : 'replace'
+            const mode = spec?.mode === 'replace' || spec?.mode === 'insert' || spec?.mode === 'append' || spec?.mode === 'key-events' || spec?.mode === 'clear' ? spec.mode : (spec?.selectSuggestion !== undefined || requestedTarget === undefined) ? 'insert' : 'replace'
             const resolvedTarget = requestedTarget === undefined ? undefined : await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
             const target = resolvedTarget && { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
             receiptTarget = target ?? 'active input'
-            if (mode === 'replace') {
-              if (target === undefined) throw new Error('input mode=replace needs a target (or use mode=insert/key-events for the focused editable element)')
-              const result = await browser.setValue(session, { target, value: inputValue, ...spec?.submit === true ? { submit: true } : {} }, exec.signal)
-              stepOk = result?.readbackVerified !== false && (spec?.submit !== true || result?.submitted === true)
-              // The setter already fired the page's input/change handlers even when the readback
-              // or the submit failed, so a retry must be warned that side effects may have happened.
+            const explicitSelect = spec?.optionValue !== undefined || spec?.optionText !== undefined || spec?.optionIndex !== undefined
+            if (mode === 'clear') {
+              if (target === undefined) throw new Error('input mode=clear needs a target')
+              const result = await browser.clearField(session, { target }, exec.signal)
+              stepOk = result?.readbackVerified !== false
               dispatched = true
-              detail = `${target.value} ← ${result?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)}`
+              detail = `cleared ${target.value}`
+            } else if (typeof spec?.checked === 'boolean' || typeof inputValue === 'boolean') {
+              if (spec?.submit === true) throw new Error('input checkbox/radio state does not take submit')
+              if (mode !== 'replace') throw new Error('input checked/boolean state applies to mode=replace')
+              if (target === undefined) throw new Error('input checkbox/radio state needs a target')
+              const desired = typeof spec.checked === 'boolean' ? spec.checked : inputValue === true
+              const result = await browser.check(session, { target, checked: desired }, exec.signal)
+              stepOk = result.checked === desired
+              dispatched = true
+              detail = `${target.value} checked=${String(result.checked)}`
+            } else if (explicitSelect) {
+              if (mode !== 'replace') throw new Error('input select option matchers apply to mode=replace')
+              if (target === undefined) throw new Error('input select option needs a target')
+              const matcherCount = [spec.optionValue, spec.optionText, spec.optionIndex].filter(option => option !== undefined).length
+              if (matcherCount !== 1) throw new Error('input select needs exactly one of optionValue, optionText, or optionIndex')
+              const result = await browser.selectOption(session, {
+                target,
+                ...spec.optionValue !== undefined ? { optionValue: String(spec.optionValue) } : {},
+                ...spec.optionText !== undefined ? { optionText: String(spec.optionText) } : {},
+                ...typeof spec.optionIndex === 'number' ? { optionIndex: spec.optionIndex } : {},
+              }, exec.signal)
+              dispatched = true
+              detail = `${target.value} ← ${result.text}`
             } else {
-              if (spec?.submit === true) throw new Error('input submit applies to mode=replace, not insert/key-events')
-              const typed = await browser.type(session, { text, keyEvents: mode === 'key-events', ...target !== undefined ? { target } : {} }, exec.signal)
-              detail = `${mode}: ${typed?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)}`
-              if (typeof spec?.selectSuggestion === 'string' && spec.selectSuggestion !== '') {
-                const suggestion = await selectAutocompleteSuggestion(browser as never, session as never, spec.selectSuggestion, exec.signal)
-                detail += `; selected "${suggestion.label}"`
+              if (!isFillValue(inputValue)) throw new Error('input needs a string, number, or boolean value, checked, one select option matcher, or mode=clear')
+              const text = String(inputValue)
+              if (mode === 'replace' || mode === 'append') {
+                if (target === undefined) throw new Error(`input mode=${mode} needs a target (or use mode=insert/key-events for the focused editable element)`)
+                const result = await browser.setValue(session, { target, value: inputValue, ...spec?.submit === true ? { submit: true } : {}, ...mode === 'append' ? { append: true } : {} }, exec.signal)
+                stepOk = result?.readbackVerified !== false && (spec?.submit !== true || result?.submitted === true)
+                // The setter already fired the page's input/change handlers even when the readback
+                // or the submit failed, so a retry must be warned that side effects may have happened.
+                dispatched = true
+                detail = `${target.value} ← ${result?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)}`
+              } else {
+                if (spec?.submit === true) throw new Error('input submit applies to mode=replace/append, not insert/key-events')
+                const typed = await browser.type(session, { text, keyEvents: mode === 'key-events', ...target !== undefined ? { target } : {} }, exec.signal)
+                detail = `${mode}: ${typed?.sensitive === true ? `<${text.length} characters, hidden>` : text.slice(0, 40)}`
+                if (typeof spec?.selectSuggestion === 'string' && spec.selectSuggestion !== '') {
+                  const suggestion = await selectAutocompleteSuggestion(browser as never, session as never, spec.selectSuggestion, exec.signal)
+                  detail += `; selected "${suggestion.label}"`
+                }
               }
             }
+          } else if (kind === 'select') {
+            const spec = value as { target?: unknown; optionValue?: unknown; optionText?: unknown; optionIndex?: unknown }
+            const requestedTarget = asTarget(spec?.target)
+            const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
+            if (resolvedTarget === undefined) throw new Error('select needs a target (text, {by, value, index?}, or {ref})')
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+            const matcherCount = [spec?.optionValue, spec?.optionText, spec?.optionIndex].filter(option => option !== undefined).length
+            if (matcherCount !== 1) throw new Error('select needs exactly one of optionValue, optionText, or optionIndex')
+            receiptTarget = target
+            const result = await browser.selectOption(session, {
+              target,
+              ...spec?.optionValue !== undefined ? { optionValue: String(spec.optionValue) } : {},
+              ...spec?.optionText !== undefined ? { optionText: String(spec.optionText) } : {},
+              ...typeof spec?.optionIndex === 'number' ? { optionIndex: spec.optionIndex } : {},
+            }, exec.signal)
+            dispatched = true
+            detail = `${target.value} ← ${result.text}`
+          } else if (kind === 'clear') {
+            const spec = value as { target?: unknown }
+            const requestedTarget = asTarget(spec?.target ?? value)
+            const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
+            if (resolvedTarget === undefined) throw new Error('clear needs a target (text, {by, value, index?}, or {ref})')
+            const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+            receiptTarget = target
+            const result = await browser.clearField(session, { target }, exec.signal)
+            stepOk = result?.readbackVerified !== false
+            dispatched = true
+            detail = `cleared ${target.value}`
           } else if (kind === 'field') {
             const spec = value as { target?: unknown; text?: unknown }
             const requestedTarget = asTarget(spec?.target)
@@ -790,12 +856,26 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const text = await pageValue(browser, session, script, exec.signal)
             detail = text.slice(0, 80)
           } else if (kind === 'check') {
-            const result = await runChecks(browser, session, value as { selector?: string; text?: string; url?: string; js?: string }, exec.signal)
-            if (!result.pass) {
-              const failed = result.checks.filter(check => !check.pass).map(check => `${check.kind}: ${check.expected} → ${check.actual}`)
-              throw new Error(`check failed (${failed.join('; ')})`)
+            const spec = value as { target?: unknown; checked?: unknown }
+            if (spec?.target !== undefined || typeof spec?.checked === 'boolean') {
+              const requestedTarget = asTarget(spec.target)
+              const resolvedTarget = await resolveTargetRef(browser as never, state, taskKey(exec), session, requestedTarget as never, exec.signal, 'dsh_browser_do')
+              if (resolvedTarget === undefined) throw new Error('check needs a target (text, {by, value, index?}, or {ref}) when toggling a checkbox/radio; use selector/text/url/js for an assertion')
+              const target = { by: resolvedTarget.by ?? 'css', value: resolvedTarget.value, ...resolvedTarget.index !== undefined ? { index: resolvedTarget.index } : {}, ...resolvedTarget.rootIndex !== undefined ? { rootIndex: resolvedTarget.rootIndex } : {} }
+              const desired = spec.checked !== false
+              receiptTarget = target
+              const result = await browser.check(session, { target, checked: desired }, exec.signal)
+              stepOk = result.checked === desired
+              dispatched = true
+              detail = `${target.value} checked=${String(result.checked)}`
+            } else {
+              const result = await runChecks(browser, session, value as { selector?: string; text?: string; url?: string; js?: string }, exec.signal)
+              if (!result.pass) {
+                const failed = result.checks.filter(check => !check.pass).map(check => `${check.kind}: ${check.expected} → ${check.actual}`)
+                throw new Error(`check failed (${failed.join('; ')})`)
+              }
+              detail = `${result.checks.length} check(s) passed`
             }
-            detail = `${result.checks.length} check(s) passed`
           } else if (kind === 'snapshot') {
             const snapshot = await browser.snapshot(session, exec.signal)
             const projected = { url: snapshot.url, ...snapshot.title !== undefined ? { title: snapshot.title } : {}, elements: snapshot.elements.map(el => projectElement(el)) }

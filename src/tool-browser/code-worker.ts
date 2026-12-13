@@ -677,7 +677,7 @@ const helpers = {
     if (opts.submit === true) out += '\n' + await text('key', { key: 'Enter' })
     return out
   },
-  select: (target: Target, optionText: string) => text('select', { ...targetArgs(target), optionText }),
+  select: (target: Target, optionText: string) => text('input', { ...targetArgs(target), optionText }),
   fill: async (fields: readonly Record<string, unknown>[], opts: { submit?: boolean } = {}) => {
     const out = await value('input', { fields, ...opts.submit === true ? { submit: true } : {} }) as { fields: { ok: boolean; target?: string; error?: string }[]; submitted?: boolean }
     const failed = out.fields.filter(field => !field.ok)

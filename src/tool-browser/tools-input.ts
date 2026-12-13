@@ -18,7 +18,7 @@ export function inputTool(scope: ToolScope): ToolDefinition {
   const { ctx, state, timeoutMs, maxFillFields } = scope
   return defineTool({
     name: 'dsh_browser_input',
-    description: 'Enter or replace input values by intent, for one field or a whole form. The executor chooses the control-specific setter; use mode only to declare intent: replace (default with a target), insert at the caret/focus (default without one), or key-events for autocomplete and key handlers. Pass either fields for a form or target+value for one field. target accepts a snapshot/a11y ref or css/text/xpath. Checkbox values are booleans; select values are visible option text or option values. Use submit:true only when the form should be submitted; selectSuggestion chooses one visible autocomplete option after insertion. Returns readback verification when available.',
+    description: 'Enter, replace, append, clear, toggle, or select input values by intent, for one field or a whole form. The executor chooses the control-specific setter; use mode only to declare intent: replace (default with a target), insert at the caret/focus (default without one), append at the end, key-events for autocomplete and key handlers, or clear to empty a field/uncheck a control. Pass either fields for a form or target+value for one field. target accepts a snapshot/a11y ref or css/text/xpath. Checkbox/radio values are booleans (or pass checked); select values are visible option text or option values, and optionIndex chooses a 0-based option explicitly. Use submit:true only when the form should be submitted; selectSuggestion chooses one visible autocomplete option after insertion. Returns readback verification when available.',
     parameters: {
       fields: {
         type: 'array',
@@ -34,9 +34,13 @@ export function inputTool(scope: ToolScope): ToolDefinition {
         },
       },
       target: { type: 'object', additionalProperties: false, properties: targetParam.properties, description: 'The field to input; locate it by snapshot/a11y ref or css/text/xpath. Omit only for insert/key-events into the focused editable element.' },
-      value: { type: 'json', description: 'The value to enter for one target: string, number, or boolean.' },
-      mode: { type: 'string', enum: ['replace', 'insert', 'key-events'], description: 'Input intent: replace the target value (default with a target), insert at the caret/focus (default without one), or use key-events for autocomplete/key handlers.' },
-      submit: { type: 'boolean', description: 'Submit the containing form after replacing fields (default false).' },
+      value: { type: 'json', description: 'The value to enter for one target: string, number, or boolean. Optional/ignored when mode is clear. A boolean checks or unchecks a checkbox/radio; a string/number on a <select> matches an option value first, then visible text.' },
+      checked: { type: 'boolean', description: 'Desired checked state for a checkbox/radio target. Equivalent to a boolean value, and takes precedence when both are passed.' },
+      optionValue: { type: 'string', description: 'For a <select> target, match the option exactly by its value attribute. Pass at most one of optionValue, optionText, optionIndex.' },
+      optionText: { type: 'string', description: 'For a <select> target, match the option exactly by visible text. Pass at most one of optionValue, optionText, optionIndex.' },
+      optionIndex: { type: 'number', description: 'For a <select> target, choose the option by its 0-based index. Pass at most one of optionValue, optionText, optionIndex.' },
+      mode: { type: 'string', enum: ['replace', 'insert', 'append', 'key-events', 'clear'], description: 'Input intent: replace the target value (default with a target), insert at the caret/focus (default without one), append at the end, use key-events for autocomplete/key handlers, or clear the target without requiring a value.' },
+      submit: { type: 'boolean', description: 'Submit the containing form after replace/append input or a fields batch (default false).' },
       selectSuggestion: { type: 'string', description: 'Visible autocomplete suggestion text to select after insert/key-events input; absence or ambiguity fails closed after the insertion.' },
     },
     output: {
@@ -54,6 +58,9 @@ export function inputTool(scope: ToolScope): ToolDefinition {
           valueMatches: { type: 'boolean' },
           actualValue: { type: 'string' },
           inputType: { type: 'string' },
+          checked: { type: 'boolean' },
+          cleared: { type: 'boolean' },
+          text: { type: 'string' },
           suggestionSelected: { type: 'string' },
           ...effectProperties,
         },
@@ -73,9 +80,23 @@ export function inputTool(scope: ToolScope): ToolDefinition {
     timeoutMs,
     isConcurrencySafe: () => false,
     async execute(args, exec) {
-      const mode = args.mode === 'replace' || args.mode === 'insert' || args.mode === 'key-events' ? args.mode : (args.selectSuggestion !== undefined || (args.target === undefined && !Array.isArray(args.fields))) ? 'insert' : 'replace'
-      const compatibilityName = Array.isArray(args.fields) || args.submit === true ? 'dsh_browser_fill' : mode === 'replace' ? 'dsh_browser_set_value' : 'dsh_browser_type'
-      assertAllowed(state, 'dsh_browser_input', taskKey(exec), compatibilityName)
+      const mode = args.mode === 'replace' || args.mode === 'insert' || args.mode === 'append' || args.mode === 'key-events' || args.mode === 'clear' ? args.mode : (args.selectSuggestion !== undefined || (args.target === undefined && !Array.isArray(args.fields))) ? 'insert' : 'replace'
+      const explicitSelect = args.optionValue !== undefined || args.optionText !== undefined || args.optionIndex !== undefined
+      const booleanInput = typeof args.checked === 'boolean' || typeof args.value === 'boolean'
+      const compatibilityNames = Array.isArray(args.fields)
+        ? ['dsh_browser_fill']
+        : mode === 'clear'
+          ? ['dsh_browser_clear']
+          : booleanInput
+            ? ['dsh_browser_check', 'dsh_browser_set_value']
+            : explicitSelect
+              ? ['dsh_browser_select', 'dsh_browser_set_value']
+              : args.submit === true
+                ? ['dsh_browser_fill']
+                : mode === 'replace' || mode === 'append'
+                  ? ['dsh_browser_set_value']
+                  : ['dsh_browser_type']
+      assertAllowed(state, 'dsh_browser_input', taskKey(exec), compatibilityNames)
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
@@ -121,8 +142,9 @@ export function inputTool(scope: ToolScope): ToolDefinition {
           ...await interactionEffect(browser, state, exec, session, before, { ok: rows.every(row => row.ok === true) && (args.submit !== true || result.submitted === true), action: 'input', target: { fields: fields.length, submit: args.submit === true } }, exec.signal),
         }
       }
-      if (args.value === undefined) throw codedError('dsh_browser_input:missing_value: pass value for one target, or fields for a form', 'BROWSER_INPUT_MISSING_VALUE', 'missing_value')
-      if (!isFillValue(args.value)) throw codedError('dsh_browser_input:invalid_input: value must be a string, number, or boolean', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+      const needsValue = mode !== 'clear' && !booleanInput && !explicitSelect
+      if (args.value === undefined && needsValue) throw codedError('dsh_browser_input:missing_value: pass value for one target, fields for a form, checked for a checkbox/radio, one select option matcher, or mode clear', 'BROWSER_INPUT_MISSING_VALUE', 'missing_value')
+      if (args.value !== undefined && !isFillValue(args.value)) throw codedError('dsh_browser_input:invalid_input: value must be a string, number, or boolean', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
       const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown } | undefined, exec.signal, 'dsh_browser_input')
       if (target !== undefined && typeof target.value === 'string' && target.value === '') throw codedError('dsh_browser_input:invalid_target: target.value is empty; pass a css selector, visible text or XPath, or omit target only for insert/key-events into the focused editable element', 'BROWSER_INPUT_INVALID_TARGET', 'invalid_target')
       const index = targetIndex(target)
@@ -132,10 +154,55 @@ export function inputTool(scope: ToolScope): ToolDefinition {
         ...index !== undefined ? { index } : {},
         ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
       }
-      if (mode === 'replace') {
+      if (mode === 'clear') {
+        if (args.submit === true || args.selectSuggestion !== undefined || args.checked !== undefined || explicitSelect) throw codedError('dsh_browser_input:invalid_input: mode clear only takes a target; submit, selectSuggestion, checked, and option matchers do not apply', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+        if (resolvedTarget === undefined || typeof resolvedTarget.value !== 'string' || resolvedTarget.value === '') throw codedError('dsh_browser_input:missing_target: clear needs a target', 'BROWSER_INPUT_MISSING_TARGET', 'missing_target')
+        const result = await browser.clearField(session, { target: resolvedTarget }, exec.signal)
+        return {
+          mode, method: result.method ?? 'input', cleared: true,
+          ...result.readbackVerified !== undefined ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {},
+          ...result.actualValue !== undefined ? { actualValue: result.actualValue } : {},
+          ...result.inputType !== undefined ? { inputType: result.inputType } : {},
+          ...await interactionEffect(browser, state, exec, session, before, { ok: result.readbackVerified !== false, action: 'clear', target }, exec.signal),
+        }
+      }
+      if (booleanInput) {
+        if (mode !== 'replace') throw codedError('dsh_browser_input:invalid_input: checked and boolean values replace checkbox/radio state; they do not apply to insert/key-events', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+        if (args.submit === true || args.selectSuggestion !== undefined || explicitSelect) throw codedError('dsh_browser_input:invalid_input: checkbox/radio input does not take submit, selectSuggestion, or select option matchers', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+        if (resolvedTarget === undefined || typeof resolvedTarget.value !== 'string' || resolvedTarget.value === '') throw codedError('dsh_browser_input:missing_target: checkbox/radio input needs a target', 'BROWSER_INPUT_MISSING_TARGET', 'missing_target')
+        const desired = typeof args.checked === 'boolean' ? args.checked : args.value === true
+        if (typeof args.checked === 'boolean' && typeof args.value === 'boolean' && args.checked !== args.value) throw codedError('dsh_browser_input:invalid_input: checked and boolean value disagree; pass only one desired state', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+        const result = await browser.check(session, { target: resolvedTarget, checked: desired }, exec.signal)
+        return {
+          mode, method: 'checkbox', value: String(result.checked), checked: result.checked,
+          readbackVerified: result.checked === desired, valueMatches: result.checked === desired, actualValue: String(result.checked),
+          ...await interactionEffect(browser, state, exec, session, before, { ok: result.checked === desired, action: 'check', target }, exec.signal),
+        }
+      }
+      if (explicitSelect) {
+        if (mode !== 'replace') throw codedError('dsh_browser_input:invalid_input: select option matchers replace a <select> value; they do not apply to insert/key-events', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+        if (args.submit === true || args.selectSuggestion !== undefined) throw codedError('dsh_browser_input:invalid_input: select option input does not take submit or selectSuggestion', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+        if (args.value !== undefined) throw codedError('dsh_browser_input:invalid_input: pass either value or exactly one explicit select option matcher, not both', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+        if (resolvedTarget === undefined || typeof resolvedTarget.value !== 'string' || resolvedTarget.value === '') throw codedError('dsh_browser_input:missing_target: selecting an option needs a target', 'BROWSER_INPUT_MISSING_TARGET', 'missing_target')
+        const matcherCount = [args.optionValue, args.optionText, args.optionIndex].filter(value => value !== undefined).length
+        if (matcherCount !== 1) throw codedError('dsh_browser_input:invalid_input: pass exactly one of optionValue, optionText, or optionIndex', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+        if (args.optionIndex !== undefined && (typeof args.optionIndex !== 'number' || !Number.isSafeInteger(args.optionIndex) || args.optionIndex < 0)) throw codedError('dsh_browser_input:invalid_input: optionIndex must be a non-negative integer', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+        const result = await browser.selectOption(session, {
+          target: resolvedTarget,
+          ...args.optionValue !== undefined ? { optionValue: String(args.optionValue) } : {},
+          ...args.optionText !== undefined ? { optionText: String(args.optionText) } : {},
+          ...args.optionIndex !== undefined ? { optionIndex: args.optionIndex as number } : {},
+        }, exec.signal)
+        return {
+          mode, method: 'select', value: result.value, text: result.text,
+          valueMatches: true, actualValue: result.value,
+          ...await interactionEffect(browser, state, exec, session, before, { action: 'select', target }, exec.signal),
+        }
+      }
+      if (mode === 'replace' || mode === 'append') {
         if (args.selectSuggestion !== undefined) throw codedError('dsh_browser_input:invalid_input: selectSuggestion needs mode insert or key-events so the suggestion list is keyboard-driven', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
-        if (resolvedTarget === undefined || typeof resolvedTarget.value !== 'string' || resolvedTarget.value === '') throw codedError('dsh_browser_input:missing_target: replace needs a target; use insert or key-events to enter into the focused editable element', 'BROWSER_INPUT_MISSING_TARGET', 'missing_target')
-        const result = await browser.setValue(session, { target: resolvedTarget, value: parseFillValue(args.value), ...args.submit === true ? { submit: true } : {} }, exec.signal)
+        if (resolvedTarget === undefined || typeof resolvedTarget.value !== 'string' || resolvedTarget.value === '') throw codedError(`dsh_browser_input:missing_target: ${mode} needs a target; use insert or key-events to enter into the focused editable element`, 'BROWSER_INPUT_MISSING_TARGET', 'missing_target')
+        const result = await browser.setValue(session, { target: resolvedTarget, value: parseFillValue(args.value), ...args.submit === true ? { submit: true } : {}, ...mode === 'append' ? { append: true } : {} }, exec.signal)
         return {
           mode, method: result.method, value: result.value,
           ...result.submitted !== undefined ? { submitted: result.submitted } : {},
@@ -146,7 +213,7 @@ export function inputTool(scope: ToolScope): ToolDefinition {
           ...await interactionEffect(browser, state, exec, session, before, { ok: args.submit !== true || result.submitted === true, action: 'input', target }, exec.signal),
         }
       }
-      if (args.submit === true) throw codedError('dsh_browser_input:invalid_input: submit applies to replace input or a fields batch, not insert/key-events', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
+      if (args.submit === true) throw codedError('dsh_browser_input:invalid_input: submit applies to replace/append input or a fields batch, not insert/key-events', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')
       const typed = await browser.type(session, { text: String(args.value), keyEvents: mode === 'key-events', ...resolvedTarget !== undefined ? { target: resolvedTarget } : {} }, exec.signal)
       const suggestion = typeof args.selectSuggestion === 'string' && args.selectSuggestion !== '' ? await selectAutocompleteSuggestion(browser as never, session as never, args.selectSuggestion, exec.signal) : undefined
       return {

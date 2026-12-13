@@ -8,21 +8,21 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-import { READ_ONLY_TOOLS, isReadOnlyToolCall } from '../lib/tool-browser/index.js'
+import { READ_ONLY_TOOLS } from '../lib/tool-browser/index.js'
 
 /** Every browser tool this plugin registers. */
 const REGISTERED = [
   'dsh_browser_a11y', 'dsh_browser_assert', 'dsh_browser_auth', 'dsh_browser_challenge',
-  'dsh_browser_check', 'dsh_browser_checkout_evidence', 'dsh_browser_clear', 'dsh_browser_click',
+  'dsh_browser_checkout_evidence', 'dsh_browser_click',
   'dsh_browser_console', 'dsh_browser_content', 'dsh_browser_data_sources', 'dsh_browser_dialog', 'dsh_browser_do',
   'dsh_browser_doctor', 'dsh_browser_download', 'dsh_browser_drag', 'dsh_browser_execute',
   'dsh_browser_fetch_json', 'dsh_browser_find', 'dsh_browser_get_value',
   'dsh_browser_help', 'dsh_browser_hover',
-  'dsh_browser_history', 'dsh_browser_key', 'dsh_browser_locate', 'dsh_browser_login_status', 'dsh_browser_navigate', 'dsh_browser_network', 'dsh_browser_network_request',
+  'dsh_browser_history', 'dsh_browser_key', 'dsh_browser_login_status', 'dsh_browser_navigate', 'dsh_browser_network', 'dsh_browser_network_request',
   'dsh_browser_open', 'dsh_browser_reference_capture', 'dsh_browser_reference_list',
   'dsh_browser_reference_reveal', 'dsh_browser_replay', 'dsh_browser_reset',
   'dsh_browser_restrict', 'dsh_browser_scrape', 'dsh_browser_screenshot',
-  'dsh_browser_scroll', 'dsh_browser_select', 'dsh_browser_session', 'dsh_browser_task_answer', 'dsh_browser_task_question', 'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop',
+  'dsh_browser_scroll', 'dsh_browser_session', 'dsh_browser_task_answer', 'dsh_browser_task_question', 'dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop',
   'dsh_browser_snapshot', 'dsh_browser_state', 'dsh_browser_tabs',
   'dsh_browser_upload', 'dsh_browser_visited',
   'dsh_browser_wait', 'dsh_browser_wait_for_response', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch',
@@ -65,12 +65,6 @@ test('acting tools are NOT exempt, or the allow-list would do nothing', () => {
   for (const name of ['dsh_browser_open', 'dsh_browser_click', 'dsh_browser_input', 'dsh_browser_execute', 'dsh_browser_download']) {
     assert.ok(!READ_ONLY_TOOLS.has(name), `${name} is an action and must remain restrictable`)
   }
-})
-
-test('the consolidated tab tool is read-only only for action list', () => {
-  assert.equal(isReadOnlyToolCall('dsh_browser_tabs', { action: 'list' }), true)
-  assert.equal(isReadOnlyToolCall('dsh_browser_tabs', { action: 'switch', tabId: 'tab' }), false)
-  assert.equal(isReadOnlyToolCall('dsh_browser_tabs', { action: 'close', tabId: 'tab' }), false)
 })
 
 test('the set has no duplicates', () => {

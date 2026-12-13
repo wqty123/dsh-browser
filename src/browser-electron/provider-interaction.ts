@@ -537,7 +537,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
         const editable = el.isContentEditable === true || tag === 'TEXTAREA' || (tag === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color'].includes(type))
         if (el.disabled === true) return { ok: false, error: 'not_enabled: target is disabled; enable it or choose another input', errorClass: 'not_enabled' }
         if (el.readOnly === true) return { ok: false, error: 'not_editable: target is read-only; choose an editable input', errorClass: 'not_editable' }
-        if (!editable) return { ok: false, error: tag === 'SELECT' ? 'not_editable: target is a <select> and takes no typed text; use dsh_browser_select or dsh_browser_input with the visible option text' : 'not_editable: target is not a text-editable control; use click/key for buttons or choose an input', errorClass: 'not_editable' }
+        if (!editable) return { ok: false, error: tag === 'SELECT' ? 'not_editable: target is a <select> and takes no typed text; use dsh_browser_input with the visible option text or optionIndex' : 'not_editable: target is not a text-editable control; use click/key for buttons or choose an input', errorClass: 'not_editable' }
         if (editable) {
           // Clicking opens overlays; yield once so the page can move focus before insertion.
           const root = typeof el.getRootNode === 'function' ? el.getRootNode() : el.ownerDocument
@@ -849,13 +849,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const tab = this.activeTab(s)
     signal?.throwIfAborted()
     const timeoutMs = request.timeoutMs ?? PROVIDER_TIMEOUTS.interaction
-    const body = setValueBody(String(request.value), request.submit === true)
+    const body = setValueBody(String(request.value), request.submit === true, request.append === true)
     const script = this.buildTargetScript(request.target, timeoutMs, body)
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_SET_VALUE_FAILED', 'browser: setValue')
     const cursorPoint = scriptPoint(out)
     if (cursorPoint !== undefined) this.showCursor(tab.handle, cursorPoint.x, cursorPoint.y, 'click')
     const sensitive = out.sensitive === true
-    this.record(s, 'setValue', { target: request.target, value: String(request.value) }, true, { result: out.method as string, ...sensitive ? { sensitive: true } : {} })
+    this.record(s, 'setValue', { target: request.target, value: String(request.value), ...request.append === true ? { append: true } : {} }, true, { result: out.method as string, ...sensitive ? { sensitive: true } : {} })
     return {
       method: out.method as string,
       value: sensitive ? `<${String(request.value).length} characters, hidden>` : out.value as string,
@@ -881,7 +881,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
         return { ok: true, checked: el.checked }
       }
       if (type === 'radio') {
-        if (want && !el.checked) el.click()
+        if (want) { if (!el.checked) el.click() } else if (el.checked) { el.checked = false; for (const eventType of ['input', 'change']) el.dispatchEvent(new Event(eventType, { bubbles: true })) }
         return { ok: true, checked: el.checked }
       }
       return { ok: false, error: 'element is not a checkbox or radio (' + el.tagName + ')' }
@@ -909,12 +909,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
       if (!opt && optionText !== null) opt = [...el.options].find(o => (o.textContent || '').trim() === optionText)
       if (!opt && optionIndex >= 0) opt = el.options[optionIndex] ?? null
       if (!opt) return { ok: false, error: 'option not found' }
-      const setNative = (el, proto, v) => {
-        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
-        if (setter) setter.call(el, v)
-        else el.value = v
-      }
-      setNative(el, HTMLSelectElement.prototype, opt.value)
+      for (const option of el.options) option.selected = false
+      opt.selected = true
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
       return { ok: true, value: opt.value, text: (opt.textContent || '').trim() }
@@ -945,7 +941,11 @@ export abstract class ProviderInteraction extends ProviderObservation {
         method = 'textarea'; setNative(el, HTMLTextAreaElement.prototype)
         el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
       } else if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
-        method = el.type; if (el.checked) el.click()
+        method = el.type
+        if (el.checked) {
+          if (el.type === 'radio') { el.checked = false; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })) }
+          else el.click()
+        }
       } else {
         setNative(el, HTMLInputElement.prototype)
         el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))

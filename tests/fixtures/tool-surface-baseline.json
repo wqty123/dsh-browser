@@ -3,6 +3,7 @@
     "dsh_browser_a11y",
     "dsh_browser_content",
     "dsh_browser_do",
+    "dsh_browser_find",
     "dsh_browser_help",
     "dsh_browser_open",
     "dsh_browser_read_artifact",
@@ -17,22 +18,14 @@
   ],
   "groups": {
     "interaction": [
-      "dsh_browser_check",
-      "dsh_browser_clear",
       "dsh_browser_click",
-      "dsh_browser_click_sequence",
       "dsh_browser_drag",
       "dsh_browser_get_value",
       "dsh_browser_hover",
       "dsh_browser_input",
       "dsh_browser_key",
       "dsh_browser_pointer",
-      "dsh_browser_scroll",
-      "dsh_browser_select"
-    ],
-    "locate": [
-      "dsh_browser_find",
-      "dsh_browser_locate"
+      "dsh_browser_scroll"
     ],
     "forms": [
       "dsh_browser_checkout_evidence",

@@ -237,10 +237,10 @@ export async function poll<T>(check: () => Promise<T | undefined>, budgetMs: num
 export type ProbeRow = Record<string, string | number | boolean | null>
 
 /**
- * Run one `dsh_browser_check` specification against the page.
+ * Run one `dsh_browser_do` check-step assertion specification against the page.
  *
- * Shared by the `check` tool and by the `{check: …}` step of `dsh_browser_do`, so a batch asserts
- * exactly what a standalone call asserts.
+ * Shared by `dsh_browser_assert` and by the `{check: …}` step of `dsh_browser_do`, so a batch asserts
+ * exactly what a standalone assertion call asserts.
  */
 export async function runChecks(
   browser: NonNullable<Context['browser']>,

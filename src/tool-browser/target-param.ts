@@ -11,7 +11,7 @@ export const targetParam = {
     by: { type: 'string' as const, enum: ['css', 'text', 'xpath'], description: 'Locator kind (default css). text matches visible text or accessible labels, exact first then contains; multiple visible logical matches are refused unless index explicitly chooses one.' },
     value: { type: 'string' as const, description: 'The CSS selector, visible text, or XPath expression. Omit when ref is passed.' },
     index: { type: 'number' as const, description: '0-based index explicitly choosing among multiple matches (CSS/XPath default 0).' },
-    ref: { type: 'json' as const, description: 'Element reference printed by the latest dsh_browser_snapshot/a11y/find/locate (for example e3, ref=e3, [ref=3], or 3). Do not combine with by/value.' },
+    ref: { type: 'json' as const, description: 'Element reference printed by the latest dsh_browser_snapshot/a11y/find (for example e3, ref=e3, [ref=3], or 3). Do not combine with by/value.' },
   },
   description: 'Locate the element by snapshot/a11y ref, or css/text/xpath.',
 }
