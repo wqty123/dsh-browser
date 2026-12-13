@@ -265,7 +265,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     });
   };
   const collectFindRanges = query => {
-    const needle = String(query || '').toLowerCase();
+    const needle = String(query || '').toLowerCase().replace(/ς/gu, 'σ');
     const ranges = [];
     if (!needle || !document.body) return { ranges, matches: 0 };
     let matches = 0;
@@ -284,7 +284,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       const ends = [];
       for (let at = 0; at < raw.length;) {
         const character = String.fromCodePoint(raw.codePointAt(at));
-        const folded = character.toLowerCase();
+        const folded = character.toLowerCase().replace(/ς/gu, 'σ');
         for (let offset = 0; offset < folded.length; offset++) {
           starts[text.length + offset] = at;
           ends[text.length + offset + 1] = at + character.length;
