@@ -325,3 +325,15 @@ test('metadata-only cookie inspection is narrow and strips names and values', as
   assert.deepEqual(sent, { urls: ['https://example.test/'] })
   assert.equal(JSON.stringify(result).includes('secret'), false)
 })
+
+test('flattened iframe sessions from auto-attach satisfy scoped frame attachment without Target escape', async () => {
+  const { controller, calls } = fake(), { lease } = await create(controller)
+  await controller.event({ tabId: 2 }, 'Target.attachedToTarget', {
+    sessionId: 'frame-session',
+    targetInfo: { type: 'iframe', targetId: 'frame-target' },
+  })
+  assert.deepEqual(await cdp(controller, lease, 'Target.attachToTarget', { targetId: 'frame-target', flatten: true }), { sessionId: 'frame-session' })
+  assert.equal(calls.some(([method]) => method === 'Target.attachToTarget'), false)
+  await controller.event({ tabId: 2 }, 'Target.detachedFromTarget', { targetId: 'frame-target', sessionId: 'frame-session' })
+  await assert.rejects(cdp(controller, lease, 'Target.attachToTarget', { targetId: 'frame-target', flatten: true }), /flattened iframe session/)
+})
