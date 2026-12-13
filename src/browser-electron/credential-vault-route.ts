@@ -7,6 +7,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { GUEST_ROUTE, URL_PARSE_BASE } from '../../assets/browser-policy.mjs'
 import { openCredentialVault, type CredentialVault } from '../host/credential-vault.ts'
+import { generateStrongPassword } from '../host/password-generator.ts'
 import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { readJsonBody } from '../host/http-body.ts'
 import { writeJsonText } from '../host/json-reply.ts'
@@ -67,7 +68,9 @@ interface CredentialActionBody {
   username?: string
   password?: string
   note?: string
+  totpSecret?: string
   token?: string
+  length?: number
 }
 
 export async function handleCredentialsRequest(
@@ -85,7 +88,11 @@ export async function handleCredentialsRequest(
     if (method === 'GET') {
       const url = new URL(request.url ?? '/', URL_PARSE_BASE)
       const origin = url.searchParams.get('origin') ?? undefined
-      reply(response, 200, { ok: true, credentials: vault.list(origin), protection: vault.protection() })
+      const includeDeleted = url.searchParams.get('includeDeleted') === '1'
+      const credentials = url.searchParams.get('related') === '1' && origin !== undefined
+        ? vault.listRelated(origin)
+        : vault.list(origin, { includeDeleted })
+      reply(response, 200, { ok: true, credentials, protection: vault.protection() })
       return
     }
     if (method !== 'POST') {
@@ -95,7 +102,7 @@ export async function handleCredentialsRequest(
     }
 
     const body = await readJsonBody<CredentialActionBody>(request, 16 * 1024)
-    if (['add', 'update', 'remove'].includes(String(body.action)) && !chromeReferer(request)) {
+    if (['add', 'update', 'remove', 'restore', 'purge', 'totp', 'audit'].includes(String(body.action)) && !chromeReferer(request)) {
       reply(response, 403, { ok: false, error: 'credential changes require the browser chrome' })
       return
     }
@@ -105,6 +112,7 @@ export async function handleCredentialsRequest(
         username: String(body.username ?? ''),
         password: String(body.password ?? ''),
         ...(body.note === undefined ? {} : { note: String(body.note) }),
+        ...(body.totpSecret === undefined ? {} : { totpSecret: String(body.totpSecret) }),
       })
       reply(response, 200, { ok: true, credential: entry })
       return
@@ -114,12 +122,33 @@ export async function handleCredentialsRequest(
         ...(body.username === undefined ? {} : { username: String(body.username) }),
         ...(body.password === undefined ? {} : { password: String(body.password) }),
         ...(body.note === undefined ? {} : { note: String(body.note) }),
+        ...(body.totpSecret === undefined ? {} : { totpSecret: String(body.totpSecret) }),
       })
       reply(response, 200, { ok: true, credential: entry })
       return
     }
     if (body.action === 'remove') {
       reply(response, 200, { ok: true, removed: await vault.remove(String(body.id ?? '')) })
+      return
+    }
+    if (body.action === 'restore') {
+      reply(response, 200, { ok: true, restored: await vault.restore(String(body.id ?? '')) })
+      return
+    }
+    if (body.action === 'purge') {
+      reply(response, 200, { ok: true, purged: await vault.purge(String(body.id ?? '')) })
+      return
+    }
+    if (body.action === 'totp') {
+      reply(response, 200, { ok: true, totp: await vault.totp(String(body.id ?? '')) })
+      return
+    }
+    if (body.action === 'audit') {
+      reply(response, 200, { ok: true, audit: await vault.audit() })
+      return
+    }
+    if (body.action === 'generate-password') {
+      reply(response, 200, { ok: true, password: generateStrongPassword(body.length === undefined ? 20 : Number(body.length)) })
       return
     }
     if (body.action === 'prepare-use') {

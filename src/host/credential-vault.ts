@@ -16,6 +16,8 @@ import type { KeyProtectionPreference } from '../browser/settings.ts'
 import { withSharedFileLock } from './shared-file-lock.ts'
 import { dshHome } from './paths.ts'
 import { runProcess } from './process-runner.ts'
+import { auditCredentialSecrets, type CredentialAuditReport } from './credential-audit.ts'
+import { generateTotp, normalizeTotpSecretInput } from './totp.ts'
 
 export const CREDENTIAL_VAULT_SCHEMA = 'dsh.browser.credential-vault/v1'
 
@@ -27,6 +29,9 @@ export interface CredentialEntryMeta {
   readonly updatedAt: string
   readonly lastUsedAt?: string
   readonly note?: string
+  readonly deletedAt?: string
+  readonly hasTotp?: boolean
+  readonly matchKind?: 'exact' | 'related'
 }
 
 interface SecretBox {
@@ -39,6 +44,7 @@ interface SecretBox {
 
 interface StoredCredentialEntry extends CredentialEntryMeta {
   readonly secret: SecretBox
+  readonly totpSecret?: SecretBox
 }
 
 export type KeyEnvelope =
@@ -76,6 +82,18 @@ function canonicalOrigin(input: string): string {
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('credential origins must use http or https')
   return parsed.origin.toLowerCase()
+}
+
+const MULTI_PART_PUBLIC_SUFFIXES = new Set(['co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'net.au', 'org.au', 'co.jp', 'or.jp', 'com.cn', 'net.cn', 'org.cn', 'com.hk', 'com.tw'])
+
+function registrableDomain(hostname: string): string {
+  const host = hostname.toLowerCase().replace(/\.$/u, '')
+  if (host === '' || host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/u.test(host) || host.includes(':')) return host
+  const parts = host.split('.').filter(Boolean)
+  if (parts.length <= 2) return host
+  const lastTwo = parts.slice(-2).join('.')
+  const count = MULTI_PART_PUBLIC_SUFFIXES.has(lastTwo) ? 3 : 2
+  return parts.slice(-count).join('.')
 }
 
 function powerShell(script: string, input: Buffer): Promise<Buffer> {
@@ -350,18 +368,27 @@ function validEntry(value: unknown): value is StoredCredentialEntry {
   const entry = value as Partial<StoredCredentialEntry>
   return typeof entry.id === 'string' && typeof entry.origin === 'string' && typeof entry.username === 'string'
     && typeof entry.createdAt === 'string' && typeof entry.updatedAt === 'string'
+    && (entry.deletedAt === undefined || typeof entry.deletedAt === 'string')
     && typeof entry.secret === 'object' && entry.secret !== null
     && (entry.secret as SecretBox).alg === 'A256GCM'
+    && (entry.totpSecret === undefined || (typeof entry.totpSecret === 'object' && entry.totpSecret !== null && (entry.totpSecret as SecretBox).alg === 'A256GCM'))
 }
 
 function dedupeEntries(entries: readonly StoredCredentialEntry[]): StoredCredentialEntry[] {
   const byAccount = new Map<string, StoredCredentialEntry>()
   for (const entry of entries) {
-    const key = entry.origin + '\n' + entry.username
+    const key = entry.origin + '\n' + entry.username + '\n' + (entry.deletedAt === undefined ? 'active' : 'deleted')
     const existing = byAccount.get(key)
     if (existing === undefined || entry.updatedAt >= existing.updatedAt) byAccount.set(key, entry)
   }
   return [...byAccount.values()]
+}
+
+const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+
+function purgeExpiredTrash(entries: readonly StoredCredentialEntry[], now = Date.now()): { entries: StoredCredentialEntry[]; purged: number } {
+  const kept = entries.filter(entry => entry.deletedAt === undefined || now - Date.parse(entry.deletedAt) <= TRASH_RETENTION_MS)
+  return { entries: kept, purged: entries.length - kept.length }
 }
 
 function publicEntry(entry: StoredCredentialEntry): CredentialEntryMeta {
@@ -373,6 +400,8 @@ function publicEntry(entry: StoredCredentialEntry): CredentialEntryMeta {
     updatedAt: entry.updatedAt,
     ...(entry.lastUsedAt === undefined ? {} : { lastUsedAt: entry.lastUsedAt }),
     ...(entry.note === undefined ? {} : { note: entry.note }),
+    ...(entry.deletedAt === undefined ? {} : { deletedAt: entry.deletedAt }),
+    ...(entry.totpSecret === undefined ? {} : { hasTotp: true }),
   }
 }
 
@@ -405,11 +434,18 @@ export class CredentialVault {
     this.#key = key
     this.#protector = protector
     this.#protectionFallbackReason = protectionFallbackReason
-    this.#entries = entries
+    const trash = purgeExpiredTrash(entries)
+    this.#entries = trash.entries
     this.#keyTrusted = keyTrusted
   }
 
   static async open(file = credentialVaultPath(), keyFile = credentialVaultKeyPath(), options: CredentialVaultOpenOptions = {}): Promise<CredentialVault> {
+    const vault = await CredentialVault.openUnpurged(file, keyFile, options)
+    await vault.purgeExpiredTrashOnOpen()
+    return vault
+  }
+
+  private static async openUnpurged(file = credentialVaultPath(), keyFile = credentialVaultKeyPath(), options: CredentialVaultOpenOptions = {}): Promise<CredentialVault> {
     if (existsSync(file)) {
       const raw = readFileSync(file, 'utf8')
       const parsed: unknown = JSON.parse(raw)
@@ -529,12 +565,12 @@ export class CredentialVault {
     const document = parsed as Partial<VaultDocument>
     if (document.schema !== CREDENTIAL_VAULT_SCHEMA) throw new Error('credential vault schema is unsupported')
     if (!Array.isArray(document.entries)) throw new Error('credential vault entries are invalid')
-    this.#entries = dedupeEntries(document.entries.filter(validEntry))
+    this.#entries = purgeExpiredTrash(dedupeEntries(document.entries.filter(validEntry))).entries
   }
 
   private commit(entries: StoredCredentialEntry[]): void {
     const previous = this.#entries
-    this.#entries = entries
+    this.#entries = purgeExpiredTrash(entries).entries
     try {
       this.save()
     } catch (error) {
@@ -543,20 +579,38 @@ export class CredentialVault {
     }
   }
 
-  list(originInput?: string): CredentialEntryMeta[] {
+  list(originInput?: string, options: { includeDeleted?: boolean } = {}): CredentialEntryMeta[] {
     this.reload()
     const origin = originInput === undefined || originInput === '' ? undefined : canonicalOrigin(originInput)
     return this.#entries
-      .filter(entry => origin === undefined || entry.origin === origin)
+      .filter(entry => (options.includeDeleted === true || entry.deletedAt === undefined) && (origin === undefined || entry.origin === origin))
       .map(publicEntry)
       .sort((a, b) => a.origin.localeCompare(b.origin) || a.username.localeCompare(b.username))
   }
 
-  private assertKeyCanProtectNewEntries(): void {
-    if (!this.#keyTrusted && this.#entries.length > 0) throw new Error('credential vault master key cannot be verified; remove damaged entries before saving new credentials')
+  listRelated(originInput: string): CredentialEntryMeta[] {
+    this.reload()
+    const origin = canonicalOrigin(originInput)
+    const url = new URL(origin)
+    const domain = registrableDomain(url.hostname)
+    const exact = this.#entries.filter(entry => entry.deletedAt === undefined && entry.origin === origin)
+    const related = this.#entries.filter(entry => {
+      if (entry.deletedAt !== undefined || entry.origin === origin) return false
+      try {
+        const candidate = new URL(entry.origin)
+        return candidate.protocol === url.protocol && registrableDomain(candidate.hostname) === domain
+      } catch { return false }
+    })
+    const row = (entry: StoredCredentialEntry, matchKind: 'exact' | 'related') => ({ ...publicEntry(entry), matchKind })
+    return [...exact.map(entry => row(entry, 'exact')), ...related.map(entry => row(entry, 'related'))]
+      .sort((a, b) => (a.matchKind === b.matchKind ? a.origin.localeCompare(b.origin) || a.username.localeCompare(b.username) : a.matchKind === 'exact' ? -1 : 1))
   }
 
-  async add(input: { origin: string; username: string; password: string; note?: string }): Promise<CredentialEntryMeta> {
+  private assertKeyCanProtectNewEntries(): void {
+    if (!this.#keyTrusted && this.#entries.some(entry => entry.deletedAt === undefined)) throw new Error('credential vault master key cannot be verified; remove damaged entries before saving new credentials')
+  }
+
+  async add(input: { origin: string; username: string; password: string; note?: string; totpSecret?: string }): Promise<CredentialEntryMeta> {
     return await withSharedFileLock(this.#file, () => {
       this.reload()
       this.assertKeyCanProtectNewEntries()
@@ -565,8 +619,9 @@ export class CredentialVault {
       if (username === '') throw new Error('username is required')
       if (typeof input.password !== 'string' || input.password === '') throw new Error('password is required')
       const now = new Date().toISOString()
-      const previous = this.#entries.find(existing => existing.origin === origin && existing.username === username)
+      const previous = this.#entries.find(existing => existing.deletedAt === undefined && existing.origin === origin && existing.username === username)
       const note = input.note === undefined ? previous?.note : input.note.trim().slice(0, 300)
+      const totpSecret = input.totpSecret === undefined || input.totpSecret.trim() === '' ? undefined : normalizeTotpSecretInput(input.totpSecret)
       const entry: StoredCredentialEntry = {
         id: randomUUID(),
         origin,
@@ -575,23 +630,24 @@ export class CredentialVault {
         updatedAt: now,
         ...(note === undefined || note === '' ? {} : { note }),
         secret: encryptSecret(this.#key, input.password, origin, username),
+        ...(totpSecret === undefined ? {} : { totpSecret: encryptSecret(this.#key, totpSecret, origin, username) }),
       }
-      this.commit([...this.#entries.filter(existing => !(existing.origin === origin && existing.username === username)), entry])
+      this.commit([...this.#entries.filter(existing => existing.deletedAt !== undefined || existing.origin !== origin || existing.username !== username), entry])
       this.#keyTrusted = true
       return publicEntry(entry)
     })
   }
 
-  async update(id: string, input: { username?: string; password?: string; note?: string }): Promise<CredentialEntryMeta> {
+  async update(id: string, input: { username?: string; password?: string; note?: string; totpSecret?: string }): Promise<CredentialEntryMeta> {
     return await withSharedFileLock(this.#file, () => {
       this.reload()
       this.assertKeyCanProtectNewEntries()
       const index = this.#entries.findIndex(entry => entry.id === id)
-      if (index < 0) throw new Error('credential not found')
+      if (index < 0 || this.#entries[index].deletedAt !== undefined) throw new Error('credential not found')
       const current = this.#entries[index]
       const nextUsername = input.username === undefined ? current.username : String(input.username).trim()
       if (nextUsername === '') throw new Error('username is required')
-      if (this.#entries.some((entry, position) => position !== index && entry.origin === current.origin && entry.username === nextUsername)) {
+      if (this.#entries.some((entry, position) => position !== index && entry.deletedAt === undefined && entry.origin === current.origin && entry.username === nextUsername)) {
         throw new Error('a credential already exists for this origin and username')
       }
       const nextSecret = input.password !== undefined && input.password !== ''
@@ -599,13 +655,22 @@ export class CredentialVault {
         : nextUsername !== current.username
           ? encryptSecret(this.#key, decryptSecret(this.#key, current.secret, current.origin, current.username), current.origin, nextUsername)
           : current.secret
+      const nextTotpSecret = input.totpSecret === undefined
+        ? nextUsername !== current.username && current.totpSecret !== undefined
+          ? encryptSecret(this.#key, decryptSecret(this.#key, current.totpSecret, current.origin, current.username), current.origin, nextUsername)
+          : current.totpSecret
+        : input.totpSecret.trim() === ''
+          ? undefined
+          : encryptSecret(this.#key, normalizeTotpSecretInput(input.totpSecret), current.origin, nextUsername)
       const next: StoredCredentialEntry = {
         ...current,
         username: nextUsername,
         updatedAt: new Date().toISOString(),
         ...(input.note === undefined ? {} : input.note.trim() === '' ? {} : { note: input.note.trim().slice(0, 300) }),
         secret: nextSecret,
+        ...(nextTotpSecret === undefined ? {} : { totpSecret: nextTotpSecret }),
       }
+      if (nextTotpSecret === undefined) delete (next as { totpSecret?: SecretBox }).totpSecret
       if (input.note !== undefined && input.note.trim() === '') delete (next as { note?: string }).note
       this.commit(this.#entries.map((entry, position) => position === index ? next : entry))
       return publicEntry(next)
@@ -615,10 +680,37 @@ export class CredentialVault {
   async remove(id: string): Promise<boolean> {
     return await withSharedFileLock(this.#file, () => {
       this.reload()
+      const index = this.#entries.findIndex(entry => entry.id === id && entry.deletedAt === undefined)
+      if (index < 0) return false
+      const deleted: StoredCredentialEntry = { ...this.#entries[index], deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+      this.commit(this.#entries.map((entry, position) => position === index ? deleted : entry))
+      return true
+    })
+  }
+
+  async restore(id: string): Promise<boolean> {
+    return await withSharedFileLock(this.#file, () => {
+      this.reload()
+      const index = this.#entries.findIndex(entry => entry.id === id && entry.deletedAt !== undefined)
+      if (index < 0) return false
+      const current = this.#entries[index]
+      if (this.#entries.some((entry, position) => position !== index && entry.deletedAt === undefined && entry.origin === current.origin && entry.username === current.username)) {
+        throw new Error('a credential already exists for this origin and username')
+      }
+      const restored: StoredCredentialEntry = { ...current, updatedAt: new Date().toISOString() }
+      delete (restored as { deletedAt?: string }).deletedAt
+      this.commit(this.#entries.map((entry, position) => position === index ? restored : entry))
+      return true
+    })
+  }
+
+  async purge(id: string): Promise<boolean> {
+    return await withSharedFileLock(this.#file, () => {
+      this.reload()
       const before = this.#entries.length
-      this.#entries = this.#entries.filter(entry => entry.id !== id)
-      if (this.#entries.length !== before) this.commit(this.#entries)
-      return this.#entries.length !== before
+      const entries = this.#entries.filter(entry => entry.id !== id || entry.deletedAt === undefined)
+      if (entries.length !== before) this.commit(entries)
+      return entries.length !== before
     })
   }
 
@@ -627,7 +719,7 @@ export class CredentialVault {
       this.reload()
       const origin = canonicalOrigin(originInput)
       const index = this.#entries.findIndex(entry => entry.id === id)
-      if (index < 0) throw new Error('credential not found')
+      if (index < 0 || this.#entries[index].deletedAt !== undefined) throw new Error('credential not found')
       const entry = this.#entries[index]
       if (entry.origin !== origin) throw new Error('credential origin does not match the current page')
       const password = decryptSecret(this.#key, entry.secret, entry.origin, entry.username)
@@ -635,6 +727,46 @@ export class CredentialVault {
       this.#entries = this.#entries.map((candidate, position) => position === index ? used : candidate)
       try { this.save() } catch { /* A filled credential is already in use; the timestamp is non-critical. */ }
       return { id: entry.id, origin, username: entry.username, password }
+    })
+  }
+
+  async totp(id: string, timestamp = Date.now()): Promise<{ code: string; remainingSeconds: number; period: number }> {
+    return await withSharedFileLock(this.#file, () => {
+      this.reload()
+      const entry = this.#entries.find(candidate => candidate.id === id && candidate.deletedAt === undefined)
+      if (entry === undefined) throw new Error('credential not found')
+      if (entry.totpSecret === undefined) throw new Error('credential has no TOTP secret')
+      return generateTotp(decryptSecret(this.#key, entry.totpSecret, entry.origin, entry.username), timestamp)
+    })
+  }
+
+  async audit(): Promise<CredentialAuditReport> {
+    return await withSharedFileLock(this.#file, () => {
+      this.reload()
+      const rows = this.#entries
+        .filter(entry => entry.deletedAt === undefined)
+        .map(entry => ({
+          id: entry.id,
+          origin: entry.origin,
+          password: decryptSecret(this.#key, entry.secret, entry.origin, entry.username),
+        }))
+      return auditCredentialSecrets(rows)
+    })
+  }
+
+  private async purgeExpiredTrashOnOpen(): Promise<void> {
+    if (!existsSync(this.#file)) return
+    await withSharedFileLock(this.#file, () => {
+      try {
+        const parsed: unknown = JSON.parse(readFileSync(this.#file, 'utf8'))
+        const document = typeof parsed === 'object' && parsed !== null ? parsed as Partial<VaultDocument> : {}
+        if (!Array.isArray(document.entries)) return
+        const latest = dedupeEntries(document.entries.filter(validEntry))
+        const trash = purgeExpiredTrash(latest)
+        if (trash.purged === 0) return
+        this.#entries = trash.entries
+        this.save()
+      } catch { /* A concurrent writer or damaged vault is handled by the next normal mutation. */ }
     })
   }
 
