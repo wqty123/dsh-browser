@@ -72,10 +72,16 @@ function __dshObsClip(el, rect) {
       const clip = node.getBoundingClientRect()
       // Overflow clipping applies inside the padding box; the border width is small
       // enough that using the border box here only overestimates the clip by a few px.
-      if (x1 < clip.x) x1 = clip.x
-      if (y1 < clip.y) y1 = clip.y
-      if (x2 > clip.x + clip.width) x2 = clip.x + clip.width
-      if (y2 > clip.y + clip.height) y2 = clip.y + clip.height
+      // The axes are independent: computed values already reflect the visible-to-auto
+      // upgrade, so a genuinely visible axis (only possible beside 'clip') must not clip.
+      if (ox !== 'visible') {
+        if (x1 < clip.x) x1 = clip.x
+        if (x2 > clip.x + clip.width) x2 = clip.x + clip.width
+      }
+      if (oy !== 'visible') {
+        if (y1 < clip.y) y1 = clip.y
+        if (y2 > clip.y + clip.height) y2 = clip.y + clip.height
+      }
       if (x2 - x1 <= 0 || y2 - y1 <= 0) return { x: x1, y: y1, width: 0, height: 0 }
     }
     let parent = node.parentElement
