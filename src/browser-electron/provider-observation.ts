@@ -207,6 +207,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
       // Soft scan guardrail: a giant DOM must not hold the renderer hostage until the
       // operation timeout quarantines the guest. Stop at the candidate cap or the elapsed
       // budget, observe what was collected, and report the result as truncated instead.
+      // The candidate cap only applies to unscoped reads: a scoped read has no use for the
+      // page-wide candidates collected before its region, and stopping early would make it
+      // answer empty for controls that exist further down the document.
       const scanStart = Date.now()
       let scanHalted = false
       let scanned = 0
@@ -217,7 +220,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
         for (const el of doc.querySelectorAll('*')) {
           scanned += 1
           if ((scanned & 255) === 0 && Date.now() - scanStart > SCAN_MS) scanHalted = true
-          if (scanHalted || els.length >= SCAN_CAP) { scanHalted = true; break }
+          if (scanHalted || (scopeSelector === '' && els.length >= SCAN_CAP)) { scanHalted = true; break }
           if (Element.prototype.matches.call(el, SELECTOR)) els.push({ el, inFrame })
           if (el.shadowRoot) hosts.push({ doc: el.shadowRoot, inFrame })
           if (el.tagName === 'IFRAME') {
