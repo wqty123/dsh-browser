@@ -169,11 +169,8 @@
 
 .popupBanner,
 .findBar {
-  position: absolute;
-  z-index: 25;
-  top: 42px;
-  right: 8px;
-  left: 8px;
+  flex: 0 0 auto;
+  margin: 4px 8px 0;
   display: flex;
   gap: 6px;
   align-items: center;
@@ -188,8 +185,7 @@
 }
 
 .findBar {
-  right: 8px;
-  left: auto;
+  align-self: flex-end;
   width: min(320px, calc(100% - 16px));
 }
 
@@ -438,16 +434,6 @@
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
   background: var(--dsw-alias-state-warn-tertiary);
-}
-
-.manualNotice {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 4px 10px;
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxxs-11);
-  line-height: 1.45;
-  border-top: 0.5px solid var(--dsw-alias-border-l3);
 }
 
 .limit {
