@@ -909,6 +909,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       if (!opt && optionText !== null) opt = [...el.options].find(o => (o.textContent || '').trim() === optionText)
       if (!opt && optionIndex >= 0) opt = el.options[optionIndex] ?? null
       if (!opt) return { ok: false, error: 'option not found' }
+      for (const option of el.options) option.selected = false
       opt.selected = true
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))

@@ -83,8 +83,13 @@ export function setValueBody(value: string, submit: boolean | undefined, append?
         return finish({ ok: true, method: 'select', value: selectActual, readbackVerified: selectReadback, ...selectReadback === false ? { readbackMismatch: 'mismatch' } : {}, inputType: 'select', sensitive: false })
       }
       if (el.isContentEditable) {
-        if (appendRequested) el.append(document.createTextNode(value.slice(appendPrefix.length)))
-        else el.textContent = value
+        if (appendRequested) {
+          let container = el
+          while (container.lastChild && container.lastChild.nodeType === 1) container = container.lastChild
+          const lastText = container.lastChild && container.lastChild.nodeType === 3 ? container.lastChild : null
+          if (lastText) lastText.appendData(value.slice(appendPrefix.length))
+          else container.append(document.createTextNode(value.slice(appendPrefix.length)))
+        } else el.textContent = value
         el.dispatchEvent(new Event('input', { bubbles: true }))
         __dshCommitEvents(el)
         const actual = String(el.textContent ?? '')
