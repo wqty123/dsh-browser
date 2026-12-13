@@ -36,9 +36,10 @@ interface OverlayProbeResult {
 async function overlayEffect(
   browser: Parameters<typeof observedEffect>[0],
   session: Parameters<typeof latestObservationRefs>[2],
-  rows: readonly { ref: number; selector?: string; rootIndex?: number }[],
+  rows: { ref: number; selector?: string; rootIndex?: number; kind?: string; label?: string }[],
   changes: readonly CompactActionRef[],
-): Promise<{ role: string; itemCount: number; truncated: boolean; refs: { ref: number; label: string; kind: string }[] } | undefined> {
+  nextRef: number,
+): Promise<{ overlay: { role: string; itemCount: number; truncated: boolean; refs: { ref: number; label: string; kind: string }[] }; extraRows: { ref: number; selector?: string; rootIndex?: number; kind: string; label: string }[] } | undefined> {
   if (typeof browser.execute !== 'function') return undefined
   let overlays: OverlayProbeResult[]
   try {
@@ -49,24 +50,37 @@ async function overlayEffect(
     return undefined
   }
   const newRefs = new Set(changes.filter(c => c.change === 'new').map(c => c.ref))
-  let best: { role: string; itemCount: number; truncated: boolean; refs: { ref: number; label: string; kind: string }[]; fresh: number } | undefined
+  let best: { role: string; itemCount: number; truncated: boolean; refs: { ref: number; label: string; kind: string }[]; fresh: number; extraRows: { ref: number; selector?: string; rootIndex?: number; kind: string; label: string }[] } | undefined
   for (const overlay of overlays) {
     const refs: { ref: number; label: string; kind: string }[] = []
+    const extraRows: { ref: number; selector?: string; rootIndex?: number; kind: string; label: string }[] = []
     let fresh = 0
+    let ref = nextRef
     for (const item of overlay.items) {
       const row = rows.find(r => r.selector === item.selector && (typeof r.rootIndex !== 'number' || r.rootIndex === item.rootIndex))
-      if (row === undefined) continue
-      refs.push({ ref: row.ref, label: item.label, kind: item.kind })
-      if (newRefs.has(row.ref)) fresh += 1
+      if (row !== undefined) {
+        refs.push({ ref: row.ref, label: item.label, kind: item.kind })
+        if (newRefs.has(row.ref)) fresh += 1
+        continue
+      }
+      // The snapshot collector inventories only classically interactive controls; role=option /
+      // menuitem rows of a portal listbox are not in it. They are still the refs the receipt exists
+      // to hand out, so register them into the same generation with fresh numbers — the citation
+      // resolves through selector+rootIndex exactly like a snapshot row.
+      const synthetic = { ref, kind: item.kind, label: item.label, selector: item.selector, rootIndex: item.rootIndex }
+      ref += 1
+      extraRows.push(synthetic)
+      refs.push({ ref: synthetic.ref, label: item.label, kind: item.kind })
+      fresh += 1
     }
     if (fresh === 0 || refs.length === 0) continue
     if (best === undefined || fresh > best.fresh) {
-      best = { role: overlay.role, itemCount: overlay.itemCount, truncated: overlay.itemCount > overlay.items.length, refs, fresh }
+      best = { role: overlay.role, itemCount: overlay.itemCount, truncated: overlay.itemCount > overlay.items.length, refs, fresh, extraRows }
     }
   }
   if (best === undefined) return undefined
-  const { fresh: _fresh, ...overlay } = best
-  return overlay
+  const { fresh: _fresh, extraRows, ...overlay } = best
+  return { overlay, extraRows }
 }
 
 type CompactActionRef = {
@@ -185,10 +199,11 @@ export async function interactionEffect(
         ...row.frame === true ? { frame: true } : {},
       })
     }
-    rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch, undefined, snapshot.mutationGeneration)
     const refs = allChanges.slice(0, 8)
-    const overlay = await overlayEffect(browser, session, rememberedRows, allChanges)
-    const withOverlay: Record<string, JsonValue> = overlay === undefined ? {} : { overlay: overlay as never }
+    const probed = await overlayEffect(browser, session, rememberedRows, allChanges, nextRef)
+    if (probed !== undefined) rememberedRows.push(...probed.extraRows)
+    rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch, undefined, snapshot.mutationGeneration)
+    const withOverlay: Record<string, JsonValue> = probed === undefined ? {} : { overlay: probed.overlay as never }
     return {
       ...effect,
       ...withOverlay,

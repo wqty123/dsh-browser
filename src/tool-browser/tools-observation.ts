@@ -428,7 +428,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       scrollCollect: {
         type: 'object',
         additionalProperties: true,
-        description: 'Virtualized / infinite-scroll collection: extract the mounted slice, scroll ~80% of the container/viewport, deduplicate items, and repeat until maxItems, maxScrolls, or the list end. Use for virtualized feeds and tables where only part of the list is mounted in the DOM.',
+        description: 'Virtualized / infinite-scroll collection: extract the mounted slice, scroll ~80% of the container/viewport, deduplicate items, and repeat until maxItems, maxScrolls, or the list end. Use for virtualized feeds and tables where only part of the list is mounted in the DOM. Unlike a plain scrape this SCROLLS the page, so it is a visible mutation and never runs concurrently with other actions.',
         properties: {
           maxItems: { type: 'number', description: 'Stop after this many unique items (default unlimited, cap 5000).' },
           maxScrolls: { type: 'number', description: 'Stop after this many scroll steps (default 40).' },
@@ -469,7 +469,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }],
     },
     timeoutMs,
-    isConcurrencySafe: () => true,
+    isConcurrencySafe: args => (args as { scrollCollect?: unknown }).scrollCollect === undefined,
     async execute(args, exec) {
       assertAllowed(state, 'dsh_browser_scrape', taskKey(exec))
       const browser = ctx.get('browser')
