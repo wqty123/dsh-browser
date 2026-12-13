@@ -201,7 +201,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
     if (element?.findInPage === undefined || query === '') return { matches: 0, active: 0 }
     const findNext = restart === true || this.lastFindQuery !== query
     this.lastFindQuery = query
-    const requestId = element.findInPage(query, { forward: direction === 'forward', findNext })
+    let requestId = 0
     return await new Promise(resolve => {
       const timer = setTimeout(() => finish({ matches: 0, active: 0 }), 3000)
       const finish = (value: { matches: number; active: number }): void => {
@@ -216,6 +216,11 @@ export class ElectronWebViewImpl implements BrowserFrame {
           active: typeof result.activeMatchOrdinal === 'number' ? result.activeMatchOrdinal : 0 })
       }
       element.addEventListener('found-in-page', found)
+      try {
+        requestId = element.findInPage?.(query, { forward: direction === 'forward', findNext }) ?? 0
+      } catch {
+        finish({ matches: 0, active: 0 })
+      }
     })
   }
 
