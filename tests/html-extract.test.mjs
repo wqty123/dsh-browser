@@ -144,6 +144,11 @@ test('html extraction widens code fences around literal backtick runs', () => {
   assert.match(out.markdown, /^````\nbefore\n```\nafter\n````$/m)
 })
 
+test('html extraction handles code blocks with many backtick runs', () => {
+  const out = extractHtml(`<pre><code>${'`<br>'.repeat(120000)}</code></pre>`)
+  assert.match(out.markdown, /^```\n/)
+})
+
 test('html extraction keeps template markup from closing outer scope elements', () => {
   assert.equal(extractHtml('<head><title>T</title><template><p>inert</p></template><p>visible</p>').markdown, 'visible')
   const options = extractHtml('<select><option>one<template><option>inert</option></template><option>two</select>')

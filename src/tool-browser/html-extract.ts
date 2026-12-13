@@ -543,7 +543,8 @@ function renderBlock(node: HtmlNode | HtmlText, baseUrl: string | undefined, dep
     }
     case 'pre': {
       const body = preformattedText(node).replace(/^\n+|\n+$/g, '')
-      const longestRun = Math.max(0, ...Array.from(body.matchAll(/`+/g), match => match[0].length))
+      let longestRun = 0
+      for (const match of body.matchAll(/`+/g)) longestRun = Math.max(longestRun, match[0].length)
       const fence = '`'.repeat(Math.max(3, longestRun + 1))
       return `${fence}${languageForPre(node)}\n${body}\n${fence}`
     }
