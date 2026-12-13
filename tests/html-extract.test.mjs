@@ -91,3 +91,10 @@ test('html extraction closes optional list and table end tags implicitly', () =>
   assert.match(out.markdown, /- one\n- two/)
   assert.match(out.markdown, /\| A \| B \|\n\| --- \| --- \|\n\| 1 \| 2 \|\n\| 3 \| 4 \|/)
 })
+
+test('html extraction ignores main regions concealed by hidden ancestors', () => {
+  const hidden = `<div hidden><main>${'hidden content '.repeat(30)}</main></div>`
+  const out = extractHtml(`${hidden}<p>visible page text</p>`)
+  assert.match(out.markdown, /visible page text/)
+  assert.doesNotMatch(out.markdown, /hidden content/)
+})

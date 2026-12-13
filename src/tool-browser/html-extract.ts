@@ -336,9 +336,12 @@ function visibleLength(root: HtmlNode): number {
 
 function findMainScope(root: HtmlNode): HtmlNode | undefined {
   const candidates: HtmlNode[] = []
-  walk(root, element => {
-    if ((element.tag === 'main' || element.tag === 'article' || element.attrs.role === 'main') && visibleLength(element) >= 200) candidates.push(element)
-  })
+  const visit = (node: HtmlNode, hidden: boolean): void => {
+    const concealed = hidden || Object.hasOwn(node.attrs, 'hidden') || node.attrs['aria-hidden'] === 'true'
+    if (!concealed && (node.tag === 'main' || node.tag === 'article' || node.attrs.role === 'main') && visibleLength(node) >= 200) candidates.push(node)
+    for (const child of node.children) if (isElement(child)) visit(child, concealed)
+  }
+  visit(root, false)
   candidates.sort((a, b) => visibleLength(b) - visibleLength(a))
   return candidates[0]
 }
