@@ -133,3 +133,10 @@ test('html extraction concatenates preformatted child text without invented spac
   const out = extractHtml('<pre><code>one</code><code>two</code></pre>')
   assert.match(out.markdown, /onetwo/)
 })
+
+test('html extraction closes unclosed head and option elements', () => {
+  assert.equal(extractHtml('<head><title>T</title><p>visible</p>').markdown, 'visible')
+  const options = extractHtml('<select><option>one<option>two</select>')
+  assert.notMatch(options.cleanHtml, /<option>one<option>/)
+  assert.match(options.markdown, /onetwo|one two/)
+})

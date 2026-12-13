@@ -44,6 +44,7 @@ const SEMANTIC_TAGS = new Set([
   'section', 'article', 'main', 'figure', 'figcaption', 'details', 'summary', 'div', 'span',
 ])
 const SAFE_ATTRS = new Set(['href', 'alt', 'title', 'role', 'aria-label', 'colspan', 'rowspan', 'scope', 'type', 'name', 'value', 'placeholder', 'datetime'])
+const HEAD_TAGS = new Set(['base', 'basefont', 'bgsound', 'link', 'meta', 'noframes', 'script', 'style', 'template', 'title'])
 const IMPLIED_SCOPE_BOUNDARIES = new Set(['applet', 'caption', 'html', 'table', 'td', 'th', 'marquee', 'object', 'template', 'menu'])
 const P_CLOSING_TAGS = new Set(['address', 'article', 'aside', 'blockquote', 'center', 'details', 'dialog', 'dir', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'li', 'listing', 'main', 'menu', 'nav', 'ol', 'p', 'plaintext', 'pre', 'section', 'summary', 'table', 'ul', 'xmp'])
 const BLOCK_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'dl', 'blockquote', 'pre', 'table', 'figure', 'details', 'section', 'article', 'main', 'div', 'form', 'hr'])
@@ -105,6 +106,7 @@ function closeOpenTag(stack: HtmlNode[], tags: ReadonlySet<string>, boundaries: 
 }
 
 function closeImpliedEndTags(stack: HtmlNode[], tag: string): void {
+  if (!HEAD_TAGS.has(tag) && tag !== 'html' && tag !== 'head') closeOpenTag(stack, new Set(['head']))
   if (P_CLOSING_TAGS.has(tag)) closeOpenTag(stack, new Set(['p']), IMPLIED_SCOPE_BOUNDARIES)
   if (tag === 'li') closeOpenTag(stack, new Set(['li']), new Set([...IMPLIED_SCOPE_BOUNDARIES, 'ul', 'ol']))
   if (tag === 'dt' || tag === 'dd') closeOpenTag(stack, new Set(['dt', 'dd']), new Set([...IMPLIED_SCOPE_BOUNDARIES, 'dl']))
@@ -113,6 +115,11 @@ function closeImpliedEndTags(stack: HtmlNode[], tag: string): void {
     closeOpenTag(stack, new Set(['tr']), new Set(['table', 'thead', 'tbody', 'tfoot']))
   }
   if (tag === 'td' || tag === 'th') closeOpenTag(stack, new Set(['td', 'th']), new Set(['tr', 'table', 'thead', 'tbody', 'tfoot']))
+  if (tag === 'option') closeOpenTag(stack, new Set(['option']), new Set(['select', 'datalist', 'optgroup']))
+  if (tag === 'optgroup') {
+    closeOpenTag(stack, new Set(['option']), new Set(['select', 'datalist', 'optgroup']))
+    closeOpenTag(stack, new Set(['optgroup']), new Set(['select', 'datalist']))
+  }
 }
 
 function tagEnd(html: string, open: number): number {
