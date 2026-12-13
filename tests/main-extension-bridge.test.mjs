@@ -42,7 +42,7 @@ test('main extension starts once, reports host status, replaces a crash endpoint
   const status = { state: 'loaded', version: '0.7.42', loadedAt: new Date().toISOString() }
   const api = { app, webContents, mainWindow: () => undefined, dshHome: home,
     mainExtensions: { async status(name) { assert.equal(name, 'dsh-builtin-browser'); return status } } }
-  const dispose = main.start(api)
+  const dispose = await main.start(api)
   await legacyClosed
   t.after(() => dispose())
   const server = bridge.start(api)

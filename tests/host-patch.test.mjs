@@ -4,6 +4,7 @@ import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
 import { gunzipSync } from 'node:zlib'
 import { applyHostPatch, hostPatchStatus, patchText, restoreHostPatch } from '../dsh-host-patch/apply.mjs'
 import { legacyBridgeSnippets } from '../dsh-host-patch/legacy-bridge.mjs'
@@ -50,6 +51,18 @@ function setup(t, ids = ['client', 'main']) {
   return { root, packages, file: id => id === 'preload' ? join(root, 'main/lib/preload-app.cjs') : join(root, id, id === 'client' ? 'lib/client.js' : 'lib/main.js') }
 }
 
+test('thin host patch generated artifacts are current', () => {
+  const result = spawnSync(process.execPath, ['tools/generate-thin-host-patch.mjs', '--check'], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('the latest Desktop thin bootstrapper stays under the 8 KB budget', () => {
+  const latest = JSON.parse(fs.readFileSync(new URL('../dsh-host-patch/v023-alpha4.json', import.meta.url), 'utf8'))
+  const main = latest.targets.find(target => target.id === 'main')
+  const replacementBytes = main.edits.reduce((total, edit) => total + Buffer.byteLength(edit.after ?? ''), 0)
+  assert.ok(replacementBytes < 8192, `latest main replacement is ${replacementBytes} bytes`)
+})
+
 for (const target of spec.targets) {
   test(`${target.id}: runtime anchors produce the exact ${spec.version} patched artifact`, () => {
     assert.equal(patchText(fixture(target.id, 'before'), target), fixture(target.id, 'after'))
@@ -57,30 +70,57 @@ for (const target of spec.targets) {
   })
 }
 
-test('native credential capture commands are lease-scoped, expiring and source-backed', () => {
+test('the sidebar client patch retains only host-owned rendering and placement primitives', () => {
+  const client = spec.targets.find(target => target.id === 'client')
+  const inserted = client.edits.map(edit => edit.after).join('\n')
+  for (const required of ['holdRendering', 'Sidebar native slot', 'placement']) assert.ok(inserted.includes(required), required)
+  for (const forbidden of ['credentialCapture', 'session-cookies', 'ipcRenderer.invoke', 'dsh-browser:invoke']) {
+    assert.equal(inserted.includes(forbidden), false, `${forbidden} is plugin runtime surface, not client host patch`)
+  }
+})
+
+test('patched Desktop main and preload artifacts parse as their host module types', t => {
+  const directory = fs.mkdtempSync(join(tmpdir(), 'host-patch-parse-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  for (const [id, extension] of [['main', '.mjs'], ['preload', '.cjs']]) {
+    const file = join(directory, `${id}${extension}`)
+    fs.writeFileSync(file, fixture(id, 'after'))
+    const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' })
+    assert.equal(result.status, 0, `${id}: ${result.stderr}`)
+  }
+})
+
+test('native credential capture commands are plugin-owned, lease-scoped, expiring and source-backed', () => {
   const main = spec.targets.find(target => target.id === 'main')
   const inserted = main.edits.map(edit => edit.after).join('\n')
-  for (const method of ['DshBrowser.armCredentialCapture', 'DshBrowser.pollCredentialCapture', 'DshBrowser.disarmCredentialCapture']) assert.ok(inserted.includes(`"${method}"`), method)
-  for (const required of ['Runtime.addBinding', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.bindingCalled', '__dshBrowserCredentialCapture']) assert.ok(inserted.includes(required), required)
-  assert.match(inserted, /capture\.candidate = void 0/, 'polling consumes the transient candidate')
-  assert.match(inserted, /Math\.min\(600000|Math\.min\(600_000/, 'capture lifetime is bounded')
-  assert.ok(inserted.includes("HTMLFormElement.prototype, 'elements'"), 'externally associated and shadow-root form inputs are included even when named controls shadow form.elements')
-  assert.ok(inserted.includes('composedPath'), 'shadow-root submit events resolve to the submitted form')
-  assert.ok(inserted.includes('credentialNetwork'), 'button and keyboard intent is consumed by a submission-shaped request')
-  assert.ok(inserted.includes('XMLHttpRequest.prototype.send'), 'XHR logins are covered')
-  assert.ok(inserted.includes('window.fetch = function'), 'fetch logins are covered')
-  assert.ok(inserted.includes('scheduleCredentialCaptureExpiry'), 'rearming extends the same capture without discarding an unpicked candidate')
-  assert.doesNotMatch(inserted, /credentialCapture.*writeFile|localStorage|sessionStorage|indexedDB/, 'no plaintext persistence side channel')
+  const runtime = fs.readFileSync(new URL('../desktop-bridge/native-host-runtime.mjs', import.meta.url), 'utf8')
+  for (const method of ['DshBrowser.armCredentialCapture', 'DshBrowser.pollCredentialCapture', 'DshBrowser.disarmCredentialCapture']) {
+    assert.ok(runtime.includes(`"${method}"`), method)
+    assert.equal(inserted.includes(`"${method}"`), false, `${method} is no longer host-patch surface`)
+  }
+  for (const required of ['Runtime.addBinding', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.bindingCalled', '__dshBrowserCredentialCapture']) assert.ok(runtime.includes(required), required)
+  assert.match(runtime, /capture\.candidate = void 0/, 'polling consumes the transient candidate')
+  assert.match(runtime, /Math\.min\(600000|Math\.min\(600_000/, 'capture lifetime is bounded')
+  assert.ok(runtime.includes("HTMLFormElement.prototype, 'elements'"), 'externally associated and shadow-root form inputs are included even when named controls shadow form.elements')
+  assert.ok(runtime.includes('composedPath'), 'shadow-root submit events resolve to the submitted form')
+  assert.ok(runtime.includes('credentialNetwork'), 'button and keyboard intent is consumed by a submission-shaped request')
+  assert.ok(runtime.includes('XMLHttpRequest.prototype.send'), 'XHR logins are covered')
+  assert.ok(runtime.includes('window.fetch = function'), 'fetch logins are covered')
+  assert.ok(runtime.includes('scheduleCredentialCaptureExpiry'), 'rearming extends the same capture without discarding an unpicked candidate')
+  assert.doesNotMatch(runtime, /credentialCapture.*writeFile|localStorage|sessionStorage|indexedDB/, 'no plaintext persistence side channel')
   const patch = gunzipSync(fs.readFileSync(new URL(`../dsh-host-patch/sources/${release}/0019-feat-desktop-capture-native-sidebar-credential-candi.patch.gz`, import.meta.url))).toString('utf8')
   for (const required of ['credentialCaptureScript', 'validCredentialPayload', 'Runtime.addBinding', 'DshBrowser.armCredentialCapture', 'credentialNetwork', 'XMLHttpRequest.prototype.send', 'window.fetch']) assert.ok(patch.includes(required), required)
 })
 
-test('the sidebar shutdown watchdog stays referenced so it can fire during quit', () => {
+test('the plugin-owned sidebar shutdown watchdog stays referenced so it can fire during quit', () => {
   const main = spec.targets.find(target => target.id === 'main')
-  const quit = main.edits.find(edit => edit.after.includes('browserGuests.shutdown()'))
-  assert.ok(quit, 'the sidebar-storage will-quit edit is present')
-  assert.equal(quit.after.includes('force.unref'), false, 'an unreferenced watchdog can be starved by quit teardown')
-  assert.ok(quit.after.includes('force.ref()'), 'the explicitly referenced watchdog is also the revision marker')
+  const inserted = main.edits.map(edit => edit.after).join('\n')
+  assert.equal(inserted.includes('browserGuests.shutdown()'), false, 'shutdown runtime is no longer host-patch surface')
+  const runtime = fs.readFileSync(new URL('../desktop-bridge/native-host-runtime.mjs', import.meta.url), 'utf8')
+  assert.ok(runtime.includes('browserGuests.shutdown()'), 'the plugin runtime owns sidebar-storage shutdown')
+  assert.equal(runtime.includes('watchdog.unref'), false, 'an unreferenced watchdog can be starved by quit teardown')
+  assert.ok(runtime.includes('watchdog.ref?.()'), 'the explicitly referenced watchdog is retained')
+  assert.ok(inserted.includes('onBeforeQuit'), 'the thin host supplies the quit hook capability')
 })
 
 test('sidebar hashes are resolved from the target, including the laptop prefix and other modules', () => {
@@ -131,7 +171,7 @@ test('a mismatched preload refuses the whole Desktop/sidebar plan without writes
   for (const id of ['client', 'main']) assert.equal(fs.readFileSync(file(id), 'utf8'), fixture(id, 'before'))
 })
 
-for (const revision of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) for (const extraEdit of [false, true]) test(`revision ${revision} upgrades transactionally and restores originals (${extraEdit})`, t => {
+for (const revision of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) for (const extraEdit of [false, true]) test(`revision ${revision} upgrades transactionally and restores originals (${extraEdit})`, t => {
   const { packages, file } = setup(t)
   const previous = JSON.parse(revision >= 3
     ? gunzipSync(fs.readFileSync(new URL(`../dsh-host-patch/${release}-revision${revision}.json.gz`, import.meta.url))).toString('utf8')
