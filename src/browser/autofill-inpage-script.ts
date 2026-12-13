@@ -144,8 +144,9 @@ function embeddedSource(options: AutofillInpageOptions): string {
     if (tokens.includes('username')) return 'username';
     if (type === 'email') return 'email';
     if (type === 'tel') return 'tel';
+    if (tokens.some(token => token === 'street-address' || token.startsWith('address-line') || token.startsWith('address-level'))) return undefined;
     const hint = hintOf(input);
-    if (/email|mail|\u90ae\u7bb1|\u90ae\u4ef6/.test(hint)) return 'email';
+    if (/(^|[^a-z])(?:e-?mail|mail)([^a-z]|$)|\u90ae\u7bb1|\u90ae\u4ef6/.test(hint)) return 'email';
     if (/phone|mobile|tel(?:ephone)?|\u624b\u673a|\u7535\u8bdd/.test(hint)) return 'tel';
     if (/(^|[^a-z])(?:full[ -]?name|first[ -]?name|last[ -]?name|given[ -]?name|family[ -]?name|name)([^a-z]|$)|\u59d3\u540d|\u540d\u5b57/.test(hint)) return 'name';
     if (/user(?:name)?|account|login|nickname|\u8d26\u53f7|\u8d26\u6237|\u6635\u79f0|\u7528\u6237(?:\u540d)?/.test(hint)) return 'username';

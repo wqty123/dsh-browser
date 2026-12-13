@@ -288,6 +288,8 @@ test('profile field classification covers autocomplete, input types, and English
     + '<input id="zhname" placeholder="\u59d3\u540d">'
     + '<input id="user" placeholder="nickname">'
     + '<input id="zhuser" placeholder="\u6635\u79f0">'
+    + '<input id="mail" name="mail">'
+    + '<input id="address" autocomplete="address-line1" placeholder="Mailing address">'
     + '<input id="cc" type="tel" autocomplete="cc-number">'
     + '<input id="otp" type="tel" autocomplete="one-time-code">'
   const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html) }))
@@ -295,7 +297,7 @@ test('profile field classification covers autocomplete, input types, and English
   t.after(() => { server.close(); server.closeAllConnections?.() })
   await page.navigate(`http://127.0.0.1:${server.address().port}/`)
   await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
-  const expected = { email: 'email', zhmail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username' }
+  const expected = { email: 'email', zhmail: 'email', mail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username' }
   for (const [id, kind] of Object.entries(expected)) {
     await page.evaluate(`document.querySelector('#${id}').focus()`)
     await new Promise(resolve => setTimeout(resolve, 30))
@@ -304,13 +306,13 @@ test('profile field classification covers autocomplete, input types, and English
     assert.equal(query?.profileKind, kind, id)
     await page.evaluate('document.activeElement.blur()')
   }
-  for (const id of ['cc', 'otp']) {
+  for (const id of ['address', 'cc', 'otp']) {
     const before = await page.evaluate('window.__sent.length')
     await page.evaluate(`document.querySelector('#${id}').focus()`)
     await new Promise(resolve => setTimeout(resolve, 60))
     const messages = await page.evaluate('window.__sent')
     assert.equal(messages.slice(before).some(message => message.context === 'profile'), false, id)
-    if (id === 'cc') assert.equal(messages.length, before, id)
+    if (id === 'address' || id === 'cc') assert.equal(messages.length, before, id)
     if (id === 'otp') assert.equal(messages.at(-1)?.context, 'otp', id)
     await page.evaluate('document.activeElement.blur()')
   }
