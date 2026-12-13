@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { minify } from 'terser'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -23,6 +24,7 @@ async function bundleHostModule(input, destination, banner) {
     file: fileURLToPath(destination),
     format: 'esm',
     banner,
+    codeSplitting: false,
   }).finally(() => bundle.close())
   return output.flatMap(chunk => Object.keys(chunk.modules ?? {}))
 }
@@ -69,6 +71,22 @@ export async function bundleHostCookies(destination = new URL('../lib/host/guest
   return modules
 }
 
+export async function bundleHostPdfExtraction(destination = new URL('../lib/tool-browser/pdf-extract.js', import.meta.url)) {
+  const banner = '/*! Includes unpdf and PDF.js (MIT/Apache-2.0); see pdf-extract.LICENSE.txt. */'
+  const modules = await bundleHostModule(
+    new URL('../src/tool-browser/pdf-extract.ts', import.meta.url),
+    destination,
+    banner,
+  )
+  const unpdfEntry = require.resolve('unpdf')
+  const bundled = await readFile(destination, 'utf8')
+  const minified = await minify(bundled, { module: true, compress: true, mangle: true })
+  if (minified.code === undefined) throw new Error('terser produced no output for the PDF extraction bundle')
+  await writeFile(destination, `${banner}\n${minified.code}\n`)
+  await writeLicenseNotices(destination, 'pdf-extract.LICENSE.txt', [join(dirname(unpdfEntry), '..', 'package.json')])
+  return modules
+}
+
 export async function bundleHostUndici(destination = new URL('../lib/host/undici-runtime.js', import.meta.url)) {
   const modules = await bundleHostModule(
     new URL('../src/host/undici-runtime.ts', import.meta.url),
@@ -81,5 +99,6 @@ export async function bundleHostUndici(destination = new URL('../lib/host/undici
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   await bundleHostCookies()
+  await bundleHostPdfExtraction()
   await bundleHostUndici()
 }
