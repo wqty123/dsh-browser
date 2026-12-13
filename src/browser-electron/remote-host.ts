@@ -36,7 +36,7 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { withTimeoutShared } from './timing.ts'
 import { browserHostLogPath, dshHome } from '../host/paths.ts'
 import { fileURLToPath } from 'node:url'
-import type { BrowserUserAction, ElectronBrowserViewHost, ElectronViewHandle, PresentOptions, ScreenshotOptions } from './provider.ts'
+import type { BrowserUserAction, CommandOptions, ElectronBrowserViewHost, ElectronViewHandle, PresentOptions, ScreenshotOptions } from './provider.ts'
 import type { BrowserDownloadNetworkEvidence, ExportedCookie } from '../browser/types.ts'
 import { readTabHandle, tabWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { electronPathInternals, resolveElectronPath } from './electron-paths.ts'
@@ -56,11 +56,12 @@ class RemoteView implements ElectronViewHandle {
     this.client = client
   }
 
-  sendCommand(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  sendCommand(method: string, params?: Record<string, unknown>, options?: CommandOptions): Promise<Record<string, unknown>> {
     return this.client.call<Record<string, unknown>>('command', {
       viewId: this.id,
       method,
       params: params ?? {},
+      ...options?.sessionId !== undefined ? { sessionId: options.sessionId } : {},
     })
   }
 
@@ -699,8 +700,8 @@ class DeferredRemoteView implements ElectronViewHandle {
     }
   }
 
-  async sendCommand(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> {
-    return this.withRecovery(view => view.sendCommand(method, params))
+  async sendCommand(method: string, params?: Record<string, unknown>, options?: CommandOptions): Promise<Record<string, unknown>> {
+    return this.withRecovery(view => view.sendCommand(method, params, options))
   }
 
   async getNetworkHistory(options?: { readonly reset?: boolean }): Promise<readonly CdpNetworkHistoryEntry[]> {

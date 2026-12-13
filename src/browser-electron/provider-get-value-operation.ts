@@ -7,7 +7,7 @@
 import type { BrowserElementTarget, BrowserExecuteResult, BrowserGetValueRequest, BrowserSessionId } from '../browser/types.ts'
 import { PROVIDER_TIMEOUTS, type Session, type Tab } from './provider-core.ts'
 
-type TargetScript = (sliceMs: number, last: boolean) => string
+type TargetScript = ((sliceMs: number, last: boolean) => string) & { readonly target: BrowserElementTarget; readonly body: string }
 
 /** The narrow target-location and history machinery a value read needs. */
 export interface GetValueOperationHost {

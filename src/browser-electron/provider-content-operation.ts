@@ -16,6 +16,9 @@ export interface ContentOperationHost {
   session(session: BrowserSessionId): Session
   activeTab(s: Session): Tab
   interrupt(handle: ElectronViewHandle, timedOut: boolean): void
+  frameContexts?(tab: Tab): Promise<readonly import('./provider-core.ts').CdpFrameContext[]>
+  evaluateFrame?(tab: Tab, frameTargetId: string, script: string, timeoutMs: number, signal?: AbortSignal): Promise<BrowserExecuteResult>
+  closedShadowText?(tab: Tab, frameTargetId?: string): Promise<string>
 }
 
 /** Execute the fixed content operation under its caller's evaluation budget. */
@@ -128,6 +131,51 @@ export async function contentPageOperation(
   )
   if (!result.ok) throw new BrowserError(`browser: content evaluation failed: ${result.exception}`, 'BROWSER_CONTENT_FAILED')
   const value = result.value as { ok: boolean; reason?: string; content?: string; truncated?: boolean }
-  if (!value.ok) throw new BrowserError(`browser: content fetch failed: ${value.reason ?? 'unknown'}`, 'BROWSER_CONTENT_FAILED')
-  return { ok: true, value: { content: value.content ?? '', truncated: value.truncated ?? false } }
+  const rootMissingScope = value.ok !== true && value.reason === 'selector not found'
+  if (!value.ok && !rootMissingScope) throw new BrowserError(`browser: content fetch failed: ${value.reason ?? 'unknown'}`, 'BROWSER_CONTENT_FAILED')
+  const pieces: Array<{ content: string; frame?: boolean }> = []
+  let truncated = value.truncated === true
+  if (value.ok && (value.content ?? '') !== '') pieces.push({ content: value.content ?? '', frame: false })
+  if (host.frameContexts !== undefined && host.evaluateFrame !== undefined) {
+    const contexts = await host.frameContexts(tab)
+    for (const context of contexts) {
+      try {
+        const frameResult = await host.evaluateFrame(tab, context.targetId, script, timeoutMs, signal)
+        if (!frameResult.ok) continue
+        const frameValue = frameResult.value as { ok?: boolean; content?: string; truncated?: boolean }
+        if (frameValue.ok !== true) continue
+        truncated = truncated || frameValue.truncated === true
+        if ((frameValue.content ?? '') !== '') pieces.push({ content: frameValue.content ?? '', frame: true })
+      } catch {
+        truncated = true
+      }
+    }
+  }
+  if (pieces.length === 0) throw new BrowserError(`browser: content fetch failed: ${value.reason ?? 'unknown'}`, 'BROWSER_CONTENT_FAILED')
+  const closedParts: string[] = []
+  if (host.closedShadowText !== undefined && (format === 'txt' || format === 'markdown')) {
+    const rootClosed = await host.closedShadowText(tab)
+    if (rootClosed !== '') closedParts.push(rootClosed)
+    if (host.frameContexts !== undefined) {
+      for (const context of await host.frameContexts(tab)) {
+        const frameClosed = await host.closedShadowText(tab, context.targetId)
+        if (frameClosed !== '') closedParts.push(frameClosed)
+      }
+    }
+  }
+  let content: string
+  if (format === 'json') {
+    const html = pieces.map(piece => {
+      try { return String(JSON.parse(piece.content).html ?? '') } catch { return piece.content }
+    }).join('\n')
+    content = JSON.stringify({ html, tag: 'document', frames: pieces.filter(piece => piece.frame === true).length })
+  } else {
+    content = pieces.map(piece => piece.content).join(format === 'html' ? '\n' : '\n\n')
+    if (closedParts.length > 0) content = [content, ...closedParts].filter(part => part !== '').join('\n\n')
+  }
+  if (content.length > maxChars) {
+    content = content.slice(0, maxChars)
+    truncated = true
+  }
+  return { ok: true, value: { content, truncated } }
 }

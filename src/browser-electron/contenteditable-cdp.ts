@@ -159,7 +159,7 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
  * view. Batch fills prepare every field in one pass, so a point captured then is stale by the
  * time later prepares scrolled the page.
  */
-export function contenteditablePointScript(token: string, scoped = false): string {
+export function contenteditablePointScript(token: string, scoped = false, checkCover = false): string {
   return `(() => {
     ${DEEP_DOM_SOURCE}
     let host = __dshQuery('[data-dsh-cdp-edit="${token}"]')
@@ -202,6 +202,23 @@ export function contenteditablePointScript(token: string, scoped = false): strin
       return { ok: false, error: 'scope element lost to a re-render' }
     }` : ''}
     const rect = host.getBoundingClientRect()
+    const pointX = Math.round(rect.x + rect.width / 2)
+    const pointY = Math.round(rect.y + rect.height / 2)
+    const composedContains = (ancestor, node) => {
+      for (let current = node; current;) {
+        if (current === ancestor) return true
+        current = current.assignedSlot || current.parentNode || ((current.getRootNode && current.getRootNode().host) || null)
+      }
+      return false
+    }
+    ${checkCover ? `let hit = host.ownerDocument.elementFromPoint(pointX, pointY)
+    for (let root = host.getRootNode && host.getRootNode(); root && root.host; root = root.host.getRootNode()) {
+      if (hit === root.host && typeof root.elementFromPoint === 'function') hit = root.elementFromPoint(pointX, pointY) || hit
+    }
+    if (!hit || (hit !== host && !composedContains(host, hit) && !composedContains(hit, host))) {
+      const name = hit ? hit.tagName + (hit.id ? '#' + hit.id : '') : 'nothing'
+      return { ok: false, error: 'covered: ' + name + ' receives the activation click at the editor center; dismiss the overlay or choose the visible control', errorClass: 'covered' }
+    }` : ''}
     const afterState = (() => {
       const doc = host.ownerDocument
       let active = doc.activeElement
@@ -213,7 +230,7 @@ export function contenteditablePointScript(token: string, scoped = false): strin
         return 'outside'
       }
     })()
-    return { ok: true, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), focused: afterState === 'inside', focusState, afterState }
+    return { ok: true, x: pointX, y: pointY, focused: afterState === 'inside', focusState, afterState }
   })()`
 }
 

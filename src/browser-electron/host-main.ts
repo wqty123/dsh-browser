@@ -156,7 +156,7 @@ if (stdinLines !== undefined) {
 }
 
 /** Handle one command. */
-async function handle(op: string, msg: { id: number; viewId?: string; windowId?: string; method?: string; params?: Record<string, unknown>; url?: string; savePath?: string; cookies?: unknown[]; label?: string; format?: string; quality?: number; maxWidth?: number; maxHeight?: number; message?: string; quiet?: boolean; needSurface?: boolean }): Promise<void> {
+async function handle(op: string, msg: { id: number; viewId?: string; windowId?: string; method?: string; params?: Record<string, unknown>; sessionId?: string; url?: string; savePath?: string; cookies?: unknown[]; label?: string; format?: string; quality?: number; maxWidth?: number; maxHeight?: number; message?: string; quiet?: boolean; needSurface?: boolean }): Promise<void> {
   try {
     switch (op) {
       case 'ping':
@@ -326,7 +326,7 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         const method = msg.method
         if (typeof method !== 'string') throw new Error('command missing method')
         const result = await withTimeout(
-          entry.webContentsView.webContents.debugger.sendCommand(method, msg.params ?? {}),
+          (entry.webContentsView.webContents.debugger as { sendCommand(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown> }).sendCommand(method, msg.params ?? {}, typeof msg.sessionId === 'string' ? msg.sessionId : undefined),
           COMMAND_TIMEOUT_MS,
           `CDP ${method}`,
         )
@@ -823,7 +823,7 @@ void app.whenReady().then(() => {
   rl.on('line', line => {
     const text = line.trim()
     if (text === '') return
-    let msg: { id: number; op?: string; viewId?: string; windowId?: string; method?: string; params?: Record<string, unknown>; url?: string; savePath?: string; cookies?: unknown[]; label?: string; format?: string; quality?: number; maxWidth?: number; maxHeight?: number; message?: string; quiet?: boolean; needSurface?: boolean }
+    let msg: { id: number; op?: string; viewId?: string; windowId?: string; method?: string; params?: Record<string, unknown>; sessionId?: string; url?: string; savePath?: string; cookies?: unknown[]; label?: string; format?: string; quality?: number; maxWidth?: number; maxHeight?: number; message?: string; quiet?: boolean; needSurface?: boolean }
     try {
       msg = JSON.parse(text) as typeof msg
     } catch {
