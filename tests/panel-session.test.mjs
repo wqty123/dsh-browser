@@ -95,7 +95,7 @@ test('explicit panel use refuses a host without a controllable sidebar without c
   })
   for (const [name, args] of [...operations, ['state', {}]]) await assert.rejects(run(name, args), /nothing is open/)
   assert.deepEqual(calls, [], 'neither a static refetch nor another browser was used')
-  await run('reset_session')
+  await run('reset', { scope: 'session' })
   await assert.rejects(run('a11y'), /nothing is open/)
 })
 

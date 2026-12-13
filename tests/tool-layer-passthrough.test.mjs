@@ -126,7 +126,8 @@ test('default core and tools system prompts stay minimal while tool descriptions
   assert.match(guide.text, /dsh_browser_load_tools/)
   assert.equal(sections.some(s => /Never attempt automatic CAPTCHA/i.test(s.text)), false, 'takeover guidance must not leak globally')
   const loaderDescription = tools.get('dsh_browser_load_tools').description
-  assert.ok(loaderDescription.length < 400, `group-loader description stays compact (${loaderDescription.length} chars)`)
+  // The cap scales with the group count: ten short summaries still fit well under it.
+  assert.ok(loaderDescription.length < 600, `group-loader description stays compact (${loaderDescription.length} chars)`)
   assert.ok(!loaderDescription.includes('dsh_browser_click'), 'group loader summarizes instead of listing every tool')
   assert.match(tools.get('dsh_browser_request_takeover').description, /CAPTCHA/i, 'takeover guidance lives on the takeover tool')
   // Key behaviours moved out of global systemPrompt must live on the tools that own them.
@@ -176,7 +177,7 @@ test('dsh_browser_wait forwards its conditions and renders met/missing evidence'
 test('load_tools explains gated tools instead of pretending they loaded', async () => {
   const { ctx, tools } = makeContext()
   apply(ctx, { surface: 'core' })
-  const result = await tools.get('dsh_browser_load_tools').execute({ groups: ['more', 'session'] }, { task: 'test' })
+  const result = await tools.get('dsh_browser_load_tools').execute({ groups: ['more', 'session', 'auth', 'reference', 'tasks'] }, { task: 'test' })
   const execute = result.unavailable.find(row => row.name === 'dsh_browser_execute')
   assert.equal(execute.reasons, 'execute-gate-off')
   assert.match(execute.hint, /allowExecute/)

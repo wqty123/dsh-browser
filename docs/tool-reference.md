@@ -23,7 +23,7 @@ The browser tool catalog follows; a default installation does not expose every t
 
 The default core is `open`, `snapshot`, `a11y`, `state`, `screenshot`, `content`, `scrape`, `do`, `wait`, `web_fetch`, `web_fetch_batch`, `read_artifact`, `request_takeover`, and `help`. Direct input, tab/history, debugging, long-task, login and reference tools load by group.
 
-`dsh_browser_load_tools({ groups: ['debug'] })` returns `loaded` for this load and `available` for requested groups already available. Group names: `interaction` (click, type, form, scroll and pointer primitives), `locate` (text/visual element lookup), `forms` (uploads, dialogs and checkout evidence), `navigation` (tabs, forward, refresh, history, downloads), `debug` (observation, assertions, troubleshooting), `session` (long tasks, sign-in, permissions, references and shortcuts), `more` (others). Loaded tools are not revoked.
+`dsh_browser_load_tools({ groups: ['debug'] })` returns `loaded` for this load and `available` for requested groups already available. Group names: `interaction` (click, type, form, scroll and pointer primitives), `locate` (text/visual element lookup), `forms` (uploads, dialogs and checkout evidence), `navigation` (tabs, forward, refresh, history, downloads), `debug` (observation, assertions, troubleshooting), `auth` (sign-in status, saved login, session cookies), `reference` (page text/image citation capsules), `tasks` (background browser worker tasks), `session` (session info, reset, restrictions, shortcuts), `more` (others). Loaded tools are not revoked.
 
 ## JavaScript batching
 
@@ -86,7 +86,7 @@ Page probes collect console, network, and page-script dialog records; drag and h
 
 ## Page actions
 
-`dsh_browser_open` and mutating browser actions append one receipt shape: `ok`, `action`, `target`, `dispatch`, `outcome`, and `next`; page mutations may also carry `verified`, `pageChanged`, `navigated?`, `url?`, `note`, and `state.refs`. This covers page actions (`click`, `click_sequence`, `input`, legacy `type`/`fill`/`set_value`, `key`, `scroll`, `check`, `select`, `clear`, `drag`, `pointer`, `upload`, `hover`, `execute`), history/reload mutations (`back`, `forward`, `refresh`), and browser/session mutations (`switch_tab`, `close_tab`, `reset`, `reset_session`, `replay`, `shortcuts`, `auth`, `download`, `fill_saved_login`, `restrict`, `file_grant`, dialog/console/network buffer or capture changes, `request_takeover`, and reference capture/reveal). `pointer.phase` remains its phase echo; `action` is the canonical receipt action. A central guard refuses a third unchanged repeat of the same failing tool call with `BROWSER_REPEATED_FAILURE`/`repeated_failure`; re-observe or change the input instead of retrying it verbatim. When the page observably changed and a fresh snapshot succeeded, `state.refs` contains up to eight new/changed actionable refs; those refs are immediately valid for later action targets. Refs are bounded observation citations rather than durable DOM handles: navigation, loader epoch mismatch, or any later non-cursor DOM mutation makes them fail closed with `stale_ref` and requires a fresh observation. Carriers without the trusted probe summary retain URL/epoch verification only. Mutating steps inside `dsh_browser_do` carry the same compact state in their per-step log rows.
+`dsh_browser_open` and mutating browser actions append one receipt shape: `ok`, `action`, `target`, `dispatch`, `outcome`, and `next`; page mutations may also carry `verified`, `pageChanged`, `navigated?`, `url?`, `note`, and `state.refs`. This covers page actions (`click`, `click_sequence`, `input`, legacy `type`/`fill`/`set_value`, `key`, `scroll`, `check`, `select`, `clear`, `drag`, `pointer`, `upload`, `hover`, `execute`), history/reload mutations (`back`, `forward`, `refresh`), and browser/session mutations (`switch_tab`, `close_tab`, `reset`, `replay`, `shortcuts`, `auth`, `download`, `fill_saved_login`, `restrict`, `file_grant`, dialog/console/network buffer or capture changes, `request_takeover`, and reference capture/reveal). `pointer.phase` remains its phase echo; `action` is the canonical receipt action. A central guard refuses a third unchanged repeat of the same failing tool call with `BROWSER_REPEATED_FAILURE`/`repeated_failure`; re-observe or change the input instead of retrying it verbatim. When the page observably changed and a fresh snapshot succeeded, `state.refs` contains up to eight new/changed actionable refs; those refs are immediately valid for later action targets. Refs are bounded observation citations rather than durable DOM handles: navigation, loader epoch mismatch, or any later non-cursor DOM mutation makes them fail closed with `stale_ref` and requires a fresh observation. Carriers without the trusted probe summary retain URL/epoch verification only. Mutating steps inside `dsh_browser_do` carry the same compact state in their per-step log rows.
 
 | Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
@@ -151,15 +151,14 @@ Corresponding HTTP API (writes likewise require same-origin and direct loopback)
 | `dsh_browser_list_tabs` | – | `{ tabs: [{ id, url, active }] }` | – | Current session's tab list (output schema contains only `tabs`, **no `session` field**; use `dsh_browser_session` for session identity) |
 | `dsh_browser_switch_tab` | `tabId` (required) | `{ switched, ...effectReceipt }` | ✅ | Switches tabs by complete session tab handle |
 | `dsh_browser_close_tab` | `tabId` (required) | `{ closed, ...effectReceipt }` | ✅ | Closes a tab; after closing the active tab, activates the next one. **Not in the read-only exemption set and is allowlist-constrained**; `tabId` is looked up only in this session (pass the complete handle returned by `list_tabs`), so stale ids do not close another task's tab |
-| `dsh_browser_reset` | – | `{ reset, ...effectReceipt }` | – exempt | Closes all this task's tabs and returns to one blank tab (included in `READ_ONLY_TOOLS`: even a task restricted to empty must be able to reset, otherwise the allowlist becomes a trap) |
+| `dsh_browser_reset` | `scope?` (`'tabs'` default, or `'session'`) | `{ reset, ...effectReceipt }` | – exempt | `scope: 'tabs'` closes all this task's tabs and returns to one blank tab; `scope: 'session'` closes and rebuilds this task's whole browser session (recovery after crash/hang). Included in `READ_ONLY_TOOLS`: even a task restricted to empty must be able to reset, otherwise the allowlist becomes a trap |
 | `dsh_browser_task_start` | `code` (required), `timeoutMs?`, `deliverables?` | `{ taskId, status }` | session | Starts a background browser worker cell with isolated retained session/tabs; optional required artifact paths fail completion closed when missing and every terminal state writes a partial-evidence deliverables manifest |
 | `dsh_browser_task_status` | `taskId` (required) | `{ taskId, status, output, error, question, steers, artifacts, missingDeliverables, deliverableManifestPath }` | – exempt | Reads background worker status, output tail, question, error and deliverable evidence |
 | `dsh_browser_task_steer` | `taskId`, `code` (required), `timeoutMs?` | `{ taskId, status, steers }` | session | Queues a follow-up worker cell after the current cell |
 | `dsh_browser_task_stop` | `taskId` (required), `reason?` | `{ taskId, status, output, error, question, steers }` | session | Cancels a worker and prevents queued steers; browser tabs remain for inspection |
-| `dsh_browser_task_question` | `question` (required) | `{ answer }` | session | Worker-side blocking question gate, normally called inside worker code |
+| `dsh_browser_task_question` | `question` (required) | `{ answer }` | – worker-only | Worker-side blocking question gate, callable only inside a worker cell through `tools.dsh_browser_task_question`; never exposed on the agent's tool surface |
 | `dsh_browser_task_answer` | `taskId`, `answer` (required) | `{ taskId, status }` | session | Answers a worker question exposed by task_status |
 | `dsh_browser_session` | – | `{ session, tabs[] }` | – | Shows this task's browser session and tabs |
-| `dsh_browser_reset_session` | – | `{ reset, ...effectReceipt }` | – exempt | Closes and rebuilds this task's browser session (recovery after crash/hang; likewise always available) |
 
 ## History and downloads
 
@@ -203,7 +202,7 @@ dsh_browser_snapshot → dsh_browser_input(fields=[{name:'email',value:'a@b.c'},
 
 **Recover from a mistake**
 ```
-dsh_browser_reset_session → dsh_browser_open(start again)
+dsh_browser_reset(scope: 'session') → dsh_browser_open(start again)
 ```
 
 **Encounter a CAPTCHA**

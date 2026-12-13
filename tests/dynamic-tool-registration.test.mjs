@@ -80,3 +80,29 @@ test('a group loaded while a tool is compatibility-hidden restores that tool whe
     mounted.dispose()
   }
 })
+
+test('the worker-only task question gate never registers on either agent surface', async () => {
+  await mkdir(join(root, 'dsh-builtin-browser-host'), { recursive: true })
+  await writeFile(settingsFile, JSON.stringify({ actions: { allowCredentialWrite: true } }))
+  for (const surface of ['core', 'tools']) {
+    const mounted = mount(surface)
+    try {
+      // Wait for a session-group tool so the projection has settled, then confirm the
+      // worker gate is still absent: its schema is noise the main agent cannot act on.
+      await waitFor(() => mounted.tools.has(surface === 'tools' ? 'dsh_browser_reset' : 'dsh_browser_open'), `tool registration settled on ${surface}`)
+      assert.equal(mounted.tools.has('dsh_browser_task_question'), false, `${surface} surface must not expose the worker-only gate`)
+    } finally {
+      mounted.dispose()
+    }
+  }
+  // Loading every group on the core surface must not expose it either.
+  const mounted = mount('core')
+  try {
+    const exec = { agent: { id: 'dynamic-loader-task' } }
+    await mounted.tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'locate', 'forms', 'navigation', 'debug', 'auth', 'reference', 'tasks', 'session', 'more'] }, exec)
+    await waitFor(() => mounted.tools.has('dsh_browser_task_start'), 'dsh_browser_task_start registration after loading tasks')
+    assert.equal(mounted.tools.has('dsh_browser_task_question'), false, 'a loaded tasks group must not expose the worker-only gate')
+  } finally {
+    mounted.dispose()
+  }
+})

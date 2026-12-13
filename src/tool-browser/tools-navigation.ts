@@ -577,26 +577,6 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         return { closed: true, ...mutationReceipt('close_tab', { tabId: args.tabId }) }
       },
     }))
-
-    tools.push(defineTool({
-      name: 'dsh_browser_reset',
-      description: 'Close every tab in this browser session and start fresh with one blank tab.',
-      parameters: {},
-      output: {
-        schema: { type: 'object', additionalProperties: false, properties: { reset: { type: 'boolean', required: true }, ...effectProperties } },
-        render: (_args, value) => [{ type: 'text', text: value.reset ? 'Browser reset.' : 'Failed.' }],
-      },
-      timeoutMs,
-      isConcurrencySafe: () => false, // closes every tab; exclusive within a task
-      async execute(_args, exec) {
-        assertAllowed(state, 'dsh_browser_reset', taskKey(exec))
-        const browser = ctx.get('browser')
-        if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-        const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-        await browser.reset(session)
-        return { reset: true, ...mutationReceipt('reset', 'browser') }
-      },
-    }))
   }
 
   tools.push(defineTool({
@@ -840,26 +820,43 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
   }))
 
   tools.push(defineTool({
-    name: 'dsh_browser_reset_session',
-    description: 'Reset THIS task\'s browser session: close it entirely so the next dsh_browser_* call starts a fresh session with one blank tab. Other tasks\' sessions are untouched. Use when a session is in a bad state or you want a clean slate.',
-    parameters: {},
+    name: 'dsh_browser_reset',
+    description: 'Reset the browser. scope "tabs" (default) closes every tab in this browser session and starts fresh with one blank tab; scope "session" closes THIS task\'s browser session entirely so the next dsh_browser_* call starts a fresh session with one blank tab, leaving other tasks\' sessions untouched. Use scope "session" when a session is in a bad state or you want a clean slate.',
+    parameters: {
+      scope: { type: 'string', enum: ['tabs', 'session'], description: '"tabs" (default): close all tabs and open one blank tab. "session": close and rebuild this task\'s whole browser session.' },
+    },
     output: {
       schema: { type: 'object', additionalProperties: false, properties: { reset: { type: 'boolean', required: true }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: value.reset ? 'This task\'s browser session was closed; the next call starts fresh.' : 'Failed.' }],
+      render: (args, value) => [{ type: 'text', text: value.reset ? (args.scope === 'session' ? 'This task\'s browser session was closed; the next call starts fresh.' : 'Browser reset.') : 'Failed.' }],
     },
     timeoutMs,
-    isConcurrencySafe: () => false, // closes the whole session; exclusive within a task
-    async execute(_args, exec) {
-      assertAllowed(state, 'dsh_browser_reset_session', taskKey(exec))
+    isConcurrencySafe: () => false, // closes tabs or the whole session; exclusive within a task
+    async execute(args, exec) {
+      // The enum schema is documentation for the model, not a guarantee: the code tool's
+      // dispatcher bypasses parameter validation, so an invalid scope must be rejected here
+      // rather than silently close every tab.
+      if (args.scope !== undefined && args.scope !== 'tabs' && args.scope !== 'session') {
+        throw new Error(`dsh_browser_reset scope must be "tabs" or "session", got ${JSON.stringify(args.scope)}`)
+      }
+      const scope = args.scope === 'session' ? 'session' : 'tabs'
+      if (scope === 'tabs' && config.tabTools === false) {
+        throw new Error('browser tab tools are disabled in this configuration; use scope "session" to rebuild this task\'s browser session instead')
+      }
+      assertAllowed(state, 'dsh_browser_reset', taskKey(exec), scope === 'session' ? 'dsh_browser_reset_session' : undefined)
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
-      await state.pendingPanelOpens.get(key)
-      // An explicit reset closes the session entirely — pages included, whatever the session-end
-      // keep-pages setting says. The mapping is detached before the close, so the next call opens a
-      // fresh session even if the provider close throws (the session is half-closed).
-      await state.authority.release(browser, key, 'reset', { releasePages: true })
-      return { reset: true, ...mutationReceipt('reset_session', 'session') }
+      if (scope === 'session') {
+        await state.pendingPanelOpens.get(key)
+        // An explicit reset closes the session entirely — pages included, whatever the session-end
+        // keep-pages setting says. The mapping is detached before the close, so the next call opens a
+        // fresh session even if the provider close throws (the session is half-closed).
+        await state.authority.release(browser, key, 'reset', { releasePages: true })
+        return { reset: true, ...mutationReceipt('reset_session', 'session') }
+      }
+      const session = await ensureSession(browser, state, key, agentOf(exec))
+      await browser.reset(session)
+      return { reset: true, ...mutationReceipt('reset', 'browser') }
     },
   }))
 
