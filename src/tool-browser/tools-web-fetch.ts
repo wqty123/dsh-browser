@@ -548,6 +548,7 @@ async function runWebFetchUnchecked(spec: FetchSpec, signal?: AbortSignal): Prom
     else if (contentType.startsWith('text/') || contentType.includes('xml') || contentType.includes('csv')) format = 'text'
     else format = 'bytes'
   }
+  if (isPdf && format === 'clean_html') fail('unsupported_format', 'clean_html is only available for HTML responses; use auto, markdown, text, or bytes for a PDF')
   let text: string | undefined
   let json: unknown
   let hints: WebFetchHints | undefined
