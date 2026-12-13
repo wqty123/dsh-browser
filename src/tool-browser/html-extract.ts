@@ -44,6 +44,7 @@ const SEMANTIC_TAGS = new Set([
   'section', 'article', 'main', 'figure', 'figcaption', 'details', 'summary', 'div', 'span',
 ])
 const SAFE_ATTRS = new Set(['href', 'alt', 'title', 'role', 'aria-label', 'colspan', 'rowspan', 'scope', 'type', 'name', 'value', 'placeholder', 'datetime'])
+const IMPLIED_SCOPE_BOUNDARIES = new Set(['applet', 'caption', 'html', 'table', 'td', 'th', 'marquee', 'object', 'template', 'menu'])
 const P_CLOSING_TAGS = new Set(['address', 'article', 'aside', 'blockquote', 'details', 'div', 'dl', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul'])
 const BLOCK_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'dl', 'blockquote', 'pre', 'table', 'figure', 'details', 'section', 'article', 'main', 'div', 'form', 'hr'])
 const NAMED_ENTITIES: Record<string, string> = {
@@ -104,9 +105,9 @@ function closeOpenTag(stack: HtmlNode[], tags: ReadonlySet<string>, boundaries: 
 }
 
 function closeImpliedEndTags(stack: HtmlNode[], tag: string): void {
-  if (P_CLOSING_TAGS.has(tag)) closeOpenTag(stack, new Set(['p']))
-  if (tag === 'li') closeOpenTag(stack, new Set(['li']), new Set(['ul', 'ol']))
-  if (tag === 'dt' || tag === 'dd') closeOpenTag(stack, new Set(['dt', 'dd']), new Set(['dl']))
+  if (P_CLOSING_TAGS.has(tag)) closeOpenTag(stack, new Set(['p']), IMPLIED_SCOPE_BOUNDARIES)
+  if (tag === 'li') closeOpenTag(stack, new Set(['li']), new Set([...IMPLIED_SCOPE_BOUNDARIES, 'ul', 'ol']))
+  if (tag === 'dt' || tag === 'dd') closeOpenTag(stack, new Set(['dt', 'dd']), new Set([...IMPLIED_SCOPE_BOUNDARIES, 'dl']))
   if (tag === 'tr') {
     closeOpenTag(stack, new Set(['td', 'th']), new Set(['tr', 'table', 'thead', 'tbody', 'tfoot']))
     closeOpenTag(stack, new Set(['tr']), new Set(['table', 'thead', 'tbody', 'tfoot']))

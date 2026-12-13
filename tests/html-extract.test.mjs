@@ -103,3 +103,11 @@ test('html extraction treats apostrophes in unquoted attributes as text', () => 
   const out = extractHtml('<p title=don\'t>one</p><p>two</p>')
   assert.match(out.markdown, /one\n\ntwo/)
 })
+
+test('html extraction does not let template or menu contents close outer items', () => {
+  const template = extractHtml('<p>before<template><p>inert</p></template>after</p>')
+  assert.equal(template.markdown, 'before after')
+  const menu = extractHtml('<ul><li>outer<menu><li>inner</li></menu>tail</li><li>next</li></ul>')
+  assert.match(menu.markdown, /outer inner tail/)
+  assert.match(menu.markdown, /- next/)
+})
