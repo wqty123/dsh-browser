@@ -24,6 +24,10 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   const storageContext = ${JSON.stringify(storage?.context ?? '')};
   let accessToken = ${JSON.stringify(accessToken).replace(/</gu, '\\u003c')};
   const mobileLayout = attempt(() => new URL(location.href).searchParams.get('mobile') === '1') === true;
+  if (mobileLayout) attempt(() => {
+    const mobileUserAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+    Object.defineProperty(window.navigator, 'userAgent', { configurable: true, get: () => mobileUserAgent });
+  });
   const contextual = value => {
     if (!storageContext && !accessToken && !mobileLayout) return value;
     const url = new URL(value, location.href);

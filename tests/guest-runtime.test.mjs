@@ -77,6 +77,7 @@ test('mobile layout mode propagates through runtime proxy URLs', () => {
   const proxied = new URL(context.__dshGuestToProxy('/next'), context.location.href)
   assert.equal(proxied.searchParams.get('mobile'), '1')
   assert.equal(new URL(proxied.searchParams.get('u')).href, 'https://ordinary.example/next')
+  assert.match(context.navigator.userAgent, /Android 14; Pixel 8.*Mobile Safari/)
 })
 
 test('guest Ctrl/Cmd find and zoom shortcuts are forwarded to the browser chrome', () => {
