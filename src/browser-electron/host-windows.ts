@@ -1,8 +1,13 @@
-import { BrowserWindow, shell, WebContentsView } from 'electron'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { BrowserWindow, screen, shell, WebContentsView } from 'electron'
 import { isAbsolute, join } from 'node:path'
 import { withTimeoutShared } from './timing.ts'
+import { ensureToolbarFiles, TOOLBAR_DIR, TOOLBAR_HTML, TOOLBAR_PRELOAD } from './toolbar-page.ts'
+import { popClosedTab, pushClosedTab } from './closed-tab-stack.ts'
+import { closeFind, EMPTY_FIND_STATE, findInPageOptions, findResult, openFind, queryFind, type FindBarState } from './find-state.ts'
+import { clampWindowBounds, loadWindowBounds, saveWindowBounds, type WindowBoundsState } from './window-bounds.ts'
+import { isFindShortcut, isReopenClosedTab, zoomLevelAfter, zoomShortcut, type ZoomAction } from './zoom-policy.ts'
+
+export { TOOLBAR_DIR, TOOLBAR_HTML, TOOLBAR_PRELOAD } from './toolbar-page.ts'
 
 /** CDP protocol version attached to every view's debugger. */
 export const CDP_VERSION = '1.3'
@@ -45,6 +50,16 @@ export interface HostWindow {
   closeTimer: ReturnType<typeof setTimeout> | undefined
   /** Whether the autocomplete dropdown is temporarily overlaying the page. */
   toolbarOverlayOpen: boolean
+  /** Recently closed restorable tab URLs, newest first. */
+  closedTabs: string[]
+  /** Current in-page find bar state. */
+  findState: FindBarState
+  /** Chromium request id of the newest find query; stale results are ignored. */
+  findRequestId: number
+  /** Latest favicon URL per tab. */
+  readonly favicons: Map<string, string>
+  /** Debounced bounds writer. */
+  boundsSaveTimer: ReturnType<typeof setTimeout> | undefined
 }
 
 /** Fallback group for views whose groupView never arrived (defensive only). */
@@ -121,320 +136,6 @@ function toolbarHistory(): readonly ToolbarHistoryEntry[] {
 // session/tab model) as fire-and-forget `userAction` messages.
 // ---------------------------------------------------------------------------
 
-const TOOLBAR_PRELOAD = `const { contextBridge, ipcRenderer } = require('electron')
-contextBridge.exposeInMainWorld('bridge', {
-  post: (action, payload) => ipcRenderer.send('toolbar-action', action, payload),
-  onTabs: cb => ipcRenderer.on('tabs', (_e, payload) => cb(payload)),
-  onDownloads: cb => ipcRenderer.on('downloads', (_e, payload) => cb(payload)),
-  onError: cb => ipcRenderer.on('user-action-error', (_e, text) => cb(text)),
-})
-ipcRenderer.on('focus-address', () => {
-  const el = document.getElementById('addr')
-  if (el) { el.focus(); el.select() }
-})
-`
-
-const TOOLBAR_HTML = `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-:root { color-scheme: light dark; }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { height: 100%; overflow: hidden; font-family: system-ui, "Segoe UI", sans-serif; font-size: 12px; }
-body { display: flex; flex-direction: column; background: #2b2d31; color: #e8e8e8; position: relative; }
-#loadbar { position: absolute; left: 0; top: 0; width: 0; height: 2px; background: #59a8ff; opacity: 0; z-index: 4; transition: opacity .15s; }
-#loadbar.on { opacity: 1; width: 100%; animation: loadslide 1s linear infinite; }
-@keyframes loadslide { from { transform: translateX(-100%) scaleX(.35); } to { transform: translateX(100%) scaleX(.35); } }
-.nav { display: flex; align-items: center; gap: 4px; padding: 4px 6px; height: 32px; position: relative; z-index: 2; }
-button.tool { background: transparent; border: none; color: inherit; width: 28px; height: 24px; border-radius: 4px; cursor: pointer; font-size: 13px; line-height: 1; flex: 0 0 auto; }
-button.tool:hover { background: rgba(255,255,255,.12); }
-.addrwrap { flex: 1; min-width: 0; position: relative; height: 24px; }
-#addr { width: 100%; min-width: 0; height: 24px; border: 1px solid rgba(255,255,255,.18); border-radius: 12px; background: rgba(255,255,255,.08); color: inherit; padding: 0 12px; font-size: 12px; outline: none; }
-#suggest { display: none; position: absolute; left: 0; right: 0; top: 27px; z-index: 8; overflow: hidden; border: 1px solid rgba(255,255,255,.16); border-radius: 7px; background: #202226; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
-#suggest.open { display: block; }
-.srow { padding: 3px 9px; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.srow .st, .srow .su { display: inline; }
-.srow .su { margin-left: 7px; }
-.srow.active, .srow:hover { background: rgba(255,255,255,.13); }
-.srow .st { font-size: 12px; }
-.srow .su { color: #9ca7b8; font-size: 10px; overflow: hidden; text-overflow: ellipsis; }
-#addr:focus { border-color: #4a90d9; background: rgba(255,255,255,.14); }
-#newtab { font-size: 15px; }
-.strip { display: flex; align-items: stretch; gap: 2px; padding: 0 6px 4px; height: 30px; overflow-x: auto; }
-.strip::-webkit-scrollbar { height: 4px; }
-.tab { display: flex; align-items: center; gap: 6px; max-width: 180px; min-width: 90px; height: 24px; padding: 0 4px 0 10px; border-radius: 6px; background: rgba(255,255,255,.06); cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
-.tab:hover { background: rgba(255,255,255,.12); }
-.tab.active { background: #3d4148; }
-.tab .tt { overflow: hidden; text-overflow: ellipsis; flex: 1; }
-.tab .x { width: 15px; height: 15px; border-radius: 3px; text-align: center; line-height: 15px; font-size: 10px; flex: 0 0 auto; }
-.tab .x:hover { background: rgba(255,255,255,.25); }
-.tab .audio { width: 16px; height: 16px; border-radius: 3px; text-align: center; line-height: 16px; font-size: 11px; flex: 0 0 auto; }
-.tab .audio:hover { background: rgba(255,255,255,.25); }
-#dls { position: absolute; right: 8px; bottom: 4px; z-index: 7; display: none; max-width: 300px; padding: 5px 7px; border: 1px solid rgba(255,255,255,.16); border-radius: 6px; background: #202226; box-shadow: 0 5px 18px rgba(0,0,0,.4); font-size: 11px; }
-#dls.open { display: flex; align-items: center; gap: 7px; }
-#dls .dname { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#dls button { border: 0; border-radius: 4px; background: #3c6ea8; color: white; padding: 2px 6px; font-size: 10px; cursor: pointer; }
-#err { height: 0; overflow: hidden; font-size: 11px; color: #ff9090; padding: 0 8px; transition: height .15s; }
-#err.show { height: 17px; }
-</style>
-</head>
-<body>
-  <div id="loadbar"></div>
-  <div class="nav">
-    <button class="tool" id="back" title="Back">&#9664;</button>
-    <button class="tool" id="fwd" title="Forward">&#9654;</button>
-    <button class="tool" id="reload" title="Reload">&#10227;</button>
-    <div class="addrwrap"><input id="addr" placeholder="Search or enter address" spellcheck="false"><div id="suggest"></div></div>
-    <button class="tool" id="newtab" title="New tab">&#43;</button>
-  </div>
-  <div class="strip" id="strip"></div>
-  <div id="dls"></div>
-  <div id="err"></div>
-<script>
-// The body runs inside an IIFE on purpose. The preload above exposes
-// window.bridge via contextBridge.exposeInMainWorld(), which installs a
-// NON-CONFIGURABLE global property. A top-level const/let named bridge here
-// would hit HasRestrictedGlobalProperty and throw a SyntaxError at PARSE time
-// — an early error, so the whole script is discarded: nothing gets bound, the
-// address bar and nav buttons go silently dead, and the user sees no error.
-// Function scope sidesteps that check (the tb name below stops the collision
-// from returning by habit) and keeps these bindings off the page global.
-// Keep this block free of backticks — it lives inside a TS template literal.
-(() => {
-const tb = window.bridge
-const addr = document.getElementById('addr')
-const strip = document.getElementById('strip')
-const errBox = document.getElementById('err')
-const suggest = document.getElementById('suggest')
-const loadbar = document.getElementById('loadbar')
-const dls = document.getElementById('dls')
-const reloadBtn = document.getElementById('reload')
-let showErrT = 0
-let historyEntries = []
-let suggestions = []
-let suggestIndex = -1
-let suggestOpen = false
-let activeLoading = false
-let activeViewId = ''
-let downloadHideT = 0
-function showErr(text) {
-  errBox.textContent = String(text)
-  errBox.classList.add('show')
-  clearTimeout(showErrT)
-  showErrT = setTimeout(() => errBox.classList.remove('show'), 5000)
-}
-function post(action, payload) { tb.post(action, payload || {}) }
-function selectAddress() {
-  if (typeof addr.focus === 'function') addr.focus()
-  if (typeof addr.select === 'function') addr.select()
-}
-function rankHistory(query) {
-  const q = String(query || '').trim().toLowerCase()
-  if (q === '') return []
-  const seen = {}
-  const rows = []
-  for (const entry of historyEntries) {
-    const url = String(entry && entry.url || '')
-    if (url === '' || seen[url]) continue
-    seen[url] = true
-    const title = String(entry && entry.title || '')
-    const ul = url.toLowerCase()
-    const tl = title.toLowerCase()
-    const bare = ul.replace(new RegExp('^https?://'), '')
-    let host = bare
-    try { host = new URL(url).hostname.toLowerCase() } catch (error) {}
-    let score = 0
-    if (ul.indexOf(q) === 0) score = 120
-    else if (bare.indexOf(q) === 0) score = 110
-    else if (host.indexOf(q) === 0) score = 100
-    else if (tl.indexOf(q) === 0) score = 80
-    else if (tl.indexOf(q) !== -1) score = 45
-    else if (bare.indexOf(q) !== -1) score = 25
-    if (score > 0) rows.push({ url: url, title: title, score: score })
-  }
-  rows.sort((a, b) => b.score - a.score)
-  return rows.slice(0, 8)
-}
-function hideSuggestions() {
-  const wasOpen = suggestOpen
-  suggestOpen = false
-  suggestIndex = -1
-  suggestions = []
-  suggest.classList.remove('open')
-  suggest.textContent = ''
-  if (wasOpen) post('autocomplete-overlay', { open: false })
-}
-function chooseSuggestion(row) {
-  if (!row) return
-  addr.value = row.url
-  hideSuggestions()
-  post('navigate', { url: row.url })
-  addr.blur()
-}
-function renderSuggestions() {
-  suggestions = rankHistory(addr.value)
-  suggestIndex = -1
-  suggest.textContent = ''
-  if (suggestions.length === 0) { hideSuggestions(); return }
-  if (!suggestOpen) {
-    suggestOpen = true
-    post('autocomplete-overlay', { open: true })
-  }
-  for (const row of suggestions) {
-    const el = document.createElement('div')
-    el.className = 'srow'
-    const st = document.createElement('div')
-    st.className = 'st'
-    st.textContent = row.title !== '' ? row.title : row.url
-    const su = document.createElement('div')
-    su.className = 'su'
-    su.textContent = row.url
-    el.appendChild(st)
-    el.appendChild(su)
-    el.onmousedown = e => {
-      if (e && typeof e.preventDefault === 'function') e.preventDefault()
-      chooseSuggestion(row)
-    }
-    suggest.appendChild(el)
-  }
-  suggest.classList.add('open')
-}
-function markSuggestion() {
-  for (let i = 0; i < suggest.children.length; i += 1) {
-    suggest.children[i].className = 'srow' + (i === suggestIndex ? ' active' : '')
-  }
-}
-document.getElementById('back').onclick = () => post('back')
-document.getElementById('fwd').onclick = () => post('forward')
-document.getElementById('reload').onclick = () => post(activeLoading ? 'stop' : 'reload', activeLoading && activeViewId !== '' ? { viewId: activeViewId } : {})
-document.getElementById('newtab').onclick = () => {
-  const v = addr.value.trim()
-  post('new-tab', v !== '' ? { url: v } : {})
-  addr.value = ''
-  hideSuggestions()
-}
-addr.addEventListener('keydown', e => {
-  if (e.isComposing || e.keyCode === 229) return
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    if (suggestions.length > 0) {
-      if (e && typeof e.preventDefault === 'function') e.preventDefault()
-      suggestIndex = e.key === 'ArrowDown'
-        ? (suggestIndex + 1) % suggestions.length
-        : (suggestIndex <= 0 ? suggestions.length - 1 : suggestIndex - 1)
-      markSuggestion()
-    }
-    return
-  }
-  if (e.key === 'Escape') { hideSuggestions(); return }
-  if (e.key === 'Enter') {
-    if (suggestIndex >= 0 && suggestions[suggestIndex]) { chooseSuggestion(suggestions[suggestIndex]); return }
-    const v = addr.value.trim()
-    if (v !== '') { post('navigate', { url: v }); addr.blur(); hideSuggestions() }
-  }
-})
-addr.addEventListener('input', renderSuggestions)
-addr.addEventListener('focus', selectAddress)
-addr.addEventListener('click', selectAddress)
-addr.addEventListener('blur', () => setTimeout(hideSuggestions, 120))
-if (typeof document.addEventListener === 'function') {
-  document.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key || '').toLowerCase() === 'l') {
-      if (typeof e.preventDefault === 'function') e.preventDefault()
-      selectAddress()
-    }
-  })
-}
-tb.onTabs(payload => {
-  const tabs = (payload && payload.tabs) || []
-  historyEntries = (payload && payload.history) || []
-  strip.textContent = ''
-  for (const t of tabs) {
-    const el = document.createElement('div')
-    el.className = 'tab' + (t.active ? ' active' : '')
-    const tt = document.createElement('span')
-    tt.className = 'tt'
-    tt.textContent = (t.title && t.title !== '') ? t.title : ((t.url && t.url !== '' && t.url !== 'about:blank') ? t.url : 'New tab')
-    tt.title = t.url || ''
-    el.appendChild(tt)
-    if (t.audible || t.muted) {
-      const audio = document.createElement('span')
-      audio.className = 'audio'
-      audio.textContent = t.muted ? '\\u{1f507}' : '\\u{1f50a}'
-      audio.title = t.muted ? 'Unmute tab' : 'Mute tab'
-      audio.onclick = e => { e.stopPropagation(); post('toggle-mute', { viewId: t.viewId }) }
-      el.appendChild(audio)
-    }
-    const x = document.createElement('span')
-    x.className = 'x'
-    x.textContent = '\\u2715'
-    x.onclick = e => { e.stopPropagation(); post('close', { viewId: t.viewId }) }
-    el.appendChild(x)
-    el.onclick = () => post('activate', { viewId: t.viewId })
-    strip.appendChild(el)
-  }
-  const act = tabs.find(t => t.active)
-  activeViewId = act && act.viewId ? String(act.viewId) : ''
-  activeLoading = !!(act && act.loading)
-  reloadBtn.textContent = activeLoading ? '\\u00d7' : '\\u27f3'
-  reloadBtn.title = activeLoading ? 'Stop loading' : 'Reload'
-  if (activeLoading) loadbar.classList.add('on')
-  else loadbar.classList.remove('on')
-  if (act && document.activeElement !== addr) addr.value = act.url || ''
-})
-if (tb.onDownloads) tb.onDownloads(payload => {
-  const rows = (payload && payload.downloads) || []
-  const row = rows.find(d => d.state === 'progressing') || rows[0]
-  dls.textContent = ''
-  clearTimeout(downloadHideT)
-  downloadHideT = 0
-  if (!row) { dls.classList.remove('open'); return }
-  const name = document.createElement('span')
-  name.className = 'dname'
-  name.textContent = row.filename || 'download'
-  const state = document.createElement('span')
-  const total = Number(row.total || 0)
-  const received = Number(row.received || 0)
-  state.textContent = row.state === 'completed'
-    ? 'done'
-    : row.state === 'progressing' && total > 0
-      ? Math.floor(received * 100 / total) + '%'
-      : row.state === 'progressing'
-        ? Math.max(0, Math.floor(received / 1024)) + ' KB'
-        : String(row.state || '')
-  dls.appendChild(name)
-  dls.appendChild(state)
-  if (row.state === 'completed' && row.path) {
-    const show = document.createElement('button')
-    show.textContent = 'Show in folder'
-    show.onclick = () => post('show-download', { path: row.path })
-    dls.appendChild(show)
-  }
-  dls.classList.add('open')
-  if (!rows.some(d => d.state === 'progressing')) {
-    downloadHideT = setTimeout(() => dls.classList.remove('open'), row.state === 'completed' ? 8000 : 5000)
-  }
-})
-tb.onError(text => showErr(text))
-})()
-</script>
-</body>
-</html>
-`
-
-/** Temp dir for the toolbar files; written once per process. */
-export const TOOLBAR_DIR = join(tmpdir(), `dsh-browser-toolbar-${process.pid}`)
-let toolbarFilesReady = false
-
-/** Write the toolbar's html + preload to disk once. */
-export function ensureToolbarFiles(): void {
-  if (toolbarFilesReady) return
-  toolbarFilesReady = true
-  mkdirSync(TOOLBAR_DIR, { recursive: true })
-  writeFileSync(join(TOOLBAR_DIR, 'preload.js'), TOOLBAR_PRELOAD)
-  writeFileSync(join(TOOLBAR_DIR, 'toolbar.html'), TOOLBAR_HTML)
-}
-
 /**
  * Bound an await with a timeout. Used so a wedged renderer surfaces as an
  * explicit error instead of a command that never settles.
@@ -502,6 +203,99 @@ export function normalizeUrl(raw: string): string {
   return 'https://' + trimmed
 }
 
+/** The visible page contents in one window, when there is one. */
+function activeContents(win: HostWindow): import('electron').WebContents | undefined {
+  const viewId = win.visibleViewId
+  if (viewId === undefined) return undefined
+  try { return win.views.get(viewId)?.webContentsView.webContents } catch { return undefined }
+}
+
+/** Publish the find bar state to its toolbar. */
+function publishFindState(win: HostWindow): void {
+  try { win.toolbarView?.webContents.send('find-state', win.findState) } catch { /* toolbar gone */ }
+}
+
+/** Run Chromium's native find against the visible page. */
+function runFind(win: HostWindow, backward = false, findNext = false): void {
+  const contents = activeContents(win)
+  if (contents === undefined) return
+  const query = win.findState.query
+  try {
+    if (query === '') {
+      win.findRequestId = 0
+      contents.stopFindInPage('clearSelection')
+    } else {
+      win.findRequestId = contents.findInPage(query, findInPageOptions(backward, findNext))
+    }
+  } catch { /* page gone */ }
+}
+
+/** Fold a Chromium found-in-page event into the visible window's bar. */
+export function noteFindResult(win: HostWindow, viewId: string, result: { requestId?: unknown; matches?: unknown; activeMatchOrdinal?: unknown }): void {
+  if (win.visibleViewId !== viewId || !win.findState.open) return
+  if (typeof result.requestId === 'number' && result.requestId !== win.findRequestId) return
+  win.findState = findResult(win.findState, result)
+  publishFindState(win)
+}
+
+/** Restart the open search after a page replacement or tab switch. */
+export function refreshFindInWindow(win: HostWindow): void {
+  if (!win.findState.open) return
+  win.findState = queryFind(win.findState, win.findState.query)
+  publishFindState(win)
+  runFind(win)
+}
+
+/** Close the bar and clear any highlighted match selection. */
+function closeFindInWindow(win: HostWindow): void {
+  try { activeContents(win)?.stopFindInPage('clearSelection') } catch { /* page gone */ }
+  win.findRequestId = 0
+  win.findState = closeFind()
+  publishFindState(win)
+  try { activeContents(win)?.focus() } catch { /* page gone */ }
+}
+
+/** Apply a zoom action to the visible page. */
+function applyZoom(win: HostWindow, action: ZoomAction): void {
+  const contents = activeContents(win)
+  if (contents === undefined) return
+  try {
+    contents.setZoomLevel(zoomLevelAfter(contents.getZoomLevel(), action))
+  } catch { /* page gone */ }
+}
+
+/** Record a tab close in the bounded per-window restore stack. */
+export function recordClosedTab(win: HostWindow, url: unknown): void {
+  win.closedTabs = pushClosedTab(win.closedTabs, url)
+}
+
+/** Forget per-tab presentation state when the tab is destroyed. */
+export function forgetTabState(win: HostWindow, viewId: string): void {
+  win.favicons.delete(viewId)
+}
+
+/** The bounds currently worth restoring next time. */
+function currentWindowBounds(win: HostWindow): WindowBoundsState {
+  const maximized = win.window.isMaximized()
+  const bounds = win.window.getNormalBounds()
+  return {
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    ...maximized ? { maximized: true } : {},
+  }
+}
+
+/** Persist window bounds after resize/move bursts settle. */
+function queueBoundsSave(win: HostWindow): void {
+  if (win.boundsSaveTimer !== undefined) clearTimeout(win.boundsSaveTimer)
+  win.boundsSaveTimer = setTimeout(() => {
+    win.boundsSaveTimer = undefined
+    try { saveWindowBounds(currentWindowBounds(win)) } catch { /* window gone */ }
+  }, 200)
+}
+
 /** Route one toolbar interaction to the parent (which owns the session model). */
 function handleToolbarAction(win: HostWindow, action: string, payload: Record<string, unknown>): void {
   const windowId = win.windowId
@@ -554,6 +348,34 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
       } catch { /* destroyed */ }
       return
     }
+    case 'reopen-closed-tab': {
+      const restored = popClosedTab(win.closedTabs)
+      win.closedTabs = restored.stack
+      if (restored.url !== undefined) sendUserAction({ type: 'newTab', windowId, url: restored.url })
+      return
+    }
+    case 'find-open': {
+      win.findState = openFind(win.findState)
+      publishFindState(win)
+      try {
+        win.toolbarView?.webContents.focus()
+        win.toolbarView?.webContents.send('focus-find', {})
+      } catch { /* toolbar gone */ }
+      return
+    }
+    case 'find-query': {
+      win.findState = queryFind(win.findState, String(payload.query ?? '').slice(0, 500))
+      publishFindState(win)
+      runFind(win)
+      return
+    }
+    case 'find-step': {
+      runFind(win, payload.backward === true, true)
+      return
+    }
+    case 'find-close':
+      closeFindInWindow(win)
+      return
     case 'show-download': {
       const path = String(payload.path ?? '')
       if (path !== '' && isAbsolute(path)) {
@@ -588,6 +410,18 @@ export function windowOfView(viewId: string): HostWindow | undefined {
   return undefined
 }
 
+/** Find the window whose page view owns these webContents. */
+export function windowIdForContents(contents: import('electron').WebContents): string | undefined {
+  for (const [key, win] of windows) {
+    for (const entry of win.views.values()) {
+      try {
+        if (entry.webContentsView.webContents === contents) return key
+      } catch { /* view was destroyed mid-iteration */ }
+    }
+  }
+  return undefined
+}
+
 /** Get (or lazily create) the window for a group key. */
 export function windowFor(windowId: string | undefined, onViewsDestroyed?: (viewIds: readonly string[]) => void): HostWindow {
   const key = windowId === undefined || windowId === '' ? SHARED_WINDOW_ID : windowId
@@ -598,7 +432,18 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
   // `showView` message could carry `ui.quiet`, so quiet mode had no effect at all on this carrier
   // (measured: the setting was on and the window still popped up). The first presentation decides:
   // quiet shows it inactive, a normal call shows it normally.
-  const w = new BrowserWindow({ width: 1400, height: 900, show: false, title: 'dsh-browser' })
+  const storedBounds = loadWindowBounds()
+  const initialBounds = storedBounds.x !== undefined && storedBounds.y !== undefined
+    ? clampWindowBounds(storedBounds, screen.getDisplayMatching({
+      x: storedBounds.x,
+      y: storedBounds.y,
+      width: storedBounds.width,
+      height: storedBounds.height,
+    }).workArea)
+    : storedBounds
+  const { maximized: restoreMaximized, ...initialWindowOptions } = initialBounds
+  const w = new BrowserWindow({ ...initialWindowOptions, show: false, title: 'dsh-browser' })
+  if (restoreMaximized === true) w.maximize()
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   w.on('closed', () => {
     const closing = windows.get(key)
@@ -628,13 +473,22 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
       // Socket already gone (parent shutting down): nothing left to report to.
     }
   })
-  const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined, toolbarOverlayOpen: false }
+  const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined, toolbarOverlayOpen: false, closedTabs: [], findState: EMPTY_FIND_STATE, findRequestId: 0, favicons: new Map(), boundsSaveTimer: undefined }
   w.on('close', event => {
+    if (win.boundsSaveTimer !== undefined) clearTimeout(win.boundsSaveTimer)
+    try { saveWindowBounds(currentWindowBounds(win)) } catch { /* already gone */ }
     windowCloseHandler?.(win, event)
+  })
+  w.on('move', () => queueBoundsSave(win))
+  w.on('maximize', () => queueBoundsSave(win))
+  w.on('unmaximize', () => queueBoundsSave(win))
+  w.on('app-command', (_event, command) => {
+    if (command === 'browser-backward') sendUserAction({ type: 'back', windowId: key })
+    if (command === 'browser-forward') sendUserAction({ type: 'forward', windowId: key })
   })
   // Keep every view (and the toolbar) filling the window as the human
   // resizes it; otherwise pages stay at their original size and break.
-  w.on('resize', () => layoutWindow(win))
+  w.on('resize', () => { layoutWindow(win); queueBoundsSave(win) })
   // Windows: keyboard input goes only to the FOCUSED webContents, and a window
   // regaining focus (alt-tab, click) does not automatically refocus any view
   // (electron#28163) — the last addChildView keeps the focus. Restore the view
@@ -693,17 +547,40 @@ export function wireFocusRouting(win: HostWindow, view: WebContentsView, focusKe
   })
 }
 
-/** Bind Ctrl/Cmd+L at the webContents level so it also works while a page has focus. */
+/** Bind browser muscle-memory shortcuts at the webContents level, including while a page has focus. */
 export function wireAddressShortcut(win: HostWindow, view: WebContentsView): void {
   view.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return
-    if (String(input.key ?? '').toLowerCase() !== 'l') return
-    if ((input.control !== true && input.meta !== true) || input.alt === true) return
-    event.preventDefault()
-    try {
-      win.toolbarView?.webContents.focus()
-      win.toolbarView?.webContents.send('focus-address', {})
-    } catch { /* toolbar gone */ }
+    const key = String(input.key ?? '').toLowerCase()
+    const chord = (input.control === true || input.meta === true) && input.alt !== true
+    if (chord && key === 'l') {
+      event.preventDefault()
+      try {
+        win.toolbarView?.webContents.focus()
+        win.toolbarView?.webContents.send('focus-address', {})
+      } catch { /* toolbar gone */ }
+      return
+    }
+    if (key === 'escape' && win.findState.open) {
+      event.preventDefault()
+      closeFindInWindow(win)
+      return
+    }
+    if (isFindShortcut(input)) {
+      event.preventDefault()
+      handleToolbarAction(win, 'find-open', {})
+      return
+    }
+    if (isReopenClosedTab(input)) {
+      event.preventDefault()
+      handleToolbarAction(win, 'reopen-closed-tab', {})
+      return
+    }
+    const zoom = zoomShortcut(input)
+    if (zoom !== undefined) {
+      event.preventDefault()
+      applyZoom(win, zoom)
+    }
   })
 }
 
@@ -729,7 +606,7 @@ export function createToolbar(win: HostWindow): WebContentsView | undefined {
     })
     // Once the toolbar page is up, push the current tab strip so it is not
     // empty until the first navigation event.
-    view.webContents.on('dom-ready', () => syncToolbar(win))
+    view.webContents.on('dom-ready', () => { syncToolbar(win); publishFindState(win) })
     wireFocusRouting(win, view, TOOLBAR_FOCUS)
     wireAddressShortcut(win, view)
     win.window.contentView.addChildView(view)
@@ -743,7 +620,7 @@ export function createToolbar(win: HostWindow): WebContentsView | undefined {
 /** Push the window's tab strip state to its toolbar. */
 export function syncToolbar(win: HostWindow): void {
   if (win.toolbarView === undefined) return
-  const tabs: Array<{ viewId: string; title: string; url: string; active: boolean; loading: boolean; audible: boolean; muted: boolean }> = []
+  const tabs: Array<{ viewId: string; title: string; url: string; active: boolean; loading: boolean; audible: boolean; muted: boolean; favicon?: string }> = []
   for (const [viewId, v] of win.views) {
     let title = ''
     let url = ''
@@ -758,7 +635,7 @@ export function syncToolbar(win: HostWindow): void {
       audible = contents.isCurrentlyAudible()
       muted = contents.isAudioMuted()
     } catch { /* destroyed */ }
-    tabs.push({ viewId, title, url, active: viewId === win.visibleViewId, loading, audible, muted })
+    tabs.push({ viewId, title, url, active: viewId === win.visibleViewId, loading, audible, muted, ...win.favicons.has(viewId) ? { favicon: win.favicons.get(viewId) } : {} })
   }
   try {
     win.toolbarView.webContents.send('tabs', { tabs, history: toolbarHistory().slice(0, 200) })
@@ -818,6 +695,7 @@ export function revealViewInWindow(win: HostWindow, viewId: string, label?: stri
     } catch { /* window closing */ }
     win.visibleViewId = viewId
     entry.needsRepresent = false
+    refreshFindInWindow(win)
     syncToolbar(win)
   }
   // Always refresh the title: it reflects the CURRENT page of the visible

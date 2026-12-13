@@ -29,6 +29,7 @@ test('the built-in Electron host primes the renderer before every CDP command', 
 
 test('the built-in Electron host installs the macOS edit menu and download listener', () => {
   const source = readFileSync(new URL('../src/browser-electron/host-main.ts', import.meta.url), 'utf8')
+    + readFileSync(new URL('../src/browser-electron/host-downloads.ts', import.meta.url), 'utf8')
   assert.ok(source.includes('Menu.setApplicationMenu'), 'macOS shortcut roles must be installed')
   for (const role of ["role: 'undo'", "role: 'redo'", "role: 'cut'", "role: 'copy'", "role: 'paste'", "role: 'selectAll'"]) {
     assert.ok(source.includes(role), `missing edit role ${role}`)
