@@ -5,12 +5,14 @@ import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
 import { paintCursor, type CursorAction } from './virtual-cursor.ts'
 import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserScrapeRequest, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
-import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, TARGET_SCRIPT_GRACE_MS, pagePollSlice, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
+import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, TARGET_SCRIPT_GRACE_MS, pagePollSlice, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Session, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
 import { ProviderObservation } from './provider-observation.ts'
 import { fillFormScript } from './fill-form-script.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { FOCUSED_EDITABLE_SCRIPT } from './focused-editable-script.ts'
 import { setValueBody } from './set-value-script.ts'
+import { CONTENTEDITABLE_PREPARE_SOURCE } from './contenteditable-cdp.ts'
+import { runContenteditableCdpInput, fillContenteditableRows, runClickSequence, verifyTypeReadback, expectedTypeValue, type TrustedInputDeps } from './provider-trusted-input.ts'
 import { fixedOperationEvidence, fixedOperationJournal } from './provider-fixed-operation-journal.ts'
 import { scrapePageOperation, type ScrapeOperationHost } from './provider-scrape-operation.ts'
 import { contentPageOperation, type ContentOperationHost } from './provider-content-operation.ts'
@@ -48,6 +50,30 @@ export abstract class ProviderInteraction extends ProviderObservation {
     })()
     mark.writing = writing
     try { await writing } finally { if (mark.writing === writing) mark.writing = undefined }
+  }
+  /** The dependency bundle every trusted-input pipeline consumes, bound to one session. */
+  private trustedInputDeps(session: BrowserSessionId, s: Session): TrustedInputDeps {
+    return {
+      present: signal => this.present(s, signal),
+      focusView: handle => this.focusView(handle),
+      markAgentInput: (handle, kind, signal) => this.markAgentInput(handle, kind, signal),
+      assertSameView: (locateHandle, liveHandle) => this.assertSameView(session, locateHandle, liveHandle),
+      nonVisual: () => this.executionSource !== undefined && this.executionSource.live().preferences.vision.strategy === 'nonVisual',
+    }
+  }
+  /** Trusted contenteditable input for one prepared editing host; see provider-trusted-input. */
+  private contenteditableCdpInput(
+    session: BrowserSessionId,
+    s: Session,
+    tab: Tab,
+    prep: { token?: unknown; focused?: unknown; mac?: unknown; before?: unknown; insert?: unknown },
+    mode: 'replace' | 'append' | 'clear',
+    point: { x: number; y: number } | undefined,
+    submit: boolean,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ) {
+    return runContenteditableCdpInput(this.trustedInputDeps(session, s), tab, prep, mode, point, submit, timeoutMs, signal)
   }
   /** Run a fixed browser operation; the request cannot contain a script. */
   async pageOperation(session: BrowserSessionId, request: BrowserPageOperationRequest, signal?: AbortSignal): Promise<BrowserExecuteResult> {
@@ -440,73 +466,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     this.record(s, 'click', 'target' in request ? { target: request.target } : { x, y }, true)
   }
-  /**
-   * Click many points in order, once.
-   *
-   * The same wire sequence as {@link click}, looped — only the round-trip count changes. Presenting
-   * happens ONCE: the display-surface barrier is per view, not per press, and paying it for every
-   * point is what made an 86-cell board expensive.
-   *
-   * Stops at the first point that fails and reports where: a run that pressed through a page which
-   * had navigated or lost its surface would fill the wrong cells and still answer success.
-   * @param session - the session to click in.
-   * @param request - the points and the interval between them.
-   * @param signal - cancellation between points.
-   * @returns how many points landed, and where it stopped if it did not finish.
-   */
+  /** Click many points in order, once; see provider-trusted-input for the wire sequence. */
   protected async clickSequence(
     session: BrowserSessionId,
     request: BrowserClickSequenceRequest,
     signal?: AbortSignal,
   ): Promise<BrowserClickSequenceResult> {
-    const s = this.session(session)
-    const points = Array.isArray(request.points) ? request.points : []
-    if (points.length === 0) return { clicked: 0 }
-    if (this.executionSource !== undefined && this.executionSource.live().preferences.vision.strategy === 'nonVisual') {
-      throw new BrowserError(
-        'browser: the configured non-visual strategy refuses coordinate clicks — pass a semantic target instead.',
-        'BROWSER_NON_VISUAL_COORDINATES',
-      )
-    }
-    // One barrier for the whole run: cheap, and it is the view that needs a surface, not each press.
-    const handle = await this.present(s, signal)
-    const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
-    // 40 ms avoids both dropped presses and accidental double-click grouping.
-    const gap = typeof request.intervalMs === 'number' && request.intervalMs >= 0 ? request.intervalMs : 40
-    const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
-      await this.markAgentInput(handle, 'mouse', signal)
-      signal?.throwIfAborted()
-      return withTimeout(
-        handle.sendCommand('Input.dispatchMouseEvent', params),
-        timeoutMs,
-        signal,
-        `browser: click sequence ${label} timed out after ${timeoutMs}ms`,
-      )
-    }
-    let clicked = 0
-    for (const [index, point] of points.entries()) {
-      signal?.throwIfAborted()
-      const x = Number(point?.x)
-      const y = Number(point?.y)
-      if (!Number.isFinite(x) || !Number.isFinite(y)) {
-        return { clicked, failedAt: index, error: `point ${index} has no finite x/y` }
-      }
-      try {
-        // Move first: Chromium otherwise presses the stale/absent hover target.
-        await send({ type: 'mouseMoved', x, y, buttons: 0 } satisfies CdpMouseParams, 'move')
-        await send({ type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 } satisfies CdpMouseParams, 'press')
-        await send({ type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 } satisfies CdpMouseParams, 'release')
-        clicked += 1
-      } catch (error) {
-        // Best-effort release so a failed press cannot leave the button stuck down.
-        void handle
-          .sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 })
-          .catch(() => {})
-        return { clicked, failedAt: index, error: String(error instanceof Error ? error.message : error) }
-      }
-      if (index < points.length - 1 && gap > 0) await new Promise(resolve => setTimeout(resolve, gap))
-    }
-    return { clicked }
+    return runClickSequence(this.trustedInputDeps(session, this.session(session)), request, signal)
   }
   /**
    * Type into the focused element, or focus a located element (css/text/xpath)
@@ -614,46 +580,16 @@ export abstract class ProviderInteraction extends ProviderObservation {
     try {
       const afterFocus = await withTimeout(handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal), PROVIDER_TIMEOUTS.lookup, signal, 'browser: type readback timed out')
       const readback = afterFocus.ok ? afterFocus.value as { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null : null
-      if (afterFocus.ok) readbackVerified = this.verifyTypeReadback(focused, text, readback)
+      if (afterFocus.ok) readbackVerified = verifyTypeReadback(focused as never, text, readback)
       if (readback?.sensitive !== true && typeof readback?.value === 'string') {
         actualValue = readback.value
-        if (readbackVerified === false && focused?.sensitive !== true) readbackMismatch = classifyReadbackMismatch(this.expectedTypeValue(focused, text), readback.value)
+        if (readbackVerified === false && focused?.sensitive !== true) readbackMismatch = classifyReadbackMismatch(expectedTypeValue(focused as never, text), readback.value)
       }
     } catch (error) { readbackVerified = undefined }
     // Store the full text so replay re-issues the same input; the history
     // tool truncates long values when rendering.
     this.record(s, 'type', { text, ...request.keyEvents === true ? { keyEvents: true } : {}, ...hasTarget ? { target: request.target } : {} }, true)
     return { ...focused?.sensitive === true ? { sensitive: true } : {}, ...readbackVerified !== undefined ? { readbackVerified } : {}, ...readbackMismatch !== undefined ? { readbackMismatch } : {}, ...actualValue !== undefined ? { actualValue } : {} }
-  }
-  /** The value the editable should hold after typing: the before value with the focused selection replaced. */
-  private expectedTypeValue(before: { value?: unknown; selectionStart?: unknown; selectionEnd?: unknown } | null, text: string): string {
-    const beforeValue = typeof before?.value === 'string' ? before.value : ''
-    const selectionStart = Number(before?.selectionStart)
-    const selectionEnd = Number(before?.selectionEnd)
-    if (Number.isInteger(selectionStart) && Number.isInteger(selectionEnd) && selectionStart >= 0 && selectionEnd >= selectionStart) return beforeValue.slice(0, selectionStart) + text + beforeValue.slice(selectionEnd)
-    return beforeValue + text
-  }
-  /** Compare a bounded editable readback with the requested text without exposing password values. */
-  private verifyTypeReadback(before: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null, text: string, after: { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null): boolean | undefined {
-    if (after === null || typeof after !== 'object') return undefined
-    const beforeLength = Number(before?.valueLength ?? 0)
-    const afterLength = Number(after.valueLength ?? NaN)
-    if (!Number.isFinite(afterLength)) return undefined
-    if (after.sensitive === true || before?.sensitive === true) return afterLength === beforeLength + text.length || afterLength === text.length
-    if (typeof after.value !== 'string') return undefined
-    const afterValue = after.value
-    const beforeValue = typeof before?.value === 'string' ? before.value : ''
-    if (afterValue === beforeValue && text !== '') return false
-    if (!afterValue.includes(text)) return false
-    // Typing replaces the focused selection: the expected result is the before value with the
-    // selected range swapped for the typed text, which neither pure insertion nor whole-value
-    // equality captures.
-    const selectionStart = Number((before as { selectionStart?: unknown } | null)?.selectionStart)
-    const selectionEnd = Number((before as { selectionEnd?: unknown } | null)?.selectionEnd)
-    if (Number.isInteger(selectionStart) && Number.isInteger(selectionEnd) && selectionStart >= 0 && selectionEnd >= selectionStart) {
-      return afterValue === beforeValue.slice(0, selectionStart) + text + beforeValue.slice(selectionEnd)
-    }
-    return afterLength === beforeLength + text.length || afterValue === text
   }
   /** Scroll the page: by deltas, to a selector, or to top/bottom. */
   protected async scroll(session: BrowserSessionId, request: BrowserScrollRequest, signal?: AbortSignal): Promise<void> {
@@ -752,11 +688,15 @@ export abstract class ProviderInteraction extends ProviderObservation {
       throw new BrowserError(`browser: fillForm evaluation failed: ${result.exception}`, 'BROWSER_FILL_FAILED')
     }
     const value = result.value as BrowserFillResult
-    const okCount = value.fields.filter(f => f.ok).length
-    this.record(s, 'fill', { fields: request.fields.length, submit: submitFlag }, okCount === value.fields.length, {
-      result: `${okCount}/${value.fields.length} fields filled${value.submitted ? ', form submitted' : ''}`,
+    // Contenteditable rows come back prepared but unfilled: rich-text editors reconcile
+    // trusted input only, so each is filled through the CDP pipeline in document order.
+    const filled = await fillContenteditableRows(this.trustedInputDeps(session, s), tab, value.fields.map(row => ({ ...row }) as Record<string, unknown>), submitFlag, value.submitted === true, timeoutMs, signal)
+    const fields = filled.rows as unknown as BrowserFillResult['fields']
+    const okCount = fields.filter(f => f.ok).length
+    this.record(s, 'fill', { fields: request.fields.length, submit: submitFlag }, okCount === fields.length, {
+      result: `${okCount}/${fields.length} fields filled${filled.submitted ? ', form submitted' : ''}`,
     })
-    return { fields: value.fields, submitted: value.submitted === true }
+    return { fields, submitted: filled.submitted }
   }
   /**
    * Build an in-page async IIFE that locates ONE element by css/text/xpath
@@ -854,6 +794,18 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_SET_VALUE_FAILED', 'browser: setValue')
     const cursorPoint = scriptPoint(out)
     if (cursorPoint !== undefined) this.showCursor(tab.handle, cursorPoint.x, cursorPoint.y, 'click')
+    if (out.cdp === true) {
+      const cdp = await this.contenteditableCdpInput(session, s, tab, out, request.append === true ? 'append' : 'replace', cursorPoint, request.submit === true, timeoutMs, signal)
+      this.record(s, 'setValue', { target: request.target, value: String(request.value), ...request.append === true ? { append: true } : {} }, true, { result: 'contenteditable' })
+      return {
+        method: 'contenteditable',
+        value: typeof cdp.text === 'string' ? cdp.text : '',
+        ...typeof cdp.verified === 'boolean' ? { readbackVerified: cdp.verified } : {},
+        ...cdp.verified === false && typeof cdp.text === 'string' ? { readbackMismatch: classifyReadbackMismatch(request.append === true ? String(out.before ?? '') + String(request.value) : String(request.value), cdp.text) } : {},
+        inputType: 'contenteditable',
+        ...typeof cdp.submitted === 'boolean' ? { submitted: cdp.submitted } : {},
+      }
+    }
     const sensitive = out.sensitive === true
     this.record(s, 'setValue', { target: request.target, value: String(request.value), ...request.append === true ? { append: true } : {} }, true, { result: out.method as string, ...sensitive ? { sensitive: true } : {} })
     return {
@@ -929,6 +881,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     signal?.throwIfAborted()
     const timeoutMs = request.timeoutMs ?? PROVIDER_TIMEOUTS.interaction
     const body = `
+      ${CONTENTEDITABLE_PREPARE_SOURCE}
       const setNative = (el, proto) => {
         const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
         if (setter) setter.call(el, '')
@@ -936,8 +889,12 @@ export abstract class ProviderInteraction extends ProviderObservation {
       }
       let method = 'input'
       if (el.isContentEditable) {
-        method = 'contenteditable'; el.textContent = ''; el.dispatchEvent(new Event('input', { bubbles: true }))
-      } else if (el.tagName === 'TEXTAREA') {
+        // Rich-text editors reconcile trusted input only; clearing mutates nothing in-page and
+        // the provider's Select-All + Backspace pipeline does it through real key input.
+        const prepare = __dshPrepareContenteditable(el, false)
+        return { ok: true, method: 'contenteditable', cdp: true, token: prepare.token, focused: prepare.focused, mac: prepare.mac, before: prepare.before, scoped: prepare.scoped, inputType: 'contenteditable' }
+      }
+      if (el.tagName === 'TEXTAREA') {
         method = 'textarea'; setNative(el, HTMLTextAreaElement.prototype)
         el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
       } else if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
@@ -959,6 +916,11 @@ export abstract class ProviderInteraction extends ProviderObservation {
     const out = await this.runTargetScript(tab, script, timeoutMs, signal, 'BROWSER_CLEAR_FAILED', 'browser: clear')
     const cursorPoint = scriptPoint(out)
     if (cursorPoint !== undefined) this.showCursor(tab.handle, cursorPoint.x, cursorPoint.y, 'click')
+    if (out.cdp === true) {
+      const cdp = await this.contenteditableCdpInput(session, s, tab, out, 'clear', cursorPoint, false, timeoutMs, signal)
+      this.record(s, 'clear', { target: request.target }, true)
+      return { cleared: true, method: 'contenteditable', ...typeof cdp.verified === 'boolean' ? { readbackVerified: cdp.verified } : {}, ...typeof cdp.text === 'string' ? { actualValue: cdp.text } : {}, inputType: 'contenteditable' }
+    }
     this.record(s, 'clear', { target: request.target }, true)
     return { cleared: true, ...typeof out.method === 'string' ? { method: out.method } : {}, ...typeof out.readbackVerified === 'boolean' ? { readbackVerified: out.readbackVerified } : {}, ...typeof out.actualValue === 'string' ? { actualValue: out.actualValue } : {}, ...typeof out.inputType === 'string' ? { inputType: out.inputType } : {} }
   }
