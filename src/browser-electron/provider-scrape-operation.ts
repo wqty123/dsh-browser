@@ -39,11 +39,15 @@ export async function scrapePageOperation(
   const tab = host.activeTab(s)
   signal?.throwIfAborted()
   const timeoutMs = request.timeoutMs ?? PROVIDER_TIMEOUTS.interaction
-  const script = (sliceMs: number, last: boolean): string => `(async () => {${DEEP_DOM_SOURCE}
+  const offset = Math.max(0, Math.min(Math.trunc(Number(request.offset) || 0), 1000000))
+  const limit = Math.max(0, Math.min(Math.trunc(Number.isFinite(Number(request.limit)) ? Number(request.limit) : 500), 500))
+  const script = (sliceMs: number, last: boolean, windowSkip: number, windowTake: number): string => `(async () => {${DEEP_DOM_SOURCE}
     const itemSel = ${JSON.stringify(request.item)}
     const fields = ${JSON.stringify(request.fields)}
     const sliceMs = ${String(sliceMs)}
     const last = ${String(last)}
+    const windowSkip = ${String(windowSkip)}
+    const windowTake = ${String(windowTake)}
     const sleep = ms => new Promise(r => setTimeout(r, ms))
     const parseField = f => {
       const m = /^(.*)@([A-Za-z][A-Za-z0-9_-]*)$/.exec(f.selector.trim())
@@ -60,9 +64,10 @@ export async function scrapePageOperation(
       if (Date.now() >= deadline) return last ? { ok: false, error: 'no elements matched: ' + itemSel } : { pending: true }
       await sleep(100)
     }
-    // Frame passes over-collect and the provider applies the caller's global window once
-    // after merging; applying offset/limit independently in every renderer duplicates rows.
-    const selected = items.slice(0, 500)
+    // The provider owns one global row ordering (root first, then each OOPIF). Every renderer
+    // counts all matches but extracts only its overlap with that global window.
+    const start = Math.min(items.length, Math.max(0, windowSkip))
+    const selected = items.slice(start, Math.min(items.length, start + Math.max(0, windowTake)))
     const out = []
     for (const it of selected) {
       const row = {}
@@ -87,7 +92,7 @@ export async function scrapePageOperation(
   do {
     const { sliceMs, last } = pagePollSlice(deadline)
     const result = await withTimeout(
-      handleSendEvaluate(tab.handle, script(sliceMs, last)),
+      handleSendEvaluate(tab.handle, script(sliceMs, last, offset, limit)),
       Math.max(sliceMs, deadline - Date.now()) + TARGET_SCRIPT_GRACE_MS,
       signal,
       `browser: scrape timed out after ${timeoutMs}ms`,
@@ -105,24 +110,30 @@ export async function scrapePageOperation(
   }
   const items = [...value.items ?? []]
   let total = value.total ?? items.length
-  const offset = Math.max(0, Math.min(Math.trunc(Number(request.offset) || 0), 1000000))
-  const limit = Math.max(0, Math.min(Math.trunc(Number.isFinite(Number(request.limit)) ? Number(request.limit) : 500), 500))
+  let remainingSkip = Math.max(0, offset - Math.min(offset, total))
+  let remainingTake = total > offset ? Math.max(0, limit - (value.items ?? []).length) : limit
   if (host.frameContexts !== undefined && host.evaluateFrame !== undefined) {
     for (const context of await host.frameContexts(tab)) {
       try {
-        const frameResult = await host.evaluateFrame(tab, context.targetId, script(timeoutMs, true), timeoutMs, signal)
+        const frameResult = await host.evaluateFrame(tab, context.targetId, script(timeoutMs, true, remainingSkip, remainingTake), timeoutMs, signal)
         if (!frameResult.ok) continue
         const frameValue = frameResult.value as typeof value
         if (frameValue?.ok !== true) continue
+        const frameTotal = frameValue.total ?? (frameValue.items ?? []).length
         items.push(...frameValue.items ?? [])
-        total += frameValue.total ?? (frameValue.items ?? []).length
+        total += frameTotal
+        if (frameTotal <= remainingSkip) remainingSkip -= frameTotal
+        else {
+          const available = frameTotal - remainingSkip
+          remainingTake = Math.max(0, remainingTake - Math.min(remainingTake, available))
+          remainingSkip = 0
+        }
       } catch {
         // Non-CDP or detached frame processes degrade to the root/same-origin scrape.
       }
     }
   }
   if (items.length === 0 && value.ok !== true) throw new BrowserError(`browser: scrape failed: ${value.error ?? 'unknown'}`, 'BROWSER_SCRAPE_FAILED')
-  const windowed = items.slice(offset, offset + limit)
-  host.record(s, 'scrape', { item: request.item, fields: request.fields.map(f => f.name) }, true, { result: `${windowed.length} items` })
-  return { ok: true, value: { count: windowed.length, total, items: windowed } }
+  host.record(s, 'scrape', { item: request.item, fields: request.fields.map(f => f.name) }, true, { result: `${items.length} items` })
+  return { ok: true, value: { count: items.length, total, items } }
 }

@@ -47,9 +47,10 @@ test('nested OOPIFs and closed shadow roots are observed and actionable through 
   skip: !process.env.DSH_TEST_CHROME && 'set DSH_TEST_CHROME to a Chromium executable',
   timeout: 45000,
 }, async t => {
+  const rootRows = Array.from({ length: 600 }, (_, index) => `<div class="product"><span class="name">Root Item${index}</span><span class="price">${index}.00</span></div>`).join('')
   const nested = await listen('127.0.0.1', `<html><body><button id="nestedBtn" onclick="this.textContent='nested-clicked'">Nested Pay</button><input id="nestedInput" aria-label="Nested card"></body></html>`)
-  const middle = await listen('127.0.0.2', `<html><body><button id="midBtn" onclick="this.textContent='mid-clicked'">Stripe Button</button><input id="midInput" aria-label="Card number"><div class="product"><span class="name">Frame Item</span><span class="price">9.99</span></div><iframe id="deep" style="width:300px;height:120px" src="${nested.origin}/deep"></iframe><div id="closedHost"></div><script>const root=document.getElementById('closedHost').attachShadow({mode:'closed'});root.innerHTML='<button id="closedBtn" onclick="this.textContent=\\'closed-clicked\\'">Closed Pay</button><input id="closedInput" aria-label="Closed card">';</script></body></html>`)
-  const top = await listen('127.0.0.1', `<html><body><button id="topBtn">Top Button</button><iframe id="pay" style="width:500px;height:320px" src="${middle.origin}/frame"></iframe></body></html>`)
+  const middle = await listen('127.0.0.2', `<html><body><button id="midBtn" onclick="this.textContent='mid-clicked'">Stripe Button</button><input id="midInput" aria-label="Card number"><div class="product frame-product"><span class="name">Frame Item</span><span class="price">9.99</span></div><iframe id="deep" style="width:300px;height:120px" src="${nested.origin}/deep"></iframe><div id="closedHost"></div><script>const root=document.getElementById('closedHost').attachShadow({mode:'closed'});root.innerHTML='<button id="closedBtn" onclick="this.textContent=\\'closed-clicked\\'">Closed Pay</button><input id="closedInput" aria-label="Closed card">';</script></body></html>`)
+  const top = await listen('127.0.0.1', `<html><body><button id="topBtn">Top Button</button><div style="height:0;overflow:hidden">${rootRows}</div><iframe id="pay" style="width:500px;height:320px" src="${middle.origin}/frame"></iframe></body></html>`)
   const root = mkdtempSync(join(tmpdir(), 'dsh-oopif-cdp-'))
   const host = new SystemBrowserViewHost(
     { kind: 'chrome', path: process.env.DSH_TEST_CHROME },
@@ -90,7 +91,7 @@ test('nested OOPIFs and closed shadow roots are observed and actionable through 
   assert.notEqual(nestedPay.frameTargetId, stripe.frameTargetId)
   assert.equal(closedPay.closedShadow, true)
   assert.equal(typeof closedPay.backendNodeId, 'number')
-  assert.ok(stripe.x > 100 && stripe.y < 100, `unexpected top-document point ${stripe.x},${stripe.y}`)
+  assert.ok(stripe.x > 0 && stripe.y < 100, `unexpected top-document point ${stripe.x},${stripe.y}`)
 
   const a11yResult = await provider.pageOperation(session, { operation: 'a11y' })
   assert.equal(a11yResult.ok, true, a11yResult.exception)
@@ -122,12 +123,32 @@ test('nested OOPIFs and closed shadow roots are observed and actionable through 
 
   const scrape = await provider.pageOperation(session, {
     operation: 'scrape',
-    item: '.product',
+    item: '.frame-product',
     fields: [{ name: 'name', selector: '.name' }, { name: 'price', selector: '.price' }],
     limit: 10,
   })
   assert.equal(scrape.ok, true, scrape.exception)
   assert.ok(scrape.value.items.some(item => item.name === 'Frame Item' && item.price === '9.99'))
+
+  const paged = await provider.pageOperation(session, {
+    operation: 'scrape',
+    item: '.product',
+    fields: [{ name: 'name', selector: '.name' }],
+    offset: 550,
+    limit: 5,
+  })
+  assert.equal(paged.ok, true, paged.exception)
+  assert.deepEqual(paged.value.items.map(item => item.name), ['Root Item550', 'Root Item551', 'Root Item552', 'Root Item553', 'Root Item554'])
+  assert.equal(paged.value.total, 601)
+
+  await provider.execute(session, { script: "return (()=>{const cover=document.createElement('div');cover.id='coveringOverlay';cover.style.cssText='position:fixed;left:0;top:0;width:700px;height:500px;z-index:9999;background:rgba(255,0,0,.01)';document.body.append(cover);return true})()", trustedInternal: true })
+  const rootHit = await provider.execute(session, { script: `document.elementFromPoint(${Math.round(stripe.x)}, ${Math.round(stripe.y)})?.id ?? document.elementFromPoint(${Math.round(stripe.x)}, ${Math.round(stripe.y)})?.tagName`, trustedInternal: true })
+  assert.equal(rootHit.value, 'coveringOverlay')
+  await assert.rejects(
+    provider.click(session, { target: citedTarget(stripe) }),
+    error => String(error?.message ?? error).includes('covered'),
+  )
+  await provider.execute(session, { script: "document.getElementById('coveringOverlay').remove()", trustedInternal: true })
 
   await provider.execute(session, { script: "document.getElementById('pay').remove()", trustedInternal: true })
   await assert.rejects(
