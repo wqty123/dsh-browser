@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { CredentialVault } from '../src/host/credential-vault.ts'
+import { CredentialVault, openCredentialVault } from '../src/host/credential-vault.ts'
 import { generateTotp, parseTotpSecret } from '../src/host/totp.ts'
 import { generateStrongPassword } from '../src/host/password-generator.ts'
 
@@ -63,6 +63,45 @@ test('same-site related lookup orders exact credentials before sibling subdomain
   await vault.add({ origin: 'https://example.com.evil.test', username: 'other', password: 'secret' })
   const rows = vault.listRelated('https://login.example.com/signin')
   assert.deepEqual(rows.map(row => [row.username, row.matchKind]), [['exact', 'exact'], ['related', 'related']])
+})
+
+test('replacing a saved credential preserves its TOTP secret unless a replacement is supplied', async t => {
+  const { file, keyFile } = fixture(t)
+  const vault = await CredentialVault.open(file, keyFile)
+  const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+  const original = await vault.add({ origin: 'https://example.com', username: 'user', password: 'old', totpSecret: secret })
+  const replaced = await vault.add({ origin: 'https://example.com', username: 'user', password: 'new' })
+  assert.equal(replaced.hasTotp, true)
+  assert.equal((await vault.totp(replaced.id, 59_000)).code, '287082')
+  assert.equal((await vault.use(replaced.id, 'https://example.com')).password, 'new')
+  assert.notEqual(original.id, replaced.id)
+})
+
+test('re-added accounts keep independent deleted versions in trash', async t => {
+  const { file, keyFile } = fixture(t)
+  const vault = await CredentialVault.open(file, keyFile)
+  const first = await vault.add({ origin: 'https://example.com', username: 'user', password: 'first' })
+  await vault.remove(first.id)
+  const second = await vault.add({ origin: 'https://example.com', username: 'user', password: 'second' })
+  await vault.remove(second.id)
+  const deleted = vault.list(undefined, { includeDeleted: true }).filter(item => item.deletedAt !== undefined)
+  assert.deepEqual(deleted.map(item => item.id).sort(), [first.id, second.id].sort())
+})
+
+test('an unchanged cached vault open still purges trash that expires later', async t => {
+  const { file, keyFile } = fixture(t)
+  const vault = await CredentialVault.open(file, keyFile)
+  const entry = await vault.add({ origin: 'https://cache-expiry.example', username: 'user', password: 'secret' })
+  await vault.remove(entry.id)
+  const document = JSON.parse(readFileSync(file, 'utf8'))
+  document.entries[0].deletedAt = new Date(Date.now() - 29 * 24 * 60 * 60 * 1000).toISOString()
+  writeFileSync(file, JSON.stringify(document, null, 2), { mode: 0o600 })
+  await openCredentialVault(file, keyFile)
+  const realNow = Date.now
+  Date.now = () => realNow() + 2 * 24 * 60 * 60 * 1000
+  t.after(() => { Date.now = realNow })
+  await openCredentialVault(file, keyFile)
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).entries.length, 0)
 })
 
 test('local audit flags weak, cross-origin reused and insecure HTTP passwords', async t => {

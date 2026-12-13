@@ -377,7 +377,7 @@ function validEntry(value: unknown): value is StoredCredentialEntry {
 function dedupeEntries(entries: readonly StoredCredentialEntry[]): StoredCredentialEntry[] {
   const byAccount = new Map<string, StoredCredentialEntry>()
   for (const entry of entries) {
-    const key = entry.origin + '\n' + entry.username + '\n' + (entry.deletedAt === undefined ? 'active' : 'deleted')
+    const key = entry.deletedAt === undefined ? entry.origin + '\n' + entry.username + '\nactive' : entry.id + '\ndeleted'
     const existing = byAccount.get(key)
     if (existing === undefined || entry.updatedAt >= existing.updatedAt) byAccount.set(key, entry)
   }
@@ -622,6 +622,11 @@ export class CredentialVault {
       const previous = this.#entries.find(existing => existing.deletedAt === undefined && existing.origin === origin && existing.username === username)
       const note = input.note === undefined ? previous?.note : input.note.trim().slice(0, 300)
       const totpSecret = input.totpSecret === undefined || input.totpSecret.trim() === '' ? undefined : normalizeTotpSecretInput(input.totpSecret)
+      const storedTotpSecret = input.totpSecret === undefined && totpSecret === undefined
+        ? previous?.totpSecret
+        : totpSecret === undefined
+          ? undefined
+          : encryptSecret(this.#key, totpSecret, origin, username)
       const entry: StoredCredentialEntry = {
         id: randomUUID(),
         origin,
@@ -630,7 +635,7 @@ export class CredentialVault {
         updatedAt: now,
         ...(note === undefined || note === '' ? {} : { note }),
         secret: encryptSecret(this.#key, input.password, origin, username),
-        ...(totpSecret === undefined ? {} : { totpSecret: encryptSecret(this.#key, totpSecret, origin, username) }),
+        ...(storedTotpSecret === undefined ? {} : { totpSecret: storedTotpSecret }),
       }
       this.commit([...this.#entries.filter(existing => existing.deletedAt !== undefined || existing.origin !== origin || existing.username !== username), entry])
       this.#keyTrusted = true
@@ -754,7 +759,7 @@ export class CredentialVault {
     })
   }
 
-  private async purgeExpiredTrashOnOpen(): Promise<void> {
+  async purgeExpiredTrashOnOpen(): Promise<void> {
     if (!existsSync(this.#file)) return
     await withSharedFileLock(this.#file, () => {
       try {
@@ -856,7 +861,10 @@ export function openCredentialVault(file = credentialVaultPath(), keyFile = cred
     && (cached.backend !== 'file-key' || merged.keyProtection === 'file-key')
     && cached.fileStamp === currentFileStamp
     && cached.keyFileStamp === currentKeyFileStamp) {
-    return cached.vault
+    return cached.vault.then(async vault => {
+      await vault.purgeExpiredTrashOnOpen()
+      return vault
+    })
   }
   const previous = vaultOpenChains.get(key) ?? Promise.resolve()
   const vault = previous.then(() => CredentialVault.open(file, keyFile, merged))
