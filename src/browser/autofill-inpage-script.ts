@@ -206,7 +206,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     hostNode = document.createElement('div');
     hostNode.setAttribute('data-dsh-autofill', '');
     hostNode.style.cssText = 'position:fixed;z-index:2147483647;display:none;';
-    shadow = hostNode.attachShadow({ mode: 'open' });
+    shadow = hostNode.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = '.box{font:13px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;background:#fff;color:#1f2328;border:1px solid rgba(31,35,40,.18);border-radius:8px;box-shadow:0 8px 24px rgba(31,35,40,.22);min-width:220px;max-width:340px;overflow:hidden;padding:4px}'
       + '.row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'

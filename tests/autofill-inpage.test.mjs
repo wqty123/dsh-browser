@@ -19,6 +19,49 @@ async function pressKeys(page, ...keys) {
   }
 }
 
+function cdpText(node) {
+  let text = node.nodeType === 3 ? String(node.nodeValue || '') : ''
+  for (const child of node.children || []) text += cdpText(child)
+  for (const shadow of node.shadowRoots || []) text += cdpText(shadow)
+  return text
+}
+
+function findAutofillShadow(node) {
+  if ((node.attributes || []).includes('data-dsh-autofill') && (node.shadowRoots || []).length > 0) return node.shadowRoots[0]
+  for (const child of node.children || []) {
+    const found = findAutofillShadow(child)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+async function autofillShadowText(page) {
+  const documentNode = await page.command('DOM.getDocument', { depth: -1, pierce: true })
+  const shadow = findAutofillShadow(documentNode.root)
+  return shadow === undefined ? '' : cdpText(shadow)
+}
+
+function findClassNode(node, className) {
+  const attrs = node.attributes || []
+  const classIndex = attrs.indexOf('class')
+  if (classIndex >= 0 && String(attrs[classIndex + 1]).split(/\s+/u).includes(className)) return node
+  for (const child of node.children || []) {
+    const found = findClassNode(child, className)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+async function shadowPoint(page, className) {
+  const documentNode = await page.command('DOM.getDocument', { depth: -1, pierce: true })
+  const shadow = findAutofillShadow(documentNode.root)
+  const node = shadow === undefined ? undefined : findClassNode(shadow, className)
+  assert.ok(node !== undefined, `missing .${className} in autofill shadow`)
+  const box = await page.command('DOM.getBoxModel', { nodeId: node.nodeId })
+  const quad = box.model.content
+  return { x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4, y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4 }
+}
+
 
 test('in-page dropdown source never embeds plaintext account passwords', () => {
   const secret = 'never-injected-password-canary'
@@ -61,7 +104,7 @@ test('dropdown fills a single OTP input only after explicit selection', { skip, 
   await new Promise(resolve => setTimeout(resolve, 100))
   await pressKeys(page, 'ArrowDown', 'Enter')
   assert.equal(await page.evaluate("document.querySelector('#otp').value"), '123456')
-  assert.equal(await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent.includes('never-injected-password-canary')"), false)
+  assert.equal(await autofillShadowText(page).then(text => text.includes('never-injected-password-canary')), false)
 })
 
 test('dropdown distributes six OTP digits across split inputs', { skip, timeout: 30000 }, async t => {
@@ -94,7 +137,7 @@ test('account dropdown shows metadata only and a pick fills the login form', { s
   }; ${source}`)
   await page.evaluate("document.querySelector('#u').focus()")
   await new Promise(resolve => setTimeout(resolve, 150))
-  const shadowText = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  const shadowText = await autofillShadowText(page)
   assert.ok(shadowText.includes('alice@example.test'), shadowText)
   assert.equal(shadowText.includes('acct-secret-canary'), false)
   await pressKeys(page, 'ArrowDown', 'Enter')
@@ -191,7 +234,7 @@ test('new-password fields offer a strong password that fills both password input
   }; ${source}`)
   await page.evaluate("document.querySelector('input').focus()")
   await new Promise(resolve => setTimeout(resolve, 150))
-  const shadowText = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  const shadowText = await autofillShadowText(page)
   assert.ok(shadowText.includes('Use strong password'), shadowText)
   await pressKeys(page, 'ArrowDown', 'Enter')
   await new Promise(resolve => setTimeout(resolve, 150))
@@ -335,12 +378,13 @@ test('profile suggestions prefix-filter and fill only after explicit selection',
   }; ${source}`)
   await page.evaluate("document.querySelector('#email').focus()")
   await new Promise(resolve => setTimeout(resolve, 150))
-  const initial = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  assert.equal(await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot ?? null"), null)
+  const initial = await autofillShadowText(page)
   assert.ok(initial.includes('aa-person@example.test'), initial)
   assert.ok(initial.includes('beta@example.test'), initial)
   await page.evaluate("(() => { const input = document.querySelector('#email'); input.value = 'aa'; input.dispatchEvent(new Event('input', { bubbles: true })) })()")
   await new Promise(resolve => setTimeout(resolve, 50))
-  const filtered = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  const filtered = await autofillShadowText(page)
   assert.ok(filtered.includes('aa-person@example.test'), filtered)
   assert.equal(filtered.includes('ab-person@example.test'), false, filtered)
   assert.equal(filtered.includes('beta@example.test'), false, filtered)
@@ -364,14 +408,14 @@ test('the inline delete control removes one profile suggestion and reports it on
   }; ${source}`)
   await page.evaluate("document.querySelector('#email').focus()")
   await new Promise(resolve => setTimeout(resolve, 150))
-  const point = await page.evaluate("(() => { const rect = document.querySelector('[data-dsh-autofill]').shadowRoot.querySelector('.remove').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } })()")
+  const point = await shadowPoint(page, 'remove')
   await page.command('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 })
   await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 })
   await new Promise(resolve => setTimeout(resolve, 100))
   const deletes = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-delete')")
   assert.equal(deletes.length, 1)
   assert.equal(deletes[0].id, 'one')
-  const text = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  const text = await autofillShadowText(page)
   assert.equal(text.includes('person@example.test'), false, text)
   assert.ok(text.includes('other@example.test'), text)
 })
@@ -440,7 +484,7 @@ test('an autocomplete-username field keeps account lookup and falls back to prof
   await new Promise(resolve => setTimeout(resolve, 180))
   const contexts = await page.evaluate("window.__sent.filter(message => message.kind === 'query').map(message => message.context + ':' + (message.profileKind || ''))")
   assert.deepEqual(contexts, ['login:', 'profile:username'])
-  const shadowText = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  const shadowText = await autofillShadowText(page)
   assert.ok(shadowText.includes('typed-username'), shadowText)
 })
 
@@ -458,7 +502,7 @@ test('an email-first field merges saved accounts with profile history', { skip, 
   }; ${source}`)
   await page.evaluate("document.querySelector('#email').focus()")
   await new Promise(resolve => setTimeout(resolve, 180))
-  const shadowText = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  const shadowText = await autofillShadowText(page)
   assert.ok(shadowText.includes('saved@example.test'), shadowText)
   assert.ok(shadowText.includes('typed@example.test'), shadowText)
 })
