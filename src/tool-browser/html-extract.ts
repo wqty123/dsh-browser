@@ -125,6 +125,7 @@ function tagEnd(html: string, open: number): number {
       continue
     }
     if (valueStart) {
+      if (char === '>') return index
       if (/\s/.test(char)) continue
       if (char === '"' || char === "'") quote = char
       valueStart = false

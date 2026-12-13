@@ -111,3 +111,9 @@ test('html extraction does not let template or menu contents close outer items',
   assert.match(menu.markdown, /outer inner tail/)
   assert.match(menu.markdown, /- next/)
 })
+
+test('html extraction closes tags after empty attribute values', () => {
+  const out = extractHtml('<p title=>x</p><a href="/next">next</a>', { baseUrl: 'https://example.test/' })
+  assert.match(out.markdown, /^x/)
+  assert.match(out.markdown, /\[next\]\(https:\/\/example\.test\/next\)/)
+})
