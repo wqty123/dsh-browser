@@ -734,10 +734,10 @@ test('scrape extracts items through static CSS fields', async () => {
   assert.equal(r.items[0].url, 'https://a.example/1')
   assert.match(lastExpr, /div\.card/)
   assert.match(lastExpr, /a@href/)
-  assert.match(lastExpr, /const offset = 1/)
-  assert.match(lastExpr, /const limit = 1/)
+  assert.match(lastExpr, /const windowSkip = 1/)
+  assert.match(lastExpr, /const windowTake = 1/)
   await scrapePageOperation(p, sid, { item: 'div.card', fields: [{ name: 'title', selector: 'h3' }], limit: 0 })
-  assert.match(lastExpr, /const limit = 0/, 'limit zero stays zero so a caller can count matches without rows')
+  assert.match(lastExpr, /const windowTake = 0/, 'limit zero stays zero so a caller can count matches without rows')
   await p.close(sid)
 })
 
