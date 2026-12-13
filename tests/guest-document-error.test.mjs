@@ -85,7 +85,7 @@ for (const legacy of [false, true]) test(`browser-like login GET preserves the u
     assert.equal(result.headers['alt-svc'], undefined); assert.equal(result.headers.upgrade, undefined)
     app.setJar(loadGuestCookies(directory))
   }
-  assert.equal(forwarded.length, legacy ? 2 : 3)
+  assert.equal(forwarded.length, 2)
   assert.equal(app.bodyReads(), 0)
   assert.deepEqual(app.errors, [])
   for (const call of forwarded) {
@@ -100,7 +100,7 @@ for (const legacy of [false, true]) test(`browser-like login GET preserves the u
     assert.doesNotMatch(call.headers.get('cookie') ?? '', /DSH_AUTH|app-secret/u)
   }
   const logins = forwarded.filter(call => call.url === target)
-  assert.equal(logins[0].headers.get('cookie'), legacy ? 'express:sess=legacy-session' : 'express:sess=server-session')
+  assert.equal(logins[0].headers.get('cookie'), legacy ? 'express:sess=legacy-session' : null)
   assert.equal(logins[1].headers.get('cookie'), 'express:sess=server-session')
 })
 
@@ -119,7 +119,7 @@ for (const mode of ['connect', 'probe', 'body', 'unknown']) test(`top-level ${mo
   assert.match(result.headers['content-security-policy'], /^sandbox allow-scripts allow-forms allow-downloads [^;]*;/u)
   assert.match(result.body, /Page unavailable/u); assert.match(result.body, /data-dsh-guest-runtime/u)
   assert.match(result.body, /dsh\.browser\.guest\.navigation/u)
-  assert.match(result.body, mode === 'body' ? /upstream response failed/u : /upstream request failed/u)
+  assert.match(result.body, mode === 'body' || mode === 'probe' ? /upstream response failed/u : /upstream request failed/u)
   if (mode !== 'unknown') assert.match(result.body, /ECONNRESET/u)
   assert.doesNotMatch(result.body, /secret-token|sensitive upstream endpoint|SECRET_TOKEN|DSH_AUTH|app-secret/u)
   assert.equal(app.bodyReads(), 0); assert.deepEqual(app.errors, [])

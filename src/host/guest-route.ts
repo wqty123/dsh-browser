@@ -625,6 +625,7 @@ export async function handleGuest(
   // sites that never challenge anyone. The anti-bot retry below still warms the root reactively when a
   // challenge page actually arrives, so a cooperative site costs exactly one upstream request.
   let upstream: Response
+  let upstreamReceived = false
   let upstreamCapture: CapturedBody | undefined
   try {
     let body: Buffer | undefined
@@ -652,6 +653,7 @@ export async function handleGuest(
       body = Buffer.concat(chunks)
     }
     upstream = await fetchTarget(target, { method, headers, body: body as BodyInit | undefined, redirect: 'manual' })
+    upstreamReceived = true
     cookieJar.setCookies(target, upstream.headers.getSetCookie?.() ?? [])
     // Anti-bot interception recognition plus one retry (the classifier is shared with in-page detection in
     // `browser/anti-bot.ts`): sites (Baidu `/s?wd=…`) return “security verification” when there is no trace
@@ -677,7 +679,7 @@ export async function handleGuest(
       }
     }
   } catch (error) {
-    failUpstream(error instanceof UnsafeGuestTargetError ? 'target' : 'request', error)
+    failUpstream(error instanceof UnsafeGuestTargetError ? 'target' : upstreamReceived ? 'response' : 'request', error)
     return
   }
   try {

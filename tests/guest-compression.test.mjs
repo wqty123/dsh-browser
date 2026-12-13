@@ -160,13 +160,12 @@ test('small compressed HTML is decoded once and rewritten', async () => {
   assert.equal(result.headers['content-encoding'], undefined)
 })
 
-test('compressed HTML over the rewrite limit passes through instead of being rewritten', async () => {
+test('compressed HTML over the former rewrite limit streams through rewriting', async () => {
   const result = await call(guestPath('https://zip.example/gzip-large'))
   assert.equal(result.status, 200)
-  assert.equal(result.body, compressedLargeHtml.replace(policyMeta, ''))
-  assert.equal(result.body.includes('<meta'), false)
-  assert.equal(result.body.includes(GUEST_ROUTE), false)
-  assert.equal(result.body.includes('dsh-guest-runtime'), false)
+  assert.ok(result.body.includes(guestPath('https://zip.example/raw')))
+  assert.match(result.body, /dsh-guest-runtime/u)
+  assert.equal(result.body.includes('Content-Security-Policy'), false)
 })
 
 test('a probed HTML download preserves non-UTF-8 bytes exactly', async () => {
@@ -232,7 +231,7 @@ test('oversized compressed HTML reaches the guest before the upstream body finis
   try {
     const first = await firstChunk
     assert.equal(ended, false)
-    assert.match(first, /<html><head><\/head><body>/u)
+    assert.match(first, /<html><head><script data-dsh-guest-runtime="1">/u)
     assert.equal(first.includes('Content-Security-Policy'), false)
   } finally {
     finishStreamedLarge?.()
@@ -247,7 +246,7 @@ test('oversized decoded CSS streams unchanged instead of being buffered for rewr
   assert.equal(result.body.includes(GUEST_ROUTE), false)
 })
 
-test('redirects, HEAD responses, raw HTML subrequests and uncompressed large HTML keep their established behavior', async () => {
+test('redirects, HEAD responses and raw HTML subrequests keep their established behavior', async () => {
   const redirect = await call(guestPath('https://zip.example/redirect'))
   assert.equal(redirect.status, 302)
   assert.ok(String(redirect.headers.location).startsWith(GUEST_ROUTE))
@@ -259,7 +258,9 @@ test('redirects, HEAD responses, raw HTML subrequests and uncompressed large HTM
   assert.equal(subrequest.body, '<html><body><a href="/raw">zip</a></body></html>')
   const large = await call(guestPath('https://zip.example/large'))
   assert.equal(large.status, 200)
-  assert.equal(large.body, compressedLargeHtml.replace(policyMeta, ''))
+  assert.ok(large.body.includes(guestPath('https://zip.example/raw')))
+  assert.match(large.body, /dsh-guest-runtime/u)
+  assert.equal(large.body.includes('Content-Security-Policy'), false)
 })
 
 test('rich compressed HTML exercises link, srcset, style, download and raw-text rewriting branches', async () => {
@@ -287,7 +288,7 @@ test('HTML-like non-document types probed for challenges stay byte-for-byte lite
   assert.equal(result.body, policyMeta + '<b>literal markup</b>')
 })
 
-test('an expired warm-root suppression is evicted instead of suppressing forever', async () => {
+test('cooperative deep links never warm the root, even after prior visits', async () => {
   const before = forwarded.length
   const realNow = Date.now
   let offset = 0
@@ -301,16 +302,16 @@ test('an expired warm-root suppression is evicted instead of suppressing forever
     Date.now = realNow
   }
   assert.deepEqual(forwarded.slice(before).map(item => item.target), [
-    'https://expiry.example/', 'https://expiry.example/first', 'https://expiry.example/second',
-    'https://expiry.example/', 'https://expiry.example/third',
+    'https://expiry.example/first', 'https://expiry.example/second', 'https://expiry.example/third',
   ])
 })
 
-test('warm-root suppression is capped instead of retaining every origin', async () => {
+test('deep links across many origins never warm their roots', async () => {
+  const before = forwarded.length
   await call(guestPath('https://cap-0.example/first'))
   for (let index = 1; index <= 256; index++) await call(guestPath(`https://cap-${index}.example/first`))
   await call(guestPath('https://cap-0.example/again'))
-  assert.equal(forwarded.filter(item => item.target === 'https://cap-0.example/').length, 2)
+  assert.equal(forwarded.slice(before).filter(item => new URL(item.target).pathname === '/').length, 0)
 })
 
 test('a failed probed fragment stream closes the partial response instead of writing a second header block', async () => {
