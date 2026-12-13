@@ -1,7 +1,7 @@
 {
   "largeFiles": {
     "src/browser/types.ts": 1027,
-    "tests/tool-layer-passthrough.test.mjs": 1077
+    "tests/tool-layer-passthrough.test.mjs": 1080
   },
   "cjkFiles": {
     "CHANGELOG.md": 60815,

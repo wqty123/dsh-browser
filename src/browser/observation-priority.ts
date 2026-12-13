@@ -50,68 +50,65 @@ function __dshObsClimb(el) {
   const chrome = landmark !== null && landmark !== 'main' && landmark !== 'dialog' && !inMainDialog
   return { landmark: landmark || 'other', chrome }
 }
-function __dshObsClip(el, rect) {
-  // Intersect an element's box with the clip boxes of its scroll/clipping ancestors.
-  // getBoundingClientRect is layout geometry only: a control inside an overflow-hidden
-  // container scrolled out of view keeps a perfectly visible-looking rectangle, so
-  // viewport classification and visibility filtering must measure the clipped box.
-  // Clipping follows the containing-block chain, not the raw ancestor chain. An
-  // overflow ancestor clips a positioned control only when the control's containing
-  // block is that ancestor or one of its descendants: ancestors below the containing
-  // block do not clip (the control renders outside them), the containing block itself
-  // does, and scroll containers above it still do because the whole containing block
-  // moves inside them. A fixed control's containing block is the viewport unless an
-  // ancestor establishes one through transform/filter/perspective (or will-change
-  // promising one of them), in which case the same chain rule applies.
-  const elPosition = getComputedStyle(el).position
-  let belowBlock = elPosition === 'absolute' || elPosition === 'fixed'
-  let x1 = rect.x
-  let y1 = rect.y
-  let x2 = rect.x + rect.width
-  let y2 = rect.y + rect.height
+function __dshObsClipStep(node, box) {
+  // Intersect the box with one ancestor's clip rectangles, per axis. Computed overflow
+  // values already reflect the visible-to-auto upgrade, so a genuinely visible axis
+  // (only possible beside 'clip') must not clip. The padding box is what clips, but the
+  // border width is small enough that the border box only overestimates by a few px.
+  const style = getComputedStyle(node)
+  const ox = style.overflowX
+  const oy = style.overflowY
+  if (ox === 'visible' && oy === 'visible') return
+  const clip = node.getBoundingClientRect()
+  if (ox !== 'visible') {
+    if (box[0] < clip.x) box[0] = clip.x
+    if (box[2] > clip.x + clip.width) box[2] = clip.x + clip.width
+  }
+  if (oy !== 'visible') {
+    if (box[1] < clip.y) box[1] = clip.y
+    if (box[3] > clip.y + clip.height) box[3] = clip.y + clip.height
+  }
+}
+function __dshObsClipChain(el, box, depth) {
+  // Overflow clipping propagates along the containing-block chain, not the DOM chain:
+  // an ancestor clips a positioned control only when the control's containing block is
+  // that ancestor or one of its descendants. So ancestors below the containing block
+  // are skipped, and once the chain passes through a positioned ancestor the clipping
+  // above it is decided by that ancestor's own chain — a control inside a fixed panel
+  // escapes an outer overflow wrapper exactly like the panel itself does.
+  if (!el || depth > 100) return
+  const pos = getComputedStyle(el).position
+  const positioned = pos === 'absolute' || pos === 'fixed'
   let node = el.parentElement
   if (!node) {
     const root = typeof el.getRootNode === 'function' ? el.getRootNode() : null
     node = root && root.nodeType === 11 ? root.host : null
   }
-  for (let depth = 0; node && depth < 100; depth += 1) {
-    const style = getComputedStyle(node)
-    if (belowBlock) {
-      const establishes = elPosition === 'fixed'
-        ? style.transform !== 'none' || style.filter !== 'none' || style.perspective !== 'none'
+  for (let step = 0; node && step < 100; step += 1) {
+    const tag = node.tagName
+    if (tag !== 'BODY' && tag !== 'HTML') {
+      // The root scroller is the viewport: overflow on body/html propagates there
+      // instead of clipping at the body box, and the viewport intersection test
+      // already covers it.
+      const style = getComputedStyle(node)
+      if (positioned) {
+        const establishes = (pos === 'absolute' && style.position !== 'static')
+          || style.transform !== 'none' || style.filter !== 'none' || style.perspective !== 'none'
           || /transform|filter|perspective/.test(style.willChange || '')
-        : style.position !== 'static'
-      if (establishes) {
-        // The containing block itself still clips; only ancestors below it are skipped.
-        belowBlock = false
+        if (establishes) {
+          // The containing block itself still clips, and whatever clips it clips the
+          // control too — which is the block's own chain problem, not this one's.
+          __dshObsClipStep(node, box)
+          __dshObsClipChain(node, box, depth + step + 1)
+          return
+        }
       } else {
-        let skip = node.parentElement
-        if (!skip) {
-          const skipRoot = typeof node.getRootNode === 'function' ? node.getRootNode() : null
-          skip = skipRoot && skipRoot.nodeType === 11 ? skipRoot.host : null
+        __dshObsClipStep(node, box)
+        const nodePos = style.position
+        if (nodePos === 'absolute' || nodePos === 'fixed') {
+          __dshObsClipChain(node, box, depth + step + 1)
+          return
         }
-        node = skip
-        continue
-      }
-    }
-    {
-      const ox = style.overflowX
-      const oy = style.overflowY
-      if (ox !== 'visible' || oy !== 'visible') {
-        const clip = node.getBoundingClientRect()
-        // Overflow clipping applies inside the padding box; the border width is small
-        // enough that using the border box here only overestimates the clip by a few px.
-        // The axes are independent: computed values already reflect the visible-to-auto
-        // upgrade, so a genuinely visible axis (only possible beside 'clip') must not clip.
-        if (ox !== 'visible') {
-          if (x1 < clip.x) x1 = clip.x
-          if (x2 > clip.x + clip.width) x2 = clip.x + clip.width
-        }
-        if (oy !== 'visible') {
-          if (y1 < clip.y) y1 = clip.y
-          if (y2 > clip.y + clip.height) y2 = clip.y + clip.height
-        }
-        if (x2 - x1 <= 0 || y2 - y1 <= 0) return { x: x1, y: y1, width: 0, height: 0 }
       }
     }
     let parent = node.parentElement
@@ -121,7 +118,18 @@ function __dshObsClip(el, rect) {
     }
     node = parent
   }
-  return { x: x1, y: y1, width: Math.max(0, x2 - x1), height: Math.max(0, y2 - y1) }
+}
+function __dshObsClip(el, rect) {
+  // Intersect an element's box with the clip boxes along its containing-block chain.
+  // getBoundingClientRect is layout geometry only: a control inside an overflow-hidden
+  // container scrolled out of view keeps a perfectly visible-looking rectangle, so
+  // viewport classification and visibility filtering must measure the clipped box.
+  const box = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height]
+  __dshObsClipChain(el, box, 0)
+  const width = box[2] - box[0]
+  const height = box[3] - box[1]
+  if (width <= 0 || height <= 0) return { x: box[0], y: box[1], width: 0, height: 0 }
+  return { x: box[0], y: box[1], width, height }
 }
 function __dshObsViewport(a, vw, vh) {
   const inView = a.w > 0 && a.h > 0 && a.x < vw && a.x + a.w > 0 && a.y < vh && a.y + a.h > 0

@@ -234,6 +234,14 @@ test('snapshot viewportOnly in real Chromium respects containing-block and per-a
     </div>
     <div style="will-change:transform;overflow:hidden;height:40px;width:200px;position:absolute;top:520px;left:0">
       <button style="position:fixed;top:50px;left:5px;width:100px;height:20px;padding:0">willchange clipped</button>
+    </div>
+    <div style="overflow:hidden;height:30px;width:200px;position:absolute;top:300px;left:300px">
+      <div style="position:fixed;top:340px;left:300px;width:150px;height:60px">
+        <button style="width:100px;height:20px;padding:0">panel escape</button>
+      </div>
+    </div>
+    <div style="transform:translateX(0);overflow:hidden;height:40px;width:150px;position:absolute;top:100px;left:300px">
+      <button style="position:absolute;top:60px;left:5px;width:100px;height:20px;padding:0">transform clipped</button>
     </div>`
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const chrome = await chromiumPage(t)
@@ -246,6 +254,12 @@ test('snapshot viewportOnly in real Chromium respects containing-block and per-a
   assert.ok(labels.includes('abs escape'), `an absolute control escapes overflow ancestors below its containing block (got ${labels.join(',')})`)
   assert.ok(!labels.includes('outer clipped'), 'a scroll container above the containing block still clips the control')
   assert.ok(!labels.includes('willchange clipped'), 'a will-change containing block clips its fixed control')
+  assert.ok(labels.includes('panel escape'), `a control inside a fixed panel escapes the outer overflow wrapper (got ${labels.join(',')})`)
+  assert.ok(!labels.includes('transform clipped'), 'a static transform container is the containing block and clips its absolute control')
+  await chrome.evaluate('document.body.style.overflow = "hidden"; true')
+  const rooted = await chrome.evaluate(script)
+  const rootedLabels = rooted.elements.map(el => el.label)
+  assert.ok(rootedLabels.includes('panel escape'), 'body overflow propagates to the viewport instead of clipping at the body box')
 })
 
 test('a11y in real Chromium prioritizes viewport nodes and computes selector chains for the selected only', { skip: CHROME_SKIP }, async t => {
