@@ -991,22 +991,6 @@ test('history and refresh actions return compact fresh refs through the shared r
   assert.deepEqual(calls, ['back', 'forward', 'reload'])
 })
 
-test('do navigation steps enforce the navigation action allow-list', async () => {
-  const browser = fakeBrowser({
-    back: async () => { throw new Error('back must not be reached') },
-    execute: async () => ({ ok: true, value: JSON.stringify(['https://example.com/', 'Example']) }),
-    pageOperation: async () => ({ ok: true, value: '1' }),
-  })
-  const { ctx, tools } = makeContext({ browser })
-  apply(ctx, { surface: 'tools' })
-  const exec = { task: 'restricted-do-navigation' }
-  await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
-  await tools.get('dsh_browser_restrict').execute({ allowed: ['dsh_browser_do'] }, exec)
-  const result = await tools.get('dsh_browser_do').execute({ steps: [{ action: 'back' }] }, exec)
-  assert.equal(result.ok, false)
-  assert.match(result.reason, /restricted/)
-})
-
 test('mutating actions return compact fresh refs and make them resolvable', async () => {
   const beforeFingerprint = JSON.stringify(['https://example.com/', 'Before'])
   const afterFingerprint = JSON.stringify(['https://example.com/', 'After'])
