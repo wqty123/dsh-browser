@@ -623,41 +623,59 @@ export abstract class ProviderCore {
   }
 
   /**
-   * Measure the cumulative top-document viewport offset of one OOPIF target. `DOM.getFrameOwner`
-   * resolves the owner element in the immediate containing renderer, and `DOM.getBoxModel` gives
-   * its box in that renderer's viewport coordinates; nested OOPIFs compose recursively.
+   * Resolve one OOPIF's owner element and measure its box in the immediate containing
+   * renderer. Interaction uses the owner identity for coverage checks; observation uses the
+   * geometry to compose top-document coordinates.
    */
-  protected async cdpFrameOffset(tab: Tab, targetId: string, depth = 0): Promise<{ x: number; y: number; width: number; height: number; clipX?: number; clipY?: number; clipWidth?: number; clipHeight?: number }> {
-    if (depth > 10) throw new Error('cdp frame ancestry cycle')
+  protected async cdpFrameOwnerGeometry(tab: Tab, targetId: string): Promise<{
+    readonly context: CdpFrameContext
+    readonly ownerTargetId?: string
+    readonly backendNodeId: number
+    readonly x: number
+    readonly y: number
+    readonly width: number
+    readonly height: number
+  }> {
     const contexts = await this.cdpFrameContexts(tab)
     const context = contexts.find(candidate => candidate.targetId === targetId)
     if (context === undefined) throw new BrowserError('browser: frame target detached', 'BROWSER_STALE_REF')
-    const ownerTarget = context.parentTargetId !== undefined && contexts.some(candidate => candidate.targetId === context.parentTargetId)
+    const ownerTargetId = context.parentTargetId !== undefined && contexts.some(candidate => candidate.targetId === context.parentTargetId)
       ? context.parentTargetId
       : undefined
-    const ownerAnswer = ownerTarget === undefined
-      ? await tab.handle.sendCommand('DOM.getFrameOwner', { frameId: context.frameId }, { present: false, initialize: false })
-      : await this.sendCdpFrameCommand(tab, ownerTarget, 'DOM.getFrameOwner', { frameId: context.frameId }, { present: false, initialize: false })
+    const send = async (method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => ownerTargetId === undefined
+      ? await tab.handle.sendCommand(method, params, { present: false, initialize: false })
+      : await this.sendCdpFrameCommand(tab, ownerTargetId, method, params, { present: false, initialize: false })
+    const ownerAnswer = await send('DOM.getFrameOwner', { frameId: context.frameId })
     const backendNodeId = Number(ownerAnswer.backendNodeId)
     if (!Number.isFinite(backendNodeId)) throw new BrowserError('browser: frame owner unavailable', 'BROWSER_STALE_REF')
-    const sendBox = async (): Promise<Record<string, unknown>> => ownerTarget === undefined
-      ? await tab.handle.sendCommand('DOM.getBoxModel', { backendNodeId }, { present: false, initialize: false })
-      : await this.sendCdpFrameCommand(tab, ownerTarget, 'DOM.getBoxModel', { backendNodeId }, { present: false, initialize: false })
-    const boxAnswer = await sendBox()
+    const boxAnswer = await send('DOM.getBoxModel', { backendNodeId })
     const model = boxAnswer.model as { content?: unknown } | undefined
     const content = Array.isArray(model?.content) ? model.content as number[] : []
     if (content.length < 8) throw new BrowserError('browser: frame owner has no box', 'BROWSER_STALE_REF')
     const xs = [content[0], content[2], content[4], content[6]].filter(Number.isFinite)
     const ys = [content[1], content[3], content[5], content[7]].filter(Number.isFinite)
     if (xs.length < 4 || ys.length < 4) throw new BrowserError('browser: frame owner box invalid', 'BROWSER_STALE_REF')
-    const local = {
+    return {
+      context,
+      ...ownerTargetId !== undefined ? { ownerTargetId } : {},
+      backendNodeId,
       x: Math.min(...xs),
       y: Math.min(...ys),
       width: Math.max(...xs) - Math.min(...xs),
       height: Math.max(...ys) - Math.min(...ys),
     }
-    if (ownerTarget === undefined) return { ...local, clipX: local.x, clipY: local.y, clipWidth: local.width, clipHeight: local.height }
-    const parent = await this.cdpFrameOffset(tab, ownerTarget, depth + 1)
+  }
+
+  /**
+   * Measure the cumulative top-document viewport offset of one OOPIF target, intersecting the
+   * visible clip with every ancestor frame's clip.
+   */
+  protected async cdpFrameOffset(tab: Tab, targetId: string, depth = 0): Promise<{ x: number; y: number; width: number; height: number; clipX?: number; clipY?: number; clipWidth?: number; clipHeight?: number }> {
+    if (depth > 10) throw new Error('cdp frame ancestry cycle')
+    const owner = await this.cdpFrameOwnerGeometry(tab, targetId)
+    const local = { x: owner.x, y: owner.y, width: owner.width, height: owner.height }
+    if (owner.ownerTargetId === undefined) return { ...local, clipX: local.x, clipY: local.y, clipWidth: local.width, clipHeight: local.height }
+    const parent = await this.cdpFrameOffset(tab, owner.ownerTargetId, depth + 1)
     const x = local.x + parent.x
     const y = local.y + parent.y
     const parentClipX = parent.clipX ?? parent.x

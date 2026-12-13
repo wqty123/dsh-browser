@@ -19,7 +19,18 @@ import { getValuePageOperation, type GetValueOperationHost } from './provider-ge
 import { classifyReadbackMismatch } from './readback-classification.ts'
 import { networkHistoryOperation } from './provider-network-history.ts'
 import { buildTargetScript as buildCdpTargetScript, evaluateTargetExpression as evaluateCdpTargetExpression, runTargetScript as runCdpTargetScript, type TargetScript, type TargetScriptHost } from './provider-target-script.ts'
+import { assertCdpFrameClickUncovered, trustedMouseHover, type FrameInputHost } from './provider-frame-input.ts'
 export abstract class ProviderInteraction extends ProviderObservation {
+  private frameInputHost(): FrameInputHost {
+    return {
+      session: id => this.session(id),
+      present: (session, signal) => this.present(session, signal),
+      markAgentInput: (handle, kind, signal) => this.markAgentInput(handle, kind, signal),
+      frameOwnerGeometry: (tab, targetId) => this.cdpFrameOwnerGeometry(tab, targetId),
+      sendFrameCommand: (tab, targetId, method, params, options) => this.sendCdpFrameCommand(tab, targetId, method, params, options),
+    }
+  }
+
   private targetScriptHost(): TargetScriptHost {
     return {
       sendFrameCommand: (tab, targetId, method, params) => this.sendCdpFrameCommand(tab, targetId, method, params),
@@ -167,27 +178,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
     return result
   }
 
-  /** Move the trusted pointer without pressing; Chromium routes the hover into OOPIFs itself. */
-  private async trustedHover(
-    session: BrowserSessionId,
-    request: { readonly x: number; readonly y: number },
-    signal?: AbortSignal,
-  ): Promise<BrowserExecuteResult> {
-    const x = Number(request.x)
-    const y = Number(request.y)
-    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) {
-      throw new BrowserError('browser: hover coordinates must be finite nonnegative viewport pixels', 'BROWSER_POINTER_INVALID')
-    }
-    const s = this.session(session)
-    const handle = await this.present(s, signal)
-    await this.markAgentInput(handle, 'mouse', signal)
-    await withTimeout(
-      handle.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 } satisfies CdpMouseParams),
-      PROVIDER_TIMEOUTS.interaction,
-      signal,
-      'browser: hover input timed out',
-    )
-    return { ok: true, value: { x, y } }
+  private async trustedHover(session: BrowserSessionId, request: { readonly x: number; readonly y: number }, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    return await trustedMouseHover(this.frameInputHost(), session, request, signal)
   }
 
   /** Run one continuous trusted-pointer operation without falling back to synthetic page events. */
@@ -447,7 +439,9 @@ export abstract class ProviderInteraction extends ProviderObservation {
       x = Number(out.x)
       y = Number(out.y)
       if (request.target.frameTargetId !== undefined) {
-        const offset = await this.cdpFrameOffset(this.activeTab(s), request.target.frameTargetId)
+        const tab = this.activeTab(s)
+        await assertCdpFrameClickUncovered(this.frameInputHost(), tab, request.target.frameTargetId, x, y)
+        const offset = await this.cdpFrameOffset(tab, request.target.frameTargetId)
         x += Math.round(offset.x)
         y += Math.round(offset.y)
       }
