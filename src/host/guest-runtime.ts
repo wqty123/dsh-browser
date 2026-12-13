@@ -278,7 +278,21 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       },
     });
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = String(node.data || '').toLowerCase();
+      const raw = String(node.data || '');
+      let text = '';
+      const starts = [];
+      const ends = [];
+      for (let at = 0; at < raw.length;) {
+        const character = String.fromCodePoint(raw.codePointAt(at));
+        const folded = character.toLowerCase();
+        for (let offset = 0; offset < folded.length; offset++) {
+          starts[text.length + offset] = at;
+          ends[text.length + offset + 1] = at + character.length;
+        }
+        text += folded;
+        at += character.length;
+      }
+      starts[text.length] = raw.length;
       let at = 0;
       while (at <= text.length) {
         const index = text.indexOf(needle, at);
@@ -286,8 +300,8 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         matches += 1;
         if (ranges.length < 1000) {
           const range = document.createRange();
-          range.setStart(node, index);
-          range.setEnd(node, index + needle.length);
+          range.setStart(node, starts[index] ?? 0);
+          range.setEnd(node, ends[index + needle.length] ?? raw.length);
           ranges.push(range);
         }
         at = index + Math.max(1, needle.length);
