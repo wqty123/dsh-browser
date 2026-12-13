@@ -183,6 +183,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
           method,
           params,
           ...options?.deadline === undefined ? {} : { deadline: options.deadline },
+          ...options?.sessionId !== undefined ? { sessionId: options.sessionId } : {},
         }, operationMs + BRIDGE_REPLY_GRACE_MS)
         if (answer.ok !== true) {
           const message = `dsh-builtin-browser: sidebar command failed: ${String(answer.error)}`

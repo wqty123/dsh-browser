@@ -57,7 +57,9 @@ declare module 'electron' {
     readonly id: number
     readonly debugger: WebContentsDebugger
     readonly session: Session
-    close(): void
+    close(options?: { waitForBeforeUnload?: boolean }): void
+    isDestroyed(): boolean
+    forcefullyCrashRenderer(): void
     downloadURL(url: string): void
     capturePage(): Promise<NativeImage>
     loadURL(url: string): Promise<void>
@@ -66,7 +68,7 @@ declare module 'electron' {
     focus(): void
     isFocused(): boolean
     executeJavaScript(code: string): Promise<unknown>
-    setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' } | { action: 'allow' }): void
+    setWindowOpenHandler(handler: (details: { url: string; features?: string; frameName?: string; disposition?: string }) => { action: 'deny' } | { action: 'allow'; outlivesOpener?: boolean; overrideBrowserWindowOptions?: Record<string, unknown> }): void
     getTitle(): string
     getURL(): string
     on(event: 'ipc-message', listener: (event: unknown, channel: string, ...args: unknown[]) => void): this
@@ -75,7 +77,8 @@ declare module 'electron' {
     // events go only to the focused webContents (electron#28163). `input` is
     // the raw input event; only its `type` is consumed here.
     on(event: 'input-event', listener: (event: unknown, input: { type: string }) => void): this
-    on(event: 'page-title-updated' | 'did-navigate' | 'did-navigate-in-page' | 'dom-ready', listener: (event: unknown, ...args: unknown[]) => void): this
+    on(event: 'page-title-updated' | 'did-navigate' | 'did-navigate-in-page' | 'dom-ready' | 'did-fail-load' | 'render-process-gone' | 'unresponsive' | 'will-prevent-unload' | 'destroyed' | 'will-navigate' | 'did-create-window', listener: (event: unknown, ...args: unknown[]) => void): this
+    on(event: string, listener: (event: unknown, ...args: unknown[]) => void): this
   }
   export interface WebContentsView {
     readonly webContents: WebContents
@@ -115,6 +118,7 @@ declare module 'electron' {
     setFocusable(focusable: boolean): void
     on(event: 'closed', listener: () => void): this
     on(event: 'resize', listener: () => void): this
+    on(event: 'close', listener: (event: { preventDefault(): void }) => void): this
     on(event: 'focus', listener: () => void): this
     off(event: 'closed', listener: () => void): this
     off(event: 'resize', listener: () => void): this
@@ -126,6 +130,7 @@ declare module 'electron' {
       appendSwitch(name: string, value?: string): void
     }
     on(event: 'web-contents-created', listener: (event: unknown, contents: WebContents) => void): void
+    on(event: 'certificate-error', listener: (event: { preventDefault(): void }, contents: WebContents, url: string, error: string, certificate: unknown, callback: (trusted: boolean) => void, isMainFrame?: boolean) => void): void
     quit(): void
     whenReady(): Promise<void>
     exit(code?: number): void
@@ -135,6 +140,14 @@ declare module 'electron' {
   export const session: { readonly defaultSession: Session }
   export const net: {
     request(options: Record<string, unknown>): unknown
+  }
+
+  export const dialog: {
+    showMessageBoxSync(window: unknown, options: Record<string, unknown>): number
+    showMessageBox(window: unknown, options: Record<string, unknown>): Promise<{ response: number }>
+  }
+  export const shell: {
+    openExternal(url: string): Promise<void>
   }
   export const Menu: {
     buildFromTemplate(template: Array<{ type?: 'separator'; role?: string; label?: string; id?: string; click?: () => void }>): { popup(): void }

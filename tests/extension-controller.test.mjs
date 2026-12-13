@@ -325,3 +325,39 @@ test('metadata-only cookie inspection is narrow and strips names and values', as
   assert.deepEqual(sent, { urls: ['https://example.test/'] })
   assert.equal(JSON.stringify(result).includes('secret'), false)
 })
+
+test('flattened iframe sessions from auto-attach satisfy scoped frame attachment without Target escape', async () => {
+  const { controller, calls } = fake(), { lease } = await create(controller)
+  await controller.event({ tabId: 2 }, 'Target.attachedToTarget', {
+    sessionId: 'frame-session',
+    targetInfo: { type: 'iframe', targetId: 'frame-target' },
+  })
+  assert.deepEqual(await cdp(controller, lease, 'Target.attachToTarget', { targetId: 'frame-target', flatten: true }), { sessionId: 'frame-session' })
+  assert.equal(calls.some(([method]) => method === 'Target.attachToTarget'), false)
+  await controller.event({ tabId: 2 }, 'Target.detachedFromTarget', { targetId: 'frame-target', sessionId: 'frame-session' })
+  await assert.rejects(cdp(controller, lease, 'Target.attachToTarget', { targetId: 'frame-target', flatten: true }), /flattened iframe session/)
+})
+
+test('quiet tab switching clears stale frame sessions and re-enables flattened auto-attach', async () => {
+  const h = fake()
+  const { lease: leaseTwo } = await create(h.controller)
+  const { lease: leaseOne } = await h.controller.request({ kind: 'attach', scope: 'task/session', view: 'task/session/tab', tabId: 1 })
+  await cdp(h.controller, leaseTwo, 'Runtime.evaluate', { expression: '1' })
+  await h.controller.event({ tabId: 2 }, 'Target.attachedToTarget', {
+    sessionId: 'old-frame-session',
+    targetInfo: { type: 'iframe', targetId: 'frame-target' },
+  })
+  assert.deepEqual(await cdp(h.controller, leaseTwo, 'Target.attachToTarget', { targetId: 'frame-target', flatten: true }), { sessionId: 'old-frame-session' })
+  await cdp(h.controller, leaseOne, 'Runtime.evaluate', { expression: '1' })
+  await cdp(h.controller, leaseTwo, 'Runtime.evaluate', { expression: '1' })
+  const leaseTwoState = h.controller.tabLeases.get(2)
+  assert.equal(leaseTwoState.frameSessions.has('frame-target'), false)
+  const autoAttach = h.calls.filter(([method]) => method === 'Target.setAutoAttach')
+  assert.equal(autoAttach.at(-1)[1].tabId, 2)
+  assert.ok(autoAttach.length >= 3)
+  await h.controller.event({ tabId: 2 }, 'Target.attachedToTarget', {
+    sessionId: 'new-frame-session',
+    targetInfo: { type: 'iframe', targetId: 'frame-target' },
+  })
+  assert.deepEqual(await cdp(h.controller, leaseTwo, 'Target.attachToTarget', { targetId: 'frame-target', flatten: true }), { sessionId: 'new-frame-session' })
+})

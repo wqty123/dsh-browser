@@ -6,7 +6,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { assertAllowed, agentOf, taskKey, ensureSession, type ToolScope, type ToolDefinition } from './state.ts'
 import { effectProperties, pageFingerprint, effectText } from './probe-client.ts'
-import { resolveTargetRef } from './refs.ts'
+import { resolveTargetRef, targetInternalFields } from './refs.ts'
 import { interactionEffect } from './interaction-effect.ts'
 import { selectAutocompleteSuggestion } from './autocomplete.ts'
 import { codedError } from './errors.ts'
@@ -121,6 +121,9 @@ export function inputTool(scope: ToolScope): ToolDefinition {
             const resolved = await resolveTargetRef(browser as never, state, key, session, { ref: f.ref }, exec.signal, 'dsh_browser_input')
             if (resolved?.by === 'css') selector = resolved.value
             else if (resolved !== undefined) label = resolved.value
+            if (resolved?.frameTargetId !== undefined || resolved?.backendNodeId !== undefined) {
+              throw codedError('dsh_browser_input:invalid_target: batch fill cannot cite a cross-origin frame or closed-shadow ref yet; fill that field with a separate target+value call', 'BROWSER_INPUT_INVALID_TARGET', 'invalid_target')
+            }
             rootIndex = resolved?.rootIndex
             occurrenceIndex = resolved?.index
           }
@@ -152,7 +155,7 @@ export function inputTool(scope: ToolScope): ToolDefinition {
         by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
         value: target.value,
         ...index !== undefined ? { index } : {},
-        ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
+        ...targetInternalFields(target),
       }
       if (mode === 'clear') {
         if (args.submit === true || args.selectSuggestion !== undefined || args.checked !== undefined || explicitSelect) throw codedError('dsh_browser_input:invalid_input: mode clear only takes a target; submit, selectSuggestion, checked, and option matchers do not apply', 'BROWSER_INPUT_INVALID_INPUT', 'invalid_input')

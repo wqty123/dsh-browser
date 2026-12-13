@@ -51,6 +51,7 @@ export class ExtensionController {
       if (validScope(lease.id) && validScope(lease.scope) && validScope(lease.view) && Number.isInteger(lease.tabId)) {
         lease.notices = Array.isArray(lease.notices) ? lease.notices : []
         lease.blockingNotices = Array.isArray(lease.blockingNotices) ? lease.blockingNotices : []
+        lease.frameSessions = new Map()
         this.leases.set(lease.id, lease); this.tabLeases.set(lease.tabId, lease)
       }
     }
@@ -80,6 +81,7 @@ export class ExtensionController {
     this.expectedDetach.add(tabId)
     try { await this.api.debugger.detach({ tabId }) }
     finally { this.expectedDetach.delete(tabId) }
+    this.tabLeases.get(tabId)?.frameSessions?.clear()
     this.active = undefined
     this.activeReady = false
     await this.api.alarms?.clear(DEBUGGER_IDLE_ALARM)
@@ -107,6 +109,10 @@ export class ExtensionController {
         await this.api.debugger.sendCommand({ tabId: lease.tabId }, 'Page.addScriptToEvaluateOnNewDocument', { source: permissionGuard })
         await this.api.debugger.sendCommand({ tabId: lease.tabId }, 'Runtime.evaluate', { expression: permissionGuard })
       }
+      // Auto-attach belongs to one debugger attachment. Re-establish it after every quiet-mode
+      // tab switch so flattened OOPIF sessions are reported again; unsupported Target-domain
+      // carriers keep the provider's explicit graceful fallback.
+      await this.api.debugger.sendCommand({ tabId: lease.tabId }, 'Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => {})
       if (generation !== this.generation || !this.leases.has(lease.id)) throw Error('connection released')
       this.activeReady = true
     } catch (error) {
@@ -142,6 +148,15 @@ export class ExtensionController {
   async event(source, method, params = {}) {
     const lease = this.tabLeases.get(source.tabId)
     if (!lease) return
+    if (method === 'Target.attachedToTarget' && params.targetInfo?.type === 'iframe' && typeof params.targetInfo.targetId === 'string' && typeof params.sessionId === 'string') {
+      lease.frameSessions?.set(params.targetInfo.targetId, params.sessionId)
+    }
+    if (method === 'Target.detachedFromTarget') {
+      if (typeof params.targetId === 'string') lease.frameSessions?.delete(params.targetId)
+      else if (typeof params.sessionId === 'string') {
+        for (const [targetId, sessionId] of lease.frameSessions ?? []) if (sessionId === params.sessionId) lease.frameSessions.delete(targetId)
+      }
+    }
     if (method === 'Page.javascriptDialogOpening') {
       try {
         await this.api.debugger.sendCommand(source, 'Page.handleJavaScriptDialog', { accept: false })
@@ -180,7 +195,7 @@ export class ExtensionController {
       const tab = await this.api.tabs.get(tabId)
       const url = tab.url || tab.pendingUrl || (this.created.get(tabId) === scope ? 'about:blank' : undefined)
       if (tab.incognito || !allowedUrl(url) || !allowedUrl(tab.pendingUrl || url)) throw Error('restricted/internal, extension and incognito pages are unavailable')
-      const lease = { id: crypto.randomUUID(), tabId, scope, view, notices: [], blockingNotices: [] }
+      const lease = { id: crypto.randomUUID(), tabId, scope, view, notices: [], blockingNotices: [], frameSessions: new Map() }
       this.leases.set(lease.id, lease); this.tabLeases.set(tabId, lease)
       try {
         await this.activate(lease)
@@ -251,6 +266,19 @@ export class ExtensionController {
     if (lease.blockingNotices?.length) throw Error(lease.blockingNotices.shift())
     let { method, params = {}, sessionId } = operation
     const metadataOnlyCookies = method === 'Network.getCookies' && params.metadataOnly === true
+    if (method === 'Target.attachToTarget' && params.flatten === true && typeof params.targetId === 'string') {
+      // chrome.debugger owns attachment lifetime and exposes flattened child sessions through
+      // Target.attachedToTarget events. Reusing one already-auto-attached iframe session gives the
+      // provider the same flattened command channel without opening unrestricted Target attachment.
+      const deadline = Date.now() + 2000
+      for (;;) {
+        const existing = lease.frameSessions?.get(params.targetId)
+        if (typeof existing === 'string') return { sessionId: existing }
+        if (Date.now() >= deadline) break
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      throw Error('flattened iframe session is unavailable in personal-browser quiet mode')
+    }
     if (typeof method !== 'string' || !DOMAINS.has(method.split('.')[0]) || DENIED.has(method)
       || /Cookies|Cookie/.test(method) && !metadataOnlyCookies || method.startsWith('Input.') && !method.startsWith('Input.dispatch') && method !== 'Input.insertText'
       || sessionId !== undefined && (typeof sessionId !== 'string' || sessionId.length > 128)

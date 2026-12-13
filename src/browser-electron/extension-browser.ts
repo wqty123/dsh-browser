@@ -130,9 +130,12 @@ export class ExtensionBrowserViewHost implements ElectronBrowserViewHost {
   createView(identity: BrowserTabWireId): ElectronViewHandle {
     const scope = sessionWireId(readTabHandle(identity))
     if (this.views.has(identity)) throw new Error('extension view already exists')
-    const handle: ElectronViewHandle = { id: identity, supportsCdpJpeg: true, sendCommand: async (method, params) => {
+    const handle: ElectronViewHandle = { id: identity, supportsCdpJpeg: true, sendCommand: async (method, params, options) => {
       const lease = await this.ensureLease(view)
-      return await this.client.request({ kind: 'cdp', scope, view: identity, lease: lease.lease, method, params }) as Record<string, unknown>
+      return await this.client.request({
+        kind: 'cdp', scope, view: identity, lease: lease.lease, method, params,
+        ...options?.sessionId !== undefined ? { sessionId: options.sessionId } : {},
+      }) as Record<string, unknown>
     } }
     const view: View = { handle, scope, invalid: false }
     this.views.set(identity, view)
