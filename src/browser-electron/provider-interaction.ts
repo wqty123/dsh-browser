@@ -909,11 +909,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
       if (!opt && optionText !== null) opt = [...el.options].find(o => (o.textContent || '').trim() === optionText)
       if (!opt && optionIndex >= 0) opt = el.options[optionIndex] ?? null
       if (!opt) return { ok: false, error: 'option not found' }
-      const setNative = (el, proto, v) => {
-        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
-        if (setter) setter.call(el, v)
-        else el.value = v
-      }
       opt.selected = true
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
@@ -947,10 +942,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
       } else if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
         method = el.type
         if (el.checked) {
-          if (el.type === 'radio') {
-            el.checked = false
-            el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
-          } else el.click()
+          if (el.type === 'radio') { el.checked = false; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })) }
+          else el.click()
         }
       } else {
         setNative(el, HTMLInputElement.prototype)
