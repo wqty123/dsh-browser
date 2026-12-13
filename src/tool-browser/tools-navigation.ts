@@ -832,6 +832,12 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
     timeoutMs,
     isConcurrencySafe: () => false, // closes tabs or the whole session; exclusive within a task
     async execute(args, exec) {
+      // The enum schema is documentation for the model, not a guarantee: the code tool's
+      // dispatcher bypasses parameter validation, so an invalid scope must be rejected here
+      // rather than silently close every tab.
+      if (args.scope !== undefined && args.scope !== 'tabs' && args.scope !== 'session') {
+        throw new Error(`dsh_browser_reset scope must be "tabs" or "session", got ${JSON.stringify(args.scope)}`)
+      }
       const scope = args.scope === 'session' ? 'session' : 'tabs'
       assertAllowed(state, 'dsh_browser_reset', taskKey(exec), scope === 'session' ? 'dsh_browser_reset_session' : undefined)
       const browser = ctx.get('browser')

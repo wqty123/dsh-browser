@@ -228,6 +228,13 @@ test('tools: agent dispose closes the task session and reads then require an exp
   await assert.rejects(run('a11y'), /nothing is open/)
 })
 
+test('tools: reset rejects an invalid scope instead of closing tabs', async () => {
+  const { run, calls } = mount()
+  await run('open', { url: 'https://example.com/', surface: 'builtin' })
+  await assert.rejects(run('reset', { scope: 'everything' }), /scope/)
+  assert.deepEqual(calls.filter(call => call.name === 'close'), [], 'no tab or session was closed')
+})
+
 test('tools: repeated reset with scope session closes once with pages released', async () => {
   const { run, calls } = mount()
   await run('open', { url: 'https://example.com/', surface: 'builtin' })
