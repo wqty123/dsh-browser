@@ -46,19 +46,12 @@ function encryptedPdfError(error: unknown): boolean {
   return error.name === 'PasswordException' || /password/i.test(error.message)
 }
 
-function paginationOnlyText(pageText: string, pageNumber: number, pageCount: number): boolean {
-  const compact = pageText.replace(/\s+/g, '').toLowerCase()
-  return compact === String(pageNumber)
-    || compact === `page${pageNumber}`
-    || compact === `${pageNumber}/${pageCount}`
-    || compact === `page${pageNumber}of${pageCount}`
-}
 
 async function extractPdfTextInWorker(bytes: Uint8Array, options: { maxChars: number }): Promise<PdfTextExtraction> {
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>> | undefined
   let pageCount = 0
   let extractedPages = 0
-  let meaningfulEmbeddedTextLength = 0
+  let embeddedTextLength = 0
   let parseFailed = false
   let encrypted = false
   let title: string | undefined
@@ -83,8 +76,7 @@ async function extractPdfTextInWorker(bytes: Uint8Array, options: { maxChars: nu
       const pageText = textParts.join('')
         .replace(/[ \t]+\n/g, '\n')
         .trim()
-      const compactPageText = pageText.replace(/\s/g, '')
-      if (!paginationOnlyText(pageText, pageNumber, pageCount)) meaningfulEmbeddedTextLength += compactPageText.length
+      embeddedTextLength += pageText.replace(/\s/g, '').length
       extractedPages = pageNumber
       const renderedPage = `[Page ${pageNumber}/${pageCount}]${pageText === '' ? '' : `\n${pageText}`}`
       pages.push(renderedPage)
@@ -98,7 +90,7 @@ async function extractPdfTextInWorker(bytes: Uint8Array, options: { maxChars: nu
     if (pdf !== undefined) await pdf.loadingTask.destroy().catch(() => undefined)
   }
   const text = pages.join('\n\n')
-  const scannedPdf = !encrypted && !parseFailed && pageCount > 0 && meaningfulEmbeddedTextLength === 0
+  const scannedPdf = !encrypted && !parseFailed && pageCount > 0 && embeddedTextLength === 0
   return {
     text: scannedPdf || encrypted || parseFailed ? '' : text,
     pageCount,
