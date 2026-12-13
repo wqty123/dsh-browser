@@ -98,3 +98,8 @@ test('html extraction ignores main regions concealed by hidden ancestors', () =>
   assert.match(out.markdown, /visible page text/)
   assert.doesNotMatch(out.markdown, /hidden content/)
 })
+
+test('html extraction treats apostrophes in unquoted attributes as text', () => {
+  const out = extractHtml('<p title=don\'t>one</p><p>two</p>')
+  assert.match(out.markdown, /one\n\ntwo/)
+})

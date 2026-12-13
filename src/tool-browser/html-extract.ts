@@ -116,11 +116,20 @@ function closeImpliedEndTags(stack: HtmlNode[], tag: string): void {
 
 function tagEnd(html: string, open: number): number {
   let quote: string | undefined
+  let valueStart = false
   for (let index = open + 1; index < html.length; index += 1) {
     const char = html[index]
     if (quote !== undefined) {
       if (char === quote) quote = undefined
-    } else if (char === '"' || char === "'") quote = char
+      continue
+    }
+    if (valueStart) {
+      if (/\s/.test(char)) continue
+      if (char === '"' || char === "'") quote = char
+      valueStart = false
+      continue
+    }
+    if (char === '=') valueStart = true
     else if (char === '>') return index
   }
   return -1
