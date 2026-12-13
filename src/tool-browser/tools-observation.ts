@@ -6,7 +6,15 @@ import { annotationLines, clearAnnotations, drawAnnotations, type ScreenshotAnno
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { SCREENSHOT_MAX_WIDTH, SCREENSHOT_MAX_HEIGHT, screenshotDimension, screenshotBytes, screenshotVisionEnabled, saveScreenshotImage } from './screenshot-image.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge, type ChallengeReport } from './block-recovery.ts'
+import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge } from './block-recovery.ts'
+import { formatA11y, formatSnapshot, snapshotDiffReport, type SnapshotRow } from './observation-format.ts'
+import type { BrowserOmittedRegion } from '../browser/types.ts'
+
+// The output schema infers plain mutable rows with `position` as a string; the provider's
+// readonly typed regions are the same data in a stricter shape. Project once here.
+function projectOmittedRegions(regions: readonly BrowserOmittedRegion[]): { region: string; count: number; position?: string }[] {
+  return regions.map(entry => ({ region: entry.region, count: entry.count, ...entry.position !== undefined ? { position: entry.position as string } : {} }))
+}
 import { NODE_ITEM_SCHEMA, projectElement, projectNode } from './element-fields.ts'
 import { assertCapability } from '../browser/types.ts'
 import { assertAllowed, agentOf, taskKey, ensureSession, carrierCapabilities, type ToolScope, type ToolDefinition } from './state.ts'
@@ -20,101 +28,6 @@ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
 import type { JsonValue } from './download-handoff.ts'
-/**
- * Format a snapshot element list for the model.
- *
- * Coordinates are opt-in. They are only meaningful to a caller that intends to
- * click a pixel position, which means a vision pass; for the far more common case
- * of locating an element by role/label and passing a semantic target, they are the
- * bulkiest and least useful part of every line. Omitting them keeps the listing
- * readable — which is exactly what a model without image input has to work from.
- * @param snapshot - the snapshot payload.
- * @param options - `coords: true` to include each element's viewport position.
- */
-export function formatSnapshot(snapshot: {
-  url: string
-  title?: string
-  elements: readonly { ref: number; kind: string; label: string; x: number; y: number; frame?: boolean; selector?: string }[]
-  truncated?: boolean
-  challenge?: ChallengeReport
-  blank?: boolean
-  note?: string
-  canvas?: boolean
-}, options: { coords?: boolean } = {}): string {
-  const showCoords = options.coords === true
-  const lines = snapshot.elements.map(el => `[${el.ref}] ${el.kind}: ${el.label}${el.selector !== undefined && el.selector !== '' ? ` {${el.selector}}` : ''}${el.frame === true ? ' (iframe)' : ''}${showCoords ? ` (${el.x},${el.y})` : ''}`)
-  const header = `URL: ${snapshot.url}${snapshot.title !== undefined ? `\nTitle: ${snapshot.title}` : ''}`
-  // A blank page, a canvas page and a page with nothing interactive are three different facts; the old
-  // wording reported all of them as "no interactive elements found". Each now says what it is and what to do next.
-  const inventory = lines.length > 0 ? lines.join('\n') : '(no interactive elements found)'
-  const body = snapshot.blank === true
-    ? `BLANK PAGE: ${snapshot.note ?? 'nothing has been opened in this browser'}. `
-      + 'Do not drive this page — open a URL first (`dsh_browser_open`).'
-    : snapshot.canvas === true
-      ? `CANVAS PAGE: ${snapshot.note ?? 'this page draws its interface on a canvas'}. `
-        + 'The canvas itself needs `dsh_browser_screenshot` and coordinate clicks; any DOM controls outside it remain listed below.\n'
-        + inventory
-      : inventory
-  const tail = snapshot.truncated === true ? '\n(snapshot truncated)' : ''
-  const banner = challengeBanner(snapshot.challenge)
-  return `${header}\n\n${body}${tail}${banner}`
-}
-interface SnapshotRow {
-  readonly ref: number
-  readonly kind: string
-  readonly label: string
-  readonly x: number
-  readonly y: number
-  readonly frame?: boolean
-  readonly selector?: string
-}
-function snapshotIdentity(rows: readonly SnapshotRow[]): Map<string, SnapshotRow> {
-  const seen = new Map<string, number>()
-  const keyed = new Map<string, SnapshotRow>()
-  for (const row of rows) {
-    const base = row.selector !== undefined && row.selector !== ''
-      ? `selector\0${row.selector}\0${row.frame === true ? 'frame' : 'top'}`
-      : `label\0${row.kind}\0${row.label}\0${row.frame === true ? 'frame' : 'top'}`
-    const occurrence = (seen.get(base) ?? 0) + 1
-    seen.set(base, occurrence)
-    keyed.set(`${base}\0${occurrence}`, row)
-  }
-  return keyed
-}
-function snapshotRowLine(row: SnapshotRow, prefix: string, coords = false): string {
-  return `${prefix} [${row.ref}] ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}${coords ? ` (${row.x},${row.y})` : ''}`
-}
-/**
- * Compact delta between two projected snapshots. Element refs remain fresh in `added`/`changed`;
- * removed rows keep their old labels only because their refs no longer address anything.
- */
-export function snapshotDiffReport(previous: { url: string; title?: string; elements: readonly SnapshotRow[] }, current: { url: string; title?: string; elements: readonly SnapshotRow[] }, options: { coords?: boolean } = {}): string {
-  const before = snapshotIdentity(previous.elements)
-  const after = snapshotIdentity(current.elements)
-  const added: SnapshotRow[] = []
-  const removed: SnapshotRow[] = []
-  const changed: Array<{ before: SnapshotRow; after: SnapshotRow }> = []
-  for (const [key, row] of after) {
-    const old = before.get(key)
-    if (old === undefined) added.push(row)
-    else if (old.kind !== row.kind || old.label !== row.label || old.frame !== row.frame || (options.coords === true && (old.x !== row.x || old.y !== row.y))) changed.push({ before: old, after: row })
-  }
-  for (const [key, row] of before) if (!after.has(key)) removed.push(row)
-  const lines = [`URL: ${current.url}${current.title !== undefined ? `\nTitle: ${current.title}` : ''}`]
-  if (previous.url !== current.url) lines.push(`navigated: ${previous.url} -> ${current.url}`)
-  const semanticChanged = changed.filter(({ before, after }) => before.kind !== after.kind || before.label !== after.label || before.frame !== after.frame)
-  const movedOnly = changed.filter(pair => !semanticChanged.includes(pair))
-  const changeLines = [
-    ...added.map(row => snapshotRowLine(row, '+', options.coords === true)),
-    ...removed.map(row => `- ${row.kind}: ${row.label}${row.selector !== undefined && row.selector !== '' ? ` {${row.selector}}` : ''}${row.frame === true ? ' (iframe)' : ''}`),
-    ...semanticChanged.map(({ before, after }) => `${snapshotRowLine(after, '~', options.coords === true)} (was ${before.kind}: ${before.label}${options.coords === true ? ` at ${before.x},${before.y}` : ''})`),
-    ...movedOnly.map(({ before, after }) => `${snapshotRowLine(after, '~', true)} (moved from ${before.x},${before.y})`),
-  ]
-  const limit = 60
-  lines.push('', changeLines.length === 0 ? '(no interactive element changes)' : changeLines.slice(0, limit).join('\n'))
-  if (changeLines.length > limit) lines.push(`(diff truncated: ${changeLines.length - limit} more changes; use a full snapshot before relying on omitted rows)`)
-  return lines.join('\n')
-}
 /**
  * Define this module's tools for one apply.
  * @param scope - the apply's context, settings and per-apply state.
@@ -188,20 +101,6 @@ function formatFindHits(hits: Array<{ ref?: unknown; role?: unknown; name?: unkn
   return [`${hits.length} accessibility hit(s):`, ...hits.map(hit => `  [${String(hit.ref ?? 0)}] ${String(hit.role ?? 'node')} "${String(hit.name ?? '')}" — ${String(hit.context ?? '')} @ ${String(hit.x)},${String(hit.y)}`)].join('\n') + (truncated ? '\n(truncated; use selector/maxResults or narrow the search)' : '')
 }
 
-function formatA11y(value: { url: string; title?: string; truncated?: boolean; nodes: readonly { ref: number; role: string; name: string; value?: string | null; states: string[]; depth: number; tag: string; x: number; y: number; frame?: boolean; selector?: string }[] }, options: { coords?: boolean } = {}): string {
-  const showCoords = options.coords === true
-  const lines = value.nodes.map(n => {
-    const valuePart = n.value !== undefined && n.value !== null ? ` value="${String(n.value).slice(0, 60)}"` : ''
-    const indent = ' '.repeat(Math.max(0, Math.min(8, Number(n.depth) || 0)))
-    const coordsPart = showCoords ? ` (${n.x},${n.y})` : ''
-    const notableStates = Array.isArray(n.states) ? n.states.filter(state => state !== 'enabled') : []
-    const statePart = notableStates.length > 0 ? ` states=[${notableStates.join(',')}]` : ''
-    const selectorPart = typeof n.selector === 'string' && n.selector !== '' ? ` {${n.selector}}` : ''
-    return `${indent}[${n.ref}] ${n.role} "${n.name}"${valuePart}${coordsPart}${statePart}${selectorPart}${n.frame === true ? ' (iframe)' : ''}`
-  })
-  const header = `URL: ${value.url}${value.title !== undefined ? `\nTitle: ${value.title}` : ''}`
-  return `${header}\n\n${lines.length > 0 ? lines.join('\n') : '(no accessible interactive nodes)'}${value.truncated === true ? '\n(truncated)' : ''}`
-}
 
 export function observationTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, timeoutMs } = scope
@@ -217,6 +116,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       selector: { type: 'string', description: 'CSS selector limiting the snapshot to matching region(s), including open shadow roots and same-origin frames.' },
       ref: { type: 'json', description: 'Snapshot/a11y ref limiting the snapshot to that element subtree when it has selector evidence; mutually exclusive with selector.' },
       depth: { type: 'number', description: 'Maximum DOM depth below the scoped root. Use with selector/ref for a bounded region read.' },
+      viewportOnly: { type: 'boolean', description: 'Return only elements intersecting the current viewport (default false).' },
+      selectors: { type: 'boolean', description: 'Print positional selector chains inline. Off by default: selectors stay available for actions either way, and printing them costs 80-150 characters per row.' },
     },
     output: {
       schema: {
@@ -226,6 +127,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           url: { type: 'string', required: true },
           title: { type: 'string' },
           truncated: { type: 'boolean' },
+          omittedRegions: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { region: { type: 'string', required: true }, count: { type: 'number', required: true }, position: { type: 'string' } } } },
           elements: {
             type: 'array',
             required: true,
@@ -256,7 +158,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           omittedElements: { type: 'number' },
         },
       },
-      render: (args, value) => [{ type: 'text', text: `${typeof value.diff === 'string' ? `${value.diff}${challengeBanner(value.challenge)}` : formatSnapshot(value, { coords: args.coords === true })}${artifactNote(value)}` }],
+      render: (args, value) => [{ type: 'text', text: `${typeof value.diff === 'string' ? `${value.diff}${challengeBanner(value.challenge)}` : formatSnapshot(value, { coords: args.coords === true, selectors: args.selectors === true })}${artifactNote(value)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
@@ -281,6 +183,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...selector !== undefined ? { selector } : {},
         ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
         ...typeof args.depth === 'number' ? { depth: args.depth } : {},
+        ...args.viewportOnly === true ? { viewportOnly: true } : {},
       }, exec.signal)
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
@@ -303,7 +206,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const previous = state.snapshotBaselines.get(baselineKey) as { url: string; title?: string; elements: readonly SnapshotRow[]; humanGeneration?: number } | undefined
       let diff: string | undefined
       if (args.diff === true && previous !== undefined) {
-        diff = snapshotDiffReport(previous, projected, { coords: args.coords === true })
+        diff = snapshotDiffReport(previous, projected, { coords: args.coords === true, selectors: args.selectors === true })
         if (previous.humanGeneration !== undefined && humanGeneration !== undefined && previous.humanGeneration !== humanGeneration) diff += '\n(human input observed since the previous snapshot; verify the current state before acting on unchanged elements)'
       }
       if (!state.snapshotBaselines.has(baselineKey) && state.snapshotBaselines.size >= 64) {
@@ -315,12 +218,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const displayed = {
         ...projected,
         truncated: snapshot.truncated,
+        ...snapshot.omittedRegions !== undefined ? { omittedRegions: projectOmittedRegions(snapshot.omittedRegions) } : {},
         ...snapshot.blank !== undefined ? { blank: snapshot.blank } : {},
         ...snapshot.note !== undefined ? { note: snapshot.note } : {},
         ...snapshot.canvas !== undefined ? { canvas: snapshot.canvas } : {},
         ...challenge !== undefined ? { challenge } : {},
       }
-      const fullText = formatSnapshot(displayed, { coords: args.coords === true })
+      const fullText = formatSnapshot(displayed, { coords: args.coords === true, selectors: args.selectors === true })
       const rendered = diff !== undefined ? `${diff}${challengeBanner(challenge)}` : fullText
       const artifact = artifactDecision(args.output, rendered.length) ? await writeObservationArtifact(ctx, exec, 'snapshot', rendered) : undefined
       const inlineElements = artifact === undefined ? projected.elements : projected.elements.slice(0, OBSERVATION_INLINE_ROWS)
@@ -332,7 +236,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }
       const inlineText = diff !== undefined
         ? `${rendered}${artifactNote(inlineValue)}`
-        : `${formatSnapshot(inlineValue, { coords: args.coords === true })}${artifactNote(inlineValue)}`
+        : `${formatSnapshot(inlineValue, { coords: args.coords === true, selectors: args.selectors === true })}${artifactNote(inlineValue)}`
       snapshotCost(state, key, inlineText, fullText, diff !== undefined)
       return inlineValue
     },
@@ -349,6 +253,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       ref: { type: 'json', description: 'Snapshot/a11y ref limiting the tree to that element subtree when it has selector evidence; mutually exclusive with selector.' },
       coords: { type: 'boolean', description: 'Include each element\'s viewport coordinates. Off by default: a ref or role target needs no coordinates, and they are pure noise unless a vision pass is going to click a pixel position.' },
       output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints nodes; artifact writes the full rendered tree inside the task workspace; auto does that when the rendered tree is large (default auto).' },
+      viewportOnly: { type: 'boolean', description: 'Return only nodes intersecting the current viewport (default false).' },
+      selectors: { type: 'boolean', description: 'Print positional selector chains inline. Off by default: selectors stay available for actions either way, and printing them costs 80-150 characters per row.' },
     },
     output: {
       schema: {
@@ -360,6 +266,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           count: { type: 'number', required: true },
           total: { type: 'number' },
           truncated: { type: 'boolean' },
+          omittedRegions: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { region: { type: 'string', required: true }, count: { type: 'number', required: true }, position: { type: 'string' } } } },
           artifactPath: { type: 'string' },
           artifactSha256: { type: 'string' },
           artifactBytes: { type: 'number' },
@@ -372,7 +279,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           },
         },
       },
-      render: (args, value) => [{ type: 'text', text: `${formatA11y(value as never, { coords: args.coords === true })}${artifactNote(value)}` }],
+      render: (args, value) => [{ type: 'text', text: `${formatA11y(value as never, { coords: args.coords === true, selectors: args.selectors === true })}${artifactNote(value)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
@@ -397,10 +304,11 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...selector !== undefined ? { selector } : {},
         ...scopeRootIndex !== undefined ? { rootIndex: scopeRootIndex } : {},
         ...typeof args.depth === 'number' ? { depth: args.depth } : {},
+        ...args.viewportOnly === true ? { viewportOnly: true } : {},
       }, exec.signal)
       const projectedNodes = result.nodes.map(n => projectNode(n)) as never
       rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, undefined, result.mutationGeneration)
-      const rendered = formatA11y({ url: result.url, ...result.title !== undefined ? { title: result.title } : {}, truncated: result.truncated, nodes: projectedNodes as never }, { coords: args.coords === true })
+      const rendered = formatA11y({ url: result.url, ...result.title !== undefined ? { title: result.title } : {}, truncated: result.truncated, ...result.omittedRegions !== undefined ? { omittedRegions: projectOmittedRegions(result.omittedRegions) } : {}, nodes: projectedNodes as never }, { coords: args.coords === true, selectors: args.selectors === true })
       const artifact = artifactDecision(args.output, rendered.length) ? await writeObservationArtifact(ctx, exec, 'a11y', rendered) : undefined
       const nodes = artifact === undefined ? projectedNodes : (projectedNodes as unknown[]).slice(0, OBSERVATION_INLINE_ROWS) as never
       return {
@@ -420,6 +328,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         // interface, optional in the inferred schema). The assertion bridges that last gap; the
         // test that walks every registered tool is what checks the agreement for real.
         nodes,
+        ...result.omittedRegions !== undefined ? { omittedRegions: projectOmittedRegions(result.omittedRegions) } : {},
         ...artifact !== undefined ? { ...artifact, omittedNodes: Math.max(0, result.nodes.length - (nodes as unknown[]).length) } : {},
       }
     },

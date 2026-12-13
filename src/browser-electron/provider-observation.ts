@@ -2,6 +2,7 @@ import { DEFAULT_OPERATION_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import type { BrowserA11yRequest, BrowserA11yResult, BrowserChallenge, BrowserSessionId, BrowserSnapshotRequest, BrowserSnapshotResult, BrowserWaitCondition, BrowserWaitRequest, BrowserWaitResult } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
+import { OBSERVATION_PRIORITY_SOURCE, OBSERVATION_SCAN_BUDGET_MS, OBSERVATION_SCAN_MAX_CANDIDATES } from '../browser/observation-priority.ts'
 import { challengeDetectSource } from '../browser/anti-bot.ts'
 import { PROVIDER_TIMEOUTS, TARGET_SCRIPT_GRACE_MS, delay, pagePollSlice, withTimeout, handleSendEvaluate, operationCommandOptions } from './provider-core.ts'
 import { ProviderNavigation } from './provider-navigation.ts'
@@ -180,11 +181,14 @@ export abstract class ProviderObservation extends ProviderNavigation {
           : 'the page is about:blank — nothing has been opened in this browser, so there is nothing to read or drive',
       }
     }
-    const script = `(() => {${DEEP_DOM_SOURCE}
+    const script = `(() => {${DEEP_DOM_SOURCE}${OBSERVATION_PRIORITY_SOURCE}
       const scopeSelector = ${JSON.stringify(request.selector ?? '')}
       const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
       const depthLimit = ${JSON.stringify(request.depth)}
+      const viewportOnly = ${JSON.stringify(request.viewportOnly === true)}
       const cap = ${String(this.snapshotMaxElements)}
+      const SCAN_CAP = ${String(OBSERVATION_SCAN_MAX_CANDIDATES)}
+      const SCAN_MS = ${String(OBSERVATION_SCAN_BUDGET_MS)}
       const url = location.href
       const title = document.title || undefined
       // Collect interactive elements from the top document AND from shadow
@@ -200,17 +204,27 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const rootIndexFor = el => rootIndexes.get(el.getRootNode())
       const els = []
       const seen = new Set()
+      // Soft scan guardrail: a giant DOM must not hold the renderer hostage until the
+      // operation timeout quarantines the guest. Stop at the candidate cap or the elapsed
+      // budget, observe what was collected, and report the result as truncated instead.
+      const scanStart = Date.now()
+      let scanHalted = false
+      let scanned = 0
       const collect = (doc, inFrame) => {
-        if (seen.has(doc)) return
+        if (scanHalted || seen.has(doc)) return
         seen.add(doc)
         const hosts = []
         for (const el of doc.querySelectorAll('*')) {
+          scanned += 1
+          if ((scanned & 255) === 0 && Date.now() - scanStart > SCAN_MS) scanHalted = true
+          if (scanHalted || els.length >= SCAN_CAP) { scanHalted = true; break }
           if (Element.prototype.matches.call(el, SELECTOR)) els.push({ el, inFrame })
           if (el.shadowRoot) hosts.push({ doc: el.shadowRoot, inFrame })
           if (el.tagName === 'IFRAME') {
             try { const d = el.contentDocument; if (d) hosts.push({ doc: d, inFrame: true }) } catch { /* cross-origin */ }
           }
         }
+        if (scanHalted) return
         for (const h of hosts) collect(h.doc, h.inFrame)
       }
       collect(document, false)
@@ -267,8 +281,17 @@ export abstract class ProviderObservation extends ProviderNavigation {
         return node === stop ? depth : -1
       }
       const inScope = el => scopes.some(root => root === document ? true : root === el || root.contains(el) || depthWithin(el, root) >= 0 || (root.contentDocument && el.ownerDocument === root.contentDocument))
+      // Candidate pass: measure and classify every visible interactive element once,
+      // then fill the budget by viewport priority instead of raw DOM order. DOM order
+      // front-loads <header>/<nav> chrome on real pages, so a first-N cutoff never
+      // reached the controls in the viewport the user had scrolled to.
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      const classifyNeeded = !hasScope || viewportOnly
+      const candidates = []
+      let scanIndex = 0
       for (const { el, inFrame } of els) {
-        if (out.length >= cap) break
+        scanIndex += 1
         if (hasScope && !inScope(el)) continue
         if (hasDepthLimit) {
           const scope = hasScope ? scopes.find(root => root === document ? true : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument)) : document
@@ -295,17 +318,43 @@ export abstract class ProviderObservation extends ProviderNavigation {
           || (el.tagName === 'INPUT' && String(el.type || '').toLowerCase() === 'password' ? '' : el.value) || el.name || el.id || '').toString().replace(/\\s+/g, ' ').trim().slice(0, ${String(SNAPSHOT_LABEL_MAX)})
         if (!label && kind !== 'link') continue
         const a = absRect(el, el.ownerDocument, r)
+        const candidate = { el, inFrame, kind, label, a, scanIndex, inView: true, near: true, position: 'in viewport', landmark: 'other', chrome: false }
+        if (classifyNeeded) {
+          const vp = __dshObsViewport(a, vw, vh)
+          candidate.inView = vp.inView
+          candidate.near = vp.near
+          candidate.position = vp.position
+          const climb = __dshObsClimb(el)
+          candidate.landmark = climb.landmark
+          candidate.chrome = climb.chrome
+        }
+        candidates.push(candidate)
+      }
+      // Explicitly scoped reads keep full subtree behavior in scan order; unscoped reads
+      // fill the budget from the priority buckets (in-viewport main content first,
+      // in-viewport chrome capped at a quarter of the budget, then near/off-screen content).
+      const budgeted = hasScope
+        ? (() => {
+          const eligible = viewportOnly ? candidates.filter(c => c.inView) : candidates.slice()
+          return { selected: eligible.slice(0, cap), omitted: eligible.slice(cap), eligibleCount: eligible.length }
+        })()
+        : __dshObsSelect(candidates, cap, viewportOnly)
+      // selectorFor is expensive (a positional chain per element), so it runs only for
+      // the elements that survived selection, never for discarded candidates.
+      for (let i = 0; i < budgeted.selected.length; i += 1) {
+        const c = budgeted.selected[i]
         out.push({
-          ref: out.length + 1,
-          kind,
-          label,
-          selector: selectorFor(el),
-          rootIndex: rootIndexFor(el),
-          x: Math.round(a.x + a.w / 2),
-          y: Math.round(a.y + a.h / 2),
-          ...inFrame ? { frame: true } : {},
+          ref: i + 1,
+          kind: c.kind,
+          label: c.label,
+          selector: selectorFor(c.el),
+          rootIndex: rootIndexFor(c.el),
+          x: Math.round(c.a.x + c.a.w / 2),
+          y: Math.round(c.a.y + c.a.h / 2),
+          ...c.inFrame ? { frame: true } : {},
         })
       }
+      const omittedRegions = __dshObsOmitted(budgeted.omitted)
       const challenge = ${CHALLENGE_DETECT_EXPRESSION}
       // The page's own URL is the authority on whether there is a document. The tracked tab.url is
       // a bookkeeping copy that can lag behind a navigation the browser performed itself, and a
@@ -337,7 +386,8 @@ export abstract class ProviderObservation extends ProviderNavigation {
         title,
         elements: out,
         ...afterMutationGeneration !== null ? { mutationGeneration: afterMutationGeneration } : {},
-        truncated: out.length >= cap,
+        truncated: budgeted.omitted.length > 0 || scanHalted === true,
+        ...omittedRegions.length > 0 ? { omittedRegions } : {},
         challenge,
         ...blankPage === true
           ? {
@@ -405,8 +455,11 @@ export abstract class ProviderObservation extends ProviderNavigation {
       // characters — 10k-13k tokens for a single call. A caller that needs more asks for it.
       const maxNodes = Math.max(10, Math.min(5000, Math.floor(request.maxNodes ?? 150)))
     const selector = typeof request.selector === 'string' && request.selector.trim() !== '' ? request.selector : undefined
-    const script = `(() => {${DEEP_DOM_SOURCE}
+    const script = `(() => {${DEEP_DOM_SOURCE}${OBSERVATION_PRIORITY_SOURCE}
       const includeHidden = ${String(includeHidden)}
+      const viewportOnly = ${JSON.stringify(request.viewportOnly === true)}
+      const SCAN_CAP = ${String(OBSERVATION_SCAN_MAX_CANDIDATES)}
+      const SCAN_MS = ${String(OBSERVATION_SCAN_BUDGET_MS)}
       const maxNodes = ${String(maxNodes)}
       const scopeSelector = ${JSON.stringify(selector ?? '')}
       const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
@@ -580,8 +633,15 @@ export abstract class ProviderObservation extends ProviderNavigation {
           if (node === el && node.name) part += '[name=' + JSON.stringify(node.name) + ']'
           const parent = node.parentElement || (node.parentNode && node.parentNode.nodeType === 11 ? node.parentNode : null)
           if (parent) {
-            const same = Array.from(parent.children).filter(child => child.tagName === node.tagName)
-            if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')'
+            let count = 0
+            let index = 0
+            for (let sibling = parent.firstElementChild; sibling; sibling = sibling.nextElementSibling) {
+              if (sibling.tagName === node.tagName) {
+                count += 1
+                if (sibling === node) index = count
+              }
+            }
+            if (count > 1) part += ':nth-of-type(' + index + ')'
           }
           parts.unshift(part)
         }
@@ -590,8 +650,15 @@ export abstract class ProviderObservation extends ProviderNavigation {
         return anchor + parts.join('>')
       }
       const emitted = new Set()
+      // Candidates are collected first and the budget is filled by viewport priority
+      // afterwards (see the snapshot collector): raw DOM order spends the whole budget
+      // on <header>/<nav> chrome before it ever reaches the scrolled-to viewport.
+      const candidates = []
+      const scanStart = Date.now()
+      let scanHalted = false
+      let scanned = 0
       const consider = (el, inFrame, baseDepth, stopAt) => {
-        if (out.length >= maxNodes || emitted.has(el)) return
+        if (emitted.has(el)) return
         if (SKIP.has(el.tagName)) return
         const relDepth = depthOf(el, stopAt)
         const nodeDepth = baseDepth + relDepth
@@ -605,19 +672,16 @@ export abstract class ProviderObservation extends ProviderNavigation {
         const a = absRect(el, el.ownerDocument)
         if (!includeHidden && !visible(el, a)) return
         emitted.add(el)
-        out.push({
-          ref: out.length + 1,
+        candidates.push({
+          el,
+          inFrame,
           role,
           name: name.slice(0, 120),
           value: valueOf(el),
           states: statesOf(el),
           depth: nodeDepth,
-          selector: selectorFor(el),
-          rootIndex: rootIndexFor(el),
-          tag: String(el.tagName || '').toLowerCase(),
-          x: Math.round(a.x + a.w / 2),
-          y: Math.round(a.y + a.h / 2),
-          ...inFrame ? { frame: true } : {},
+          a,
+          scanIndex: candidates.length,
         })
       }
       const walkWithin = (root, inFrame, baseDepth, stopAt) => {
@@ -626,7 +690,13 @@ export abstract class ProviderObservation extends ProviderNavigation {
           seen.add(root)
         }
         for (const el of root.querySelectorAll('*')) {
-          if (out.length >= maxNodes) return
+          scanned += 1
+          if ((scanned & 255) === 0 && Date.now() - scanStart > SCAN_MS) scanHalted = true
+          // Soft scan guardrail: stop at the candidate cap or the elapsed budget and report
+          // truncated rather than timing out into quarantine. Scoped reads keep the old
+          // cost profile: collection stops once the budget is filled in scan order.
+          if (scanHalted || candidates.length >= SCAN_CAP) { scanHalted = true; return }
+          if (scopeSelector !== '' && candidates.length >= maxNodes) return
           if (SKIP.has(el.tagName)) continue
           if (el.shadowRoot) walkWithin(el.shadowRoot, inFrame, baseDepth + 1, stopAt)
           if (el.tagName === 'IFRAME') {
@@ -669,9 +739,49 @@ export abstract class ProviderObservation extends ProviderNavigation {
       } else {
         walkWithin(document, false, 0)
       }
+      // Fill the budget by viewport priority for unscoped reads; scoped reads keep scan
+      // order. Refs are assigned and selector chains computed only for the nodes that
+      // survived selection, in their original scan order.
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      if (scopeSelector === '' || viewportOnly) {
+        for (const c of candidates) {
+          const vp = __dshObsViewport(c.a, vw, vh)
+          c.inView = vp.inView
+          c.near = vp.near
+          c.position = vp.position
+          const climb = __dshObsClimb(c.el)
+          c.landmark = climb.landmark
+          c.chrome = climb.chrome
+        }
+      }
+      const budgeted = scopeSelector !== ''
+        ? (() => {
+          const eligible = viewportOnly ? candidates.filter(c => c.inView) : candidates.slice()
+          return { selected: eligible.slice(0, maxNodes), omitted: eligible.slice(maxNodes), eligibleCount: eligible.length }
+        })()
+        : __dshObsSelect(candidates, maxNodes, viewportOnly)
+      for (let i = 0; i < budgeted.selected.length; i += 1) {
+        const c = budgeted.selected[i]
+        out.push({
+          ref: i + 1,
+          role: c.role,
+          name: c.name,
+          value: c.value,
+          states: c.states,
+          depth: c.depth,
+          selector: selectorFor(c.el),
+          rootIndex: rootIndexFor(c.el),
+          tag: String(c.el.tagName || '').toLowerCase(),
+          x: Math.round(c.a.x + c.a.w / 2),
+          y: Math.round(c.a.y + c.a.h / 2),
+          ...c.inFrame ? { frame: true } : {},
+        })
+      }
+      const omittedRegions = __dshObsOmitted(budgeted.omitted)
       const afterMutationGeneration = probeMutationGeneration()
       if (beforeMutationGeneration !== null && afterMutationGeneration !== null && beforeMutationGeneration !== afterMutationGeneration) throw new Error('stale_observation: the DOM changed while accessibility capture ran; retry observation')
-      return { url: location.href, title: document.title || undefined, count: out.length, nodes: out, truncated: out.length >= maxNodes, ...afterMutationGeneration !== null ? { mutationGeneration: afterMutationGeneration } : {} }
+      return { url: location.href, title: document.title || undefined, count: out.length, nodes: out, truncated: budgeted.omitted.length > 0 || scanHalted === true, ...omittedRegions.length > 0 ? { omittedRegions } : {}, ...afterMutationGeneration !== null ? { mutationGeneration: afterMutationGeneration } : {} }
     })()`
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     let result: { ok: true; value: unknown } | { ok: false; exception: string }

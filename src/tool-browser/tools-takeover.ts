@@ -9,7 +9,7 @@ import { clearLastOpen, getLastOpen } from '../host/open-slot.ts'
 import { taskKey, type ToolScope, type ToolDefinition } from './state.ts'
 import { effectProperties, mutationReceipt } from './probe-client.ts'
 import type { JsonValue } from './download-handoff.ts'
-import { formatSnapshot } from './tools-observation.ts'
+import { formatSnapshot } from './observation-format.ts'
 
 const { outcome: _receiptOutcome, ...effectPropertiesWithoutOutcome } = effectProperties
 

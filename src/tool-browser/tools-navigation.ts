@@ -13,7 +13,7 @@ import { resolveTabHandle, scopedTabs, sessionWireId, tabWireId } from '../brows
 import { ELEMENT_ITEM_SCHEMA, projectElement } from './element-fields.ts'
 import { readSurface, enforceSurface, assertSurfaceCanHost, assertAllowed, agentOf, taskKey, rememberSession, ensureSession, panelBound, webPanelManualNavigationAvailable, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
-import { formatSnapshot } from './tools-observation.ts'
+import { formatSnapshot } from './observation-format.ts'
 import { blockRetryDelayMs } from '../browser/anti-bot.ts'
 import { referenceOwnerKey } from '../reference-owner.ts'
 import { effectProperties, effectText, mutationReceipt, receiptUrl, pageFingerprint } from './probe-client.ts'
