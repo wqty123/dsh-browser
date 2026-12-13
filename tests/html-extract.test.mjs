@@ -128,3 +128,8 @@ test('html extraction resolves table links and keeps cell line breaks inside row
   assert.match(out.markdown, /\[link\]\(https:\/\/example\.test\/x\)<br>next/)
   assert.equal((out.markdown.match(/\n\|/g) ?? []).length, 2)
 })
+
+test('html extraction concatenates preformatted child text without invented spaces', () => {
+  const out = extractHtml('<pre><code>one</code><code>two</code></pre>')
+  assert.match(out.markdown, /onetwo/)
+})

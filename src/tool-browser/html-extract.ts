@@ -215,7 +215,7 @@ function walk(node: HtmlNode | HtmlText, visit: (element: HtmlNode) => void): vo
 
 function textContent(node: HtmlNode | HtmlText): string {
   if ('text' in node) return node.text
-  return node.children.map(textContent).join(' ')
+  return node.children.map(textContent).join('')
 }
 
 function normalizedText(node: HtmlNode | HtmlText): string {
@@ -225,7 +225,7 @@ function normalizedText(node: HtmlNode | HtmlText): string {
 function visibleText(node: HtmlNode | HtmlText): string {
   if ('text' in node) return node.text
   if (DROP_TAGS.has(node.tag) || Object.hasOwn(node.attrs, 'hidden') || node.attrs['aria-hidden'] === 'true') return ''
-  return node.children.map(visibleText).join(' ')
+  return node.children.map(visibleText).join('')
 }
 
 function firstElement(root: HtmlNode, tag: string): HtmlNode | undefined {
