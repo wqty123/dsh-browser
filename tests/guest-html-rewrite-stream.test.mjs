@@ -24,3 +24,21 @@ test('streaming rewriting preserves doctypes and UTF-8 across chunk boundaries',
   assert.ok(output.includes(guestPath('https://ordinary.example/%E4%B8%AD%E6%96%87')))
   assert.ok(output.includes('>' + String.fromCodePoint(0x4e2d, 0x6587) + '</a>'))
 })
+
+test('HTML treats CDATA syntax as a bogus comment and keeps rewriting after it', () => {
+  const stream = new DocumentRewriteStream({ base: new URL('https://ordinary.example/dir/page') })
+  const output = Buffer.concat([
+    stream.write(Buffer.from("<html><head><![CDATA['bogus]></head><body><img src=\"/after.png\">")),
+    stream.end(),
+  ]).toString('utf8')
+  assert.ok(output.includes(guestPath('https://ordinary.example/after.png')))
+})
+
+test('XML CDATA streams incrementally without buffering the section', () => {
+  const stream = new DocumentRewriteStream({ base: new URL('https://ordinary.example/page'), xml: true })
+  const first = stream.write(Buffer.from('<html><body><![CDATA[first segment'))
+  const second = stream.write(Buffer.from(' second segment'))
+  assert.equal(Buffer.from(first).toString('utf8'), '<html><body><![CDATA[first segme')
+  assert.equal(Buffer.from(second).toString('utf8'), 'nt second segme')
+  assert.equal(Buffer.from(stream.end()).toString('utf8'), 'nt')
+})

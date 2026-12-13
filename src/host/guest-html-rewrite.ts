@@ -150,7 +150,7 @@ export interface DocumentRewriteOptions {
   readonly bodyTail?: string
 }
 
-type ScanState = 'data' | 'comment' | 'tagoverflow' | 'rawtext' | 'styletext' | 'metadecide'
+type ScanState = 'data' | 'comment' | 'cdata' | 'tagoverflow' | 'rawtext' | 'styletext' | 'metadecide'
 
 /**
  * Incremental document rewriter implementing the guest-body transform contract.
@@ -215,16 +215,17 @@ export class DocumentRewriteStream implements BodyTransform {
   private process(final: boolean): string {
     let output = ''
     for (;;) {
-      if (this.state === 'comment') {
-        const close = this.pending.indexOf('-->')
+      if (this.state === 'comment' || this.state === 'cdata') {
+        const closing = this.state === 'cdata' ? ']]>' : '-->'
+        const close = this.pending.indexOf(closing)
         if (close === -1) {
-          const keep = final ? 0 : 2
-          output += this.pending.slice(0, Math.max(0, this.pending.length - keep))
-          this.pending = final ? '' : this.pending.slice(-keep)
+          const keep = Math.max(0, this.pending.length - (closing.length - 1))
+          if (final) { output += this.pending; this.pending = ''; this.state = 'data' }
+          else if (keep > 0) { output += this.pending.slice(0, keep); this.pending = this.pending.slice(keep) }
           break
         }
-        output += this.pending.slice(0, close + 3)
-        this.pending = this.pending.slice(close + 3)
+        output += this.pending.slice(0, close + closing.length)
+        this.pending = this.pending.slice(close + closing.length)
         this.state = 'data'
         continue
       }
@@ -338,13 +339,22 @@ export class DocumentRewriteStream implements BodyTransform {
         continue
       }
       if (this.pending.startsWith('<![CDATA[')) {
-        const end = this.pending.indexOf(']]>')
-        if (end === -1) {
-          if (final) { output += this.pending; this.pending = '' }
-          break
+        if (!this.xml) {
+          const bogus = this.pending.indexOf('>')
+          if (bogus === -1) {
+            if (final || this.pending.length > MAX_TAG_CHARS) {
+              output += this.pending
+              this.pending = ''
+            }
+            break
+          }
+          output += this.pending.slice(0, bogus + 1)
+          this.pending = this.pending.slice(bogus + 1)
+          continue
         }
-        output += this.pending.slice(0, end + 3)
-        this.pending = this.pending.slice(end + 3)
+        output += '<![CDATA['
+        this.pending = this.pending.slice(9)
+        this.state = 'cdata'
         continue
       }
       if (this.pending.startsWith('<!') || this.pending.startsWith('<?')) {
