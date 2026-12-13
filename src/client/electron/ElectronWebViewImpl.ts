@@ -75,6 +75,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   /** @param listener - state invalidation. @returns unsubscribe callback. */
   subscribe = (listener: () => void): (() => void) => this.store.subscribe(listener)
 
+  readonly mobileLayout = true
   readonly zoom = { setFactor: (factor: number) => { this.presentation.setUserZoomFactor(factor) } }
   readonly find = {
     find: (query: string, direction: 'forward' | 'backward', restart?: boolean) => this.findNative(query, direction, restart),
@@ -198,7 +199,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private async findNative(query: string, direction: 'forward' | 'backward', restart = false): Promise<{ matches: number; active: number }> {
     const element = this.element
     if (element?.findInPage === undefined || query === '') return { matches: 0, active: 0 }
-    const findNext = !restart && this.lastFindQuery === query
+    const findNext = restart === true || this.lastFindQuery !== query
     this.lastFindQuery = query
     const requestId = element.findInPage(query, { forward: direction === 'forward', findNext })
     return await new Promise(resolve => {
@@ -324,18 +325,15 @@ export class ElectronWebViewImpl implements BrowserFrame {
       const url = (event as Event & { url?: unknown }).url
       if (typeof url === 'string') this.syncDisplayPreferences(url)
     }, { signal })
-    element.addEventListener('before-input-event', event => {
-      const input = (event as Event & { input?: { type?: string; key?: string; control?: boolean; meta?: boolean; alt?: boolean } }).input
-      if (input?.type !== 'keyDown' || !(input.control === true || input.meta === true) || input.alt === true) return
-      const key = String(input.key ?? '').toLowerCase()
-      const shortcut = key === 'f' ? 'find' as const
-        : key === '+' || key === '=' ? 'zoom-in' as const
-          : key === '-' || key === '_' ? 'zoom-out' as const
-            : key === '0' ? 'zoom-reset' as const : undefined
-      if (shortcut === undefined) return
-      event.preventDefault()
-      announceBrowserShortcut({ tabId: this.options.tabId, shortcut, sourcePageId: String(element.getWebContentsId?.() ?? '') })
-    }, { signal })
+    const unsubscribeShortcut = this.bridge.pluginBridge?.on('dsh-browser:browser-chrome-shortcut', payload => {
+      if (typeof payload !== 'object' || payload === null) return
+      const request = payload as { lease?: unknown; shortcut?: unknown }
+      if (request.lease !== reservation.lease
+        || !['find', 'zoom-in', 'zoom-out', 'zoom-reset'].includes(String(request.shortcut))) return
+      announceBrowserShortcut({ tabId: this.options.tabId, shortcut: request.shortcut as 'find' | 'zoom-in' | 'zoom-out' | 'zoom-reset',
+        sourcePageId: String(element.getWebContentsId?.() ?? '') })
+    })
+    if (unsubscribeShortcut !== undefined) signal.addEventListener('abort', unsubscribeShortcut, { once: true })
     element.addEventListener('dom-ready', () => {
       this.documentLifetime?.abort()
       this.documentLifetime = new AbortController()
