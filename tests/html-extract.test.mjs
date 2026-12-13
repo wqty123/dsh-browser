@@ -85,3 +85,9 @@ test('html extraction keeps greater-than signs inside quoted attributes', () => 
   assert.match(out.markdown, /\[x\]\(https:\/\/example\.test\/x\?a=1>2\)/)
   assert.match(out.cleanHtml, /title="after"/)
 })
+
+test('html extraction closes optional list and table end tags implicitly', () => {
+  const out = extractHtml('<ul><li>one<li>two</ul><table><tr><th>A</th><th>B</th><tr><td>1<td>2<tr><td>3<td>4</table>')
+  assert.match(out.markdown, /- one\n- two/)
+  assert.match(out.markdown, /\| A \| B \|\n\| --- \| --- \|\n\| 1 \| 2 \|\n\| 3 \| 4 \|/)
+})

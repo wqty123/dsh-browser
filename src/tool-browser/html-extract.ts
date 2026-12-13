@@ -44,6 +44,7 @@ const SEMANTIC_TAGS = new Set([
   'section', 'article', 'main', 'figure', 'figcaption', 'details', 'summary', 'div', 'span',
 ])
 const SAFE_ATTRS = new Set(['href', 'alt', 'title', 'role', 'aria-label', 'colspan', 'rowspan', 'scope', 'type', 'name', 'value', 'placeholder', 'datetime'])
+const P_CLOSING_TAGS = new Set(['address', 'article', 'aside', 'blockquote', 'details', 'div', 'dl', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul'])
 const BLOCK_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'dl', 'blockquote', 'pre', 'table', 'figure', 'details', 'section', 'article', 'main', 'div', 'form', 'hr'])
 const NAMED_ENTITIES: Record<string, string> = {
   nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", mdash: '—', ndash: '–', hellip: '…', copy: '©',
@@ -89,6 +90,28 @@ function closeTag(stack: HtmlNode[], tag: string): void {
       return
     }
   }
+}
+
+function closeOpenTag(stack: HtmlNode[], tags: ReadonlySet<string>, boundaries: ReadonlySet<string> = new Set()): boolean {
+  for (let index = stack.length - 1; index > 0; index -= 1) {
+    if (tags.has(stack[index].tag)) {
+      stack.length = index
+      return true
+    }
+    if (boundaries.has(stack[index].tag)) return false
+  }
+  return false
+}
+
+function closeImpliedEndTags(stack: HtmlNode[], tag: string): void {
+  if (P_CLOSING_TAGS.has(tag)) closeOpenTag(stack, new Set(['p']))
+  if (tag === 'li') closeOpenTag(stack, new Set(['li']), new Set(['ul', 'ol']))
+  if (tag === 'dt' || tag === 'dd') closeOpenTag(stack, new Set(['dt', 'dd']), new Set(['dl']))
+  if (tag === 'tr') {
+    closeOpenTag(stack, new Set(['td', 'th']), new Set(['tr', 'table', 'thead', 'tbody', 'tfoot']))
+    closeOpenTag(stack, new Set(['tr']), new Set(['table', 'thead', 'tbody', 'tfoot']))
+  }
+  if (tag === 'td' || tag === 'th') closeOpenTag(stack, new Set(['td', 'th']), new Set(['tr', 'table', 'thead', 'tbody', 'tfoot']))
 }
 
 function tagEnd(html: string, open: number): number {
@@ -160,7 +183,8 @@ function parseHtml(html: string): HtmlNode {
       attrs: parseAttributes(firstSpace < 0 ? '' : body.slice(firstSpace + 1)),
       children: [],
     }
-    parent.children.push(node)
+    closeImpliedEndTags(stack, tag)
+    stack[stack.length - 1].children.push(node)
     cursor = end + 1
     if (!selfClosing && !VOID_TAGS.has(tag)) stack.push(node)
   }
