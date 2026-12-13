@@ -4,7 +4,7 @@
  * The page only ever receives metadata; plaintext reaches it inside the one-shot fill
  * reply after the user explicitly picks an account, exactly like the toolbar fill.
  */
-import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
+import { AUTOFILL_PROFILE_ROUTE, CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { rememberSubmittedUsername, recalledUsername } from '../../browser/credential-pairing.ts'
 import { publishCredentialCandidate } from './credential-candidates.ts'
 import { publishOtpauthOffer } from './otpauth-offers.ts'
@@ -34,6 +34,34 @@ async function credentialPost(body: Record<string, unknown>, fill = false): Prom
   const data = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok || data.ok !== true) throw new Error(typeof data.error === 'string' ? data.error : 'credential request failed')
   return data
+}
+
+
+const PROFILE_KINDS = new Set(['email', 'tel', 'name', 'username'])
+
+interface ProfileEntryRow {
+  readonly id: string
+  readonly value: string
+}
+
+async function listProfile(kind: string): Promise<readonly ProfileEntryRow[]> {
+  const response = await fetch(`${AUTOFILL_PROFILE_ROUTE}?kind=${encodeURIComponent(kind)}`, { headers: { accept: 'application/json' } })
+  const data = await response.json().catch(() => ({})) as { ok?: boolean; entries?: unknown }
+  if (!response.ok || data.ok !== true || !Array.isArray(data.entries)) return []
+  return data.entries.flatMap((value): ProfileEntryRow[] => {
+    if (typeof value !== 'object' || value === null) return []
+    const row = value as { id?: unknown; value?: unknown }
+    return typeof row.id === 'string' && typeof row.value === 'string' ? [{ id: row.id, value: row.value }] : []
+  })
+}
+
+async function profileWrite(method: 'POST' | 'DELETE', body?: Record<string, unknown>, query = ''): Promise<void> {
+  const response = await fetch(`${AUTOFILL_PROFILE_ROUTE}${query}`, {
+    method,
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  if (!response.ok) throw new Error('autofill profile request failed')
 }
 
 async function listRelated(origin: string): Promise<readonly CredentialMetaRow[]> {
@@ -69,6 +97,24 @@ export async function handleAutofillMessage(ctx: AutofillHostContext, data: Reco
         requestId,
         accounts: rows.map(row => ({ id: row.id, username: row.username, origin: row.origin, matchKind: row.matchKind === 'related' ? 'related' : 'exact' })),
       })
+      return
+    }
+    if (kind === 'query' && data.context === 'profile' && typeof data.profileKind === 'string' && PROFILE_KINDS.has(data.profileKind)) {
+      const rows = await listProfile(data.profileKind)
+      reply(ctx, {
+        kind: 'profile',
+        requestId,
+        entries: rows.map(row => ({ id: row.id, value: row.value })),
+      })
+      return
+    }
+    if (kind === 'profile-record' && Array.isArray(data.entries)) {
+      const entries = data.entries.slice(0, 20).filter(entry => typeof entry === 'object' && entry !== null)
+      if (entries.length > 0) await profileWrite('POST', { entries })
+      return
+    }
+    if (kind === 'profile-delete' && typeof data.id === 'string' && data.id !== '') {
+      await profileWrite('DELETE', undefined, `?id=${encodeURIComponent(data.id)}`)
       return
     }
     if (kind === 'query' && data.context === 'otp') {

@@ -276,3 +276,155 @@ test('a related account fills only the username, never a cross-origin secret', {
   assert.equal(await page.evaluate("document.querySelector('#p').value"), '')
   assert.equal(await page.evaluate("window.__sent.filter(message => message.kind === 'fill').length"), 0)
 })
+
+test('profile field classification covers autocomplete, input types, and English and Chinese hints', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const html = '<input id="email" type="email">'
+    + '<input id="zhmail" placeholder="\u90ae\u7bb1">'
+    + '<input id="phone" autocomplete="tel-national">'
+    + '<input id="zhphone" placeholder="\u624b\u673a">'
+    + '<input id="name" autocomplete="given-name">'
+    + '<input id="zhname" placeholder="\u59d3\u540d">'
+    + '<input id="user" placeholder="nickname">'
+    + '<input id="zhuser" placeholder="\u6635\u79f0">'
+    + '<input id="cc" type="tel" autocomplete="cc-number">'
+    + '<input id="otp" type="tel" autocomplete="one-time-code">'
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html) }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
+  const expected = { email: 'email', zhmail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username' }
+  for (const [id, kind] of Object.entries(expected)) {
+    await page.evaluate(`document.querySelector('#${id}').focus()`)
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const query = await page.evaluate(`window.__sent.at(-1)`)
+    assert.equal(query?.context, 'profile', id)
+    assert.equal(query?.profileKind, kind, id)
+    await page.evaluate('document.activeElement.blur()')
+  }
+  for (const id of ['cc', 'otp']) {
+    const before = await page.evaluate('window.__sent.length')
+    await page.evaluate(`document.querySelector('#${id}').focus()`)
+    await new Promise(resolve => setTimeout(resolve, 60))
+    const messages = await page.evaluate('window.__sent')
+    assert.equal(messages.slice(before).some(message => message.context === 'profile'), false, id)
+    if (id === 'cc') assert.equal(messages.length, before, id)
+    if (id === 'otp') assert.equal(messages.at(-1)?.context, 'otp', id)
+    await page.evaluate('document.activeElement.blur()')
+  }
+})
+
+test('profile suggestions prefix-filter and fill only after explicit selection', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<input id="email" type="email">') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__dshBrowserAutofill = payload => {
+    const data = JSON.parse(payload);
+    if (data.kind === 'query') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'profile', requestId: data.requestId, entries: [
+      { id: 'one', value: 'aa-person@example.test' },
+      { id: 'two', value: 'ab-person@example.test' },
+      { id: 'three', value: 'beta@example.test' },
+    ] }));
+  }; ${source}`)
+  await page.evaluate("document.querySelector('#email').focus()")
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const initial = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  assert.ok(initial.includes('aa-person@example.test'), initial)
+  assert.ok(initial.includes('beta@example.test'), initial)
+  await page.evaluate("(() => { const input = document.querySelector('#email'); input.value = 'aa'; input.dispatchEvent(new Event('input', { bubbles: true })) })()")
+  await new Promise(resolve => setTimeout(resolve, 50))
+  const filtered = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  assert.ok(filtered.includes('aa-person@example.test'), filtered)
+  assert.equal(filtered.includes('ab-person@example.test'), false, filtered)
+  assert.equal(filtered.includes('beta@example.test'), false, filtered)
+  await pressKeys(page, 'ArrowDown', 'Enter')
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(await page.evaluate("document.querySelector('#email').value"), 'aa-person@example.test')
+})
+
+test('the inline delete control removes one profile suggestion and reports it once', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<input id="email" type="email">') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => {
+    const data = JSON.parse(payload); window.__sent.push(data);
+    if (data.kind === 'query') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'profile', requestId: data.requestId, entries: [
+      { id: 'one', value: 'person@example.test' }, { id: 'two', value: 'other@example.test' },
+    ] }));
+  }; ${source}`)
+  await page.evaluate("document.querySelector('#email').focus()")
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const point = await page.evaluate("(() => { const rect = document.querySelector('[data-dsh-autofill]').shadowRoot.querySelector('.remove').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } })()")
+  await page.command('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+  await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const deletes = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-delete')")
+  assert.equal(deletes.length, 1)
+  assert.equal(deletes[0].id, 'one')
+  const text = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  assert.equal(text.includes('person@example.test'), false, text)
+  assert.ok(text.includes('other@example.test'), text)
+})
+
+test('form submission records only allowed non-sensitive profile values', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const html = '<form id="contact" method="post" action="/save" onsubmit="return false">'
+    + '<input id="email" type="email" value="person@example.test">'
+    + '<input id="name" autocomplete="name" value="Alice Example">'
+    + '<input id="phone" autocomplete="tel" value="+1 555 0100">'
+    + '<input id="otp" type="tel" autocomplete="one-time-code" value="123456">'
+    + '<input id="card" type="tel" autocomplete="cc-number" value="4111111111111111">'
+    + '<input id="secret" type="password" value="not-a-profile-value">'
+    + '</form>'
+    + '<form id="login" method="post" action="/login" onsubmit="return false">'
+    + '<input id="authuser" name="username" autocomplete="off" value="alice">'
+    + '<input type="password" value="secret">'
+    + '</form>'
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html) }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
+  await page.evaluate("document.querySelector('#contact').requestSubmit()")
+  await new Promise(resolve => setTimeout(resolve, 200))
+  const writes = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record')")
+  assert.equal(writes.length, 1)
+  const entries = writes[0].entries
+  assert.deepEqual(entries.map(entry => entry.kind).sort(), ['email', 'name', 'tel'])
+  assert.equal(JSON.stringify(entries).includes('123456'), false)
+  assert.equal(JSON.stringify(entries).includes('4111111111111111'), false)
+  assert.equal(JSON.stringify(entries).includes('not-a-profile-value'), false)
+  await page.evaluate("document.querySelector('#login').requestSubmit()")
+  await new Promise(resolve => setTimeout(resolve, 200))
+  const allWrites = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record')")
+  assert.equal(JSON.stringify(allWrites).includes('alice'), false)
+})
+
+test('an autocomplete-username field keeps account lookup and falls back to profile history', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<input id="user" autocomplete="username">') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => {
+    const data = JSON.parse(payload); window.__sent.push(data);
+    if (data.kind === 'query' && data.context === 'login') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'accounts', requestId: data.requestId, accounts: [] }));
+    if (data.kind === 'query' && data.context === 'profile') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'profile', requestId: data.requestId, entries: [{ id: 'p1', value: 'typed-username' }] }));
+  }; ${source}`)
+  await page.evaluate("document.querySelector('#user').focus()")
+  await new Promise(resolve => setTimeout(resolve, 180))
+  const contexts = await page.evaluate("window.__sent.filter(message => message.kind === 'query').map(message => message.context + ':' + (message.profileKind || ''))")
+  assert.deepEqual(contexts, ['login:', 'profile:username'])
+  const shadowText = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
+  assert.ok(shadowText.includes('typed-username'), shadowText)
+})

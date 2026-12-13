@@ -83,6 +83,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
   /* ---------- field classification ---------- */
   const visible = input => input.getClientRects().length > 0;
   const hintOf = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').toLowerCase();
+  const autocompleteTokens = input => String(input.autocomplete || '').toLowerCase().split(/[\\s,]+/).filter(Boolean);
   const usableText = input => {
     const type = String(input.type || 'text').toLowerCase();
     return !input.disabled && !input.readOnly && !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file', 'range', 'color'].includes(type);
@@ -103,6 +104,35 @@ function embeddedSource(options: AutofillInpageOptions): string {
     const numeric = ['numeric', 'tel'].includes(String(input.inputMode || '').toLowerCase()) || ['tel', 'number'].includes(String(input.type || '').toLowerCase());
     return numeric && /otp|totp|2fa|two-factor|two factor|verif|one-time|security[ -]?code|auth[ -]?code/.test(hint);
   };
+  const paymentInput = input => {
+    if (autocompleteTokens(input).some(token => token.startsWith('cc-'))) return true;
+    return /credit[ -]?card|card[ -]?(number|code)|cvv|cvc|csc|\u4fe1\u7528\u5361/.test(hintOf(input));
+  };
+  const sensitiveForm = input => {
+    const form = input.form;
+    if (form === null || form === undefined) return false;
+    const fields = typeof form.querySelectorAll === 'function' ? [...form.querySelectorAll('input')] : [];
+    if (fields.some(field => String(field.type || '').toLowerCase() === 'password' || String(field.autocomplete || '').toLowerCase().includes('one-time-code') || autocompleteTokens(field).some(token => token.startsWith('cc-')))) return true;
+    const hint = [form.autocomplete, form.name, form.id, form.action, typeof form.className === 'string' ? form.className : '', String(form.textContent || '').slice(0, 500)].join(' ').toLowerCase();
+    return /payment|checkout|card|cvv|password|passwd|login|signin|sign-in|log-in|auth|\u767b\u5f55|\u767b\u5165|\u767b\u9646/.test(hint);
+  };
+  const profileKind = input => {
+    if (!(input instanceof HTMLInputElement) || !usableText(input) || !visible(input) || isOtp(input) || paymentInput(input)) return undefined;
+    const type = String(input.type || 'text').toLowerCase();
+    const tokens = autocompleteTokens(input);
+    if (tokens.includes('email')) return 'email';
+    if (tokens.some(token => ['tel', 'tel-national', 'tel-local'].includes(token))) return 'tel';
+    if (tokens.some(token => ['name', 'given-name', 'family-name', 'additional-name'].includes(token))) return 'name';
+    if (tokens.includes('username')) return 'username';
+    if (type === 'email') return 'email';
+    if (type === 'tel') return 'tel';
+    const hint = hintOf(input);
+    if (/email|mail|\u90ae\u7bb1|\u90ae\u4ef6/.test(hint)) return 'email';
+    if (/phone|mobile|tel(?:ephone)?|\u624b\u673a|\u7535\u8bdd/.test(hint)) return 'tel';
+    if (/(^|[^a-z])(?:full[ -]?name|first[ -]?name|last[ -]?name|given[ -]?name|family[ -]?name|name)([^a-z]|$)|\u59d3\u540d|\u540d\u5b57/.test(hint)) return 'name';
+    if (/user(?:name)?|account|login|nickname|\u8d26\u53f7|\u8d26\u6237|\u6635\u79f0|\u7528\u6237(?:\u540d)?/.test(hint)) return 'username';
+    return undefined;
+  };
   const classify = input => {
     if (!(input instanceof HTMLInputElement) || input.disabled || input.readOnly || !visible(input)) return undefined;
     const type = String(input.type || 'text').toLowerCase();
@@ -110,8 +140,16 @@ function embeddedSource(options: AutofillInpageOptions): string {
     if (type === 'password') return ac.includes('new-password') ? 'new-password' : 'password';
     if (isOtp(input)) return 'otp';
     if (!usableText(input)) return undefined;
-    if (type === 'email' || ac.includes('username') || ac === 'email' || /user|email|account|login/.test(hintOf(input))) return 'username';
-    return undefined;
+    const profile = profileKind(input);
+    if (profile === undefined) return undefined;
+    if (profile === 'username' || profile === 'email') {
+      const form = input.form;
+      const formHint = form === null || form === undefined ? '' : [form.name, form.id, form.action, typeof form.className === 'string' ? form.className : ''].join(' ').toLowerCase();
+      const autocompleteSaysLogin = autocompleteTokens(input).includes('username');
+      const loginShape = autocompleteSaysLogin || passwordInputsIn(scopeOf(input)).length > 0 || /login|signin|sign-in|log-in|auth|\u767b\u5f55|\u767b\u5165|\u767b\u9646/.test(formHint);
+      if (loginShape) return 'login-username';
+    }
+    return profile;
   };
   const scopeOf = control => {
     let node = control;
@@ -164,8 +202,10 @@ function embeddedSource(options: AutofillInpageOptions): string {
       + '.main{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}'
       + '.sub{display:block;font-size:11px;color:#6a737d;overflow:hidden;text-overflow:ellipsis}'
       + '.tag{font-size:10px;color:#57606a;border:1px solid #d0d7de;border-radius:8px;padding:0 6px;flex:none}'
+      + '.remove{border:0;background:transparent;color:#6a737d;cursor:pointer;font:14px/1 inherit;padding:2px 4px;flex:none}'
+      + '.remove:hover{color:#cf222e}'
       + '.code{font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:1px}'
-      + '@media (prefers-color-scheme:dark){.box{background:#22252a;color:#e6e8eb;border-color:rgba(240,242,245,.2)}.row.active,.row:hover{background:#31363d}.sub{color:#9aa4b0}.tag{color:#9aa4b0;border-color:#474c54}}';
+      + '@media (prefers-color-scheme:dark){.box{background:#22252a;color:#e6e8eb;border-color:rgba(240,242,245,.2)}.row.active,.row:hover{background:#31363d}.sub{color:#9aa4b0}.tag{color:#9aa4b0;border-color:#474c54}.remove{color:#9aa4b0}.remove:hover{color:#f47067}}';
     shadow.appendChild(style);
     listNode = document.createElement('div');
     listNode.className = 'box';
@@ -174,7 +214,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     (document.documentElement || document.body || document).appendChild(hostNode);
     return { hostNode, shadow, listNode };
   };
-  const dropdown = { open: false, input: undefined, kind: undefined, items: [], index: 0, requestId: 0, totpRequest: 0 };
+  const dropdown = { open: false, input: undefined, kind: undefined, items: [], allItems: [], index: 0, requestId: 0, totpRequest: 0 };
   const position = () => {
     if (!dropdown.open || dropdown.input === undefined) return;
     const rect = dropdown.input.getBoundingClientRect();
@@ -186,6 +226,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
   const closeDropdown = () => {
     dropdown.open = false;
     dropdown.items = [];
+    dropdown.allItems = [];
     dropdown.input = undefined;
     dropdown.kind = undefined;
     if (hostNode !== undefined) hostNode.style.display = 'none';
@@ -214,6 +255,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
         sub.className = 'sub';
         sub.textContent = item.username + ' · ' + String(item.remaining) + 's';
         main.appendChild(sub);
+      } else if (item.sort === 'profile') {
+        main.textContent = item.value;
       } else {
         main.textContent = item.label;
         if (item.hint !== undefined) {
@@ -224,6 +267,20 @@ function embeddedSource(options: AutofillInpageOptions): string {
         }
       }
       row.appendChild(main);
+      if (item.sort === 'profile') {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'remove';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', 'Remove autofill suggestion');
+        remove.addEventListener('mousedown', event => {
+          if (event.isTrusted === false) return;
+          event.preventDefault();
+          event.stopPropagation();
+          removeProfile(item);
+        });
+        row.appendChild(remove);
+      }
       if (item.sort === 'account' && item.matchKind === 'related') {
         const tag = document.createElement('span');
         tag.className = 'tag';
@@ -241,19 +298,34 @@ function embeddedSource(options: AutofillInpageOptions): string {
       parts.listNode.appendChild(row);
     });
   };
+  const syncProfileFilter = () => {
+    if (dropdown.kind !== 'profile' || dropdown.input === undefined) return;
+    const prefix = String(dropdown.input.value || '').trim().toLowerCase();
+    dropdown.items = dropdown.allItems.filter(item => item.sort !== 'profile' || prefix === '' || item.value.toLowerCase().startsWith(prefix)).slice(0, 8);
+    if (dropdown.index >= dropdown.items.length) dropdown.index = -1;
+    if (!dropdown.open) return;
+    const parts = ui();
+    parts.hostNode.style.display = dropdown.items.length === 0 ? 'none' : 'block';
+    render();
+    if (dropdown.items.length > 0) position();
+  };
   const openDropdown = (input, kind, items, requestId) => {
     if (items.length === 0) { closeDropdown(); return; }
     const sameInput = dropdown.input === input && dropdown.open;
     dropdown.open = true;
     dropdown.input = input;
     dropdown.kind = kind;
-    dropdown.items = items;
+    dropdown.allItems = items;
+    dropdown.items = items.slice(0, 8);
     if (!sameInput || dropdown.index >= items.length) dropdown.index = -1;
     dropdown.requestId = requestId;
     const parts = ui();
     parts.hostNode.style.display = 'block';
-    render();
-    position();
+    if (kind === 'profile') syncProfileFilter();
+    else {
+      render();
+      position();
+    }
   };
 
   /* ---------- fill execution ---------- */
@@ -311,6 +383,14 @@ function embeddedSource(options: AutofillInpageOptions): string {
     } catch {} finally { closeDropdown(); }
   };
 
+  const fillProfile = value => {
+    try {
+      const anchor = dropdown.input;
+      if (anchor === undefined || !document.contains(anchor)) return;
+      setValue(anchor, value);
+    } catch {} finally { closeDropdown(); }
+  };
+
   /* ---------- host replies ---------- */
   const handle = data => {
     try {
@@ -321,6 +401,14 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const items = (Array.isArray(data.accounts) ? data.accounts : []).slice(0, 8)
           .filter(entry => entry !== null && typeof entry === 'object' && typeof entry.id === 'string' && typeof entry.username === 'string')
           .map(entry => ({ sort: 'account', id: entry.id, username: String(entry.username).slice(0, 200), origin: String(entry.origin || '').slice(0, 300), matchKind: entry.matchKind === 'related' ? 'related' : 'exact' }));
+        if (items.length === 0) {
+          const profile = profileKind(input);
+          if (profile === 'username' || profile === 'email') {
+            dropdown.input = input;
+            send({ kind: 'query', context: 'profile', profileKind: profile, requestId: nextRequestId++ });
+            return;
+          }
+        }
         openDropdown(input, 'login', items, Number(data.requestId) || 0);
         return;
       }
@@ -329,6 +417,15 @@ function embeddedSource(options: AutofillInpageOptions): string {
         if (input === undefined || !document.contains(input)) return;
         if (typeof data.code !== 'string' || data.code === '') { closeDropdown(); return; }
         openDropdown(input, 'otp', [{ sort: 'totp', code: data.code, username: String(data.username || ''), remaining: Number(data.remaining) || 0 }], Number(data.requestId) || 0);
+        return;
+      }
+      if (data.kind === 'profile') {
+        const input = dropdown.input;
+        if (input === undefined || !document.contains(input)) return;
+        const items = (Array.isArray(data.entries) ? data.entries : []).slice(0, 20)
+          .filter(entry => entry !== null && typeof entry === 'object' && typeof entry.id === 'string' && typeof entry.value === 'string')
+          .map(entry => ({ sort: 'profile', id: entry.id, value: String(entry.value).slice(0, 300) }));
+        openDropdown(input, 'profile', items, Number(data.requestId) || 0);
         return;
       }
       if (data.kind === 'strong-password') {
@@ -375,6 +472,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
         send({ kind: 'fill', id: item.id, requestId: nextRequestId++ });
       } else if (item.sort === 'totp') {
         fillOtp(item.code);
+      } else if (item.sort === 'profile') {
+        fillProfile(item.value);
       } else if (item.sort === 'strong') {
         send({ kind: 'strong-password', requestId: nextRequestId++ });
       }
@@ -382,8 +481,23 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
 
   /* ---------- focus and keyboard ---------- */
+  const removeProfile = item => {
+    try {
+      send({ kind: 'profile-delete', id: item.id, requestId: nextRequestId++ });
+      dropdown.allItems = dropdown.allItems.filter(row => row !== item);
+      dropdown.items = dropdown.items.filter(row => row !== item);
+      if (dropdown.allItems.length === 0) closeDropdown();
+      else syncProfileFilter();
+    } catch {}
+  };
   const queryFor = (input, kind) => {
-    if (kind === 'username' || kind === 'password') {
+    if (['email', 'tel', 'name', 'username'].includes(kind)) {
+      dropdown.input = input;
+      dropdown.open = dropdown.open && dropdown.input === input;
+      send({ kind: 'query', context: 'profile', profileKind: kind, requestId: nextRequestId++ });
+      return;
+    }
+    if (kind === 'login-username' || kind === 'password') {
       dropdown.input = input;
       dropdown.open = dropdown.open && dropdown.input === input;
       send({ kind: 'query', context: 'login', requestId: nextRequestId++ });
@@ -404,6 +518,11 @@ function embeddedSource(options: AutofillInpageOptions): string {
       const kind = classify(input);
       if (kind === undefined) { if (dropdown.input !== input) closeDropdown(); return; }
       queryFor(input, kind);
+    });
+  }, true);
+  document.addEventListener('input', event => {
+    attempt(() => {
+      if (dropdown.input === event.target && dropdown.kind === 'profile') syncProfileFilter();
     });
   }, true);
   document.addEventListener('focusout', event => {
@@ -495,6 +614,65 @@ function embeddedSource(options: AutofillInpageOptions): string {
   if (CAPTURE !== 'none') {
     let intent;
     let lastCapture = '';
+    let lastProfileCapture = '';
+    const cleanProfileValue = value => String(value || '').replace(/[\\u0000-\\u001f\\u007f]/g, '').replace(/\\s+/g, ' ').trim();
+    const luhnLike = value => {
+      const digits = String(value || '').replace(/\\D/g, '');
+      if (digits.length < 13 || digits.length > 19) return false;
+      let sum = 0;
+      let doubleDigit = false;
+      for (let index = digits.length - 1; index >= 0; index -= 1) {
+        let digit = digits.charCodeAt(index) - 48;
+        if (doubleDigit) {
+          digit *= 2;
+          if (digit > 9) digit -= 9;
+        }
+        sum += digit;
+        doubleDigit = !doubleDigit;
+      }
+      return sum % 10 === 0;
+    };
+    const profileCandidate = input => {
+      const kind = profileKind(input);
+      if (kind === undefined) return undefined;
+      const autocomplete = String(input.autocomplete || '').toLowerCase();
+      if (autocomplete === 'off' && sensitiveForm(input)) return undefined;
+      const value = cleanProfileValue(input.value);
+      if (value === '' || value.length > 300 || luhnLike(value)) return undefined;
+      return {
+        kind,
+        value,
+        inputType: String(input.type || 'text').toLowerCase(),
+        autocomplete,
+        otp: isOtp(input),
+        payment: paymentInput(input),
+        sensitiveForm: sensitiveForm(input),
+      };
+    };
+    const profileEntriesIn = scope => {
+      const entries = [];
+      const seen = new Set();
+      for (const input of inputsOf(scope).slice(0, 100)) {
+        const candidate = profileCandidate(input);
+        if (candidate === undefined) continue;
+        const key = candidate.kind + '\\n' + candidate.value.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        entries.push(candidate);
+      }
+      return entries.slice(0, 20);
+    };
+    const captureProfile = scope => {
+      try {
+        const entries = profileEntriesIn(scope && typeof scope.querySelectorAll === 'function' ? scope : document);
+        if (entries.length === 0) return;
+        const key = entries.map(entry => entry.kind + ':' + entry.value).join('\\n');
+        const bucketed = key + '@' + Math.floor(Date.now() / 2000);
+        if (lastProfileCapture === bucketed) return;
+        lastProfileCapture = bucketed;
+        send({ kind: 'profile-record', entries });
+      } catch {}
+    };
     const snapshot = scope => {
       const inputs = inputsOf(scope);
       const passwords = inputs.filter(input => String(input.type || '').toLowerCase() === 'password' && !input.disabled && !input.readOnly && input.value !== '');
@@ -558,7 +736,9 @@ function embeddedSource(options: AutofillInpageOptions): string {
       attempt(() => {
         const activation = activator(event.composedPath && typeof event.composedPath === 'function' ? event.composedPath()[0] : event.target);
         if (activation === undefined) return;
-        const snap = snapshot(scopeOf(activation.control));
+        const scope = scopeOf(activation.control);
+        if (activation.confident) captureProfile(scope);
+        const snap = snapshot(scope);
         if (snap !== undefined) intent = { snap, confident: activation.confident, at: Date.now() };
       });
     }, true);
@@ -567,20 +747,26 @@ function embeddedSource(options: AutofillInpageOptions): string {
         if (!['Enter', 'NumpadEnter'].includes(String(event.key || ''))) return;
         const target = event.target;
         if (!['INPUT', 'TEXTAREA'].includes(String(target && target.tagName || '').toUpperCase())) return;
-        const snap = snapshot(scopeOf(target));
+        const scope = scopeOf(target);
+        captureProfile(scope);
+        const snap = snapshot(scope);
         if (snap !== undefined) intent = { snap, confident: true, at: Date.now() };
       });
     }, true);
     document.addEventListener('submit', event => {
       attempt(() => {
-        if (event.isTrusted !== false) captureNow(event.target && event.target.tagName === 'FORM' ? event.target : document);
+        const scope = event.target && event.target.tagName === 'FORM' ? event.target : document;
+        if (event.isTrusted !== false) {
+          captureProfile(scope);
+          captureNow(scope);
+        }
         intent = undefined;
       });
     }, true);
     attempt(() => {
       const nativeSubmit = HTMLFormElement.prototype.submit;
       HTMLFormElement.prototype.submit = function() {
-        try { captureNow(this); } catch {}
+        try { captureProfile(this); captureNow(this); } catch {}
         intent = undefined;
         return nativeSubmit.call(this);
       };

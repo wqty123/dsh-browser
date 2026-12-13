@@ -7,6 +7,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { openCredentialVault, type CredentialVault } from '../host/credential-vault.ts'
+import { candidateAllowed, isAutofillProfileKind, openAutofillProfile, type AutofillProfileKind, type AutofillProfileStore } from '../host/autofill-profile.ts'
 import { generateStrongPassword } from '../host/password-generator.ts'
 import { rememberSubmittedUsername, recalledUsername } from '../browser/credential-pairing.ts'
 import { autofillInpageScript } from '../browser/autofill-inpage-script.ts'
@@ -36,6 +37,7 @@ interface PendingBanner {
 
 export interface AutofillHostDeps {
   readonly openVault?: () => Promise<CredentialVault>
+  readonly openProfile?: () => AutofillProfileStore
   /** Evaluate an expression in one view's page (fire-and-forget). */
   readonly evaluate: (viewId: string, expression: string) => void
   /** Push one banner object (or null to clear) to a window's toolbar. */
@@ -94,7 +96,7 @@ export function autofillToolbarAction(host: ElectronAutofillHost, win: ToolbarWi
 }
 
 export class ElectronAutofillHost {
-  private readonly deps: Required<Omit<AutofillHostDeps, 'log' | 'openVault'>> & { readonly openVault: () => Promise<CredentialVault>; readonly log: (line: string) => void }
+  private readonly deps: Required<Omit<AutofillHostDeps, 'log' | 'openVault' | 'openProfile'>> & { readonly openVault: () => Promise<CredentialVault>; readonly openProfile: () => AutofillProfileStore; readonly log: (line: string) => void }
   private readonly tokens = new Map<string, string>()
   private readonly banners = new Map<string, PendingBanner>()
   private readonly bannerByWindow = new Map<string, string>()
@@ -102,6 +104,7 @@ export class ElectronAutofillHost {
   constructor(deps: AutofillHostDeps) {
     this.deps = {
       openVault: deps.openVault ?? (() => openCredentialVault()),
+      openProfile: deps.openProfile ?? (() => openAutofillProfile()),
       evaluate: deps.evaluate,
       showBanner: deps.showBanner,
       log: deps.log ?? (() => {}),
@@ -206,6 +209,40 @@ export class ElectronAutofillHost {
     const kind = typeof payload.kind === 'string' ? payload.kind : ''
     const requestId = Number.isSafeInteger(payload.requestId) ? Number(payload.requestId) : 0
     try {
+      if (kind === 'query' && payload.context === 'profile' && isAutofillProfileKind(payload.profileKind)) {
+        const rows = this.deps.openProfile().list(payload.profileKind, { limit: 20 })
+        this.deliver(view.viewId, {
+          kind: 'profile',
+          requestId,
+          token,
+          entries: rows.map(row => ({ id: row.id, value: row.value })),
+        })
+        return
+      }
+      if (kind === 'profile-record' && Array.isArray(payload.entries)) {
+        const profile = this.deps.openProfile()
+        for (const candidate of payload.entries.slice(0, 100)) {
+          if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) continue
+          const row = candidate as Record<string, unknown>
+          if (typeof row.kind !== 'string' || typeof row.value !== 'string') continue
+          const metadata = {
+            kind: row.kind,
+            value: row.value,
+            ...typeof row.inputType === 'string' ? { inputType: row.inputType } : {},
+            ...typeof row.autocomplete === 'string' ? { autocomplete: row.autocomplete } : {},
+            ...row.otp === true ? { otp: true } : {},
+            ...row.payment === true ? { payment: true } : {},
+            ...row.sensitiveForm === true ? { sensitiveForm: true } : {},
+          }
+          if (!candidateAllowed(metadata)) continue
+          try { profile.record(row.kind as AutofillProfileKind, row.value) } catch { /* one bad value never blocks the rest */ }
+        }
+        return
+      }
+      if (kind === 'profile-delete' && typeof payload.id === 'string' && payload.id !== '') {
+        this.deps.openProfile().remove(payload.id)
+        return
+      }
       const vault = await this.deps.openVault()
       if (kind === 'query' && payload.context === 'login') {
         if (origin === undefined) return
