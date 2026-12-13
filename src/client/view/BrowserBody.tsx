@@ -496,7 +496,11 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
     if (!overflowOpen) return
     const close = (event: MouseEvent): void => {
       const portaledMenu = event.target instanceof Element && event.target.closest('[data-menu-material]') !== null
-      if (event.target instanceof Node && overflowRef.current?.contains(event.target) !== true && !portaledMenu) setOverflowOpen(false)
+      if (portaledMenu) {
+        window.setTimeout(() => { setOverflowOpen(false) }, 0)
+        return
+      }
+      if (event.target instanceof Node && overflowRef.current?.contains(event.target) !== true) setOverflowOpen(false)
     }
     document.addEventListener('mousedown', close)
     return () => { document.removeEventListener('mousedown', close) }
@@ -719,7 +723,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       </div>}
       {findOpen && chrome.find && <div className={css.findBar} role="search">
         <input ref={findInputRef} value={findQuery} aria-label={t('find.placeholder')} placeholder={t('find.placeholder')}
-          onChange={event => { setFindQuery(event.currentTarget.value) }}
+          onChange={event => { findRequestRef.current++; setFindQuery(event.currentTarget.value) }}
           onKeyDown={event => {
             if (event.key === 'Escape') { event.preventDefault(); closeFind() }
             else if (event.key === 'Enter') { event.preventDefault(); runFind(event.shiftKey ? 'backward' : 'forward') }

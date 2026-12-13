@@ -230,7 +230,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     return entry && typeof entry.type === 'string' ? entry.type : undefined;
   };
   attempt(() => window.addEventListener('keydown', event => {
-    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    if (event.isTrusted !== true || !(event.ctrlKey || event.metaKey) || event.altKey) return;
     const key = String(event.key || '').toLowerCase();
     let shortcut;
     if (key === 'f') shortcut = 'find';
@@ -255,7 +255,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       ...(navigationType ? { navigationType } : {}),
     }, '*');
   });
-  const findState = { query: '', active: 0 };
+  const findState = { query: '', active: 0, ranges: [], matches: 0 };
   const clearFindHighlights = () => {
     attempt(() => {
       if (window.CSS && CSS.highlights) {
@@ -318,13 +318,19 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     if (!query) {
       findState.query = '';
       findState.active = 0;
+      findState.ranges = [];
+      findState.matches = 0;
       attempt(() => window.getSelection()?.removeAllRanges());
       return { matches: 0, active: 0 };
     }
-    const foundRanges = collectFindRanges(query);
+    const foundRanges = findState.query === query && spec.restart !== true
+      ? { ranges: findState.ranges, matches: findState.matches }
+      : collectFindRanges(query);
     if (foundRanges.matches === 0) {
       findState.query = query;
       findState.active = 0;
+      findState.ranges = [];
+      findState.matches = 0;
       return { matches: 0, active: 0 };
     }
     const previousActive = spec.restart === true ? 0 : findState.query === query ? findState.active : 0;
@@ -333,6 +339,8 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     if (!selected) {
       findState.query = query;
       findState.active = 0;
+      findState.ranges = foundRanges.ranges;
+      findState.matches = foundRanges.matches;
       return { matches: foundRanges.matches, active: 0 };
     }
     let active = 0;
@@ -356,12 +364,16 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     }
     findState.query = query;
     findState.active = active;
+    findState.ranges = foundRanges.ranges;
+    findState.matches = foundRanges.matches;
     paintFindHighlights(foundRanges.ranges, active);
     return { matches: foundRanges.matches, active };
   };
   const stopFind = () => {
     findState.query = '';
     findState.active = 0;
+    findState.ranges = [];
+    findState.matches = 0;
     clearFindHighlights();
     attempt(() => window.getSelection()?.removeAllRanges());
     return { matches: 0, active: 0 };

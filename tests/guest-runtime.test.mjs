@@ -85,7 +85,7 @@ test('guest Ctrl/Cmd find and zoom shortcuts are forwarded to the browser chrome
   const sent = []
   context.parent.postMessage = data => sent.push(data)
   for (const [key, shortcut] of [['f', 'find'], ['=', 'zoom-in'], ['-', 'zoom-out'], ['0', 'zoom-reset']]) {
-    const event = { key, ctrlKey: true, altKey: false, prevented: false, stopped: false,
+    const event = { key, ctrlKey: true, altKey: false, isTrusted: true, prevented: false, stopped: false,
       preventDefault() { this.prevented = true }, stopPropagation() { this.stopped = true } }
     listeners.get('keydown')?.(event)
     assert.equal(event.prevented, true)
@@ -93,6 +93,9 @@ test('guest Ctrl/Cmd find and zoom shortcuts are forwarded to the browser chrome
   }
   assert.deepEqual(sent.filter(data => data.type === 'dsh.browser.guest.chrome.shortcut').map(data => data.shortcut),
     ['find', 'zoom-in', 'zoom-out', 'zoom-reset'])
+  sent.length = 0
+  listeners.get('keydown')?.({ key: 'f', ctrlKey: true, altKey: false, isTrusted: false, preventDefault() {}, stopPropagation() {} })
+  assert.deepEqual(sent, [])
 })
 
 test('the owning parent can rotate the embedded guest capability', () => {
