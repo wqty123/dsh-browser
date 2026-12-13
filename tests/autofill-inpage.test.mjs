@@ -9,6 +9,17 @@ const source = autofillInpageScript({ transport: 'binding', token: 'test-token',
 
 const skip = process.env.DSH_TEST_CHROME ? false : 'DSH_TEST_CHROME not set'
 
+/** Trusted key input through CDP: only genuine user gestures may choose a dropdown row. */
+async function pressKeys(page, ...keys) {
+  for (const key of keys) {
+    const code = key === 'Enter' ? 'Enter' : key
+    const windowsVirtualKeyCode = key === 'Enter' ? 13 : key === 'ArrowDown' ? 40 : key === 'ArrowUp' ? 38 : 0
+    await page.command('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode })
+    await page.command('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode })
+  }
+}
+
+
 test('in-page dropdown source never embeds plaintext account passwords', () => {
   const secret = 'never-injected-password-canary'
   assert.equal(source.includes(secret), false)
@@ -48,7 +59,7 @@ test('dropdown fills a single OTP input only after explicit selection', { skip, 
   await page.evaluate(`window.__dshBrowserAutofill = payload => { const data = JSON.parse(payload); if (data.kind === 'query') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'totp', requestId: data.requestId, code: '123456', remaining: 20, username: 'alice' })); }; ${source}`)
   await page.evaluate("document.querySelector('#otp').focus()")
   await new Promise(resolve => setTimeout(resolve, 100))
-  await page.evaluate("document.querySelector('#otp').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+  await pressKeys(page, 'ArrowDown', 'Enter')
   assert.equal(await page.evaluate("document.querySelector('#otp').value"), '123456')
   assert.equal(await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent.includes('never-injected-password-canary')"), false)
 })
@@ -63,7 +74,7 @@ test('dropdown distributes six OTP digits across split inputs', { skip, timeout:
   await page.evaluate(`window.__dshBrowserAutofill = payload => { const data = JSON.parse(payload); if (data.kind === 'query') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'totp', requestId: data.requestId, code: '654321', remaining: 20, username: 'alice' })); }; ${source}`)
   await page.evaluate("document.querySelector('#g input').focus()")
   await new Promise(resolve => setTimeout(resolve, 100))
-  await page.evaluate("document.querySelector('#g input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+  await pressKeys(page, 'ArrowDown', 'Enter')
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#g input')].map(input => input.value)"), ['6', '5', '4', '3', '2', '1'])
 })
 
@@ -86,7 +97,7 @@ test('account dropdown shows metadata only and a pick fills the login form', { s
   const shadowText = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
   assert.ok(shadowText.includes('alice@example.test'), shadowText)
   assert.equal(shadowText.includes('acct-secret-canary'), false)
-  await page.evaluate("document.querySelector('#u').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+  await pressKeys(page, 'ArrowDown', 'Enter')
   await new Promise(resolve => setTimeout(resolve, 150))
   assert.equal(await page.evaluate("document.querySelector('#u').value"), 'alice@example.test')
   assert.equal(await page.evaluate("document.querySelector('#p').value"), 'acct-secret-canary')
@@ -157,7 +168,7 @@ test('a filled-in password is not recaptured as a new candidate', { skip, timeou
   }; ${source}`)
   await page.evaluate("document.querySelector('input').focus()")
   await new Promise(resolve => setTimeout(resolve, 150))
-  await page.evaluate("document.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+  await pressKeys(page, 'ArrowDown', 'Enter')
   await new Promise(resolve => setTimeout(resolve, 150))
   assert.equal(await page.evaluate("document.querySelector('input[type=password]').value"), 'refilled-canary')
   await page.evaluate("document.querySelector('form').requestSubmit ? document.querySelector('form').requestSubmit() : document.querySelector('form').submit()")
@@ -182,7 +193,7 @@ test('new-password fields offer a strong password that fills both password input
   await new Promise(resolve => setTimeout(resolve, 150))
   const shadowText = await page.evaluate("document.querySelector('[data-dsh-autofill]')?.shadowRoot?.textContent ?? ''")
   assert.ok(shadowText.includes('Use strong password'), shadowText)
-  await page.evaluate("document.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+  await pressKeys(page, 'ArrowDown', 'Enter')
   await new Promise(resolve => setTimeout(resolve, 150))
   assert.equal(await page.evaluate("document.querySelectorAll('input')[0].value"), 'Gen3rat3d!StrongPassword')
   assert.equal(await page.evaluate("document.querySelectorAll('input')[1].value"), 'Gen3rat3d!StrongPassword')
@@ -201,4 +212,67 @@ test('otpauth setup URIs in the page are reported once', { skip, timeout: 30000 
   const reports = await page.evaluate("window.__sent.filter(message => message.kind === 'otpauth')")
   assert.equal(reports.length, 1)
   assert.ok(reports[0].uri.startsWith('otpauth://totp/'))
+})
+
+test('a sign-up password+confirm pair with equal values captures once', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<form method="post" action="/signup" onsubmit="return false"><input name="username" autocomplete="username"><input type="password" autocomplete="new-password"><input type="password" autocomplete="new-password"><button>sign up</button></form>') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
+  await page.evaluate(`(() => {
+    const [user, pass, confirm] = document.querySelectorAll('input');
+    user.value = 'alice'; user.dispatchEvent(new Event('input', { bubbles: true }));
+    pass.value = 'signup-secret'; pass.dispatchEvent(new Event('input', { bubbles: true }));
+    confirm.value = 'signup-secret'; confirm.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('form').requestSubmit();
+  })()`)
+  await new Promise(resolve => setTimeout(resolve, 300))
+  const captures = await page.evaluate("window.__sent.filter(message => message.kind === 'capture')")
+  assert.equal(captures.length, 1)
+  assert.equal(captures[0].password, 'signup-secret')
+})
+
+test('Enter on a fresh dropdown submits as typed instead of replacing the input', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<form method="post" action="/login" onsubmit="return false"><input id="u" autocomplete="username"><input id="p" type="password" autocomplete="current-password"><button>go</button></form>') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => {
+    window.__sent.push(JSON.parse(payload));
+    const data = JSON.parse(payload);
+    if (data.kind === 'query') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'accounts', requestId: data.requestId, accounts: [{ id: 'c1', username: 'alice', origin: 'http://127.0.0.1', matchKind: 'exact' }] }));
+  }; ${source}`)
+  await page.evaluate("(() => { const input = document.querySelector('#p'); input.value = 'typed-by-hand'; input.dispatchEvent(new Event('input', { bubbles: true })) })()")
+  await page.evaluate("document.querySelector('#p').focus()")
+  await new Promise(resolve => setTimeout(resolve, 150))
+  await pressKeys(page, 'Enter')
+  await new Promise(resolve => setTimeout(resolve, 150))
+  assert.equal(await page.evaluate("document.querySelector('#p').value"), 'typed-by-hand')
+  assert.equal(await page.evaluate("window.__sent.filter(message => message.kind === 'fill').length"), 0)
+})
+
+test('a related account fills only the username, never a cross-origin secret', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<form><input id="u" autocomplete="username"><input id="p" type="password" autocomplete="current-password"></form>') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => {
+    window.__sent.push(JSON.parse(payload));
+    const data = JSON.parse(payload);
+    if (data.kind === 'query') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'accounts', requestId: data.requestId, accounts: [{ id: 'c2', username: 'bob@sibling.test', origin: 'http://sibling.example', matchKind: 'related' }] }));
+  }; ${source}`)
+  await page.evaluate("document.querySelector('#u').focus()")
+  await new Promise(resolve => setTimeout(resolve, 150))
+  await pressKeys(page, 'ArrowDown', 'Enter')
+  await new Promise(resolve => setTimeout(resolve, 150))
+  assert.equal(await page.evaluate("document.querySelector('#u').value"), 'bob@sibling.test')
+  assert.equal(await page.evaluate("document.querySelector('#p').value"), '')
+  assert.equal(await page.evaluate("window.__sent.filter(message => message.kind === 'fill').length"), 0)
 })

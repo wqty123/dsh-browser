@@ -658,7 +658,9 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   };
   const credentialSnapshot = scope => {
     const inputs = credentialInputs(scope);
-    const passwords = inputs.filter(input => String(input.type || '').toLowerCase() === 'password' && !input.disabled && !input.readOnly && input.value !== '');
+    const pair = inputs.filter(input => String(input.type || '').toLowerCase() === 'password' && !input.disabled && !input.readOnly && input.value !== '');
+    // A sign-up form with a matching confirmation field carries one password, not two.
+    const passwords = pair.length === 2 && pair[0].value === pair[1].value ? [pair[0]] : pair;
     if (passwords.length !== 1) return undefined;
     const password = passwords[0];
     if (autoFilledPasswords.has(password)) return undefined;

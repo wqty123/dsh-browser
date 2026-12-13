@@ -231,6 +231,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
         row.appendChild(tag);
       }
       row.addEventListener('mousedown', event => {
+        if (event.isTrusted === false) return;
         event.preventDefault();
         choose(item);
       });
@@ -247,7 +248,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     dropdown.input = input;
     dropdown.kind = kind;
     dropdown.items = items;
-    if (!sameInput || dropdown.index >= items.length) dropdown.index = 0;
+    if (!sameInput || dropdown.index >= items.length) dropdown.index = -1;
     dropdown.requestId = requestId;
     const parts = ui();
     parts.hostNode.style.display = 'block';
@@ -262,8 +263,10 @@ function embeddedSource(options: AutofillInpageOptions): string {
       const anchor = dropdown.input !== undefined && document.contains(dropdown.input) ? dropdown.input : undefined;
       const scope = anchor !== undefined ? scopeOf(anchor) : document;
       const passwords = passwordInputsIn(scope).length > 0 ? passwordInputsIn(scope) : passwordInputsIn(document);
-      if (passwords.length === 0) return;
       const user = usernameInputIn(scope);
+      // Two-step sign-ins show a username-only or password-only step: fill whichever
+      // half the step asks for rather than insisting on a complete pair.
+      if (passwords.length === 0 && (user === undefined || username === '')) return;
       if (user !== undefined && username !== '') setValue(user, username);
       for (const passwordInput of passwords.slice(0, 1)) {
         setValue(passwordInput, password);
@@ -357,6 +360,18 @@ function embeddedSource(options: AutofillInpageOptions): string {
   const choose = item => {
     try {
       if (item.sort === 'account') {
+        // Related-site rows are an awareness aid: the password manager contract verifies
+        // exact same-origin before any secret moves, so a sibling account can never fill
+        // its password here. The username is metadata the dropdown already shows, so
+        // filling just it is safe and still saves the user the typing.
+        if (item.matchKind === 'related') {
+          const anchor = dropdown.input !== undefined && document.contains(dropdown.input) ? dropdown.input : undefined;
+          const scope = anchor !== undefined ? scopeOf(anchor) : document;
+          const user = usernameInputIn(scope);
+          if (user !== undefined) setValue(user, item.username);
+          closeDropdown();
+          return;
+        }
         send({ kind: 'fill', id: item.id, requestId: nextRequestId++ });
       } else if (item.sort === 'totp') {
         fillOtp(item.code);
@@ -404,13 +419,19 @@ function embeddedSource(options: AutofillInpageOptions): string {
       if (!dropdown.open) return;
       if (event.key === 'Escape') { closeDropdown(); event.preventDefault(); event.stopPropagation(); return; }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        dropdown.index = (dropdown.index + (event.key === 'ArrowDown' ? 1 : dropdown.items.length - 1)) % dropdown.items.length;
+        dropdown.index = dropdown.index < 0
+          ? (event.key === 'ArrowDown' ? 0 : dropdown.items.length - 1)
+          : (dropdown.index + (event.key === 'ArrowDown' ? 1 : dropdown.items.length - 1)) % dropdown.items.length;
         render();
         event.preventDefault();
         event.stopPropagation();
         return;
       }
-      if ((event.key === 'Enter' || event.key === 'NumpadEnter') && dropdown.items[dropdown.index] !== undefined && dropdown.kind !== undefined) {
+      if ((event.key === 'Enter' || event.key === 'NumpadEnter') && dropdown.index >= 0 && dropdown.items[dropdown.index] !== undefined && dropdown.kind !== undefined) {
+        // Nothing is pre-selected: Enter on a fresh dropdown must submit the form as
+        // typed, never replace what the user typed with the first suggestion. The fill
+        // happens only after the user navigated onto a row (arrows or pointer).
+        if (event.isTrusted === false) return;
         if (dropdown.kind === 'otp' || dropdown.kind === 'new-password' || dropdown.input === event.target) {
           choose(dropdown.items[dropdown.index]);
           event.preventDefault();
@@ -479,8 +500,11 @@ function embeddedSource(options: AutofillInpageOptions): string {
       const passwords = inputs.filter(input => String(input.type || '').toLowerCase() === 'password' && !input.disabled && !input.readOnly && input.value !== '');
       const user = usernameInputIn(scope);
       const username = String(user && user.value || '').trim();
-      if (passwords.length === 1) {
-        const password = passwords[0];
+      const usablePasswords = passwords.length === 2 && passwords[0].value === passwords[1].value
+        ? [passwords[0]]
+        : passwords;
+      if (usablePasswords.length === 1) {
+        const password = usablePasswords[0];
         if (password.__dshBrowserAutofilled === true) return undefined;
         const secret = String(password.value || '');
         if (secret === '' || secret.length > 1024) return undefined;
