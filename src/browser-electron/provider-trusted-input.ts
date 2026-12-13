@@ -96,7 +96,11 @@ export async function runContenteditableCdpInput(
     const verified = await withTimeout(handleSendEvaluate(handle, contenteditablePointScript(token, scopedReselect), signal), PROVIDER_TIMEOUTS.interaction, signal, 'browser: contenteditable focus verification timed out').catch(() => undefined)
     const landing = verified?.ok === true ? verified.value as { ok?: boolean; focused?: boolean; error?: string } : undefined
     if (landing?.ok !== true && scopedReselect) throw new Error(`browser: contenteditable scope lost before input${typeof landing?.error === 'string' ? ` (${landing.error})` : ''}`)
-    if (landing?.focused !== true) throw new Error('browser: contenteditable activation click did not land inside the editor')
+    // Focus the click sent outside the host entirely (an overlapping control, a frame-local
+    // point that missed) would receive every following keystroke — fail before the first key.
+    // Focus inside an embedded control of the editor is recoverable: the verification script
+    // has already refocused the host and re-applied the selection, so the write continues.
+    if ((landing as { focusState?: string } | undefined)?.focusState === 'outside') throw new Error('browser: contenteditable activation click did not land inside the editor')
   }
   // A child-scoped target already carries an in-page selection over exactly its own contents;
   // insertText replaces a non-collapsed selection atomically (one beforeinput), which keeps
