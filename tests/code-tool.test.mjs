@@ -57,7 +57,7 @@ test('the default surface is the core tools, the loader and the code tool', asyn
   const value = await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)
   assert.ok(value.loaded.includes('dsh_browser_network') && tools.has('dsh_browser_network'))
   assert.deepEqual((await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)).loaded, [])
-  const more = await tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'locate', 'forms', 'navigation', 'session', 'more'] }, exec)
+  const more = await tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'locate', 'forms', 'navigation', 'auth', 'reference', 'tasks', 'session', 'more'] }, exec)
   assert.ok(more.available.length > 0)
   assert.ok(tools.has('dsh_browser_click') && tools.has('dsh_browser_task_start') && tools.has('dsh_browser_reference_capture'))
   const { tools: all } = mount({}, { surface: 'tools' })

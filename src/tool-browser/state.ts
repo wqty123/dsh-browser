@@ -190,7 +190,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   //
   // Getting out of a bad state, or lifting the restriction itself. Without these a task
   // that restricted everything could neither recover nor be released.
-  'dsh_browser_restrict', 'dsh_browser_reset_session', 'dsh_browser_reset',
+  'dsh_browser_restrict', 'dsh_browser_reset',
 ])
 
 /**
@@ -208,7 +208,7 @@ export function assertAllowed(state: ToolBrowserState, toolName: string, task: s
   // look, or to get out of a bad state. The tool description and both READMEs promise
   // that read-only tools are never blocked; before this they were, because only
   // dsh_browser_restrict itself was exempt — a narrow list then locked dsh_browser_history,
-  // dsh_browser_reset_session and dsh_browser_auth away with no way back.
+  // dsh_browser_reset and dsh_browser_auth away with no way back.
   if (READ_ONLY_TOOLS.has(toolName) || toolName === 'dsh_browser_restrict') return
   const admits = (list: readonly string[]): boolean => list.includes(toolName) || (compatibilityName !== undefined && list.includes(compatibilityName))
   const config = state.configRestrictedTo
@@ -344,7 +344,7 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_screenshot', 'dsh_browser_list_tabs',
   'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_reset', 'dsh_browser_history',
   'dsh_browser_visited', 'dsh_browser_replay', 'dsh_browser_download', 'dsh_browser_session',
-  'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_console',
+  'dsh_browser_restrict', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_console',
   'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_dialog', 'dsh_browser_wait_for_response', 'dsh_browser_assert',
   'dsh_browser_drag', 'dsh_browser_pointer', 'dsh_browser_doctor', 'dsh_browser_help', 'dsh_browser_do', 'dsh_browser_file_grant', 'dsh_browser_upload',
   'dsh_browser_hover', 'dsh_browser_find', 'dsh_browser_locate', 'dsh_browser_state', 'dsh_browser_task_status', 'dsh_browser_login_status', 'dsh_browser_checkout_evidence', 'dsh_browser_reference_capture',

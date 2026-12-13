@@ -153,9 +153,18 @@ export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
   forms: ['dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_dialog', 'dsh_browser_checkout_evidence'],
   navigation: ['dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_list_tabs', 'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_download'],
   debug: ['dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor', 'dsh_browser_challenge'],
-  session: ['dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_answer', 'dsh_browser_task_question', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_restrict', 'dsh_browser_shortcuts', 'dsh_browser_reference_capture', 'dsh_browser_reference_reveal', 'dsh_browser_reference_list', 'dsh_browser_login_status'],
+  auth: ['dsh_browser_login_status', 'dsh_browser_fill_saved_login', 'dsh_browser_auth'],
+  reference: ['dsh_browser_reference_capture', 'dsh_browser_reference_list', 'dsh_browser_reference_reveal'],
+  tasks: ['dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_answer'],
+  session: ['dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_restrict', 'dsh_browser_shortcuts'],
   more: [],
 }
+
+/**
+ * Tools that exist only for background worker cells: they are callable through the code tool's
+ * `tools.dsh_browser_*` dispatch but must never be registered on the agent's tool surface.
+ */
+export const WORKER_ONLY_TOOLS: ReadonlySet<string> = new Set(['dsh_browser_task_question'])
 
 /** Short model-facing meaning of each loadable group; exact names are returned after loading. */
 const TOOL_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
@@ -164,7 +173,10 @@ const TOOL_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
   forms: 'uploads/dialogs/checkout evidence',
   navigation: 'tabs/history/downloads',
   debug: 'console/network/assertions',
-  session: 'tasks/sign-in/references/permissions',
+  auth: 'sign-in status/saved login/session cookies',
+  reference: 'page text/image citation capsules',
+  tasks: 'background browser worker tasks',
+  session: 'session info/reset/restrictions/shortcuts',
   more: 'rest',
 }
 
@@ -235,9 +247,12 @@ export function apply(ctx: Context, config: Config = {}): void {
   const projectionFor = (name: string): ToolProjectionEntry | undefined => runtime.projectionFor(name)
   const compatibleVisible = (name: string): boolean => projectionFor(name)?.visible !== false
     && (name !== 'dsh_browser_auth' || runtime.authEverUseful)
-  const surfaceVisible = (name: string): boolean => surface === 'tools'
+  // Worker-only tools (the worker-side question gate) stay in the catalog so a background
+  // worker cell can call them through `tools.dsh_browser_*`, but they are never registered on
+  // either agent surface: the main agent cannot call them, so their schemas are pure noise.
+  const surfaceVisible = (name: string): boolean => !WORKER_ONLY_TOOLS.has(name) && (surface === 'tools'
     || name === TAKEOVER_TOOL
-    || (surface === 'core' && (CORE_TOOLS.has(name) || manuallyLoaded.has(name)))
+    || (surface === 'core' && (CORE_TOOLS.has(name) || manuallyLoaded.has(name))))
   const projectionKey = (name: string): string => JSON.stringify({
     auth: name === 'dsh_browser_auth' ? runtime.authEverUseful : undefined,
     projection: projectionFor(name),
@@ -342,7 +357,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             session: finalSession,
             carrier: carrierFor(finalSession),
             pageBefore: await pageBeforeReading,
-            pageAfter: ['dsh_browser_close_tab', 'dsh_browser_reset', 'dsh_browser_reset_session'].includes(name) ? undefined : await epochFor(finalSession),
+            pageAfter: ['dsh_browser_close_tab', 'dsh_browser_reset'].includes(name) ? undefined : await epochFor(finalSession),
             outputBytes: outputByteSize(value),
             artifactWritten: artifactWritten(value),
             ...outcome === 'error' ? { errorCode: invocationErrorCode(error), ...telemetryErrorFields(error) } : {},
@@ -353,7 +368,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             throw new BrowserToolError(`browser: ${name} is not available in this host (${projected.reasonCodes.join(', ') || projected.status}); see ${COMPAT_REPORT_ROUTE}`, 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
           }
           if (name !== TAKEOVER_TOOL && takeovers.blocks(owner)
-            && (!READ_ONLY_TOOLS.has(name) || ['dsh_browser_reset', 'dsh_browser_reset_session', 'dsh_browser_reference_reveal'].includes(name))) {
+            && (!READ_ONLY_TOOLS.has(name) || ['dsh_browser_reset', 'dsh_browser_reference_reveal'].includes(name))) {
             const requested = (args as { tabId?: string }).tabId
             let tab = requested
             if (requested?.startsWith('dsh-tab:')) {

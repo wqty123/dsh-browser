@@ -228,10 +228,10 @@ test('tools: agent dispose closes the task session and reads then require an exp
   await assert.rejects(run('a11y'), /nothing is open/)
 })
 
-test('tools: repeated reset_session closes once with pages released', async () => {
+test('tools: repeated reset with scope session closes once with pages released', async () => {
   const { run, calls } = mount()
   await run('open', { url: 'https://example.com/', surface: 'builtin' })
-  assert.deepEqual(await run('reset_session'), {
+  assert.deepEqual(await run('reset', { scope: 'session' }), {
     reset: true,
     ok: true,
     action: 'reset_session',
@@ -240,7 +240,7 @@ test('tools: repeated reset_session closes once with pages released', async () =
     outcome: 'unknown',
     next: 'continue',
   })
-  assert.deepEqual(await run('reset_session'), {
+  assert.deepEqual(await run('reset', { scope: 'session' }), {
     reset: true,
     ok: true,
     action: 'reset_session',

@@ -63,25 +63,29 @@
       "dsh_browser_network_request",
       "dsh_browser_wait_for_response"
     ],
-    "session": [
+    "more": [],
+    "auth": [
       "dsh_browser_auth",
       "dsh_browser_fill_saved_login",
-      "dsh_browser_login_status",
+      "dsh_browser_login_status"
+    ],
+    "reference": [
       "dsh_browser_reference_capture",
       "dsh_browser_reference_list",
-      "dsh_browser_reference_reveal",
-      "dsh_browser_reset",
-      "dsh_browser_reset_session",
-      "dsh_browser_restrict",
-      "dsh_browser_session",
-      "dsh_browser_shortcuts",
+      "dsh_browser_reference_reveal"
+    ],
+    "tasks": [
       "dsh_browser_task_answer",
-      "dsh_browser_task_question",
       "dsh_browser_task_start",
       "dsh_browser_task_status",
       "dsh_browser_task_steer",
       "dsh_browser_task_stop"
     ],
-    "more": []
+    "session": [
+      "dsh_browser_reset",
+      "dsh_browser_restrict",
+      "dsh_browser_session",
+      "dsh_browser_shortcuts"
+    ]
   }
 }
