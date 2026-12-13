@@ -82,7 +82,7 @@ test('html extraction keeps invalid numeric character references as text', () =>
 
 test('html extraction keeps greater-than signs inside quoted attributes', () => {
   const out = extractHtml('<a href="/x?a=1>2" title="after">x</a>', { baseUrl: 'https://example.test/' })
-  assert.match(out.markdown, /\[x\]\(https:\/\/example\.test\/x\?a=1>2\)/)
+  assert.match(out.markdown, /\[x\]\(https:\/\/example\.test\/x\?a=1%3E2\)/)
   assert.match(out.cleanHtml, /title="after"/)
 })
 
