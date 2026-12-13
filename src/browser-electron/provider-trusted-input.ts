@@ -164,7 +164,6 @@ export async function fillContenteditableRows(
     const wantSubmit = submitFlag && lastCdp && !formSubmitted && othersComplete && priorCdpComplete
     // The batch prepared every field before any input ran, so the captured point predates the
     // scrolling of every later prepare; re-resolve the host's center against the live layout.
-    let rowFocused = false
     let point = Number.isFinite(Number(row.x)) && Number.isFinite(Number(row.y)) ? { x: Number(row.x), y: Number(row.y) } : undefined
     if (typeof row.token === 'string' && row.token !== '') {
       const handle = await deps.present(signal)
@@ -177,10 +176,12 @@ export async function fillContenteditableRows(
         continue
       }
       if (value?.ok === true && Number.isFinite(value.x) && Number.isFinite(value.y)) point = { x: Number(value.x), y: Number(value.y) }
-      if (value?.ok === true) rowFocused = value.focused === true
+      // The prepare-time focus answer is the genuine pre-activation signal; the live answer the
+      // point script also returns is not used here because every prepare has already focused its
+      // host programmatically, which the live check cannot tell apart from real activation.
     }
     try {
-      const cdp = await runContenteditableCdpInput(deps, tab, { ...row, focused: rowFocused }, 'replace', point, wantSubmit, timeoutMs, signal)
+      const cdp = await runContenteditableCdpInput(deps, tab, row, 'replace', point, wantSubmit, timeoutMs, signal)
       const { cdp: _cdp, token: _token, focused: _focused, mac: _mac, before: _before, insert: _insert, x: _x, y: _y, ...rest } = row
       rows[index] = {
         ...rest,

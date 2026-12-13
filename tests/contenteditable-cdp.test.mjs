@@ -283,3 +283,17 @@ test('clearing a scoped paragraph holding only an empty span does not merge its 
   assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.id)'), ['p1', 'p2', 'p3'])
   assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.innerText.replace(/\\n+$/u, ""))'), ['alpha', '', 'omega'])
 })
+
+test('clearing a scoped paragraph holding only a sized widget span removes the widget', { skip, timeout: 60000 }, async t => {
+  const html = `<!doctype html><body><div id="ed" contenteditable="true"><p id="p1">alpha</p><p id="p2"><span class="widget" style="display:inline-block;width:24px;height:24px"></span></p><p id="p3">omega</p></div></body>`
+  const { provider, page } = await providerOnPage(t)
+  const url = await site(t, html)
+  await page.navigate(url)
+  const session = await provider.open()
+  await provider.openUrl(session, { url })
+  await provider.clearField(session, { target: { by: 'css', value: '#p2' } })
+  assert.equal(await page.evaluate('document.querySelectorAll("#p2 .widget").length'), 0)
+  // A trusted Backspace over a fully selected block is native editing semantics: Chromium may
+  // drop the emptied paragraph itself, so only the surviving neighbors are asserted.
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.innerText.replace(/\\n+$/u, ""))'), ['alpha', 'omega'])
+})

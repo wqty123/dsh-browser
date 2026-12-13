@@ -43,9 +43,11 @@ const __dshPrepareContenteditable = (el, forAppend) => {
       return false
     }
   }
-  if (!activeWithin()) {
-    // Editors that only install their internal selection on real pointer input ignore this
-    // programmatic focus; the provider answers focused:false with a trusted CDP click.
+  // Focus that predates our own programmatic focus is the only signal the editor was genuinely
+  // activated (a real pointer interaction installed its selection): focus host.focus() wins
+  // here is DOM-only, and Slate/ProseMirror still reject trusted key input until a real click.
+  const preFocused = activeWithin()
+  if (!preFocused) {
     try { host.focus() } catch {}
   }
   try {
@@ -64,7 +66,7 @@ const __dshPrepareContenteditable = (el, forAppend) => {
   const text = () => String(host.innerText ?? '').replace(/\\u200B/g, '').replace(/\\n+$/u, '')
   return {
     host,
-    focused: activeWithin(),
+    focused: preFocused,
     mac: /mac|iphone|ipad|ipod/iu.test(String(navigator.platform || navigator.userAgent || '')),
     before: text(),
     scoped: host !== el,
@@ -107,7 +109,11 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
     // (editors use them as placeholders), so only collapsible whitespace is discounted; empty
     // formatting spans carry nothing, so only elements with inherent content count.
     const stripped = String(reading.textContent ?? '').replace(/\\u200B/gu, '').replace(/[\\t\\n\\r ]/gu, '')
-    const empty = stripped === '' && reading.querySelectorAll('img,video,audio,iframe,canvas,object,embed,input,select,textarea,button,hr,svg,math,table') .length === 0
+    const empty = stripped === '' && ![...reading.querySelectorAll('*')].some(node => {
+      if (node.tagName === 'BR') return false
+      const rect = node.getBoundingClientRect()
+      return rect.width > 0 || rect.height > 0
+    })
     ${unstamp ? `try { host.removeAttribute('data-dsh-cdp-edit') } catch {}
     try { host.ownerDocument.querySelectorAll('[data-dsh-cdp-scope="${token}"]').forEach(node => node.removeAttribute('data-dsh-cdp-scope')) } catch {}` : ''}
     ${expected !== undefined ? `
