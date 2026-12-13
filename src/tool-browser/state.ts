@@ -195,11 +195,13 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * Guard one browser tool call against the active restriction. Refuses calls
- * not on the allow-list when a restriction is in effect.
+ * not on the allow-list when a restriction is in effect. `compatibilityName` names the
+ * removed single-purpose tool a replacement call is equivalent to, so existing action
+ * allow-lists keep their meaning across the migration.
  * @param state - the calling context's tool state.
  * @param toolName - the browser tool about to run.
  */
-export function assertAllowed(state: ToolBrowserState, toolName: string, task: string): void {
+export function assertAllowed(state: ToolBrowserState, toolName: string, task: string, compatibilityName?: string): void {
   // dsh_browser_restrict must stay usable, or a task that restricted everything
   // could never lift it again.
   // An allow-list is a statement about ACTIONS, so it must not take away the ability to
@@ -208,13 +210,14 @@ export function assertAllowed(state: ToolBrowserState, toolName: string, task: s
   // dsh_browser_restrict itself was exempt — a narrow list then locked dsh_browser_history,
   // dsh_browser_reset_session and dsh_browser_auth away with no way back.
   if (READ_ONLY_TOOLS.has(toolName) || toolName === 'dsh_browser_restrict') return
+  const admits = (list: readonly string[]): boolean => list.includes(toolName) || (compatibilityName !== undefined && list.includes(compatibilityName))
   const config = state.configRestrictedTo
-  if (config !== undefined && !config.includes(toolName)) {
+  if (config !== undefined && !admits(config)) {
     throw new Error(`browser action "${toolName}" is restricted by the plugin configuration (allow-list: ${config.join(', ')})`)
   }
   const workerOwner = task.match(/^(.+):worker:bt[0-9a-f]{12}$/)?.[1]
   const allowed = state.restrictedByTask.get(workerOwner ?? task)
-  if (allowed === undefined || allowed.includes(toolName)) return
+  if (allowed === undefined || admits(allowed)) return
   throw new Error(`browser action "${toolName}" is restricted (allow-list: ${allowed.join(', ')})`)
 }
 
@@ -322,7 +325,7 @@ export function maxWaitFor(timeoutMs: number): number {
 }
 
 /**
- * Most fields `dsh_browser_fill` accepts in one batch.
+ * Most fields `dsh_browser_input` accepts in one batch.
  *
  * The batch runs as ONE page evaluation, so hundreds of fields do not produce hundreds of
  * per-field verdicts — they produce a single evaluate that exceeds the tool budget and
@@ -336,8 +339,8 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_request_takeover', 'dsh_browser_shortcuts', 'dsh_browser_open', 'dsh_browser_snapshot',
   'dsh_browser_a11y', 'dsh_browser_challenge', 'dsh_browser_wait', 'dsh_browser_execute',
   'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_click', 'dsh_browser_click_sequence',
-  'dsh_browser_input', 'dsh_browser_type', 'dsh_browser_scroll', 'dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh',
-  'dsh_browser_key', 'dsh_browser_fill', 'dsh_browser_set_value', 'dsh_browser_check', 'dsh_browser_select',
+  'dsh_browser_input', 'dsh_browser_scroll', 'dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh',
+  'dsh_browser_key', 'dsh_browser_check', 'dsh_browser_select',
   'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_screenshot', 'dsh_browser_list_tabs',
   'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_reset', 'dsh_browser_history',
   'dsh_browser_visited', 'dsh_browser_replay', 'dsh_browser_download', 'dsh_browser_session',

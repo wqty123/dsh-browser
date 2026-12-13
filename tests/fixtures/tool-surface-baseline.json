@@ -22,16 +22,13 @@
       "dsh_browser_click",
       "dsh_browser_click_sequence",
       "dsh_browser_drag",
-      "dsh_browser_fill",
       "dsh_browser_get_value",
       "dsh_browser_hover",
       "dsh_browser_input",
       "dsh_browser_key",
       "dsh_browser_pointer",
       "dsh_browser_scroll",
-      "dsh_browser_select",
-      "dsh_browser_set_value",
-      "dsh_browser_type"
+      "dsh_browser_select"
     ],
     "locate": [
       "dsh_browser_find",

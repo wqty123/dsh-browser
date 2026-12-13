@@ -228,7 +228,7 @@ test('worker keys inherit the controlling task action restriction', () => {
   const state = createState()
   state.restrictedByTask.set('owner', ['dsh_browser_click'])
   assertAllowed(state, 'dsh_browser_click', 'owner:worker:bt0123456789ab')
-  assert.throws(() => assertAllowed(state, 'dsh_browser_type', 'owner:worker:bt0123456789ab'), /restricted/u)
+  assert.throws(() => assertAllowed(state, 'dsh_browser_input', 'owner:worker:bt0123456789ab'), /restricted/u)
 })
 
 

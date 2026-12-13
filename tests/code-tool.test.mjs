@@ -53,7 +53,7 @@ function mount(overrides = {}, config = {}, services = {}) {
 test('the default surface is the core tools, the loader and the code tool', async () => {
   const { tools, exec } = mount()
   for (const name of ['dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot', 'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact', 'dsh_browser_request_takeover', 'dsh_browser_help', 'dsh_browser_code', 'dsh_browser_load_tools']) assert.ok(tools.has(name), name)
-  for (const name of ['dsh_browser_click', 'dsh_browser_type', 'dsh_browser_network', 'dsh_browser_task_start', 'dsh_browser_reference_capture']) assert.equal(tools.has(name), false, `${name} stays out of the default core`)
+  for (const name of ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_network', 'dsh_browser_task_start', 'dsh_browser_reference_capture']) assert.equal(tools.has(name), false, `${name} stays out of the default core`)
   const value = await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)
   assert.ok(value.loaded.includes('dsh_browser_network') && tools.has('dsh_browser_network'))
   assert.deepEqual((await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)).loaded, [])
@@ -134,6 +134,7 @@ test('one code call batches open, click, type, press, read and js', async () => 
   // Action tools also probe the page through execute to verify effects; the order of the actions is what matters.
   assert.deepEqual(calls.map(([name]) => name).filter(name => name !== 'execute'), ['openUrl', 'click', 'type', 'key', 'content'])
   assert.deepEqual(calls.find(([name]) => name === 'click')[1].target, { by: 'text', value: 'Sign in' })
+  assert.equal(calls.find(([name]) => name === 'type')[1].keyEvents, false, 'scripted type keeps the legacy bulk-insert-plus-final-key behavior')
   const userExecutes = calls.filter(([name, request]) => name === 'execute' && request?.trustedInternal !== true)
   assert.match(userExecutes.at(-1)[1].script, /return \(1 \+ 1\)/)
   assert.match(value.output, /read # Example/)
@@ -295,6 +296,14 @@ test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for la
   assert.equal(input.ok, true, input.reason)
   assert.deepEqual(calls.find(([name]) => name === 'setValue')[1].target, { by: 'css', value: '#go' })
 
+  for (const action of ['fill', 'set_value']) {
+    const legacy = await tools.get('dsh_browser_do').execute({
+      steps: [{ action: 'snapshot' }, { action, target: { ref: 1 }, value: 'abc' }],
+    }, exec)
+    assert.equal(legacy.ok, true, legacy.reason)
+    assert.deepEqual([...calls].reverse().find(([name]) => name === 'setValue')[1].target, { by: 'css', value: '#go' }, `${action} remains a batch-step alias`)
+  }
+
   const targetless = await tools.get('dsh_browser_do').execute({
     steps: [{ action: 'input', value: 'abc' }],
   }, exec)
@@ -427,6 +436,23 @@ test('call() reaches any action, and the allow-list still applies inside code', 
   assert.match(refused.output, /restricted by the plugin configuration/)
   const unknown = await run(`await call('teleport')`)
   assert.match(unknown.output, /unknown browser action "teleport"/)
+})
+
+test('legacy action allowlists admit the matching scripted input helpers', async () => {
+  const { run } = mount({
+    fillForm: async () => ({ fields: [{ ok: true, target: '#email' }], submitted: false }),
+    setValue: async () => ({ method: 'input', value: 'abc' }),
+  }, { allowedActions: ['dsh_browser_open', 'dsh_browser_type', 'dsh_browser_fill', 'dsh_browser_set_value'] })
+  assert.equal((await run(`await call('open', { url: 'https://example.test/', surface: 'builtin' })`)).ok, true)
+  for (const code of [
+    `await type('#q', 'abc')`,
+    `await type_text('abc')`,
+    `await fill_input('#q', 'abc')`,
+    `await fill([{ selector: '#email', value: 'a@example.test' }])`,
+  ]) {
+    const value = await run(code)
+    assert.equal(value.ok, true, `${code}: ${value.output}`)
+  }
 })
 
 test('the REPL keeps variables across calls and prints the last expression', async () => {

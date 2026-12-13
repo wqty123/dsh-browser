@@ -165,7 +165,7 @@ test('ref-scoped observations and fill preserve the deep root citation', async (
   const exec = { agent: { id: 'root-scope-review', effect: () => undefined } }
   await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
   await tools.get('dsh_browser_snapshot').execute({}, exec)
-  await tools.get('dsh_browser_fill').execute({ fields: [{ ref: 1, value: 'a@example.test' }] }, exec)
+  await tools.get('dsh_browser_input').execute({ fields: [{ ref: 1, value: 'a@example.test' }] }, exec)
   assert.equal(fillRequests[0].fields[0].rootIndex, 2)
   await tools.get('dsh_browser_a11y').execute({ ref: 1 }, exec)
   assert.equal(a11yRequests[0].rootIndex, 2)

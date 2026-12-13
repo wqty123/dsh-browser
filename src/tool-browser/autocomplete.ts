@@ -18,8 +18,8 @@ export async function selectAutocompleteSuggestion(browser: never, session: neve
   const matches = rows.filter(row => row.name === needle)
   const pool = matches.length > 0 ? matches : rows.filter(row => row.name.startsWith(needle))
   const candidates = pool.length > 0 ? pool : rows.filter(row => row.name.includes(needle))
-  if (candidates.length === 0) throw codedError(`dsh_browser_type:suggestion_not_found: typed text was inserted, but no visible autocomplete suggestion matched ${JSON.stringify(wanted)}; re-observe the suggestions and choose explicitly`, 'BROWSER_TYPE_SUGGESTION_NOT_FOUND', 'not_found')
-  if (candidates.length !== 1) throw codedError(`dsh_browser_type:ambiguous: typed text was inserted, but ${candidates.length} visible autocomplete suggestions match ${JSON.stringify(wanted)}; re-observe and pass a more specific suggestion`, 'BROWSER_TYPE_SUGGESTION_AMBIGUOUS', 'ambiguous')
+  if (candidates.length === 0) throw codedError(`dsh_browser_input:suggestion_not_found: typed text was inserted, but no visible autocomplete suggestion matched ${JSON.stringify(wanted)}; re-observe the suggestions and choose explicitly`, 'BROWSER_TYPE_SUGGESTION_NOT_FOUND', 'not_found')
+  if (candidates.length !== 1) throw codedError(`dsh_browser_input:ambiguous: typed text was inserted, but ${candidates.length} visible autocomplete suggestions match ${JSON.stringify(wanted)}; re-observe and pass a more specific suggestion`, 'BROWSER_TYPE_SUGGESTION_AMBIGUOUS', 'ambiguous')
   const choice = candidates[0]
   await (browser as { click: (session: never, request: { target: { by: 'css'; value: string; rootIndex?: number } }, signal?: AbortSignal) => Promise<void> }).click(session, { target: { by: 'css', value: choice.selector, ...choice.rootIndex !== undefined ? { rootIndex: choice.rootIndex } : {} } }, signal)
   return { label: choice.label, selector: choice.selector }

@@ -572,8 +572,8 @@ const helpers = {
   evaluate_page: (script: string) => js(script),
   js: (script: string) => js(script),
   click_at_xy: (x: number, y: number) => text('click', { x, y }),
-  type_text: (input: string) => text('type', { text: input }),
-  fill_input: (target: Target, input: string) => text('set_value', { ...targetArgs(target), value: input }),
+  type_text: (input: string) => text('input', { value: input, mode: 'insert' }),
+  fill_input: (target: Target, input: string) => text('input', { ...targetArgs(target), value: input, mode: 'replace' }),
   press_key: (key: string) => text('key', { key }),
   scroll: async (...args: unknown[]) => {
     if (args.length === 1 && typeof args[0] === 'object' && args[0] !== null) return text('scroll', args[0] as Record<string, unknown>)
@@ -671,15 +671,15 @@ const helpers = {
     if (typeof input !== 'string' && typeof target !== 'string') {
       throw new Error('type(target, text): text must be a string when target is an object')
     }
-    const toolArgs = typeof input === 'string' ? { ...targetArgs(target), text: input } : { text: target as string }
+    const toolArgs = typeof input === 'string' ? { ...targetArgs(target), value: input, mode: 'insert' } : { value: target as string, mode: 'insert' }
     if (typeof input === 'object' && input !== null) opts = input
-    let out = await text('type', toolArgs)
+    let out = await text('input', toolArgs)
     if (opts.submit === true) out += '\n' + await text('key', { key: 'Enter' })
     return out
   },
   select: (target: Target, optionText: string) => text('select', { ...targetArgs(target), optionText }),
   fill: async (fields: readonly Record<string, unknown>[], opts: { submit?: boolean } = {}) => {
-    const out = await value('fill', { fields, ...opts.submit === true ? { submit: true } : {} }) as { fields: { ok: boolean; target?: string; error?: string }[]; submitted?: boolean }
+    const out = await value('input', { fields, ...opts.submit === true ? { submit: true } : {} }) as { fields: { ok: boolean; target?: string; error?: string }[]; submitted?: boolean }
     const failed = out.fields.filter(field => !field.ok)
     if (failed.length > 0) throw new Error(`fill: ${failed.length} field(s) failed: ${failed.map(field => `${field.target ?? '?'}: ${field.error ?? 'failed'}`).join('; ')}`)
     return out
