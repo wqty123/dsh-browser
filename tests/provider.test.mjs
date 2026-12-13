@@ -714,6 +714,7 @@ test('type refuses without inserting when nothing editable has focus', async () 
   await p.close(sid)
 })
 
+
 test('scrape extracts items through static CSS fields', async () => {
   let lastExpr = ''
   const host = makeHost({

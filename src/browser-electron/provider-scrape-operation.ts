@@ -109,6 +109,7 @@ export async function scrapePageOperation(
     }
   }
   const items = [...value.items ?? []]
+  let matched = value.ok === true
   let total = value.total ?? items.length
   let remainingSkip = Math.max(0, offset - Math.min(offset, total))
   let remainingTake = total > offset ? Math.max(0, limit - (value.items ?? []).length) : limit
@@ -119,6 +120,7 @@ export async function scrapePageOperation(
         if (!frameResult.ok) continue
         const frameValue = frameResult.value as typeof value
         if (frameValue?.ok !== true) continue
+        matched = true
         const frameTotal = frameValue.total ?? (frameValue.items ?? []).length
         items.push(...frameValue.items ?? [])
         total += frameTotal
@@ -133,7 +135,7 @@ export async function scrapePageOperation(
       }
     }
   }
-  if (items.length === 0 && value.ok !== true) throw new BrowserError(`browser: scrape failed: ${value.error ?? 'unknown'}`, 'BROWSER_SCRAPE_FAILED')
+  if (!matched) throw new BrowserError(`browser: scrape failed: ${value.error ?? 'unknown'}`, 'BROWSER_SCRAPE_FAILED')
   host.record(s, 'scrape', { item: request.item, fields: request.fields.map(f => f.name) }, true, { result: `${items.length} items` })
   return { ok: true, value: { count: items.length, total, items } }
 }
