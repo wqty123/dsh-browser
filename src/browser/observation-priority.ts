@@ -122,9 +122,10 @@ function __dshObsClipChain(el, box, depth) {
         const establishes = (pos === 'absolute' && style.position !== 'static')
           || visual || promises
         if (establishes) {
-          // The containing block itself still clips, and whatever clips it clips the
-          // control too — which is the block's own chain problem, not this one's.
-          __dshObsClipStep(node, box)
+          // The containing block itself still clips — unless it is a non-replaced inline
+          // box, whose overflow Chromium ignores — and whatever clips it clips the
+          // control too, which is the block's own chain problem, not this one's.
+          if (!boxless) __dshObsClipStep(node, box)
           __dshObsClipChain(node, box, depth + step + 1)
           return
         }
