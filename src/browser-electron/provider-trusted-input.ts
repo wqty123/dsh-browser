@@ -81,7 +81,7 @@ export async function runContenteditableCdpInput(
   }
   // Editors that ignore programmatic focus (Slate/ProseMirror install their selection on real
   // pointer input) get one trusted click at the host's center before any key input.
-  if (prep.focused !== true && point !== undefined) {
+  if (prep.focused !== true && point !== undefined && prep.scoped !== true) {
     await deps.markAgentInput(handle, 'mouse', signal)
     signal?.throwIfAborted()
     const mouse = (params: CdpMouseParams) => withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { ...params }), timeoutMs, signal, 'browser: contenteditable focus click timed out')
@@ -94,8 +94,13 @@ export async function runContenteditableCdpInput(
   // the block structure intact where a delete-then-insert would merge sibling paragraphs.
   const replaceSelectionAtomically = prep.scoped === true && mode === 'replace' && insert !== ''
   if (mode !== 'append' && !replaceSelectionAtomically) {
+    let scopedEmpty = false
+    if (prep.scoped === true) {
+      const before = await readback(false)
+      scopedEmpty = before.ok === true && typeof before.text === 'string' && before.text === ''
+    }
     if (prep.scoped !== true) await selectAll()
-    await press('Backspace', 'Backspace', 8, 0, {}, 'clear backspace')
+    if (!scopedEmpty) await press('Backspace', 'Backspace', 8, 0, {}, 'clear backspace')
     // A multi-block Slate/ProseMirror document can survive the first Backspace with the
     // selection merely collapsed; retry once as Select-All + Delete before inserting.
     const mid = await readback(false)

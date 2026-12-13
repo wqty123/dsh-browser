@@ -223,3 +223,28 @@ test('targeting one paragraph inside a larger document scopes the write to it', 
   assert.equal(await page.evaluate('document.getElementById("p3").innerText.trim()'), 'keep me too')
   assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.innerText)'), ['keep me', 'swapped', 'keep me too'])
 })
+
+test('a batch targeting two paragraphs of one editor fills each in place', { skip, timeout: 60000 }, async t => {
+  const html = `<!doctype html><body><div id="ed" contenteditable="true"><p id="p1">first old</p><p id="p2">second old</p><p id="p3">untouched</p></div></body>`
+  const { provider, page } = await providerOnPage(t)
+  const url = await site(t, html)
+  await page.navigate(url)
+  const session = await provider.open()
+  await provider.openUrl(session, { url })
+  const result = await provider.fillForm(session, { fields: [
+    { selector: '#p1', value: 'first new' },
+    { selector: '#p2', value: 'second new' },
+  ] })
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.innerText)'), ['first new', 'second new', 'untouched'], JSON.stringify(result.fields))
+})
+
+test('clearing an already-empty scoped paragraph leaves the document structure intact', { skip, timeout: 60000 }, async t => {
+  const html = `<!doctype html><body><div id="ed" contenteditable="true"><p id="p1">alpha</p><p id="p2"></p><p id="p3">omega</p></div></body>`
+  const { provider, page } = await providerOnPage(t)
+  const url = await site(t, html)
+  await page.navigate(url)
+  const session = await provider.open()
+  await provider.openUrl(session, { url })
+  await provider.clearField(session, { target: { by: 'css', value: '#p2' } })
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll("#ed p")].map(p => p.innerText)'), ['alpha', '', 'omega'])
+})

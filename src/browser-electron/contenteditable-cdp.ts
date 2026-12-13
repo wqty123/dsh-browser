@@ -93,7 +93,12 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
       let done = false
       const finish = () => { if (!done) { done = true; resolve() } }
       const timer = setTimeout(finish, 100)
-      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(() => { clearTimeout(timer); finish() }, 0))
+      if (typeof requestAnimationFrame === 'function') {
+        // Two frames: a reconciler whose callback for the first frame was already queued when
+        // the mutation landed reverts on the SECOND one, and a single-frame wait reads the
+        // pre-revert state.
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { clearTimeout(timer); finish() }, 0)))
+      }
     })
     const reading = __dshQuery('[data-dsh-cdp-scope="${token}"]') || host
     const text = String(reading.innerText ?? '').replace(/\\u200B/gu, '').replace(/\\n+$/u, '')
@@ -120,9 +125,21 @@ export function contenteditableReadbackScript(token: string, options: { unstamp?
 export function contenteditablePointScript(token: string, scoped = false): string {
   return `(() => {
     ${DEEP_DOM_SOURCE}
-    const host = __dshQuery('[data-dsh-cdp-edit="${token}"]')
+    let host = __dshQuery('[data-dsh-cdp-edit="${token}"]')
+    if (!host) {
+      // Two rows of one batch can target the same editing host: the later prepare overwrote
+      // this row's stamp. Rows are filled strictly in order, so the scope stamp — unique per
+      // row — re-finds the host and the stamp is restored for this row's own input.
+      const scopeNode = __dshQuery('[data-dsh-cdp-scope="${token}"]')
+      if (scopeNode) {
+        host = scopeNode
+        while (host.parentElement && host.parentElement.isContentEditable === true) host = host.parentElement
+        try { host.setAttribute('data-dsh-cdp-edit', '${token}') } catch {}
+      }
+    }
     if (!host) return { ok: false }
     host.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' })
+    try { host.ownerDocument.activeElement !== host && host.focus() } catch {}
     ${scoped ? `const scope = __dshQuery('[data-dsh-cdp-scope="${token}"]')
     if (scope) {
       try {
