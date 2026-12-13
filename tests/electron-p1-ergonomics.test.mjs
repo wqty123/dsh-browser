@@ -25,4 +25,5 @@ test('the built-in Electron host installs the macOS edit menu and download liste
   const windowsSource = readFileSync(new URL('../src/browser-electron/host-windows.ts', import.meta.url), 'utf8')
   assert.ok(windowsSource.includes("before-input-event"), 'Ctrl/Cmd+L must be intercepted even while a page has focus')
   assert.ok(windowsSource.includes('focus-address'), 'the shortcut must focus and select the address field')
+  assert.ok(windowsSource.includes('webContentsView.webContents.stop()'), 'stop must interrupt the visible view directly in the host')
 })

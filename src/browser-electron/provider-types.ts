@@ -229,7 +229,6 @@ export type BrowserUserAction =
   | { readonly type: 'back'; readonly windowId: string }
   | { readonly type: 'forward'; readonly windowId: string }
   | { readonly type: 'reload'; readonly windowId: string }
-  | { readonly type: 'stop'; readonly windowId: string }
   | {
     readonly type: 'capture-reference'
     readonly windowId: string

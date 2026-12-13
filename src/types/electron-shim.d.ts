@@ -82,6 +82,7 @@ declare module 'electron' {
     isCurrentlyAudible(): boolean
     isAudioMuted(): boolean
     setAudioMuted(muted: boolean): void
+    stop(): void
     on(event: 'ipc-message', listener: (event: unknown, channel: string, ...args: unknown[]) => void): this
     on(event: 'context-menu', listener: (event: unknown, params: { selectionText: string; mediaType: string; srcURL: string; x: number; y: number }) => void): this
     // Windows keyboard focus routing: clicks reach any view, but keyboard

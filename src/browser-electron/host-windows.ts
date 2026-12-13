@@ -210,6 +210,7 @@ let suggestions = []
 let suggestIndex = -1
 let suggestOpen = false
 let activeLoading = false
+let activeViewId = ''
 let downloadHideT = 0
 function showErr(text) {
   errBox.textContent = String(text)
@@ -300,7 +301,7 @@ function markSuggestion() {
 }
 document.getElementById('back').onclick = () => post('back')
 document.getElementById('fwd').onclick = () => post('forward')
-document.getElementById('reload').onclick = () => post(activeLoading ? 'stop' : 'reload')
+document.getElementById('reload').onclick = () => post(activeLoading ? 'stop' : 'reload', activeLoading && activeViewId !== '' ? { viewId: activeViewId } : {})
 document.getElementById('newtab').onclick = () => {
   const v = addr.value.trim()
   post('new-tab', v !== '' ? { url: v } : {})
@@ -367,6 +368,7 @@ tb.onTabs(payload => {
     strip.appendChild(el)
   }
   const act = tabs.find(t => t.active)
+  activeViewId = act && act.viewId ? String(act.viewId) : ''
   activeLoading = !!(act && act.loading)
   reloadBtn.textContent = activeLoading ? '\\u00d7' : '\\u27f3'
   reloadBtn.title = activeLoading ? 'Stop loading' : 'Reload'
@@ -528,9 +530,13 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
     case 'reload':
       sendUserAction({ type: 'reload', windowId })
       return
-    case 'stop':
-      sendUserAction({ type: 'stop', windowId })
+    case 'stop': {
+      const viewId = String(payload.viewId ?? win.visibleViewId ?? '')
+      const entry = win.views.get(viewId)
+      if (entry === undefined) return
+      try { entry.webContentsView.webContents.stop() } catch { /* destroyed */ }
       return
+    }
     case 'toggle-mute': {
       const viewId = String(payload.viewId ?? '')
       const entry = win.views.get(viewId)

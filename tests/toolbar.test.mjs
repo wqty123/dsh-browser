@@ -404,7 +404,7 @@ test('loading state turns reload into stop and audio icons toggle mute', () => {
   assert.equal(reload.textContent, '×')
   assert.equal(reload.title, 'Stop loading')
   reload.click()
-  assert.deepEqual(page.actions.at(-1), { action: 'stop', payload: {} })
+  assert.deepEqual(page.actions.at(-1), { action: 'stop', payload: { viewId: 'v1' } })
 
   const tab = page.element('strip').children[0]
   assert.equal(tab.children[1].className, 'audio')
