@@ -121,6 +121,36 @@ test('quit cancellation before will-quit leaves the plugin IPC surface alive', a
   await runtime.stop()
 })
 
+
+test('a dispose-started shutdown still gets the quit watchdog and re-quit recovery', async () => {
+  let scheduled = 0
+  const context = runtimeClasses({
+    setTimeout: () => { scheduled += 1; return 0 },
+    clearTimeout: () => {},
+  })
+  const app = new EventEmitter()
+  app.isPackaged = false
+  app.exit = () => {}
+  app.quit = () => {}
+  const handlers = new Map()
+  const ipc = {
+    handle: (channel, handler) => handlers.set(channel, handler),
+    removeHandler: channel => handlers.delete(channel),
+  }
+  const runtime = context.startNativeHostRuntime({
+    app,
+    ipcMain: ipc,
+    mainWindow: () => undefined,
+    hostUrl: () => undefined,
+    assertProductSender: () => {},
+  })
+  const stopped = runtime.stop()
+  assert.equal(scheduled, 0, 'extension disposal alone does not invent a quit watchdog')
+  app.emit('will-quit', { preventDefault: () => {} })
+  assert.equal(scheduled, 1, 'the quit path owns the watchdog even when disposal started shutdown first')
+  await stopped
+})
+
 test('the generic plugin IPC bridge is origin-checked and namespace-restricted', async () => {
   const context = runtimeClasses()
   const handlers = new Map()

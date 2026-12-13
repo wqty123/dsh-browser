@@ -1557,13 +1557,14 @@ export function startNativeHostRuntime(api) {
 	};
 	// Quit confirmation happens in before-quit. Cleanup must wait for will-quit: draining on
 	// before-quit would close the plugin IPC surface even when the user cancels that confirmation.
+	let quitRecovery;
 	const onWillQuit = event => {
 		if (shutdownComplete) return;
 		event?.preventDefault?.();
-		if (shutdownPromise !== undefined) return;
+		if (quitRecovery !== undefined) return;
 		const watchdog = setTimeout(() => app.exit(0), 5e3);
 		watchdog.ref?.();
-		shutdown().finally(() => {
+		quitRecovery = shutdown().finally(() => {
 			clearTimeout(watchdog);
 			app.quit();
 		});
