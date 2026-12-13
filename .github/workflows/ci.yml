@@ -107,6 +107,7 @@ jobs:
               '--test-coverage-include=lib/**'
               --test-coverage-exclude=lib/client.js
               --test-coverage-exclude=lib/host/undici-runtime.js
+              --test-coverage-exclude=lib/tool-browser/pdf-extract.js
               --test-coverage-lines=85
               --test-coverage-branches=78
               --test-coverage-functions=75

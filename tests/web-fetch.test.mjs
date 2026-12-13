@@ -5,6 +5,8 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectJson, runWebFetch, webFetchTools } from '../lib/tool-browser/tools-web-fetch.js'
+import { extractPdfText } from '../lib/tool-browser/pdf-extract.js'
+import { pdfFixture, webFetchToolset } from './web-fetch-pdf-fixture.mjs'
 import { noProxyMatches, resolveWebFetchProxy, webFetchProxyDiagnostics, clearWebFetchProxyCacheForTests } from '../lib/host/web-fetch-proxy.js'
 import { DEFAULT_SETTINGS } from '../lib/browser/settings.js'
 
@@ -788,5 +790,211 @@ test('web_fetch cache keys isolate selector and format representations', async (
     await runWebFetch({ ...base, selector: 'section' })
     await runWebFetch({ ...base, selector: 'section', format: 'clean_html' })
     assert.equal(hits, 3, 'selector and format variations must not share cached representations')
+  } finally { await fixture.close() }
+})
+
+const encryptedPdfBase64 = 'JVBERi0xLjQKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgPDVjOThiOWFkMzY+Cj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9UeXBlIC9QYWdlcwovQ291bnQgMQovS2lkcyBbIDQgMCBSIF0KPj4KZW5kb2JqCjMgMCBvYmoKPDwKL1R5cGUgL0NhdGFsb2cKL1BhZ2VzIDIgMCBSCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9UeXBlIC9QYWdlCi9NZWRpYUJveCBbIDAgMCA2MTIgNzkyIF0KL1Jlc291cmNlcyA8PAovRm9udCA8PAovRjEgNSAwIFIKPj4KPj4KL0NvbnRlbnRzIDYgMCBSCi9QYXJlbnQgMiAwIFIKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL1R5cGUgL0ZvbnQKL1N1YnR5cGUgL1R5cGUxCi9CYXNlRm9udCAvSGVsdmV0aWNhCj4+CmVuZG9iago2IDAgb2JqCjw8Ci9MZW5ndGggNzIKPj4Kc3RyZWFtCg1bBy0P/lufXk1FTceQTpN7CGuGtpt3pzBJokoa48J4AK9pcI+dNzh77cbtu1nX9EyYqJWbt4hHsbzjSjC47vpUllTU1BOr/wplbmRzdHJlYW0KZW5kb2JqCjcgMCBvYmoKPDwKL1YgMgovUiAzCi9MZW5ndGggMTI4Ci9QIDQyOTQ5NjcyOTIKL0ZpbHRlciAvU3RhbmRhcmQKL08gPDBkYjU4NTVmYzUzMjY1NjllNzY1OTA2Y2FmNjRlNDQyOWE0YzIwZDZlOTk2ZmRlZjk2M2U5YjUwODBmOWUwODM+Ci9VIDxmODA5NGI1MjA1YjdhNWUzY2RkM2U0OTA3ZGVjMjFiYTI4YmY0ZTVlNGU3NThhNDE2NDAwNGU1NmZmZmEwMTA4Pgo+PgplbmRvYmoKeHJlZgowIDgKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDE1IDAwMDAwIG4gCjAwMDAwMDAwNTkgMDAwMDAgbiAKMDAwMDAwMDExOCAwMDAwMCBuIAowMDAwMDAwMTY3IDAwMDAwIG4gCjAwMDAwMDAyOTUgMDAwMDAgbiAKMDAwMDAwMDM2NSAwMDAwMCBuIAowMDAwMDAwNDg3IDAwMDAwIG4gCnRyYWlsZXIKPDwKL1NpemUgOAovUm9vdCAzIDAgUgovSW5mbyAxIDAgUgovSUQgWyA8NzQxM2IyY2FjNmJhZDM1NDM2NTU2MzdkOWI3YzZmYmM+IDw3NDEzYjJjYWM2YmFkMzU0MzY1NTYzN2Q5YjdjNmZiYz4gXQovRW5jcnlwdCA3IDAgUgo+PgpzdGFydHhyZWYKNzAyCiUlRU9GCg=='
+
+test('web_fetch extracts readable multi-page PDF text with page metadata', async () => {
+  const pdf = pdfFixture([
+    ['Readable PDF extraction returns embedded text for agents.', 'The first page keeps line ordering and useful paragraph words.'],
+    ['A second page carries more readable prose.', 'Page markers make the resulting evidence easy to inspect.'],
+  ])
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/pdf' })
+    res.end(pdf)
+  })
+  try {
+    const out = await runWebFetch(spec(`${fixture.url}/paper.pdf`))
+    assert.equal(out.format, 'markdown')
+    assert.equal(out.hints.pageCount, 2)
+    assert.equal(out.hints.extractedPages, 2)
+    assert.equal(out.hints.title, 'Readable PDF fixture')
+    assert.equal(out.hints.scannedPdf, undefined)
+    assert.match(out.text, /\[Page 1\/2\]\nReadable PDF extraction/)
+    assert.match(out.text, /Readable PDF extraction returns embedded text/)
+    assert.match(out.text, /\[Page 2\/2\]/)
+    assert.match(out.text, /second page carries more readable prose/)
+  } finally { await fixture.close() }
+})
+
+test('pdf extraction caps work at one hundred pages', async () => {
+  const pdf = pdfFixture(Array.from({ length: 101 }, (_, index) => [`Page ${index + 1} carries enough readable embedded text for extraction.`]))
+  const out = await extractPdfText(new Uint8Array(pdf), { maxChars: 100000 })
+  assert.equal(out.pageCount, 101)
+  assert.equal(out.extractedPages, 100)
+  assert.equal(out.scannedPdf, false)
+  assert.match(out.text, /\[Page 100\/101\]/)
+  assert.doesNotMatch(out.text, /\[Page 101\/101\]/)
+})
+
+test('pdf extraction keeps short embedded text instead of scan fallback', async () => {
+  const pdf = pdfFixture([['Yes']])
+  const out = await extractPdfText(new Uint8Array(pdf), { maxChars: 1000 })
+  assert.equal(out.scannedPdf, false)
+  assert.match(out.text, /Yes/)
+})
+
+test('pdf extraction keeps numeric content matching its page number', async () => {
+  const pdf = pdfFixture([['1']])
+  const out = await extractPdfText(new Uint8Array(pdf), { maxChars: 1000 })
+  assert.equal(out.scannedPdf, false)
+  assert.match(out.text, /1/)
+})
+
+test('web_fetch detects PDF magic on octet-stream pdf URLs and truncates extraction', async () => {
+  const pdf = pdfFixture([Array.from({ length: 12 }, (_, index) => `Readable line ${index + 1} carries enough embedded PDF text for truncation.`)])
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream' })
+    res.end(pdf)
+  })
+  try {
+    const out = await runWebFetch({ ...spec(`${fixture.url}/download.pdf`), maxChars: 300 })
+    assert.equal(out.format, 'markdown')
+    assert.equal(out.truncated, true)
+    assert.equal(out.text.length, 300)
+    assert.match(out.text, /^\[Page 1\/1\]/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch_batch extracts PDF text in each successful result', async () => {
+  const pdf = pdfFixture([['Batch PDF extraction has enough readable embedded text to avoid scanned fallback.']])
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/pdf' })
+    res.end(pdf)
+  })
+  const tools = webFetchToolset()
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-pdf-batch-'))
+    const value = await tools.get('dsh_browser_web_fetch_batch').execute({
+      urls: [`${fixture.url}/batch.pdf`], output: 'inline',
+    }, { agent: { id: 'pdf-batch-test', session: { header: { cwd } } } })
+    assert.equal(value.okCount, 1)
+    assert.equal(value.results[0].hints.pageCount, 1)
+    assert.match(value.results[0].text, /Batch PDF extraction/)
+    assert.match(tools.get('dsh_browser_web_fetch_batch').output.render({}, value)[0].text, /Batch PDF extraction/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch_batch artifact PDF output does not render raw source', async () => {
+  const pdf = pdfFixture([['Artifact-only PDF text should stay out of the batch row.']])
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream' })
+    res.end(pdf)
+  })
+  const tools = webFetchToolset()
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-pdf-batch-artifact-'))
+    const value = await tools.get('dsh_browser_web_fetch_batch').execute({
+      urls: [`${fixture.url}/batch.pdf`], output: 'artifact',
+    }, { agent: { id: 'pdf-batch-artifact-test', session: { header: { cwd } } } })
+    assert.equal(value.okCount, 1)
+    assert.equal(value.results[0].artifactPath.endsWith('.pdf'), true)
+    assert.equal(value.results[0].text, undefined)
+    const rendered = tools.get('dsh_browser_web_fetch_batch').output.render({}, value)[0].text
+    assert.doesNotMatch(rendered, /%PDF-/)
+    assert.doesNotMatch(rendered, /Artifact-only PDF text/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch_batch clean_html PDF rows fail explicitly', async () => {
+  const pdf = pdfFixture([['PDFs cannot become clean HTML.']])
+  const fixture = await serve((req, res) => { res.writeHead(200, { 'content-type': 'application/pdf' }); res.end(pdf) })
+  const tools = webFetchToolset()
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-pdf-clean-html-'))
+    const value = await tools.get('dsh_browser_web_fetch_batch').execute({ urls: [`${fixture.url}/batch.pdf`], format: 'clean_html' }, { agent: { id: 'pdf-clean-html-test', session: { header: { cwd } } } })
+    assert.equal(value.results[0].ok, false)
+    assert.equal(value.results[0].errorCode, 'BROWSER_WEB_FETCH_UNSUPPORTED_FORMAT')
+  } finally { await fixture.close() }
+})
+
+test('web_fetch cache keys isolate inline and artifact PDF representations', async () => {
+  const pdf = pdfFixture([['Cached inline PDF extraction remains readable after artifact reuse.']])
+  let hits = 0
+  const fixture = await serve((req, res) => {
+    hits += 1
+    res.writeHead(200, { 'content-type': 'application/pdf' })
+    res.end(pdf)
+  })
+  try {
+    const base = { ...spec(`${fixture.url}/cached.pdf`), cache: 'reuse', cacheKey: 'pdf-output-cache-test', cacheTtlMs: 5000 }
+    const artifact = await runWebFetch({ ...base, output: 'artifact' })
+    const inline = await runWebFetch({ ...base, output: 'inline' })
+    const repeated = await runWebFetch({ ...base, output: 'inline' })
+    assert.equal(artifact.text, undefined)
+    assert.match(inline.text, /Cached inline PDF extraction/)
+    assert.equal(inline.cached, undefined)
+    assert.equal(repeated.cached, true)
+    assert.equal(hits, 2, 'artifact and inline PDF representations use separate cache entries')
+  } finally { await fixture.close() }
+})
+
+test('web_fetch preserves raw PDF bytes for bytes and artifact output', async () => {
+  const pdf = pdfFixture([['Raw artifact preservation must not replace the original PDF bytes.']])
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/pdf' })
+    res.end(pdf)
+  })
+  const tools = webFetchToolset()
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-pdf-artifact-'))
+    const exec = { agent: { id: 'pdf-artifact-test', session: { header: { cwd } } } }
+    for (const args of [{ format: 'bytes' }, { output: 'artifact' }, { output: 'artifact', format: 'clean_html' }]) {
+      const value = await tools.get('dsh_browser_web_fetch').execute({ url: `${fixture.url}/raw.pdf`, ...args }, exec)
+      assert.equal(value.artifactPath.endsWith('.pdf'), true)
+      assert.deepEqual([...readFileSync(value.artifactPath)], [...pdf])
+      assert.equal(value.text, undefined)
+    }
+  } finally { await fixture.close() }
+})
+
+test('web_fetch scanned PDFs degrade to a hinted raw artifact', async () => {
+  const pdf = pdfFixture([[]])
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/pdf' })
+    res.end(pdf)
+  })
+  const tools = webFetchToolset()
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-pdf-scanned-'))
+    const value = await tools.get('dsh_browser_web_fetch').execute({ url: `${fixture.url}/scan.pdf` }, { agent: { id: 'pdf-scanned-test', session: { header: { cwd } } } })
+    assert.equal(value.hints.scannedPdf, true)
+    assert.equal(value.artifactPath.endsWith('.pdf'), true)
+    assert.deepEqual([...readFileSync(value.artifactPath)], [...pdf])
+    const rendered = tools.get('dsh_browser_web_fetch').output.render({}, value)[0].text
+    assert.match(rendered, /PDF appears to be scanned\/image-only \(no embedded text layer\); inspect the saved PDF artifact or open in browser\./)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch malformed PDFs degrade to a hinted raw artifact', async () => {
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/pdf' })
+    res.end('%PDF-1.4\nbroken')
+  })
+  const tools = webFetchToolset()
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-pdf-malformed-'))
+    const value = await tools.get('dsh_browser_web_fetch').execute({ url: `${fixture.url}/broken.pdf` }, { agent: { id: 'pdf-malformed-test', session: { header: { cwd } } } })
+    assert.equal(value.hints.parseFailed, true)
+    assert.equal(value.artifactPath.endsWith('.pdf'), true)
+    assert.match(tools.get('dsh_browser_web_fetch').output.render({}, value)[0].text, /PDF text extraction failed/)
+  } finally { await fixture.close() }
+})
+
+test('web_fetch encrypted PDFs degrade to a hinted raw artifact', async () => {
+  const pdf = Buffer.from(encryptedPdfBase64, 'base64')
+  const fixture = await serve((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/pdf' })
+    res.end(pdf)
+  })
+  const tools = webFetchToolset()
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-web-fetch-pdf-encrypted-'))
+    const value = await tools.get('dsh_browser_web_fetch').execute({ url: `${fixture.url}/secret.pdf` }, { agent: { id: 'pdf-encrypted-test', session: { header: { cwd } } } })
+    assert.equal(value.hints.encrypted, true)
+    assert.equal(value.artifactPath.endsWith('.pdf'), true)
+    assert.deepEqual([...readFileSync(value.artifactPath)], [...pdf])
+    assert.match(tools.get('dsh_browser_web_fetch').output.render({}, value)[0].text, /PDF is password-protected/)
   } finally { await fixture.close() }
 })
