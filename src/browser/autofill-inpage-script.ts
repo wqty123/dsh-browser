@@ -160,13 +160,6 @@ function embeddedSource(options: AutofillInpageOptions): string {
     if (!usableText(input)) return undefined;
     const profile = profileKind(input);
     if (profile === undefined) return undefined;
-    if (profile === 'username' || profile === 'email') {
-      const form = input.form;
-      const formHint = form === null || form === undefined ? '' : [form.name, form.id, form.action, typeof form.className === 'string' ? form.className : ''].join(' ').toLowerCase();
-      const autocompleteSaysLogin = autocompleteTokens(input).includes('username');
-      const loginShape = autocompleteSaysLogin || passwordInputsIn(scopeOf(input)).length > 0 || /login|signin|sign-in|log-in|auth|\u767b\u5f55|\u767b\u5165|\u767b\u9646/.test(formHint);
-      if (loginShape) return 'login-username';
-    }
     return profile;
   };
   const scopeOf = control => {
@@ -232,7 +225,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     (document.documentElement || document.body || document).appendChild(hostNode);
     return { hostNode, shadow, listNode };
   };
-  const dropdown = { open: false, input: undefined, kind: undefined, items: [], allItems: [], index: 0, requestId: 0, totpRequest: 0 };
+  const dropdown = { open: false, input: undefined, kind: undefined, items: [], allItems: [], index: 0, requestId: 0, totpRequest: 0, combined: undefined };
   const userEdited = new WeakMap();
   const position = () => {
     if (!dropdown.open || dropdown.input === undefined) return;
@@ -248,6 +241,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     dropdown.allItems = [];
     dropdown.input = undefined;
     dropdown.kind = undefined;
+    dropdown.combined = undefined;
     if (hostNode !== undefined) hostNode.style.display = 'none';
   };
   const render = () => {
@@ -327,6 +321,22 @@ function embeddedSource(options: AutofillInpageOptions): string {
     parts.hostNode.style.display = dropdown.items.length === 0 ? 'none' : 'block';
     render();
     if (dropdown.items.length > 0) position();
+  };
+  const updateCombined = state => {
+    if (dropdown.input !== state.input) return;
+    const items = [...state.accounts, ...state.profiles];
+    dropdown.open = items.length > 0;
+    dropdown.kind = 'profile';
+    dropdown.allItems = items;
+    dropdown.items = items.slice(0, 8);
+    if (dropdown.index >= items.length) dropdown.index = -1;
+    if (items.length === 0) {
+      if (hostNode !== undefined) hostNode.style.display = 'none';
+      return;
+    }
+    const parts = ui();
+    parts.hostNode.style.display = 'block';
+    syncProfileFilter();
   };
   const openDropdown = (input, kind, items, requestId) => {
     if (items.length === 0) { closeDropdown(); return; }
@@ -420,15 +430,14 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const items = (Array.isArray(data.accounts) ? data.accounts : []).slice(0, 8)
           .filter(entry => entry !== null && typeof entry === 'object' && typeof entry.id === 'string' && typeof entry.username === 'string')
           .map(entry => ({ sort: 'account', id: entry.id, username: String(entry.username).slice(0, 200), origin: String(entry.origin || '').slice(0, 300), matchKind: entry.matchKind === 'related' ? 'related' : 'exact' }));
-        if (items.length === 0) {
-          const profile = profileKind(input);
-          if (profile === 'username' || profile === 'email') {
-            dropdown.input = input;
-            send({ kind: 'query', context: 'profile', profileKind: profile, requestId: nextRequestId++ });
-            return;
-          }
+        const state = dropdown.combined;
+        const replyId = Number(data.requestId) || 0;
+        if (state !== undefined && state.input === input && state.accountRequestId === replyId) {
+          state.accounts = items;
+          updateCombined(state);
+          return;
         }
-        openDropdown(input, 'login', items, Number(data.requestId) || 0);
+        openDropdown(input, 'login', items, replyId);
         return;
       }
       if (data.kind === 'totp') {
@@ -444,7 +453,14 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const items = (Array.isArray(data.entries) ? data.entries : []).slice(0, 20)
           .filter(entry => entry !== null && typeof entry === 'object' && typeof entry.id === 'string' && typeof entry.value === 'string')
           .map(entry => ({ sort: 'profile', id: entry.id, value: String(entry.value).slice(0, 300) }));
-        openDropdown(input, 'profile', items, Number(data.requestId) || 0);
+        const state = dropdown.combined;
+        const replyId = Number(data.requestId) || 0;
+        if (state !== undefined && state.input === input && state.profileRequestId === replyId) {
+          state.profiles = items;
+          updateCombined(state);
+          return;
+        }
+        openDropdown(input, 'profile', items, replyId);
         return;
       }
       if (data.kind === 'strong-password') {
@@ -505,18 +521,30 @@ function embeddedSource(options: AutofillInpageOptions): string {
       send({ kind: 'profile-delete', id: item.id, requestId: nextRequestId++ });
       dropdown.allItems = dropdown.allItems.filter(row => row !== item);
       dropdown.items = dropdown.items.filter(row => row !== item);
+      if (dropdown.combined !== undefined) dropdown.combined.profiles = dropdown.combined.profiles.filter(row => row !== item);
       if (dropdown.allItems.length === 0) closeDropdown();
       else syncProfileFilter();
     } catch {}
   };
   const queryFor = (input, kind) => {
-    if (['email', 'tel', 'name', 'username'].includes(kind)) {
+    if (['email', 'username'].includes(kind)) {
+      const accountRequestId = nextRequestId++;
+      const profileRequestId = nextRequestId++;
       dropdown.input = input;
       dropdown.open = dropdown.open && dropdown.input === input;
+      dropdown.combined = { input, accountRequestId, profileRequestId, accounts: [], profiles: [] };
+      send({ kind: 'query', context: 'login', requestId: accountRequestId });
+      send({ kind: 'query', context: 'profile', profileKind: kind, requestId: profileRequestId });
+      return;
+    }
+    if (['tel', 'name'].includes(kind)) {
+      dropdown.input = input;
+      dropdown.open = dropdown.open && dropdown.input === input;
+      dropdown.combined = undefined;
       send({ kind: 'query', context: 'profile', profileKind: kind, requestId: nextRequestId++ });
       return;
     }
-    if (kind === 'login-username' || kind === 'password') {
+    if (kind === 'password') {
       dropdown.input = input;
       dropdown.open = dropdown.open && dropdown.input === input;
       send({ kind: 'query', context: 'login', requestId: nextRequestId++ });
