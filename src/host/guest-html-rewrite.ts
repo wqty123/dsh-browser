@@ -31,13 +31,13 @@ function escapeAttribute(value: string, quote: string): string {
   })
 }
 
-export function proxyReference(raw: string, base: URL, accessToken = ''): string | undefined {
+export function proxyReference(raw: string, base: URL, accessToken = '', extraQuery = ''): string | undefined {
   const trimmed = raw.trim()
   if (trimmed === '' || trimmed.startsWith('#')) return undefined
   try {
     const absolute = new URL(trimmed, base)
     if (absolute.protocol !== 'http:' && absolute.protocol !== 'https:') return undefined
-    return guestPath(absolute.href, accessToken)
+    return guestPath(absolute.href, accessToken, extraQuery)
   } catch {
     return undefined
   }
@@ -59,8 +59,8 @@ function tagDownloadName(tag: string): string | undefined {
 }
 
 /** Rewrite one complete open tag so its references stay inside the proxy. */
-export function rewriteTagAttributes(tag: string, base: URL, accessToken = ''): string {
-  const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken)
+export function rewriteTagAttributes(tag: string, base: URL, accessToken = '', extraQuery = ''): string {
+  const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken, extraQuery)
   const isLink = /^<link\b/iu.test(tag)
   const downloadName = tagDownloadName(tag)
   return tag.replace(
@@ -143,6 +143,7 @@ function rawCloseIndex(text: string, name: string): number {
 export interface DocumentRewriteOptions {
   readonly base: URL
   readonly accessToken?: string
+  readonly extraQuery?: string
   readonly xml?: boolean
   /** Markup injected right after the document's `<head>` open tag, with tag-level fallbacks. */
   readonly headInsert?: string
@@ -168,6 +169,7 @@ export class DocumentRewriteStream implements BodyTransform {
   private sawHtml = false
   private readonly base: URL
   private readonly accessToken: string
+  private readonly extraQuery: string
   private readonly xml: boolean
   private readonly headInsert: string
   private readonly bodyTail: string
@@ -175,6 +177,7 @@ export class DocumentRewriteStream implements BodyTransform {
   constructor(options: DocumentRewriteOptions) {
     this.base = options.base
     this.accessToken = options.accessToken ?? ''
+    this.extraQuery = options.extraQuery ?? ''
     this.xml = options.xml ?? false
     this.headInsert = options.headInsert ?? ''
     this.bodyTail = options.bodyTail ?? ''
@@ -213,7 +216,7 @@ export class DocumentRewriteStream implements BodyTransform {
     return this.process(true)
   }
 
-  private readonly proxied = (raw: string): string | undefined => proxyReference(raw, this.base, this.accessToken)
+  private readonly proxied = (raw: string): string | undefined => proxyReference(raw, this.base, this.accessToken, this.extraQuery)
 
   /** Emit the head payload ahead of content the document should not have started with. */
   private headFallback(): string {
@@ -427,7 +430,7 @@ export class DocumentRewriteStream implements BodyTransform {
       else if (parts.name !== 'head' && !this.headDone && !selfClosing) output += this.headFallback()
       const policy = policyMetaTag(tag)
       if (!policy) {
-        output += rewriteTagAttributes(tag, this.base, this.accessToken)
+        output += rewriteTagAttributes(tag, this.base, this.accessToken, this.extraQuery)
         if (parts.name === 'head' && !this.headDone && !selfClosing) {
           output += this.headInsert
           this.headDone = true

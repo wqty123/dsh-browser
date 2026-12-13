@@ -111,6 +111,10 @@ export const zh = {
   'error.unavailable': '共享设置尚未就绪。',
   'error.conflict': '设置已被其他会话修改，请重试。',
   'error.failed': '保存失败，请重试。',
+  stop: '停止', 'menu.more': '更多操作', 'zoom.label': '缩放', 'zoom.out': '缩小', 'zoom.in': '放大', 'zoom.reset': '重置',
+  'layout.mobileOn': '移动版布局：已开启', 'layout.mobileOff': '移动版布局：已关闭', 'popup.message': '页面请求打开弹窗：{url}', 'popup.openHere': '在内置浏览器打开', 'popup.openExternal': '外部打开',
+  'popup.dismiss': '关闭提示', 'find.placeholder': '在页面中查找', 'find.count': '{active}/{matches}', 'find.previous': '上一个', 'find.next': '下一个', 'find.close': '关闭查找',
+
 
 } satisfies Record<string, string>
 
@@ -227,6 +231,10 @@ export const en = {
   'error.unavailable': 'Shared settings are not ready.',
   'error.conflict': 'Another session changed these settings; try again.',
   'error.failed': 'Saving failed; try again.',
+  stop: 'Stop', 'menu.more': 'More actions', 'zoom.label': 'Zoom', 'zoom.out': 'Zoom out', 'zoom.in': 'Zoom in', 'zoom.reset': 'Reset',
+  'layout.mobileOn': 'Mobile layout: on', 'layout.mobileOff': 'Mobile layout: off', 'popup.message': 'The page requested a popup: {url}', 'popup.openHere': 'Open in built-in browser', 'popup.openExternal': 'Open externally',
+  'popup.dismiss': 'Dismiss popup notice', 'find.placeholder': 'Find in page', 'find.count': '{active}/{matches}', 'find.previous': 'Previous match', 'find.next': 'Next match', 'find.close': 'Close find bar',
+
 
 } satisfies Record<SidebarBrowserKey, string>
 
@@ -347,6 +355,10 @@ export const ja = {
   'error.unavailable': '共有設定の準備ができていません。',
   'error.conflict': '別のセッションが設定を変更しました。再試行してください。',
   'error.failed': '保存に失敗しました。再試行してください。',
+  stop: 'Stop', 'menu.more': 'More actions', 'zoom.label': 'Zoom', 'zoom.out': 'Zoom out', 'zoom.in': 'Zoom in', 'zoom.reset': 'Reset',
+  'layout.mobileOn': 'Mobile layout: on', 'layout.mobileOff': 'Mobile layout: off', 'popup.message': 'The page requested a popup: {url}', 'popup.openHere': 'Open in built-in browser', 'popup.openExternal': 'Open externally',
+  'popup.dismiss': 'Dismiss popup notice', 'find.placeholder': 'Find in page', 'find.count': '{active}/{matches}', 'find.previous': 'Previous match', 'find.next': 'Next match', 'find.close': 'Close find bar',
+
 
 } satisfies Record<keyof typeof en, string>
 
@@ -460,6 +472,10 @@ export const es = {
   'error.unavailable': 'La configuración compartida no está lista.',
   'error.conflict': 'Otra sesión cambió la configuración; inténtelo de nuevo.',
   'error.failed': 'No se pudo guardar; inténtelo de nuevo.',
+  stop: 'Stop', 'menu.more': 'More actions', 'zoom.label': 'Zoom', 'zoom.out': 'Zoom out', 'zoom.in': 'Zoom in', 'zoom.reset': 'Reset',
+  'layout.mobileOn': 'Mobile layout: on', 'layout.mobileOff': 'Mobile layout: off', 'popup.message': 'The page requested a popup: {url}', 'popup.openHere': 'Open in built-in browser', 'popup.openExternal': 'Open externally',
+  'popup.dismiss': 'Dismiss popup notice', 'find.placeholder': 'Find in page', 'find.count': '{active}/{matches}', 'find.previous': 'Previous match', 'find.next': 'Next match', 'find.close': 'Close find bar',
+
 
 } satisfies Record<keyof typeof en, string>
 
@@ -573,6 +589,10 @@ export const fr = {
   'error.unavailable': 'Les paramètres partagés ne sont pas prêts.',
   'error.conflict': 'Une autre session a modifié ces paramètres ; réessayez.',
   'error.failed': 'L\'enregistrement a échoué ; réessayez.',
+  stop: 'Stop', 'menu.more': 'More actions', 'zoom.label': 'Zoom', 'zoom.out': 'Zoom out', 'zoom.in': 'Zoom in', 'zoom.reset': 'Reset',
+  'layout.mobileOn': 'Mobile layout: on', 'layout.mobileOff': 'Mobile layout: off', 'popup.message': 'The page requested a popup: {url}', 'popup.openHere': 'Open in built-in browser', 'popup.openExternal': 'Open externally',
+  'popup.dismiss': 'Dismiss popup notice', 'find.placeholder': 'Find in page', 'find.count': '{active}/{matches}', 'find.previous': 'Previous match', 'find.next': 'Next match', 'find.close': 'Close find bar',
+
 
 } satisfies Record<keyof typeof en, string>
 
@@ -686,6 +706,10 @@ export const de = {
   'error.unavailable': 'Gemeinsame Einstellungen sind nicht bereit.',
   'error.conflict': 'Eine andere Sitzung hat diese Einstellungen geändert; versuchen Sie es erneut.',
   'error.failed': 'Speichern fehlgeschlagen; versuchen Sie es erneut.',
+  stop: 'Stop', 'menu.more': 'More actions', 'zoom.label': 'Zoom', 'zoom.out': 'Zoom out', 'zoom.in': 'Zoom in', 'zoom.reset': 'Reset',
+  'layout.mobileOn': 'Mobile layout: on', 'layout.mobileOff': 'Mobile layout: off', 'popup.message': 'The page requested a popup: {url}', 'popup.openHere': 'Open in built-in browser', 'popup.openExternal': 'Open externally',
+  'popup.dismiss': 'Dismiss popup notice', 'find.placeholder': 'Find in page', 'find.count': '{active}/{matches}', 'find.previous': 'Previous match', 'find.next': 'Next match', 'find.close': 'Close find bar',
+
 
 } satisfies Record<keyof typeof en, string>
 
@@ -799,6 +823,10 @@ export const ru = {
   'error.unavailable': 'Общие настройки не готовы.',
   'error.conflict': 'Другой сеанс изменил настройки; повторите попытку.',
   'error.failed': 'Не удалось сохранить; повторите попытку.',
+  stop: 'Stop', 'menu.more': 'More actions', 'zoom.label': 'Zoom', 'zoom.out': 'Zoom out', 'zoom.in': 'Zoom in', 'zoom.reset': 'Reset',
+  'layout.mobileOn': 'Mobile layout: on', 'layout.mobileOff': 'Mobile layout: off', 'popup.message': 'The page requested a popup: {url}', 'popup.openHere': 'Open in built-in browser', 'popup.openExternal': 'Open externally',
+  'popup.dismiss': 'Dismiss popup notice', 'find.placeholder': 'Find in page', 'find.count': '{active}/{matches}', 'find.previous': 'Previous match', 'find.next': 'Next match', 'find.close': 'Close find bar',
+
 
 } satisfies Record<keyof typeof en, string>
 
@@ -912,5 +940,9 @@ export const pt = {
   'error.unavailable': 'As configurações compartilhadas não estão prontas.',
   'error.conflict': 'Outra sessão alterou estas configurações; tente novamente.',
   'error.failed': 'Falha ao salvar; tente novamente.',
+  stop: 'Stop', 'menu.more': 'More actions', 'zoom.label': 'Zoom', 'zoom.out': 'Zoom out', 'zoom.in': 'Zoom in', 'zoom.reset': 'Reset',
+  'layout.mobileOn': 'Mobile layout: on', 'layout.mobileOff': 'Mobile layout: off', 'popup.message': 'The page requested a popup: {url}', 'popup.openHere': 'Open in built-in browser', 'popup.openExternal': 'Open externally',
+  'popup.dismiss': 'Dismiss popup notice', 'find.placeholder': 'Find in page', 'find.count': '{active}/{matches}', 'find.previous': 'Previous match', 'find.next': 'Next match', 'find.close': 'Close find bar',
+
 
 } satisfies Record<keyof typeof en, string>

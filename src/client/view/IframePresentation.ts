@@ -10,11 +10,13 @@ import { connectWebReferenceSource } from '../browser/web-reference-source.ts'
 import { registerTakeoverSummary } from '../browser/takeover-channel.ts'
 import type { TakeoverSummary } from '../../takeover-protocol.ts'
 import { sameReferenceDocument } from '../../reference-page.ts'
-import { dispatchChildTab } from '../browser/child-tabs.ts'
+import { childTabTargetUrl, dispatchChildTab } from '../browser/child-tabs.ts'
 import { discardCredentialCandidates, publishCredentialCandidate } from '../browser/credential-candidates.ts'
 import { reportReferenceCaptureFailure } from '../reference-intents.ts'
 import type { BrowserChildTabRequest } from '../../types.ts'
 import { isGuestProxyUrl } from '../browser/guest-proxy-url.ts'
+import { originDisplayPreference } from '../browser/display-preferences.ts'
+import { announceBrowserShortcut } from '../browser/chrome-events.ts'
 
 /** Route Web pages through the opaque-origin proxy. */
 function guestAccessToken(): string {
@@ -29,6 +31,7 @@ function guestProxyUrl(url: string, context: string): string {
   const token = guestAccessToken()
   return `${location.origin}${GUEST_ROUTE}?u=${encodeURIComponent(url)}&runtime=3&storage-context=${encodeURIComponent(context)}`
     + (token === '' ? '' : `&${GUEST_ACCESS_PARAM}=${encodeURIComponent(token)}`)
+    + (originDisplayPreference(url).mobileUa ? '&mobile=1' : '')
 }
 
 function capturedSourceUrl(value: unknown): unknown {
@@ -57,6 +60,7 @@ export interface IframePresentationEvents {
   readonly observed: (revision: number, observedUrl: string) => void
   readonly reference?: (intent: object) => Promise<void>
   readonly childRequested?: (url: string) => void
+  readonly popupRequested?: (url: string) => void
   readonly capabilityFailed?: (description: string) => void
   readonly guestReady?: (revision: number, pageId: string) => void
   readonly guestPending?: () => void
@@ -94,13 +98,22 @@ export class IframePresentation implements BrowserPresentation {
     const ownOrigin = event.origin === 'null'
     if (!ownOrigin || event.source !== this.element?.contentWindow) return
     const data = event.data
+    if (data?.type === 'dsh.browser.guest.chrome.shortcut') {
+      if (['find', 'zoom-in', 'zoom-out', 'zoom-reset'].includes(data.shortcut)) {
+        announceBrowserShortcut({ shortcut: data.shortcut, sourcePageId: this.pageId })
+      }
+      return
+    }
     if (data?.type === 'dsh.browser.guest.child.request') {
       if (this.loadId === undefined || data.loadId !== this.loadId || !Number.isSafeInteger(data.requestId)
         || data.requestId <= this.childRequestId || typeof data.url !== 'string'
         || !['url-only', 'native-opener'].includes(data.mode)) return
       this.childRequestId = data.requestId
-      const result = dispatchChildTab(data as BrowserChildTabRequest, location.origin, url => { this.events.childRequested?.(url) })
-      if (result.status === 'unsupported') this.events.capabilityFailed?.(result.code)
+      const request = data as BrowserChildTabRequest
+      const targetUrl = childTabTargetUrl(request, location.origin)
+      if (request.mode === 'native-opener' && targetUrl !== undefined) this.events.popupRequested?.(targetUrl)
+      const result = dispatchChildTab(request, location.origin, url => { this.events.childRequested?.(url) })
+      if (result.status === 'unsupported' && !(request.mode === 'native-opener' && targetUrl !== undefined)) this.events.capabilityFailed?.(result.code)
       return
     }
     if (data?.type === 'dsh.browser.guest.credentials.candidate') {
@@ -274,6 +287,42 @@ export class IframePresentation implements BrowserPresentation {
     return this.frameHistory.canGoForward()
   }
 
+  /** Apply browser-like zoom by changing the guest viewport inverse-proportionally and scaling its paint. */
+  setZoomFactor(factor: number): void {
+    const element = this.element
+    if (element === undefined) return
+    const zoom = Math.min(2, Math.max(0.5, factor))
+    if (Math.abs(zoom - 1) < 0.001) {
+      element.style.width = ''
+      element.style.height = ''
+      element.style.transform = ''
+      element.style.transformOrigin = ''
+      return
+    }
+    element.style.width = `${100 / zoom}%`
+    element.style.height = `${100 / zoom}%`
+    element.style.transformOrigin = '0 0'
+    element.style.transform = `scale(${zoom})`
+  }
+
+  /** Ask the guest runtime to stop its current document load. */
+  stopLoad(): void {
+    try { this.element?.contentWindow?.postMessage({ type: 'dsh.browser.guest.stop' }, '*') } catch { /* An unloading document is already stopped. */ }
+  }
+
+  /** Find text inside the proxied guest document through its authenticated runtime channel. */
+  async findInPage(query: string, direction: 'forward' | 'backward', signal?: AbortSignal, restart = false): Promise<{ matches: number; active: number }> {
+    const url = this.observedUrl ?? this.document?.target.url ?? ''
+    const value = await this.command('find', { query, direction, restart }, signal ?? new AbortController().signal, url, this.loadId)
+    return { matches: typeof value.matches === 'number' ? value.matches : 0, active: typeof value.active === 'number' ? value.active : 0 }
+  }
+
+  /** Clear the guest's current find selection and highlights. */
+  stopFind(signal?: AbortSignal): void {
+    const url = this.observedUrl ?? this.document?.target.url ?? ''
+    void this.command('stopFind', {}, signal ?? new AbortController().signal, url, this.loadId).catch(() => {})
+  }
+
   /** @param viewportId - mounted placeholder. @returns removes only the iframe presentation. */
   mount(viewportId: string): () => void {
     const host = document.getElementById(viewportId)
@@ -372,5 +421,7 @@ export class IframePresentation implements BrowserPresentation {
     this.element = element
     this.rendered = true
     host.append(element)
+    const zoom = originDisplayPreference(current.target.url).zoom
+    if (zoom !== 1) this.setZoomFactor(zoom)
   }
 }

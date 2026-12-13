@@ -8,7 +8,7 @@ export interface ReferenceSourcePage {
   readonly reveal?: (snapshot: FrozenSnapshot, partId: string | undefined, signal: AbortSignal) => Promise<RevealStatus>
 }
 
-export type GuestReferenceCommand = (operation: 'text' | 'highlight' | 'element' | 'summary' | 'autofill', spec: object, signal: AbortSignal) => Promise<Record<string, unknown>>
+export type GuestReferenceCommand = (operation: 'text' | 'highlight' | 'element' | 'summary' | 'autofill' | 'find' | 'stopFind', spec: object, signal: AbortSignal) => Promise<Record<string, unknown>>
 
 const sources = new Map<string, { readonly owner: string; readonly reveal: NonNullable<ReferenceSourcePage['reveal']> }>()
 const autofillSources = new Map<string, { readonly owner: string; readonly fill: (url: string, credential: { username: string; password: string }, signal: AbortSignal) => Promise<Record<string, unknown>> }>()

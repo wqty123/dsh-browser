@@ -23,11 +23,13 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   ${storage === undefined ? '' : 'attempt(() => { ' + guestStorageScript(storage, 'accessToken') + ' });'}
   const storageContext = ${JSON.stringify(storage?.context ?? '')};
   let accessToken = ${JSON.stringify(accessToken).replace(/</gu, '\\u003c')};
+  const mobileLayout = attempt(() => new URL(location.href).searchParams.get('mobile') === '1') === true;
   const contextual = value => {
-    if (!storageContext && !accessToken) return value;
+    if (!storageContext && !accessToken && !mobileLayout) return value;
     const url = new URL(value, location.href);
     if (storageContext) url.searchParams.set('storage-context', storageContext);
     if (accessToken) url.searchParams.set(accessParam, accessToken);
+    if (mobileLayout) url.searchParams.set('mobile', '1');
     return value.startsWith('/') ? url.pathname + url.search + url.hash : url.href;
   };
   const realURL = value => {
@@ -223,6 +225,19 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     const entry = attempt(() => performance.getEntriesByType && performance.getEntriesByType('navigation')[0]);
     return entry && typeof entry.type === 'string' ? entry.type : undefined;
   };
+  attempt(() => window.addEventListener('keydown', event => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = String(event.key || '').toLowerCase();
+    let shortcut;
+    if (key === 'f') shortcut = 'find';
+    else if (key === '+' || key === '=') shortcut = 'zoom-in';
+    else if (key === '-' || key === '_') shortcut = 'zoom-out';
+    else if (key === '0') shortcut = 'zoom-reset';
+    if (shortcut === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    parent.postMessage({ type: 'dsh.browser.guest.chrome.shortcut', shortcut }, '*');
+  }, true));
   const report = (reason) => attempt(() => {
     const navigationType = navType();
     parent.postMessage({
@@ -236,6 +251,117 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
       ...(navigationType ? { navigationType } : {}),
     }, '*');
   });
+  const findState = { query: '', active: 0 };
+  const clearFindHighlights = () => {
+    attempt(() => {
+      if (window.CSS && CSS.highlights) {
+        CSS.highlights.delete('dsh-browser-find');
+        CSS.highlights.delete('dsh-browser-find-current');
+      }
+    });
+  };
+  const collectFindRanges = query => {
+    const needle = String(query || '').toLowerCase();
+    const ranges = [];
+    if (!needle || !document.body) return { ranges, matches: 0 };
+    let matches = 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const element = node.parentElement;
+        if (!element || element.closest('script,style,noscript,template,[hidden],[aria-hidden="true"]')) return NodeFilter.FILTER_REJECT;
+        if (typeof element.checkVisibility === 'function' && !element.checkVisibility({ checkVisibilityCSS: true })) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = String(node.data || '').toLowerCase();
+      let at = 0;
+      while (at <= text.length) {
+        const index = text.indexOf(needle, at);
+        if (index < 0) break;
+        matches += 1;
+        if (ranges.length < 1000) {
+          const range = document.createRange();
+          range.setStart(node, index);
+          range.setEnd(node, index + needle.length);
+          ranges.push(range);
+        }
+        at = index + Math.max(1, needle.length);
+      }
+    }
+    return { ranges, matches };
+  };
+  const paintFindHighlights = (ranges, active) => {
+    attempt(() => {
+      if (!window.CSS || !CSS.highlights || typeof Highlight === 'undefined') return;
+      let style = document.getElementById('dsh-browser-find-style');
+      if (!style) {
+        style = document.createElement('style');
+        style.id = 'dsh-browser-find-style';
+        style.textContent = '::highlight(dsh-browser-find){background-color:rgba(255,213,79,.45);color:inherit}::highlight(dsh-browser-find-current){background-color:rgba(255,143,0,.75);color:inherit}';
+        (document.head || document.documentElement).appendChild(style);
+      }
+      const inactive = ranges.filter((range, index) => index + 1 !== active);
+      const current = active > 0 && ranges[active - 1] ? [ranges[active - 1]] : [];
+      CSS.highlights.set('dsh-browser-find', new Highlight(...inactive));
+      CSS.highlights.set('dsh-browser-find-current', new Highlight(...current));
+    });
+  };
+  const performFind = spec => {
+    const query = String(spec && spec.query || '').slice(0, 512);
+    const direction = spec && spec.direction === 'backward' ? 'backward' : 'forward';
+    clearFindHighlights();
+    if (!query) {
+      findState.query = '';
+      findState.active = 0;
+      attempt(() => window.getSelection()?.removeAllRanges());
+      return { matches: 0, active: 0 };
+    }
+    const foundRanges = collectFindRanges(query);
+    if (foundRanges.matches === 0) {
+      findState.query = query;
+      findState.active = 0;
+      return { matches: 0, active: 0 };
+    }
+    const previousActive = spec.restart === true ? 0 : findState.query === query ? findState.active : 0;
+    if (spec.restart === true) attempt(() => window.getSelection()?.removeAllRanges());
+    const selected = typeof window.find === 'function' && window.find(query, false, direction === 'backward', true);
+    if (!selected) {
+      findState.query = query;
+      findState.active = 0;
+      return { matches: foundRanges.matches, active: 0 };
+    }
+    let active = 0;
+    const selection = window.getSelection();
+    const selectedRange = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : undefined;
+    if (selectedRange) {
+      for (let index = 0; index < foundRanges.ranges.length; index++) {
+        try {
+          if (selectedRange.compareBoundaryPoints(Range.END_TO_END, foundRanges.ranges[index]) === 0
+            && selectedRange.compareBoundaryPoints(Range.START_TO_START, foundRanges.ranges[index]) === 0) {
+            active = index + 1;
+            break;
+          }
+        } catch {}
+      }
+    }
+    if (!active) {
+      active = previousActive > 0
+        ? ((previousActive - 1 + (direction === 'backward' ? -1 : 1) + foundRanges.matches) % foundRanges.matches) + 1
+        : direction === 'backward' ? foundRanges.matches : 1;
+    }
+    findState.query = query;
+    findState.active = active;
+    paintFindHighlights(foundRanges.ranges, active);
+    return { matches: foundRanges.matches, active };
+  };
+  const stopFind = () => {
+    findState.query = '';
+    findState.active = 0;
+    clearFindHighlights();
+    attempt(() => window.getSelection()?.removeAllRanges());
+    return { matches: 0, active: 0 };
+  };
   attempt(() => window.addEventListener('message', event => {
     if (event.source !== parent || !event.data) return;
     if (event.data.type === 'dsh.browser.guest.access') {
@@ -264,9 +390,11 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         const current = new URL(real), source = new URL(data.url);
         current.hash = ''; source.hash = '';
         if (current.href !== source.href || document.readyState === 'loading') throw new Error('source document is not ready');
-        if (!data.spec || typeof data.spec !== 'object' || Array.isArray(data.spec) || !['text', 'highlight', 'element', 'summary', 'autofill'].includes(data.operation)) throw new Error('invalid reference command');
-        if (!['element', 'autofill'].includes(data.operation) && (!Number.isSafeInteger(data.spec.maxChars) || data.spec.maxChars <= 0
+        if (!data.spec || typeof data.spec !== 'object' || Array.isArray(data.spec) || !['text', 'highlight', 'element', 'summary', 'autofill', 'find', 'stopFind'].includes(data.operation)) throw new Error('invalid reference command');
+        if (!['element', 'autofill', 'find', 'stopFind'].includes(data.operation) && (!Number.isSafeInteger(data.spec.maxChars) || data.spec.maxChars <= 0
           || data.spec.maxChars > 2000000 || typeof data.spec.legacy !== 'boolean')) throw new Error('invalid text specification');
+        if (data.operation === 'find' && (typeof data.spec.query !== 'string' || data.spec.query.length > 512
+          || !['forward', 'backward', undefined].includes(data.spec.direction))) throw new Error('invalid find specification');
         if (data.operation === 'element' && (!['image', 'table'].includes(data.spec.kind)
           || !data.spec.anchor || typeof data.spec.anchor !== 'object' || Array.isArray(data.spec.anchor))) throw new Error('invalid element specification');
         if (data.operation === 'highlight' && (!Number.isSafeInteger(data.spec.start) || !Number.isSafeInteger(data.spec.end)
@@ -275,13 +403,17 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
           || data.spec.username.length > 512 || data.spec.password.length > 1024)) throw new Error('invalid autofill specification');
         const value = data.operation === 'summary'
           ? { url: real, title: String(document.title || '').slice(0, 1000), snapshotHint: reference('text', { maxChars: 1500, legacy: false }).text, fresh: true }
-          : data.operation === 'autofill' ? fillLogin(data.spec) : reference(data.operation, data.spec);
+          : data.operation === 'autofill' ? fillLogin(data.spec)
+            : data.operation === 'find' ? performFind(data.spec)
+              : data.operation === 'stopFind' ? stopFind() : reference(data.operation, data.spec);
         if (data.operation === 'autofill') data.spec.password = '';
         parent.postMessage({ ...ack, ok: true, value }, event.origin);
       } catch (error) { parent.postMessage({ ...ack, ok: false, reason: String(error).slice(0, 200) }, event.origin); }
     } else if (event.data.type === 'dsh.browser.guest.history') {
       if (event.data.delta === -1) history.back();
       else if (event.data.delta === 1) history.forward();
+    } else if (event.data.type === 'dsh.browser.guest.stop') {
+      attempt(() => window.stop());
     }
   }));
   attempt(() => window.addEventListener('DOMContentLoaded', () => report('ready')));

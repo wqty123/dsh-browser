@@ -977,7 +977,7 @@ test('statically rewritten download anchors carry the attachment marker', () => 
   }
 })
 
-test('rewritten HTML, CSS, redirects and the runtime propagate the opaque-guest capability', async () => {
+test('rewritten HTML, CSS, redirects and the runtime propagate mobile layout and the opaque-guest capability', async () => {
   const token = 'capability-token_123'
   const base = new URL('https://ordinary.example/dir/page')
   const html = rewriteDocument('<a href="/next">next</a><img src="/pic.png"><form action="/search"></form>', base, token)
@@ -986,11 +986,11 @@ test('rewritten HTML, CSS, redirects and the runtime propagate the opaque-guest 
   }
   const navigation = { headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' } }
   const access = '&access-token=' + encodeURIComponent(token)
-  const document = await call(guestPath('https://ordinary.example/doc') + access, navigation)
-  assert.equal(document.status, 200)
+  const document = await call(guestPath('https://ordinary.example/doc') + access + '&mobile=1', navigation)
+  assert.equal(document.status, 200); assert.ok(document.body.includes('data-dsh-narrow-overflow-guard="1"')); assert.ok(document.body.includes('mobile=1'))
   assert.ok(document.body.includes(guestPath('https://ordinary.example/pic.png', token).replaceAll('&', '&amp;')))
-  assert.ok(document.body.includes(JSON.stringify(token)))
-  const sheet = await call(guestPath('https://ordinary.example/styles/site.css') + access, { headers: { 'x-dsh-guest-sub': '1' } })
+  assert.ok(document.body.includes(JSON.stringify(token))); const upstreamDocumentRequest = forwarded.filter(row => new URL(row.target).pathname === '/doc').at(-1)
+  assert.match(upstreamDocumentRequest.options.headers.get('user-agent'), /Android 14; Pixel 8.*Mobile Safari/); const sheet = await call(guestPath('https://ordinary.example/styles/site.css') + access, { headers: { 'x-dsh-guest-sub': '1' } })
   assert.equal(sheet.status, 200)
   assert.ok(sheet.body.includes(guestPath('https://ordinary.example/assets/img/logo.png', token)))
   const redirect = await call(guestPath('https://ordinary.example/login') + access, { method: 'POST', body: 'login=1' })

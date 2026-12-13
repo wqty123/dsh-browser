@@ -30,6 +30,26 @@ export interface BrowserSandboxControl {
   setEnabled(enabled: boolean): void
 }
 
+/** Optional per-page display zoom control. */
+export interface BrowserZoomControl {
+  /** @param factor - user zoom factor in the inclusive 0.5–2 range. */
+  setFactor(factor: number): void
+}
+
+/** Result of one in-page find command. */
+export interface BrowserFindResult {
+  readonly matches: number
+  readonly active: number
+}
+
+/** Optional in-page text search control. */
+export interface BrowserFindControl {
+  /** @param query - case-insensitive text to find. @param direction - movement within repeated searches. */
+  find(query: string, direction: 'forward' | 'backward', restart?: boolean): Promise<BrowserFindResult>
+  /** Clear the current search highlight/selection. */
+  stop(): void
+}
+
 /** Carrier-level initialization stage, below the navigation record. */
 export type BrowserCarrierStage = 'idle' | 'guest' | 'ready' | 'failed'
 
@@ -50,6 +70,8 @@ export interface BrowserCarrierState {
 /** Navigation owns page lifetime; mounting and hiding belong to BrowserPresentation. */
 export interface BrowserFrame extends HostObservable<BrowserFrameState> {
   readonly sandbox?: BrowserSandboxControl
+  readonly zoom?: BrowserZoomControl
+  readonly find?: BrowserFindControl
   /**
    * Optional carrier proof (`guest created`, `document ready`, bootstrap failure).
    * A frame without it still navigates; its initialization receipt simply stops
@@ -64,6 +86,8 @@ export interface BrowserFrame extends HostObservable<BrowserFrameState> {
   goForward(): void
   /** Reload the current address without creating a new history entry. */
   reload(): void
+  /** Stop the current document load when the provider exposes cancellation. */
+  stop?(): void
   /** @returns after the page, listeners and pending initialization have been released; repeated calls join disposal. */
   dispose(): Promise<void>
 }

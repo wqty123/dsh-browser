@@ -27,6 +27,11 @@ export class IframeImpl implements BrowserFrame {
   private readonly carrier = createSnapshotStore<BrowserCarrierState>({ stage: 'idle' })
   readonly lifecycle = { getSnapshot: () => this.carrier.getSnapshot(), subscribe: (listener: () => void) => this.carrier.subscribe(listener) }
   readonly sandbox: BrowserSandboxControl = { setEnabled: (enabled) => { this.setSandbox(enabled) } }
+  readonly zoom = { setFactor: (factor: number) => { this.presentation.setZoomFactor(factor) } }
+  readonly find = {
+    find: (query: string, direction: 'forward' | 'backward', restart?: boolean) => this.presentation.findInPage(query, direction, undefined, restart),
+    stop: () => { this.presentation.stopFind() },
+  }
   private readonly navigation: BrowserNavigation
   private readonly store: SnapshotStore<BrowserFrameState>
   private sandboxed = true
@@ -133,6 +138,14 @@ export class IframeImpl implements BrowserFrame {
   }
   /** Reload the last application-known address. */
   reload(): void { if (!this.disposed) this.load(this.navigation.reload()) }
+
+  /** Stop the current document load without discarding the already rendered document. */
+  stop(): void {
+    if (this.disposed) return
+    this.presentation.stopLoad()
+    const current = this.store.getSnapshot()
+    if (current.loading) this.store.set({ ...current, loading: false })
+  }
 
   /** @returns after the presentation has been removed; repeated calls join disposal. */
   dispose(): Promise<void> {

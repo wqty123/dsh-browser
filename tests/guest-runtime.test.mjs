@@ -5,7 +5,7 @@ import { guestRuntimeScript } from '../src/host/guest-runtime.ts'
 import { GUEST_ROUTE, guestPath, relayTag } from '../src/host/guest-route.ts'
 import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
 
-function page(storage, storageAvailable = true, referrerPolicy, accessToken = '') {
+function page(storage, storageAvailable = true, referrerPolicy, accessToken = '', mobile = false) {
   const requests = [], navigations = [], listeners = new Map(), observers = []
   class Element {
     nodeType = 1
@@ -25,7 +25,7 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
     setRequestHeader(name, value) { this.headers.set(name, value) }
     send(body) { this.body = body }
   }
-  const location = { origin: 'https://dsh.example', href: 'https://dsh.example' + guestPath('https://ordinary.example/dir/page'),
+  const location = { origin: 'https://dsh.example', href: 'https://dsh.example' + guestPath('https://ordinary.example/dir/page') + (mobile ? '&mobile=1' : ''),
     assign(url) { navigations.push(url) } }
   const history = { pushState(state, title, url) { location.href = new URL(url, location.href).href },
     replaceState(state, title, url) { location.href = new URL(url, location.href).href } }
@@ -33,7 +33,7 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
     URL, URLSearchParams, Headers, Request, Element, HTMLFormElement: Form, XMLHttpRequest: XHR, location, history, Storage: class {},
     FormData: class { constructor(form, submitter) { this.values = [...form.fields]; if (submitter) this.values.push(['button', 'search']) }
       [Symbol.iterator]() { return this.values[Symbol.iterator]() } },
-    document: { addEventListener(name, listener) { listeners.set(name, listener) } }, navigator: {},
+    document: { addEventListener(name, listener) { listeners.set('document:' + name, listener) } }, navigator: {},
     MutationObserver: class {
       constructor(callback) { this.callback = callback; observers.push(this) }
       observe(target, options) { this.target = target; this.options = options }
@@ -69,6 +69,29 @@ test('guest navigation carries the tab storage context without changing the upst
     assert.equal(new URL(proxied.searchParams.get('u')).origin,
       value === '/next' ? 'https://ordinary.example' : 'https://other.example')
   }
+})
+
+
+test('mobile layout mode propagates through runtime proxy URLs', () => {
+  const { context } = page(undefined, true, undefined, '', true)
+  const proxied = new URL(context.__dshGuestToProxy('/next'), context.location.href)
+  assert.equal(proxied.searchParams.get('mobile'), '1')
+  assert.equal(new URL(proxied.searchParams.get('u')).href, 'https://ordinary.example/next')
+})
+
+test('guest Ctrl/Cmd find and zoom shortcuts are forwarded to the browser chrome', () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  for (const [key, shortcut] of [['f', 'find'], ['=', 'zoom-in'], ['-', 'zoom-out'], ['0', 'zoom-reset']]) {
+    const event = { key, ctrlKey: true, altKey: false, prevented: false, stopped: false,
+      preventDefault() { this.prevented = true }, stopPropagation() { this.stopped = true } }
+    listeners.get('keydown')?.(event)
+    assert.equal(event.prevented, true)
+    assert.equal(event.stopped, true)
+  }
+  assert.deepEqual(sent.filter(data => data.type === 'dsh.browser.guest.chrome.shortcut').map(data => data.shortcut),
+    ['find', 'zoom-in', 'zoom-out', 'zoom-reset'])
 })
 
 test('the owning parent can rotate the embedded guest capability', () => {
@@ -261,15 +284,15 @@ test('anchor clicks and GET forms navigate self; POST forms retain native body e
   anchor.setAttribute('href', '../next')
   anchor.setAttribute('target', '_self')
   let prevented = false
-  listeners.get('click')({ target: anchor, preventDefault() { prevented = true } })
+  listeners.get('document:click')({ target: anchor, preventDefault() { prevented = true } })
   assert.equal(prevented, true)
   assert.equal(navigations.pop(), guestPath('https://ordinary.example/next'))
   const form = new Form()
   form.setAttribute('action', 'search?old=1')
-  listeners.get('submit')({ target: form, preventDefault() {} })
+  listeners.get('document:submit')({ target: form, preventDefault() {} })
   assert.equal(navigations.pop(), guestPath('https://ordinary.example/dir/search?q=hello+world&page=2'))
   form.setAttribute('method', 'POST')
-  listeners.get('submit')({ target: form, preventDefault() { assert.fail('POST should submit natively') } })
+  listeners.get('document:submit')({ target: form, preventDefault() { assert.fail('POST should submit natively') } })
   assert.equal(form.getAttribute('action'), guestPath('https://ordinary.example/dir/search?old=1'))
   assert.equal(form.getAttribute('target'), '_self')
   form.submit()
@@ -293,7 +316,7 @@ test('login form submission captures a credential candidate for parent confirmat
   const form = new Form()
   form.setAttribute('method', 'POST')
   form.querySelectorAll = selector => selector === 'input[type="password"]' ? [secret] : selector === 'input' ? [user, secret] : []
-  listeners.get('submit')({ target: form, preventDefault() {} })
+  listeners.get('document:submit')({ target: form, preventDefault() {} })
   const candidate = sent.find(data => data.type === 'dsh.browser.guest.credentials.candidate')
   assert.equal(candidate.loadId, 7)
   assert.equal(candidate.url, 'https://ordinary.example/dir/page')
@@ -303,12 +326,12 @@ test('login form submission captures a credential candidate for parent confirmat
   sent.length = 0
   context.top = {}
   secret.value = 'correct horse'
-  listeners.get('submit')({ target: form, preventDefault() {} })
+  listeners.get('document:submit')({ target: form, preventDefault() {} })
   assert.equal(sent.some(data => data.type === 'dsh.browser.guest.credentials.candidate'), false,
     'nested guest credentials must not be exposed to their embedder')
   context.top = context.parent
   secret.value = ''
-  listeners.get('submit')({ target: form, preventDefault() {} })
+  listeners.get('document:submit')({ target: form, preventDefault() {} })
   assert.equal(sent.some(data => data.type === 'dsh.browser.guest.credentials.candidate'), false)
 })
 
@@ -330,7 +353,7 @@ test('button-and-fetch login submissions capture the credential candidate withou
   assert.equal(sent.some(data => data.type === 'dsh.browser.guest.credentials.candidate'), false,
     'an unrelated credentialed-looking fetch is not enough without a user login activation')
 
-  listeners.get('click')({ target: button, preventDefault() {} })
+  listeners.get('document:click')({ target: button, preventDefault() {} })
   assert.equal(sent.some(data => data.type === 'dsh.browser.guest.credentials.candidate'), false,
     'the click alone does not claim a login happened before any submission')
   await context.fetch('/api/login', { method: 'POST', body: JSON.stringify({ email: user.value, password: secret.value }) })
@@ -350,7 +373,7 @@ test('enter followed by a login XHR captures the credential candidate', async ()
   const user = input('text', 'person', 'username')
   const secret = input('password', 'correct horse', 'password')
   context.document.querySelectorAll = selector => selector === 'input' ? [user, secret] : []
-  listeners.get('keydown')({ key: 'Enter', target: secret })
+  listeners.get('document:keydown')({ key: 'Enter', target: secret })
   const xhr = new XHR()
   xhr.open('POST', '/api/login', true)
   xhr.send('username=person&password=correct+horse')
@@ -369,7 +392,7 @@ test('a login fetch still captures the credential snapshot when the handler clea
   const secret = input('password', 'correct horse', 'password')
   context.document.querySelectorAll = selector => selector === 'input' ? [user, secret] : []
   const button = { tagName: 'BUTTON', type: 'button', getAttribute: () => null }
-  listeners.get('click')({ target: button, preventDefault() {} })
+  listeners.get('document:click')({ target: button, preventDefault() {} })
   secret.value = ''
   await context.fetch('/api/login', { method: 'POST', body: JSON.stringify({ email: user.value, password: 'correct horse' }) })
   const candidate = sent.find(data => data.type === 'dsh.browser.guest.credentials.candidate')
@@ -387,7 +410,7 @@ test('a labelled sign-in button captures even when the request body is opaque', 
   const secret = input('password', 'correct horse', 'password')
   context.document.querySelectorAll = selector => selector === 'input' ? [user, secret] : []
   const button = { tagName: 'BUTTON', type: 'button', textContent: 'Sign in', getAttribute: () => null }
-  listeners.get('click')({ target: button, preventDefault() {} })
+  listeners.get('document:click')({ target: button, preventDefault() {} })
   await context.fetch('/api/login', { method: 'POST', body: JSON.stringify({ proof: 'client-side-proof' }) })
   const candidate = sent.find(data => data.type === 'dsh.browser.guest.credentials.candidate')
   assert.equal(candidate.username, 'person@example.com')
@@ -403,7 +426,7 @@ test('a telemetry post after an unlabelled button click does not capture credent
   const secret = input('password', 'correct horse', 'password')
   context.document.querySelectorAll = selector => selector === 'input' ? [user, secret] : []
   const show = { tagName: 'BUTTON', type: 'button', textContent: 'show', getAttribute: () => null }
-  listeners.get('click')({ target: show, preventDefault() {} })
+  listeners.get('document:click')({ target: show, preventDefault() {} })
   await context.fetch('/api/telemetry', { method: 'POST', body: JSON.stringify({ event: 'show-password' }) })
   assert.equal(sent.some(data => data.type === 'dsh.browser.guest.credentials.candidate'), false)
   await context.fetch('/api/login', { method: 'POST', body: JSON.stringify({ email: user.value, password: secret.value }) })
@@ -421,7 +444,7 @@ test('an unlabelled sign-in button is confirmed through a Request body', async (
   const secret = input('password', 'correct horse', 'password')
   context.document.querySelectorAll = selector => selector === 'input' ? [user, secret] : []
   const button = { tagName: 'BUTTON', type: 'button', getAttribute: () => null }
-  listeners.get('click')({ target: button, preventDefault() {} })
+  listeners.get('document:click')({ target: button, preventDefault() {} })
   await context.fetch(new Request('https://ordinary.example/api/login', {
     method: 'POST', body: JSON.stringify({ email: user.value, password: secret.value }) }))
   await new Promise(resolve => setImmediate(resolve))
@@ -442,7 +465,7 @@ test('an unhinted form username is preferred over an unrelated hinted email else
   const form = { tagName: 'FORM', querySelectorAll: selector => selector === 'input' ? [user, secret] : [] }
   const button = { tagName: 'BUTTON', type: 'button', parentNode: form, getAttribute: () => null }
   context.document.querySelectorAll = selector => selector === 'input' ? [outside, user, secret] : []
-  listeners.get('click')({ target: button, preventDefault() {} })
+  listeners.get('document:click')({ target: button, preventDefault() {} })
   await context.fetch('/api/login', { method: 'POST', body: JSON.stringify({ username: user.value, password: secret.value }) })
   const candidate = sent.find(data => data.type === 'dsh.browser.guest.credentials.candidate')
   assert.equal(candidate.username, 'person')
@@ -455,10 +478,10 @@ test('explicit noopener window.open, blank links and GET forms dispatch URL-only
   listeners.get('message')({ source: context.parent, data: { type: 'dsh.browser.guest.navigation.request', loadId: 7 } })
   assert.equal(context.open('../child', '_blank', 'noopener'), null)
   const link = new Element(); link.tagName = 'A'; link.setAttribute('href', '/linked'); link.setAttribute('target', '_blank')
-  listeners.get('click')({ target: link, preventDefault() {} })
+  listeners.get('document:click')({ target: link, preventDefault() {} })
   const form = new Form(); form.setAttribute('target', '_blank'); form.setAttribute('action', '/search')
   let prevented = false
-  listeners.get('submit')({ target: form, preventDefault() { prevented = true } })
+  listeners.get('document:submit')({ target: form, preventDefault() { prevented = true } })
   assert.equal(prevented, true)
   assert.deepEqual(requests.map(({ mode, url, loadId, requestId }) => [mode, url, loadId, requestId]), [
     ['url-only', 'https://ordinary.example/child', 7, 1],
@@ -478,7 +501,7 @@ test('native opener, named targets, blank children, POST targets and unready tab
     assert.throws(() => context.open(...args), error => error.code === 'BROWSER_NATIVE_CHILD_UNAVAILABLE')
   }
   const form = new Form(); form.setAttribute('target', '_blank'); form.setAttribute('method', 'POST')
-  listeners.get('submit')({ target: form, preventDefault() {} })
+  listeners.get('document:submit')({ target: form, preventDefault() {} })
   form.submit()
   assert.notEqual(form.submitted, true)
   assert.ok(requests.every(request => request.mode === 'native-opener'))
@@ -505,7 +528,7 @@ test('download anchors keep native cancellation and carry attachment markers in 
     if (filename === 'report.pdf') anchor.setAttribute('target', '_blank')
     if (filename === '') observers[0].callback([{ type: 'attributes', target: anchor }])
     let prevented = false
-    listeners.get('click')({ target: { parentNode: anchor }, preventDefault() { prevented = true } })
+    listeners.get('document:click')({ target: { parentNode: anchor }, preventDefault() { prevented = true } })
     assert.equal(prevented, false)
     const marked = new URL(anchor.getAttribute('href'), 'https://dsh.example')
     assert.equal(marked.pathname, GUEST_ROUTE)
