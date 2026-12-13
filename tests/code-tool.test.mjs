@@ -345,6 +345,37 @@ test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for la
 })
 
 
+test('dsh_browser_do refreshes refs before a ref-targeted follow-up step', async () => {
+  let mutations = 0
+  let fingerprints = 0
+  let clicks = 0
+  const { tools, exec } = mount({
+    snapshot: async () => ({ url: 'https://example.test/', title: 'Example', truncated: false, mutationGeneration: mutations, elements: [{ ref: 1, kind: 'button', label: 'Go', selector: '#go', x: 1, y: 2 }] }),
+    execute: async () => {
+      fingerprints += 1
+      return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, fingerprints, 100]) }
+    },
+    setValue: async (_session, request) => { mutations += 1; return { method: 'input', value: request.value, readbackVerified: true } },
+    click: async () => { clicks += 1; return { clicked: true } },
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({ url: 'https://example.test/', mutationGeneration: mutations }) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [
+      { action: 'snapshot' },
+      { action: 'input', target: { by: 'css', value: '#name' }, value: 'Ada', mode: 'replace' },
+      { action: 'click', target: { ref: 1 } },
+    ],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.equal(clicks, 1)
+  assert.equal(fingerprints, 4, 'the input becomes a boundary so its mutation refreshes refs before the ref-targeted click')
+})
+
 test('dsh_browser_do stops when a requested input submission does not happen', async () => {
   let types = 0
   const { tools, exec } = mount({

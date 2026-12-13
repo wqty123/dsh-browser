@@ -621,6 +621,14 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         if (action === 'snapshot') return { snapshot: {} }
         return raw
       }
+      const usesRefTarget = (step: Record<string, unknown>, kind: string): boolean => {
+        if (kind !== 'tap' && kind !== 'input' && kind !== 'field' && kind !== 'type') return false
+        const value = step[kind]
+        const rawTarget = kind === 'tap'
+          ? (value as { target?: unknown } | undefined)?.target ?? value
+          : (value as { target?: unknown } | undefined)?.target
+        return asTarget(rawTarget)?.ref !== undefined
+      }
 
       for (let index = 0; index < steps.length; index += 1) {
         const step = canonicalStep(steps[index] ?? {})
@@ -635,9 +643,10 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
         const nextKind = nextKeys[0] as string | undefined
         const followedByObservation = nextKind !== undefined && (nextKind === 'check' || nextKind === 'snapshot' || nextKind === 'sleep_ms' || nextKind.startsWith('wait'))
         const followedByInvalidStep = nextStep !== undefined && (nextKeys.length !== 1 || nextKind === undefined || !kinds.includes(nextKind))
+        const followedByRefTarget = nextStep !== undefined && nextKind !== undefined && usesRefTarget(nextStep, nextKind)
         const inputSubmits = kind === 'input' && (value as { submit?: unknown })?.submit === true
         const localMutation = localMutationSteps.has(kind) && !inputSubmits
-        const boundaryStep = index === steps.length - 1 || !localMutation || followedByObservation || followedByInvalidStep
+        const boundaryStep = index === steps.length - 1 || !localMutation || followedByObservation || followedByInvalidStep || followedByRefTarget
         const effectPlanned = effectReceiptSteps.has(kind) && (perStepEffect || boundaryStep)
         if (Date.now() > deadline) {
           return { ok: false, completed: index, total: steps.length, stoppedAt: index + 1, reason: `budget of ${Math.round(budget / 1000)}s exhausted`, log }
