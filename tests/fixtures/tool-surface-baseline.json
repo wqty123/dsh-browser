@@ -41,15 +41,9 @@
       "dsh_browser_upload"
     ],
     "navigation": [
-      "dsh_browser_back",
-      "dsh_browser_close_tab",
       "dsh_browser_download",
-      "dsh_browser_forward",
-      "dsh_browser_history",
-      "dsh_browser_list_tabs",
-      "dsh_browser_refresh",
-      "dsh_browser_replay",
-      "dsh_browser_switch_tab",
+      "dsh_browser_navigate",
+      "dsh_browser_tabs",
       "dsh_browser_visited"
     ],
     "debug": [
@@ -63,7 +57,10 @@
       "dsh_browser_network_request",
       "dsh_browser_wait_for_response"
     ],
-    "more": [],
+    "more": [
+      "dsh_browser_history",
+      "dsh_browser_replay"
+    ],
     "auth": [
       "dsh_browser_auth",
       "dsh_browser_fill_saved_login",

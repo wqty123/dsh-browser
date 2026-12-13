@@ -34,9 +34,14 @@ function toolsFor(browser) {
   const tools = new Map()
   apply({ tools: { register: tool => tools.set(tool.name, tool) }, systemPrompt: { section() {} }, effect() {},
     get: name => name === 'browser' ? browser : undefined }, { surface: 'tools' })
-  return async (name, args = {}, owner = 'owner') => JSON.parse(JSON.stringify(await tools.get('dsh_browser_' + name).execute(
-    JSON.parse(JSON.stringify(args)), { signal: new AbortController().signal, agent: { id: owner } },
-  )))
+  return async (name, args = {}, owner = 'owner') => {
+    const consolidated = { list_tabs: ['tabs', { action: 'list' }], switch_tab: ['tabs', { action: 'switch' }], close_tab: ['tabs', { action: 'close' }] }[name]
+    const toolName = consolidated?.[0] ?? name
+    const toolArgs = consolidated === undefined ? args : { ...args, ...consolidated[1] }
+    return JSON.parse(JSON.stringify(await tools.get('dsh_browser_' + toolName).execute(
+      JSON.parse(JSON.stringify(toolArgs)), { signal: new AbortController().signal, agent: { id: owner } },
+    )))
+  }
 }
 
 test('registered tools round-trip listed tab handles, refuse foreign/stale handles and propagate errors', async () => {

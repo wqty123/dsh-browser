@@ -80,14 +80,14 @@ export interface ElectronBrowserViewHost {
    * did not ask for and therefore never recorded. Those pages are real: they are what the human
    * sees, they hold memory, and they persist until something closes them. Without this the tab
    * model reports only what the provider itself made, so the extras are invisible to
-   * `dsh_browser_list_tabs` and unclosable through `dsh_browser_close_tab`, accumulating for the
+   * `dsh_browser_tabs action=list` and unclosable through `dsh_browser_tabs action=close`, accumulating for the
    * life of the browser.
    *
    * Views the host itself opened are NOT included. That exclusion belongs to the host, which is the
    * only side that can make it: a provider tab is identified by the provider's own id and a carrier
    * page by the carrier's, so a caller comparing the two matches nothing and reports every page
    * twice. Measured on the sidebar carrier: three clicks produced three webview guests while
-   * `dsh_browser_list_tabs` reported one tab; on the installed-browser carrier the window held four
+   * `dsh_browser_tabs action=list` reported one tab; on the installed-browser carrier the window held four
    * pages and the tool reported one.
    * @param owner - the calling task/conversation; shared sidebar hosts must scope to it.
    * @param options - `requireRunning` lists only from a carrier that is already
@@ -115,7 +115,7 @@ export interface ElectronBrowserViewHost {
    * Optional: close one page reported by {@link listPages}.
    *
    * The pair exists because listing a page the caller cannot close is worse than not listing it:
-   * `dsh_browser_list_tabs` would report pages that `dsh_browser_close_tab` answers "not open in
+   * `dsh_browser_tabs action=list` would report pages that `dsh_browser_tabs action=close` answers "not open in
    * this session" about, which reads as a contradiction rather than a boundary.
    * @param id - the carrier's own page id, as {@link listPages} reported it.
    * @param owner - the same task/conversation used for listing; never a global fallback.

@@ -206,7 +206,12 @@ function mount(owner = 'task') {
   const exec = { signal: new AbortController().signal, agent: { id: owner, session: { header: { cwd: home } }, ctx: scope } }
   apply({ tools: { register: tool => tools.set(tool.name, tool) },
     systemPrompt: { section() {} }, effect() {}, get: name => name === 'browser' ? browser : undefined }, { surface: 'tools' })
-  return { calls, live, scope, run: (name, args = {}) => tools.get('dsh_browser_' + name).execute(args, exec) }
+  return { calls, live, scope, run: (name, args = {}) => {
+    const consolidated = { list_tabs: ['tabs', { action: 'list' }], switch_tab: ['tabs', { action: 'switch' }], close_tab: ['tabs', { action: 'close' }] }[name]
+    const toolName = consolidated?.[0] ?? name
+    const toolArgs = consolidated === undefined ? args : { ...args, ...consolidated[1] }
+    return tools.get('dsh_browser_' + toolName).execute(toolArgs, exec)
+  } }
 }
 
 test('tools: concurrent builtin opens share one session', async () => {

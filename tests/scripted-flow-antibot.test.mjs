@@ -60,7 +60,7 @@ test('a refusal is retried once, after a pause, in a fresh session — and the s
   assert.equal(result.challenge?.blocked ?? false, false)
   const hits = site.hits('/flaky')
   assert.equal(hits.length, 2)
-  const tabs = await tools.get('dsh_browser_list_tabs').execute({}, { signal: new AbortController().signal, agent, callId: 'tabs-1' })
+  const tabs = await tools.get('dsh_browser_tabs').execute({ action: 'list' }, { signal: new AbortController().signal, agent, callId: 'tabs-1' })
   assert.deepEqual(tabs.tabs.map(tab => new URL(tab.url).pathname), ['/flaky'], 'the refused page is not left behind')
   assert.ok(hits[1] - hits[0] >= RETRY_MS, `retry came ${hits[1] - hits[0]}ms after the refusal`)
 })

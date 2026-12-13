@@ -167,7 +167,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   // Tools that only observe.
   'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_content', 'dsh_browser_scrape',
   'dsh_browser_screenshot', 'dsh_browser_get_value', 'dsh_browser_wait', 'dsh_browser_challenge',
-  'dsh_browser_list_tabs', 'dsh_browser_session', 'dsh_browser_history', 'dsh_browser_visited',
+  'dsh_browser_session', 'dsh_browser_history', 'dsh_browser_visited',
   // Observation added in 0.5.7: console lines, network responses, an assertion, a self-check and the
   // help index. All five only read (the probe's buffers belong to the page, not to the task), so an
   // allow-list must not blind a task that restricted itself.
@@ -192,6 +192,12 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   // that restricted everything could neither recover nor be released.
   'dsh_browser_restrict', 'dsh_browser_reset',
 ])
+
+/** Whether this invocation only observes; mixed tools decide from their action argument. */
+export function isReadOnlyToolCall(toolName: string, args: unknown): boolean {
+  return READ_ONLY_TOOLS.has(toolName)
+    || (toolName === 'dsh_browser_tabs' && (args as { action?: unknown } | undefined)?.action === 'list')
+}
 
 /**
  * Guard one browser tool call against the active restriction. Refuses calls
@@ -339,10 +345,10 @@ export const REGISTRATION_ORDER: readonly string[] = [
   'dsh_browser_request_takeover', 'dsh_browser_shortcuts', 'dsh_browser_open', 'dsh_browser_snapshot',
   'dsh_browser_a11y', 'dsh_browser_challenge', 'dsh_browser_wait', 'dsh_browser_execute',
   'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_click', 'dsh_browser_click_sequence',
-  'dsh_browser_input', 'dsh_browser_scroll', 'dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh',
+  'dsh_browser_input', 'dsh_browser_scroll', 'dsh_browser_navigate',
   'dsh_browser_key', 'dsh_browser_check', 'dsh_browser_select',
-  'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_screenshot', 'dsh_browser_list_tabs',
-  'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_reset', 'dsh_browser_history',
+  'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_screenshot', 'dsh_browser_tabs',
+  'dsh_browser_reset', 'dsh_browser_history',
   'dsh_browser_visited', 'dsh_browser_replay', 'dsh_browser_download', 'dsh_browser_session',
   'dsh_browser_restrict', 'dsh_browser_auth', 'dsh_browser_fill_saved_login', 'dsh_browser_console',
   'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_dialog', 'dsh_browser_wait_for_response', 'dsh_browser_assert',

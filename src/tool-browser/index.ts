@@ -16,7 +16,7 @@ import { BrowserToolError, toBrowserToolError } from './errors.ts'
 import { CODE_PROMPT, CODE_TOOL, createCodeTool, type CatalogTool, type PagePulse } from './code-tool.ts'
 import { pageOperationValue } from './probe-client.ts'
 import { resolveTabHandle } from '../browser/handles.ts'
-import { readSurface, createState, liveStates, READ_ONLY_TOOLS, taskKey, withExecutionSnapshot, type ToolScope, maxWaitFor, MAX_FILL_FIELDS, REGISTRATION_ORDER } from './state.ts'
+import { readSurface, createState, liveStates, READ_ONLY_TOOLS, isReadOnlyToolCall, taskKey, withExecutionSnapshot, type ToolScope, maxWaitFor, MAX_FILL_FIELDS, REGISTRATION_ORDER } from './state.ts'
 import { navigationTools } from './tools-navigation.ts'
 import { COMPAT_REPORT_ROUTE, TOOL_DEFAULT_TIMEOUT_MS } from '../../assets/browser-policy.mjs'
 import { observationTools } from './tools-observation.ts'
@@ -31,7 +31,7 @@ import { createToolRuntime, registerTool, type ToolProjectionEntry } from '../co
 import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
 import { sanitizeRenderBlocks } from './unicode-text.ts'
 
-export { READ_ONLY_TOOLS, internals } from './state.ts'
+export { READ_ONLY_TOOLS, isReadOnlyToolCall, internals } from './state.ts'
 
 // One line at registration: tool handlers are registered once per host start, and a recomposition does
 // not re-register them. Printing the resolved surface here is the only reliable way to tell WHICH build a
@@ -151,13 +151,13 @@ export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
   interaction: ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_check', 'dsh_browser_select', 'dsh_browser_clear', 'dsh_browser_get_value', 'dsh_browser_hover', 'dsh_browser_click_sequence', 'dsh_browser_pointer', 'dsh_browser_drag'],
   locate: ['dsh_browser_find', 'dsh_browser_locate'],
   forms: ['dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_dialog', 'dsh_browser_checkout_evidence'],
-  navigation: ['dsh_browser_back', 'dsh_browser_forward', 'dsh_browser_refresh', 'dsh_browser_list_tabs', 'dsh_browser_switch_tab', 'dsh_browser_close_tab', 'dsh_browser_history', 'dsh_browser_replay', 'dsh_browser_visited', 'dsh_browser_download'],
+  navigation: ['dsh_browser_navigate', 'dsh_browser_tabs', 'dsh_browser_download', 'dsh_browser_visited'],
   debug: ['dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor', 'dsh_browser_challenge'],
   auth: ['dsh_browser_login_status', 'dsh_browser_fill_saved_login', 'dsh_browser_auth'],
   reference: ['dsh_browser_reference_capture', 'dsh_browser_reference_list', 'dsh_browser_reference_reveal'],
   tasks: ['dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_answer'],
   session: ['dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_restrict', 'dsh_browser_shortcuts'],
-  more: [],
+  more: ['dsh_browser_history', 'dsh_browser_replay'],
 }
 
 /**
@@ -171,7 +171,7 @@ const TOOL_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
   interaction: 'click/type/form/pointer input',
   locate: 'text/visual lookup',
   forms: 'uploads/dialogs/checkout evidence',
-  navigation: 'tabs/history/downloads',
+  navigation: 'navigation/tabs/downloads',
   debug: 'console/network/assertions',
   auth: 'sign-in status/saved login/session cookies',
   reference: 'page text/image citation capsules',
@@ -312,7 +312,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         const browser = ctx.get('browser')
         const initialSession = state.authority.sessionFor(owner)
         const argumentTab = typeof (args as { tabId?: unknown }).tabId === 'string' ? (args as { tabId: string }).tabId : undefined
-        const epochNeeded = !READ_ONLY_TOOLS.has(name)
+        const epochNeeded = !isReadOnlyToolCall(name, args)
         const epochFor = async (session: typeof initialSession) => {
           if (!epochNeeded || browser === undefined || session === undefined) return undefined
           try { return await browser.pageEpoch(session, (exec as { signal?: AbortSignal } | undefined)?.signal) } catch { return undefined }
@@ -357,7 +357,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             session: finalSession,
             carrier: carrierFor(finalSession),
             pageBefore: await pageBeforeReading,
-            pageAfter: ['dsh_browser_close_tab', 'dsh_browser_reset'].includes(name) ? undefined : await epochFor(finalSession),
+            pageAfter: name === 'dsh_browser_reset' || (name === 'dsh_browser_tabs' && (args as { action?: unknown }).action === 'close') ? undefined : await epochFor(finalSession),
             outputBytes: outputByteSize(value),
             artifactWritten: artifactWritten(value),
             ...outcome === 'error' ? { errorCode: invocationErrorCode(error), ...telemetryErrorFields(error) } : {},
@@ -368,7 +368,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             throw new BrowserToolError(`browser: ${name} is not available in this host (${projected.reasonCodes.join(', ') || projected.status}); see ${COMPAT_REPORT_ROUTE}`, 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
           }
           if (name !== TAKEOVER_TOOL && takeovers.blocks(owner)
-            && (!READ_ONLY_TOOLS.has(name) || ['dsh_browser_reset', 'dsh_browser_reference_reveal'].includes(name))) {
+            && (!isReadOnlyToolCall(name, args) || ['dsh_browser_reset', 'dsh_browser_reference_reveal'].includes(name))) {
             const requested = (args as { tabId?: string }).tabId
             let tab = requested
             if (requested?.startsWith('dsh-tab:')) {
@@ -531,7 +531,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   if (surface === 'core') {
     const grouped = new Set(Object.values(TOOL_GROUPS).flat())
     const members = (group: string): string[] => group === 'more'
-      ? [...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name)).sort()
+      ? [...new Set([...(TOOL_GROUPS.more ?? []), ...[...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name)).sort()])].filter(name => catalog.has(name))
       : (TOOL_GROUPS[group] ?? []).filter(name => catalog.has(name))
     try {
       const loader = defineTool({

@@ -914,11 +914,11 @@ test('non-page browser mutations return the shared receipt shape', async () => {
   apply(ctx, { surface: 'tools' })
   const exec = { task: 'mutation-receipts' }
   await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
-  const listed = await tools.get('dsh_browser_list_tabs').execute({}, exec)
+  const listed = await tools.get('dsh_browser_tabs').execute({ action: 'list' }, exec)
   const tabId = listed.tabs[0].id
   for (const [name, args, key] of [
-    ['dsh_browser_switch_tab', { tabId }, 'switched'],
-    ['dsh_browser_close_tab', { tabId }, 'closed'],
+    ['dsh_browser_tabs', { action: 'switch', tabId }, 'switched'],
+    ['dsh_browser_tabs', { action: 'close', tabId }, 'closed'],
     ['dsh_browser_reset', {}, 'reset'],
     ['dsh_browser_replay', { seq: 1 }, 'replayed'],
   ]) {
@@ -976,17 +976,17 @@ test('history and refresh actions return compact fresh refs through the shared r
   const exec = { task: 'navigation-receipts' }
   await tools.get('dsh_browser_open').execute({ url: 'https://example.com/', surface: 'builtin' }, exec)
   let index = 0
-  for (const [tool, key, verb] of [
-    ['dsh_browser_back', 'back', 'Went back.'],
-    ['dsh_browser_forward', 'forward', 'Went forward.'],
-    ['dsh_browser_refresh', 'refreshed', 'Page reloaded.'],
+  for (const [action, key, verb] of [
+    ['back', 'back', 'Went back.'],
+    ['forward', 'forward', 'Went forward.'],
+    ['refresh', 'refreshed', 'Page reloaded.'],
   ]) {
-    const result = await tools.get(tool).execute({}, exec)
+    const result = await tools.get('dsh_browser_navigate').execute({ action }, exec)
     assert.equal(result[key], true)
     assert.equal(result.pageChanged, true)
     index += 1
     assert.deepEqual(result.state.refs, [{ ref: 4, kind: 'link', label: `Next evidence ${index * 2}`, change: index === 1 ? 'new' : 'changed', selector: '#next' }])
-    assert.match(tools.get(tool).output.render({}, result)[0].text, new RegExp(`${verb}.*refs e4 ${index === 1 ? 'new' : 'changed'} link`))
+    assert.match(tools.get('dsh_browser_navigate').output.render({ action }, result)[0].text, new RegExp(`${verb}.*refs e4 ${index === 1 ? 'new' : 'changed'} link`))
   }
   assert.deepEqual(calls, ['back', 'forward', 'reload'])
 })

@@ -73,7 +73,7 @@ export function readTabHandle(wire: string): BrowserTabHandle {
     if (!Array.isArray(values) || values.length !== 3) throw new Error()
     for (const value of values) identity(value)
   } catch {
-    throw new Error('browser: invalid tab handle; use the id returned by dsh_browser_list_tabs')
+    throw new Error('browser: invalid tab handle; use the id returned by dsh_browser_tabs action=list')
   }
   const [owner, session, tab] = values as [string, string, string]
   const handle = { owner, session, tab }

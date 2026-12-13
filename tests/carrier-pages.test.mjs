@@ -2,7 +2,7 @@
 //
 // Measured on a real machine, driving 4399 through each carrier: every click that opened a new
 // page produced a page NOTHING reported. On the sidebar carrier the shell held three webview
-// guests while `dsh_browser_list_tabs` answered one; on the installed-browser carrier the window
+// guests while `dsh_browser_tabs action=list` answered one; on the installed-browser carrier the window
 // held four pages while the tool answered one. Those pages are real — the human sees them, they
 // hold memory, and they persist — but they could not be listed and could not be closed, so they
 // accumulated for the life of the browser.

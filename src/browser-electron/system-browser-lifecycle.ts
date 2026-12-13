@@ -458,7 +458,7 @@ export abstract class SystemBrowserLifecycle {
       // NOT `about:blank`. Every page this plugin drives is created by `Target.createTarget` when a
       // session first needs one (`buildSession`, which adopts a blank if the browser opened one and
       // creates one otherwise), so a startup page is a tab nobody asked for and nobody closes: the
-      // tab strip showed `about:blank` next to the real page while `dsh_browser_list_tabs` reported
+      // tab strip showed `about:blank` next to the real page while `dsh_browser_tabs action=list` reported
       // only the real one. Reported as issue #33, banner and all.
       //
       // `--no-startup-window` keeps the browser alive with no window and no initial page; measured

@@ -428,63 +428,46 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
   }))
 
   tools.push(defineTool({
-    name: 'dsh_browser_back',
-    description: 'Go back one step in the current browser page history. A no-op when there is no previous entry.',
-    parameters: {},
+    name: 'dsh_browser_navigate',
+    description: 'Move within the current browser page: action "back" goes one step back in history (a no-op without a previous entry), "forward" goes one step forward, and "refresh" reloads the page like the browser refresh button.',
+    parameters: {
+      action: { type: 'string', required: true, enum: ['back', 'forward', 'refresh'], description: 'The navigation action to perform.' },
+    },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { back: { type: 'boolean', required: true }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: `${value.back ? 'Went back.' : 'Failed.'}${effectText(value)}` }],
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          back: { type: 'boolean' },
+          forward: { type: 'boolean' },
+          refreshed: { type: 'boolean' },
+          ...effectProperties,
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `${value.back === true ? 'Went back.' : value.forward === true ? 'Went forward.' : value.refreshed === true ? 'Page reloaded.' : 'Failed.'}${effectText(value)}`,
+      }],
     },
     timeoutMs,
     isConcurrencySafe: () => false, // mutates page state; exclusive within a task
-    async execute(_args, exec) {
-      assertAllowed(state, 'dsh_browser_back', taskKey(exec))
+    async execute(args, exec) {
+      if (args.action !== 'back' && args.action !== 'forward' && args.action !== 'refresh') {
+        throw new Error(`dsh_browser_navigate action must be "back", "forward", or "refresh", got ${JSON.stringify(args.action)}`)
+      }
+      assertAllowed(state, 'dsh_browser_navigate', taskKey(exec), `dsh_browser_${args.action}`)
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const before = await pageFingerprint(browser, session)
-      await browser.back(session, exec.signal)
-      return { back: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'back', target: 'history' }, exec.signal) }
-    },
-  }))
-
-  tools.push(defineTool({
-    name: 'dsh_browser_forward',
-    description: 'Go forward one step in the current browser page history. A no-op when there is no next entry.',
-    parameters: {},
-    output: {
-      schema: { type: 'object', additionalProperties: false, properties: { forward: { type: 'boolean', required: true }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: `${value.forward ? 'Went forward.' : 'Failed.'}${effectText(value)}` }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => false, // mutates page state; exclusive within a task
-    async execute(_args, exec) {
-      assertAllowed(state, 'dsh_browser_forward', taskKey(exec))
-      const browser = ctx.get('browser')
-      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const before = await pageFingerprint(browser, session)
-      await browser.forward(session, exec.signal)
-      return { forward: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'forward', target: 'history' }, exec.signal) }
-    },
-  }))
-
-  tools.push(defineTool({
-    name: 'dsh_browser_refresh',
-    description: 'Reload the current page (like a browser\'s refresh button). Use after a page got stuck, to apply script changes, or to re-fetch a page.',
-    parameters: {},
-    output: {
-      schema: { type: 'object', additionalProperties: false, properties: { refreshed: { type: 'boolean', required: true }, ...effectProperties } },
-      render: (_args, value) => [{ type: 'text', text: `${value.refreshed ? 'Page reloaded.' : 'Failed.'}${effectText(value)}` }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => false, // reloads the page; exclusive within a task
-    async execute(_args, exec) {
-      assertAllowed(state, 'dsh_browser_refresh', taskKey(exec))
-      const browser = ctx.get('browser')
-      if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-      const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const before = await pageFingerprint(browser, session)
+      if (args.action === 'back') {
+        await browser.back(session, exec.signal)
+        return { back: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'back', target: 'history' }, exec.signal) }
+      }
+      if (args.action === 'forward') {
+        await browser.forward(session, exec.signal)
+        return { forward: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'forward', target: 'history' }, exec.signal) }
+      }
       await browser.reload(session, exec.signal)
       return { refreshed: true, ...await interactionEffect(browser, state, exec, session, before, { action: 'refresh', target: 'page' }, exec.signal) }
     },
@@ -492,9 +475,12 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   if (config.tabTools !== false) {
     tools.push(defineTool({
-      name: 'dsh_browser_list_tabs',
-      description: 'List the browser session\'s tabs with their URLs and which is active.',
-      parameters: {},
+      name: 'dsh_browser_tabs',
+      description: 'List, switch, or close this browser session\'s tabs. action "list" returns tab ids, URLs and the active tab; "switch" activates tabId; "close" closes tabId (closing the active tab activates the next). tabId is required for switch and close; pass the complete id returned by list.',
+      parameters: {
+        action: { type: 'string', required: true, enum: ['list', 'switch', 'close'], description: 'The tab operation to perform.' },
+        tabId: { type: 'string', description: 'The complete tab id returned by action "list" (required for switch and close).' },
+      },
       output: {
         schema: {
           type: 'object',
@@ -502,7 +488,6 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           properties: {
             tabs: {
               type: 'array',
-              required: true,
               items: {
                 type: 'object',
                 additionalProperties: false,
@@ -513,68 +498,52 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
                 },
               },
             },
+            switched: { type: 'boolean' },
+            closed: { type: 'boolean' },
+            ...effectProperties,
+            // `list` is a pure observation and has no mutation receipt; switch/close do.
+            ok: { type: 'boolean' },
           },
         },
-        render: (_args, value) => [{
+        render: (args, value) => [{
           type: 'text',
-          text: (value.tabs as { id: string; url: string; active: boolean }[])
-            .map(t => `${t.active ? '*' : ' '} ${t.id} ${t.url}`).join('\n'),
+          text: args.action === 'list'
+            ? ((value.tabs as { id: string; url: string; active: boolean }[] | undefined) ?? [])
+              .map(t => `${t.active ? '*' : ' '} ${t.id} ${t.url}`).join('\n')
+            : args.action === 'switch'
+            ? value.switched ? 'Switched.' : 'Tab not found.'
+            : value.closed ? 'Closed.' : 'Tab not found.',
         }],
       },
       timeoutMs,
-      isConcurrencySafe: () => true,
-      async execute(_args, exec) {
-        const browser = ctx.get('browser')
-        if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-        const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-        const tabs = await browser.listTabs(session)
-        return { tabs: scopedTabs(state.authority.handle(taskKey(exec), session), tabs).map(t => ({ id: t.id, url: t.url, active: t.active })) }
-      },
-    }))
-
-    tools.push(defineTool({
-      name: 'dsh_browser_switch_tab',
-      description: 'Switch the browser session to a tab by id (from dsh_browser_list_tabs).',
-      parameters: {
-        tabId: { type: 'string', required: true, description: 'The tab id to switch to.' },
-      },
-      output: {
-        schema: { type: 'object', additionalProperties: false, properties: { switched: { type: 'boolean', required: true }, ...effectProperties } },
-        render: (_args, value) => [{ type: 'text', text: value.switched ? 'Switched.' : 'Tab not found.' }],
-      },
-      timeoutMs,
-      isConcurrencySafe: () => false, // mutates the active tab; exclusive within a task
+      isConcurrencySafe: args => args.action === 'list',
       async execute(args, exec) {
-        assertAllowed(state, 'dsh_browser_switch_tab', taskKey(exec))
+        if (args.action !== 'list' && args.action !== 'switch' && args.action !== 'close') {
+          throw new Error(`dsh_browser_tabs action must be "list", "switch", or "close", got ${JSON.stringify(args.action)}`)
+        }
+        const tabId = args.action === 'list' ? undefined : (() => {
+          if (typeof args.tabId !== 'string' || args.tabId === '') throw new Error(`dsh_browser_tabs: action "${args.action}" requires tabId`)
+          return args.tabId
+        })()
+        // Listing is observation and remains exempt from action allow-lists. The mutating
+        // operations carry their old tool names as compatibility aliases so existing
+        // allow-lists keep the same meaning across this consolidation.
+        if (args.action !== 'list') assertAllowed(state, 'dsh_browser_tabs', taskKey(exec), `dsh_browser_${args.action}_tab`)
         const browser = ctx.get('browser')
         if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
         const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-        const handle = resolveTabHandle(state.authority.handle(taskKey(exec), session), args.tabId)
-        await browser.switchTab(session, tabWireId(handle))
-        return { switched: true, ...mutationReceipt('switch_tab', { tabId: args.tabId }) }
-      },
-    }))
-
-    tools.push(defineTool({
-      name: 'dsh_browser_close_tab',
-      description: 'Close a browser tab by id. Closing the active tab activates the next.',
-      parameters: {
-        tabId: { type: 'string', required: true, description: 'The tab id to close.' },
-      },
-      output: {
-        schema: { type: 'object', additionalProperties: false, properties: { closed: { type: 'boolean', required: true }, ...effectProperties } },
-        render: (_args, value) => [{ type: 'text', text: value.closed ? 'Closed.' : 'Tab not found.' }],
-      },
-      timeoutMs,
-      isConcurrencySafe: () => false, // mutates the tab list; exclusive within a task
-      async execute(args, exec) {
-        assertAllowed(state, 'dsh_browser_close_tab', taskKey(exec))
-        const browser = ctx.get('browser')
-        if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
-        const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-        const handle = resolveTabHandle(state.authority.handle(taskKey(exec), session), args.tabId)
+        if (args.action === 'list') {
+          const tabs = await browser.listTabs(session)
+          return { tabs: scopedTabs(state.authority.handle(taskKey(exec), session), tabs).map(t => ({ id: t.id, url: t.url, active: t.active })) }
+        }
+        const requiredTabId = tabId as string
+        const handle = resolveTabHandle(state.authority.handle(taskKey(exec), session), requiredTabId)
+        if (args.action === 'switch') {
+          await browser.switchTab(session, tabWireId(handle))
+          return { switched: true, ...mutationReceipt('switch_tab', { tabId: requiredTabId }) }
+        }
         await browser.closeTab(session, tabWireId(handle))
-        return { closed: true, ...mutationReceipt('close_tab', { tabId: args.tabId }) }
+        return { closed: true, ...mutationReceipt('close_tab', { tabId: requiredTabId }) }
       },
     }))
   }

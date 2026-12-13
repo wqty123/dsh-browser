@@ -131,7 +131,7 @@ test('batch refuses a step with any key outside the step kinds before anything r
   }
   assert.deepEqual(calls, [])
   const items = tool('do').parameters.properties.steps.items
-  assert.deepEqual(items.oneOf.slice(0, -1).map(branch => Object.keys(branch.properties)[0]), ['open', 'tap', 'input', 'field', 'type', 'key', 'scroll', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot'])
+  assert.deepEqual(items.oneOf.slice(0, -1).map(branch => Object.keys(branch.properties)[0]), ['open', 'tap', 'input', 'field', 'type', 'key', 'scroll', 'back', 'forward', 'refresh', 'sleep_ms', 'wait_text', 'wait_gone', 'wait_url', 'wait_idle', 'wait_js', 'eval', 'check', 'snapshot'])
   for (const branch of items.oneOf.slice(0, -1)) {
     assert.equal(branch.additionalProperties, false)
     assert.equal(Object.keys(branch.properties).length, 1)
