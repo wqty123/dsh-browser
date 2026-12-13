@@ -115,6 +115,8 @@ function makeElement(tagName = 'div') {
     onclick: null,
     listeners: new Map(),
     blurred: 0,
+    focused: 0,
+    selected: 0,
     showClass: false,
     propagationStopped: false,
     classList: {
@@ -133,6 +135,12 @@ function makeElement(tagName = 'div') {
     blur() {
       el.blurred += 1
     },
+    focus() {
+      el.focused += 1
+    },
+    select() {
+      el.selected += 1
+    },
     /** Dispatch a synthetic event to the addEventListener handlers. */
     fire(type, event = {}) {
       for (const fn of el.listeners.get(type) || []) fn(event)
@@ -140,6 +148,9 @@ function makeElement(tagName = 'div') {
     /** Invoke the element's onclick the way a real click would. */
     click() {
       if (typeof el.onclick === 'function') el.onclick({ stopPropagation: () => { el.propagationStopped = true } })
+    },
+    mouseDown() {
+      if (typeof el.onmousedown === 'function') el.onmousedown({ preventDefault: () => { el.defaultPrevented = true } })
     },
   }
   // Assigning textContent in a browser wipes children; the toolbar relies on
@@ -343,4 +354,67 @@ test('the toolbar script declares nothing in the global scope', () => {
     [],
     `toolbar script must not declare globals: ${GLOBAL_SCOPE_DECLARATIONS.join(', ')}`,
   )
+})
+
+test('IME composition Enter never navigates and focus selects the address', () => {
+  const page = startToolbar()
+  const addr = page.element('addr')
+  addr.value = 'example.com'
+  addr.fire('keydown', { key: 'Enter', isComposing: true })
+  addr.fire('keydown', { key: 'Enter', keyCode: 229 })
+  assert.deepEqual(page.actions, [], 'composition Enter must wait for the IME commit')
+  addr.fire('focus')
+  assert.equal(addr.selected, 1, 'focusing the address bar selects its text')
+  addr.fire('keydown', { key: 'Enter' })
+  assert.deepEqual(page.actions, [{ action: 'navigate', payload: { url: 'example.com' } }])
+})
+
+test('history autocomplete ranks URL prefix and title matches and navigates on selection', () => {
+  const page = startToolbar()
+  const addr = page.element('addr')
+  const suggest = page.element('suggest')
+  page.bridge.tabsHandler({
+    tabs: [],
+    history: [
+      { url: 'https://docs.sample.net/reference', title: 'Reference' },
+      { url: 'https://example.com/docs', title: 'Example Docs' },
+      { url: 'https://other.test/page', title: 'Example walking guide' },
+    ],
+  })
+  addr.value = 'example'
+  addr.fire('input')
+  assert.equal(suggest.children.length, 2)
+  assert.equal(suggest.children[0].children[1].textContent, 'https://example.com/docs', 'URL prefix outranks a title match')
+  suggest.children[0].mouseDown()
+  assert.deepEqual(page.actions.at(-1), { action: 'navigate', payload: { url: 'https://example.com/docs' } })
+
+  addr.value = 'walking'
+  addr.fire('input')
+  assert.equal(suggest.children.length, 1)
+  assert.equal(suggest.children[0].children[0].textContent, 'Example walking guide', 'title substring matches are suggested')
+})
+
+test('loading state turns reload into stop and audio icons toggle mute', () => {
+  const page = startToolbar()
+  const reload = page.element('reload')
+  page.bridge.tabsHandler({
+    tabs: [{ viewId: 'v1', title: 'Loading', url: 'https://slow.test/', active: true, loading: true, audible: true, muted: false }],
+    history: [],
+  })
+  assert.equal(reload.textContent, '×')
+  assert.equal(reload.title, 'Stop loading')
+  reload.click()
+  assert.deepEqual(page.actions.at(-1), { action: 'stop', payload: { viewId: 'v1' } })
+
+  const tab = page.element('strip').children[0]
+  assert.equal(tab.children[1].className, 'audio')
+  tab.children[1].click()
+  assert.deepEqual(page.actions.at(-1), { action: 'toggle-mute', payload: { viewId: 'v1' } })
+
+  page.bridge.tabsHandler({
+    tabs: [{ viewId: 'v1', title: 'Loaded', url: 'https://slow.test/', active: true, loading: false, audible: false, muted: true }],
+    history: [],
+  })
+  assert.equal(reload.textContent, '⟳')
+  assert.equal(reload.title, 'Reload')
 })
