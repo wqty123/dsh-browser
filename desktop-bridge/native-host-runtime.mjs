@@ -452,6 +452,17 @@ var DesktopBrowserGuests = class {
 				}
 				lease.guest = guest;
 				attachedLease = id;
+				guest.on("before-input-event", (event, input) => {
+					if (!["keyDown", "rawKeyDown"].includes(input?.type) || !(input.control === true || input.meta === true) || input.alt === true) return;
+					const key = String(input.key ?? "").toLowerCase();
+					const shortcut = key === "f" ? "find"
+						: key === "+" || key === "=" ? "zoom-in"
+							: key === "-" || key === "_" ? "zoom-out"
+								: key === "0" ? "zoom-reset" : void 0;
+					if (shortcut === void 0) return;
+					event.preventDefault();
+					if (!owner.isDestroyed()) owner.send("dsh-browser:browser-chrome-shortcut", { lease: id, shortcut });
+				});
 				lease.releaseInput = attachInput(guest, id);
 				guest.once("destroyed", () => {
 					lease.releaseInput?.();

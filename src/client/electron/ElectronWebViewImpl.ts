@@ -9,8 +9,10 @@ import { browserAddressCheckpoint, currentBrowserTarget } from '../browser/Brows
 import { parseBrowserAddress, type BrowserTarget } from '../browser/url.ts'
 import { captureReferenceIntent } from '../reference-intents.ts'
 import { installReferenceOverlay } from './reference-overlay.ts'
-import { dispatchChildTab } from '../browser/child-tabs.ts'
+import { childTabTargetUrl, dispatchChildTab } from '../browser/child-tabs.ts'
 import { urlChildTabs } from '../../compat/host-features.ts'
+import { MOBILE_UA, originDisplayPreference, SIDEBAR_DESKTOP_UA } from '../browser/display-preferences.ts'
+import { announceBrowserPopup, announceBrowserShortcut } from '../browser/chrome-events.ts'
 
 interface NavigationEvent extends Event { readonly isMainFrame: boolean; readonly isInPlace?: boolean }
 interface LoadFailureEvent extends NavigationEvent {
@@ -46,6 +48,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private readonly presentation: ElectronWebviewPresentation
   private readonly sessionId: string
   private readonly capture: (intent: object, owner?: string) => Promise<void>
+  private lastFindQuery = ''
   constructor(options: BrowserPageOptions, bridge: DesktopBrowserBridge,
     workspace: (signal: AbortSignal) => Promise<string>,
     presentation: ElectronWebviewPresentation, sessionId: string,
@@ -71,6 +74,16 @@ export class ElectronWebViewImpl implements BrowserFrame {
   getSnapshot = (): BrowserFrameState => this.store.getSnapshot()
   /** @param listener - state invalidation. @returns unsubscribe callback. */
   subscribe = (listener: () => void): (() => void) => this.store.subscribe(listener)
+
+  readonly mobileLayout = true
+  readonly zoom = { setFactor: (factor: number) => { this.presentation.setUserZoomFactor(factor) } }
+  readonly find = {
+    find: (query: string, direction: 'forward' | 'backward', restart?: boolean) => this.findNative(query, direction, restart),
+    stop: () => {
+      this.lastFindQuery = ''
+      try { this.element?.stopFindInPage?.('clearSelection') } catch { /* The guest may already be gone. */ }
+    },
+  }
 
   /** A physical mount may recreate a lost guest; ordinary Sidebar hiding never calls this. */
   attach(): void {
@@ -146,6 +159,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   reload(): void {
     const current = this.store.getSnapshot()
     if (this.lifetime.signal.aborted || current.target === undefined) return
+    this.syncDisplayPreferences(current.target.url)
     if (!this.ready || current.error !== undefined) {
       this.revision++
       this.pending = current.target
@@ -153,6 +167,14 @@ export class ElectronWebViewImpl implements BrowserFrame {
       if (this.ready) this.loadPending()
       else this.retryInitialization()
     } else this.navigate('reload')
+  }
+
+  /** Stop the in-flight document load while keeping the current committed page state. */
+  stop(): void {
+    if (this.lifetime.signal.aborted) return
+    try { this.element?.stop() } catch { /* A disappearing guest is already stopped. */ }
+    const current = this.store.getSnapshot()
+    if (current.loading) this.store.set({ ...current, loading: false })
   }
 
   /** @returns after pending initialization and the owned guest have been released. */
@@ -172,6 +194,41 @@ export class ElectronWebViewImpl implements BrowserFrame {
     })()
     this.presentation.dispose()
     return this.disposal
+  }
+
+  private async findNative(query: string, direction: 'forward' | 'backward', restart = false): Promise<{ matches: number; active: number }> {
+    const element = this.element
+    if (element?.findInPage === undefined || query === '') return { matches: 0, active: 0 }
+    const findNext = restart === true || this.lastFindQuery !== query
+    this.lastFindQuery = query
+    let requestId = 0
+    return await new Promise(resolve => {
+      const timer = setTimeout(() => finish({ matches: 0, active: 0 }), 3000)
+      const finish = (value: { matches: number; active: number }): void => {
+        clearTimeout(timer)
+        element.removeEventListener('found-in-page', found)
+        resolve(value)
+      }
+      const found = (event: Event): void => {
+        const result = (event as Event & { result?: { requestId?: number; matches?: number; activeMatchOrdinal?: number } }).result
+        if (result?.requestId !== requestId) return
+        finish({ matches: typeof result.matches === 'number' ? result.matches : 0,
+          active: typeof result.activeMatchOrdinal === 'number' ? result.activeMatchOrdinal : 0 })
+      }
+      element.addEventListener('found-in-page', found)
+      try {
+        requestId = element.findInPage?.(query, { forward: direction === 'forward', findNext }) ?? 0
+      } catch {
+        finish({ matches: 0, active: 0 })
+      }
+    })
+  }
+
+  /** Apply the origin-scoped display preference before Chromium commits a document. */
+  private syncDisplayPreferences(url: string): void {
+    const preference = originDisplayPreference(url)
+    this.presentation.setUserZoomFactor(preference.zoom)
+    try { this.element?.setUserAgent?.(preference.mobileUa ? MOBILE_UA : SIDEBAR_DESKTOP_UA) } catch { /* Older webviews keep their default UA. */ }
   }
 
   private navigate(command: 'goBack' | 'goForward' | 'reload'): void {
@@ -256,8 +313,10 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.elementAttachment = attachment
     this.carrier.set({ stage: 'guest' })
     const requested = (request: BrowserChildTabRequest): BrowserChildTabResult => {
+      const popupUrl = childTabTargetUrl(request, location.origin)
+      if (request.mode === 'native-opener' && popupUrl !== undefined) announceBrowserPopup({ tabId: this.options.tabId, url: popupUrl })
       const result = dispatchChildTab(request, location.origin, this.options.openRequested, this.element === element && !signal.aborted)
-      if (result.status === 'unsupported' && result.code !== 'guest-disposed') {
+      if (result.status === 'unsupported' && result.code !== 'guest-disposed' && !(request.mode === 'native-opener' && popupUrl !== undefined)) {
         this.store.set({ ...this.store.getSnapshot(), error: { code: 'browser-capability-unavailable', description: result.code } })
       }
       return result
@@ -267,6 +326,19 @@ export class ElectronWebViewImpl implements BrowserFrame {
       ? childTabs.onRequested(reservation.lease, requested)
       : this.bridge.onOpenRequested(reservation.lease, url => { requested({ mode: 'url-only', url }) })
     signal.addEventListener('abort', unsubscribeOpen, { once: true })
+    element.addEventListener('will-navigate', event => {
+      const url = (event as Event & { url?: unknown }).url
+      if (typeof url === 'string') this.syncDisplayPreferences(url)
+    }, { signal })
+    const unsubscribeShortcut = this.bridge.pluginBridge?.on('dsh-browser:browser-chrome-shortcut', payload => {
+      if (typeof payload !== 'object' || payload === null) return
+      const request = payload as { lease?: unknown; shortcut?: unknown }
+      if (request.lease !== reservation.lease
+        || !['find', 'zoom-in', 'zoom-out', 'zoom-reset'].includes(String(request.shortcut))) return
+      announceBrowserShortcut({ tabId: this.options.tabId, shortcut: request.shortcut as 'find' | 'zoom-in' | 'zoom-out' | 'zoom-reset',
+        sourcePageId: String(element.getWebContentsId?.() ?? '') })
+    })
+    if (unsubscribeShortcut !== undefined) signal.addEventListener('abort', unsubscribeShortcut, { once: true })
     element.addEventListener('dom-ready', () => {
       this.documentLifetime?.abort()
       this.documentLifetime = new AbortController()
@@ -326,6 +398,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
     if (!this.ready || target === undefined || element === undefined) return
     const revision = this.revision
     this.pending = undefined
+    this.syncDisplayPreferences(target.url)
     void element.loadURL(target.url).catch((error: unknown) => {
       if (this.element !== element || this.lifetime.signal.aborted || this.revision !== revision) return
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ERR_ABORTED') return
@@ -352,6 +425,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
     if (parsed?.ok) {
       target = { ...parsed.target, title: element.getTitle() || parsed.target.title }
       address = 'observed'
+      this.syncDisplayPreferences(target.url)
       this.presentation.show(target.title)
     }
     const loading = current.error === undefined && element.isLoading()

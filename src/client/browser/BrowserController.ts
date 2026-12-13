@@ -255,6 +255,34 @@ export class BrowserController implements HostObservable<BrowserControllerState>
     else this.command(() => { this.page.frame.reload() })
   }
 
+  /** Which optional chrome actions this carrier implements. */
+  chromeCapabilities(): BrowserChromeCapabilities {
+    return {
+      stop: this.page.frame.stop !== undefined,
+      zoom: this.page.frame.zoom !== undefined,
+      find: this.page.frame.find !== undefined,
+      mobileLayout: this.page.frame.mobileLayout === true,
+    }
+  }
+
+  /** Stop the current load when the carrier supports cancellation. */
+  stop(): void { this.command(() => { this.page.frame.stop?.() }) }
+
+  /** Apply an origin-scoped zoom factor through the carrier. */
+  setZoom(factor: number): void { this.command(() => { this.page.frame.zoom?.setFactor(factor) }) }
+
+  /** Search text inside the current guest document. */
+  findInPage(query: string, direction: 'forward' | 'backward', restart = false): Promise<{ matches: number; active: number }> {
+    const control = this.page.frame.find
+    if (this.disposed || control === undefined) return Promise.resolve({ matches: 0, active: 0 })
+    return control.find(query, direction, restart).catch(() => ({ matches: 0, active: 0 }))
+  }
+
+  /** Clear the current in-page search. */
+  stopFind(): void {
+    if (!this.disposed) this.page.frame.find?.stop()
+  }
+
   /**
    * Apply the optional embedding-sandbox control; unsupported providers remain unchanged.
    * @param enabled - whether to enforce the provider's embedding sandbox.
@@ -429,6 +457,14 @@ export type BrowserNavigationOutcome =
   | { readonly ok: true; readonly requestId: string }
   | { readonly ok: false; readonly reason: BrowserInitFailure }
 
+/** Carrier support for optional browser chrome actions. */
+export interface BrowserChromeCapabilities {
+  readonly stop: boolean
+  readonly zoom: boolean
+  readonly find: boolean
+  readonly mobileLayout: boolean
+}
+
 /** Plain Slot callbacks and a framework-bound state source, not a desktop protocol. */
 export interface BrowserInjected extends BrowserStartPageInjected {
   readonly keyedHooks: {
@@ -468,6 +504,16 @@ export interface BrowserInjected extends BrowserStartPageInjected {
   goForward(tabId: TabId): void
   /** Restore a saved address or reload its page. @param tabId - owning tab. */
   reload(tabId: TabId): void
+  /** @param tabId - owning tab. @returns which optional chrome actions its carrier implements. */
+  chromeCapabilities(tabId: TabId): BrowserChromeCapabilities
+  /** Stop the tab's current load. @param tabId - owning tab. */
+  stop(tabId: TabId): void
+  /** Apply the tab's user zoom factor. @param tabId - owning tab. */
+  setZoom(tabId: TabId, factor: number): void
+  /** Find text inside the tab's current page. @param tabId - owning tab. */
+  findInPage(tabId: TabId, query: string, direction: 'forward' | 'backward', restart?: boolean): Promise<{ matches: number; active: number }>
+  /** Clear the tab's current in-page find state. @param tabId - owning tab. */
+  stopFind(tabId: TabId): void
   /** @param tabId - owning tab. @param enabled - provider's optional sandbox control. */
   setSandbox(tabId: TabId, enabled: boolean): void
   /** @param tabId - owning tab. @param focus - focuses the mounted address bar. @returns unregister callback. */
@@ -689,6 +735,11 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
     goBack: (id) => { controller(id)?.goBack() },
     goForward: (id) => { controller(id)?.goForward() },
     reload: (id) => { controller(id)?.reload() },
+    chromeCapabilities: id => controller(id)?.chromeCapabilities() ?? { stop: false, zoom: false, find: false, mobileLayout: false },
+    stop: (id) => { controller(id)?.stop() },
+    setZoom: (id, factor) => { controller(id)?.setZoom(factor) },
+    findInPage: (id, query, direction, restart) => controller(id)?.findInPage(query, direction, restart) ?? Promise.resolve({ matches: 0, active: 0 }),
+    stopFind: (id) => { controller(id)?.stopFind() },
     setSandbox: (id, enabled) => { controller(id)?.setSandbox(enabled) },
   }
 }

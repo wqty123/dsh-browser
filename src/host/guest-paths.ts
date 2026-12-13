@@ -6,10 +6,11 @@ import { GUEST_ACCESS_PARAM, GUEST_ROUTE } from '../../assets/browser-policy.mjs
  * @param accessToken - opaque-guest capability to preserve in the rewritten reference.
  * @returns the path the iframe navigates to.
  */
-export function guestPath(target: string, accessToken = ''): string {
+export function guestPath(target: string, accessToken = '', extraQuery = ''): string {
   // The host's route registry only registers EXACT paths, so the target rides in a query parameter
   // instead of the path. Every rewritten reference keeps the same shape, including the opaque-guest capability.
   return `${GUEST_ROUTE}?u=${encodeURIComponent(target)}` + (accessToken === '' ? '' : `&${GUEST_ACCESS_PARAM}=${encodeURIComponent(accessToken)}`)
+    + (/^&[a-z-]+=[^&\s]*$/iu.test(extraQuery) ? extraQuery : '')
 }
 
 /**

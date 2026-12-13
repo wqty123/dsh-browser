@@ -292,6 +292,14 @@ const REWRITABLE = /^(text\/|application\/(json|javascript|xhtml\+xml|xml|rss\+x
 
 /** A desktop Chrome identity; several sites refuse a request without one. */
 const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+
+/** Keep inherently wide academic constructs scrollable inside narrow sidebars without changing desktop layout. */
+const NARROW_OVERFLOW_GUARD = '<style data-dsh-narrow-overflow-guard="1">@media (max-width: 520px){'
+  + 'html,body{max-width:100%!important;overflow-x:hidden}'
+  + 'table,pre,.katex-display,mjx-container{display:block;max-width:100%!important;overflow-x:auto;-webkit-overflow-scrolling:touch}'
+  + 'img,video,svg,canvas{max-width:100%;height:auto}'
+  + '}</style>'
 
 /** Compression this proxy can decode before rewriting or forwarding; byte ranges must stay identity-encoded. */
 function upstreamAcceptEncoding(target: URL, ranged = false): string {
@@ -462,6 +470,8 @@ export async function handleGuest(
   const query = new URLSearchParams((request.url ?? '').split('?')[1] ?? '')
   const session = query.get('s') ?? sessionId
   const accessToken = query.get(GUEST_ACCESS_PARAM) ?? ''
+  const mobileLayout = query.get('mobile') === '1'
+  const extraQuery = mobileLayout ? '&mobile=1' : ''
   const downloadName = query.has(GUEST_DOWNLOAD_PARAM) ? query.get(GUEST_DOWNLOAD_PARAM) ?? '' : undefined
   const target = guestTarget(request.url ?? '')
   if (target === undefined) {
@@ -550,7 +560,7 @@ export async function handleGuest(
     headers.delete('if-modified-since')
   }
   headers.set('accept-encoding', upstreamAcceptEncoding(target, headers.has('range') || headers.has('if-range')))
-  headers.set('user-agent', DESKTOP_UA)
+  headers.set('user-agent', mobileLayout ? MOBILE_UA : DESKTOP_UA)
   if (!headers.has('accept-language')) headers.set('accept-language', 'zh-CN,zh;q=0.9,en;q=0.8')
   // An in-page navigation's Referer is our own proxy address (the previous page inside the iframe),
   // which is meaningless to the site; restore it to the previous page's real address so the site treats
@@ -701,7 +711,7 @@ export async function handleGuest(
         response.end('guest proxy: redirect target is not allowed')
         return
       }
-      out.set('location', guestPath(next.href, accessToken) + (session === '' ? '' : '&s=' + encodeURIComponent(session))
+      out.set('location', guestPath(next.href, accessToken, extraQuery) + (session === '' ? '' : '&s=' + encodeURIComponent(session))
         + (downloadName === undefined ? '' : `&${GUEST_DOWNLOAD_PARAM}=${encodeURIComponent(downloadName)}`))
     }
     if (downloadName !== undefined && !(upstream.status >= 300 && upstream.status < 400)) {
@@ -735,7 +745,7 @@ export async function handleGuest(
         response.end(bytes)
         return
       }
-      const css = rewriteCss(decoded, value => proxyReference(value, target, accessToken))
+      const css = rewriteCss(decoded, value => proxyReference(value, target, accessToken, extraQuery))
       out.delete('etag')
       out.delete('content-md5')
       out.set('content-type', 'text/css; charset=utf-8')
@@ -776,7 +786,7 @@ export async function handleGuest(
     // Documents of any size stream through the rewriter: sniffed bytes go first, the live reader
     // follows, and byte one leaves as soon as the (small) classification window is in.
     upstreamCapture ??= { chunks: [], oversized: true, reader: upstream.body.getReader() }
-    const transform = new DocumentRewriteStream({ base: target, accessToken, xml: xmlDocument, headInsert: runtime, bodyTail: tail })
+    const transform = new DocumentRewriteStream({ base: target, accessToken, extraQuery, xml: xmlDocument, headInsert: runtime + '\n' + NARROW_OVERFLOW_GUARD, bodyTail: tail })
     await pipeCapturedBody(upstreamCapture, response, transform)
   } catch (error) {
     failUpstream('response', error)

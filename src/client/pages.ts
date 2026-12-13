@@ -3,6 +3,7 @@ import type { BrowserPage, BrowserPageOptions } from './browser/BrowserPage.ts'
 import { IframeImpl } from './browser/IframeImpl.ts'
 import { IframePresentation } from './view/IframePresentation.ts'
 import { captureReferenceIntent } from './reference-intents.ts'
+import { announceBrowserPopup } from './browser/chrome-events.ts'
 
 /**
  * Assemble an idle iframe provider and its DOM presentation.
@@ -16,6 +17,7 @@ export function createIframePage(options: BrowserPageOptions, sessionId?: string
     observed: (revision, observedUrl) => { frame.handleObserved(revision, observedUrl) },
     reference: (intent: object) => capture(intent, sessionId),
     childRequested: options.openRequested,
+    popupRequested: url => { announceBrowserPopup({ tabId: options.tabId, url }) },
     capabilityFailed: description => { frame.handleCapabilityFailure(description) },
     guestReady: (revision, pageId) => { frame.handleGuestReady(revision, pageId) },
     guestPending: () => { frame.handleGuestPending() },

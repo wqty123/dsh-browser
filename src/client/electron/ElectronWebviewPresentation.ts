@@ -16,10 +16,14 @@ export interface WebviewElement extends HTMLElement {
   goBack(): void
   goForward(): void
   reload(): void
+  stop(): void
   isLoading(): boolean
   getWebContentsId?(): number
   getZoomFactor(): number
   setZoomFactor(factor: number): void
+  setUserAgent?(userAgent: string): void
+  findInPage?(text: string, options?: { forward?: boolean; findNext?: boolean }): number
+  stopFindInPage?(action: 'clearSelection' | 'keepSelection' | 'activateSelection'): void
 }
 
 /** Physical attachment notifications; hiding a retained Sidebar body emits neither. */
@@ -34,6 +38,8 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
   static readonly occlusionAttributes = ['class', 'style', 'hidden', 'open', 'aria-hidden', 'inert']
   private element: WebviewElement | undefined
   private host: HTMLElement | undefined
+  private userZoomFactor = 1
+  private appliedUserZoomFactor = 1
   private zoomRevision = 0
   private occlusionObserver: MutationObserver | undefined
   private occlusionResizer: ResizeObserver | undefined
@@ -109,6 +115,19 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
    */
   show(title: string): void {
     this.element?.setAttribute('aria-label', title)
+  }
+
+  /** Set the user-controlled zoom multiplier, preserving the device-pixel-ratio correction. */
+  setUserZoomFactor(factor: number): void {
+    this.userZoomFactor = Math.min(2, Math.max(0.5, factor))
+    const element = this.element
+    if (element !== undefined && Math.abs(this.appliedUserZoomFactor - this.userZoomFactor) > 0.001) {
+      try {
+        element.setZoomFactor(element.getZoomFactor() * this.userZoomFactor / this.appliedUserZoomFactor)
+      } catch { /* A guest that is not ready yet is corrected by dom-ready. */ }
+    }
+    this.appliedUserZoomFactor = this.userZoomFactor
+    void this.syncZoom()
   }
 
   /** Destroy only the guest DOM; a replacement may use the same mounted container. */
@@ -200,7 +219,7 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
       if (this.element !== element || revision !== this.zoomRevision) return
       if (typeof guestRatio !== 'number' || !Number.isFinite(guestRatio) || guestRatio <= 0) return
       const zoom = element.getZoomFactor()
-      const factor = zoom * window.devicePixelRatio / guestRatio
+      const factor = zoom * window.devicePixelRatio / guestRatio * this.userZoomFactor
       if (Math.abs(zoom - factor) > 0.0001) element.setZoomFactor(factor)
     } catch (error) {
       if (this.element === element && revision === this.zoomRevision) console.error('Electron presentation: cannot align guest zoom', error)

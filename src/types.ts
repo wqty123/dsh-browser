@@ -71,8 +71,15 @@ export interface DesktopNativeChildTabs {
   adopt(request: string, slot: SidebarNativeSlot): Promise<{ child: string; lease: DesktopNativeLease }>
 }
 
+/** Generic namespace-restricted bridge exposed by thin host preloads. */
+export interface DesktopBrowserPluginBridge {
+  invoke(channel: string, payload?: unknown): Promise<unknown>
+  on(channel: string, listener: (payload: unknown) => void): () => void
+}
+
 /** Origin-scoped operations; no Electron objects or arbitrary IPC cross this interface. */
 export interface DesktopBrowserBridge {
+  readonly pluginBridge?: DesktopBrowserPluginBridge
   readonly persistentSession?: true
   readonly nativeViews?: DesktopNativeViews
   /** Version 1 supports URL-only requests; version 2 adopts native WindowProxy children. */
