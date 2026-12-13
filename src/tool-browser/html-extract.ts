@@ -230,6 +230,12 @@ function normalizedText(node: HtmlNode | HtmlText): string {
   return textContent(node).replace(/\s+/g, ' ').trim()
 }
 
+function preformattedText(node: HtmlNode | HtmlText): string {
+  if ('text' in node) return node.text
+  if (node.tag === 'br') return '\n'
+  return node.children.map(preformattedText).join('')
+}
+
 function visibleText(node: HtmlNode | HtmlText): string {
   if ('text' in node) return node.text
   if (DROP_TAGS.has(node.tag) || Object.hasOwn(node.attrs, 'hidden') || node.attrs['aria-hidden'] === 'true') return ''
@@ -536,7 +542,7 @@ function renderBlock(node: HtmlNode | HtmlText, baseUrl: string | undefined, dep
       return body.split('\n').map(line => `> ${line}`).join('\n')
     }
     case 'pre': {
-      const body = textContent(node).replace(/^\n+|\n+$/g, '')
+      const body = preformattedText(node).replace(/^\n+|\n+$/g, '')
       return `\`\`\`${languageForPre(node)}\n${body}\n\`\`\``
     }
     case 'ul': case 'ol':

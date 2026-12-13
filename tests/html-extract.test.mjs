@@ -134,6 +134,11 @@ test('html extraction concatenates preformatted child text without invented spac
   assert.match(out.markdown, /onetwo/)
 })
 
+test('html extraction preserves explicit line breaks in preformatted code', () => {
+  const out = extractHtml('<pre><code>git status<br>git diff</code></pre>')
+  assert.match(out.markdown, /git status\ngit diff/)
+})
+
 test('html extraction keeps template markup from closing outer scope elements', () => {
   assert.equal(extractHtml('<head><title>T</title><template><p>inert</p></template><p>visible</p>').markdown, 'visible')
   const options = extractHtml('<select><option>one<template><option>inert</option></template><option>two</select>')
