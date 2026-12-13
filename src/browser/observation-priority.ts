@@ -55,12 +55,16 @@ function __dshObsClip(el, rect) {
   // getBoundingClientRect is layout geometry only: a control inside an overflow-hidden
   // container scrolled out of view keeps a perfectly visible-looking rectangle, so
   // viewport classification and visibility filtering must measure the clipped box.
-  // Clipping follows the containing-block chain, not the raw ancestor chain: an
-  // absolutely positioned control is clipped only up to (and including) its nearest
-  // positioned ancestor, and a fixed control only by an ancestor that establishes a
-  // containing block for it (transform/filter/perspective). Anything further up the
-  // tree renders outside those ancestors' overflow and must not be clipped here.
+  // Clipping follows the containing-block chain, not the raw ancestor chain. An
+  // overflow ancestor clips a positioned control only when the control's containing
+  // block is that ancestor or one of its descendants: ancestors below the containing
+  // block do not clip (the control renders outside them), the containing block itself
+  // does, and scroll containers above it still do because the whole containing block
+  // moves inside them. A fixed control's containing block is the viewport unless an
+  // ancestor establishes one through transform/filter/perspective (or will-change
+  // promising one of them), in which case the same chain rule applies.
   const elPosition = getComputedStyle(el).position
+  let belowBlock = elPosition === 'absolute' || elPosition === 'fixed'
   let x1 = rect.x
   let y1 = rect.y
   let x2 = rect.x + rect.width
@@ -72,19 +76,25 @@ function __dshObsClip(el, rect) {
   }
   for (let depth = 0; node && depth < 100; depth += 1) {
     const style = getComputedStyle(node)
-    let clips = true
-    let boundary = false
-    if (elPosition === 'fixed') {
-      // Only an ancestor establishing the fixed control's containing block clips it.
-      const establishes = style.transform !== 'none' || style.filter !== 'none' || style.perspective !== 'none'
-      clips = establishes
-      boundary = establishes
-    } else if (elPosition === 'absolute') {
-      // The nearest positioned ancestor is the containing block: it still clips, but
-      // the walk stops there instead of climbing the whole tree.
-      boundary = style.position !== 'static'
+    if (belowBlock) {
+      const establishes = elPosition === 'fixed'
+        ? style.transform !== 'none' || style.filter !== 'none' || style.perspective !== 'none'
+          || /transform|filter|perspective/.test(style.willChange || '')
+        : style.position !== 'static'
+      if (establishes) {
+        // The containing block itself still clips; only ancestors below it are skipped.
+        belowBlock = false
+      } else {
+        let skip = node.parentElement
+        if (!skip) {
+          const skipRoot = typeof node.getRootNode === 'function' ? node.getRootNode() : null
+          skip = skipRoot && skipRoot.nodeType === 11 ? skipRoot.host : null
+        }
+        node = skip
+        continue
+      }
     }
-    if (clips) {
+    {
       const ox = style.overflowX
       const oy = style.overflowY
       if (ox !== 'visible' || oy !== 'visible') {
@@ -104,7 +114,6 @@ function __dshObsClip(el, rect) {
         if (x2 - x1 <= 0 || y2 - y1 <= 0) return { x: x1, y: y1, width: 0, height: 0 }
       }
     }
-    if (boundary) break
     let parent = node.parentElement
     if (!parent) {
       const root = typeof node.getRootNode === 'function' ? node.getRootNode() : null
