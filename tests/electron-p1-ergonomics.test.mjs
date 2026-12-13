@@ -25,6 +25,7 @@ test('the built-in Electron host installs the macOS edit menu and download liste
   assert.ok(source.includes('new SettingsStore'), 'autocomplete history must use the configured retention file')
   assert.ok(source.includes('toolbarHistoryStore.updateLimits'), 'autocomplete history must apply maxEntries/maxAgeDays')
   assert.ok(source.includes('invalidateToolbarHistoryCache'), 'autocomplete history must refresh after newly recorded visits')
+  assert.ok(source.includes('basename(settingsPath())'), 'retention edits must refresh open autocomplete toolbars')
   const windowsSource = readFileSync(new URL('../src/browser-electron/host-windows.ts', import.meta.url), 'utf8')
   assert.ok(windowsSource.includes("before-input-event"), 'Ctrl/Cmd+L must be intercepted even while a page has focus')
   assert.ok(windowsSource.includes('focus-address'), 'the shortcut must focus and select the address field')

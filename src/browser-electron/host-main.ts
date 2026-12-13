@@ -90,7 +90,7 @@ import { dshHome } from '../host/paths.ts'
 import { CdpNetworkBuffer, CDP_NETWORK_ENABLE_PARAMS } from './cdp-network-buffer.ts'
 import { ElectronStabilityRuntime, type StabilityBrowserWindow, type StabilityEvent, type StabilityHostWindow, type StabilityWebContents } from './host-stability-runtime.ts'
 import { HistoryStore, visitedHistoryPath } from '../host/history-store.ts'
-import { SettingsStore } from '../host/settings-store.ts'
+import { SettingsStore, settingsPath } from '../host/settings-store.ts'
 import { upsertDownloadToast, type DownloadToastItem } from './download-toast.ts'
 
 const networkHistory = new CdpNetworkBuffer()
@@ -103,13 +103,14 @@ setToolbarHistoryProvider(() => {
 })
 
 // The parent process owns visit writes; the file is the shared truth. Watching its
-// directory refreshes open toolbars after quick navigations, where no tab event
-// would otherwise arrive between the append and the user's first autocomplete key.
+// directory refreshes open toolbars after quick navigations or retention edits,
+// where no tab event would otherwise arrive before the user's next autocomplete key.
 try {
   const historyFile = visitedHistoryPath()
+  const watchedFiles = new Set([basename(historyFile), basename(settingsPath())])
   mkdirSync(dirname(historyFile), { recursive: true })
   const watcher = watch(dirname(historyFile), { persistent: false }, (_event, filename) => {
-    if (filename !== undefined && String(filename) !== basename(historyFile)) return
+    if (filename !== undefined && !watchedFiles.has(String(filename))) return
     invalidateToolbarHistoryCache()
     for (const win of windows.values()) syncToolbar(win)
   })
