@@ -7,6 +7,67 @@ import { taskKey } from './state.ts'
 import { observedEffect } from './probe-client.ts'
 import type { JsonValue } from './download-handoff.ts'
 import { latestObservationRefs, rememberObservationRefs } from './refs.ts'
+import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
+import { TARGET_RESOLUTION_SOURCE } from '../browser/target-resolution.ts'
+import { OVERLAY_PROBE_BODY } from '../browser/overlay-probe-script.ts'
+
+/** Page-side probe listing visible portal overlays and their interactive items with positional selectors. */
+const OVERLAY_PROBE_SCRIPT = `(async () => {${DEEP_DOM_SOURCE}${TARGET_RESOLUTION_SOURCE}${OVERLAY_PROBE_BODY}})()`
+
+interface OverlayProbeItem {
+  readonly selector: string
+  readonly rootIndex: number
+  readonly label: string
+  readonly kind: string
+}
+
+interface OverlayProbeResult {
+  readonly role: string
+  readonly itemCount: number
+  readonly items: readonly OverlayProbeItem[]
+}
+
+/**
+ * Detect a newly opened portal overlay (a detached listbox/menu/dialog mounted outside the trigger
+ * subtree) and cite its items by the refs the post-action snapshot just registered. Items that
+ * survived from before the action are not evidence of a new overlay, so at least one new ref is
+ * required; otherwise the receipt stays overlay-free.
+ */
+async function overlayEffect(
+  browser: Parameters<typeof observedEffect>[0],
+  session: Parameters<typeof latestObservationRefs>[2],
+  rows: readonly { ref: number; selector?: string; rootIndex?: number }[],
+  changes: readonly CompactActionRef[],
+): Promise<{ role: string; itemCount: number; truncated: boolean; refs: { ref: number; label: string; kind: string }[] } | undefined> {
+  if (typeof browser.execute !== 'function') return undefined
+  let overlays: OverlayProbeResult[]
+  try {
+    const result = await browser.execute(session, { script: OVERLAY_PROBE_SCRIPT, trustedInternal: true, timeoutMs: 5000 })
+    if (result.ok !== true || !Array.isArray(result.value)) return undefined
+    overlays = result.value as OverlayProbeResult[]
+  } catch {
+    return undefined
+  }
+  const newRefs = new Set(changes.filter(c => c.change === 'new').map(c => c.ref))
+  let best: { role: string; itemCount: number; truncated: boolean; refs: { ref: number; label: string; kind: string }[]; fresh: number } | undefined
+  for (const overlay of overlays) {
+    const refs: { ref: number; label: string; kind: string }[] = []
+    let fresh = 0
+    for (const item of overlay.items) {
+      const row = rows.find(r => r.selector === item.selector && (typeof r.rootIndex !== 'number' || r.rootIndex === item.rootIndex))
+      if (row === undefined) continue
+      refs.push({ ref: row.ref, label: item.label, kind: item.kind })
+      if (newRefs.has(row.ref)) fresh += 1
+    }
+    if (fresh === 0 || refs.length === 0) continue
+    if (best === undefined || fresh > best.fresh) {
+      best = { role: overlay.role, itemCount: overlay.itemCount, truncated: overlay.itemCount > overlay.items.length, refs, fresh }
+    }
+  }
+  if (best === undefined) return undefined
+  const { fresh: _fresh, ...overlay } = best
+  return overlay
+}
 
 type CompactActionRef = {
   readonly ref: number
@@ -126,8 +187,11 @@ export async function interactionEffect(
     }
     rememberObservationRefs(state, taskKey(exec), session, snapshot.url, 'snapshot', rememberedRows, epoch, undefined, snapshot.mutationGeneration)
     const refs = allChanges.slice(0, 8)
+    const overlay = await overlayEffect(browser, session, rememberedRows, allChanges)
+    const withOverlay: Record<string, JsonValue> = overlay === undefined ? {} : { overlay: overlay as never }
     return {
       ...effect,
+      ...withOverlay,
       state: {
         refs,
         truncated: snapshot.truncated === true || allChanges.length > refs.length,

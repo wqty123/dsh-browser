@@ -425,6 +425,18 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       required: { type: 'array', items: { type: 'string' }, description: 'Field names that must be present and non-empty in every extracted item.' },
       validate: { type: 'object', additionalProperties: true, description: 'Optional field type expectations: field -> string, number, boolean, or url. Validation reports coverage and the first errors without discarding partial extraction.' },
       output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints extracted items; artifact writes full extracted JSON inside the task workspace with only leading items inline; auto artifacts large extractions (default auto).' },
+      scrollCollect: {
+        type: 'object',
+        additionalProperties: true,
+        description: 'Virtualized / infinite-scroll collection: extract the mounted slice, scroll ~80% of the container/viewport, deduplicate items, and repeat until maxItems, maxScrolls, or the list end. Use for virtualized feeds and tables where only part of the list is mounted in the DOM.',
+        properties: {
+          maxItems: { type: 'number', description: 'Stop after this many unique items (default unlimited, cap 5000).' },
+          maxScrolls: { type: 'number', description: 'Stop after this many scroll steps (default 40).' },
+          container: { type: 'string', description: 'CSS selector of the scrollable container; default the document/window.' },
+          dedupeBy: { type: 'json', description: 'Field name or array of field names identifying an item for deduplication; default the canonical JSON of all extracted fields.' },
+          settleMs: { type: 'number', description: 'Settle wait after each scroll for virtualizer/network hydration in ms (default 250).' },
+        },
+      },
     },
     output: {
       schema: {
@@ -443,6 +455,9 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           artifactSha256: { type: 'string' },
           artifactBytes: { type: 'number' },
           omittedItems: { type: 'number' },
+          scrollsPerformed: { type: 'number' },
+          reachedEnd: { type: 'boolean' },
+          deduplicatedCount: { type: 'number' },
         },
       },
       render: (_args, value) => [{
@@ -450,7 +465,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         // Compact, unlike the pretty-printed form this used to emit: two-space indentation
         // carries no information a model can use and cost 13.7% of a measured 39,559-character
         // result. The count leads so the caller can tell a short list from a capped one.
-        text: `${value.count} item(s)${typeof value.total === 'number' && value.total !== value.count ? ` of ${value.total}` : ''}:\n${JSON.stringify(value.items)}${typeof value.omittedItems === 'number' && value.omittedItems > 0 ? `\n(${value.omittedItems} item(s) omitted inline)` : ''}${typeof value.artifactPath === 'string' ? `\n(full extraction artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read windows with dsh_browser_read_artifact)` : ''}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
+        text: `${value.count} item(s)${typeof value.total === 'number' && value.total !== value.count ? ` of ${value.total}` : ''}${typeof value.scrollsPerformed === 'number' ? ` collected over ${value.scrollsPerformed} scroll(s)${value.reachedEnd === true ? ' (list end reached)' : ''}, ${String(value.deduplicatedCount ?? 0)} duplicate(s) dropped` : ''}:\n${JSON.stringify(value.items)}${typeof value.omittedItems === 'number' && value.omittedItems > 0 ? `\n(${value.omittedItems} item(s) omitted inline)` : ''}${typeof value.artifactPath === 'string' ? `\n(full extraction artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read windows with dsh_browser_read_artifact)` : ''}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
       }],
     },
     timeoutMs,
@@ -461,12 +476,24 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
       const fields = (args.fields ?? {}) as Record<string, string>
+      const scrollCollect = args.scrollCollect as { maxItems?: unknown; maxScrolls?: unknown; container?: unknown; dedupeBy?: unknown; settleMs?: unknown } | undefined
+      if (scrollCollect !== undefined) {
+        if (typeof scrollCollect !== 'object' || scrollCollect === null) throw new Error('dsh_browser_scrape: scrollCollect must be an object')
+        if (scrollCollect.dedupeBy !== undefined && typeof scrollCollect.dedupeBy !== 'string' && !(Array.isArray(scrollCollect.dedupeBy) && scrollCollect.dedupeBy.every(f => typeof f === 'string'))) throw new Error('dsh_browser_scrape: scrollCollect.dedupeBy must be a field name or an array of field names')
+      }
       const result = await browser.scrape(session, {
         item: args.item,
         fields: Object.entries(fields).map(([name, selector]) => ({ name, selector })),
         ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
         ...args.offset !== undefined ? { offset: args.offset } : {},
         ...args.limit !== undefined ? { limit: args.limit } : {},
+        ...scrollCollect !== undefined ? { scrollCollect: {
+          ...typeof scrollCollect.maxItems === 'number' ? { maxItems: scrollCollect.maxItems } : {},
+          ...typeof scrollCollect.maxScrolls === 'number' ? { maxScrolls: scrollCollect.maxScrolls } : {},
+          ...typeof scrollCollect.container === 'string' ? { container: scrollCollect.container } : {},
+          ...scrollCollect.dedupeBy !== undefined ? { dedupeBy: scrollCollect.dedupeBy as string | string[] } : {},
+          ...typeof scrollCollect.settleMs === 'number' ? { settleMs: scrollCollect.settleMs } : {},
+        } } : {},
       }, exec.signal)
       const items = result.items.map(it => ({ ...it })) as Record<string, unknown>[]
       const validation = validateScrapeItems(
@@ -477,7 +504,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           return [name, rule as ScrapeValidationRule]
         })),
       )
-      const base = { count: result.count, total: result.total ?? result.count, items: items as never, ...validation !== undefined ? { validation: validation as never } : {} }
+      const base = { count: result.count, total: result.total ?? result.count, items: items as never, ...validation !== undefined ? { validation: validation as never } : {}, ...typeof result.scrollsPerformed === 'number' ? { scrollsPerformed: result.scrollsPerformed } : {}, ...typeof result.reachedEnd === 'boolean' ? { reachedEnd: result.reachedEnd } : {}, ...typeof result.deduplicatedCount === 'number' ? { deduplicatedCount: result.deduplicatedCount } : {} }
       const renderedItems = JSON.stringify(items)
       if (!artifactDecision(args.output, renderedItems.length)) return base
       const artifact = await writeObservationArtifact(ctx, exec, 'scrape', JSON.stringify({ count: result.count, total: result.total ?? result.count, items, validation }, null, 2))

@@ -7,6 +7,7 @@ import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
 import { REQUEST_SUBMIT_SOURCE } from './form-submit-script.ts'
 import { TEXTAREA_READBACK_SOURCE } from './textarea-readback-script.ts'
 import { COMMIT_EVENTS_SOURCE, OTP_GUARD_SOURCE, READBACK_CLASSIFICATION_SOURCE } from './readback-classification.ts'
+import { COMBOBOX_SELECT_SOURCE } from './combobox-select-script.ts'
 
 /** Build the in-page setter body for one already stringified value. */
 export function setValueBody(value: string, submit: boolean | undefined, append?: boolean): string {
@@ -33,6 +34,23 @@ export function setValueBody(value: string, submit: boolean | undefined, append?
       }
       ${EDITABLE_RETARGET_SOURCE}
       const beforeTag = el.tagName
+      // ARIA custom comboboxes/dropdowns: a value on one is a selection, not typed text. Detect
+      // before the editable retarget so a wrapper div or inner input both take the combobox path.
+      if (!appendRequested && beforeTag !== 'SELECT') {
+        const comboRole = (el.getAttribute && el.getAttribute('role')) || ''
+        const comboPopup = (el.getAttribute && el.getAttribute('aria-haspopup')) || ''
+        const nearCombo = comboRole === 'combobox' || comboPopup === 'listbox' || comboPopup === 'menu' || comboPopup === 'grid' || comboPopup === 'tree' || (el.closest && el.closest('[role="combobox"]') !== null)
+        if (nearCombo) {
+          ${COMBOBOX_SELECT_SOURCE}
+          const comboMode = { value: null, text: String(value).replace(/\\s+/g, ' ').trim(), index: -1 }
+          const combo = await __dshComboSelectOption(el, comboMode)
+          if (combo.ok === true) return finish(combo)
+          // option_not_found falls through to plain text entry: free-text autocomplete comboboxes
+          // legitimately accept values no option matches. Structural failures (no overlay, disabled)
+          // are real select errors.
+          if (combo.errorClass !== 'not_combobox' && combo.errorClass !== 'option_not_found') return combo
+        }
+      }
       const directControl = el.isContentEditable === true || beforeTag === 'TEXTAREA' || beforeTag === 'SELECT' || beforeTag === 'INPUT'
       if (!directControl) {
         const retarget = retargetEditableInput(el, true)

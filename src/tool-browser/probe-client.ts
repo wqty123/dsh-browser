@@ -20,6 +20,29 @@ export const effectProperties = {
   outcome: { type: 'string' as const, description: 'Task outcome evidence; usually unknown until observed or verified.' },
   next: { type: 'string' as const, description: 'Machine-readable next step hint.' },
   note: { type: 'string' as const, description: 'Why the effect is uncertain.' },
+  overlay: {
+    type: 'object' as const,
+    additionalProperties: false,
+    description: 'A portal overlay (listbox/menu/dialog) opened by the action, detached from the trigger subtree. Its items are cited by fresh refs that are immediately valid click targets, so the option can be chosen on the very next call without re-snapshotting.',
+    properties: {
+      role: { type: 'string' as const, required: true as const },
+      itemCount: { type: 'number' as const, required: true as const },
+      truncated: { type: 'boolean' as const, required: true as const },
+      refs: {
+        type: 'array' as const,
+        required: true as const,
+        items: {
+          type: 'object' as const,
+          additionalProperties: false,
+          properties: {
+            ref: { type: 'number' as const, required: true as const },
+            label: { type: 'string' as const, required: true as const },
+            kind: { type: 'string' as const, required: true as const },
+          },
+        },
+      },
+    },
+  },
   state: {
     type: 'object' as const,
     additionalProperties: false,
@@ -137,12 +160,14 @@ export async function observedEffect(browser: NonNullable<Context['browser']>, s
   }
 }
 
-export function effectText(value: { verified?: boolean; note?: string; next?: string; state?: { refs?: unknown }; navigated?: boolean; url?: string }): string {
+export function effectText(value: { verified?: boolean; note?: string; next?: string; state?: { refs?: unknown }; overlay?: { role?: unknown; itemCount?: unknown; refs?: unknown }; navigated?: boolean; url?: string }): string {
   const navigation = value.navigated === true && typeof value.url === 'string' ? ` Navigated to ${value.url}.` : ''
   const base = value.verified === true ? ` Visible change observed.${navigation} next=${value.next ?? 'observe'}` : ` ${value.note ?? 'The effect could not be checked.'}${navigation} next=${value.next ?? 'observe'}`
   const refs = Array.isArray(value.state?.refs) ? value.state.refs as Array<{ ref?: unknown; change?: unknown; kind?: unknown; label?: unknown }> : []
-  if (refs.length === 0) return base
-  return `${base}; refs ${refs.map(row => `e${String(row.ref)} ${String(row.change ?? 'new')} ${String(row.kind ?? 'element')} "${String(row.label ?? '').slice(0, 40)}"`).join(', ')}`
+  const overlayRefs = Array.isArray(value.overlay?.refs) ? value.overlay.refs as Array<{ ref?: unknown; kind?: unknown; label?: unknown }> : []
+  const overlayText = overlayRefs.length > 0 ? ` overlay ${String(value.overlay?.role ?? 'popup')} (${String(value.overlay?.itemCount ?? overlayRefs.length)} items) ${overlayRefs.map(row => `e${String(row.ref)} "${String(row.label ?? '').slice(0, 40)}"`).join(', ')}` : ''
+  if (refs.length === 0) return base + overlayText
+  return `${base}; refs ${refs.map(row => `e${String(row.ref)} ${String(row.change ?? 'new')} ${String(row.kind ?? 'element')} "${String(row.label ?? '').slice(0, 40)}"`).join(', ')}` + overlayText
 }
 
 /** Run a script in the page and return its value as text. */

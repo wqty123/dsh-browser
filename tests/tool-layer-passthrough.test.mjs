@@ -944,7 +944,6 @@ test('non-page browser mutations return the shared receipt shape', async () => {
   }
 })
 
-
 test('the central guard stops a third unchanged repeat of the same failure', async () => {
   let calls = 0
   const browser = fakeBrowser({
@@ -974,7 +973,8 @@ test('history and refresh actions return compact fresh refs through the shared r
     back: async () => { calls.push('back') },
     forward: async () => { calls.push('forward') },
     reload: async () => { calls.push('reload') },
-    execute: async () => {
+    execute: async (_session, request) => {
+      if (typeof request?.script === 'string' && request.script.includes('__dshOverlayProbe')) return { ok: true, value: [] }
       fingerprintCalls += 1
       return { ok: true, value: fingerprintCalls % 2 === 1 ? beforeFingerprint : afterFingerprint }
     },

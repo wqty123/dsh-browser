@@ -196,6 +196,8 @@ export function inputTool(scope: ToolScope): ToolDefinition {
         return {
           mode, method: 'select', value: result.value, text: result.text,
           valueMatches: true, actualValue: result.value,
+          ...typeof result.readbackVerified === 'boolean' ? { readbackVerified: result.readbackVerified, valueMatches: result.readbackVerified } : {},
+          ...typeof result.inputType === 'string' ? { inputType: result.inputType } : {},
           ...await interactionEffect(browser, state, exec, session, before, { action: 'select', target }, exec.signal),
         }
       }
