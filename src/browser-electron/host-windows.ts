@@ -690,6 +690,12 @@ export function revealViewInWindow(win: HostWindow, viewId: string, label?: stri
     try { entry.webContentsView.setVisible(false) } catch { /* destroyed */ }
   }
   if (win.visibleViewId !== viewId || mustRepresent) {
+    // The find session moves with the visible tab. Clear the outgoing page's
+    // highlights before hiding it; otherwise closing the bar later reaches only
+    // the new visible page and the old tab keeps stale match selection.
+    if (win.findState.open && win.visibleViewId !== undefined && win.visibleViewId !== viewId) {
+      try { win.views.get(win.visibleViewId)?.webContentsView.webContents.stopFindInPage('clearSelection') } catch { /* page gone */ }
+    }
     // Hide every other view in THIS window, then show and RAISE the target
     // (topmost child wins). When the target is already visible, skip the
     // remove/re-add dance — doing it on every operation flickered.
