@@ -41,6 +41,7 @@ const PANEL_MODULES = [
   'src/compat/user-actions.ts',
   'src/client/settings/panel-css.ts',
   'src/client/settings/panel-controls-ui.ts',
+  'src/client/settings/credentials-totp-code.ts',
   'src/client/settings/panel-sections-ui.ts',
   'src/client/settings/panel-root-ui.ts',
   'src/client/settings/panel-ui.ts',
