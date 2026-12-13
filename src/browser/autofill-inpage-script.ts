@@ -215,6 +215,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     return { hostNode, shadow, listNode };
   };
   const dropdown = { open: false, input: undefined, kind: undefined, items: [], allItems: [], index: 0, requestId: 0, totpRequest: 0 };
+  const userEdited = new WeakMap();
   const position = () => {
     if (!dropdown.open || dropdown.input === undefined) return;
     const rect = dropdown.input.getBoundingClientRect();
@@ -522,6 +523,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
   }, true);
   document.addEventListener('input', event => {
     attempt(() => {
+      if (event.isTrusted !== false && event.target instanceof HTMLInputElement) userEdited.set(event.target, String(event.target.value || ''));
       if (dropdown.input === event.target && dropdown.kind === 'profile') syncProfileFilter();
     });
   }, true);
@@ -634,7 +636,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     };
     const profileCandidate = input => {
       const kind = profileKind(input);
-      if (kind === undefined) return undefined;
+      if (kind === undefined || userEdited.get(input) !== String(input.value || '')) return undefined;
       const autocomplete = String(input.autocomplete || '').toLowerCase();
       if (autocomplete === 'off' && sensitiveForm(input)) return undefined;
       const value = cleanProfileValue(input.value);
@@ -737,7 +739,6 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const activation = activator(event.composedPath && typeof event.composedPath === 'function' ? event.composedPath()[0] : event.target);
         if (activation === undefined) return;
         const scope = scopeOf(activation.control);
-        if (activation.confident) captureProfile(scope);
         const snap = snapshot(scope);
         if (snap !== undefined) intent = { snap, confident: activation.confident, at: Date.now() };
       });
@@ -748,7 +749,6 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const target = event.target;
         if (!['INPUT', 'TEXTAREA'].includes(String(target && target.tagName || '').toUpperCase())) return;
         const scope = scopeOf(target);
-        captureProfile(scope);
         const snap = snapshot(scope);
         if (snap !== undefined) intent = { snap, confident: true, at: Date.now() };
       });

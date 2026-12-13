@@ -378,15 +378,15 @@ test('form submission records only allowed non-sensitive profile values', { skip
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const page = await chromiumPage(t)
   const html = '<form id="contact" method="post" action="/save" onsubmit="return false">'
-    + '<input id="email" type="email" value="person@example.test">'
-    + '<input id="name" autocomplete="name" value="Alice Example">'
-    + '<input id="phone" autocomplete="tel" value="+1 555 0100">'
-    + '<input id="otp" type="tel" autocomplete="one-time-code" value="123456">'
-    + '<input id="card" type="tel" autocomplete="cc-number" value="4111111111111111">'
+    + '<input id="email" type="email">'
+    + '<input id="name" autocomplete="name">'
+    + '<input id="phone" autocomplete="tel">'
+    + '<input id="otp" type="tel" autocomplete="one-time-code">'
+    + '<input id="card" type="tel" autocomplete="cc-number">'
     + '<input id="secret" type="password" value="not-a-profile-value">'
     + '</form>'
     + '<form id="login" method="post" action="/login" onsubmit="return false">'
-    + '<input id="authuser" name="username" autocomplete="off" value="alice">'
+    + '<input id="authuser" name="username" autocomplete="off">'
     + '<input type="password" value="secret">'
     + '</form>'
   const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html) }))
@@ -394,6 +394,15 @@ test('form submission records only allowed non-sensitive profile values', { skip
   t.after(() => { server.close(); server.closeAllConnections?.() })
   await page.navigate(`http://127.0.0.1:${server.address().port}/`)
   await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
+  const type = async (selector, text) => {
+    await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`)
+    await page.command('Input.insertText', { text })
+  }
+  await type('#email', 'person@example.test')
+  await type('#name', 'Alice Example')
+  await type('#phone', '+1 555 0100')
+  await type('#otp', '123456')
+  await type('#card', '4111111111111111')
   await page.evaluate("document.querySelector('#contact').requestSubmit()")
   await new Promise(resolve => setTimeout(resolve, 200))
   const writes = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record')")
@@ -403,6 +412,7 @@ test('form submission records only allowed non-sensitive profile values', { skip
   assert.equal(JSON.stringify(entries).includes('123456'), false)
   assert.equal(JSON.stringify(entries).includes('4111111111111111'), false)
   assert.equal(JSON.stringify(entries).includes('not-a-profile-value'), false)
+  await type('#authuser', 'alice')
   await page.evaluate("document.querySelector('#login').requestSubmit()")
   await new Promise(resolve => setTimeout(resolve, 200))
   const allWrites = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record')")
