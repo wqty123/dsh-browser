@@ -7,13 +7,14 @@ import { sendUserAction } from './host-windows.ts'
 /** Install the single merged context menu on one page contents. */
 export function attachBrowserContextMenu(
   contents: import('electron').WebContents,
-  windowIdForContents: (contents: import('electron').WebContents) => string | undefined,
+  tabTargetForContents: (contents: import('electron').WebContents) => { windowId: string; viewId: string } | undefined,
   isToolbarContents: (contents: import('electron').WebContents) => boolean,
 ): void {
   contents.on('context-menu', (_event, params) => {
     if (isToolbarContents(contents)) return
-    const windowId = windowIdForContents(contents)
-    if (windowId === undefined) return
+    const target = tabTargetForContents(contents)
+    if (target === undefined) return
+    const { windowId, viewId } = target
     // The browser's ordinary edit items are kept in the SAME menu, so no second
     // adapter can pop another one over it (design §3.1:59). The real params
     // decide which reference actions exist, and the target travels with the
@@ -32,9 +33,9 @@ export function attachBrowserContextMenu(
       everyday.push({ label: 'Copy image', click: () => contents.copyImageAt(params.x, params.y) })
     }
     everyday.push(
-      { label: 'Back', enabled: contents.canGoBack(), click: () => sendUserAction({ type: 'back', windowId }) },
-      { label: 'Forward', enabled: contents.canGoForward(), click: () => sendUserAction({ type: 'forward', windowId }) },
-      { label: 'Reload', click: () => sendUserAction({ type: 'reload', windowId }) },
+      { label: 'Back', enabled: contents.canGoBack(), click: () => sendUserAction({ type: 'back', windowId, viewId }) },
+      { label: 'Forward', enabled: contents.canGoForward(), click: () => sendUserAction({ type: 'forward', windowId, viewId }) },
+      { label: 'Reload', click: () => sendUserAction({ type: 'reload', windowId, viewId }) },
       { type: 'separator' },
     )
     const referenceItems = referenceMenuTemplate({

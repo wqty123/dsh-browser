@@ -29,6 +29,7 @@ import {
   updateWindowTitle,
   windows,
   windowFor,
+  tabTargetForContents,
   windowIdForContents,
   windowOfView,
   wireAddressShortcut,
@@ -749,7 +750,7 @@ function isToolbarContents(contents: import('electron').WebContents): boolean {
 /** Install the single merged context menu and the resident selection entry. */
 function attachReferenceEntry(contents: import('electron').WebContents): void {
   if (isToolbarContents(contents)) return
-  attachBrowserContextMenu(contents, windowIdForContents, isToolbarContents)
+  attachBrowserContextMenu(contents, tabTargetForContents, isToolbarContents)
   contents.on('ipc-message', (_event, channel, ...args) => {
     // web-contents-created fires before the toolbar view is assigned to its
     // window, so re-check identity here; the toolbar must never zoom its own chrome.

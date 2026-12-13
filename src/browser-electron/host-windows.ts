@@ -412,16 +412,21 @@ export function windowOfView(viewId: string): HostWindow | undefined {
   return undefined
 }
 
-/** Find the window whose page view owns these webContents. */
-export function windowIdForContents(contents: import('electron').WebContents): string | undefined {
+/** Find the window and tab whose page view owns these webContents. */
+export function tabTargetForContents(contents: import('electron').WebContents): { windowId: string; viewId: string } | undefined {
   for (const [key, win] of windows) {
-    for (const entry of win.views.values()) {
+    for (const [viewId, entry] of win.views) {
       try {
-        if (entry.webContentsView.webContents === contents) return key
+        if (entry.webContentsView.webContents === contents) return { windowId: key, viewId }
       } catch { /* view was destroyed mid-iteration */ }
     }
   }
   return undefined
+}
+
+/** Find the window whose page view owns these webContents. */
+export function windowIdForContents(contents: import('electron').WebContents): string | undefined {
+  return tabTargetForContents(contents)?.windowId
 }
 
 /** Get (or lazily create) the window for a group key. */
