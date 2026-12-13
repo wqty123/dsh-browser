@@ -720,6 +720,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             await browser.scroll(session, { deltaY }, exec.signal)
             detail = String(deltaY)
           } else if (kind === 'back' || kind === 'forward' || kind === 'refresh') {
+            assertAllowed(state, 'dsh_browser_navigate', taskKey(exec), `dsh_browser_${kind}`)
             receiptTarget = kind === 'refresh' ? 'page' : 'history'
             if (kind === 'back') await browser.back(session, exec.signal)
             else if (kind === 'forward') await browser.forward(session, exec.signal)
