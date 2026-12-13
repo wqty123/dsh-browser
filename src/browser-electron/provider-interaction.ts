@@ -20,7 +20,7 @@ import { getValuePageOperation, type GetValueOperationHost } from './provider-ge
 import { classifyReadbackMismatch } from './readback-classification.ts'
 import { networkHistoryOperation } from './provider-network-history.ts'
 /** An in-page locate for one poll slice: `last` reports a miss, earlier slices answer `{ pending: true }`. */
-type TargetScript = (sliceMs: number, last: boolean) => string
+type TargetScript = ((sliceMs: number, last: boolean) => string) & { readonly target: BrowserElementTarget; readonly body: string }
 export abstract class ProviderInteraction extends ProviderObservation {
   private readonly agentInputMarks = new WeakMap<ElectronViewHandle, {
     mouse: { at: number; writing?: Promise<void> }
@@ -105,6 +105,9 @@ export abstract class ProviderInteraction extends ProviderObservation {
         activeTab: s => this.activeTab(s),
         interrupt: (handle, timedOut) => this.interrupt(handle, timedOut),
         record: (s, action, params, ok, detail) => this.record(s, action, params, ok, detail),
+        frameContexts: tab => this.cdpFrameContexts(tab),
+        evaluateFrame: (tab, frameTargetId, script, operationTimeoutMs, operationSignal) => this.evaluateFrameCollector(tab, frameTargetId, script, operationTimeoutMs, operationSignal),
+        closedShadowText: (tab, frameTargetId) => this.closedShadowText(tab, frameTargetId),
         buildTargetScript: (spec, timeoutMs, body) => this.buildTargetScript(spec, timeoutMs, body),
         runTargetScript: (tab, script, timeoutMs, operationSignal, errorCode, errorLabel) => this.runTargetScript(tab, script, timeoutMs, operationSignal, errorCode, errorLabel),
       }
@@ -113,6 +116,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       return getValuePageOperation(host, session, request, signal)
     }
     if (request.operation === 'pointer') return this.continuousPointer(session, request, signal)
+    if (request.operation === 'hover') return this.trustedHover(session, request, signal)
     const script = pageOperationScript(request)
     if (request.operation === 'drag') {
       return this.dispatchPointer(session, request.from, request.to, request.steps, signal)
@@ -145,6 +149,30 @@ export abstract class ProviderInteraction extends ProviderObservation {
     }
     return result
   }
+
+  /** Move the trusted pointer without pressing; Chromium routes the hover into OOPIFs itself. */
+  private async trustedHover(
+    session: BrowserSessionId,
+    request: { readonly x: number; readonly y: number },
+    signal?: AbortSignal,
+  ): Promise<BrowserExecuteResult> {
+    const x = Number(request.x)
+    const y = Number(request.y)
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) {
+      throw new BrowserError('browser: hover coordinates must be finite nonnegative viewport pixels', 'BROWSER_POINTER_INVALID')
+    }
+    const s = this.session(session)
+    const handle = await this.present(s, signal)
+    await this.markAgentInput(handle, 'mouse', signal)
+    await withTimeout(
+      handle.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 } satisfies CdpMouseParams),
+      PROVIDER_TIMEOUTS.interaction,
+      signal,
+      'browser: hover input timed out',
+    )
+    return { ok: true, value: { x, y } }
+  }
+
   /** Run one continuous trusted-pointer operation without falling back to synthetic page events. */
   private async continuousPointer(
     session: BrowserSessionId,
@@ -397,9 +425,15 @@ export abstract class ProviderInteraction extends ProviderObservation {
         return { ok: true, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
       `
       const script = this.buildTargetScript(request.target, locateMs, body)
+      if (request.target.frameTargetId !== undefined) await this.scrollCdpFrameIntoView(this.activeTab(s), request.target.frameTargetId)
       const out = await this.runTargetScript(this.activeTab(s), script, locateMs, signal, 'BROWSER_CLICK_FAILED', 'browser: click')
       x = Number(out.x)
       y = Number(out.y)
+      if (request.target.frameTargetId !== undefined) {
+        const offset = await this.cdpFrameOffset(this.activeTab(s), request.target.frameTargetId)
+        x += Math.round(offset.x)
+        y += Math.round(offset.y)
+      }
     } else {
       // Non-visual mode refuses coordinate clicks; semantic targets remain actionable.
       if (this.executionSource !== undefined && this.executionSource.live().preferences.vision.strategy === 'nonVisual') {
@@ -491,6 +525,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     signal?.throwIfAborted()
     const target = request.target
     const hasTarget = target !== undefined
+    let cursorPoint: { x: number; y: number } | undefined
     if (hasTarget) {
       const locateMs = PROVIDER_TIMEOUTS.lookup
       const script = this.buildTargetScript(target, locateMs, `
@@ -521,16 +556,40 @@ export abstract class ProviderInteraction extends ProviderObservation {
         return { ok: true }
       `)
       const locateTab = this.activeTab(s)
+      if (target.frameTargetId !== undefined) await this.scrollCdpFrameIntoView(locateTab, target.frameTargetId)
       const out = await this.runTargetScript(locateTab, script, locateMs, signal, 'BROWSER_TYPE_FAILED', 'browser: type')
-      const cursorPoint = scriptPoint(out)
+      cursorPoint = scriptPoint(out)
       if (cursorPoint !== undefined) this.showCursor(locateTab.handle, cursorPoint.x, cursorPoint.y, 'click', 'type', true)
     }
     const text = request.text
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     const handle = await this.present(s, signal)
     if (hasTarget) this.assertSameView(session, locateHandle, handle)
+    if (hasTarget && cursorPoint !== undefined) {
+      // OOPIF focus is hierarchical: JS focus() inside the child document does not reliably move
+      // the browser's input focus across the embedding boundary. Focus the located editable with
+      // the same trusted top-document mouse sequence a semantic click uses, then let Input.insertText
+      // follow Chromium's focused OOPIF naturally.
+      let focusX = cursorPoint.x
+      let focusY = cursorPoint.y
+      if (target?.frameTargetId !== undefined) {
+        const offset = await this.cdpFrameOffset(this.activeTab(s), target.frameTargetId)
+        focusX += Math.round(offset.x)
+        focusY += Math.round(offset.y)
+      }
+      try {
+        await this.markAgentInput(handle, 'mouse', signal)
+        await withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: focusX, y: focusY, buttons: 0 } satisfies CdpMouseParams), timeoutMs, signal, 'browser: type focus move timed out')
+        await withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x: focusX, y: focusY, button: 'left', buttons: 1, clickCount: 1 } satisfies CdpMouseParams), timeoutMs, signal, 'browser: type focus press timed out')
+        await withTimeout(handle.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x: focusX, y: focusY, button: 'left', buttons: 0, clickCount: 1 } satisfies CdpMouseParams), timeoutMs, signal, 'browser: type focus release timed out')
+      } catch (error) {
+        throw new BrowserError(`browser: type could not focus its target: ${String(error)}`, 'BROWSER_TYPE_NO_FOCUS', { cause: error })
+      }
+    }
     const focus = await withTimeout(
-      handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal),
+      target?.frameTargetId !== undefined
+        ? this.evaluateTargetExpression(this.activeTab(s), target, FOCUSED_EDITABLE_SCRIPT)
+        : handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal),
       PROVIDER_TIMEOUTS.lookup,
       signal,
       `browser: type focus check timed out after ${PROVIDER_TIMEOUTS.lookup}ms`,
@@ -578,7 +637,14 @@ export abstract class ProviderInteraction extends ProviderObservation {
     let actualValue: string | undefined
     let readbackMismatch: string | undefined
     try {
-      const afterFocus = await withTimeout(handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal), PROVIDER_TIMEOUTS.lookup, signal, 'browser: type readback timed out')
+      const afterFocus = await withTimeout(
+        target?.frameTargetId !== undefined
+          ? this.evaluateTargetExpression(this.activeTab(s), target, FOCUSED_EDITABLE_SCRIPT)
+          : handleSendEvaluate(handle, FOCUSED_EDITABLE_SCRIPT, signal),
+        PROVIDER_TIMEOUTS.lookup,
+        signal,
+        'browser: type readback timed out',
+      )
       const readback = afterFocus.ok ? afterFocus.value as { value?: unknown; valueLength?: unknown; sensitive?: unknown } | null : null
       if (afterFocus.ok) readbackVerified = verifyTypeReadback(focused as never, text, readback)
       if (readback?.sensitive !== true && typeof readback?.value === 'string') {
@@ -711,7 +777,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // miss says only `{"value":"Learn more"}` and the caller cannot tell that a
     // plain label was queried as a CSS selector.
     const resolvedSpec = { ...spec, by: spec.by ?? 'css' }
-    return (sliceMs, last) => `(async () => {
+    const targetScript = (sliceMs: number, last: boolean): string => `(async () => {
       ${DEEP_DOM_SOURCE}
       ${TARGET_RESOLUTION_SOURCE}
       const spec = ${JSON.stringify(resolvedSpec)}
@@ -746,6 +812,28 @@ export abstract class ProviderInteraction extends ProviderObservation {
         __point: { x: Math.round(__rect.x + __rect.width / 2), y: Math.round(__rect.y + __rect.height / 2) },
       }
     })()`
+    return Object.assign(targetScript, { target: resolvedSpec, body })
+  }
+  /** Evaluate one expression in the frame target an observation citation belongs to. */
+  private async evaluateTargetExpression(tab: Tab, target: BrowserElementTarget, expression: string): Promise<BrowserExecuteResult> {
+    const params = { expression, returnByValue: true, awaitPromise: true }
+    let result: Record<string, unknown>
+    try {
+      result = target.frameTargetId === undefined
+        ? await tab.handle.sendCommand('Runtime.evaluate', params)
+        : await this.sendCdpFrameCommand(tab, target.frameTargetId, 'Runtime.evaluate', params)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (target.frameTargetId !== undefined && /no target|target closed|session closed|detached|not attached/i.test(message)) {
+        throw new BrowserError('browser: target failed: stale_ref: frame target is no longer attached; capture a fresh snapshot/a11y', 'BROWSER_STALE_REF')
+      }
+      throw error
+    }
+    if (result.exceptionDetails !== undefined) {
+      const detail = result.exceptionDetails as { text?: string; exception?: { description?: string } }
+      return { ok: false, exception: detail.exception?.description ?? detail.text ?? 'unknown exception' }
+    }
+    return { ok: true, value: (result.result as { value?: unknown } | undefined)?.value ?? null }
   }
   /**
    * Shared evaluate wrapper for the target-based tools. Runs the in-page
@@ -764,10 +852,54 @@ export abstract class ProviderInteraction extends ProviderObservation {
     // the generic timeout hides the in-page reason (selector not found / malformed).
     const deadline = Date.now() + timeoutMs
     let value: { ok?: boolean; pending?: boolean; error?: string; errorClass?: string } | undefined
-    do {
+    if (script.target.backendNodeId !== undefined) {
+      const functionDeclaration = `async function() {
+        let el = this
+        if (!el || !el.isConnected) return { ok: false, error: 'stale_ref: target node is detached; capture a fresh snapshot/a11y', errorClass: 'stale_ref' }
+        const __result = await (async () => {${script.body}})()
+        const __rect = el.getBoundingClientRect()
+        return {
+          ...(typeof __result === 'object' && __result !== null ? __result : { ok: true }),
+          __point: { x: Math.round(__rect.x + __rect.width / 2), y: Math.round(__rect.y + __rect.height / 2) },
+        }
+      }`
+      try {
+        const command = async (method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => script.target.frameTargetId === undefined
+          ? await tab.handle.sendCommand(method, params)
+          : await this.sendCdpFrameCommand(tab, script.target.frameTargetId, method, params)
+        const resolved = await withTimeout(
+          command('DOM.resolveNode', { backendNodeId: script.target.backendNodeId }),
+          timeoutMs,
+          signal,
+          `${errorLabel} timed out after ${timeoutMs}ms`,
+        )
+        const object = resolved.object as { objectId?: unknown } | undefined
+        if (typeof object?.objectId !== 'string') throw new Error('node object unavailable')
+        const called = await withTimeout(
+          command('Runtime.callFunctionOn', {
+            objectId: object.objectId,
+            functionDeclaration,
+            awaitPromise: true,
+            returnByValue: true,
+            userGesture: true,
+          }),
+          timeoutMs,
+          signal,
+          `${errorLabel} timed out after ${timeoutMs}ms`,
+        )
+        if (called.exceptionDetails !== undefined) {
+          const detail = called.exceptionDetails as { text?: string; exception?: { description?: string } }
+          throw new BrowserError(`${errorLabel} failed: ${detail.exception?.description ?? detail.text ?? 'unknown exception'}`, errorCode)
+        }
+        value = (called.result as { value?: unknown } | undefined)?.value as typeof value
+      } catch (error) {
+        if (error instanceof BrowserError) throw error
+        throw new BrowserError(`${errorLabel} failed: stale_ref: backend node or frame session is no longer available; capture a fresh snapshot/a11y`, 'BROWSER_STALE_REF')
+      }
+    } else do {
       const { sliceMs, last } = pagePollSlice(deadline)
       const result = await withTimeout(
-        handleSendEvaluate(tab.handle, script(sliceMs, last)),
+        this.evaluateTargetExpression(tab, script.target, script(sliceMs, last)),
         Math.max(sliceMs, deadline - Date.now()) + TARGET_SCRIPT_GRACE_MS,
         signal,
         `${errorLabel} timed out after ${timeoutMs}ms`,

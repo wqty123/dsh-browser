@@ -327,7 +327,7 @@ const CDP_COMMAND_TIMEOUT_MS = 15_000
 /** The operation deadline belongs to the caller; the bridge only adds time for its own error reply. */
 const CDP_COMMAND_REPLY_GRACE_MS = 1_000
 
-async function dispatchCdp(guest, method, params) {
+async function dispatchCdp(guest, method, params, sessionId) {
   // Chromium's CDP keyboard handler can redirect a webview command to the embedder's
   // focused guest. Send text and keys to this exact guest instead, preserving OS focus.
   if (guest.getType() === 'webview') {
@@ -346,7 +346,7 @@ async function dispatchCdp(guest, method, params) {
     }
   }
   if (!guest.debugger.isAttached()) guest.debugger.attach('1.3')
-  return await guest.debugger.sendCommand(method, params ?? {})
+  return await guest.debugger.sendCommand(method, params ?? {}, sessionId)
 }
 
 async function answerCdp(id, method, running, deadline) {
@@ -369,14 +369,14 @@ async function answerCdp(id, method, running, deadline) {
   }
 }
 
-async function sendCdp(id, method, params, checkCurrent, deadline) {
+async function sendCdp(id, method, params, checkCurrent, deadline, sessionId) {
   const guest = guestById(id)
   if (guest === undefined || guest.isDestroyed()) throw new Error(`guest ${id} is not available`)
   // Runtime.terminateExecution is the recovery control plane, not another page operation.
   // Queueing it behind the execution it is meant to interrupt makes recovery impossible.
   if (method === 'Runtime.terminateExecution') {
     checkCurrent?.()
-    return await answerCdp(id, method, dispatchCdp(guest, method, params), deadline)
+    return await answerCdp(id, method, dispatchCdp(guest, method, params, sessionId), deadline)
   }
   let effect
   const execute = async () => {
@@ -386,7 +386,7 @@ async function sendCdp(id, method, params, checkCurrent, deadline) {
     if (Number.isFinite(deadline) && Date.now() >= deadline) {
       throw codedError('BROWSER_CDP_TIMEOUT', `cdp command ${method} on guest ${id} expired while queued and was not dispatched`)
     }
-    const running = dispatchCdp(current, method, params)
+    const running = dispatchCdp(current, method, params, sessionId)
     effect = running.catch(() => undefined)
     return await answerCdp(id, method, running, deadline)
   }
@@ -992,7 +992,7 @@ async function dispatch(request, checkCurrent, hooks) {
     return { ok: true, id: request.handle }
   }
   const guest = boundGuest(request.handle)
-  if (op === 'cdp') return { ok: true, result: await sendCdp(guest.id, String(request.method ?? ''), request.params, checkCurrent, request.deadline) }
+  if (op === 'cdp') return { ok: true, result: await sendCdp(guest.id, String(request.method ?? ''), request.params, checkCurrent, request.deadline, request.sessionId) }
   if (op === 'download') {
     const transfer = await downloadGuest(guest, request.url, request.savePath)
     return { ok: true, path: request.savePath, transfer }

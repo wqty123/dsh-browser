@@ -353,11 +353,48 @@ export async function handleSendEvaluate(
   return { ok: true, value: (result.result as { value?: unknown } | undefined)?.value ?? null }
 }
 
+/** One cross-origin OOPIF target discovered for a page. */
+export interface CdpFrameContext {
+  readonly targetId: string
+  readonly frameId: string
+  readonly url: string
+  readonly origin: string
+  readonly parentTargetId?: string
+  readonly parentFrameId?: string
+}
+
+interface CdpTargetInfoWire {
+  readonly targetId?: string
+  readonly type?: string
+  readonly url?: string
+  readonly parentId?: string
+  readonly parentFrameId?: string
+}
+
+interface CdpFrameTreeWire {
+  readonly frame?: { readonly id?: string; readonly url?: string; readonly parentId?: string }
+  readonly childFrames?: readonly CdpFrameTreeWire[]
+}
+
+function frameTreeEntries(tree: CdpFrameTreeWire | undefined, out: Array<{ id: string; url: string; parentId?: string }> = []): Array<{ id: string; url: string; parentId?: string }> {
+  if (tree?.frame?.id !== undefined) out.push({ id: tree.frame.id, url: tree.frame.url ?? '', ...tree.frame.parentId !== undefined ? { parentId: tree.frame.parentId } : {} })
+  for (const child of tree?.childFrames ?? []) frameTreeEntries(child, out)
+  return out
+}
+
+function urlOrigin(url: string): string {
+  try { return new URL(url).origin } catch { return '' }
+}
+
 export abstract class ProviderCore {
   readonly id = ELECTRON_BROWSER_PROVIDER_ID
   get carrierName(): string { return this.host.carrierName ?? this.id }
 
   protected readonly sessions = new Map<BrowserSessionId, Session>()
+  /** Flattened CDP child attachments for OOPIF targets, keyed by frame target id per view. */
+  private readonly cdpFrameAttachments = new WeakMap<ElectronViewHandle, Map<string, Promise<string>>>()
+  /** Views for which flattened OOPIF auto-attach was requested successfully or failed already. */
+  private readonly cdpFrameAutoAttachConfigured = new WeakSet<ElectronViewHandle>()
   /** CDP pointer presses split across fixed operations, keyed by the session that owns the view. */
   protected readonly heldPointers = new Map<BrowserSessionId, { readonly handle: ElectronViewHandle; x: number; y: number; epoch?: unknown }>()
   protected carrierLaunchError: unknown
@@ -447,6 +484,200 @@ export abstract class ProviderCore {
     // clean one instead of driving a page nobody can see.
     this.host.onViewClosed?.(windowId => { if (!this.disposed) void this.handleViewClosed(windowId) })
     this.startReferenceEntryPump()
+  }
+
+  /**
+   * Discover cross-origin iframe targets belonging to one page. `Page.getFrameTree` is the
+   * authority for ordinary frame identity but omits cross-origin descendants below an OOPIF,
+   * so `Target.getTargets` supplies the flattened process targets. Carriers whose debugger
+   * does not expose the Target domain simply return an empty list and keep the historical
+   * same-origin behavior.
+   */
+  protected async cdpFrameContexts(tab: Tab): Promise<readonly CdpFrameContext[]> {
+    let treeAnswer: Record<string, unknown>
+    let targetsAnswer: Record<string, unknown>
+    if (!this.cdpFrameAutoAttachConfigured.has(tab.handle)) {
+      this.cdpFrameAutoAttachConfigured.add(tab.handle)
+      // Flattened auto-attach makes OOPIF lifecycles visible to the browser target. Explicit
+      // `Target.attachToTarget` below remains the command channel: it is idempotent enough for
+      // lazy use and gives this provider the session id synchronously instead of depending on
+      // transport-specific event delivery.
+      void tab.handle.sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, { present: false, initialize: false }).catch(() => undefined)
+    }
+    try {
+      treeAnswer = await tab.handle.sendCommand('Page.getFrameTree', {}, { present: false, initialize: false })
+      targetsAnswer = await tab.handle.sendCommand('Target.getTargets', {}, { present: false, initialize: false })
+    } catch {
+      return []
+    }
+    const entries = frameTreeEntries(treeAnswer.frameTree as CdpFrameTreeWire | undefined)
+    if (entries.length === 0) return []
+    const root = entries[0]
+    const frameUrl = new Map(entries.map(entry => [entry.id, entry.url]))
+    const targetInfos = Array.isArray(targetsAnswer.targetInfos) ? targetsAnswer.targetInfos as CdpTargetInfoWire[] : []
+    const byTarget = new Map(targetInfos.filter(info => typeof info.targetId === 'string').map(info => [String(info.targetId), info]))
+    const belongsToPage = (info: CdpTargetInfoWire): boolean => {
+      let parent = info.parentId
+      for (let depth = 0; parent !== undefined && depth < 20; depth += 1) {
+        if (parent === root.id) return true
+        parent = byTarget.get(parent)?.parentId
+      }
+      return false
+    }
+    const out: CdpFrameContext[] = []
+    for (const info of targetInfos) {
+      if (info.type !== 'iframe' || typeof info.targetId !== 'string' || !belongsToPage(info)) continue
+      const frameId = info.targetId
+      const url = typeof info.url === 'string' ? info.url : ''
+      if (url === '' || url === 'about:blank') continue
+      const parentTarget = info.parentId !== undefined ? byTarget.get(info.parentId) : undefined
+      const parentUrl = parentTarget?.url ?? (info.parentFrameId !== undefined ? frameUrl.get(info.parentFrameId) : undefined) ?? root.url
+      const origin = urlOrigin(url)
+      if (origin !== '' && urlOrigin(parentUrl) === origin) continue
+      out.push({
+        targetId: info.targetId,
+        frameId,
+        url,
+        origin,
+        ...info.parentId !== undefined ? { parentTargetId: info.parentId } : {},
+        ...info.parentFrameId !== undefined ? { parentFrameId: info.parentFrameId } : {},
+      })
+    }
+    const attachments = this.cdpFrameAttachments.get(tab.handle)
+    if (attachments !== undefined) {
+      const live = new Set(out.map(context => context.targetId))
+      for (const targetId of attachments.keys()) if (!live.has(targetId)) attachments.delete(targetId)
+    }
+    return out
+  }
+
+  /** Attach one flattened OOPIF session, joining concurrent attach calls and forgetting failures. */
+  protected async attachCdpFrame(tab: Tab, targetId: string): Promise<string> {
+    let byTarget = this.cdpFrameAttachments.get(tab.handle)
+    if (byTarget === undefined) {
+      byTarget = new Map()
+      this.cdpFrameAttachments.set(tab.handle, byTarget)
+    }
+    const existing = byTarget.get(targetId)
+    if (existing !== undefined) return await existing
+    const attaching = tab.handle.sendCommand('Target.attachToTarget', { targetId, flatten: true }, { present: false, initialize: false })
+      .then(answer => {
+        const sessionId = typeof answer.sessionId === 'string' ? answer.sessionId : ''
+        if (sessionId === '') throw new Error('Target.attachToTarget returned no sessionId')
+        return sessionId
+      })
+    byTarget.set(targetId, attaching)
+    try {
+      return await attaching
+    } catch (error) {
+      if (byTarget.get(targetId) === attaching) byTarget.delete(targetId)
+      throw error
+    }
+  }
+
+  /**
+   * Send a command to a flattened OOPIF session. A stale cached session is re-attached once;
+   * transport failures for non-CDP carriers propagate to the caller's graceful fallback.
+   */
+  protected async sendCdpFrameCommand(tab: Tab, targetId: string, method: string, params?: Record<string, unknown>, options?: CommandOptions): Promise<Record<string, unknown>> {
+    let sessionId = await this.attachCdpFrame(tab, targetId)
+    const send = async (): Promise<Record<string, unknown>> => await tab.handle.sendCommand(method, params, { ...options, sessionId })
+    try {
+      return await send()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!/session.*not found|No session with given id/i.test(message)) throw error
+      this.cdpFrameAttachments.get(tab.handle)?.delete(targetId)
+      sessionId = await this.attachCdpFrame(tab, targetId)
+      return await send()
+    }
+  }
+
+  /**
+   * Scroll the visible owner `<iframe>` chain into the top viewport, parent first. Child-frame
+   * scripts cannot cross their embedding boundary, so this uses the containing renderer's session.
+   */
+  protected async scrollCdpFrameIntoView(tab: Tab, targetId: string, depth = 0): Promise<void> {
+    if (depth > 10) return
+    const contexts = await this.cdpFrameContexts(tab)
+    const context = contexts.find(candidate => candidate.targetId === targetId)
+    if (context === undefined) throw new BrowserError('browser: frame target detached', 'BROWSER_STALE_REF')
+    const ownerTarget = context.parentTargetId !== undefined && contexts.some(candidate => candidate.targetId === context.parentTargetId)
+      ? context.parentTargetId
+      : undefined
+    if (ownerTarget !== undefined) await this.scrollCdpFrameIntoView(tab, ownerTarget, depth + 1)
+    const send = async (method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => ownerTarget === undefined
+      ? await tab.handle.sendCommand(method, params, { present: false, initialize: false })
+      : await this.sendCdpFrameCommand(tab, ownerTarget, method, params, { present: false, initialize: false })
+    const owner = await send('DOM.getFrameOwner', { frameId: context.frameId })
+    const backendNodeId = Number(owner.backendNodeId)
+    if (!Number.isFinite(backendNodeId)) return
+    const resolved = await send('DOM.resolveNode', { backendNodeId })
+    const objectId = (resolved.object as { objectId?: unknown } | undefined)?.objectId
+    if (typeof objectId !== 'string') return
+    await send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration: 'function() { this.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }) }',
+      returnByValue: true,
+    })
+  }
+
+  /**
+   * Measure the cumulative top-document viewport offset of one OOPIF target. `DOM.getFrameOwner`
+   * resolves the owner element in the immediate containing renderer, and `DOM.getBoxModel` gives
+   * its box in that renderer's viewport coordinates; nested OOPIFs compose recursively.
+   */
+  protected async cdpFrameOffset(tab: Tab, targetId: string, depth = 0): Promise<{ x: number; y: number; width: number; height: number; clipX?: number; clipY?: number; clipWidth?: number; clipHeight?: number }> {
+    if (depth > 10) throw new Error('cdp frame ancestry cycle')
+    const contexts = await this.cdpFrameContexts(tab)
+    const context = contexts.find(candidate => candidate.targetId === targetId)
+    if (context === undefined) throw new BrowserError('browser: frame target detached', 'BROWSER_STALE_REF')
+    const ownerTarget = context.parentTargetId !== undefined && contexts.some(candidate => candidate.targetId === context.parentTargetId)
+      ? context.parentTargetId
+      : undefined
+    const ownerAnswer = ownerTarget === undefined
+      ? await tab.handle.sendCommand('DOM.getFrameOwner', { frameId: context.frameId }, { present: false, initialize: false })
+      : await this.sendCdpFrameCommand(tab, ownerTarget, 'DOM.getFrameOwner', { frameId: context.frameId }, { present: false, initialize: false })
+    const backendNodeId = Number(ownerAnswer.backendNodeId)
+    if (!Number.isFinite(backendNodeId)) throw new BrowserError('browser: frame owner unavailable', 'BROWSER_STALE_REF')
+    const sendBox = async (): Promise<Record<string, unknown>> => ownerTarget === undefined
+      ? await tab.handle.sendCommand('DOM.getBoxModel', { backendNodeId }, { present: false, initialize: false })
+      : await this.sendCdpFrameCommand(tab, ownerTarget, 'DOM.getBoxModel', { backendNodeId }, { present: false, initialize: false })
+    const boxAnswer = await sendBox()
+    const model = boxAnswer.model as { content?: unknown } | undefined
+    const content = Array.isArray(model?.content) ? model.content as number[] : []
+    if (content.length < 8) throw new BrowserError('browser: frame owner has no box', 'BROWSER_STALE_REF')
+    const xs = [content[0], content[2], content[4], content[6]].filter(Number.isFinite)
+    const ys = [content[1], content[3], content[5], content[7]].filter(Number.isFinite)
+    if (xs.length < 4 || ys.length < 4) throw new BrowserError('browser: frame owner box invalid', 'BROWSER_STALE_REF')
+    const local = {
+      x: Math.min(...xs),
+      y: Math.min(...ys),
+      width: Math.max(...xs) - Math.min(...xs),
+      height: Math.max(...ys) - Math.min(...ys),
+    }
+    if (ownerTarget === undefined) return { ...local, clipX: local.x, clipY: local.y, clipWidth: local.width, clipHeight: local.height }
+    const parent = await this.cdpFrameOffset(tab, ownerTarget, depth + 1)
+    const x = local.x + parent.x
+    const y = local.y + parent.y
+    const parentClipX = parent.clipX ?? parent.x
+    const parentClipY = parent.clipY ?? parent.y
+    const parentClipWidth = parent.clipWidth ?? parent.width
+    const parentClipHeight = parent.clipHeight ?? parent.height
+    const clipLeft = Math.max(x, parentClipX)
+    const clipTop = Math.max(y, parentClipY)
+    const clipRight = Math.min(x + local.width, parentClipX + parentClipWidth)
+    const clipBottom = Math.min(y + local.height, parentClipY + parentClipHeight)
+    return {
+      x,
+      y,
+      width: local.width,
+      height: local.height,
+      clipX: clipLeft,
+      clipY: clipTop,
+      clipWidth: Math.max(0, clipRight - clipLeft),
+      clipHeight: Math.max(0, clipBottom - clipTop),
+    }
   }
 
   /**

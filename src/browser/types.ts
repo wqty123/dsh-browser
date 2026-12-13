@@ -106,6 +106,16 @@ export interface BrowserElementTarget {
   readonly index?: number
   /** Internal observation citation: index of the document/shadow root captured with the selector. */
   readonly rootIndex?: number
+  /** Internal CDP frame target containing this element, when it crosses an OOPIF boundary. */
+  readonly frameTargetId?: string
+  /** Internal CDP frame id for diagnostics/staleness evidence. */
+  readonly frameId?: string
+  /** Internal exact frame origin for evidence; never used as an authorization boundary. */
+  readonly frameOrigin?: string
+  /** Internal CDP backend node id for closed-shadow nodes that JavaScript cannot resolve. */
+  readonly backendNodeId?: number
+  /** Internal marker for a node collected inside a closed shadow root. */
+  readonly closedShadow?: boolean
 }
 
 /** Set the value of one input/textarea/select/contenteditable. */
@@ -518,6 +528,7 @@ export type BrowserPageOperationRequest =
   | { readonly operation: 'fetch'; readonly url: string; readonly init: { readonly method?: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string; readonly timeoutMs?: number; readonly maxBytes?: number; readonly redirect?: 'follow' | 'error' } }
   | { readonly operation: 'drag'; readonly from: { x: number; y: number }; readonly to: { x: number; y: number }; readonly steps: number }
   | { readonly operation: 'pointer'; readonly action: 'down' | 'move' | 'up'; readonly x?: number; readonly y?: number }
+  | { readonly operation: 'hover'; readonly x: number; readonly y: number }
   | { readonly operation: 'upload'; readonly target: { by: 'css' | 'text' | 'xpath'; value: string }; readonly file: { name: string; mime: string; base64: string } }
   | ({ readonly operation: 'scrape' } & BrowserScrapeRequest)
   | ({ readonly operation: 'content' } & BrowserContentRequest)
@@ -572,6 +583,24 @@ export interface BrowserSnapshotElement {
   readonly frame?: boolean
   /** Internal observation citation: deep-DOM root index that owns selector. Not model-facing output. */
   readonly rootIndex?: number
+  /** Internal CDP target id for a cross-origin frame element. */
+  readonly frameTargetId?: string
+  /** Internal CDP frame id for a cross-origin frame element. */
+  readonly frameId?: string
+  /** Internal exact origin of the frame document. */
+  readonly frameOrigin?: string
+  /** Internal CDP backend node id for a closed-shadow element. */
+  readonly backendNodeId?: number
+  /** Internal marker for an element inside a closed shadow root. */
+  readonly closedShadow?: boolean
+  /** Internal viewport priority evidence used when frame observations are merged. */
+  readonly observationPosition?: 'above fold' | 'below fold' | 'in viewport'
+  readonly observationInView?: boolean
+  readonly observationNear?: boolean
+  readonly observationLandmark?: string
+  readonly observationChrome?: boolean
+  readonly observationWidth?: number
+  readonly observationHeight?: number
 }
 
 /** Bounded scope for the fixed snapshot operation. */
@@ -681,6 +710,24 @@ export interface BrowserA11yNode {
   readonly frame?: boolean
   /** Internal observation citation: deep-DOM root index that owns selector. Not model-facing output. */
   readonly rootIndex?: number
+  /** Internal CDP target id for a cross-origin frame node. */
+  readonly frameTargetId?: string
+  /** Internal CDP frame id for a cross-origin frame node. */
+  readonly frameId?: string
+  /** Internal exact origin of the frame document. */
+  readonly frameOrigin?: string
+  /** Internal CDP backend node id for a closed-shadow node. */
+  readonly backendNodeId?: number
+  /** Internal marker for a node inside a closed shadow root. */
+  readonly closedShadow?: boolean
+  /** Internal viewport priority evidence used when frame observations are merged. */
+  readonly observationPosition?: 'above fold' | 'below fold' | 'in viewport'
+  readonly observationInView?: boolean
+  readonly observationNear?: boolean
+  readonly observationLandmark?: string
+  readonly observationChrome?: boolean
+  readonly observationWidth?: number
+  readonly observationHeight?: number
 }
 
 /** A11y tree request: what to include, where to look, and how many nodes to return. */

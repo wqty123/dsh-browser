@@ -8,7 +8,7 @@ import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, executi
 import { effectProperties, pageFingerprint, effectText, mutationReceipt, receiptUrl, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
 import { executeDownloadHandoff, planDownloadHandoff } from './download-handoff.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { resolveTargetRef } from './refs.ts'
+import { resolveTargetRef, targetInternalFields } from './refs.ts'
 import { interactionEffect } from './interaction-effect.ts'
 import { codedError } from './errors.ts'
 import { inputTool } from './tools-input.ts'
@@ -187,7 +187,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
           target: {
             by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
             value: target.value,
-            ...index !== undefined ? { index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
+            ...index !== undefined ? { index } : {}, ...targetInternalFields(target),
           },
         }, exec.signal)
       } else {
@@ -294,7 +294,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         target: {
           by: (target.by === 'text' || target.by === 'xpath' ? target.by : 'css') as 'css' | 'text' | 'xpath',
           value: target.value,
-          ...target.index !== undefined ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {},
+          ...target.index !== undefined ? { index: target.index } : {}, ...targetInternalFields(target),
         },
       }, exec.signal)
       return {
@@ -580,6 +580,13 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const target = await resolveTargetRef(browser as never, state, taskKey(exec), session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown }, exec.signal, 'dsh_browser_hover')
       const by = target?.by === 'css' || target?.by === 'xpath' || target?.by === 'text' ? target.by : 'css'
       if (target === undefined || typeof target.value !== 'string' || target.value === '') throw new Error('dsh_browser_hover: target.value is required unless target.ref cites a snapshot/a11y element')
+      if ((target.frameTargetId !== undefined || target.backendNodeId !== undefined) && typeof target.x === 'number' && typeof target.y === 'number') {
+        const direct = await browser.pageOperation(session, { operation: 'hover', x: target.x, y: target.y }, exec.signal)
+        if (direct.ok !== true) throw new Error(`dsh_browser_hover: ${direct.exception}`)
+        await pause(Math.min(args.settleMs ?? 150, 2_000))
+        const atDirect: ProbeRow = { x: target.x, y: target.y, described: target.value }
+        return { hovered: true, at: atDirect, ...await interactionEffect(browser, state, exec, session, before, { action: 'hover', target }, exec.signal) }
+      }
       await installProbe(browser, session, exec.signal)
       const where = await probe<{ x?: number; y?: number; described?: string; error?: string } | null>(browser, session, 'find', [{ [by]: target.value, ...typeof target.index === 'number' ? { index: target.index } : {}, ...target.rootIndex !== undefined ? { rootIndex: target.rootIndex } : {} }, true], exec.signal)
       if (typeof where?.error === 'string') throw new Error(where.error)
