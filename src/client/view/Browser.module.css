@@ -5,11 +5,14 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  min-width: 0;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-base);
 }
 
 .toolbar {
+  position: relative;
+  z-index: 40;
   display: flex;
   flex: 0 0 auto;
   gap: 4px;
@@ -105,19 +108,22 @@
 }
 
 .overflowWrap {
-  position: relative;
   flex: 0 0 auto;
 }
 
-.overflowMenu {
+.overflowMenu,
+.accountMenu {
   position: absolute;
-  z-index: 30;
+  z-index: 50;
   top: calc(100% + 4px);
-  right: 0;
+  right: 6px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 220px;
+  box-sizing: border-box;
+  width: min(260px, calc(100% - 12px));
+  max-height: min(280px, 60vh);
+  overflow-y: auto;
   padding: 8px;
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-xxs-12);
@@ -126,6 +132,44 @@
   border-radius: var(--dsw-radius-md);
   box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
 }
+
+.accountWrap {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.accountMenu { gap: 2px; padding: 4px; }
+
+.accountHeading {
+  padding: 7px 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+}
+
+.accountOption {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.accountOption:hover,
+.accountOption:focus-visible,
+.accountOption[aria-checked='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.accountCheck { flex: 0 0 14px; }
+.accountName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .zoomRow {
   display: flex;
@@ -169,6 +213,8 @@
 
 .popupBanner,
 .findBar {
+  position: relative;
+  z-index: 30;
   flex: 0 0 auto;
   margin: 4px 8px 0;
   display: flex;
@@ -188,6 +234,11 @@
   align-self: flex-end;
   width: min(320px, calc(100% - 16px));
 }
+
+.popupBanner { flex-wrap: wrap; }
+.popupBanner .popupText { flex-basis: 100%; }
+.popupBanner button { flex: 0 0 auto; }
+.findBar button { flex: 0 0 26px; padding: 0; height: 26px; }
 
 .popupText {
   flex: 1 1 auto;
@@ -219,11 +270,12 @@
 .loadProgress {
   position: absolute;
   z-index: 20;
-  top: -2px;
+  top: 0;
   left: 0;
   width: 100%;
   height: 2px;
   overflow: hidden;
+  pointer-events: none;
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent);
 }
 

@@ -91,6 +91,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
   const hintGroups = input => [
     [input.name, input.id].map(normalizeHint).filter(hint => hint !== ''),
     [input.placeholder, input.getAttribute('aria-label')].map(normalizeHint).filter(hint => hint !== ''),
+    [...(input.labels || []), ...String(input.getAttribute('aria-labelledby') || '').split(/\\s+/).slice(0, 8).map(id => document.getElementById(id))]
+      .filter(label => label && visible(label)).map(label => normalizeHint(String(label.textContent || '').slice(0, 200))),
   ];
   const autocompleteTokens = input => String(input.autocomplete || '').toLowerCase().split(/[\\s,]+/).filter(Boolean);
   const usableText = input => {
@@ -228,6 +230,27 @@ function embeddedSource(options: AutofillInpageOptions): string {
   let hostNode;
   let shadow;
   let listNode;
+  let boxNode;
+  let countNode;
+  const svgIcon = kind => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.5');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const shape = document.createElementNS(ns, kind === 'ring' ? 'circle' : 'path');
+    if (kind === 'ring') {
+      shape.setAttribute('cx', '12'); shape.setAttribute('cy', '12'); shape.setAttribute('r', '10');
+    } else shape.setAttribute('d', kind === 'trash' ? 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7'
+      : kind === 'shield' ? 'M12 2l8 4v6c0 5-8 10-8 10S4 17 4 12V6l8-4Zm-3 9h6v6H9v-6Zm1 0V9a2 2 0 0 1 4 0v2'
+        : 'M14 13a6 6 0 1 0-3-3l-9 9v3h3l2-2v-2h2v-2h2l3-3Z');
+    svg.appendChild(shape);
+    return svg;
+  };
   const ui = () => {
     if (hostNode !== undefined && document.documentElement.contains(hostNode)) return { hostNode, shadow, listNode };
     hostNode = document.createElement('div');
@@ -235,21 +258,32 @@ function embeddedSource(options: AutofillInpageOptions): string {
     hostNode.style.cssText = 'position:fixed;z-index:2147483647;display:none;';
     shadow = hostNode.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
-    style.textContent = '.box{font:13px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;background:#fff;color:#1f2328;border:1px solid rgba(31,35,40,.18);border-radius:8px;box-shadow:0 8px 24px rgba(31,35,40,.22);min-width:220px;max-width:340px;overflow:hidden;padding:4px}'
-      + '.row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
-      + '.row.active,.row:hover{background:#eef2f7}'
+    style.textContent = ':host{all:initial;color-scheme:light dark}.box{box-sizing:border-box;display:flex;flex-direction:column;font:13px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;background:#fff;color:#202124;border:1px solid #d6d8de;border-radius:8px;box-shadow:0 4px 12px #1f232826,0 12px 28px #1f232814;width:100%;max-height:280px;overflow:hidden}'
+      + '.header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:9px 12px;background:#f7f8fa;border-bottom:1px solid #e3e4e8;font-size:12px;font-weight:600}.count{flex:none;border:1px solid #d6d8de;border-radius:12px;padding:1px 6px;color:#656a74;font-size:10px;font-weight:400;font-variant-numeric:tabular-nums}'
+      + '.list{overflow-y:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin}.row{display:flex;align-items:center;gap:10px;min-height:48px;box-sizing:border-box;padding:9px 12px;border-bottom:1px solid #ebecf0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row:last-child{border-bottom:0}'
+      + '.row.active,.row:hover{background:#f0f1f4}'
       + '.main{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}'
-      + '.sub{display:block;font-size:11px;color:#6a737d;overflow:hidden;text-overflow:ellipsis}'
+      + '.sub{display:block;font-size:11px;color:#747982;overflow:hidden;text-overflow:ellipsis}.icon{width:16px;height:16px;flex:none;color:#747982}'
       + '.tag{font-size:10px;color:#57606a;border:1px solid #d0d7de;border-radius:8px;padding:0 6px;flex:none}'
-      + '.remove{border:0;background:transparent;color:#6a737d;cursor:pointer;font:14px/1 inherit;padding:2px 4px;flex:none}'
-      + '.remove:hover{color:#cf222e}'
-      + '.code{font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:1px}'
-      + '@media (prefers-color-scheme:dark){.box{background:#22252a;color:#e6e8eb;border-color:rgba(240,242,245,.2)}.row.active,.row:hover{background:#31363d}.sub{color:#9aa4b0}.tag{color:#9aa4b0;border-color:#474c54}.remove{color:#9aa4b0}.remove:hover{color:#f47067}}';
+      + '.remove{display:flex;align-items:center;justify-content:center;width:24px;height:26px;border:0;border-radius:4px;background:transparent;color:#747982;cursor:pointer;padding:0;flex:none}.remove:hover{background:#e3e4e8;color:#202124}.remove svg{width:16px;height:16px}'
+      + '.code{font-variant-numeric:tabular-nums;font-weight:600;font-size:17px;letter-spacing:1px}.timer{position:relative;display:grid;place-items:center;width:30px;height:30px;flex:none;color:#747982;font-size:9px;font-variant-numeric:tabular-nums}.timer svg{position:absolute;inset:0;width:30px;height:30px;transform:rotate(-90deg)}'
+      + '@media (prefers-color-scheme:dark){.box{background:#202226;color:#f0f1f3;border-color:#41434b;box-shadow:0 4px 12px #0005,0 12px 28px #0003}.header{background:#25272c;border-color:#3a3c43}.count{border-color:#41434b;color:#a7abb4}.row{border-color:#383a41}.row.active,.row:hover{background:#2d3036}.sub,.icon,.timer{color:#a7abb4}.tag{color:#a7abb4;border-color:#474c54}.remove{color:#a7abb4}.remove:hover{background:#383a41;color:#f0f1f3}}';
     shadow.appendChild(style);
+    boxNode = document.createElement('div');
+    boxNode.className = 'box';
+    const header = document.createElement('div');
+    header.className = 'header';
+    header.textContent = 'Saved Accounts & Keys';
+    countNode = document.createElement('span');
+    countNode.className = 'count';
+    header.appendChild(countNode);
+    boxNode.appendChild(header);
     listNode = document.createElement('div');
-    listNode.className = 'box';
+    listNode.className = 'list';
     listNode.setAttribute('role', 'listbox');
-    shadow.appendChild(listNode);
+    listNode.setAttribute('aria-label', 'Autofill suggestions');
+    boxNode.appendChild(listNode);
+    shadow.appendChild(boxNode);
     (document.documentElement || document.body || document).appendChild(hostNode);
     return { hostNode, shadow, listNode };
   };
@@ -259,9 +293,21 @@ function embeddedSource(options: AutofillInpageOptions): string {
     if (!dropdown.open || dropdown.input === undefined) return;
     const rect = dropdown.input.getBoundingClientRect();
     const parts = ui();
-    const top = Math.min(window.innerHeight - 8, rect.bottom + 4);
-    parts.hostNode.style.top = top + 'px';
-    parts.hostNode.style.left = Math.max(4, Math.min(window.innerWidth - 240, rect.left)) + 'px';
+    const viewport = window.visualViewport;
+    const left = viewport ? viewport.offsetLeft : 0;
+    const top = viewport ? viewport.offsetTop : 0;
+    const width = viewport ? viewport.width : window.innerWidth;
+    const height = viewport ? viewport.height : window.innerHeight;
+    parts.hostNode.style.width = Math.max(0, Math.min(340, width - 8)) + 'px';
+    boxNode.style.maxHeight = '280px';
+    const below = Math.max(0, top + height - rect.bottom - 8);
+    const above = Math.max(0, rect.top - top - 8);
+    const naturalHeight = parts.hostNode.getBoundingClientRect().height;
+    const upward = naturalHeight > below && above > below;
+    boxNode.style.maxHeight = Math.min(280, upward ? above : below) + 'px';
+    const bounds = parts.hostNode.getBoundingClientRect();
+    parts.hostNode.style.top = Math.max(top + 4, Math.min(top + height - bounds.height - 4, upward ? rect.top - bounds.height - 4 : rect.bottom + 4)) + 'px';
+    parts.hostNode.style.left = Math.max(left + 4, Math.min(left + width - bounds.width - 4, rect.left)) + 'px';
   };
   const closeDropdown = () => {
     dropdown.open = false;
@@ -274,11 +320,16 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
   const render = () => {
     const parts = ui();
+    countNode.textContent = String(dropdown.allItems.filter(item => item.sort !== 'generate').length) + ' saved';
     parts.listNode.textContent = '';
     dropdown.items.forEach((item, positionIndex) => {
       const row = document.createElement('div');
       row.className = 'row' + (positionIndex === dropdown.index ? ' active' : '');
       row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(positionIndex === dropdown.index));
+      const icon = svgIcon(item.sort === 'totp' ? 'shield' : 'key');
+      icon.setAttribute('class', 'icon');
+      row.appendChild(icon);
       const main = document.createElement('div');
       main.className = 'main';
       if (item.sort === 'account') {
@@ -291,11 +342,23 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const code = document.createElement('span');
         code.className = 'code';
         code.textContent = item.code;
-        main.appendChild(code);
+        main.textContent = 'One-time password';
         const sub = document.createElement('span');
         sub.className = 'sub';
-        sub.textContent = item.username + ' · ' + String(item.remaining) + 's';
+        sub.textContent = item.username;
         main.appendChild(sub);
+        row.appendChild(main);
+        row.appendChild(code);
+        const timer = document.createElement('span');
+        timer.className = 'timer';
+        timer.textContent = String(Math.max(0, item.remaining)) + 's';
+        timer.setAttribute('aria-label', String(Math.max(0, item.remaining)) + ' seconds remaining');
+        const ring = svgIcon('ring');
+        const progress = ring.querySelector('circle');
+        progress.setAttribute('stroke-dasharray', '63');
+        progress.setAttribute('stroke-dashoffset', String(63 * (1 - Math.min(1, Math.max(0, item.remaining) / item.period))));
+        timer.appendChild(ring);
+        row.appendChild(timer);
       } else if (item.sort === 'profile') {
         main.textContent = item.value;
       } else {
@@ -307,12 +370,12 @@ function embeddedSource(options: AutofillInpageOptions): string {
           main.appendChild(sub);
         }
       }
-      row.appendChild(main);
+      if (item.sort !== 'totp') row.appendChild(main);
       if (item.sort === 'profile') {
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'remove';
-        remove.textContent = '×';
+        remove.appendChild(svgIcon('trash'));
         remove.setAttribute('aria-label', 'Remove autofill suggestion');
         remove.addEventListener('mousedown', event => {
           if (event.isTrusted === false) return;
@@ -338,6 +401,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
       });
       parts.listNode.appendChild(row);
     });
+    const active = parts.listNode.children[dropdown.index];
+    if (active) active.scrollIntoView({ block: 'nearest' });
   };
   const syncProfileFilter = () => {
     if (dropdown.kind !== 'profile' || dropdown.input === undefined) return;
@@ -477,7 +542,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const input = consumeQueryInput(data);
         if (input === undefined || input !== dropdown.input || !document.contains(input)) return;
         if (typeof data.code !== 'string' || data.code === '') { closeDropdown(); return; }
-        openDropdown(input, 'otp', [{ sort: 'totp', code: data.code, username: String(data.username || ''), remaining: Number(data.remaining) || 0 }], Number(data.requestId) || 0);
+        openDropdown(input, 'otp', [{ sort: 'totp', code: data.code, username: String(data.username || ''), remaining: Number(data.remaining) || 0, period: Math.max(1, Number(data.period) || 30) }], Number(data.requestId) || 0);
         return;
       }
       if (data.kind === 'profile') {
@@ -646,6 +711,10 @@ function embeddedSource(options: AutofillInpageOptions): string {
   }, true);
   document.addEventListener('scroll', () => { if (dropdown.open) position(); }, true);
   window.addEventListener('resize', () => { if (dropdown.open) position(); });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => { if (dropdown.open) position(); });
+    window.visualViewport.addEventListener('scroll', () => { if (dropdown.open) position(); });
+  }
 
   /* ---------- TOTP countdown refresh ---------- */
   interval(() => {

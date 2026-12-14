@@ -38,6 +38,14 @@ import { BROWSER_POPUP_EVENT, BROWSER_SHORTCUT_EVENT, type BrowserPopupEventDeta
 
 const EMPTY_FRAME = emptyBrowserFrame()
 
+function ChromeIcon({ kind }: { readonly kind: 'key' | 'stop' | 'more' }): ReactNode {
+  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {kind === 'key' ? <><circle cx="15.5" cy="8.5" r="5" /><path d="m12 12-9 9H1v-4l9-9M5 17l2 2" /></>
+      : kind === 'stop' ? <rect x="5" y="5" width="14" height="14" rx="2" />
+        : <><circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="12" cy="19" r="1" /></>}
+  </svg>
+}
+
 
 function fillLoginScript(username: string, password: string, expectedOrigin: string): string {
   return `(() => {
@@ -370,9 +378,23 @@ function PasswordFillControl(props: {
   const { owner, pageId, nativePageId, url, t } = props
   const [matches, setMatches] = useState<readonly CredentialMeta[]>([])
   const [selected, setSelected] = useState('')
+  const [accountOpen, setAccountOpen] = useState(false)
+  const accountRef = useRef<HTMLDivElement>(null)
+  const accountButtonRef = useRef<HTMLButtonElement>(null)
+  const accountId = useId()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [vaultRevision, setVaultRevision] = useState(0)
+  useEffect(() => { setAccountOpen(false) }, [owner, pageId, nativePageId, url, vaultRevision])
+  useEffect(() => {
+    if (!accountOpen) return
+    const outside = (event: PointerEvent): void => {
+      if (event.target instanceof Node && !accountRef.current?.contains(event.target)) setAccountOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    accountRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus()
+    return () => { document.removeEventListener('pointerdown', outside) }
+  }, [accountOpen])
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return undefined
     const channel = new BroadcastChannel('dsh-browser:credentials-changed')
@@ -398,13 +420,13 @@ function PasswordFillControl(props: {
   }, [owner, pageId, nativePageId, url, vaultRevision])
   if ((pageId === undefined && nativePageId === undefined) || url === undefined || matches.length === 0) return null
 
-  const fill = async (): Promise<void> => {
+  const fill = async (id = selected): Promise<void> => {
     if (busy) return
     setBusy(true)
     setFailed(false)
     const lifetime = new AbortController()
     try {
-      const credentialMeta = matches.find(item => item.id === selected) ?? matches[0]
+      const credentialMeta = matches.find(item => item.id === id) ?? matches[0]
       const origin = new URL(url).origin
       const prepare = await fetch(CREDENTIALS_ROUTE, {
         method: 'POST',
@@ -445,14 +467,33 @@ function PasswordFillControl(props: {
   }
 
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-      {matches.length > 1 && <select aria-label={t('password.fill')} value={selected} onChange={event => { setSelected(event.currentTarget.value) }} style={{ maxWidth: 120, font: 'inherit' }}>
-        {matches.map(item => <option key={item.id} value={item.id}>{item.username}</option>)}
-      </select>}
-      <button type="button" className={css.tool} aria-label={t('password.fill')} title={failed ? t('password.failed') : t('password.fill')} disabled={busy} onClick={() => { void fill() }}>
-        🔑
+    <div className={css.accountWrap} ref={accountRef} onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAccountOpen(false)
+    }} onKeyDown={event => {
+      if (event.key === 'Escape' && accountOpen) {
+        event.preventDefault(); event.stopPropagation(); setAccountOpen(false); accountButtonRef.current?.focus()
+      }
+      if (accountOpen && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        event.preventDefault()
+        const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
+        const index = options.indexOf(document.activeElement as HTMLButtonElement)
+        options[event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + (event.key === 'ArrowUp' ? options.length - 1 : 1)) % options.length]?.focus()
+      }
+    }}>
+      <button ref={accountButtonRef} type="button" className={css.tool} aria-label={t('password.fill')} title={failed ? t('password.failed') : t('password.fill')} disabled={busy}
+        aria-haspopup={matches.length > 1 ? 'menu' : undefined} aria-expanded={matches.length > 1 ? accountOpen : undefined} aria-controls={accountOpen ? accountId : undefined}
+        onClick={() => { if (matches.length > 1) setAccountOpen(open => !open); else void fill() }}>
+        <ChromeIcon kind="key" />
       </button>
-    </span>
+      {accountOpen && <div id={accountId} className={css.accountMenu} role="menu" aria-label={t('password.selectAccount')}>
+        <div className={css.accountHeading}>{t('password.selectAccount')}</div>
+        {matches.map(item => <button type="button" key={item.id} className={css.accountOption} role="menuitemradio" aria-checked={selected === item.id}
+          onClick={() => { setSelected(item.id); setAccountOpen(false); accountButtonRef.current?.focus(); void fill(item.id) }}>
+          <span className={css.accountCheck} aria-hidden="true">{selected === item.id ? '✓' : ''}</span>
+          <span className={css.accountName} title={item.username}>{item.username}</span>
+        </button>)}
+      </div>}
+    </div>
   )
 }
 
@@ -794,7 +835,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         <button type="button" className={css.tool} aria-label={t('forward')} title={t('forward')} disabled={!frame.canGoForward} onClick={() => { goForward(tab.id) }}><IconChevronRightOutlineRegular /></button>
         <Tooltip label={t(frame.loading && chrome.stop ? 'stop' : 'reload')} shortcutKeys={tab.refreshShortcut?.keys} side="bottom" delayMs={500}>
           <button type="button" className={css.tool} aria-label={t(frame.loading && chrome.stop ? 'stop' : 'reload')} aria-keyshortcuts={tab.refreshShortcut?.aria} disabled={target === undefined || mountEpoch === 0}
-            onClick={() => { if (frame.loading && chrome.stop) stop(tab.id); else reload(tab.id) }}>{frame.loading && chrome.stop ? '×' : <IconRefreshOutlineRegular />}</button>
+            onClick={() => { if (frame.loading && chrome.stop) stop(tab.id); else reload(tab.id) }}>{frame.loading && chrome.stop ? <ChromeIcon kind="stop" /> : <IconRefreshOutlineRegular />}</button>
         </Tooltip>
         {!toolbarNarrow && searchEngineControl}
         <div className={css.addressBox}>
@@ -828,7 +869,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         {!toolbarNarrow && sandboxControl}
         {overflowHasContent && <div className={css.overflowWrap} ref={overflowRef}>
           <button type="button" className={css.tool} aria-label={t('menu.more')} title={t('menu.more')} aria-expanded={overflowOpen}
-            onClick={() => { setOverflowOpen(open => !open) }}>⋯</button>
+            onClick={() => { setOverflowOpen(open => !open) }}><ChromeIcon kind="more" /></button>
           {overflowOpen && <div className={css.overflowMenu} role="menu">
             {chrome.zoom && displayConfigurable && <div className={css.zoomRow}>
               <span>{t('zoom.label')}</span>

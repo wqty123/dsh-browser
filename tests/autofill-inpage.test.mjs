@@ -63,6 +63,74 @@ async function shadowPoint(page, className) {
   return { x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4, y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4 }
 }
 
+async function shadowMetrics(page, className) {
+  const documentNode = await page.command('DOM.getDocument', { depth: -1, pierce: true })
+  const node = findClassNode(findAutofillShadow(documentNode.root), className)
+  assert.ok(node, `missing .${className}`)
+  const { object } = await page.command('DOM.resolveNode', { nodeId: node.nodeId })
+  const { result } = await page.command('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true,
+    functionDeclaration: `function() { const r = this.getBoundingClientRect(); const s = getComputedStyle(this); return { left:r.left, right:r.right, top:r.top, bottom:r.bottom, height:r.height, clientHeight:this.clientHeight, scrollHeight:this.scrollHeight, color:s.color, background:s.backgroundColor, numeric:s.fontVariantNumeric }; }` })
+  return result.value
+}
+
+test('autofill cards flip, clamp their measured width and scroll in narrow light/dark viewports', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  await page.command('Emulation.setDeviceMetricsOverride', { width: 300, height: 480, deviceScaleFactor: 1, mobile: false })
+  await page.navigate('data:text/html,<input type="email" style="position:fixed;right:4px;bottom:8px;width:80px">')
+  await page.evaluate(`window.__dshBrowserAutofill = payload => {
+    const data = JSON.parse(payload);
+    if (data.kind === 'query' && data.context === 'profile') window.__dshAutofillDeliver(JSON.stringify({ token:'test-token', kind:'profile', requestId:data.requestId,
+      entries:Array.from({length:8}, (_,i) => ({id:String(i), value:'long.account.' + i + '@example.test'})) }));
+  }; ${source}; document.querySelector('input').focus()`)
+  for (const theme of ['light', 'dark']) {
+    await page.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
+    const box = await shadowMetrics(page, 'box')
+    const list = await shadowMetrics(page, 'list')
+    assert.ok(box.left >= 4 && box.right <= 296, JSON.stringify(box))
+    assert.ok(box.bottom < 450 && box.top >= 4 && box.height <= 280, JSON.stringify(box))
+    assert.ok(list.scrollHeight > list.clientHeight, JSON.stringify(list))
+    assert.equal(box.background, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(32, 34, 38)')
+    assert.match(await autofillShadowText(page), /8 saved/)
+  }
+  await page.evaluate("document.querySelector('input').style.top = '4px'; document.querySelector('input').style.bottom = 'auto'; dispatchEvent(new Event('resize'))")
+  assert.ok((await shadowMetrics(page, 'box')).top > 20, 'top-edge input opens downward')
+})
+
+test('TOTP cards show tabular digits and a countdown ring using the supplied period', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  await page.navigate('data:text/html,<input autocomplete="one-time-code">')
+  await page.evaluate(`window.__dshBrowserAutofill = payload => {
+    const data = JSON.parse(payload);
+    if (data.kind === 'query') window.__dshAutofillDeliver(JSON.stringify({token:'test-token',kind:'totp',requestId:data.requestId,code:'482910',username:'alex@example.test',remaining:45,period:60}));
+  }; ${source}; document.querySelector('input').focus()`)
+  assert.equal((await shadowMetrics(page, 'code')).numeric, 'tabular-nums')
+  assert.match(await autofillShadowText(page), /45s/)
+  const documentNode = await page.command('DOM.getDocument', { depth: -1, pierce: true })
+  const timer = findClassNode(findAutofillShadow(documentNode.root), 'timer')
+  const { object } = await page.command('DOM.resolveNode', { nodeId: timer.nodeId })
+  const result = await page.command('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue:true,
+    functionDeclaration: "function() { return this.querySelector('circle').getAttribute('stroke-dashoffset') }" })
+  assert.equal(result.result.value, '15.75')
+})
+
+test('visible associated labels capture httpbin custname without learning unrelated names', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  await page.navigate('data:text/html,' + encodeURIComponent('<form onsubmit="return false"><label>Customer name: <input name="custname"></label><label for="other">First name</label><input id="other"><span id="family">Family name</span><input aria-labelledby="family" id="last"><label>Company <input name="companyname"></label><label hidden>Full name<input name="hiddenname"></label><button>Submit</button></form>'))
+  await page.evaluate(`window.__sent=[];window.__dshBrowserAutofill=p=>window.__sent.push(JSON.parse(p));${source}`)
+  for (const [selector, text] of [['[name=custname]', 'Alice Example'], ['#other', 'Alice'], ['#last', 'Example'], ['[name=companyname]', 'Not a person']]) {
+    await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`)
+    await page.command('Input.insertText', { text })
+  }
+  await page.evaluate("document.querySelector('form').requestSubmit()")
+  const records = await page.evaluate("window.__sent.filter(m=>m.kind==='profile-record').flatMap(m=>m.entries)")
+  assert.deepEqual(records.map(({kind,value})=>({kind,value})), [
+    {kind:'name',value:'Alice Example'}, {kind:'name',value:'Alice'}, {kind:'name',value:'Example'},
+  ])
+})
+
 
 test('in-page dropdown source never embeds plaintext account passwords', () => {
   const secret = 'never-injected-password-canary'
