@@ -458,6 +458,11 @@ test('worker deletes reports older than ninety days after storing a valid report
   assert.equal(db.statements.some(row => row.sql.startsWith('DELETE FROM telemetry_reports')), true)
 })
 
+test('report retention cleanup uses an indexed received_at column', () => {
+  const schema = readFileSync(new URL('../tools/telemetry-worker/schema.sql', import.meta.url), 'utf8')
+  assert.match(schema, /CREATE INDEX IF NOT EXISTS telemetry_reports_received_at_idx ON telemetry_reports \(received_at\)/u)
+})
+
 test('worker accepts only the strict schema and rejects unknown keys or oversized payloads', async () => {
   const directory = root()
   const store = new TelemetryStore(directory)
