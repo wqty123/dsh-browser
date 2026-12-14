@@ -5,7 +5,10 @@
 
 const MAX_BODY_BYTES = 32 * 1024
 const MAX_UPLOADS_PER_HOUR = 5
+const MAX_GLOBAL_UPLOADS_PER_HOUR = 500
+const GLOBAL_RATE_LIMIT_KEY = '__global__'
 const WINDOW_MS = 60 * 60 * 1000
+const REPORT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
 const SCHEMA = 'dsh-browser.telemetry-snapshot/v1'
 
 interface D1RunResult {
@@ -127,15 +130,29 @@ async function ipRateLimitKey(ip: string, windowStart: number): Promise<string> 
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-async function allowUpload(db: D1DatabaseLike, ip: string): Promise<boolean> {
+async function uploadWindowCount(db: D1DatabaseLike, key: string, windowStart: number): Promise<number> {
+  const row = await db.prepare('SELECT count FROM upload_windows WHERE ip_hash = ? AND window_start = ?')
+    .bind(key, windowStart)
+    .first<{ count?: number }>()
+  return Number(row?.count ?? 0)
+}
+
+async function consumeUploadWindow(db: D1DatabaseLike, key: string, windowStart: number, maxUploads: number): Promise<boolean> {
+  const updated = await db.prepare('INSERT INTO upload_windows (ip_hash, window_start, count) VALUES (?, ?, 1) ON CONFLICT(ip_hash, window_start) DO UPDATE SET count = count + 1 WHERE count < ?')
+    .bind(key, windowStart, maxUploads)
+    .run()
+  return (updated.meta?.changes ?? 0) > 0
+}
+
+async function allowUpload(db: D1DatabaseLike, ip: string): Promise<'ok' | 'ip-rate-limited' | 'global-rate-limited'> {
   const windowStart = Math.floor(Date.now() / WINDOW_MS) * WINDOW_MS
   const key = await ipRateLimitKey(ip, windowStart)
-  await db.prepare('INSERT OR IGNORE INTO upload_windows (ip_hash, window_start, count) VALUES (?, ?, 0)').bind(key, windowStart).run()
-  const updated = await db.prepare('UPDATE upload_windows SET count = count + 1 WHERE ip_hash = ? AND window_start = ? AND count < ?')
-    .bind(key, windowStart, MAX_UPLOADS_PER_HOUR)
-    .run()
+  if ((await uploadWindowCount(db, GLOBAL_RATE_LIMIT_KEY, windowStart)) >= MAX_GLOBAL_UPLOADS_PER_HOUR) return 'global-rate-limited'
+  if ((await uploadWindowCount(db, key, windowStart)) >= MAX_UPLOADS_PER_HOUR) return 'ip-rate-limited'
+  if (!(await consumeUploadWindow(db, GLOBAL_RATE_LIMIT_KEY, windowStart, MAX_GLOBAL_UPLOADS_PER_HOUR))) return 'global-rate-limited'
+  if (!(await consumeUploadWindow(db, key, windowStart, MAX_UPLOADS_PER_HOUR))) return 'ip-rate-limited'
   await db.prepare('DELETE FROM upload_windows WHERE window_start < ?').bind(windowStart - 2 * WINDOW_MS).run()
-  return (updated.meta?.changes ?? 0) > 0
+  return 'ok'
 }
 
 export default {
@@ -147,13 +164,15 @@ export default {
     if (!contentType.toLowerCase().startsWith('application/json')) return json({ ok: false, error: 'content-type-required' }, 415)
     const length = Number(request.headers.get('content-length') ?? 0)
     if (length > MAX_BODY_BYTES) return json({ ok: false, error: 'payload-too-large' }, 413)
-    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
-    if (!(await allowUpload(env.TELEMETRY_DB, ip))) return json({ ok: false, error: 'rate-limited' }, 429)
     let text: string
     try { text = await readBoundedText(request, MAX_BODY_BYTES) } catch { return json({ ok: false, error: 'payload-too-large' }, 413) }
     let body: unknown
     try { body = JSON.parse(text) } catch { return json({ ok: false, error: 'invalid-json' }, 400) }
     if (!validSnapshot(body)) return json({ ok: false, error: 'invalid-schema' }, 400)
+    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
+    const rateLimit = await allowUpload(env.TELEMETRY_DB, ip)
+    if (rateLimit === 'ip-rate-limited') return json({ ok: false, error: 'rate-limited' }, 429)
+    if (rateLimit === 'global-rate-limited') return json({ ok: false, error: 'global-rate-limited' }, 503)
     const reportId = crypto.randomUUID()
     const snapshot = body as Record<string, unknown>
     await env.TELEMETRY_DB.prepare('INSERT INTO telemetry_reports (id, received_at, plugin_version, os_family, carrier, surface, window_days, total_calls, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -168,6 +187,9 @@ export default {
         Number(snapshot.totalCalls),
         JSON.stringify(snapshot),
       )
+      .run()
+    await env.TELEMETRY_DB.prepare('DELETE FROM telemetry_reports WHERE received_at < ?')
+      .bind(new Date(Date.now() - REPORT_RETENTION_MS).toISOString())
       .run()
     return json({ ok: true, reportId })
   },

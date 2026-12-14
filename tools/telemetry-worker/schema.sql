@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS telemetry_reports (
   payload_json TEXT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS telemetry_reports_received_at_idx ON telemetry_reports (received_at);
+
 CREATE TABLE IF NOT EXISTS upload_windows (
   ip_hash TEXT NOT NULL,
   window_start INTEGER NOT NULL,
