@@ -17,7 +17,7 @@ interface HtmlText {
 }
 
 interface ParseFrame {
-  node: HtmlNode
+  tag: string
   emitted: boolean
   discard: boolean
   output: HtmlNode
@@ -26,6 +26,9 @@ interface ParseFrame {
 interface ParseStack {
   frames: ParseFrame[]
   positions: Map<string, number[]>
+  uncappedDepth: number
+  noiseTag: string | undefined
+  noiseDepth: number
 }
 
 interface SimpleSelector {
@@ -62,6 +65,7 @@ const P_CLOSING_TAGS = new Set(['address', 'article', 'aside', 'blockquote', 'ce
 const BLOCK_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'dl', 'blockquote', 'pre', 'table', 'figure', 'details', 'section', 'article', 'main', 'div', 'form', 'hr'])
 // Depth counts elements in the source tree; the document root is not counted.
 const MAX_DEPTH = 256
+const MAX_PARSE_DEPTH = MAX_DEPTH * 2
 
 const NAMED_ENTITIES: Record<string, string> = {
   nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", mdash: '—', ndash: '–', hellip: '…', copy: '©',
@@ -103,17 +107,17 @@ function appendText(parent: HtmlNode, raw: string): void {
 function pushFrame(stack: ParseStack, frame: ParseFrame): void {
   const index = stack.frames.length
   stack.frames.push(frame)
-  const positions = stack.positions.get(frame.node.tag) ?? []
+  const positions = stack.positions.get(frame.tag) ?? []
   positions.push(index)
-  stack.positions.set(frame.node.tag, positions)
+  stack.positions.set(frame.tag, positions)
 }
 
 function popFrame(stack: ParseStack): ParseFrame | undefined {
   const frame = stack.frames.pop()
   if (frame === undefined) return undefined
-  const positions = stack.positions.get(frame.node.tag)
+  const positions = stack.positions.get(frame.tag)
   positions?.pop()
-  if (positions?.length === 0) stack.positions.delete(frame.node.tag)
+  if (positions?.length === 0) stack.positions.delete(frame.tag)
   return frame
 }
 
@@ -121,15 +125,30 @@ function truncateFrames(stack: ParseStack, length: number): void {
   while (stack.frames.length > length) popFrame(stack)
 }
 
+function isDiscarding(stack: ParseStack): boolean {
+  return stack.frames[stack.frames.length - 1].discard || stack.noiseTag !== undefined
+}
+
 function appendOutputText(stack: ParseStack, raw: string): void {
-  const current = stack.frames[stack.frames.length - 1]
-  if (current.discard) return
-  appendText(current.output, raw)
+  if (isDiscarding(stack)) return
+  appendText(stack.frames[stack.frames.length - 1].output, raw)
 }
 
 function appendFlattenedBoundary(stack: ParseStack, tag: string, discard: boolean): void {
-  const current = stack.frames[stack.frames.length - 1]
-  if (!discard && BLOCK_TAGS.has(tag)) appendText(current.output, ' ')
+  if (!discard && !isDiscarding(stack) && BLOCK_TAGS.has(tag)) appendText(stack.frames[stack.frames.length - 1].output, ' ')
+}
+
+function addNoiseTag(stack: ParseStack, tag: string): void {
+  if (stack.noiseTag !== undefined) return
+  stack.noiseTag = tag
+  stack.noiseDepth = stack.uncappedDepth + 1
+}
+
+function removeNoiseTag(stack: ParseStack, tag: string): void {
+  if (stack.uncappedDepth === 0 || (tag === stack.noiseTag && stack.uncappedDepth === stack.noiseDepth - 1)) {
+    stack.noiseTag = undefined
+    stack.noiseDepth = 0
+  }
 }
 
 function closeTag(stack: ParseStack, tag: string): ParseFrame | undefined {
@@ -195,12 +214,12 @@ function tagEnd(html: string, open: number): number {
 
 function parseHtml(html: string): HtmlNode {
   const root: HtmlNode = { tag: '#document', attrs: {}, children: [] }
-  const stack: ParseStack = { frames: [], positions: new Map() }
-  pushFrame(stack, { node: root, emitted: true, discard: false, output: root })
+  const stack: ParseStack = { frames: [], positions: new Map(), uncappedDepth: 0, noiseTag: undefined, noiseDepth: 0 }
+  pushFrame(stack, { tag: root.tag, emitted: true, discard: false, output: root })
   let cursor = 0
   while (cursor < html.length) {
     const parentFrame = stack.frames[stack.frames.length - 1]
-    const parent = parentFrame.node
+    const parent = parentFrame
     if (RAW_TEXT_TAGS.has(parent.tag)) {
       const close = new RegExp(`</${parent.tag}\\s*>`, 'i').exec(html.slice(cursor))
       const end = close === null ? html.length : cursor + close.index
@@ -229,8 +248,13 @@ function parseHtml(html: string): HtmlNode {
       const end = html.indexOf('>', open + 2)
       if (end < 0) break
       const tag = html.slice(open + 2, end).trim().split(/\s+/, 1)[0].toLowerCase()
-      const closed = closeTag(stack, tag)
-      if (closed !== undefined && !closed.emitted) appendFlattenedBoundary(stack, tag, closed.discard)
+      if (stack.uncappedDepth > 0) {
+        stack.uncappedDepth -= 1
+        removeNoiseTag(stack, tag)
+      } else {
+        const closed = closeTag(stack, tag)
+        if (closed !== undefined && !closed.emitted) appendFlattenedBoundary(stack, tag, closed.discard)
+      }
       cursor = end + 1
       continue
     }
@@ -253,16 +277,22 @@ function parseHtml(html: string): HtmlNode {
       attrs: parseAttributes(firstSpace < 0 ? '' : body.slice(firstSpace + 1)),
       children: [],
     }
-    closeImpliedEndTags(stack, tag)
+    if (stack.uncappedDepth === 0) closeImpliedEndTags(stack, tag)
     const current = stack.frames[stack.frames.length - 1]
-    const depth = stack.frames.length
+    const depth = stack.frames.length + stack.uncappedDepth
     const leaf = selfClosing || VOID_TAGS.has(tag)
-    const emitted = !current.discard && (leaf || depth <= MAX_DEPTH)
+    const noise = unconditionalNoise(node)
+    const emitted = !isDiscarding(stack) && (leaf || (stack.uncappedDepth === 0 && depth <= MAX_DEPTH))
     if (emitted) current.output.children.push(node)
-    const discard = current.discard || (!emitted && hiddenOrChrome(node))
+    const discard = current.discard || (!emitted && noise)
     if (!leaf) {
       if (!emitted) appendFlattenedBoundary(stack, tag, discard)
-      pushFrame(stack, { node, emitted, discard, output: emitted ? node : current.output })
+      if (stack.uncappedDepth === 0 && depth <= MAX_PARSE_DEPTH) {
+        pushFrame(stack, { tag, emitted, discard, output: emitted ? node : current.output })
+      } else {
+        if (noise) addNoiseTag(stack, tag)
+        stack.uncappedDepth += 1
+      }
     }
     cursor = end + 1
   }

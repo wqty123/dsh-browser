@@ -210,6 +210,14 @@ test('html extraction suppresses hidden and inert content beyond the depth cap',
   assert.doesNotMatch(out.cleanHtml, /hidden\.png|template\.png/)
 })
 
+test('html extraction keeps visible landmark text beyond the depth cap', () => {
+  const depth = 520
+  const html = `${'<div>'.repeat(depth)}<nav>deep landmark</nav><p>visible</p>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html)
+  assert.match(out.markdown, /deep landmark/)
+  assert.match(out.markdown, /visible/)
+})
+
 test('html extraction keeps template markup from closing outer scope elements', () => {
   assert.equal(extractHtml('<head><title>T</title><template><p>inert</p></template><p>visible</p>').markdown, 'visible')
   const options = extractHtml('<select><option>one<template><option>inert</option></template><option>two</select>')
