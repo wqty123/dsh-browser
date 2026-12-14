@@ -148,8 +148,9 @@ function embeddedSource(options: AutofillInpageOptions): string {
     const hint = hintOf(input);
     if (/(?<!voic)e-?mail|(^|[^a-z])mail([^a-z]|$)|\u90ae\u7bb1|\u90ae\u4ef6/.test(hint)) return 'email';
     if (/phone|mobile|tel(?:ephone)?|\u624b\u673a|\u7535\u8bdd/.test(hint)) return 'tel';
+    if (/full[ -]?name|first[ -]?name|last[ -]?name|given[ -]?name|family[ -]?name|holder[ -]?name|\u59d3\u540d|\u540d\u5b57/.test(hint)) return 'name';
     if (/user(?:name)?|account|login|nickname|\u8d26\u53f7|\u8d26\u6237|\u6635\u79f0|\u7528\u6237(?:\u540d)?/.test(hint)) return 'username';
-    if (/(^|[^a-z])(?:full[ -]?name|first[ -]?name|last[ -]?name|given[ -]?name|family[ -]?name|name)([^a-z]|$)|\u59d3\u540d|\u540d\u5b57/.test(hint)) return 'name';
+    if (/(^|[^a-z])name([^a-z]|$)/.test(hint)) return 'name';
     return undefined;
   };
   const classify = input => {
