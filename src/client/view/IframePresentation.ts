@@ -133,8 +133,7 @@ export class IframePresentation implements BrowserPresentation {
       // The runtime boots before the navigation handshake assigns loadId. Its server-minted
       // documentId is enough to stage the transferred port; every later autofill message is
       // still held to the chrome-verified loadId/documentId pair before it can act.
-      if (this.owner !== undefined && typeof data.documentId === 'string' && data.documentId !== '' && data.token === 'sidebar-proxied'
-        && (this.documentId === undefined || data.documentId === this.documentId)) {
+      if (this.owner !== undefined && typeof data.documentId === 'string' && data.documentId !== '' && data.token === 'sidebar-proxied') {
         const port = event.ports?.[0]
         if (port !== undefined && this.autofillPortDocument !== data.documentId) {
           this.closeAutofillPort()

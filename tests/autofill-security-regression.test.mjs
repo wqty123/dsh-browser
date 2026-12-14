@@ -55,4 +55,18 @@ test('proxied autofill uses exact embedder origin, a transferred port, and chrom
   assert.ok(presentation.includes('data-dsh-autofill-confirmation'), 'the confirmation lives outside the guest document')
   assert.ok(presentation.includes('handleAutofillPortMessage'), 'the host accepts autofill only through the transferred port')
   assert.match(presentation, /if \(data\?\.type === 'dsh\.browser\.guest\.autofill'\) return/, 'forgeable legacy window messages are ignored')
+  const bootstrap = presentation.split("data?.type === 'dsh.browser.guest.autofill.channel'")[1]?.split('return')[0] ?? ''
+  assert.equal(bootstrap.includes('data.documentId === this.documentId'), false, 'a newly booted document may stage its port before the navigation handshake')
+})
+
+test('browser-observed network bodies reach isolated credential capture without main-world hooks', () => {
+  const host = read('../src/browser-electron/autofill-host.ts')
+  assert.ok(host.includes('Network.getRequestPostData'), 'Electron retrieves post bodies through CDP when needed')
+  assert.match(host, /kind: 'network', token, method: requestMethod/, 'Electron forwards network evidence into the isolated world')
+  const runtime = read('../desktop-bridge/native-host-runtime.mjs')
+  assert.ok(runtime.includes('Network.enable'), 'native capture enables browser-side network observation')
+  assert.ok(runtime.includes('Network.getRequestPostData'), 'native capture retrieves post bodies through CDP when needed')
+  assert.ok(runtime.includes('__dshCredentialCaptureNetwork'), 'native capture exposes the network evidence hook only inside the isolated world')
+  const inpage = read('../src/browser/autofill-inpage-script.ts')
+  assert.ok(inpage.includes("data.kind === 'network'"), 'the autofill runtime consumes host-observed network evidence')
 })

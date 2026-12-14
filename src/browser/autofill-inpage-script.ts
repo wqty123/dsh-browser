@@ -254,7 +254,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     return { hostNode, shadow, listNode };
   };
   const dropdown = { open: false, input: undefined, kind: undefined, items: [], allItems: [], index: 0, requestId: 0, totpRequest: 0, combined: undefined };
-  const userEdited = new WeakMap();
+  const fillRequests = new Map(); const userEdited = new WeakMap();
   const position = () => {
     if (!dropdown.open || dropdown.input === undefined) return;
     const rect = dropdown.input.getBoundingClientRect();
@@ -388,10 +388,10 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
 
   /* ---------- fill execution ---------- */
-  const fillLogin = (username, password, expectedOrigin) => {
+  const fillLogin = (username, password, expectedOrigin, selected) => {
     try {
       if (expectedOrigin !== '' && realOrigin() !== expectedOrigin) return;
-      const anchor = dropdown.input !== undefined && document.contains(dropdown.input) ? dropdown.input : undefined;
+      const chosen = selected !== undefined && document.contains(selected) ? selected : undefined; const anchor = chosen !== undefined ? chosen : dropdown.input !== undefined && document.contains(dropdown.input) ? dropdown.input : undefined;
       const scope = anchor !== undefined ? scopeOf(anchor) : document;
       const passwords = passwordInputsIn(scope).length > 0 ? passwordInputsIn(scope) : passwordInputsIn(document);
       const anchorKind = anchor === undefined ? undefined : profileKind(anchor);
@@ -452,6 +452,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
 
   /* ---------- host replies ---------- */
+  let networkCapture; const consumeFillInput = data => { const requestId = Number(data.requestId) || 0; const input = fillRequests.get(requestId);
+    if (input !== undefined) fillRequests.delete(requestId); return input; };
   const handle = data => {
     try {
       if (data === null || typeof data !== 'object' || data.token !== TOKEN) return;
@@ -494,14 +496,12 @@ function embeddedSource(options: AutofillInpageOptions): string {
         openDropdown(input, 'profile', items, replyId);
         return;
       }
-      if (data.kind === 'strong-password') {
-        if (typeof data.password === 'string' && data.password !== '') fillStrongPassword(data.password);
-        return;
-      }
+      if (data.kind === 'strong-password') { if (typeof data.password === 'string' && data.password !== '') fillStrongPassword(data.password); return; }
       if (data.kind === 'fill') {
-        if (typeof data.username === 'string' && typeof data.password === 'string') fillLogin(data.username, data.password, String(data.origin || ''));
+        if (typeof data.username === 'string' && typeof data.password === 'string') fillLogin(data.username, data.password, String(data.origin || ''), consumeFillInput(data));
         return;
       }
+      if (data.kind === 'network') { if (typeof networkCapture === 'function') networkCapture(data.method, data.body); return; }
       if (data.kind === 'dismiss') closeDropdown();
     } catch {}
   };
@@ -530,7 +530,9 @@ function embeddedSource(options: AutofillInpageOptions): string {
           closeDropdown();
           return;
         }
-        send({ kind: 'fill', id: item.id, requestId: nextRequestId++, userGesture: true });
+        const requestId = nextRequestId++;
+        if (dropdown.input !== undefined) { fillRequests.set(requestId, dropdown.input); if (fillRequests.size > 20) fillRequests.delete(fillRequests.keys().next().value); }
+        send({ kind: 'fill', id: item.id, requestId, userGesture: true });
       } else if (item.sort === 'totp') {
         fillOtp(item.code);
       } else if (item.sort === 'profile') {
@@ -960,7 +962,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
           captureNow(undefined, current.snap);
         }
       } catch {}
-    };
+    }; networkCapture = captureNetwork;
     attempt(() => {
       const nativeFetch = window.fetch;
       if (typeof nativeFetch === 'function') {

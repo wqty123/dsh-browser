@@ -15,7 +15,7 @@ function harness() {
   const delivered = []
   const host = new ElectronAutofillHost({
     openVault: () => openCredentialVault(),
-    evaluate: (viewId, expression) => { delivered.push({ viewId, expression }) },
+    evaluate: (viewId, expression, contextId) => { delivered.push({ viewId, expression, contextId }) },
     showBanner: (windowId, banner) => { banners.push({ windowId, banner }) },
   })
   const view = { viewId: 'view-1', windowId: 'win-1', url: 'https://login.example/signin' }
@@ -207,6 +207,33 @@ test('tokens rotate on navigation and the previous token is invalidated', async 
   assert.equal(delivered.length, baseline)
   await host.handleMessage(view, { token: second, kind: 'query', context: 'login', requestId: 2 })
   assert.equal(delivered.length, baseline + 1)
+})
+
+test('CDP post data is forwarded only into the tracked isolated autofill world', async () => {
+  const { host, delivered, view } = harness()
+  host.install(view.viewId)
+  host.handleDebuggerEvent(view, 'Page.frameNavigated', { frame: { id: 'main-frame' } })
+  activateIsolatedWorld(host, view)
+  host.handleNetworkEvent(view.viewId, 'Network.requestWillBeSent', {
+    requestId: 'request-1',
+    request: { method: 'POST', postData: 'username=alice&password=network-secret', hasPostData: true },
+  }, async () => ({}))
+  assert.equal(delivered.at(-1).contextId, 42)
+  const network = JSON.parse(JSON.parse(delivered.at(-1).expression.match(/\((.*)\)$/s)[1]))
+  assert.equal(network.kind, 'network')
+  assert.equal(network.method, 'POST')
+  assert.equal(network.body, 'username=alice&password=network-secret')
+  const before = delivered.length
+  host.handleNetworkEvent(view.viewId, 'Network.requestWillBeSent', {
+    requestId: 'request-2',
+    request: { method: 'GET' },
+  }, async () => ({}))
+  host.handleNetworkEvent(view.viewId, 'Network.requestWillBeSent', {
+    requestId: 'request-3',
+    frameId: 'subframe',
+    request: { method: 'POST', postData: 'password=subframe-secret', hasPostData: true },
+  }, async () => ({}))
+  assert.equal(delivered.length, before)
 })
 
 test('binding calls outside the tracked isolated execution context are ignored', async () => {

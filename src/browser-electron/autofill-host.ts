@@ -154,6 +154,33 @@ export class ElectronAutofillHost {
     })()
   }
 
+  /** Forward request bodies observed by the browser chrome into the isolated capture world. */
+  handleNetworkEvent(viewId: string, method: string, params: unknown, sendCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown>): void {
+    if (method !== 'Network.requestWillBeSent') return
+    const event = params as { requestId?: unknown; frameId?: unknown; request?: { method?: unknown; postData?: unknown; hasPostData?: unknown } } | null
+    const request = event?.request
+    const mainFrameId = this.frames.get(viewId)
+    if (typeof event?.frameId === 'string' && mainFrameId !== undefined && event.frameId !== mainFrameId) return
+    const requestMethod = String(request?.method ?? 'GET').toUpperCase()
+    if (!['POST', 'PUT', 'PATCH'].includes(requestMethod)) return
+    const forward = (body: unknown): void => {
+      const token = this.tokens.get(viewId)
+      if (token === undefined || typeof body !== 'string') return
+      this.deliver(viewId, { kind: 'network', token, method: requestMethod, body: body.slice(0, 65536) })
+    }
+    if (typeof request?.postData === 'string') {
+      forward(request.postData)
+      return
+    }
+    if (request?.hasPostData === true && typeof event?.requestId === 'string') {
+      void sendCommand('Network.getRequestPostData', { requestId: event.requestId }).then(result => {
+        forward(typeof (result as { postData?: unknown }).postData === 'string' ? (result as { postData: string }).postData : '')
+      }).catch(() => { forward('') })
+      return
+    }
+    forward('')
+  }
+
   /** Route one CDP debugger event; returns true when it carried an autofill binding call. */
   handleDebuggerEvent(context: AutofillViewContext, method: string, params: unknown): boolean {
     const event = params as { name?: unknown; payload?: unknown; executionContextId?: unknown; frame?: { id?: unknown; parentId?: unknown }; context?: { id?: unknown; name?: unknown; auxData?: { frameId?: unknown } } } | null

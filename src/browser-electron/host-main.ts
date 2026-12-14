@@ -280,6 +280,7 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         view.webContents.debugger.attach(CDP_VERSION)
         view.webContents.debugger.on('message', (_event, method, params) => {
           networkHistory.handleEvent(viewId, method, params)
+          autofill.handleNetworkEvent(viewId, method, params, (cdpMethod, cdpParams) => view.webContents.debugger.sendCommand(cdpMethod, cdpParams))
           autofill.handleDebuggerEvent({ viewId, windowId: win.windowId, url: view.webContents.getURL() }, method, params)
         })
         // CDP commands sent to a renderer-less view never settle. Prime before

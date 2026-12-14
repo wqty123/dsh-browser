@@ -204,6 +204,34 @@ test('account dropdown shows metadata only and a pick fills the login form', { s
   assert.equal(fillRequests, 1)
 })
 
+test('a delayed confirmed fill keeps the originally selected login form', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const html = '<form><input id="u1" autocomplete="username"><input id="p1" type="password" autocomplete="current-password"></form>'
+    + '<form><input id="u2" autocomplete="username"><input id="p2" type="password" autocomplete="current-password"></form>'
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html) }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__dshBrowserAutofill = payload => {
+    const data = JSON.parse(payload);
+    if (data.kind === 'query') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'accounts', requestId: data.requestId, accounts: [{ id: 'c1', username: 'alice@example.test', origin: 'http://127.0.0.1', matchKind: 'exact' }] }));
+    if (data.kind === 'fill') window.__pendingFill = data;
+  }; ${source}`)
+  await page.evaluate("document.querySelector('#u1').focus()")
+  await new Promise(resolve => setTimeout(resolve, 150))
+  await pressKeys(page, 'ArrowDown', 'Enter')
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(await page.evaluate("typeof window.__pendingFill"), 'object')
+  await page.evaluate("document.querySelector('#u2').focus()")
+  await new Promise(resolve => setTimeout(resolve, 250))
+  await page.evaluate("(() => { const data = window.__pendingFill; window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'fill', requestId: data.requestId, username: 'alice@example.test', password: 'delayed-secret-canary', origin: '' })) })()")
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(await page.evaluate("document.querySelector('#u1').value"), 'alice@example.test')
+  assert.equal(await page.evaluate("document.querySelector('#p1').value"), 'delayed-secret-canary')
+  assert.equal(await page.evaluate("document.querySelector('#p2').value"), '')
+})
+
 test('a username-only step-1 submission emits capture-username, a password-only step-2 emits capture-password', { skip, timeout: 30000 }, async t => {
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const page = await chromiumPage(t)
@@ -250,6 +278,46 @@ test('a full login submission emits one capture with username and password', { s
   assert.equal(captures.length, 1)
   assert.equal(captures[0].username, 'alice')
   assert.equal(captures[0].password, 'capture-canary')
+})
+
+test('isolated-world capture uses browser-observed network bodies for JavaScript logins', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const networkEvents = []
+  page.onEvent(event => {
+    if (event.method === 'Network.requestWillBeSent') networkEvents.push(event.params)
+  })
+  const server = await import('node:http').then(({ createServer }) => createServer((request, response) => {
+    if (request.url === '/login') { response.writeHead(200, { 'content-type': 'text/plain' }); response.end('ok'); return }
+    response.writeHead(200, { 'content-type': 'text/html' })
+    response.end('<input id="u" autocomplete="username"><input id="p" type="password" autocomplete="current-password"><button id="b">sign in</button>'
+      + '<script>document.querySelector("#b").addEventListener("click", () => { fetch("/login", { method: "POST", body: new URLSearchParams({ username: document.querySelector("#u").value, password: document.querySelector("#p").value }) }) })</script>')
+  }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.command('Network.enable', { maxResourceBufferSize: 0, maxTotalBufferSize: 0 })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.command('Page.enable')
+  const tree = await page.command('Page.getFrameTree')
+  const created = await page.command('Page.createIsolatedWorld', { frameId: tree.frameTree.frame.id, worldName: 'dsh-browser-autofill' })
+  const contextId = created.executionContextId
+  await page.command('Runtime.evaluate', { expression: `window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`, returnByValue: true, contextId })
+  await page.evaluate(`(() => {
+    const user = document.querySelector('#u'); const pass = document.querySelector('#p');
+    user.value = 'alice'; user.dispatchEvent(new Event('input', { bubbles: true }));
+    pass.value = 'fetch-capture-canary'; pass.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#b').click();
+  })()`)
+  for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST'); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  const post = networkEvents.find(event => event.request?.method === 'POST')
+  assert.ok(post?.request?.postData?.includes('fetch-capture-canary'), JSON.stringify(post))
+  const body = JSON.stringify(post.request.postData)
+  await page.command('Runtime.evaluate', { expression: `window.__dshAutofillDeliver({ token: 'test-token', kind: 'network', method: 'POST', body: ${body} })`, returnByValue: true, contextId })
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const captures = await page.command('Runtime.evaluate', { expression: "window.__sent.filter(message => message.kind === 'capture')", returnByValue: true, contextId })
+  assert.equal(captures.result.value.length, 1)
+  assert.equal(captures.result.value[0].username, 'alice')
+  assert.equal(captures.result.value[0].password, 'fetch-capture-canary')
 })
 
 test('a filled-in password is not recaptured as a new candidate', { skip, timeout: 30000 }, async t => {

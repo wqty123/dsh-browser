@@ -42,12 +42,15 @@ export async function chromiumPage(t) {
   await once(socket, 'open')
   let sequence = 0
   const pending = new Map()
+  const eventListeners = new Set()
   socket.addEventListener('message', event => {
     const data = JSON.parse(event.data), request = pending.get(data.id)
     if (request) {
       pending.delete(data.id); clearTimeout(request.timer)
       if (data.error) request.reject(new Error(JSON.stringify(data.error)))
       else request.resolve(data.result)
+    } else if (typeof data.method === 'string') {
+      for (const listener of eventListeners) listener(data)
     }
   })
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
@@ -64,7 +67,7 @@ export async function chromiumPage(t) {
     if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails))
     return result.result.value
   }
-  return { command, evaluate, async navigate(url) {
+  return { command, evaluate, onEvent(listener) { eventListeners.add(listener); return () => eventListeners.delete(listener) }, async navigate(url) {
     await command('Page.navigate', { url })
     await evaluate(`new Promise((resolve, reject) => {
       const timer = setTimeout(() => { clearInterval(poll); reject(new Error('document not ready')) }, 5000);

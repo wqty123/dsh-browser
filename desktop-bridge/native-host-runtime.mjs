@@ -763,6 +763,9 @@ function credentialCaptureScript(token) {
         }
       } catch (_error) {}
     };
+    window.__dshCredentialCaptureNetwork = (method, body) => {
+      try { credentialNetwork(method, body); } catch (_error) {}
+    };
     document.addEventListener('click', (event) => {
       noteClick(event.composedPath?.()[0] ?? event.target);
     }, true);
@@ -1303,7 +1306,48 @@ var DesktopNativeViews = class {
 		clearTimeout(native.credentialCapture.timer);
 		native.credentialCapture = void 0;
 	}
+	async ensureCredentialNetwork(native) {
+		if (native.credentialNetworkEnabled === true) return;
+		await this.send(native, "Network.enable", { maxResourceBufferSize: 0, maxTotalBufferSize: 0 });
+		native.credentialNetworkEnabled = true;
+	}
+	forwardCredentialNetwork(native, params) {
+		const request = params?.request;
+		const mainFrameId = native.autofillMainFrameId ?? native.state.frameId;
+		if (typeof params?.frameId === "string" && typeof mainFrameId === "string" && params.frameId !== mainFrameId) return;
+		const requestMethod = String(request?.method ?? "GET").toUpperCase();
+		if (!["POST", "PUT", "PATCH"].includes(requestMethod)) return;
+		const deliver = body => {
+			if (typeof body !== "string" || native.autofillContextId === void 0) return;
+			const bounded = body.slice(0, 65536);
+			const contextId = native.autofillContextId;
+			if (native.autofill !== void 0) {
+				const message = { kind: "network", token: native.autofill.token, method: requestMethod, body: bounded };
+				const expression = `window.__dshAutofillDeliver && window.__dshAutofillDeliver(${JSON.stringify(JSON.stringify(message))})`;
+				this.send(native, "Runtime.evaluate", { expression, returnByValue: true, contextId }).catch(() => {});
+			}
+			if (native.credentialCapture !== void 0) {
+				const expression = `window.__dshCredentialCaptureNetwork && window.__dshCredentialCaptureNetwork(${JSON.stringify(requestMethod)},${JSON.stringify(bounded)})`;
+				this.send(native, "Runtime.evaluate", { expression, returnByValue: true, contextId }).catch(() => {});
+			}
+		};
+		if (typeof request?.postData === "string") {
+			deliver(request.postData);
+			return;
+		}
+		if (request?.hasPostData === true && typeof params?.requestId === "string") {
+			this.send(native, "Network.getRequestPostData", { requestId: params.requestId }).then(result => {
+				deliver(typeof result?.postData === "string" ? result.postData : "");
+			}).catch(() => { deliver(""); });
+			return;
+		}
+		deliver("");
+	}
 	credentialDebuggerMessage(native, method, params) {
+		if (method === "Network.requestWillBeSent") {
+			this.forwardCredentialNetwork(native, params);
+			return;
+		}
 		if (method === "Page.frameNavigated" && typeof params?.frame?.id === "string" && params.frame.parentId === void 0) {
 			native.autofillMainFrameId = params.frame.id;
 			return;
@@ -1375,6 +1419,7 @@ var DesktopNativeViews = class {
 		}
 		await this.send(native, "Page.enable");
 		await this.send(native, "Runtime.enable");
+		await this.ensureCredentialNetwork(native);
 		if (native.autofillBindingInstalled !== true) {
 			await this.send(native, "Runtime.addBinding", { name: "__dshBrowserAutofill", executionContextName: AUTOFILL_WORLD });
 			native.autofillBindingInstalled = true;
@@ -1446,6 +1491,7 @@ var DesktopNativeViews = class {
 		}
 		await this.send(native, "Page.enable");
 		await this.send(native, "Runtime.enable");
+		await this.ensureCredentialNetwork(native);
 		if (native.credentialBindingInstalled !== true) {
 			await this.send(native, "Runtime.addBinding", { name: "__dshBrowserCredentialCapture", executionContextName: AUTOFILL_WORLD });
 			native.credentialBindingInstalled = true;
