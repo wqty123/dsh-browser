@@ -23,7 +23,9 @@ function bounded(value) {
 
 function rotateToken(state) {
   state.token = token()
-  state.source = embeddedSource({ transport: 'binding', token: state.token, capture: 'partial' })
+  // Webview guests have no separate native credential-capture host; full capture is
+  // still gated by trusted submission evidence and browser-observed network bodies.
+  state.source = embeddedSource({ transport: 'binding', token: state.token, capture: 'full' })
   state.pendingReplies.clear()
 }
 

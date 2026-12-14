@@ -74,7 +74,7 @@ test('webview guests are armed in a named isolated world with network-observed c
   assert.equal(binding.params.executionContextName, 'dsh-browser-autofill')
   const script = sent.find(row => row.method === 'Page.addScriptToEvaluateOnNewDocument')
   assert.equal(script.params.worldName, 'dsh-browser-autofill')
-  assert.match(script.params.source, /const CAPTURE = "partial"/)
+  assert.match(script.params.source, /const CAPTURE = "full"/)
   const world = sent.find(row => row.method === 'Page.createIsolatedWorld')
   assert.deepEqual(world.params, { frameId: 'frame-1', worldName: 'dsh-browser-autofill' })
   const evaluation = sent.filter(row => row.method === 'Runtime.evaluate').at(-1)
