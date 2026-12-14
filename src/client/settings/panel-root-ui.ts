@@ -142,9 +142,13 @@ export function createPanelRoot({
         setReport(nextReport)
         setError("")
         // Deliberate policy gates (reasonCode `<gate>-gate-off`) are user intent from the
-        // Permissions settings, not host health problems: they stay visible in the detailed
-        // report below but never count as health issues that auto-expand the banner.
-        const issues = (nextReport?.decisions ?? []).filter(decision => decision.status !== "available" && !/-gate-off$/.test(decision.reasonCode ?? "")).length
+        // Permissions settings, and an unknown capability means the host has not proven support
+        // either way; neither is a host health problem. They stay visible in the detailed report
+        // below but never count as health issues that auto-expand the banner.
+        const issues = (nextReport?.decisions ?? []).filter(decision => decision.status !== "available"
+          && decision.status !== "unknown"
+          && decision.reasonCode !== "carrier-capability-unknown"
+          && !/-gate-off$/.test(decision.reasonCode ?? "")).length
         onSummary?.({ unsupported: false, issues, error: "" })
       } catch (failure) {
         if (!alive.current) return
@@ -302,7 +306,12 @@ export function createPanelRoot({
         }, expanded ? tt("settings.health.hide", "Hide details") : tt("settings.health.details", "Details")),
       ]),
       expanded ? h("div", { key: "body", className: "dsh-bb-health-body" }, [
-        h(Readiness, { key: "readiness-" + channel + "-" + systemProfile, channel, experimental: true }),
+        h(Readiness, {
+          key: "readiness-" + channel + "-" + systemProfile,
+          channel,
+          systemProfile,
+          experimental: (channel === "chrome" || channel === "edge") && systemProfile === "user",
+        }),
         h(CompatibilityReport, { key: "compatibility", onChooseCarrier, onPatch, onSummary: handleCompatSummary }),
       ]) : h("div", { key: "probe", hidden: true }, [
         h(CompatibilityReport, { key: "compatibility-probe", onChooseCarrier, onPatch, onSummary: handleCompatSummary }),

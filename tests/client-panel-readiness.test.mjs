@@ -455,6 +455,71 @@ test('bridge management requires a detected desktop installation', async () => {
   }
 })
 
+test('compatibility health ignores unknown capabilities and deliberate password-fill policy gates while keeping their rows', async () => {
+  const report = {
+    decisions: [
+      { feature: 'browser.passwordFill', status: 'unavailable', reasonCode: 'policy-gate-off', messageKey: 'compat.error.policyGate', evidence: [] },
+      { feature: 'browser.execute', status: 'unavailable', reasonCode: 'execute-gate-off', messageKey: 'compat.error.executeDisabled', evidence: [] },
+      { feature: 'panel.open', status: 'unknown', reasonCode: 'carrier-capability-unknown', messageKey: 'compat.status.unknown', evidence: [] },
+      { feature: 'sidebar.nativeViews', status: 'unknown', reasonCode: 'native-child-unavailable', messageKey: 'compat.error.nativeChildUnavailable', evidence: [] },
+    ],
+  }
+  const fetchMock = async url => {
+    if (String(url).endsWith('/compat-report')) return { ok: true, status: 200, json: async () => ({ ok: true, report }) }
+    return { ok: true, status: 200, json: async () => ({ ok: true, settings: DEFAULT_SETTINGS, path: '/tmp/settings.json' }) }
+  }
+  const mounted = await mount({ fetch: fetchMock, render: false })
+  const summaries = []
+  const tree = await renderPanel(() => mounted.exports.__compatibilityReport({ onSummary: summary => summaries.push(summary) }), mounted.host, fetchMock)
+  assert.equal(summaries.at(-1)?.issues, 0, 'unknown and policy-gated rows do not count as health issues')
+  const text = textOf(tree).join(' | ')
+  for (const feature of ['browser.passwordFill', 'browser.execute', 'panel.open', 'sidebar.nativeViews']) {
+    assert.match(text, new RegExp(feature.replaceAll('.', '\\.')), `${feature} remains visible in the detailed report`)
+  }
+})
+
+test('compatibility health still counts proven non-policy degradation and unavailability', async () => {
+  const report = {
+    decisions: [
+      { feature: 'browser.download', status: 'degraded', reasonCode: 'carrier-capability-degraded', messageKey: 'compat.status.degraded', evidence: [] },
+      { feature: 'panel.sidebar', status: 'unavailable', reasonCode: 'carrier-capability-unavailable', messageKey: 'compat.error.carrierCapability', evidence: [] },
+    ],
+  }
+  const fetchMock = async url => {
+    if (String(url).endsWith('/compat-report')) return { ok: true, status: 200, json: async () => ({ ok: true, report }) }
+    return { ok: true, status: 200, json: async () => ({ ok: true, settings: DEFAULT_SETTINGS, path: '/tmp/settings.json' }) }
+  }
+  const mounted = await mount({ fetch: fetchMock, render: false })
+  const summaries = []
+  await renderPanel(() => mounted.exports.__compatibilityReport({ onSummary: summary => summaries.push(summary) }), mounted.host, fetchMock)
+  assert.equal(summaries.at(-1)?.issues, 2)
+})
+
+test('the health extension installer requires a personal Chrome or Edge profile', async () => {
+  for (const [name, runtimeChannel, systemProfile, expected] of [
+    ['personal Chrome profile', 'chrome', 'user', true],
+    ['plugin-owned Chrome profile', 'chrome', 'plugin', false],
+    ['DSH sidebar', 'sidebar', 'plugin', false],
+  ]) {
+    const runtime = {
+      ...failedRuntime,
+      channel: runtimeChannel,
+      carrier: runtimeChannel,
+      resolvedCarrier: runtimeChannel,
+      readiness: 'ready',
+      electron: { state: 'ready' },
+      bridge: { present: true, state: 'installed', running: true },
+      canProvision: false,
+      extension: { browser: runtimeChannel, profile: systemProfile, connectionId: 'c1', state: 'connected' },
+    }
+    const fetchMock = readinessFetch({ runtime })
+    const mounted = await mount({ fetch: fetchMock, render: false })
+    const Readiness = readinessComponent(mounted.exports)
+    const tree = await renderPanel(() => Readiness({ channel: runtimeChannel, systemProfile, experimental: true }), mounted.host, fetchMock)
+    assert.equal(elements(tree).some(node => node.type === 'button' && node.props.key === 'install-extension'), expected, name)
+  }
+})
+
 test('clean-install compatibility maintenance opens the official menu after acknowledgement', async () => {
   const clicks = []
   const calls = []

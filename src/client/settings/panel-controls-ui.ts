@@ -229,7 +229,7 @@ function HostPatchControls() {
   ])
 }
 
-function Readiness({ channel, experimental = false } = {}) {
+function Readiness({ channel, systemProfile = "plugin", experimental = false } = {}) {
   useLocaleVersion()
   const t = translateNow
   const [runtime, setRuntime] = useState(null)
@@ -470,6 +470,7 @@ function Readiness({ channel, experimental = false } = {}) {
   // state on the Web surface.
   const isDesktop = typeof globalThis.dshDesktop === "object" && globalThis.dshDesktop !== null
   const isSystemCarrier = runtime.channel === 'chrome' || runtime.channel === 'edge'
+  const showExtensionSetup = experimental && isDesktop && isSystemCarrier && systemProfile === 'user'
   // A healthy bridge makes an older terminal failure stale: the record on disk is only replaced
   // when the next maintenance starts, so it must not keep colouring the panel red (issue #142).
   const bridgeHealthy = runtime.bridge.state === "installed" && runtime.bridge.running === true
@@ -522,7 +523,7 @@ function Readiness({ channel, experimental = false } = {}) {
       h("span", { key: "title" }, t("readiness.title")),
       h("span", { key: "state", role: "status", style: { ...styles.badge, ...tone } }, stateLabel),
     ]),
-    experimental && isDesktop && isSystemCarrier && runtime.extension ? h("div", { key: "extension" }, [
+    showExtensionSetup && runtime.extension ? h("div", { key: "extension" }, [
       resolvedCarrier !== 'extension' && extensionDisconnected ? h('p', { key: 'fallback-hint', role: 'status', style: styles.hint }, t('extension.notConnected')) : null,
       h("p", { key: "profile", role: "status", style: styles.hint }, [runtime.extension.browser, runtime.extension.profile, runtime.extension.connectionId, runtime.extension.state].filter(Boolean).join(" · ")),
       h("p", { key: "quiet", style: styles.hint }, t("extension.quiet")),
@@ -538,7 +539,7 @@ function Readiness({ channel, experimental = false } = {}) {
         // The only way out when the desktop integration itself is the problem: revert and stop,
         // instead of reinstall-and-repatch (#126). Kept next to reinstall so the row stays honest.
         h("button", { key: "uninstall", type: "button", style: bridgeButtonStyle, disabled: controlsBusy || preparing, onClick: () => bridgeAction("uninstall") }, t("readiness.bridge.uninstall")),
-        experimental ? extensionButton : null,
+        showExtensionSetup ? extensionButton : null,
       ]),
       h("p", { key: "hint", role: bridgeBusy !== null || bridgeActive ? "status" : undefined, style: styles.hint }, t(bridgeBusy !== null ? "readiness.bridge.working" : bridgeActive ? "readiness.bridge.progressHint" : "readiness.bridge.maintenanceHint")),
     ]) : null,
@@ -546,7 +547,7 @@ function Readiness({ channel, experimental = false } = {}) {
       h("p", { key: "use-browser", style: styles.hint }, t("readiness.shell.thirdParty.useBrowser").replaceAll("{browser}", shellBrowserName)),
       h("p", { key: "official", style: styles.hint }, t("readiness.shell.thirdParty.official")),
     ]) : null,
-    experimental && isDesktop && isSystemCarrier && !canManageBridge ? extensionButton : null,
+    showExtensionSetup && !canManageBridge ? extensionButton : null,
     // Host patch gets its own row, and only when a patch spec matches this Desktop build. A
     // third-party shell or an unsupported version has no patchable target, so the row is absent
     // rather than a dead "unsupported" line.
@@ -554,7 +555,7 @@ function Readiness({ channel, experimental = false } = {}) {
       h("span", { key: "title" }, t("readiness.hostPatch")),
       h("span", { key: "state", role: "status", style: styles.hint }, t(runtime.shell?.hostPatch?.status === "applied" ? "readiness.hostPatch.applied" : "readiness.hostPatch.absent")),
     ]) : null,
-    experimental && extensionMessage ? h('p', { key: 'extension-message', role: 'status', style: styles.hint }, extensionMessage) : null,
+    showExtensionSetup && extensionMessage ? h('p', { key: 'extension-message', role: 'status', style: styles.hint }, extensionMessage) : null,
     h('p', { key: 'active-carrier', role: 'status', style: styles.hint }, [runtime.resolvedCarrier, runtime.controlledProfile, runtime.fallbackReason, runtime.extension?.registration?.detail].filter(Boolean).join(' · ')),
     // A failed native-host registration is not the user's fault and not a raw command dump: on
     // Windows it is usually EPERM (the registry write needs elevation). Say what it means and
