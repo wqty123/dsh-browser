@@ -170,7 +170,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
       return undefined;
     };
     for (const hints of hintGroups(input)) {
-      const kind = kindIn(hints);
+      const kind = kindIn([hints.join(' ')]);
       if (kind !== undefined) return kind;
     }
     return undefined;
@@ -911,6 +911,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const values = [];
         const collect = value => {
           if (typeof value === 'string') values.push(value);
+          else if (typeof value === 'number' && Number.isFinite(value)) values.push(String(value));
           else if (Array.isArray(value)) value.slice(0, 100).forEach(collect);
           else if (value !== null && typeof value === 'object') Object.values(value).slice(0, 100).forEach(collect);
         };

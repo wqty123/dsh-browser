@@ -370,6 +370,7 @@ test('profile field classification covers autocomplete, input types, and English
     + '<input id="emailsubject" name="emailsubject">'
     + '<input id="recipient" name="email" aria-label="Message recipient email address">'
     + '<input id="usernameguide" name="username" aria-label="Username (first name + last initial)">'
+    + '<input id="full-name" name="user.name">'
     + '<input id="address" autocomplete="address-line1" placeholder="Mailing address">'
     + '<input id="cc" type="tel" autocomplete="cc-number">'
     + '<input id="otp" type="tel" autocomplete="one-time-code">'
@@ -378,7 +379,7 @@ test('profile field classification covers autocomplete, input types, and English
   t.after(() => { server.close(); server.closeAllConnections?.() })
   await page.navigate(`http://127.0.0.1:${server.address().port}/`)
   await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
-  const expected = { email: 'email', zhmail: 'email', mail: 'email', camel: 'email', loweremail: 'email', upperemail: 'email', leadingemail: 'email', useremail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username', usernamecamel: 'username', loginname: 'username', holder: 'name', firstname: 'name', recipient: 'email', usernameguide: 'username' }
+  const expected = { email: 'email', zhmail: 'email', mail: 'email', camel: 'email', loweremail: 'email', upperemail: 'email', leadingemail: 'email', useremail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username', usernamecamel: 'username', loginname: 'username', holder: 'name', firstname: 'name', recipient: 'email', usernameguide: 'username', 'full-name': 'name' }
   for (const [id, kind] of Object.entries(expected)) {
     await page.evaluate(`document.querySelector('#${id}').focus()`)
     await new Promise(resolve => setTimeout(resolve, 30))
@@ -675,4 +676,26 @@ test('split javascript requests each record their confirmed profile values', { s
   await new Promise(resolve => setTimeout(resolve, 300))
   const values = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record').flatMap(message => message.entries.map(entry => entry.value))")
   assert.deepEqual(values.sort(), ['Person Name', 'person@example.test'])
+})
+
+
+test('numeric json telephone values enter profile history', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const html = '<form id="contact" onsubmit="return false"><input id="phone" type="tel"><button id="save" type="button">Save</button></form>'
+    + '<script>document.querySelector("#save").addEventListener("click", () => { fetch("/save", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone: Number(document.querySelector("#phone").value) }) }) })</script>'
+  const server = await import('node:http').then(({ createServer }) => createServer((request, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(request.url === '/save' ? 'ok' : html) }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
+  await page.evaluate("document.querySelector('#phone').focus()")
+  await page.command('Input.insertText', { text: '5550100123' })
+  const point = await page.evaluate("(() => { const rect = document.querySelector('#save').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } })()")
+  await page.command('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+  await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+  await new Promise(resolve => setTimeout(resolve, 250))
+  const writes = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record')")
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0].entries.map(entry => entry.value), ['5550100123'])
 })
