@@ -25,8 +25,8 @@ test('bundle process matching respects real paths and bundle boundaries', { skip
 })
 
 test('maintenance includes helpers only in exit barriers and forces C locale for ps', async () => {
-  const source = readFileSync(new URL('../src/browser-electron/automatic-maintenance.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('async function posixDesktopProcesses('), end = source.indexOf('// The Desktop also ships', start)
+  const source = readFileSync(new URL('../src/browser-electron/maintenance-processes.ts', import.meta.url), 'utf8')
+  const start = source.indexOf('async function posixExecutableProcesses('), end = source.indexOf('function identifyProcesses(', start)
   const root = resolve('Desktop.app'), exe = join(root, 'main'), helper = join(root, 'helper')
   let fail = false
   const calls = []

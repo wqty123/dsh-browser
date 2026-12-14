@@ -9,7 +9,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { detectDesktopShell, findDesktopInstall } from '../lib/browser-electron/bridge-status.js'
-import { findTauriRuntime, runningTauriRuntime } from '../lib/browser-electron/tauri-host.js'
+import { findTauriRuntime, runningTauriRuntime, tauriLauncherExecutable, tauriRuntimeExecutable } from '../lib/browser-electron/tauri-host.js'
+import { automaticMaintenanceTauriTarget } from '../lib/browser-electron/maintenance-target.js'
 import { readRuntimeStatus } from '../lib/browser-electron/runtime-status.js'
 import { registeredInstallLocations } from '../desktop-bridge/desktop-discovery.mjs'
 
@@ -99,4 +100,16 @@ test('on macOS the running Electron binary inside <runtime>/<name>.app is recogn
   writeFileSync(join(runtime, 'electron-rs.json'), JSON.stringify({ appName: 'DSH Tauri', identifier: 'dsh-tauri', target: 'darwin', arch: 'arm64', version: 2 }))
   const executable = join(runtime, 'DSH Tauri.app', 'Contents', 'MacOS', 'DSH Tauri')
   assert.deepEqual(runningTauriRuntime(executable), { root, runtime, identifier: 'dsh-tauri', appName: 'DSH Tauri', running: true })
+})
+
+test('automatic maintenance targets the running Tauri runtime before any Desktop install', t => {
+  const base = withBase(t)
+  official(base)
+  const { root, runtime, executable } = tauri(base)
+  const shell = detectDesktopShell({ localAppData: base, registry: none, conventions: none, execPath: executable })
+  assert.deepEqual(automaticMaintenanceTauriTarget(shell), { runtime, root })
+  assert.equal(tauriRuntimeExecutable(runtime, 'win32'), join(runtime, 'DSH Tauri.exe'))
+  assert.equal(tauriLauncherExecutable(root, 'win32'), join(root, 'deepseek-harness-desktop.exe'))
+  assert.equal(automaticMaintenanceTauriTarget({ ...shell, running: false }), undefined)
+  assert.equal(automaticMaintenanceTauriTarget({ kind: 'official-supported', patchable: true, reason: 'Desktop', recommendedCarrier: 'sidebar' }), undefined)
 })

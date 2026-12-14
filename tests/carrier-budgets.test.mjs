@@ -18,7 +18,8 @@ const OWNERS = {
   'src/browser-electron/system-browser.ts': ['CARRIER_CALL_TIMEOUT_MS'],
   'src/browser-electron/bridge-install.ts': ['MAINTENANCE_PROCESS_TIMEOUT_MS'],
   'src/browser-electron/profile-command.ts': ['PROFILE_COMMAND_TIMEOUT_MS'],
-  'src/browser-electron/automatic-maintenance.ts': ['MAINTENANCE_QUIT_WAIT_MS'],
+  'src/browser-electron/automatic-maintenance.ts': ['MAINTENANCE_PROCESS_TIMEOUT_MS'],
+  'src/browser-electron/maintenance-processes.ts': ['MAINTENANCE_QUIT_WAIT_MS'],
 }
 
 test('the policy declares the carrier and maintenance budgets', () => {

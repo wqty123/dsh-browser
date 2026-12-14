@@ -367,8 +367,9 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
     if (bridgePending.current || busy || bridgeActive) return
     const desktopMenu = () => typeof document.querySelector === "function"
       ? document.querySelector("[data-windows-menu]")?.shadowRoot?.querySelector("button") : null
-    // Windows Desktop draws its own menu; macOS uses the native menu bar, so its Desktop preload is the proof.
-    const inDesktop = typeof desktopMenu()?.click === "function" || (globalThis.dshDesktop !== null && typeof globalThis.dshDesktop === "object")
+    const runningTauri = runtime?.shell?.kind === "tauri" && runtime.shell.running === true
+    // Windows hosts draw their own menu; macOS uses the native menu bar, so the host preload is the proof.
+    const inDesktop = runningTauri || typeof desktopMenu()?.click === "function" || (globalThis.dshDesktop !== null && typeof globalThis.dshDesktop === "object")
     if (!inDesktop) {
       setBridgeError({ key: "readiness.bridge.localOnly" })
       return
@@ -468,7 +469,8 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
   // Desktop install on disk is not proof that THIS page is the Desktop shell, and the Web surface
   // has none of those three things. Defined before `stateLabel`, which must not report a bridge
   // state on the Web surface.
-  const isDesktop = typeof globalThis.dshDesktop === "object" && globalThis.dshDesktop !== null
+  const runningTauri = runtime.shell?.kind === "tauri" && runtime.shell.running === true
+  const isDesktop = runningTauri || typeof globalThis.dshDesktop === "object" && globalThis.dshDesktop !== null
   const isSystemCarrier = runtime.channel === 'chrome' || runtime.channel === 'edge'
   const showExtensionSetup = experimental && isDesktop && isSystemCarrier && systemProfile === 'user'
   // A healthy bridge makes an older terminal failure stale: the record on disk is only replaced
@@ -507,8 +509,8 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
   // `unsupported-layout`: the desktop is recognized, but this build has no host-patch spec for its
   // main entry. Offering the install would only produce a failure, so the panel explains the state
   // and points at the web sidebar instead (issue #112).
-  const canManageBridge = isDesktop && runtime.shell?.patchable !== false && runtime.bridge.present === true
-    && runtime.bridge.state !== "absent" && runtime.bridge.state !== "unsupported-layout"
+  const canManageBridge = isDesktop && runtime.shell?.patchable !== false
+    && (runningTauri || runtime.bridge.present === true && runtime.bridge.state !== "absent" && runtime.bridge.state !== "unsupported-layout")
   const unsupportedLayout = runtime.bridge.state === "unsupported-layout"
   const extensionUnsupported = runtime.bridge.code === "DESKTOP_MAIN_EXTENSION_UNSUPPORTED"
   const bridgeButtonBusy = bridgeBusy !== null || bridgeActive
