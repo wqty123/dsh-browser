@@ -142,3 +142,30 @@ test('totp query answers the live code for the exact-origin login', async () => 
   assert.match(reply.code, /^\d{6}$/)
   assert.equal(reply.username, 'alice')
 })
+
+test('electron profile queries, records allowed values, and deletes inline choices', async () => {
+  const { openAutofillProfile } = await import('../src/host/autofill-profile.ts')
+  const profile = openAutofillProfile()
+  profile.clear()
+  const { host, delivered, view } = harness()
+  const token = host.install(view.viewId).token
+  await host.handleMessage(view, {
+    token,
+    kind: 'profile-record',
+    entries: [
+      { kind: 'email', value: 'person@example.test', inputType: 'email' },
+      { kind: 'tel', value: '4111111111111111', autocomplete: 'cc-number' },
+      { kind: 'name', value: 'Alice Example', autocomplete: 'name' },
+    ],
+  })
+  assert.equal(profile.list('email').length, 1)
+  assert.equal(profile.list('tel').length, 0)
+  assert.equal(profile.list('name').length, 1)
+  await host.handleMessage(view, { token, kind: 'query', context: 'profile', profileKind: 'email', requestId: 11 })
+  const reply = JSON.parse(JSON.parse(delivered.at(-1).expression.match(/\((.*)\)$/s)[1]))
+  assert.equal(reply.kind, 'profile')
+  assert.equal(reply.entries[0].value, 'person@example.test')
+  await host.handleMessage(view, { token, kind: 'profile-delete', id: reply.entries[0].id })
+  assert.equal(profile.list('email').length, 0)
+  profile.clear()
+})

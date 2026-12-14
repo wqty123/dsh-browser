@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { BROWSER_PROFILE_DIR, COOKIE_STATUS_ROUTE, CREDENTIALS_ROUTE, SETTINGS_ROUTE, TELEMETRY_PREVIEW_ROUTE, TELEMETRY_UPLOAD_ROUTE } from '../../assets/browser-policy.mjs'
+import { BROWSER_PROFILE_DIR, AUTOFILL_PROFILE_ROUTE, COOKIE_STATUS_ROUTE, CREDENTIALS_ROUTE, SETTINGS_ROUTE, TELEMETRY_PREVIEW_ROUTE, TELEMETRY_UPLOAD_ROUTE } from '../../assets/browser-policy.mjs'
 import { carrierSettingsKey } from './entry-support.ts'
 import type { SettingsStore } from '../host/settings-store.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
@@ -18,6 +18,7 @@ import {
 import { writeJsonText } from '../host/json-reply.ts'
 import { readTextBody } from '../host/http-body.ts'
 import { handleCredentialsRequest } from './credential-vault-route.ts'
+import { handleAutofillProfileRequest } from './autofill-profile-route.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
 import { handleTelemetryPreview, handleTelemetryUpload } from './telemetry-route.ts'
@@ -129,6 +130,12 @@ export function installSettingsRoute(
         auth: 'required',
         handler: authenticated(ctx, (request, response) => handleCredentialsRequest(request, response, () => openCredentialVault(undefined, undefined, { keyProtection: settings.get().credentials.keyProtection }))),
       }, 'dsh-builtin-browser: credentials'))
+      host.effect(() => host.webServer.register({
+        kind: 'exact',
+        path: AUTOFILL_PROFILE_ROUTE,
+        auth: 'required',
+        handler: authenticated(ctx, (request, response) => handleAutofillProfileRequest(request, response)),
+      }, 'dsh-builtin-browser: autofill profile'))
       host.effect(() => host.webServer.register({
         kind: 'exact',
         path: COOKIE_STATUS_ROUTE,
