@@ -8,8 +8,43 @@ import { fileURLToPath } from 'node:url'
 
 const root = new URL('../', import.meta.url)
 const output = fileURLToPath(new URL('dsh-host-patch/tauri.json', root))
-const releases = ['0.33.0']
+const releases = ['0.33.0', '0.37.2']
 const marker = '/* dsh-host-patch: tauri sidebar session r2 */'
+
+const acquireEditSets = {
+  '0.33.0': [
+    {
+      before: 'acquire(e,r){if(this.owner(e),',
+      after: 'async acquire(e,r){if(this.owner(e),',
+    },
+    {
+      before: 'let i=this.partitions.get(r);if(!i){i=`electron-browser-`+(0,n.randomUUID)();',
+      after: 'let i=dshSidebarSession.partition();if(!this.partitions.has(i)){',
+    },
+    {
+      before: 'this.partitions.set(r,i)}let a=(0,n.randomUUID)();',
+      after: 'this.partitions.set(i,i)}if(await dshSidebarSession.attach(t.session.fromPartition(i)),this.owner(e),e.trustedNavigationPending)throw Error(`browser guest: trusted navigation pending`);let a=(0,n.randomUUID)();',
+    },
+  ],
+  '0.37.2': [
+    {
+      before: 'acquire(e,a){if(this.owner(e),',
+      after: 'async acquire(e,a){if(this.owner(e),',
+    },
+    {
+      before: 'let o=this.partitions.get(a);if(!o){o=`electron-browser-`+(0,n.randomUUID)();',
+      after: 'let o=dshSidebarSession.partition();if(!this.partitions.has(o)){',
+    },
+    {
+      before: 'this.partitions.set(a,o)}let s=(0,n.randomUUID)();',
+      after: 'this.partitions.set(o,o)}if(await dshSidebarSession.attach(t.session.fromPartition(o)),this.owner(e),e.trustedNavigationPending)throw Error(`browser guest: trusted navigation pending`);let s=(0,n.randomUUID)();',
+    },
+  ],
+}
+
+function acquireEdits(release) {
+  return acquireEditSets[release]
+}
 
 function embedded(name) {
   const source = readFileSync(new URL(`dsh-host-patch/tauri/${name}`, root), 'utf8')
@@ -31,6 +66,7 @@ export function tauriHostPatchSpec() {
   const main = tauriDesktopMainSource()
   const targets = releases.map(release => {
     const pristine = readFileSync(new URL(`tests/fixtures/dsh-host-patch/tauri-${release}/browser.cjs`, root), 'utf8')
+    const sessionEdits = acquireEdits(release)
     return {
       id: 'browser',
       release,
@@ -46,22 +82,12 @@ export function tauriHostPatchSpec() {
           before: 'bind(n){let r=n.trustedOrigin;if(r===`null`)throw Error(`browser guest: host requires a document origin`);',
           after: 'bind(n){let r=n.trustedOrigin;if(r===`null`)throw Error(`browser guest: host requires a document origin`);dshDesktopMain.host(n.contents);',
         },
-        {
-          before: 'acquire(e,r){if(this.owner(e),',
-          after: 'async acquire(e,r){if(this.owner(e),',
-        },
-        {
-          before: 'let i=this.partitions.get(r);if(!i){i=`electron-browser-`+(0,n.randomUUID)();',
-          after: 'let i=dshSidebarSession.partition();if(!this.partitions.has(i)){',
-        },
+        ...sessionEdits.slice(0, 2),
         {
           before: 'e.on(`will-download`,e=>e.preventDefault()),',
           after: 'e.on(`will-download`,(e,t)=>dshSidebarSession.download(t)),',
         },
-        {
-          before: 'this.partitions.set(r,i)}let a=(0,n.randomUUID)();',
-          after: 'this.partitions.set(i,i)}if(await dshSidebarSession.attach(t.session.fromPartition(i)),this.owner(e),e.trustedNavigationPending)throw Error(`browser guest: trusted navigation pending`);let a=(0,n.randomUUID)();',
-        },
+        sessionEdits[2],
       ],
     }
   })

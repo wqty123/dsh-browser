@@ -20,10 +20,14 @@ import { createHostPatchMaintenance } from '../src/browser-electron/host-patch-m
 import { publishTauriDesktopMain } from '../src/browser-electron/tauri-host.ts'
 
 const fixtureDir = new URL('./fixtures/dsh-host-patch/tauri-0.33.0/', import.meta.url)
+const fixtureDir037 = new URL('./fixtures/dsh-host-patch/tauri-0.37.2/', import.meta.url)
 const pristine = fs.readFileSync(new URL('browser.cjs', fixtureDir), 'utf8')
+const pristine037 = fs.readFileSync(new URL('browser.cjs', fixtureDir037), 'utf8')
 const metadata = fs.readFileSync(new URL('electron-rs.json', fixtureDir), 'utf8')
 const spec = JSON.parse(fs.readFileSync(new URL('../dsh-host-patch/tauri.json', import.meta.url), 'utf8'))
 const patched = patchText(pristine, spec.targets[0])
+const target037 = spec.targets.find(target => target.release === '0.37.2')
+const patched037 = patchText(pristine037, target037)
 
 function temporary(t) {
   const root = fs.mkdtempSync(path.join(tmpdir(), 'dsh-tauri-patch-'))
@@ -132,6 +136,26 @@ test('patched: one persistent partition per DSH home, stable across restarts, wo
   const otherHome = await boot(patched, root, { home: path.join(root, 'other-dsh-home') })
   assert.notEqual((await otherHome.guests.acquire(otherHome.host, 'cwd:/project')).partition, a.partition)
   await assert.rejects(Promise.resolve().then(() => first.guests.acquire(first.host, '')), /invalid workspace/)
+})
+
+test('patched DSH Tauri 0.37.2 keeps one persistent partition across restarts', async t => {
+  const root = temporary(t)
+  const first = await boot(patched037, root)
+  const lease = await first.guests.acquire(first.host, 'cwd:/project')
+  assert.match(lease.partition, /^persist:dsh-sidebar-browser-[0-9a-f]{32}$/)
+  const restarted = await boot(patched037, root)
+  assert.equal((await restarted.guests.acquire(restarted.host, 'cwd:/project')).partition, lease.partition)
+})
+
+test('apply.mjs patches and restores the DSH Tauri 0.37.2 runtime', t => {
+  const runtime = runtimeDir(temporary(t), pristine037)
+  const file = path.join(runtime, 'runtime', 'browser.cjs')
+  assert.equal(hostPatchStatus(runtime).status, 'absent')
+  assert.deepEqual(applyHostPatch(runtime), { status: 'applied', changed: true })
+  assert.equal(fs.readFileSync(file, 'utf8'), patched037)
+  assert.equal(hostPatchStatus(runtime).status, 'applied')
+  assert.deepEqual(restoreHostPatch(runtime), { status: 'absent', changed: true })
+  assert.equal(fs.readFileSync(file, 'utf8'), pristine037)
 })
 
 test('patched: session cookies are checkpointed and restored before the next guest is leased', async t => {
@@ -253,7 +277,7 @@ test('apply.mjs refuses an unknown Tauri runtime build and a different electron-
   const unknown = runtimeDir(temporary(t), pristine.replace('browser guest: invalid lease', 'browser guest: bad lease'))
   const status = hostPatchStatus(unknown)
   assert.equal(status.status, 'unsupported version')
-  assert.match(status.reason, /unsupported DSH Tauri runtime: runtime\/browser\.cjs sha256 [0-9a-f]{64} \(supported releases: 0\.33\.0\)/)
+  assert.match(status.reason, /unsupported DSH Tauri runtime: runtime\/browser\.cjs sha256 [0-9a-f]{64} \(supported releases: 0\.33\.0, 0\.37\.2\)/)
   assert.equal(applyHostPatch(unknown).changed, false)
   const other = runtimeDir(temporary(t), pristine, JSON.stringify({ ...JSON.parse(metadata), identifier: 'some-other-app' }))
   assert.match(hostPatchStatus(other).reason, /unsupported electron-rs runtime: some-other-app/)
