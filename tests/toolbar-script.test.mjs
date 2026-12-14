@@ -170,6 +170,22 @@ test('switching tabs keeps the floating toolbar above the selected page', () => 
   assert.deepEqual(stack, [page, toolbar, overlay], 'both UI surfaces are raised even without a resize')
 })
 
+test('direct window close releases header, overlay and page renderers', () => {
+  const start = hostSource.indexOf("w.on('closed', () => {")
+  const end = hostSource.indexOf('const win =', start)
+  let closed
+  const released = []
+  const view = name => ({ webContents: { close() { released.push(name) } } })
+  const win = { toolbarView: view('header'), overlayView: view('overlay'), views: new Map([['page', { webContentsView: view('page') }]]) }
+  const windows = new Map([['test', win]])
+  const context = vm.createContext({ w: { on(_name, callback) { closed = callback } }, windows, key: 'test', onViewsDestroyed: undefined, rpcSocket: undefined })
+  vm.runInContext(hostSource.slice(start, end), context)
+  closed()
+  assert.deepEqual(released.sort(), ['header', 'overlay', 'page'])
+  assert.equal(windows.size, 0)
+  assert.equal(win.views.size, 0)
+})
+
 test('the toolbar script wires up the controls the user interacts with', () => {
   assert.match(hostSource, /send\('commit-address', url\)/, 'overlay navigation commits the URL into the header renderer')
   assert.match(preload, /el.value = url; el.blur\(\)/, 'header releases the old focused query after a suggestion click')

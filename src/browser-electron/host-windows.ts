@@ -481,6 +481,9 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
     // explicitly, so release them here instead of leaking a renderer per window.
     if (closing !== undefined) {
       const destroyedViewIds = [...closing.views.keys()]
+      for (const chrome of [closing.toolbarView, closing.overlayView]) {
+        try { chrome?.webContents.close() } catch { /* already gone */ }
+      }
       for (const view of closing.views.values()) {
         try {
           view.webContentsView.webContents.close()
@@ -806,8 +809,6 @@ export function scheduleWindowClose(win: HostWindow): void {
   win.closeTimer = setTimeout(() => {
     win.closeTimer = undefined
     if (win.views.size > 0) return // a new tab arrived; keep the window
-    try { win.toolbarView?.webContents.close() } catch { /* already gone */ }
-    try { win.overlayView?.webContents.close() } catch { /* already gone */ }
     try { win.window.close() } catch { /* already gone */ }
   }, 250)
 }
