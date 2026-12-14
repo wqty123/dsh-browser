@@ -148,9 +148,9 @@ export async function runContenteditableCdpInput(
       await press('Delete', 'Delete', 46, 0, {}, 'clear delete')
     }
   } else if (mode === 'append') {
-    // Move the caret behind the existing content: Ctrl+End (Cmd+End on macOS) is the editing
-    // movement every contenteditable honors, and it cannot submit anything.
-    await press('End', 'End', 35, modifierKey, {}, 'append caret-to-end')
+    // Use Chromium's native editing command: Cmd+End on macOS can scroll without moving the
+    // contenteditable caret to the document end.
+    await press('End', 'End', 35, modifierKey, { commands: ['moveToEndOfDocument'] }, 'append caret-to-end')
   }
   if (insert !== '') {
     const lines = insert.split(/\r\n|\r|\n/u)

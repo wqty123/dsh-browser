@@ -59,6 +59,22 @@ const __dshComboFindOverlay = (trigger, preexisting) => {
   const fresh = __dshComboOverlayCandidates().filter(n => !preexisting.has(n))
   return fresh.length > 0 ? fresh[fresh.length - 1] : null
 }
+const __dshComboMouseClick = (node) => {
+  for (const event of [
+    ['pointerdown', 1],
+    ['mousedown', 1],
+    ['pointerup', 0],
+    ['mouseup', 0],
+    ['click', 0]
+  ]) {
+    const type = event[0]
+    const buttons = event[1]
+    const init = { bubbles: true, cancelable: true, view: window, button: 0, buttons }
+    node.dispatchEvent(type.startsWith('pointer')
+      ? new PointerEvent(type, { ...init, pointerType: 'mouse', isPrimary: true })
+      : new MouseEvent(type, init))
+  }
+}
 const __dshComboOpen = async (trigger) => {
   const sleep = ms => new Promise(r => setTimeout(r, ms))
   const preexisting = new Set(__dshComboOverlayCandidates())
@@ -79,7 +95,7 @@ const __dshComboOpen = async (trigger) => {
     }
     if (nearest) return { overlay: nearest, preexisting }
   }
-  for (const type of ['mousedown', 'mouseup', 'click']) trigger.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }))
+  __dshComboMouseClick(trigger)
   if (typeof trigger.focus === 'function') trigger.focus()
   const deadline = Date.now() + 1500
   while (Date.now() < deadline) {
@@ -137,7 +153,7 @@ const __dshComboSelectOption = async (el, mode) => {
   const preClickText = trigger.tagName === 'INPUT' ? __dshComboNorm(trigger.value) : ''
   if (typeof hit.scrollIntoView === 'function') hit.scrollIntoView({ block: 'nearest' })
   await sleep(30)
-  for (const type of ['mousedown', 'mouseup', 'click']) hit.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }))
+  __dshComboMouseClick(hit)
   await sleep(150)
   const chosenText = __dshComboNorm(hit.textContent)
   const ariaSelected = hit.getAttribute('aria-selected') === 'true'
