@@ -57,6 +57,33 @@ function Assert-TargetIdentity($Process, [long]$CreationTicks) {
   }
 }
 
+function Read-TrustedProcessIds {
+  # Chromium/electron-rs put the HTML document's accessibility nodes in renderer child
+  # processes while the verified target PID owns the top-level shell. Trust only same-image
+  # descendants of that verified process; never every process using the same executable.
+  $trusted = @{}
+  $trusted[[int]$TargetPid] = $true
+  $rows = Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, ExecutablePath -OperationTimeoutSec 3
+  do {
+    $added = $false
+    foreach ($row in $rows) {
+      $processId = [int]$row.ProcessId
+      if ($trusted.ContainsKey($processId)) { continue }
+      if (-not $trusted.ContainsKey([int]$row.ParentProcessId)) { continue }
+      if ([string]::IsNullOrWhiteSpace($row.ExecutablePath)) { continue }
+      try {
+        $childPath = [IO.Path]::GetFullPath($row.ExecutablePath)
+      } catch {
+        continue
+      }
+      if (-not [StringComparer]::OrdinalIgnoreCase.Equals($script:verifiedExecutable, $childPath)) { continue }
+      $trusted[$processId] = $true
+      $added = $true
+    }
+  } while ($added)
+  return $trusted
+}
+
 function Get-ContainingWindow($Element) {
   $current = $Element
   for ($depth = 0; $depth -lt 32 -and $null -ne $current; $depth++) {
@@ -66,9 +93,27 @@ function Get-ContainingWindow($Element) {
   return $null
 }
 
+function ConvertTo-MenuLabel([string]$Name) {
+  # UIA exposes some HTML menu items with their accelerator/access-key suffix in the same
+  # accessible name (for example "Quit Ctrl+Q" or "退出 Ctrl+Q"). Menu ownership and position
+  # are still verified separately; the label comparison itself only needs the leading action.
+  $text = [regex]::Replace([string]$Name, '&', '')
+  $text = [regex]::Replace($text, '\t.*$', '')
+  $text = [regex]::Replace($text, '\s+(?:(?:Ctrl|Control|Alt|Shift|Cmd|Command|⌘|⌃|⇧|⌥).*)$', '', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+  return ($text -replace '\s+', ' ').Trim()
+}
+
+function Test-MenuLabel([string]$Name, $Labels) {
+  $normalized = ConvertTo-MenuLabel $Name
+  foreach ($label in $Labels) {
+    if ($normalized -eq $label -or $normalized.StartsWith($label + ' ') -or $normalized.StartsWith($label + '(')) { return $true }
+  }
+  return $false
+}
+
 function Test-ShellFileButton($Element) {
   $current = $Element.Current
-  if (-not $current.IsEnabled -or $current.IsOffscreen -or $script:fileLabels -cnotcontains $current.Name) { return $false }
+  if (-not $current.IsEnabled -or $current.IsOffscreen -or -not (Test-MenuLabel $current.Name $script:fileLabels)) { return $false }
   $window = Get-ContainingWindow $Element
   if ($null -eq $window) { return $false }
   $button = $current.BoundingRectangle
@@ -80,12 +125,14 @@ function Test-ShellFileButton($Element) {
 
 function Test-QuitForFile($Element, $FileElement) {
   $current = $Element.Current
-  if (-not $current.IsEnabled -or $current.IsOffscreen -or $script:quitLabels -cnotcontains $current.Name) { return $false }
+  if (-not $current.IsEnabled -or $current.IsOffscreen -or -not (Test-MenuLabel $current.Name $script:quitLabels)) { return $false }
   $item = $current.BoundingRectangle
   $button = $FileElement.Current.BoundingRectangle
   $across = $item.Left - $button.Left
   $down = $item.Top - $button.Top
-  return $across -ge -40 -and $across -le 300 -and $down -ge 0 -and $down -le 300
+  # BoundingRectangle is physical pixels. At 125%/150% desktop scaling a bottom-of-menu
+  # Quit item can sit well beyond the original 300px allowance even though it is visible.
+  return $across -ge -40 -and $across -le 500 -and $down -ge 0 -and $down -le 600
 }
 
 function Test-Expanded($Element) {
@@ -94,28 +141,70 @@ function Test-Expanded($Element) {
   return $pattern.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Expanded
 }
 
+function Invoke-MouseClick($Element) {
+  $bounds = $Element.Current.BoundingRectangle
+  if ($bounds.Width -lt 1 -or $bounds.Height -lt 1) { return $false }
+  if (-not ('NativeMouse' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class NativeMouse {
+  public struct POINT { public int X; public int Y; }
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+}
+'@
+  }
+  $original = New-Object NativeMouse+POINT
+  [void][NativeMouse]::GetCursorPos([ref]$original)
+  $x = [int]($bounds.Left + ($bounds.Width / 2))
+  $y = [int]($bounds.Top + ($bounds.Height / 2))
+  try {
+    $hit = [Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($x, $y))
+    if ($null -eq $hit -or -not $script:targetPids.ContainsKey([int]$hit.Current.ProcessId)) { return $false }
+  } catch {
+    return $false
+  }
+  if (-not [NativeMouse]::SetCursorPos($x, $y)) { return $false }
+  [NativeMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 30
+  [NativeMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 30
+  [void][NativeMouse]::SetCursorPos($original.X, $original.Y)
+  return $true
+}
+
 function Invoke-Control($Element) {
   $pattern = $null
   if ($Element.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-    $pattern.Invoke()
-    return $true
+    try {
+      $pattern.Invoke()
+      return $true
+    } catch {
+    }
   }
   $expand = $null
   if ($Element.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand)) {
-    $expand.Expand()
-    return $true
+    try {
+      $expand.Expand()
+      return $true
+    } catch {
+    }
   }
   $selection = $null
   if ($Element.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
-    $selection.Select()
-    return $true
+    try {
+      $selection.Select()
+      return $true
+    } catch {
+    }
   }
-  $legacy = $null
-  if ($Element.TryGetCurrentPattern([Windows.Automation.LegacyIAccessiblePattern]::Pattern, [ref]$legacy)) {
-    $legacy.DoDefaultAction()
-    return $true
-  }
-  return $false
+  # Chromium's HTML/menu accessibility nodes do not always expose a working action
+  # pattern (Expand can itself return E_FAIL after partially opening the menu). The
+  # element has already been scoped to the verified application's menu geometry, so
+  # one physical click at its center is the final carrier-compatible action.
+  return Invoke-MouseClick $Element
 }
 
 try {
@@ -143,19 +232,37 @@ try {
     }
   }
   Assert-TargetIdentity $process $creationTicks
+  $script:targetPids = Read-TrustedProcessIds
 
   Add-Type -AssemblyName UIAutomationClient
   Add-Type -AssemblyName UIAutomationTypes
   $script:fileLabels = '["File","\u6587\u4ef6","\ud30c\uc77c","\u0424\u0430\u0439\u043b","\u0645\u0644\u0641"]' | ConvertFrom-Json
   $script:quitLabels = '["Quit","\u9000\u51fa","\uc885\ub8cc","\u0412\u044b\u0445\u043e\u0434","\u0625\u0646\u0647\u0627\u0621"]' | ConvertFrom-Json
-  $buttonCondition = [Windows.Automation.AndCondition]::new(
-    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $TargetPid),
-    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+  $menuControlTypes = [Windows.Automation.OrCondition]::new(
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Hyperlink),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem),
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Custom)
   )
-  $itemCondition = [Windows.Automation.AndCondition]::new(
-    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $TargetPid),
-    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem)
-  )
+  $buttonCondition = $menuControlTypes
+  $itemCondition = $buttonCondition
+  function Find-TargetElements($Condition) {
+    $found = [Collections.Generic.List[object]]::new()
+    # Only a few dozen top-level windows exist, while a whole-desktop descendant scan is
+    # expensive. Popup menus may themselves be top-level renderer windows, so do not
+    # require ControlType.Window here; ownership by the verified process tree is enough.
+    $windows = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
+    foreach ($window in $windows) {
+      try {
+        if (-not $script:targetPids.ContainsKey([int]$window.Current.ProcessId)) { continue }
+        foreach ($element in $window.FindAll([Windows.Automation.TreeScope]::Descendants, $Condition)) { $found.Add($element) }
+      } catch [Windows.Automation.ElementNotAvailableException] {
+      }
+    }
+    return $found
+  }
   $watch = [Diagnostics.Stopwatch]::StartNew()
   $fileElement = $null
   while ($watch.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
@@ -167,7 +274,7 @@ try {
 
     if ($null -ne $fileElement) {
       $candidates = [Collections.Generic.List[object]]::new()
-      $elements = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Descendants, $itemCondition)
+      $elements = Find-TargetElements $itemCondition
       foreach ($element in $elements) {
         try {
           if (Test-QuitForFile $element $fileElement) { $candidates.Add($element) }
@@ -189,7 +296,7 @@ try {
     }
 
     if ($null -eq $fileElement) {
-      $buttons = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Descendants, $buttonCondition)
+      $buttons = Find-TargetElements $buttonCondition
       foreach ($button in $buttons) {
         try {
           if (Test-ShellFileButton $button) {

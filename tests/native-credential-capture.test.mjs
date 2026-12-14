@@ -16,7 +16,8 @@ test('native credential capture uses lease-scoped host commands and the existing
   assert.ok(body.includes('maxWaitMs: 600_000'), 'capture remains armed through a realistic login pause without becoming unbounded')
   assert.ok(body.includes('Date.now() - armedAt > 300_000'), 'the client refreshes the bounded host capture before it expires')
   assert.ok(body.includes('event.isTrusted !== true'), 'a trusted user correction clears the autofill suppression')
-  assert.match(body, /catch \{\s+stopped = true/s, 'unsupported or closed native hosts fail closed')
+  assert.match(body, /failures \+= 1[\s\S]{0,240}setTimeout\(\(\) => \{ void tick\(\) \}, Math\.min\(5_000, 1_000 \* failures\)\)/, 'navigation-time native command failures back off instead of retiring the pump')
+  assert.doesNotMatch(body, /catch \{\s+stopped = true/s, 'one transient native command error must not permanently stop capture')
 })
 
 test('native autofill is marked so capture does not prompt for the password the plugin just filled', () => {

@@ -4,6 +4,7 @@ import { handleAutofillMessage } from './autofill-controller.ts'
 const WEBVIEW_AUTOFILL_EVENT = 'dsh.browser.webview-autofill'
 const WEBVIEW_AUTOFILL_FLUSH = 'dsh-browser-webview-autofill-flush'
 const WEBVIEW_AUTOFILL_OUTBOX = '__dshBrowserWebviewAutofillOutbox'
+const WEBVIEW_AUTOFILL_PAGES = '__dshBrowserWebviewAutofillPages'
 
 interface WebviewAutofillDetail {
   readonly guestId?: unknown
@@ -26,6 +27,13 @@ export function useWebviewAutofill(owner: string, pageId: string | undefined, ur
   try { originKey = url === undefined ? '' : new URL(url).origin } catch { originKey = '' }
   useEffect(() => {
     if (pageId === undefined || !/^\d+$/.test(pageId)) return undefined
+    const scope = window as unknown as Record<string, unknown>
+    const existingPages = scope[WEBVIEW_AUTOFILL_PAGES]
+    const pages = typeof existingPages === 'object' && existingPages !== null && !Array.isArray(existingPages)
+      ? existingPages as Record<string, number>
+      : {}
+    scope[WEBVIEW_AUTOFILL_PAGES] = pages
+    pages[pageId] = (Number.isSafeInteger(pages[pageId]) ? pages[pageId] : 0) + 1
     const listener = (event: Event): void => {
       const detail = (event as CustomEvent<WebviewAutofillDetail>).detail
       if (detail === undefined || String(detail.guestId) !== pageId || typeof detail.token !== 'string') return
@@ -44,6 +52,11 @@ export function useWebviewAutofill(owner: string, pageId: string | undefined, ur
       void handleAutofillMessage({ owner, pageId, url: observedUrl, token, deliver }, detail.message as Record<string, unknown>).catch(() => {})
     }
     window.addEventListener(WEBVIEW_AUTOFILL_EVENT, listener)
-    return () => { window.removeEventListener(WEBVIEW_AUTOFILL_EVENT, listener) }
+    return () => {
+      window.removeEventListener(WEBVIEW_AUTOFILL_EVENT, listener)
+      const remaining = (Number.isSafeInteger(pages[pageId]) ? pages[pageId] : 1) - 1
+      if (remaining <= 0) delete pages[pageId]
+      else pages[pageId] = remaining
+    }
   }, [owner, pageId, originKey])
 }

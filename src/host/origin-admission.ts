@@ -10,6 +10,23 @@ import type { IncomingMessage } from 'node:http'
 /** The shell's own URL schemes. Only the shell can mint a document on one of these. */
 const APP_SCHEMES = ['dsh-app:', 'dsh-desktop:']
 
+/** electron-rs/Tauri shell document hosts; browser guests are explicitly barred from them. */
+const APP_HOSTNAMES = new Set(['ipc.localhost', 'tauri.localhost'])
+
+/**
+ * Whether a URL value identifies the trusted shell document rather than an ordinary web origin.
+ * The Tauri carrier uses loopback pseudo-hosts instead of Electron's custom application scheme.
+ */
+export function trustedShellOrigin(value: string): boolean {
+  if (APP_SCHEMES.includes(schemeOf(value) ?? '')) return true
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' && APP_HOSTNAMES.has(parsed.hostname.toLowerCase())
+  } catch {
+    return false
+  }
+}
+
 /**
  * The scheme of a header value, when it names a URL.
  * @param value - a raw header value.
@@ -35,8 +52,8 @@ export function sameOrigin(request: IncomingMessage, writing = false): boolean {
   const site = String(request.headers['sec-fetch-site'] ?? '').toLowerCase()
 
   // A shell URL, in either the Origin or the referrer: the strongest evidence there is.
-  if (APP_SCHEMES.includes(schemeOf(origin) ?? '')) return true
-  if (APP_SCHEMES.includes(schemeOf(String(request.headers.referer ?? '')) ?? '')) return true
+  if (trustedShellOrigin(origin)) return true
+  if (trustedShellOrigin(String(request.headers.referer ?? ''))) return true
 
   // Desktop custom-scheme requests can omit browser origin metadata. The route's host-cookie
   // gate has already authenticated them; the renderer headers retain compatibility with older

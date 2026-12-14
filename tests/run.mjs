@@ -70,7 +70,9 @@ const files = requested.length > 0
   : readdirSync(here)
     .filter(name => name.endsWith('.test.mjs'))
     .sort()
-    .map(name => join(here, name))
+    // Keep the child command line short enough for Windows CreateProcess; hundreds of
+    // absolute paths can otherwise exceed its limit before the test runner prints anything.
+    .map(name => join('tests', name))
 
 console.log(`[tests] loader: ${loader}`)
 console.log(`[tests] files:  ${String(files.length)}`)

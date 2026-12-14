@@ -5,6 +5,7 @@ const WORLD = 'dsh-browser-autofill'
 const EVENT = 'dsh.browser.webview-autofill'
 const FLUSH = 'dsh-browser-webview-autofill-flush'
 const OUTBOX = '__dshBrowserWebviewAutofillOutbox'
+const PAGES = '__dshBrowserWebviewAutofillPages'
 const GESTURE_WINDOW_MS = 2000
 const MAX_PAYLOAD = 65536
 const COMMAND_TIMEOUT_MS = 15000
@@ -35,7 +36,7 @@ function rotateToken(state) {
  * the bridge owns the isolated world and uses the trusted shell only as a
  * validated event/outbox relay. Secrets never pass through console messages.
  */
-export function createWebviewAutofill({ resolveShell }) {
+export function createWebviewAutofill({ resolveShell, listContents = () => [] }) {
   const guests = new Map()
   const shellListeners = new Map()
   const shellDrains = new Set()
@@ -118,14 +119,60 @@ export function createWebviewAutofill({ resolveShell }) {
     shell.on('console-message', listener)
   }
 
-  const shellFor = async state => {
+  const live = contents => contents !== undefined && contents !== null && contents.isDestroyed?.() !== true
+
+  const registrationProbe = guestId => `(() => { const pages = window[${JSON.stringify(PAGES)}]; return !!pages && Number(pages[${JSON.stringify(guestId)}]) > 0 })()`
+
+  const probe = async (contents, guestId) => {
+    if (!live(contents) || typeof contents.executeJavaScript !== 'function') return false
+    try { return await contents.executeJavaScript(registrationProbe(guestId), true) === true } catch { return false }
+  }
+
+  const trustedShellDocument = contents => {
+    try {
+      const url = new URL(contents.getURL?.() ?? '')
+      if (url.protocol === 'dsh-app:' || url.protocol === 'dsh-desktop:') return true
+      return url.protocol === 'http:' && ['ipc.localhost', 'tauri.localhost'].includes(url.hostname.toLowerCase())
+    } catch {
+      return false
+    }
+  }
+
+  const chromeFor = async state => {
+    const guestId = String(state.contents.id)
+    const cached = state.chromeTarget
+    if (live(cached) && await probe(cached, guestId)) return cached
+    state.chromeTarget = undefined
+
     const host = state.contents.hostWebContents
-    if (host !== undefined && !host.isDestroyed?.()) return host
-    return await resolveShell()
+    const shell = live(host) ? host : await resolveShell()
+    const preferred = [...new Set([host, shell].filter(live))]
+    for (const candidate of preferred) {
+      if (await probe(candidate, guestId)) {
+        state.chromeTarget = candidate
+        return candidate
+      }
+    }
+
+    // electron-rs does not always expose a usable hostWebContents for a webview guest. The
+    // panel advertises its guest ids in a chrome-local registry, but that registry is only
+    // a hint inside a document already confined to a trusted shell URL. Probing every
+    // non-webview would let a native guest window register the victim id and receive passwords.
+    let extras = []
+    try { extras = await listContents() } catch { extras = [] }
+    for (const candidate of Array.isArray(extras) ? extras : []) {
+      if (!live(candidate) || candidate === state.contents || preferred.includes(candidate)) continue
+      if (!trustedShellDocument(candidate)) continue
+      if (await probe(candidate, guestId)) {
+        state.chromeTarget = candidate
+        return candidate
+      }
+    }
+    return shell
   }
 
   const forwardToChrome = async (state, payload, contextId) => {
-    const shell = await shellFor(state)
+    const shell = await chromeFor(state)
     if (shell === undefined || shell.isDestroyed() || state.destroyed) return
     watchShell(shell)
     if (typeof payload.requestId === 'number' && Number.isSafeInteger(payload.requestId)) {

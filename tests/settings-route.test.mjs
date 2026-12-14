@@ -87,6 +87,13 @@ test('the desktop shell can write: its origin is dsh-app:// and it reads as cros
   assert.equal(sameOrigin(request({ ...desktop, origin: 'null' }), true), false)
 })
 
+test('the electron-rs shell can write from its loopback pseudo-hosts', () => {
+  for (const origin of ['http://tauri.localhost', 'http://ipc.localhost']) {
+    assert.equal(sameOrigin(request({ host: '127.0.0.1:65360', origin, 'sec-fetch-site': 'same-origin' }), true), true, origin)
+  }
+  assert.equal(sameOrigin(request({ host: '127.0.0.1:65360', referer: 'http://tauri.localhost/settings', 'sec-fetch-site': 'same-origin' }), true), true)
+})
+
 test('accepting the shell scheme does not open the route to anything else', () => {
   // The point of the scheme exception is that only the shell can mint such a document. A page
   // cannot navigate to it, and no other local process can set the Origin header to it — so the

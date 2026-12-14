@@ -27,10 +27,30 @@ interface CredentialMetaRow {
   readonly hasTotp?: boolean
 }
 
+/**
+ * Plugin routes are authenticated with the host session. electron-rs can place the panel and
+ * the forwarded loopback route on different loopback pseudo-hosts, where the default same-origin
+ * credentials mode would omit that session. Keep the session explicit here; shell Origin/Referer
+ * admission in the route is the browser-boundary half of the same fix.
+ */
+function autofillInit(init: RequestInit): RequestInit {
+  return { ...init, credentials: 'include' }
+}
+
+const reportedFailures = new Set<string>()
+
+function reportFailure(error: unknown): void {
+  const detail = (error instanceof Error ? error.message : String(error)).slice(0, 200)
+  if (reportedFailures.has(detail)) return
+  if (reportedFailures.size >= 20) reportedFailures.clear()
+  reportedFailures.add(detail)
+  console.warn('[dsh-browser] autofill request failed:', detail)
+}
+
 async function credentialPost(body: Record<string, unknown>, fill = false): Promise<Record<string, unknown>> {
   const headers: Record<string, string> = { accept: 'application/json', 'content-type': 'application/json' }
   if (fill) headers['x-dsh-browser-user-fill'] = '1'
-  const response = await fetch(CREDENTIALS_ROUTE, { method: 'POST', headers, body: JSON.stringify(body) })
+  const response = await fetch(CREDENTIALS_ROUTE, autofillInit({ method: 'POST', headers, body: JSON.stringify(body) }))
   const data = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok || data.ok !== true) throw new Error(typeof data.error === 'string' ? data.error : 'credential request failed')
   return data
@@ -45,7 +65,7 @@ interface ProfileEntryRow {
 }
 
 async function listProfile(kind: string): Promise<readonly ProfileEntryRow[]> {
-  const response = await fetch(`${AUTOFILL_PROFILE_ROUTE}?kind=${encodeURIComponent(kind)}`, { headers: { accept: 'application/json' } })
+  const response = await fetch(`${AUTOFILL_PROFILE_ROUTE}?kind=${encodeURIComponent(kind)}`, autofillInit({ headers: { accept: 'application/json' } }))
   const data = await response.json().catch(() => ({})) as { ok?: boolean; entries?: unknown }
   if (!response.ok || data.ok !== true || !Array.isArray(data.entries)) return []
   return data.entries.flatMap((value): ProfileEntryRow[] => {
@@ -56,16 +76,16 @@ async function listProfile(kind: string): Promise<readonly ProfileEntryRow[]> {
 }
 
 async function profileWrite(method: 'POST' | 'DELETE', body?: Record<string, unknown>, query = ''): Promise<void> {
-  const response = await fetch(`${AUTOFILL_PROFILE_ROUTE}${query}`, {
+  const response = await fetch(`${AUTOFILL_PROFILE_ROUTE}${query}`, autofillInit({
     method,
     headers: { accept: 'application/json', 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  })
+  }))
   if (!response.ok) throw new Error('autofill profile request failed')
 }
 
 async function listRelated(origin: string): Promise<readonly CredentialMetaRow[]> {
-  const response = await fetch(`${CREDENTIALS_ROUTE}?origin=${encodeURIComponent(origin)}&related=1`, { headers: { accept: 'application/json' } })
+  const response = await fetch(`${CREDENTIALS_ROUTE}?origin=${encodeURIComponent(origin)}&related=1`, autofillInit({ headers: { accept: 'application/json' } }))
   const data = await response.json().catch(() => ({})) as { ok?: boolean; credentials?: CredentialMetaRow[] }
   if (!response.ok || data.ok !== true || !Array.isArray(data.credentials)) return []
   return data.credentials
@@ -185,5 +205,10 @@ export async function handleAutofillMessage(ctx: AutofillHostContext, data: Reco
       publishCredentialCandidate({ owner: ctx.owner, pageId: ctx.pageId, url: ctx.url, username, password: data.password })
       return
     }
-  } catch { /* Autofill is best-effort; a vault hiccup must never break the page. */ }
+  } catch (error) {
+    // Autofill is best-effort; a vault hiccup must never break the page. Keep one
+    // sanitized diagnostic per failure shape, though: the previous empty catch made
+    // authenticated-shell regressions indistinguishable from a missing page event.
+    reportFailure(error)
+  }
 }
