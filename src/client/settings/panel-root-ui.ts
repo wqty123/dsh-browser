@@ -257,6 +257,14 @@ function TelemetryDiagnostics({ settings, busy, patch }) {
       busy: busy || working !== "",
       onChange: value => patch({ telemetry: { enabled: value } }),
     }),
+    h(Toggle, {
+      key: "autoUpload",
+      labelKey: "telemetry.autoUpload",
+      hintKey: "telemetry.autoUpload.hint",
+      checked: settings.telemetry?.autoUpload ?? false,
+      busy: busy || working !== "",
+      onChange: value => patch({ telemetry: { autoUpload: value } }),
+    }),
     endpointEditor,
     h("details", {
       key: "preview",

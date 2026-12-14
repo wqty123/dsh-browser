@@ -56,12 +56,21 @@ export interface BrowserSettings {
     readonly maxEntries: number
     readonly maxAgeDays: number
   }
-  /** Local anonymous tool telemetry. Upload remains a separate explicit user action. */
+  /** Local anonymous tool telemetry. Upload is manual unless the user opts in to automatic error reports. */
   readonly telemetry: {
-    /** Record the local allowlisted action skeleton. Default true; nothing is uploaded automatically. */
+    /** Record the local allowlisted action skeleton. Default true; nothing is uploaded unless the user acts. */
     readonly enabled: boolean
-    /** Optional Cloudflare Worker report URL used only when the user clicks upload. */
+    /** Optional Cloudflare Worker report URL used when uploading. */
     readonly uploadEndpoint: string
+    /**
+     * Opt-in automatic upload of the same anonymous summary when tool calls fail.
+     *
+     * Off by default: recording stays local-only until the user turns this on. On, an erroring
+     * tool call triggers one fire-and-forget upload of the exact fixed-schema snapshot the manual
+     * upload would send — same allowlist, same endpoint validation — throttled to at most one
+     * upload per hour and deduplicated so an unchanged error pattern is not reported twice.
+     */
+    readonly autoUpload: boolean
   }
   /** Login-state retention: cookies and the browser profile. */
   readonly cookies: {
@@ -221,7 +230,7 @@ export function settingsSchemaSupported(raw: unknown): boolean {
 export const DEFAULT_SETTINGS: BrowserSettings = {
   history: { enabled: true, maxEntries: 5_000, maxAgeDays: 90 },
   audit: { persist: false, maxEntries: 5_000, maxAgeDays: 30 },
-  telemetry: { enabled: true, uploadEndpoint: 'https://dsh-browser-telemetry.dsh-browser-telemetry.workers.dev/v1/report' },
+  telemetry: { enabled: true, uploadEndpoint: 'https://dsh-browser-telemetry.dsh-browser-telemetry.workers.dev/v1/report', autoUpload: false },
   cookies: { persist: true },
   ui: { autoExpandOnce: true, closeWithSession: false, virtualCursor: true, quiet: false },
   vision: { strategy: 'auto' },
@@ -283,7 +292,7 @@ function gate(value: unknown, fallback: boolean): boolean {
  */
 export const SETTINGS_WHEN_UNREADABLE: BrowserSettings = {
   ...DEFAULT_SETTINGS,
-  telemetry: { enabled: false, uploadEndpoint: '' },
+  telemetry: { enabled: false, uploadEndpoint: '', autoUpload: false },
   credentials: { allowRead: false, agentPasswordFill: 'off', keyProtection: 'auto' },
   actions: { allowExecute: false, allowDownload: false, allowCredentialWrite: false },
   network: { webFetchAllowPrivateNetwork: false, webFetchProxyUrl: '' },
@@ -434,6 +443,8 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
       // A present-but-unreadable telemetry section cannot silently re-enable recording.
       enabled: telemetry !== undefined && gate((telemetry as { enabled?: unknown }).enabled, DEFAULT_SETTINGS.telemetry.enabled),
       uploadEndpoint: typeof telemetry?.uploadEndpoint === 'string' ? telemetry.uploadEndpoint.trim().slice(0, 500) : DEFAULT_SETTINGS.telemetry.uploadEndpoint,
+      // Capability gate: an unreadable value resolves to off, never to automatic uploading.
+      autoUpload: telemetry !== undefined && gate((telemetry as { autoUpload?: unknown }).autoUpload, DEFAULT_SETTINGS.telemetry.autoUpload),
     },
     cookies: { persist: bool(cookies?.persist, DEFAULT_SETTINGS.cookies.persist) },
     ui: {
