@@ -630,6 +630,17 @@ async function primeRenderer(view) {
 	}
 }
 
+function discardPrimedBlankHistory(view) {
+	const history = view.webContents.navigationHistory;
+	if (history === void 0 || typeof history.getEntryAtIndex !== "function" || typeof history.removeEntryAtIndex !== "function") return;
+	try {
+		const length = typeof history.length === "function" ? history.length() : Number(history.length);
+		if (length > 1 && history.getEntryAtIndex(0)?.url === "about:blank") history.removeEntryAtIndex(0);
+	} catch (_error) {
+		// History cleanup is best effort; a host without editable history keeps the entry.
+	}
+}
+
 function credentialCaptureScript(token) {
   const encoded = JSON.stringify(token);
   return `(() => {
@@ -1046,6 +1057,10 @@ var DesktopNativeViews = class {
 			}
 		});
 		const committed = () => {
+			if (native.primedBlankHistory === true && view.webContents.getURL() !== "about:blank") {
+				discardPrimedBlankHistory(view);
+				native.primedBlankHistory = false;
+			}
 			const generation = native.generation;
 			this.send(native, "Page.getFrameTree").then(async (value) => {
 				await this.policy.reconcilePersistent().catch(() => {
@@ -1091,7 +1106,10 @@ var DesktopNativeViews = class {
 			}
 			this.detach(native);
 		});
-		if (prime === true && view.webContents.getURL() === "") native.rendererPrime = primeRenderer(view);
+		if (prime === true && view.webContents.getURL() === "") {
+			native.primedBlankHistory = true;
+			native.rendererPrime = primeRenderer(view);
+		}
 		return { lease };
 	}
 	registerChildOwner(renderer, parent, slotId) {

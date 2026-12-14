@@ -401,3 +401,48 @@ test('an autofill arm on a new native view primes the renderer before its first 
   clearTimeout(native.documentTimer)
   clearTimeout(native.autofill?.timer)
 })
+
+test('renderer priming does not leave about:blank in native sidebar history', async () => {
+  const DesktopNativeViews = nativeViewsClass()
+  const service = new DesktopNativeViews(() => undefined, { reconcilePersistent: async () => {} })
+  const renderer = { isDestroyed: () => false, send: () => {} }
+  let url = ''
+  const entries = []
+  const contents = new EventEmitter()
+  contents.isDestroyed = () => false
+  contents.getURL = () => url
+  contents.getTitle = () => ''
+  contents.loadURL = target => {
+    url = target
+    entries.push({ url: target })
+    return Promise.resolve()
+  }
+  contents.navigationHistory = {
+    length: () => entries.length,
+    getEntryAtIndex: index => entries[index],
+    removeEntryAtIndex: index => { entries.splice(index, 1); return true },
+  }
+  contents.debugger = new EventEmitter()
+  contents.debugger.isAttached = () => true
+  contents.debugger.attach = () => {}
+  contents.debugger.sendCommand = method => {
+    if (method === 'Page.getFrameTree') return Promise.resolve({ frameTree: { frame: { id: 'frame', loaderId: 'document', url } } })
+    return Promise.resolve({})
+  }
+  const view = { webContents: contents }
+
+  const { lease } = service.install(renderer, 'scope', 'workspace', 'reservation', view, true)
+  const native = service.views.get(lease)
+  for (let index = 0; index < 4; index++) await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(entries.map(entry => entry.url), ['about:blank'])
+
+  url = 'https://example.test/'
+  entries.push({ url })
+  contents.emit('did-navigate')
+  for (let index = 0; index < 8; index++) await new Promise(resolve => setImmediate(resolve))
+
+  assert.deepEqual(entries.map(entry => entry.url), ['https://example.test/'])
+  assert.equal(native.primedBlankHistory, false)
+  assert.equal(native.state.stage, 'document')
+  clearTimeout(native.documentTimer)
+})
