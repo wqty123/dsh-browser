@@ -40,12 +40,13 @@ test('html extraction strips page chrome and scopes main content', () => {
 })
 
 test('clean_html allowlists attributes and strips unsafe URLs and wrappers', () => {
-  const html = '<div class="outer" onclick="x()"><span style="color:red"><p>Hello</p></span></div><a href="javascript:alert(1)" data-x="1" title="bad">bad link</a><a href="vbscript:alert(1)">vb</a><a href="data:text/html,<script>x</script>">data</a><a href="https://example.test" aria-label="good">good</a><img src="data:image/png;base64,' + 'x'.repeat(200) + '" alt="pix">'
+  const html = '<div class="outer" onclick="x()"><span style="color:red"><p>Hello</p></span></div><a href="javascript:alert(1)" data-x="1" title="bad">bad link</a><a href="vbscript:alert(1)">vb</a><a href="java\tscript:alert(1)">tabbed</a><a href="data:text/html,<script>x</script>">data</a><a href="https://example.test" aria-label="good">good</a><img src="data:image/png;base64,' + 'x'.repeat(200) + '" alt="pix">'
   const out = extractHtml(html)
   assert.match(out.cleanHtml, /<p>Hello<\/p>/)
   assert.doesNotMatch(out.cleanHtml, /class=|style=|onclick=|data-x=|javascript:|vbscript:|data:|data:image/)
   assert.match(out.cleanHtml, /<a title="bad">bad link<\/a>/)
   assert.match(out.cleanHtml, /<a>vb<\/a>/)
+  assert.match(out.cleanHtml, /<a>tabbed<\/a>/)
   assert.match(out.cleanHtml, /<a>data<\/a>/)
   assert.match(out.cleanHtml, /<a href="https:\/\/example\.test" aria-label="good">good<\/a>/)
   assert.match(out.cleanHtml, /<img alt="pix">/)
@@ -75,6 +76,12 @@ test('html extraction decodes entities and resolves markdown links', () => {
   const out = extractHtml('<p>Fish &amp; Chips &mdash; &#x1F600; &#169;</p><a href="../guide?q=1">Guide</a>', { baseUrl: 'https://example.test/docs/page.html' })
   assert.match(out.markdown, /Fish & Chips — 😀 ©/)
   assert.match(out.markdown, /\[Guide\]\(https:\/\/example\.test\/guide\?q=1\)/)
+})
+
+test('html extraction preserves relative links containing spaces', () => {
+  const out = extractHtml('<a href="Chapter 1: Introduction.html">Chapter 1</a>', { baseUrl: 'https://example.test/docs/index.html' })
+  assert.match(out.markdown, /\[Chapter 1\]\(https:\/\/example\.test\/docs\/Chapter%201:%20Introduction\.html\)/)
+  assert.match(out.cleanHtml, /href="Chapter 1: Introduction\.html"/)
 })
 
 test('html extraction keeps invalid numeric character references as text', () => {
@@ -156,6 +163,59 @@ test('html extraction flattens deeply nested markup instead of overflowing the s
   const html = `${'<div>'.repeat(depth)}deep text${'</div>'.repeat(depth)}`
   const out = extractHtml(html)
   assert.match(out.markdown, /deep text/)
+})
+
+test('html extraction keeps content on the element at the depth boundary', () => {
+  const depth = 255
+  const html = `${'<div>'.repeat(depth)}<section id="boundary">boundary text <strong>nested text</strong></section>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html, { selector: '#boundary' })
+  assert.match(out.markdown, /boundary text nested text/)
+})
+
+test('html extraction does not close boundary elements from flattened descendants', () => {
+  const depth = 255
+  const html = `${'<div>'.repeat(depth)}<section id="boundary">before <section>inner</section> after</section>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html, { selector: '#boundary' })
+  assert.match(out.markdown, /before inner after/)
+})
+
+test('html extraction separates adjacent flattened paragraphs', () => {
+  const depth = 255
+  const html = `${'<div>'.repeat(depth)}<section id="boundary"><p>one</p><p>two</p></section>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html, { selector: '#boundary' })
+  assert.match(out.markdown, /one two|one\s+two/)
+})
+
+test('html extraction keeps newline-wrapped safe links', () => {
+  const out = extractHtml('<a href="https://example.test/some-\nwrapped-path">wrapped</a>')
+  assert.match(out.markdown, /\[wrapped\]\(https:\/\/example\.test\/some-wrapped-path\)/)
+  assert.match(out.cleanHtml, /href="https:\/\/example\.test\/some-/)
+})
+
+test('html extraction preserves flattened line breaks beyond the parser depth cap', () => {
+  const depth = 520
+  const html = `${'<div>'.repeat(depth)}<pre><code>one<br>two</code></pre>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html)
+  assert.equal(out.markdown, 'one\ntwo')
+  assert.match(out.cleanHtml, /<br>/)
+})
+
+test('html extraction suppresses hidden and inert content beyond the depth cap', () => {
+  const depth = 520
+  const hidden = '<div hidden><img alt="hidden pixel" src="https://example.test/hidden.png"></div><template><img alt="template pixel" src="https://example.test/template.png"></template>'
+  const html = `${'<div>'.repeat(depth)}${hidden}<p>visible</p>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html)
+  assert.match(out.markdown, /visible/)
+  assert.doesNotMatch(out.markdown, /hidden pixel|template pixel/)
+  assert.doesNotMatch(out.cleanHtml, /hidden\.png|template\.png/)
+})
+
+test('html extraction keeps visible landmark text beyond the depth cap', () => {
+  const depth = 520
+  const html = `${'<div>'.repeat(depth)}<nav>deep landmark</nav><p>visible</p>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html)
+  assert.match(out.markdown, /deep landmark/)
+  assert.match(out.markdown, /visible/)
 })
 
 test('html extraction keeps template markup from closing outer scope elements', () => {

@@ -16,6 +16,21 @@ interface HtmlText {
   text: string
 }
 
+interface ParseFrame {
+  tag: string
+  emitted: boolean
+  discard: boolean
+  output: HtmlNode
+}
+
+interface ParseStack {
+  frames: ParseFrame[]
+  positions: Map<string, number[]>
+  uncappedDepth: number
+  noiseTag: string | undefined
+  noiseDepth: number
+}
+
 interface SimpleSelector {
   tag?: string
   id?: string
@@ -48,7 +63,9 @@ const HEAD_TAGS = new Set(['base', 'basefont', 'bgsound', 'link', 'meta', 'nofra
 const IMPLIED_SCOPE_BOUNDARIES = new Set(['applet', 'caption', 'html', 'table', 'td', 'th', 'marquee', 'object', 'template', 'menu'])
 const P_CLOSING_TAGS = new Set(['address', 'article', 'aside', 'blockquote', 'center', 'details', 'dialog', 'dir', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'li', 'listing', 'main', 'menu', 'nav', 'ol', 'p', 'plaintext', 'pre', 'section', 'summary', 'table', 'ul', 'xmp'])
 const BLOCK_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'dl', 'blockquote', 'pre', 'table', 'figure', 'details', 'section', 'article', 'main', 'div', 'form', 'hr'])
+// Depth counts elements in the source tree; the document root is not counted.
 const MAX_DEPTH = 256
+const MAX_PARSE_DEPTH = MAX_DEPTH * 2
 
 const NAMED_ENTITIES: Record<string, string> = {
   nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", mdash: '—', ndash: '–', hellip: '…', copy: '©',
@@ -87,27 +104,75 @@ function appendText(parent: HtmlNode, raw: string): void {
   else parent.children.push({ text })
 }
 
-function closeTag(stack: HtmlNode[], tag: string): void {
-  for (let index = stack.length - 1; index > 0; index -= 1) {
-    if (stack[index].tag === tag) {
-      stack.length = index
-      return
-    }
+function pushFrame(stack: ParseStack, frame: ParseFrame): void {
+  const index = stack.frames.length
+  stack.frames.push(frame)
+  const positions = stack.positions.get(frame.tag) ?? []
+  positions.push(index)
+  stack.positions.set(frame.tag, positions)
+}
+
+function popFrame(stack: ParseStack): ParseFrame | undefined {
+  const frame = stack.frames.pop()
+  if (frame === undefined) return undefined
+  const positions = stack.positions.get(frame.tag)
+  positions?.pop()
+  if (positions?.length === 0) stack.positions.delete(frame.tag)
+  return frame
+}
+
+function truncateFrames(stack: ParseStack, length: number): void {
+  while (stack.frames.length > length) popFrame(stack)
+}
+
+function isDiscarding(stack: ParseStack): boolean {
+  return stack.frames[stack.frames.length - 1].discard || stack.noiseTag !== undefined
+}
+
+function appendOutputText(stack: ParseStack, raw: string): void {
+  if (isDiscarding(stack)) return
+  appendText(stack.frames[stack.frames.length - 1].output, raw)
+}
+
+function appendFlattenedBoundary(stack: ParseStack, tag: string, discard: boolean): void {
+  if (!discard && !isDiscarding(stack) && BLOCK_TAGS.has(tag)) appendText(stack.frames[stack.frames.length - 1].output, ' ')
+}
+
+function addNoiseTag(stack: ParseStack, tag: string): void {
+  if (stack.noiseTag !== undefined) return
+  stack.noiseTag = tag
+  stack.noiseDepth = stack.uncappedDepth + 1
+}
+
+function removeNoiseTag(stack: ParseStack, tag: string): void {
+  if (stack.uncappedDepth === 0 || (tag === stack.noiseTag && stack.uncappedDepth === stack.noiseDepth - 1)) {
+    stack.noiseTag = undefined
+    stack.noiseDepth = 0
   }
 }
 
-function closeOpenTag(stack: HtmlNode[], tags: ReadonlySet<string>, boundaries: ReadonlySet<string> = new Set()): boolean {
-  for (let index = stack.length - 1; index > 0; index -= 1) {
-    if (tags.has(stack[index].tag)) {
-      stack.length = index
-      return true
-    }
-    if (boundaries.has(stack[index].tag)) return false
-  }
-  return false
+function closeTag(stack: ParseStack, tag: string): ParseFrame | undefined {
+  const index = stack.positions.get(tag)?.at(-1)
+  if (index === undefined || index === 0) return undefined
+  const frame = stack.frames[index]
+  truncateFrames(stack, index)
+  return frame
 }
 
-function closeImpliedEndTags(stack: HtmlNode[], tag: string): void {
+function lastOpenIndex(stack: ParseStack, tags: ReadonlySet<string>): number {
+  let last = -1
+  for (const tag of tags) last = Math.max(last, stack.positions.get(tag)?.at(-1) ?? -1)
+  return last
+}
+
+function closeOpenTag(stack: ParseStack, tags: ReadonlySet<string>, boundaries: ReadonlySet<string> = new Set()): boolean {
+  const tagIndex = lastOpenIndex(stack, tags)
+  if (tagIndex <= 0 || tagIndex < lastOpenIndex(stack, boundaries)) return false
+  truncateFrames(stack, tagIndex)
+  return true
+}
+
+function closeImpliedEndTags(stack: ParseStack, tag: string): void {
   if (!HEAD_TAGS.has(tag) && tag !== 'html' && tag !== 'head') closeOpenTag(stack, new Set(['head']), IMPLIED_SCOPE_BOUNDARIES)
   if (P_CLOSING_TAGS.has(tag)) closeOpenTag(stack, new Set(['p']), IMPLIED_SCOPE_BOUNDARIES)
   if (tag === 'li') closeOpenTag(stack, new Set(['li']), new Set([...IMPLIED_SCOPE_BOUNDARIES, 'ul', 'ol']))
@@ -149,24 +214,26 @@ function tagEnd(html: string, open: number): number {
 
 function parseHtml(html: string): HtmlNode {
   const root: HtmlNode = { tag: '#document', attrs: {}, children: [] }
-  const stack: HtmlNode[] = [root]
+  const stack: ParseStack = { frames: [], positions: new Map(), uncappedDepth: 0, noiseTag: undefined, noiseDepth: 0 }
+  pushFrame(stack, { tag: root.tag, emitted: true, discard: false, output: root })
   let cursor = 0
   while (cursor < html.length) {
-    const parent = stack[stack.length - 1]
+    const parentFrame = stack.frames[stack.frames.length - 1]
+    const parent = parentFrame
     if (RAW_TEXT_TAGS.has(parent.tag)) {
       const close = new RegExp(`</${parent.tag}\\s*>`, 'i').exec(html.slice(cursor))
       const end = close === null ? html.length : cursor + close.index
-      appendText(parent, html.slice(cursor, end))
+      appendOutputText(stack, html.slice(cursor, end))
       cursor = close === null ? html.length : end + close[0].length
-      stack.pop()
+      popFrame(stack)
       continue
     }
     const open = html.indexOf('<', cursor)
     if (open < 0) {
-      appendText(parent, html.slice(cursor))
+      appendOutputText(stack, html.slice(cursor))
       break
     }
-    appendText(parent, html.slice(cursor, open))
+    appendOutputText(stack, html.slice(cursor, open))
     if (html.startsWith('<!--', open)) {
       const end = html.indexOf('-->', open + 4)
       cursor = end < 0 ? html.length : end + 3
@@ -181,13 +248,19 @@ function parseHtml(html: string): HtmlNode {
       const end = html.indexOf('>', open + 2)
       if (end < 0) break
       const tag = html.slice(open + 2, end).trim().split(/\s+/, 1)[0].toLowerCase()
-      closeTag(stack, tag)
+      if (stack.uncappedDepth > 0) {
+        stack.uncappedDepth -= 1
+        removeNoiseTag(stack, tag)
+      } else {
+        const closed = closeTag(stack, tag)
+        if (closed !== undefined && !closed.emitted) appendFlattenedBoundary(stack, tag, closed.discard)
+      }
       cursor = end + 1
       continue
     }
     const end = tagEnd(html, open)
     if (end < 0) {
-      appendText(parent, html.slice(open + 1))
+      appendOutputText(stack, html.slice(open + 1))
       break
     }
     const inside = html.slice(open + 1, end)
@@ -204,11 +277,24 @@ function parseHtml(html: string): HtmlNode {
       attrs: parseAttributes(firstSpace < 0 ? '' : body.slice(firstSpace + 1)),
       children: [],
     }
-    closeImpliedEndTags(stack, tag)
-    const depthExceeded = stack.length - 1 >= MAX_DEPTH
-    stack[stack.length - 1].children.push(node)
+    if (stack.uncappedDepth === 0) closeImpliedEndTags(stack, tag)
+    const current = stack.frames[stack.frames.length - 1]
+    const depth = stack.frames.length + stack.uncappedDepth
+    const leaf = selfClosing || VOID_TAGS.has(tag)
+    const noise = unconditionalNoise(node)
+    const emitted = !isDiscarding(stack) && (leaf || (stack.uncappedDepth === 0 && depth <= MAX_DEPTH))
+    if (emitted) current.output.children.push(node)
+    const discard = current.discard || (!emitted && noise)
+    if (!leaf) {
+      if (!emitted) appendFlattenedBoundary(stack, tag, discard)
+      if (stack.uncappedDepth === 0 && depth <= MAX_PARSE_DEPTH) {
+        pushFrame(stack, { tag, emitted, discard, output: emitted ? node : current.output })
+      } else {
+        if (noise) addNoiseTag(stack, tag)
+        stack.uncappedDepth += 1
+      }
+    }
     cursor = end + 1
-    if (!selfClosing && !VOID_TAGS.has(tag) && !depthExceeded) stack.push(node)
   }
   return root
 }
@@ -383,10 +469,18 @@ function escapeAttribute(value: string): string {
   return escapeHtml(value).replace(/"/g, '&quot;')
 }
 
+function normalizedUrl(value: string): string {
+  return value.replace(/[\t\r\n]/g, '')
+}
+
 function safeUrl(value: string): boolean {
-  const trimmed = value.trim().replace(/[\x00-\x20]+/g, '').toLowerCase()
-  const scheme = /^([a-z][a-z0-9+.-]*):/.exec(trimmed)?.[1]
-  return scheme === undefined || scheme === 'http' || scheme === 'https' || scheme === 'mailto' || scheme === 'tel'
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)) return false
+  try {
+    const protocol = new URL(normalizedUrl(value), 'https://dsh.invalid/').protocol
+    return protocol === 'http:' || protocol === 'https:' || protocol === 'mailto:' || protocol === 'tel:'
+  } catch {
+    return false
+  }
 }
 
 function cleanAttributes(node: HtmlNode): string {
@@ -394,7 +488,8 @@ function cleanAttributes(node: HtmlNode): string {
   for (const [name, value] of Object.entries(node.attrs)) {
     if (!SAFE_ATTRS.has(name) || name.startsWith('on')) continue
     if ((name === 'href' || name === 'src') && !safeUrl(value)) continue
-    attrs.push(value === '' ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`)
+    const outputValue = name === 'href' || name === 'src' ? normalizedUrl(value) : value
+    attrs.push(outputValue === '' ? ` ${name}` : ` ${name}="${escapeAttribute(outputValue)}"`)
   }
   return attrs.join('')
 }
@@ -450,8 +545,9 @@ function inlineText(node: HtmlNode | HtmlText, baseUrl?: string): string {
     const label = body.trim() || node.attrs.href || ''
     const href = node.attrs.href ?? ''
     if (href === '' || !safeUrl(href)) return label
-    let resolved = href
-    try { resolved = baseUrl === undefined ? href : new URL(href, baseUrl).toString() } catch { resolved = href }
+    const normalizedHref = normalizedUrl(href)
+    let resolved = normalizedHref
+    try { resolved = baseUrl === undefined ? normalizedHref : new URL(normalizedHref, baseUrl).toString() } catch { resolved = normalizedHref }
     return `[${label}](${resolved})`
   }
   return body

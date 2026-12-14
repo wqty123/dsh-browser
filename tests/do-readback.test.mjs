@@ -48,6 +48,7 @@ test('dsh_browser_do stops field and select steps when readback verification fai
     assert.equal(result.completed, 0, kind)
     assert.equal(result.stoppedAt, 1, kind)
     assert.equal(result.reason, 'the requested input mutation did not complete')
+    assert.equal(result.sideEffectMayHaveHappened, true, kind)
     assert.equal(result.log[0].readbackVerified, false)
     assert.equal(calls.length, 1, `${kind} must stop before the next step`)
   }
