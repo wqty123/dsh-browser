@@ -22,10 +22,11 @@ function guestFixture(id = 7) {
   let attached = false
   debugger_.isAttached = () => attached
   debugger_.attach = () => { attached = true }
+  let nextContextId = 42
   debugger_.sendCommand = async (method, params = {}) => {
     sent.push({ method, params })
     if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame-1', loaderId: 'doc-1' } } }
-    if (method === 'Page.createIsolatedWorld') return { executionContextId: 42 }
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: nextContextId++ }
     if (method === 'Network.getRequestPostData') return { postData: 'custname=Alice' }
     return {}
   }
@@ -146,4 +147,45 @@ test('a fill message without a recent trusted input gesture never reaches chrome
   })
   await settle()
   assert.equal(scripts.length, 0)
+})
+
+test('main-frame navigation rotates the token so stale replies cannot reach the next document', async () => {
+  const { contents, sent } = guestFixture()
+  const { shell } = shellFixture()
+  const autofill = createWebviewAutofill({ resolveShell: () => shell })
+  autofill.attach(contents)
+  contents.emit('dom-ready')
+  await settle()
+  const state = autofill._testing.guests.get('7')
+  const previousToken = state.token
+
+  contents.emit('input-event', {}, { type: 'mouseDown' })
+  contents.debugger.emit('message', {}, 'Runtime.bindingCalled', {
+    name: '__dshBrowserAutofill', executionContextId: 42,
+    payload: JSON.stringify({ token: previousToken, kind: 'query', context: 'otp', requestId: 3 }),
+  })
+  await settle()
+  assert.equal(state.pendingReplies.get(`${previousToken}:3`), 42)
+
+  contents.emit('did-start-navigation', {}, 'https://other.example/login', false, true)
+  contents.debugger.emit('message', {}, 'Page.frameNavigated', { frame: { id: 'frame-2' } })
+  await settle()
+  assert.notEqual(state.token, previousToken)
+  assert.equal(state.autofillContextId, 43)
+
+  contents.emit('input-event', {}, { type: 'mouseDown' })
+  contents.debugger.emit('message', {}, 'Runtime.bindingCalled', {
+    name: '__dshBrowserAutofill', executionContextId: 43,
+    payload: JSON.stringify({ token: state.token, kind: 'query', context: 'otp', requestId: 3 }),
+  })
+  await settle()
+  const before = sent.filter(row => row.method === 'Runtime.evaluate').length
+  await autofill._testing.deliverReply({ guestId: '7', token: previousToken, message: { kind: 'totp', requestId: 3, code: '123456' } })
+  assert.equal(sent.filter(row => row.method === 'Runtime.evaluate').length, before)
+  assert.equal(sent.some(row => row.method === 'Runtime.evaluate' && row.params.expression.includes('123456')), false)
+
+  await autofill._testing.deliverReply({ guestId: '7', token: state.token, message: { kind: 'totp', requestId: 3, code: '654321' } })
+  const delivered = sent.filter(row => row.method === 'Runtime.evaluate').at(-1)
+  assert.equal(delivered.params.contextId, 43)
+  assert.match(delivered.params.expression, /654321/)
 })

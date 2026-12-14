@@ -21,6 +21,12 @@ function bounded(value) {
   return typeof value === 'string' ? value.slice(0, 65536) : ''
 }
 
+function rotateToken(state) {
+  state.token = token()
+  state.source = embeddedSource({ transport: 'binding', token: state.token, capture: 'partial' })
+  state.pendingReplies.clear()
+}
+
 /**
  * Autofill host for Electron `<webview>` sidebar guests (DSH Tauri's electron-rs
  * carrier and legacy webview carriers). The renderer cannot reach CDP there, so
@@ -226,7 +232,7 @@ export function createWebviewAutofill({ resolveShell }) {
     if (contents.getType() !== 'webview' || typeof contents.debugger?.on !== 'function' || guests.has(String(contents.id))) return
     const state = {
       contents,
-      token: token(),
+      token: '',
       source: '',
       queue: Promise.resolve(),
       pendingReplies: new Map(),
@@ -240,7 +246,7 @@ export function createWebviewAutofill({ resolveShell }) {
       networkEnabled: false,
       destroyed: false,
     }
-    state.source = embeddedSource({ transport: 'binding', token: state.token, capture: 'partial' })
+    rotateToken(state)
     guests.set(String(contents.id), state)
     state.debuggerListener = (...args) => debuggerMessage(state, ...args)
     contents.debugger.on('message', state.debuggerListener)
@@ -257,7 +263,7 @@ export function createWebviewAutofill({ resolveShell }) {
       state.autofillContextId = undefined
       state.worldFrameId = undefined
       state.frameId = undefined
-      state.pendingReplies.clear()
+      rotateToken(state)
     }
     contents.on('did-start-navigation', state.onNavigation)
     state.onDestroyed = () => {
