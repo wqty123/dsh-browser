@@ -278,15 +278,15 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         // Attach the debugger BEFORE the view can be seen: an attach failure
         // then leaves nothing in the window (no visible ghost view).
         view.webContents.debugger.attach(CDP_VERSION)
+        // CDP commands sent to a renderer-less view never settle. Prime before
+        // the first one; loading about:blank is host-internal, while the guard
+        // below still precedes every caller-controlled navigation.
+        await primeRenderer(view)
         view.webContents.debugger.on('message', (_event, method, params) => {
           networkHistory.handleEvent(viewId, method, params)
           autofill.handleNetworkEvent(viewId, method, params, (cdpMethod, cdpParams) => view.webContents.debugger.sendCommand(cdpMethod, cdpParams))
           autofill.handleDebuggerEvent({ viewId, windowId: win.windowId, url: view.webContents.getURL() }, method, params)
         })
-        // CDP commands sent to a renderer-less view never settle. Prime before
-        // the first one; loading about:blank is host-internal, while the guard
-        // below still precedes every caller-controlled navigation.
-        await primeRenderer(view)
         // Issue #416: register the navigator.webdriver guard before the view
         // can navigate anywhere caller-controlled, so no document ever exposes
         // the marker. A failed registration leaves a view that works exactly as
