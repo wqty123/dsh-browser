@@ -200,6 +200,30 @@ export const SETTINGS_PANEL_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.dsh-bb-settings .dsh-bb-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: var(--dsw-alias-brand-primary, light-dark(#2563eb, #3b82f6));
+  color: var(--dsw-alias-label-primary-foreground, #ffffff);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: filter 120ms ease, opacity 120ms ease;
+}
+.dsh-bb-settings .dsh-bb-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.dsh-bb-settings .dsh-bb-primary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.dsh-bb-settings .dsh-bb-tabpanel[hidden] { display: none !important; }
 /* Security Preset segmented control + inline confirmation */
 .dsh-bb-preset-head {
   display: flex;

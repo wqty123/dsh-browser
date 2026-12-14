@@ -221,13 +221,16 @@ export function createPanelRoot({
         ]),
       ])),
       rows.length > 8 ? h("p", { key: "more", style: styles.hint }, tt("compat.more", "{count} more; the compatibility report route has the complete machine-readable report.").replace("{count}", rows.length - 8)) : null,
-      actions.length > 0 ? h("div", { key: "actions", style: { display: "flex", gap: "8px", flexWrap: "wrap", padding: "8px 0" } }, actions.map(action => h("button", {
-        key: action.id,
-        type: "button",
-        style: styles.button,
-        title: tt(action.detailKey, action.detailKey),
-        onClick: () => runAction(action),
-      }, tt(action.labelKey, action.id)))) : null,
+      (() => {
+        const recheckLabel = tt("compat.recheck", "Recheck"); const extraActions = actions.filter(action => action.id !== "recheck" && action.kind !== "recheck" && tt(action.labelKey, action.id) !== recheckLabel)
+        return extraActions.length > 0 ? h("div", { key: "actions", style: { display: "flex", gap: "8px", flexWrap: "wrap", padding: "8px 0" } }, extraActions.map(action => h("button", {
+          key: action.id,
+          type: "button",
+          style: styles.button,
+          title: tt(action.detailKey, action.detailKey),
+          onClick: () => runAction(action),
+        }, tt(action.labelKey, action.id)))) : null
+      })(),
       h("p", { key: "registration", style: styles.hint }, tt("compat.registrationNotice", "Tool registration updates automatically after Agent permission or browser carrier settings change. Rechecking still refreshes host/carrier facts that settings do not control.")),
       h("button", { key: "refresh", type: "button", style: styles.button, onClick: () => void read() }, tt("compat.recheck", "Recheck")),
     ])
@@ -688,7 +691,7 @@ export function createPanelRoot({
           "browser.headless.hint",
         ) : null,
       ]),
-      card("ui", "layout", t("ui.title"), [
+      card("ui.title", "layout", t("ui.title"), [
         toggle("ui", "quiet", "ui.quiet", "ui.quiet.hint"),
         toggle("ui", "autoExpandOnce"),
         toggle("ui", "closeWithSession"),
@@ -730,7 +733,7 @@ export function createPanelRoot({
           headerExtra: activePreset === "custom" ? h("span", { className: "dsh-bb-custom-badge" }, tt("presets.custom", "Custom")) : null,
         },
       ),
-      card("actions", "sliders", t("actions.title"), [
+      card("actions.title", "sliders", t("actions.title"), [
         toggle("actions", "allowExecute", "actions.allowExecute", "actions.allowExecute.hint"),
         toggle("actions", "allowDownload"),
         toggle("credentials", "allowRead"),
@@ -781,7 +784,7 @@ export function createPanelRoot({
         ], strategy => patch({ vision: { strategy } })),
         toggle("audit", "persist", "audit.persist", "audit.persist.hint"),
       ]),
-      settings.delivery ? card("delivery", "download", t("delivery.title"), [
+      settings.delivery ? card("delivery.title", "download", t("delivery.title"), [
         h(DeliverySettings, {
           key: JSON.stringify(settings.delivery),
           delivery: settings.delivery,
@@ -802,13 +805,12 @@ export function createPanelRoot({
       ], { padded: true }) : null,
     ]
 
-    const tabContent = activeTab === "general"
-      ? generalPanel
-      : activeTab === "permissions"
-        ? permissionsPanel
-        : activeTab === "passwords"
-          ? passwordsPanel
-          : advancedPanel
+    const tabPanels = [
+      ["general", generalPanel],
+      ["permissions", permissionsPanel],
+      ["passwords", passwordsPanel],
+      ["advanced", advancedPanel],
+    ]
 
     const toastVisible = busy || saved || error !== ""
     const toastState = error !== "" ? "error" : saved ? "saved" : "saving"
@@ -833,7 +835,14 @@ export function createPanelRoot({
         onPatch: patch,
       }),
       tabBar,
-      h("div", { key: "panel-" + activeTab, role: "tabpanel", style: styles.wrap }, tabContent),
+      ...tabPanels.map(([id, content]) => h("div", {
+        key: "panel-" + id,
+        className: "dsh-bb-tabpanel",
+        role: "tabpanel",
+        "data-panel": id,
+        hidden: activeTab !== id,
+        style: styles.wrap,
+      }, content)),
       toast,
     ])
   }

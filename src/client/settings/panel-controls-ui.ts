@@ -96,7 +96,7 @@ function Dropdown(props) {
       onKeyDown,
     }, [
       h("span", { key: "v" }, current === undefined ? "" : current.label),
-      h("span", { key: "c", className: "dsh-bb-dd-caret", "aria-hidden": "true" }, "\u25be"),
+      h("span", { key: "c", className: "dsh-bb-dd-caret", "aria-hidden": "true" }, h("svg", { width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" }, h("path", { d: "M4 6l4 4 4-4" }))),
     ]),
     open ? h("div", {
       key: "l",
