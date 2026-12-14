@@ -221,7 +221,7 @@ export function settingsSchemaSupported(raw: unknown): boolean {
 export const DEFAULT_SETTINGS: BrowserSettings = {
   history: { enabled: true, maxEntries: 5_000, maxAgeDays: 90 },
   audit: { persist: false, maxEntries: 5_000, maxAgeDays: 30 },
-  telemetry: { enabled: true, uploadEndpoint: '' },
+  telemetry: { enabled: true, uploadEndpoint: 'https://dsh-browser-telemetry.dsh-browser-telemetry.workers.dev/v1/report' },
   cookies: { persist: true },
   ui: { autoExpandOnce: true, closeWithSession: false, virtualCursor: true, quiet: false },
   vision: { strategy: 'auto' },

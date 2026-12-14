@@ -5,4 +5,4 @@ compatibility_date = "2026-12-11"
 [[d1_databases]]
 binding = "TELEMETRY_DB"
 database_name = "dsh-browser-telemetry"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "59384b85-5f60-44eb-94b8-41f30557b893"

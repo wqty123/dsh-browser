@@ -278,7 +278,7 @@ test('manual upload is explicit, validates the endpoint, and degrades cleanly wh
   const directory = root()
   const store = new TelemetryStore(directory)
   store.append(input())
-  const unconfigured = await serve((req, res) => void handleTelemetryUpload(req, res, { settings: () => settings(), store }), '/upload', 'POST')
+  const unconfigured = await serve((req, res) => void handleTelemetryUpload(req, res, { settings: () => settings({ uploadEndpoint: '' }), store }), '/upload', 'POST')
   assert.equal(unconfigured.statusCode, 400)
 
   const unreachable = await serve((req, res) => void handleTelemetryUpload(req, res, {
