@@ -150,6 +150,7 @@ function tagEnd(html: string, open: number): number {
 function parseHtml(html: string): HtmlNode {
   const root: HtmlNode = { tag: '#document', attrs: {}, children: [] }
   const stack: HtmlNode[] = [root]
+  const flattenedTags: string[] = []
   let cursor = 0
   while (cursor < html.length) {
     const parent = stack[stack.length - 1]
@@ -181,7 +182,9 @@ function parseHtml(html: string): HtmlNode {
       const end = html.indexOf('>', open + 2)
       if (end < 0) break
       const tag = html.slice(open + 2, end).trim().split(/\s+/, 1)[0].toLowerCase()
-      closeTag(stack, tag)
+      const flattenedIndex = flattenedTags.lastIndexOf(tag)
+      if (flattenedIndex >= 0) flattenedTags.length = flattenedIndex
+      else closeTag(stack, tag)
       cursor = end + 1
       continue
     }
@@ -207,9 +210,12 @@ function parseHtml(html: string): HtmlNode {
     closeImpliedEndTags(stack, tag)
     const depthExceeded = stack.length - 1 > MAX_DEPTH
     const leaf = selfClosing || VOID_TAGS.has(tag)
-    stack[stack.length - 1].children.push(node)
+    if (!depthExceeded || leaf) stack[stack.length - 1].children.push(node)
     cursor = end + 1
-    if (!leaf && !depthExceeded) stack.push(node)
+    if (!leaf) {
+      if (depthExceeded) flattenedTags.push(tag)
+      else stack.push(node)
+    }
   }
   return root
 }

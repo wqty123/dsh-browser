@@ -172,6 +172,13 @@ test('html extraction keeps content on the element at the depth boundary', () =>
   assert.match(out.markdown, /boundary text nested text/)
 })
 
+test('html extraction does not close boundary elements from flattened descendants', () => {
+  const depth = 256
+  const html = `${'<div>'.repeat(depth)}<section id="boundary">before <section>inner</section> after</section>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html, { selector: '#boundary' })
+  assert.match(out.markdown, /before inner after/)
+})
+
 test('html extraction keeps template markup from closing outer scope elements', () => {
   assert.equal(extractHtml('<head><title>T</title><template><p>inert</p></template><p>visible</p>').markdown, 'visible')
   const options = extractHtml('<select><option>one<template><option>inert</option></template><option>two</select>')
