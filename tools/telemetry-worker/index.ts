@@ -130,9 +130,15 @@ async function ipRateLimitKey(ip: string, windowStart: number): Promise<string> 
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+async function uploadWindowCount(db: D1DatabaseLike, key: string, windowStart: number): Promise<number> {
+  const row = await db.prepare('SELECT count FROM upload_windows WHERE ip_hash = ? AND window_start = ?')
+    .bind(key, windowStart)
+    .first<{ count?: number }>()
+  return Number(row?.count ?? 0)
+}
+
 async function consumeUploadWindow(db: D1DatabaseLike, key: string, windowStart: number, maxUploads: number): Promise<boolean> {
-  await db.prepare('INSERT OR IGNORE INTO upload_windows (ip_hash, window_start, count) VALUES (?, ?, 0)').bind(key, windowStart).run()
-  const updated = await db.prepare('UPDATE upload_windows SET count = count + 1 WHERE ip_hash = ? AND window_start = ? AND count < ?')
+  const updated = await db.prepare('INSERT INTO upload_windows (ip_hash, window_start, count) VALUES (?, ?, 1) ON CONFLICT(ip_hash, window_start) DO UPDATE SET count = count + 1 WHERE count < ?')
     .bind(key, windowStart, maxUploads)
     .run()
   return (updated.meta?.changes ?? 0) > 0
@@ -141,8 +147,10 @@ async function consumeUploadWindow(db: D1DatabaseLike, key: string, windowStart:
 async function allowUpload(db: D1DatabaseLike, ip: string): Promise<'ok' | 'ip-rate-limited' | 'global-rate-limited'> {
   const windowStart = Math.floor(Date.now() / WINDOW_MS) * WINDOW_MS
   const key = await ipRateLimitKey(ip, windowStart)
-  if (!(await consumeUploadWindow(db, key, windowStart, MAX_UPLOADS_PER_HOUR))) return 'ip-rate-limited'
+  if ((await uploadWindowCount(db, GLOBAL_RATE_LIMIT_KEY, windowStart)) >= MAX_GLOBAL_UPLOADS_PER_HOUR) return 'global-rate-limited'
+  if ((await uploadWindowCount(db, key, windowStart)) >= MAX_UPLOADS_PER_HOUR) return 'ip-rate-limited'
   if (!(await consumeUploadWindow(db, GLOBAL_RATE_LIMIT_KEY, windowStart, MAX_GLOBAL_UPLOADS_PER_HOUR))) return 'global-rate-limited'
+  if (!(await consumeUploadWindow(db, key, windowStart, MAX_UPLOADS_PER_HOUR))) return 'ip-rate-limited'
   await db.prepare('DELETE FROM upload_windows WHERE window_start < ?').bind(windowStart - 2 * WINDOW_MS).run()
   return 'ok'
 }

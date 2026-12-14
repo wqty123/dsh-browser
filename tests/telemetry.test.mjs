@@ -43,12 +43,15 @@ function memoryDb() {
             async run() {
               statements.push({ sql, args })
               let changes = 0
-              if (sql.startsWith('INSERT OR IGNORE INTO upload_windows') && !windows.some(row => row.ip === args[0] && row.windowStart === args[1])) {
-                windows.push({ ip: args[0], windowStart: args[1], count: 0 })
-                changes = 1
-              }
-              if (sql.startsWith('UPDATE upload_windows')) {
-                for (const row of windows) if (row.ip === args[0] && row.windowStart === args[1] && row.count < args[2]) { row.count += 1; changes = 1 }
+              if (sql.startsWith('INSERT INTO upload_windows')) {
+                const row = windows.find(item => item.ip === args[0] && item.windowStart === args[1])
+                if (!row) {
+                  windows.push({ ip: args[0], windowStart: args[1], count: 1 })
+                  changes = 1
+                } else if (row.count < args[2]) {
+                  row.count += 1
+                  changes = 1
+                }
               }
               if (sql.startsWith('DELETE FROM upload_windows')) {
                 for (let index = windows.length - 1; index >= 0; index -= 1) if (windows[index].windowStart < args[0]) windows.splice(index, 1)
@@ -432,6 +435,7 @@ test('worker enforces the global hourly circuit breaker', async t => {
   assert.deepEqual(await response.json(), { ok: false, error: 'global-rate-limited' })
   assert.equal(db.reports.length, 0)
   assert.equal(db.windows.find(row => row.ip === '__global__').count, 500)
+  assert.equal(db.statements.some(row => row.sql.startsWith('INSERT INTO upload_windows')), false, 'an exhausted global breaker is read-only')
 })
 
 test('worker deletes reports older than ninety days after storing a valid report', async t => {
