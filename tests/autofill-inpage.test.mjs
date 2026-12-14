@@ -290,9 +290,10 @@ test('isolated-world capture uses browser-observed network bodies for JavaScript
   const server = await import('node:http').then(({ createServer }) => createServer((request, response) => {
     if (request.url === '/login') { response.writeHead(200, { 'content-type': 'text/plain' }); response.end('ok'); return }
     response.writeHead(200, { 'content-type': 'text/html' })
-    response.end('<input id="u" autocomplete="username"><input id="p" type="password" autocomplete="current-password"><button id="analytics">sign in</button><button id="b">sign in</button>'
+    response.end('<input id="u" autocomplete="username"><input id="p" type="password" autocomplete="current-password"><button id="analytics">sign in</button><button id="b">sign in</button><button id="json">sign in</button>'
       + '<script>document.querySelector("#analytics").addEventListener("click", () => { fetch("/analytics", { method: "POST", body: new URLSearchParams({ event: "click" }) }) });'
-      + 'document.querySelector("#b").addEventListener("click", () => { fetch("/login", { method: "POST", body: new URLSearchParams({ username: document.querySelector("#u").value, password: document.querySelector("#p").value }) }) })</script>')
+      + 'document.querySelector("#b").addEventListener("click", () => { fetch("/login", { method: "POST", body: new URLSearchParams({ username: document.querySelector("#u").value, password: document.querySelector("#p").value }) }) });'
+      + 'document.querySelector("#json").addEventListener("click", () => { fetch("/login-json", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: document.querySelector("#u").value, password: document.querySelector("#p").value }) }) })</script>')
   }))
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => { server.close(); server.closeAllConnections?.() })
@@ -306,7 +307,7 @@ test('isolated-world capture uses browser-observed network bodies for JavaScript
   await page.evaluate(`(() => {
     const user = document.querySelector('#u'); const pass = document.querySelector('#p');
     user.value = 'alice'; user.dispatchEvent(new Event('input', { bubbles: true }));
-    pass.value = 'fetch-capture-canary'; pass.dispatchEvent(new Event('input', { bubbles: true }));
+    pass.value = 'fetch-capture-\\u0027\\u0022-canary'; pass.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('#analytics').click();
   })()`)
   for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/analytics')); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
@@ -319,14 +320,26 @@ test('isolated-world capture uses browser-observed network bodies for JavaScript
   await page.evaluate("document.querySelector('#b').click()")
   for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/login')); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
   const post = networkEvents.find(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/login'))
-  assert.ok(post?.request?.postData?.includes('fetch-capture-canary'), JSON.stringify(post))
+  assert.ok(post?.request?.postData?.includes('fetch-capture-%27%22-canary'), JSON.stringify(post))
   const body = JSON.stringify(post.request.postData)
   await page.command('Runtime.evaluate', { expression: `window.__dshAutofillDeliver({ token: 'test-token', kind: 'network', method: 'POST', body: ${body} })`, returnByValue: true, contextId })
   await new Promise(resolve => setTimeout(resolve, 150))
   const captures = await page.command('Runtime.evaluate', { expression: "window.__sent.filter(message => message.kind === 'capture')", returnByValue: true, contextId })
   assert.equal(captures.result.value.length, 1)
   assert.equal(captures.result.value[0].username, 'alice')
-  assert.equal(captures.result.value[0].password, 'fetch-capture-canary')
+  assert.equal(captures.result.value[0].password, 'fetch-capture-\u0027\u0022-canary')
+  await page.evaluate(`(() => {
+    const pass = document.querySelector('#p'); pass.value = 'json-capture-\\u0022-canary'; pass.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#json').click();
+  })()`)
+  for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/login-json')); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  const jsonPost = networkEvents.find(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/login-json'))
+  assert.ok(jsonPost?.request?.postData?.includes('json-capture-\\"-canary'), JSON.stringify(jsonPost))
+  await page.command('Runtime.evaluate', { expression: `window.__dshAutofillDeliver({ token: 'test-token', kind: 'network', method: 'POST', body: ${JSON.stringify(jsonPost.request.postData)} })`, returnByValue: true, contextId })
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const jsonCaptures = await page.command('Runtime.evaluate', { expression: "window.__sent.filter(message => message.kind === 'capture')", returnByValue: true, contextId })
+  assert.equal(jsonCaptures.result.value.length, 2)
+  assert.equal(jsonCaptures.result.value[1].password, 'json-capture-\u0022-canary')
 })
 
 test('isolated-world capture records multipart profile values from browser-observed bodies', { skip, timeout: 30000 }, async t => {

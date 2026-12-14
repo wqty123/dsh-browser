@@ -725,7 +725,9 @@ function credentialCaptureScript(token) {
       if (text === '') return false;
       const encoded = (value) => {
         const escaped = encodeURIComponent(value);
-        return [value, escaped, escaped.replace(/%20/g, '+')];
+        const formEscaped = escaped.replace(/[!'()~]/g, (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase());
+        const jsonEscaped = JSON.stringify(value).slice(1, -1);
+        return [value, escaped, formEscaped, escaped.replace(/%20/g, '+'), formEscaped.replace(/%20/g, '+'), jsonEscaped];
       };
       return encoded(credential.secret).some((value) => value !== '' && text.includes(value))
         || encoded(credential.username).some((value) => value !== '' && text.includes(value));
