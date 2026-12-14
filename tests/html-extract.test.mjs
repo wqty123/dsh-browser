@@ -40,11 +40,13 @@ test('html extraction strips page chrome and scopes main content', () => {
 })
 
 test('clean_html allowlists attributes and strips unsafe URLs and wrappers', () => {
-  const html = '<div class="outer" onclick="x()"><span style="color:red"><p>Hello</p></span></div><a href="javascript:alert(1)" data-x="1" title="bad">bad link</a><a href="https://example.test" aria-label="good">good</a><img src="data:image/png;base64,' + 'x'.repeat(200) + '" alt="pix">'
+  const html = '<div class="outer" onclick="x()"><span style="color:red"><p>Hello</p></span></div><a href="javascript:alert(1)" data-x="1" title="bad">bad link</a><a href="vbscript:alert(1)">vb</a><a href="data:text/html,<script>x</script>">data</a><a href="https://example.test" aria-label="good">good</a><img src="data:image/png;base64,' + 'x'.repeat(200) + '" alt="pix">'
   const out = extractHtml(html)
   assert.match(out.cleanHtml, /<p>Hello<\/p>/)
-  assert.doesNotMatch(out.cleanHtml, /class=|style=|onclick=|data-x=|javascript:|data:image/)
+  assert.doesNotMatch(out.cleanHtml, /class=|style=|onclick=|data-x=|javascript:|vbscript:|data:|data:image/)
   assert.match(out.cleanHtml, /<a title="bad">bad link<\/a>/)
+  assert.match(out.cleanHtml, /<a>vb<\/a>/)
+  assert.match(out.cleanHtml, /<a>data<\/a>/)
   assert.match(out.cleanHtml, /<a href="https:\/\/example\.test" aria-label="good">good<\/a>/)
   assert.match(out.cleanHtml, /<img alt="pix">/)
   assert.match(extractHtml('<div><p>one</p><p>two</p></div>').cleanHtml, /<div><p>one<\/p>\n<p>two<\/p>\n<\/div>/)
@@ -147,6 +149,13 @@ test('html extraction widens code fences around literal backtick runs', () => {
 test('html extraction handles code blocks with many backtick runs', () => {
   const out = extractHtml(`<pre><code>${'`<br>'.repeat(120000)}</code></pre>`)
   assert.match(out.markdown, /^```\n/)
+})
+
+test('html extraction flattens deeply nested markup instead of overflowing the stack', () => {
+  const depth = 5000
+  const html = `${'<div>'.repeat(depth)}deep text${'</div>'.repeat(depth)}`
+  const out = extractHtml(html)
+  assert.match(out.markdown, /deep text/)
 })
 
 test('html extraction keeps template markup from closing outer scope elements', () => {

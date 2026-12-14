@@ -48,6 +48,8 @@ const HEAD_TAGS = new Set(['base', 'basefont', 'bgsound', 'link', 'meta', 'nofra
 const IMPLIED_SCOPE_BOUNDARIES = new Set(['applet', 'caption', 'html', 'table', 'td', 'th', 'marquee', 'object', 'template', 'menu'])
 const P_CLOSING_TAGS = new Set(['address', 'article', 'aside', 'blockquote', 'center', 'details', 'dialog', 'dir', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'li', 'listing', 'main', 'menu', 'nav', 'ol', 'p', 'plaintext', 'pre', 'section', 'summary', 'table', 'ul', 'xmp'])
 const BLOCK_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'dl', 'blockquote', 'pre', 'table', 'figure', 'details', 'section', 'article', 'main', 'div', 'form', 'hr'])
+const MAX_DEPTH = 256
+
 const NAMED_ENTITIES: Record<string, string> = {
   nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", mdash: '—', ndash: '–', hellip: '…', copy: '©',
 }
@@ -203,9 +205,10 @@ function parseHtml(html: string): HtmlNode {
       children: [],
     }
     closeImpliedEndTags(stack, tag)
+    const depthExceeded = stack.length - 1 >= MAX_DEPTH
     stack[stack.length - 1].children.push(node)
     cursor = end + 1
-    if (!selfClosing && !VOID_TAGS.has(tag)) stack.push(node)
+    if (!selfClosing && !VOID_TAGS.has(tag) && !depthExceeded) stack.push(node)
   }
   return root
 }
@@ -367,8 +370,9 @@ function findMainScope(root: HtmlNode): HtmlNode | undefined {
     for (const child of node.children) if (isElement(child)) visit(child, concealed)
   }
   visit(root, false)
-  candidates.sort((a, b) => visibleLength(b) - visibleLength(a))
-  return candidates[0]
+  const ranked = candidates.map(node => ({ node, length: visibleLength(node) }))
+  ranked.sort((a, b) => b.length - a.length)
+  return ranked[0]?.node
 }
 
 function escapeHtml(value: string): string {
@@ -381,8 +385,8 @@ function escapeAttribute(value: string): string {
 
 function safeUrl(value: string): boolean {
   const trimmed = value.trim().replace(/[\x00-\x20]+/g, '').toLowerCase()
-  if (trimmed.startsWith('javascript:')) return false
-  return !(trimmed.startsWith('data:') && value.length > 128)
+  const scheme = /^([a-z][a-z0-9+.-]*):/.exec(trimmed)?.[1]
+  return scheme === undefined || scheme === 'http' || scheme === 'https' || scheme === 'mailto' || scheme === 'tel'
 }
 
 function cleanAttributes(node: HtmlNode): string {

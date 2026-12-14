@@ -45,6 +45,7 @@ function comboboxPage({ searchable = false } = {}) {
         opt.setAttribute('data-value', name.toLowerCase())
         opt.textContent = name
         opt.style.cssText = 'display:block;width:180px;height:20px;padding:4px'
+        for (const type of ['pointerdown', 'pointerup']) opt.addEventListener(type, () => { (window.optionPointerEvents ||= []).push(type) })
         opt.addEventListener('click', () => {
           trigger.setAttribute('aria-expanded', 'false')
           window.state.open = false
@@ -78,13 +79,16 @@ async function comboboxSelect(page, targetExpr, mode) {
 test('combobox selection opens the detached body portal, clicks the option and verifies readback', { skip, timeout: 30000 }, async t => {
   const page = await chromiumPage(t)
   await page.navigate(await site(t, comboboxPage()))
+  await page.evaluate('window.pointerEvents = []; const comboTriggerProbe = document.getElementById("combo-trigger"); for (const type of ["pointerdown", "pointerup"]) comboTriggerProbe.addEventListener(type, () => window.pointerEvents.push(type), { once: false })')
   const result = await comboboxSelect(page, 'document.getElementById("combo-trigger")', { value: null, text: 'Cherry', index: -1 })
   assert.equal(result.ok, true)
+  assert.deepEqual(await page.evaluate('window.pointerEvents'), ['pointerdown', 'pointerup'])
   assert.equal(result.method, 'combobox')
   assert.equal(result.text, 'Cherry')
   assert.equal(result.value, 'cherry')
   assert.equal(result.readbackVerified, true)
   assert.equal(result.listboxClosed, true)
+  assert.deepEqual(await page.evaluate('window.optionPointerEvents'), ['pointerdown', 'pointerup'])
   assert.equal(await page.evaluate('window.chosen'), 'Cherry')
 })
 
