@@ -136,7 +136,7 @@ const react = require("react")
     callSettings,
     requestExtensionSetup,
   })
-  const { HostPatchControls, Readiness, References, SettingsRoot } = ui
+  const { CompatibilityReport, HostPatchControls, Readiness, References, SettingsRoot } = ui
 
   const { installWatchPanel } = createWatchPanel({
     getTranslate: () => translate,
@@ -188,6 +188,7 @@ const react = require("react")
     // the popover's own state.
     exports.__references = References
     exports.__hostPatchSection = HostPatchControls
+    exports.__compatibilityReport = CompatibilityReport
     ctx.slots.inject("settings.section", () => ctx.slots.register({
       name: "settings.section",
       id: "dsh-builtin-browser",
