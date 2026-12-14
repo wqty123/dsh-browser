@@ -94,16 +94,16 @@ function fakeHost() {
 
 test('closedShadowRows skips the pierced scan when the probe finds no shadow hosts', async () => {
   const tab = fakeTab(observationCommands({ probe: 'skip' }))
-  const rows = await closedShadowRows(fakeHost(), tab)
-  assert.equal(rows.length, 0)
+  const scan = await closedShadowRows(fakeHost(), tab)
+  assert.equal(scan.rows.length, 0)
   assert.ok(!tab.calls.includes('DOM.getDocument'), `no full-tree serialization (calls: ${tab.calls.join(',')})`)
   assert.ok(tab.calls.includes('Runtime.evaluate'), 'the cheap probe still ran')
 })
 
 test('closedShadowRows scans when the probe finds shadow hosts', async () => {
   const tab = fakeTab(observationCommands({ probe: 'scan' }))
-  const rows = await closedShadowRows(fakeHost(), tab)
-  assert.equal(rows.length, 4)
+  const scan = await closedShadowRows(fakeHost(), tab)
+  assert.equal(scan.rows.length, 4)
   assert.ok(tab.calls.includes('DOM.getDocument'))
 })
 
@@ -112,16 +112,19 @@ test('closedShadowRows scans anyway when the probe itself fails', async () => {
     if (method === 'Runtime.evaluate') throw new Error('renderer gone')
     return await observationCommands({ probe: 'skip' })(method, params)
   })
-  const rows = await closedShadowRows(fakeHost(), tab)
-  assert.equal(rows.length, 4, 'a probe failure must not blind closed-shadow observation')
+  const scan = await closedShadowRows(fakeHost(), tab)
+  assert.equal(scan.rows.length, 4, 'a probe failure must not blind closed-shadow observation')
 })
 
 test('closedShadowRows caps DOM.getBoxModel probes at 60 regardless of candidate count', async () => {
   const tab = fakeTab(observationCommands({ probe: 'scan', tree: closedTree(140) }))
-  const rows = await closedShadowRows(fakeHost(), tab)
+  const scan = await closedShadowRows(fakeHost(), tab)
   const boxProbes = tab.calls.filter(method => method === 'DOM.getBoxModel').length
   assert.equal(boxProbes, 60, `hard cap on box probes (got ${boxProbes})`)
-  assert.equal(rows.length, 60)
+  assert.equal(scan.rows.length, 60)
+  assert.equal(scan.truncated, true, 'candidates beyond the probe cap report truncation')
+  const smallScan = await closedShadowRows(fakeHost(), fakeTab(observationCommands({ probe: 'scan', tree: closedTree(4) })))
+  assert.equal(smallScan.truncated, false, 'within-cap scans are not truncation')
 })
 
 test('snapshot root closed-shadow rows carry real geometry and viewportOnly drops off-screen rows', async () => {

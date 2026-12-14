@@ -18,33 +18,60 @@ const BOX_MODEL_PROBE_BATCH = 6
  * Cheap in-page probe deciding whether the expensive pierced `DOM.getDocument` scan is
  * warranted at all. JavaScript cannot see inside closed shadow roots — not even which
  * elements host one — so detection hooks `Element.prototype.attachShadow` once per
- * document and records every closed host from then on. The first probe in each document
- * still scans once, catching anything attached before the hook landed; later probes skip
- * the full-tree serialization whenever the hook is live and no closed root was ever
- * attached, which is the common case on large pages. Any doubt fails open toward scanning:
- * skipping must never blind closed-shadow observation. No backticks inside: the script
- * ships inside a TS template literal.
+ * document, counting every closed root attached from then on. The count is a number, not
+ * the host elements: retaining elements would pin detached hosts in memory forever. The
+ * hook walks same-origin frames too, since their windows share the scanned document tree
+ * but carry their own `Element.prototype`. The first probe in each document still scans
+ * once, catching anything attached before the hook landed; later probes skip the
+ * full-tree serialization whenever the hook is live and no closed root was ever attached,
+ * which is the common case on large pages. Known accepted edge: a closed root injected
+ * through `setHTMLUnsafe` (never parse-time declarative markup, which the first scan
+ * catches) into a proven-empty document stays invisible until the next navigation. Any
+ * doubt fails open toward scanning: skipping must never blind closed-shadow observation.
+ * No backticks inside: the script ships inside a TS template literal.
  */
 const SHADOW_HOST_PROBE = `(() => {
   try {
-    if (window.__dshClosedShadowHook !== 1) {
-      window.__dshClosedShadowHook = 1
-      window.__dshClosedShadowHosts = []
+    const wins = []
+    const walk = (win, depth) => {
+      if (depth > 8) return
+      wins.push(win)
       try {
-        const orig = Element.prototype.attachShadow
-        const hosts = window.__dshClosedShadowHosts
-        const wrapped = function (init) {
-          const root = orig.call(this, init)
-          if (init && init.mode === 'closed') hosts.push(this)
-          return root
+        for (let index = 0; index < win.frames.length; index += 1) {
+          try {
+            const child = win.frames[index]
+            if (child && child.Element) walk(child, depth + 1)
+          } catch (frameError) {}
         }
-        Element.prototype.attachShadow = wrapped
-        window.__dshClosedShadowHookActive = 1
-      } catch (hookError) {}
-      return 'scan'
+      } catch (framesError) {}
     }
-    if (window.__dshClosedShadowHosts.length > 0) return 'scan'
-    if (window.__dshClosedShadowEmptyScan === 1) return 'skip'
+    walk(window, 0)
+    let count = 0
+    for (const win of wins) {
+      try {
+        if (win.__dshClosedShadowHook !== 1) {
+          win.__dshClosedShadowHook = 1
+          win.__dshClosedShadowCount = 0
+          try {
+            const orig = win.Element.prototype.attachShadow
+            if (orig && orig.__dshWrapped !== true) {
+              const wrapped = function (init) {
+                const root = orig.call(this, init)
+                if (init && init.mode === 'closed') win.__dshClosedShadowCount += 1
+                return root
+              }
+              wrapped.__dshWrapped = true
+              win.Element.prototype.attachShadow = wrapped
+              if (win === window) window.__dshClosedShadowHookActive = 1
+            }
+          } catch (hookError) {}
+        }
+        if (win === window && win.Element && win.Element.prototype.attachShadow && win.Element.prototype.attachShadow.__dshWrapped === true) window.__dshClosedShadowHookActive = 1
+        if (win.__dshClosedShadowCount > 0) count += win.__dshClosedShadowCount
+      } catch (winError) {}
+    }
+    if (count > 0) return 'scan'
+    if (window.__dshClosedShadowEmptyScan === 1 && window.__dshClosedShadowHookActive === 1) return 'skip'
     return 'scan'
   } catch (probeError) {
     return 'scan'
@@ -172,19 +199,19 @@ async function shadowHostsPresent(send: (method: string, params: Record<string, 
   }
 }
 
-export async function closedShadowRows(host: CdpObservationHost, tab: import('./provider-core.ts').Tab, frameTargetId?: string, includeHidden = false): Promise<readonly ClosedShadowDomRow[]> {
+export async function closedShadowRows(host: CdpObservationHost, tab: import('./provider-core.ts').Tab, frameTargetId?: string, includeHidden = false): Promise<{ rows: readonly ClosedShadowDomRow[]; truncated: boolean }> {
   const send = async (method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => frameTargetId === undefined
     ? await tab.handle.sendCommand(method, params, { present: false, initialize: false })
     : await host.sendFrameCommand(tab, frameTargetId, method, params, { present: false, initialize: false })
-  if (!await shadowHostsPresent(send)) return []
+  if (!await shadowHostsPresent(send)) return { rows: [], truncated: false }
   let documentAnswer: Record<string, unknown>
   try {
     documentAnswer = await send('DOM.getDocument', { depth: -1, pierce: true })
   } catch {
-    return []
+    return { rows: [], truncated: false }
   }
   const root = documentAnswer.root as CdpDomNodeWire | undefined
-  if (root === undefined) return []
+  if (root === undefined) return { rows: [], truncated: false }
   const candidates: Array<{ node: CdpDomNodeWire; depth: number; semantics: { kind: string; role: string } }> = []
   let closedRootCount = 0
   const visit = (node: CdpDomNodeWire, inClosed: boolean, depth: number): void => {
@@ -253,7 +280,7 @@ export async function closedShadowRows(host: CdpObservationHost, tab: import('./
     await Promise.all(probed.slice(index, index + BOX_MODEL_PROBE_BATCH).map(probeOne))
   }
   if (closedRootCount === 0) await send('Runtime.evaluate', { expression: CLOSED_SHADOW_EMPTY_MARK, returnByValue: true }).catch(() => undefined)
-  return rows
+  return { rows, truncated: candidates.length > BOX_MODEL_PROBE_CAP }
 }
 
 /** Visible-text approximation inside closed shadow roots, collected through pierced CDP DOM. */
@@ -399,7 +426,8 @@ export async function mergeSnapshotObservation(
         if (framed !== undefined && (request.viewportOnly !== true || framed.observationInView === true)) rows.push(framed)
       }
       const closed = await closedShadowRows(host, tab, context.targetId)
-      for (const row of closed) {
+      truncated = truncated || closed.truncated
+      for (const row of closed.rows) {
         const framed = clipFrameRow({
           ref: 0,
           kind: row.kind,
@@ -428,7 +456,8 @@ export async function mergeSnapshotObservation(
     }
   }
   const rootClosed = await closedShadowRows(host, tab)
-  for (const row of rootClosed) {
+  truncated = truncated || rootClosed.truncated
+  for (const row of rootClosed.rows) {
     const geometry = rootClosedGeometry(row, viewport)
     if (request.viewportOnly === true && !geometry.observationInView) continue
     rows.push({
@@ -497,7 +526,8 @@ export async function mergeA11yObservation(
         if (framed !== undefined && (request.viewportOnly !== true || framed.observationInView === true)) rows.push(framed)
       }
       const closed = await closedShadowRows(host, tab, context.targetId, request.includeHidden === true)
-      for (const row of closed) {
+      truncated = truncated || closed.truncated
+      for (const row of closed.rows) {
         const framed = clipFrameRow({
           ref: 0,
           role: row.role,
@@ -529,7 +559,8 @@ export async function mergeA11yObservation(
     }
   }
   const rootClosed = await closedShadowRows(host, tab, undefined, request.includeHidden === true)
-  for (const row of rootClosed) {
+  truncated = truncated || rootClosed.truncated
+  for (const row of rootClosed.rows) {
     const geometry = rootClosedGeometry(row, viewport)
     if (request.viewportOnly === true && !geometry.observationInView) continue
     rows.push({
