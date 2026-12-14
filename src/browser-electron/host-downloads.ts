@@ -1,7 +1,7 @@
 /** Download toast wiring for the self-hosted Electron browser. */
 
 import { session } from 'electron'
-import { windowIdForContents, windows } from './host-windows.ts'
+import { windowIdForContents, windows, sendToolbar } from './host-windows.ts'
 import { upsertDownloadToast, type DownloadToastItem } from './download-toast.ts'
 
 const downloadToastRowsByWindow = new Map<string, DownloadToastItem[]>()
@@ -35,7 +35,7 @@ export function attachDownloadToast(): void {
       })
       downloadToastRowsByWindow.set(ownerWindowId, rows)
       const win = windows.get(ownerWindowId)
-      try { win?.toolbarView?.webContents.send('downloads', { downloads: rows }) } catch { /* toolbar gone */ }
+      if (win !== undefined) sendToolbar(win, 'downloads', { downloads: rows })
     }
     publish('progressing')
     item.on('updated', (_updateEvent, updateState) => {

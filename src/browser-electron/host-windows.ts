@@ -16,11 +16,6 @@ export { MAX_DOWNLOAD_BYTES } from './page-download.ts'
 
 /** Toolbar height in CSS px: nav row + tab strip. Page views sit below it. */
 export const TOOLBAR_HEIGHT = 64
-export const TOOLBAR_BANNER_HEIGHT = 24
-
-/** Temporary dropdown overlay height while history autocomplete is open. */
-export const TOOLBAR_OVERLAY_HEIGHT = 176
-
 /** One view: the Electron object plus its CDP-backed surface. */
 export interface HostView {
   readonly webContentsView: WebContentsView
@@ -41,6 +36,8 @@ export interface HostWindow {
   readonly window: BrowserWindow
   /** The toolbar view (address bar + tab strip); undefined when it failed. */
   toolbarView: WebContentsView | undefined
+  /** Bounded floating cards, separate from the fixed-height toolbar. */
+  overlayView?: WebContentsView
   /** Views by viewId, in creation order (the tab strip's order). */
   readonly views: Map<string, HostView>
   /** The visible (topmost) view id within this window. */
@@ -49,9 +46,8 @@ export interface HostWindow {
   lastFocusedViewId: string | undefined
   /** Deferred close: the last view may be re-created immediately (closeTab keeps one blank tab). */
   closeTimer: ReturnType<typeof setTimeout> | undefined
-  /** Whether the autocomplete dropdown is temporarily overlaying the page. */
-  toolbarOverlayOpen: boolean
-  credentialBannerOpen?: boolean
+  /** Measured floating-card footprint; empty page space remains a native page surface. */
+  overlaySize?: { width: number; height: number }
   /** Recently closed restorable tab URLs, newest first. */
   closedTabs: string[]
   /** Current in-page find bar state. */
@@ -71,6 +67,7 @@ export const SHARED_WINDOW_ID = 'shared'
 
 /** Focus key for the toolbar view (it is not in win.views). */
 export const TOOLBAR_FOCUS = '\u0000toolbar'
+const OVERLAY_FOCUS = '\u0000overlay'
 
 /** Windows by group key (session id). */
 export const windows = new Map<string, HostWindow>()
@@ -224,7 +221,14 @@ function activeContents(win: HostWindow): import('electron').WebContents | undef
 
 /** Publish the find bar state to its toolbar. */
 function publishFindState(win: HostWindow): void {
-  try { win.toolbarView?.webContents.send('find-state', win.findState) } catch { /* toolbar gone */ }
+  sendToolbar(win, 'find-state', win.findState)
+}
+
+/** Send shared UI state to both isolated renderers. */
+export function sendToolbar(win: HostWindow, channel: string, payload: unknown): void {
+  for (const view of [win.toolbarView, win.overlayView]) {
+    try { view?.webContents.send(channel, payload) } catch { /* renderer gone */ }
+  }
 }
 
 /** Run Chromium's native find against the visible page. */
@@ -315,6 +319,7 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
     case 'navigate': {
       const url = normalizeUrl(String(payload.url ?? ''))
       if (url === '') return
+      try { win.toolbarView?.webContents.send('commit-address', url) } catch { /* toolbar gone */ }
       sendUserAction({ type: 'navigate', windowId, url })
       return
     }
@@ -370,8 +375,8 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
       win.findState = openFind(win.findState)
       publishFindState(win)
       try {
-        win.toolbarView?.webContents.focus()
-        win.toolbarView?.webContents.send('focus-find', {})
+        win.overlayView?.webContents.focus()
+        win.overlayView?.webContents.send('focus-find', {})
       } catch { /* toolbar gone */ }
       return
     }
@@ -395,28 +400,20 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
       }
       return
     }
-    case 'credential-banner-overlay': {
-      const open = payload.open === true
-      if (win.credentialBannerOpen !== open) {
-        win.credentialBannerOpen = open
-        layoutWindow(win)
-      }
+    case 'overlay-resize': {
+      const height = payload.height
+      const width = payload.width
+      if (typeof height !== 'number' || !Number.isFinite(height) || typeof width !== 'number' || !Number.isFinite(width)) return
+      win.overlaySize = { width: Math.max(0, Math.min(4096, Math.ceil(width))), height: Math.max(0, Math.min(4096, Math.ceil(height))) }
+      layoutWindow(win)
       return
     }
-    case 'autocomplete-overlay': {
-      const open = payload.open === true
-      if (win.toolbarOverlayOpen !== open) {
-        win.toolbarOverlayOpen = open
-        if (open && win.toolbarView !== undefined) {
-          try {
-            win.window.contentView.removeChildView(win.toolbarView)
-            win.window.contentView.addChildView(win.toolbarView)
-          } catch { /* window closing */ }
-        }
-        layoutWindow(win)
-      }
+    case 'suggestions':
+      win.overlayView?.webContents.send('suggestions', payload)
       return
-    }
+    case 'dismiss-suggestions':
+      win.toolbarView?.webContents.send('dismiss-suggestions', {})
+      return
     // Credential banner answers and the quick-fill key are local to this child:
     // they never reach the parent's session model.
     case 'credential-banner':
@@ -484,6 +481,9 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
     // explicitly, so release them here instead of leaking a renderer per window.
     if (closing !== undefined) {
       const destroyedViewIds = [...closing.views.keys()]
+      for (const chrome of [closing.toolbarView, closing.overlayView]) {
+        try { chrome?.webContents.close() } catch { /* already gone */ }
+      }
       for (const view of closing.views.values()) {
         try {
           view.webContentsView.webContents.close()
@@ -504,7 +504,7 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
       // Socket already gone (parent shutting down): nothing left to report to.
     }
   })
-  const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined, toolbarOverlayOpen: false, closedTabs: [], findState: EMPTY_FIND_STATE, findRequestId: 0, favicons: new Map(), boundsSaveTimer: undefined, restoreMaximized: restoreMaximized === true }
+  const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined, closedTabs: [], findState: EMPTY_FIND_STATE, findRequestId: 0, favicons: new Map(), boundsSaveTimer: undefined, restoreMaximized: restoreMaximized === true }
   w.on('close', event => {
     if (win.boundsSaveTimer !== undefined) clearTimeout(win.boundsSaveTimer)
     try { saveWindowBounds(currentWindowBounds(win)) } catch { /* already gone */ }
@@ -530,7 +530,7 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
   w.on('focus', () => {
     if (process.platform !== 'win32') return
     const last = win.lastFocusedViewId
-    const wc = last === TOOLBAR_FOCUS ? win.toolbarView?.webContents
+    const wc = last === TOOLBAR_FOCUS ? win.toolbarView?.webContents : last === OVERLAY_FOCUS ? win.overlayView?.webContents
       : last !== undefined ? win.views.get(last)?.webContentsView.webContents
       : undefined
     const fallback = win.visibleViewId !== undefined ? win.views.get(win.visibleViewId)?.webContentsView.webContents : undefined
@@ -556,7 +556,14 @@ export function layoutWindow(win: HostWindow): void {
     const size = win.window.getContentSize() ?? [0, 0]
     const width = size[0] ?? 0
     const height = size[1] ?? 0
-    try { win.toolbarView?.setBounds({ x: 0, y: 0, width, height: TOOLBAR_HEIGHT + (win.toolbarOverlayOpen ? TOOLBAR_OVERLAY_HEIGHT : 0) + (win.credentialBannerOpen ? TOOLBAR_BANNER_HEIGHT : 0) }) } catch { /* destroyed */ }
+    try { win.toolbarView?.setBounds({ x: 0, y: 0, width, height: Math.min(height, TOOLBAR_HEIGHT) }) } catch { /* destroyed */ }
+    const overlayWidth = Math.min(width, win.overlaySize?.width || 416)
+    const overlayHeight = Math.max(0, Math.min(height - TOOLBAR_HEIGHT, win.overlaySize?.height ?? 0))
+    try {
+      win.overlayView?.setBounds({ x: width - overlayWidth, y: TOOLBAR_HEIGHT, width: overlayWidth, height: Math.max(1, overlayHeight) })
+      win.overlayView?.setVisible(overlayHeight > 0)
+    } catch { /* destroyed */ }
+    sendToolbar(win, 'toolbar-viewport', height)
     for (const v of win.views.values()) {
       try { v.webContentsView.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width, height: Math.max(0, height - TOOLBAR_HEIGHT) }) } catch { /* destroyed */ }
     }
@@ -624,7 +631,7 @@ export function wireAddressShortcut(win: HostWindow, view: WebContentsView): voi
 }
 
 /** Create the toolbar view for a window (best-effort; never fatal). */
-export function createToolbar(win: HostWindow): WebContentsView | undefined {
+export function createToolbar(win: HostWindow, overlay = false): WebContentsView | undefined {
   try {
     ensureToolbarFiles()
     const view = new WebContentsView({
@@ -633,9 +640,11 @@ export function createToolbar(win: HostWindow): WebContentsView | undefined {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        backgroundThrottling: false,
       },
     })
-    void view.webContents.loadFile(join(TOOLBAR_DIR, 'toolbar.html')).catch(() => { /* toolbar loads async */ })
+    view.setBackgroundColor('#00000000')
+    void view.webContents.loadFile(join(TOOLBAR_DIR, overlay ? 'overlay.html' : 'toolbar.html')).catch(() => { /* toolbar loads async */ })
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     view.webContents.on('ipc-message', (_event, channel, ...args) => {
       if (channel !== 'toolbar-action') return
@@ -645,10 +654,12 @@ export function createToolbar(win: HostWindow): WebContentsView | undefined {
     })
     // Once the toolbar page is up, push the current tab strip so it is not
     // empty until the first navigation event.
-    view.webContents.on('dom-ready', () => { syncToolbar(win); publishFindState(win) })
-    wireFocusRouting(win, view, TOOLBAR_FOCUS)
+    view.webContents.on('dom-ready', () => { syncToolbar(win); publishFindState(win); layoutWindow(win) })
+    wireFocusRouting(win, view, overlay ? OVERLAY_FOCUS : TOOLBAR_FOCUS)
     wireAddressShortcut(win, view)
     win.window.contentView.addChildView(view)
+    if (overlay) view.setVisible(false)
+    else win.overlayView = createToolbar(win, true)
     return view
   } catch (error) {
     process.stderr.write(`[dsh-browser host] toolbar creation failed: ${String(error)}\n`)
@@ -677,7 +688,7 @@ export function syncToolbar(win: HostWindow): void {
     tabs.push({ viewId, title, url, active: viewId === win.visibleViewId, loading, audible, muted, ...win.favicons.has(viewId) ? { favicon: win.favicons.get(viewId) } : {} })
   }
   try {
-    win.toolbarView.webContents.send('tabs', { tabs, history: toolbarHistory().slice(0, 200) })
+    sendToolbar(win, 'tabs', { tabs, history: toolbarHistory().slice(0, 200) })
   } catch { /* toolbar not loaded yet */ }
 }
 
@@ -737,6 +748,9 @@ export function revealViewInWindow(win: HostWindow, viewId: string, label?: stri
     try {
       win.window.contentView.removeChildView(entry.webContentsView)
       win.window.contentView.addChildView(entry.webContentsView)
+      // A tab switch must not cover floating controls whose height is unchanged.
+      if (win.toolbarView !== undefined) win.window.contentView.addChildView(win.toolbarView)
+      if (win.overlayView !== undefined) win.window.contentView.addChildView(win.overlayView)
     } catch { /* window closing */ }
     win.visibleViewId = viewId
     entry.needsRepresent = false
@@ -795,8 +809,6 @@ export function scheduleWindowClose(win: HostWindow): void {
   win.closeTimer = setTimeout(() => {
     win.closeTimer = undefined
     if (win.views.size > 0) return // a new tab arrived; keep the window
-    try { win.toolbarView?.webContents.close() } catch { /* already gone */ }
     try { win.window.close() } catch { /* already gone */ }
   }, 250)
 }
-

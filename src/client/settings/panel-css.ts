@@ -9,6 +9,16 @@ export const SETTINGS_PANEL_CSS = `
   background: transparent;
 }
 .dsh-bb-settings { font-size: 14px; line-height: 22px; }
+.dsh-bb-settings .dsh-bb-vault-card { padding: 10px 12px; margin: 8px 0; gap: 12px; flex-wrap: wrap; border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.3)); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, light-dark(#f7f8fa, #202226)); }
+.dsh-bb-settings .dsh-bb-danger:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent) !important; }
+.dsh-bb-password-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dsh-bb-password-entry { display: flex; position: relative; flex: 1 1 160px; min-width: 0; }
+.dsh-bb-settings .dsh-bb-password-entry input { padding-right: 36px; }
+.dsh-bb-password-eye { position: absolute; right: 3px; top: 3px; bottom: 3px; width: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px; color: var(--dsw-alias-label-secondary, inherit); background: transparent; cursor: pointer; }
+.dsh-bb-password-eye:hover { background: var(--dsw-alias-fill-hover, rgba(128,128,128,.12)); }
+.dsh-bb-delivery-failure { display: block; min-width: 0; }
+.dsh-bb-delivery-failure .dsh-bb-dd { width: 100%; max-width: 100%; }
+.dsh-bb-delivery-failure .dsh-bb-dd-btn { width: 100%; justify-content: space-between; }
 .dsh-bb-references > summary { display: list-item; }
 .dsh-bb-ref-count { margin-left: 8px; color: var(--dsw-alias-label-tertiary, GrayText); font-size: 12px; font-weight: 400; }
 .dsh-bb-ref-toolbar, .dsh-bb-ref-transfer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -151,7 +161,8 @@ export const SETTINGS_PANEL_CSS = `
   padding: 4px;
   border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.4));
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2, #2f2f2f);
+  background: var(--dsw-alias-bg-layer-2, light-dark(#ffffff, #26292f));
+  color: var(--dsw-alias-label-primary, light-dark(#1f2328, #e8eaed));
   box-shadow: 0 6px 20px rgba(0,0,0,.28);
 }
 .dsh-bb-dd-opt {

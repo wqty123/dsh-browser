@@ -25,6 +25,7 @@ import {
   SHARED_WINDOW_ID,
   showViewInWindow,
   syncToolbar,
+  sendToolbar,
   TOOLBAR_DIR,
   TOOLBAR_FOCUS,
   TOOLBAR_HEIGHT,
@@ -141,7 +142,8 @@ const stability = new ElectronStabilityRuntime({
 const autofill = wireElectronAutofill({
   viewContents: viewId => windowOfView(viewId)?.views.get(viewId)?.webContentsView.webContents,
   toolbarSend: (windowId, channel, banner) => {
-    try { windows.get(windowId)?.toolbarView?.webContents.send(channel, banner) } catch { /* toolbar not loaded */ }
+    const win = windows.get(windowId)
+    if (win !== undefined) sendToolbar(win, channel, banner)
   },
   log: line => process.stderr.write(`[dsh-browser host] ${line}\n`),
 })
@@ -404,7 +406,7 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         if (typeof windowId !== 'string' || typeof message !== 'string') throw new Error('userActionError missing windowId/message')
         const win = windows.get(windowId)
         if (win !== undefined) {
-          try { win.toolbarView?.webContents.send('user-action-error', message) } catch { /* toolbar not loaded */ }
+          sendToolbar(win, 'user-action-error', message)
         }
         reply(msg.id, { ok: true })
         return
@@ -534,12 +536,14 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
           // temporarily detach the siblings AND the toolbar, capture in
           // single-view state, then restore them (target stays on top).
           const siblings = [...win.views.values()].filter(v => v !== entry)
-          const toolbar = win.toolbarView
+          const chromeViews = [win.toolbarView, win.overlayView]
           for (const v of siblings) {
             try { win.window.contentView.removeChildView(v.webContentsView) } catch { /* already gone */ }
           }
-          if (toolbar !== undefined) {
-            try { win.window.contentView.removeChildView(toolbar) } catch { /* already gone */ }
+          for (const chrome of chromeViews) {
+            if (chrome !== undefined) {
+              try { win.window.contentView.removeChildView(chrome) } catch { /* already gone */ }
+            }
           }
           try {
             const shot = await withTimeout(
@@ -550,15 +554,15 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
             const data = (shot as { data?: unknown }).data
             if (typeof data === 'string' && data.length > 0) base64 = data
           } finally {
-            if (toolbar !== undefined) {
-              try { win.window.contentView.addChildView(toolbar) } catch { /* destroyed */ }
-            }
             for (const v of siblings) {
               try { win.window.contentView.addChildView(v.webContentsView) } catch { /* destroyed */ }
             }
             try {
               win.window.contentView.removeChildView(entry.webContentsView)
               win.window.contentView.addChildView(entry.webContentsView)
+              for (const chrome of chromeViews) {
+                if (chrome !== undefined) win.window.contentView.addChildView(chrome)
+              }
             } catch { /* closing */ }
           }
         }
@@ -766,7 +770,7 @@ const REFERENCE_PRELOAD_PATH = join(TOOLBAR_DIR, 'reference-preload.js')
 function isToolbarContents(contents: import('electron').WebContents): boolean {
   for (const win of windows.values()) {
     try {
-      if (win.toolbarView?.webContents === contents) return true
+      if (win.toolbarView?.webContents === contents || win.overlayView?.webContents === contents) return true
     } catch { /* toolbar gone */ }
   }
   return false

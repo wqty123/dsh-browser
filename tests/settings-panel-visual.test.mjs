@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromiumPage } from './fixtures/chromium-page.mjs'
 import { settingsPanelBundle } from './helpers/client-build.mjs'
 import { SETTINGS_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE, REFERENCE_LIST_ROUTE, RUNTIME_STATUS_ROUTE, COMPAT_REPORT_ROUTE } from '../assets/browser-policy.mjs'
+import { TOOLBAR_HTML } from '../lib/browser-electron/toolbar-page.js'
 
 const chrome = process.env.DSH_TEST_CHROME
 const visualTest = chrome === undefined ? test.skip : test
@@ -78,9 +79,64 @@ window.visualMeasure = () => {
 }
 `
 
+visualTest('Electron toolbar themes and concurrent overlays stay below tabs and report their full height', async t => {
+  const bootstrap = `<script>
+    window.events = {}; window.actions = [];
+    window.bridge = {post: (action, payload) => window.actions.push({action, payload})};
+    for (const name of ['Tabs', 'Downloads', 'Error', 'Banner', 'Find']) window.bridge['on' + name] = cb => window.events[name] = cb;
+  </script>`
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html' })
+    response.end(TOOLBAR_HTML.replace('<script>', bootstrap + '<script>'))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const page = await chromiumPage(t)
+  await page.command('Emulation.setDeviceMetricsOverride', { width: 1000, height: 800, deviceScaleFactor: 1, mobile: false })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  for (const theme of ['light', 'dark']) {
+    await page.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
+    await page.evaluate(`
+      events.Tabs({ tabs: [{viewId:'v1', title:'Example', url:'https://example.com', active:true}], history: [{title:'Example docs', url:'https://example.com/docs'}] });
+      events.Find({open:true, query:'Example', matches:3, activeMatch:1});
+      events.Downloads({downloads:[{filename:'report.pdf', state:'progressing', received:50, total:100}]});
+      events.Error('A long actionable error message '.repeat(12));
+      events.Banner({id:'save', origin:'https://example.com', username:'alex@example.com'});
+      document.getElementById('addr').value='example'; document.getElementById('addr').dispatchEvent(new Event('input'));
+      new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    `)
+    const state = await page.evaluate(`(() => {
+      const ids = ['strip','nav','suggest','findbar','banner','dls','err'];
+      const rects = ids.map(id => { const el = id === 'nav' ? document.querySelector('.nav') : document.getElementById(id); const r = el.getBoundingClientRect(); return {id, top:r.top, bottom:r.bottom, left:r.left, right:r.right, height:r.height}; });
+      return {rects, body:getComputedStyle(document.body).backgroundColor, bg:getComputedStyle(document.querySelector('.nav')).backgroundColor, resize:actions.filter(a => a.action === 'overlay-resize').at(-1), error:document.getElementById('err').scrollHeight, svg:document.querySelectorAll('button svg').length};
+    })()`)
+    assert.equal(state.body, 'rgba(0, 0, 0, 0)', 'expanded toolbar never paints an opaque band')
+    assert.equal(state.bg, theme === 'light' ? 'rgb(245, 246, 248)' : 'rgb(30, 32, 36)')
+    assert.ok(state.svg >= 9, 'toolbar and tab buttons use SVG icons')
+    for (let i = 2; i < state.rects.length; i += 1) {
+      const rect = state.rects[i]
+      assert.ok(rect.height > 0 && rect.left >= 0 && rect.right <= 1000, `${rect.id} is visible inside the viewport`)
+      assert.ok(rect.top >= state.rects[i - 1].bottom, `${rect.id} never overlaps the previous row`)
+    }
+    assert.ok(64 + state.resize.payload.height >= state.rects.at(-1).bottom, 'host receives the entire wrapped error height')
+    await page.evaluate(`document.getElementById('addr').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'})); events.Find({open:false}); events.Downloads({downloads:[]}); events.Banner(null); events.Error('');`)
+  }
+  await page.command('Emulation.setDeviceMetricsOverride', { width: 600, height: 230, deviceScaleFactor: 1, mobile: false })
+  const selection = await page.evaluate(`(() => {
+    events.Tabs({tabs:[], history:Array.from({length:8}, (_,i) => ({url:'https://example.com/' + i, title:'Example ' + i}))});
+    const addr = document.getElementById('addr');
+    addr.value = 'example'; addr.dispatchEvent(new Event('input'));
+    for (let i=0;i<8;i++) addr.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown'}));
+    const r = document.querySelector('#suggest .active').getBoundingClientRect();
+    return {top:r.top, bottom:r.bottom, height:innerHeight};
+  })()`)
+  assert.ok(selection.top >= 64 && selection.bottom <= selection.height, 'keyboard-selected history row stays visible in a short window')
+})
+
 visualTest('settings panel visual matrix renders every supported locale without horizontal overflow', async t => {
   const react = await reactBundle()
   const panel = settingsPanelBundle()
+  let savedDelivery
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost')
     const json = value => {
@@ -95,10 +151,31 @@ visualTest('settings panel visual matrix renders every supported locale without 
     if (url.pathname === '/react.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(react); return }
     if (url.pathname === '/panel.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(panel); return }
     if (url.pathname === '/boot.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(BOOT); return }
-    if (url.pathname === SETTINGS_ROUTE) return json({ ok: true, settings: DEFAULT_SETTINGS, path: '/tmp/settings.json' })
+    if (url.pathname === SETTINGS_ROUTE) {
+      if (request.method === 'PUT') {
+        let body = ''
+        request.on('data', chunk => { body += chunk })
+        request.on('end', () => { savedDelivery = JSON.parse(body).delivery; json({ ok: true, settings: DEFAULT_SETTINGS }) })
+        return
+      }
+      return json({ ok: true, settings: DEFAULT_SETTINGS, path: '/tmp/settings.json' })
+    }
     if (url.pathname === RUNTIME_STATUS_ROUTE) return json({ ok: true, runtime: { channel: 'sidebar', carrier: 'sidebar', readiness: 'ready', electron: { state: 'ready' }, bridge: { present: true, state: 'installed', running: true }, canProvision: false } })
     if (url.pathname === COMPAT_REPORT_ROUTE) return json({ ok: true, report: { generatedAt: '2026-01-01T00:00:00.000Z', decisions: [] } })
-    if (url.pathname === CREDENTIALS_ROUTE) return json({ ok: true, credentials: [], protection: { mode: 'unavailable', available: false } })
+    if (url.pathname === CREDENTIALS_ROUTE) {
+      if (request.method === 'POST') {
+        let body = ''
+        request.on('data', chunk => { body += chunk })
+        request.on('end', () => json(JSON.parse(body).action === 'generate-password'
+          ? { ok: true, password: 'Generated-Fixture-42!' }
+          : { ok: true, audit: { entries: [{ id: 'one', flags: { weak: true } }] } }))
+        return
+      }
+      return json({ ok: true, credentials: [
+        { id: 'one', origin: 'https://github.com', username: 'alex', hasTotp: true },
+        { id: 'trash', origin: 'https://linear.app', username: 'deleted-user', deletedAt: '2026-12-01T00:00:00Z' },
+      ], protection: { mode: 'unavailable', available: false } })
+    }
     if (url.pathname === COOKIE_STATUS_ROUTE) return json({ ok: true, origin: 'https://example.com', url: 'https://example.com/', status: { stored: 0, sendable: 0, matching: 0, expired: 0, secureBlocked: 0, pathBlocked: 0, sameSiteStrict: 0, sameSiteLax: 0 }, assessment: { state: 'no-local-cookies', confidence: 'metadata-only', limitation: 'server-session-validity-not-provable' } })
     if (url.pathname === REFERENCE_LIST_ROUTE) return json({ ok: true, references: [] })
     json({ ok: true })
@@ -120,4 +197,59 @@ visualTest('settings panel visual matrix renders every supported locale without 
       assert.ok(measured.text.includes(localeMessages[locale]['browser.channel']), `${locale}@${width} uses its own navigation label`)
     }
   }
+  await page.navigate(`${origin}/`)
+  await page.evaluate(`window.visualMount('en')`)
+  await page.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: false })
+  const vault = await page.evaluate(`(() => {
+    const pill = [...document.querySelectorAll('button[aria-pressed]')].find(b => b.textContent.startsWith('All'));
+    const danger = document.querySelector('.dsh-bb-danger');
+    return {weight: getComputedStyle(pill).fontWeight, background:getComputedStyle(pill).backgroundColor, danger:getComputedStyle(danger).color};
+  })()`)
+  assert.equal(vault.weight, '600')
+  assert.notEqual(vault.background, 'rgba(0, 0, 0, 0)')
+  await page.evaluate(`document.querySelector('.dsh-bb-password-controls').closest('details').open = true`)
+  await page.evaluate(`[...document.querySelectorAll('.dsh-bb-password-controls button')].find(b => !b.classList.contains('dsh-bb-password-eye')).click()`)
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (await page.evaluate(`document.querySelector('input[name=password]').value !== ''`)) break
+    await page.evaluate('new Promise(resolve => setTimeout(resolve, 20))')
+  }
+  assert.equal(await page.evaluate(`document.querySelector('input[name=password]').value`), 'Generated-Fixture-42!')
+  await page.evaluate(`document.querySelector('.dsh-bb-password-eye').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+  assert.equal(await page.evaluate(`document.querySelector('input[name=password]').type`), 'text')
+  assert.equal(await page.evaluate(`document.querySelector('input[name=password]').value`), 'Generated-Fixture-42!')
+  await page.evaluate(`document.querySelector('.dsh-bb-password-eye').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+  assert.equal(await page.evaluate(`document.querySelector('input[name=password]').type`), 'password')
+  await page.evaluate(`[...document.querySelectorAll('button[aria-pressed]')].find(b => b.textContent.startsWith('Deleted')).click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-vault-card').textContent.includes('Restore') && document.querySelector('.dsh-bb-danger').textContent === 'Purge'`), true)
+  assert.equal(await page.evaluate(`document.querySelectorAll('select').length`), 0)
+  await page.evaluate(`document.querySelector('.dsh-bb-delivery-failure button').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-delivery-failure [role=listbox]') !== null`), true)
+  for (const theme of ['light', 'dark']) {
+    const colors = await page.evaluate(`(() => {
+      document.documentElement.style.colorScheme = ${JSON.stringify(theme)};
+      const list = document.querySelector('.dsh-bb-delivery-failure [role=listbox]');
+      return {background:getComputedStyle(list).backgroundColor, options:[...list.querySelectorAll('[role=option]')].map(o => ({text:getComputedStyle(o).color, background:getComputedStyle(o).backgroundColor}))};
+    })()`)
+    assert.equal(colors.background, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(38, 41, 47)', `${theme} popup uses its own theme surface without host tokens`)
+    const rgb = color => color.match(/[\d.]+/g).map(Number)
+    const luminance = channels => channels.slice(0, 3).map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
+    for (const option of colors.options) {
+      const surface = rgb(colors.background)
+      const fill = rgb(option.background)
+      const alpha = fill[3] ?? 1
+      const background = fill.slice(0, 3).map((value, index) => value * alpha + surface[index] * (1 - alpha))
+      const levels = [luminance(rgb(option.text)), luminance(background)].sort((a, b) => a - b)
+      assert.ok((levels[1] + 0.05) / (levels[0] + 0.05) >= 4.5, `${theme} normal and active options meet WCAG AA text contrast: ${JSON.stringify(option)}`)
+    }
+  }
+  await page.evaluate(`document.querySelectorAll('.dsh-bb-delivery-failure [role=option]')[1].click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+  assert.equal(await page.evaluate(`document.querySelector('input[name=onFail]').value`), 'stop')
+  await page.evaluate(`document.querySelector('input[name=onFail]').closest('form').requestSubmit()`)
+  for (let attempt = 0; attempt < 20 && savedDelivery === undefined; attempt += 1) await page.evaluate('new Promise(resolve => setTimeout(resolve, 20))')
+  assert.equal(savedDelivery?.onFail, 'stop', 'custom Dropdown preserves the form submission value')
 })

@@ -117,6 +117,7 @@ function makeElement(tagName = 'div') {
     blurred: 0,
     focused: 0,
     selected: 0,
+    setAttribute(name, value) { el[name] = value },
     showClass: false,
     propagationStopped: false,
     classList: {
@@ -140,6 +141,9 @@ function makeElement(tagName = 'div') {
     },
     select() {
       el.selected += 1
+    },
+    scrollIntoView(options) {
+      el.scrolledIntoView = options.block
     },
     /** Dispatch a synthetic event to the addEventListener handlers. */
     fire(type, event = {}) {
@@ -387,6 +391,8 @@ test('history autocomplete ranks URL prefix and title matches and navigates on s
   addr.fire('input')
   assert.equal(suggest.children.length, 2)
   assert.equal(suggest.children[0].children[1].textContent, 'https://example.com/docs', 'URL prefix outranks a title match')
+  addr.fire('keydown', { key: 'ArrowDown', preventDefault() {} })
+  assert.equal(suggest.children[0].scrolledIntoView, 'nearest', 'keyboard selection scrolls the chosen result into view')
   suggest.children[0].mouseDown()
   assert.deepEqual(page.actions.at(-1), { action: 'navigate', payload: { url: 'https://example.com/docs' } })
 
@@ -403,7 +409,8 @@ test('loading state turns reload into stop and audio icons toggle mute', () => {
     tabs: [{ viewId: 'v1', title: 'Loading', url: 'https://slow.test/', active: true, loading: true, audible: true, muted: false }],
     history: [],
   })
-  assert.equal(reload.textContent, '×')
+  assert.match(reload.innerHTML, /<svg.*stroke="currentColor"/)
+  assert.match(reload.innerHTML, /m6 6 12 12/)
   assert.equal(reload.title, 'Stop loading')
   reload.click()
   assert.deepEqual(page.actions.at(-1), { action: 'stop', payload: { viewId: 'v1' } })
@@ -417,7 +424,7 @@ test('loading state turns reload into stop and audio icons toggle mute', () => {
     tabs: [{ viewId: 'v1', title: 'Loaded', url: 'https://slow.test/', active: true, loading: false, audible: false, muted: true }],
     history: [],
   })
-  assert.equal(reload.textContent, '⟳')
+  assert.match(reload.innerHTML, /M20 7v5h-5/)
   assert.equal(reload.title, 'Reload')
 })
 
