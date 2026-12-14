@@ -124,7 +124,7 @@ jobs:
           export DSH_HOME="$RUNNER_TEMP/toolbar-electron"
           node scripts/install-electron.mjs
           export DSH_TEST_ELECTRON="$DSH_HOME/dsh-builtin-browser-host/electron-runtime/node_modules/electron/dist/electron"
-          xvfb-run -a node tests/run.mjs tests/toolbar-native.test.mjs tests/webview-autofill-electron.test.mjs
+          xvfb-run -a node tests/run.mjs tests/toolbar-native.test.mjs tests/webview-autofill-electron.test.mjs tests/native-autofill-electron.test.mjs
       - name: Full real-browser E2E
         if: matrix.browser_suite == 'full'
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
@@ -135,6 +135,7 @@ jobs:
           export DSH_TEST_CHROME="$(dirname "$(readlink -f "$(command -v google-chrome)")")/chrome"
           test -x "$DSH_TEST_CHROME"
           node tests/run.mjs --test-concurrency=1 tests/browser-use-p0.test.mjs tests/scripted-flow-p1.test.mjs tests/browser-use-antibot.test.mjs tests/browser-use-data.test.mjs tests/settings-panel-visual.test.mjs tests/sidebar-resize.test.mjs
+          node tests/run.mjs "--test-name-pattern=^a late autofill install" tests/autofill-inpage.test.mjs
       - name: Real-browser smoke
         if: matrix.browser_suite == 'smoke'
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser

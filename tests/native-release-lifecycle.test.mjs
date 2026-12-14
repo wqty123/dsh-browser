@@ -402,6 +402,58 @@ test('an autofill arm on a new native view primes the renderer before its first 
   clearTimeout(native.autofill?.timer)
 })
 
+test('a submission binding after did-start but before the CDP commit still reaches native autofill polling', async () => {
+  const DesktopNativeViews = nativeViewsClass()
+  const service = new DesktopNativeViews(() => undefined, { reconcilePersistent: async () => {} })
+  const renderer = { isDestroyed: () => false, send: () => {} }
+  const contents = new EventEmitter()
+  contents.isDestroyed = () => false
+  contents.getURL = () => 'https://httpbin.org/forms/post'
+  contents.getTitle = () => 'form'
+  contents.debugger = new EventEmitter()
+  contents.debugger.isAttached = () => true
+  contents.debugger.attach = () => {}
+  contents.debugger.sendCommand = async (method, params = {}) => {
+    if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'script-1' }
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: 42 }
+    return {}
+  }
+  const view = { webContents: contents }
+  const { lease } = service.install(renderer, 'scope', 'workspace', 'reservation', view)
+  const native = service.views.get(lease)
+  native.state = { stage: 'document', generation: native.generation, frameId: 'frame-1', loaderId: 'document-1' }
+
+  await service.armAutofill(native, { source: '(() => {})()', token: 'token', maxWaitMs: 1000 })
+  assert.equal(native.autofillContextId, 42)
+  contents.emit('did-start-navigation', {}, 'https://httpbin.org/post', false, true)
+  contents.debugger.emit('message', {}, 'Runtime.bindingCalled', {
+    name: '__dshBrowserAutofill',
+    executionContextId: 42,
+    payload: JSON.stringify({
+      token: 'token',
+      kind: 'profile-record',
+      entries: [
+        { kind: 'name', value: 'Alice Example' },
+        { kind: 'tel', value: '5550100123' },
+        { kind: 'email', value: 'alice@example.test' },
+      ],
+    }),
+  })
+  assert.equal(native.autofill.events.length, 1, 'the final pre-commit binding event survives Electron navigation startup')
+  assert.equal(native.autofill.events[0].kind, 'profile-record')
+
+  contents.debugger.emit('message', {}, 'Page.frameNavigated', { frame: { id: 'frame-2' } })
+  assert.equal(native.autofillContextId, undefined, 'the old world is retired at the ordered CDP commit')
+  contents.debugger.emit('message', {}, 'Runtime.bindingCalled', {
+    name: '__dshBrowserAutofill',
+    executionContextId: 42,
+    payload: JSON.stringify({ token: 'token', kind: 'profile-record', entries: [{ kind: 'name', value: 'Late' }] }),
+  })
+  assert.equal(native.autofill.events.length, 1, 'post-commit stale-world events remain rejected')
+  clearTimeout(native.documentTimer)
+  clearTimeout(native.autofill?.timer)
+})
+
 test('renderer priming does not leave about:blank in native sidebar history', async () => {
   const DesktopNativeViews = nativeViewsClass()
   const service = new DesktopNativeViews(() => undefined, { reconcilePersistent: async () => {} })

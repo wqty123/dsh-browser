@@ -1043,8 +1043,6 @@ var DesktopNativeViews = class {
 		});
 		view.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
 			if (mainFrame && !inPlace && this.views.get(lease) === native) {
-				native.autofillContextId = void 0;
-				native.autofillWorldFrameId = void 0;
 				native.generation = randomUUID();
 				clearTimeout(native.documentTimer);
 				native.documentTimer = setTimeout(() => {
@@ -1385,6 +1383,11 @@ var DesktopNativeViews = class {
 			return;
 		}
 		if (method === "Page.frameNavigated" && typeof params?.frame?.id === "string" && params.frame.parentId === void 0) {
+			// Runtime events are ordered on this channel: submission binding calls that
+			// preceded the commit have already been accepted here. Retire the old world
+			// only now, so Electron's earlier did-start-navigation cannot race them away.
+			native.autofillContextId = void 0;
+			native.autofillWorldFrameId = void 0;
 			native.autofillMainFrameId = params.frame.id;
 			return;
 		}

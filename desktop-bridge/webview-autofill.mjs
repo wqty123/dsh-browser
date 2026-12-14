@@ -38,6 +38,7 @@ function rotateToken(state) {
 export function createWebviewAutofill({ resolveShell }) {
   const guests = new Map()
   const shellListeners = new Map()
+  const shellDrains = new Set()
 
   const send = (state, method, params = {}) => {
     const running = state.queue.then(async () => {
@@ -81,11 +82,33 @@ export function createWebviewAutofill({ resolveShell }) {
     for (const reply of replies.slice(0, 100)) await deliverReply(record(reply) ?? {})
   }
 
+  const scheduleDrain = shell => {
+    if (shell === undefined || shell.isDestroyed() || shellDrains.has(shell)) return
+    shellDrains.add(shell)
+    void (async () => {
+      try {
+        // Chrome answers are asynchronous (profile/vault fetches), so the immediate
+        // outbox drain after dispatch is normally empty. Console flush is only a fast
+        // path: Electron versions differ in console-message delivery, especially for
+        // shell WebContentsView carriers, so poll briefly while validated requests
+        // are waiting instead of making the reply path depend on that event.
+        for (let attempt = 0; attempt < 200; attempt += 1) {
+          await new Promise(resolve => setTimeout(resolve, 25))
+          await drainShell(shell)
+          if (![...guests.values()].some(state => state.pendingReplies.size > 0)) break
+        }
+      } finally {
+        shellDrains.delete(shell)
+      }
+    })()
+  }
+
   const shellConsole = shell => (...args) => {
     const event = record(args[0])
     const message = typeof event?.message === 'string' ? event.message : args.find(value => typeof value === 'string')
     if (message !== FLUSH) return
     void drainShell(shell).catch(() => {})
+    scheduleDrain(shell)
   }
 
   const watchShell = shell => {
@@ -117,6 +140,7 @@ export function createWebviewAutofill({ resolveShell }) {
     }
     const script = `(() => { const detail = ${JSON.stringify(detail)}; window.dispatchEvent(new CustomEvent(${JSON.stringify(EVENT)}, { detail })); const q = window[${JSON.stringify(OUTBOX)}]; if (!Array.isArray(q) || q.length === 0) return []; window[${JSON.stringify(OUTBOX)}] = []; return q.slice(0, 100); })()`
     let replies
+    scheduleDrain(shell)
     try { replies = await shell.executeJavaScript(script, true) } catch { return }
     if (!Array.isArray(replies)) return
     for (const reply of replies.slice(0, 100)) await deliverReply(record(reply) ?? {})
@@ -170,6 +194,20 @@ export function createWebviewAutofill({ resolveShell }) {
     }
   }
 
+  const installDocumentScript = async state => {
+    if (state.scriptSource === state.source) return
+    const added = await send(state, 'Page.addScriptToEvaluateOnNewDocument', { source: state.source, worldName: WORLD })
+    if (typeof added?.identifier === 'string') {
+      const previous = state.scriptIdentifier
+      state.scriptIdentifier = added.identifier
+      state.scriptSource = state.source
+      state.scriptInstalled = true
+      if (typeof previous === 'string' && previous !== added.identifier) {
+        await send(state, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: previous }).catch(() => {})
+      }
+    }
+  }
+
   const install = async state => {
     await send(state, 'Page.enable')
     await send(state, 'Runtime.enable')
@@ -181,10 +219,7 @@ export function createWebviewAutofill({ resolveShell }) {
       await send(state, 'Runtime.addBinding', { name: '__dshBrowserAutofill', executionContextName: WORLD })
       state.bindingInstalled = true
     }
-    if (state.scriptInstalled !== true) {
-      await send(state, 'Page.addScriptToEvaluateOnNewDocument', { source: state.source, worldName: WORLD })
-      state.scriptInstalled = true
-    }
+    await installDocumentScript(state)
     if (state.frameId === undefined) {
       const tree = await send(state, 'Page.getFrameTree')
       const frame = record(record(record(tree)?.frameTree)?.frame)
@@ -215,6 +250,17 @@ export function createWebviewAutofill({ resolveShell }) {
   const debuggerMessage = (state, _event, method, params) => {
     if (method === 'Network.requestWillBeSent') forwardNetwork(state, params)
     else if (method === 'Page.frameNavigated' && typeof params?.frame?.id === 'string' && params.frame.parentId === undefined) {
+      // Runtime events are ordered on this channel: binding calls made by the
+      // submitting document before the commit have already been accepted. Retire
+      // that world and rotate only at the commit; Electron's did-start-navigation
+      // is outside this ordering and races those final capture events away.
+      const hadDocument = state.frameId !== undefined || state.autofillContextId !== undefined
+      state.autofillContextId = undefined
+      state.worldFrameId = undefined
+      if (hadDocument) {
+        rotateToken(state)
+        void installDocumentScript(state).catch(() => {})
+      }
       state.mainFrameId = params.frame.id
       state.frameId = params.frame.id
       void ensureWorld(state).then(() => installSource(state)).catch(() => {})
@@ -245,6 +291,8 @@ export function createWebviewAutofill({ resolveShell }) {
       userGestureAt: undefined,
       bindingInstalled: false,
       scriptInstalled: false,
+      scriptIdentifier: undefined,
+      scriptSource: undefined,
       networkEnabled: false,
       destroyed: false,
     }
@@ -260,14 +308,6 @@ export function createWebviewAutofill({ resolveShell }) {
       if (['keyDown', 'rawKeyDown'].includes(input?.type)) state.userGestureAt = Date.now()
     }
     contents.on('before-input-event', state.onBeforeInput)
-    state.onNavigation = (_event, _url, inPlace, mainFrame) => {
-      if (!mainFrame || inPlace) return
-      state.autofillContextId = undefined
-      state.worldFrameId = undefined
-      state.frameId = undefined
-      rotateToken(state)
-    }
-    contents.on('did-start-navigation', state.onNavigation)
     state.onDestroyed = () => {
       release(state)
     }
@@ -284,7 +324,6 @@ export function createWebviewAutofill({ resolveShell }) {
     try { state.contents.debugger.off('message', state.debuggerListener) } catch {}
     try { state.contents.off('input-event', state.onInput) } catch {}
     try { state.contents.off('before-input-event', state.onBeforeInput) } catch {}
-    try { state.contents.off('did-start-navigation', state.onNavigation) } catch {}
     try { state.contents.off('dom-ready', state.onDomReady) } catch {}
     guests.delete(String(state.contents.id))
   }
