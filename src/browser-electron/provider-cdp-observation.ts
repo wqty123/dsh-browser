@@ -85,7 +85,7 @@ const SHADOW_HOST_PROBE = `(() => {
  */
 const CLOSED_SHADOW_EMPTY_MARK = `(() => {
   try {
-    if (window.__dshClosedShadowHookActive === 1 && window.__dshClosedShadowHosts.length === 0) window.__dshClosedShadowEmptyScan = 1
+    if (window.__dshClosedShadowHookActive === 1 && !(window.__dshClosedShadowCount > 0)) window.__dshClosedShadowEmptyScan = 1
   } catch (markError) {}
   return true
 })()`
