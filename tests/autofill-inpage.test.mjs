@@ -570,3 +570,25 @@ test('formatted telephone values still enter profile history', { skip, timeout: 
   assert.equal(writes.length, 1)
   assert.deepEqual(writes[0].entries.map(entry => entry.value), ['555-010-0123'])
 })
+
+test('javascript form submissions record profile values after network confirmation', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const html = '<form id="contact" onsubmit="return false"><input id="email" type="email"><button id="save" type="button">Save</button></form>'
+    + '<script>document.querySelector("#save").addEventListener("click", () => { fetch("/save", { method: "POST", body: new URLSearchParams({ email: document.querySelector("#email").value }) }) })</script>'
+  const server = await import('node:http').then(({ createServer }) => createServer((request, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(request.url === '/save' ? 'ok' : html) }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
+  await page.evaluate("document.querySelector('#email').focus()")
+  await page.command('Input.insertText', { text: 'person@example.test' })
+  assert.equal(await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record').length"), 0)
+  const point = await page.evaluate("(() => { const rect = document.querySelector('#save').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } })()")
+  await page.command('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+  await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+  await new Promise(resolve => setTimeout(resolve, 250))
+  const writes = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record')")
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0].entries.map(entry => entry.value), ['person@example.test'])
+})

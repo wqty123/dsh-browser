@@ -665,6 +665,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
   /* ---------- credential capture ---------- */
   if (CAPTURE !== 'none') {
     let intent;
+    let profileIntent;
     let lastCapture = '';
     let lastProfileCapture = '';
     const cleanProfileValue = value => String(value || '').replace(/[\\u0000-\\u001f\\u007f]/g, '').replace(/\\s+/g, ' ').trim();
@@ -725,15 +726,25 @@ function embeddedSource(options: AutofillInpageOptions): string {
       }
       return entries.slice(0, 20);
     };
-    const captureProfile = scope => {
+    const sendProfileEntries = entries => {
       try {
-        const entries = profileEntriesIn(scope && typeof scope.querySelectorAll === 'function' ? scope : document);
         if (entries.length === 0) return;
         const key = entries.map(entry => entry.kind + ':' + entry.value).join('\\n');
         const bucketed = key + '@' + Math.floor(Date.now() / 2000);
         if (lastProfileCapture === bucketed) return;
         lastProfileCapture = bucketed;
         send({ kind: 'profile-record', entries });
+      } catch {}
+    };
+    const captureProfile = scope => {
+      try {
+        sendProfileEntries(profileEntriesIn(scope && typeof scope.querySelectorAll === 'function' ? scope : document));
+      } catch {}
+    };
+    const rememberProfileIntent = scope => {
+      try {
+        const entries = profileEntriesIn(scope && typeof scope.querySelectorAll === 'function' ? scope : document);
+        if (entries.length > 0) profileIntent = { entries, at: Date.now() };
       } catch {}
     };
     const snapshot = scope => {
@@ -800,6 +811,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const activation = activator(event.composedPath && typeof event.composedPath === 'function' ? event.composedPath()[0] : event.target);
         if (activation === undefined) return;
         const scope = scopeOf(activation.control);
+        rememberProfileIntent(scope);
         const snap = snapshot(scope);
         if (snap !== undefined) intent = { snap, confident: activation.confident, at: Date.now() };
       });
@@ -810,6 +822,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const target = event.target;
         if (!['INPUT', 'TEXTAREA'].includes(String(target && target.tagName || '').toUpperCase())) return;
         const scope = scopeOf(target);
+        rememberProfileIntent(scope);
         const snap = snapshot(scope);
         if (snap !== undefined) intent = { snap, confident: true, at: Date.now() };
       });
@@ -822,6 +835,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
           captureNow(scope);
         }
         intent = undefined;
+        profileIntent = undefined;
       });
     }, true);
     attempt(() => {
@@ -829,6 +843,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
       HTMLFormElement.prototype.submit = function() {
         try { captureProfile(this); captureNow(this); } catch {}
         intent = undefined;
+        profileIntent = undefined;
         return nativeSubmit.call(this);
       };
     });
@@ -842,21 +857,35 @@ function embeddedSource(options: AutofillInpageOptions): string {
       } catch {}
       return '';
     };
+    const encodedVariants = value => {
+      const escaped = encodeURIComponent(value);
+      return [value, escaped, escaped.replace(/%20/g, '+')];
+    };
     const bodyConfirms = (body, snap) => {
       const text = bodyText(body);
       if (text === '') return false;
-      const encoded = value => {
-        const escaped = encodeURIComponent(value);
-        return [value, escaped, escaped.replace(/%20/g, '+')];
-      };
-      if (snap.secret !== undefined && encoded(snap.secret).some(value => value !== '' && text.includes(value))) return true;
-      return snap.username !== undefined && encoded(snap.username).some(value => value !== '' && text.includes(value));
+      if (snap.secret !== undefined && encodedVariants(snap.secret).some(value => value !== '' && text.includes(value))) return true;
+      return snap.username !== undefined && encodedVariants(snap.username).some(value => value !== '' && text.includes(value));
+    };
+    const profileBodyConfirms = (body, entries) => {
+      const text = bodyText(body);
+      if (text === '') return false;
+      return entries.some(entry => encodedVariants(entry.value).some(value => value !== '' && text.includes(value)));
     };
     const captureNetwork = (method, body) => {
       try {
         if (!['POST', 'PUT', 'PATCH'].includes(String(method || 'GET').toUpperCase())) return;
+        const now = Date.now();
+        const currentProfile = profileIntent;
+        if (currentProfile !== undefined) {
+          if (now - currentProfile.at > 5000) profileIntent = undefined;
+          else if (profileBodyConfirms(body, currentProfile.entries)) {
+            profileIntent = undefined;
+            sendProfileEntries(currentProfile.entries);
+          }
+        }
         const current = intent;
-        if (current === undefined || Date.now() - current.at > 5000) return;
+        if (current === undefined || now - current.at > 5000) return;
         if (current.confident || bodyConfirms(body, current.snap)) {
           intent = undefined;
           captureNow(undefined, current.snap);
