@@ -283,6 +283,8 @@ visualTest('settings panel: extension installer, tab keyboard navigation, policy
   const react = await reactBundle()
   const panel = settingsPanelBundle()
   let compatDecisions = []
+  let browserChannel = 'chrome'
+  let systemProfile = 'user'
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost')
     const json = value => {
@@ -297,8 +299,8 @@ visualTest('settings panel: extension installer, tab keyboard navigation, policy
     if (url.pathname === '/react.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(react); return }
     if (url.pathname === '/panel.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(panel); return }
     if (url.pathname === '/boot.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(BOOT); return }
-    if (url.pathname === SETTINGS_ROUTE) return json({ ok: true, settings: { ...DEFAULT_SETTINGS, browser: { ...DEFAULT_SETTINGS.browser, channel: 'chrome', systemProfile: 'user' } }, path: '/tmp/settings.json' })
-    if (url.pathname === RUNTIME_STATUS_ROUTE) return json({ ok: true, runtime: { channel: 'chrome', carrier: 'chrome', readiness: 'ready', electron: { state: 'ready' }, bridge: { present: true, state: 'installed', running: true }, canProvision: false, extension: { browser: 'chrome', profile: 'user', connectionId: 'c1', state: 'connected' } } })
+    if (url.pathname === SETTINGS_ROUTE) return json({ ok: true, settings: { ...DEFAULT_SETTINGS, browser: { ...DEFAULT_SETTINGS.browser, channel: browserChannel, systemProfile } }, path: '/tmp/settings.json' })
+    if (url.pathname === RUNTIME_STATUS_ROUTE) return json({ ok: true, runtime: { channel: browserChannel, carrier: browserChannel, readiness: 'ready', electron: { state: 'ready' }, bridge: { present: true, state: 'installed', running: true }, canProvision: false, extension: { browser: browserChannel, profile: systemProfile, connectionId: 'c1', state: 'connected' } } })
     if (url.pathname === COMPAT_REPORT_ROUTE) return json({ ok: true, report: { generatedAt: '2026-01-01T00:00:00.000Z', decisions: compatDecisions } })
     if (url.pathname === CREDENTIALS_ROUTE) return json({ ok: true, credentials: [], protection: { mode: 'unavailable', available: false } })
     if (url.pathname === COOKIE_STATUS_ROUTE) return json({ ok: true, status: {}, assessment: {} })
@@ -314,9 +316,14 @@ visualTest('settings panel: extension installer, tab keyboard navigation, policy
     await page.evaluate('new Promise(resolve => setTimeout(resolve, 60))')
   }
 
-  // A deliberate default policy gate (execute-gate-off) stays in the detailed report but never
-  // counts as a health issue, so the banner stays collapsed and healthy on a default install.
-  compatDecisions = [{ feature: 'browser.execute', status: 'unavailable', reasonCode: 'execute-gate-off', messageKey: 'compat.error.executeDisabled', evidence: [] }]
+  // Deliberate default policy gates (including browser.passwordFill's generic policy-gate-off)
+  // and unproven carrier capabilities stay in the detailed report but never count as health issues,
+  // so the banner stays collapsed and healthy on a default install.
+  compatDecisions = [
+    { feature: 'browser.execute', status: 'unavailable', reasonCode: 'execute-gate-off', messageKey: 'compat.error.executeDisabled', evidence: [] },
+    { feature: 'browser.passwordFill', status: 'unavailable', reasonCode: 'policy-gate-off', messageKey: 'compat.error.policyGate', evidence: [] },
+    { feature: 'panel.open', status: 'unknown', reasonCode: 'carrier-capability-unknown', messageKey: 'compat.status.unknown', evidence: [] },
+  ]
   await page.navigate(`${origin}/`)
   await page.evaluate(`window.dshDesktop = { platform: 'linux' }; window.visualMount('en')`)
   await settle(8)
@@ -327,7 +334,24 @@ visualTest('settings panel: extension installer, tab keyboard navigation, policy
   await page.evaluate(`document.querySelector('.dsh-bb-health-toggle').click()`)
   await settle()
   assert.equal(await page.evaluate(`[...document.querySelectorAll('.dsh-bb-health-body button')].some(b => b.textContent.includes('Install extension') || b.textContent.includes('extension'))`), true, 'install extension control renders inside expanded health details')
-  assert.equal(await page.evaluate(`[...document.querySelectorAll('.dsh-bb-health-body')].some(el => el.textContent.includes('browser.execute'))`), true, 'policy-gated rows still render in the detailed compatibility report')
+  for (const feature of ['browser.execute', 'browser.passwordFill', 'panel.open']) {
+    assert.equal(await page.evaluate(`[...document.querySelectorAll('.dsh-bb-health-body')].some(el => el.textContent.includes(${JSON.stringify(feature)}))`), true, `${feature} still renders in the detailed compatibility report`)
+  }
+
+  // DSH sidebar is not a personal browser profile, so its health details never offer the
+  // Chrome/Edge extension installer.
+  browserChannel = 'sidebar'
+  systemProfile = 'plugin'
+  await page.navigate(`${origin}/?sidebar`)
+  await page.evaluate(`window.dshDesktop = { platform: 'linux' }; window.visualMount('en')`)
+  await settle(8)
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-health')?.getAttribute('data-tone')`), 'ok', 'sidebar default install stays healthy with unknown compatibility rows')
+  await page.evaluate(`document.querySelector('.dsh-bb-health-toggle').click()`)
+  await settle()
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('.dsh-bb-health-body button')].some(b => b.textContent.includes('Install extension') || b.textContent.includes('extension'))`), false, 'sidebar mode hides the install extension control')
+
+  browserChannel = 'chrome'
+  systemProfile = 'user'
 
   // Roving tabindex plus ArrowRight/ArrowLeft move both the active tab and focus, with wraparound.
   await page.evaluate(`document.querySelector('[data-tab="general"]').focus()`)
