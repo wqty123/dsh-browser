@@ -1,20 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="152" viewBox="0 0 900 152" role="img" aria-labelledby="title desc">
-  <title id="title">DSH Browser carriers</title>
-  <desc id="desc">Sidebar is the default. Desktop uses a controllable native view when available. Web uses an isolated guest for manual browsing and quotes. Chrome and Edge are opt-in.</desc>
-  <rect width="900" height="152" rx="14" fill="#0f172a"/>
-  <text x="22" y="28" fill="#e2e8f0" font-family="sans-serif" font-size="16" font-weight="700">Browser carriers</text>
-  <g font-family="sans-serif">
-    <rect x="20" y="42" width="280" height="89" rx="8" fill="#1e293b" stroke="#38bdf8"/>
-    <text x="36" y="68" fill="#7dd3fc" font-size="12" font-weight="700">DEFAULT · DSH SIDEBAR</text>
-    <text x="36" y="95" fill="#f8fafc" font-size="19" font-weight="700">Desktop</text>
-    <text x="36" y="116" fill="#cbd5e1" font-size="13">Native control on supported hosts</text>
-    <rect x="310" y="42" width="280" height="89" rx="8" fill="#1e293b" stroke="#38bdf8"/>
-    <text x="326" y="68" fill="#7dd3fc" font-size="12" font-weight="700">DEFAULT · DSH SIDEBAR</text>
-    <text x="326" y="95" fill="#f8fafc" font-size="19" font-weight="700">Web</text>
-    <text x="326" y="116" fill="#cbd5e1" font-size="13">Isolated guest and rich references</text>
-    <rect x="600" y="42" width="280" height="89" rx="8" fill="#1e293b" stroke="#a5b4fc"/>
-    <text x="616" y="68" fill="#c7d2fe" font-size="12" font-weight="700">OPT-IN · EXTERNAL BROWSER</text>
-    <text x="616" y="95" fill="#f8fafc" font-size="19" font-weight="700">Chrome / Edge</text>
-    <text x="616" y="116" fill="#cbd5e1" font-size="13">Managed profile or optional extension</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="176" viewBox="0 0 960 176" role="img" aria-labelledby="title desc">
+  <title id="title">DSH Browser Carriers</title>
+  <desc id="desc">Four browser carriers: DSH Sidebar for Desktop and Tauri, Isolated Sidebar for DSH Web, Local Chrome or Edge, and Standalone Electron.</desc>
+  <rect width="960" height="176" rx="16" fill="#0F141B"/>
+  <rect x="0.75" y="0.75" width="958.5" height="174.5" rx="15.25" fill="none" stroke="#253244" stroke-width="1.5"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif">
+    <text x="24" y="32" fill="#94A3B8" font-size="11.5" font-weight="600" letter-spacing="1.1">BROWSER CARRIERS</text>
+
+    <!-- Card 1: Desktop & Tauri Sidebar -->
+    <rect x="24" y="46" width="218" height="108" rx="10" fill="#162030" stroke="#3B82F6" stroke-width="1.2"/>
+    <text x="38" y="69" fill="#60A5FA" font-size="10.5" font-weight="600" letter-spacing="0.6">DEFAULT · SIDEBAR</text>
+    <text x="38" y="96" fill="#F8FAFC" font-size="17" font-weight="700">Desktop &amp; Tauri</text>
+    <text x="38" y="118" fill="#CBD5E1" font-size="12">Live shared view + full CDP</text>
+    <text x="38" y="136" fill="#8293AB" font-size="11">0.2.2-rc.3 – 0.3.0-rc.2 · Tauri 0.37.2</text>
+
+    <!-- Card 2: Web Sidebar -->
+    <rect x="256" y="46" width="218" height="108" rx="10" fill="#151D29" stroke="#334155" stroke-width="1"/>
+    <text x="270" y="69" fill="#38BDF8" font-size="10.5" font-weight="600" letter-spacing="0.6">DEFAULT · WEB</text>
+    <text x="270" y="96" fill="#F8FAFC" font-size="17" font-weight="700">DSH Web</text>
+    <text x="270" y="118" fill="#CBD5E1" font-size="12">Isolated guest + rich quotes</text>
+    <text x="270" y="136" fill="#8293AB" font-size="11">Browse, highlight &amp; cite in chat</text>
+
+    <!-- Card 3: Chrome / Edge -->
+    <rect x="488" y="46" width="218" height="108" rx="10" fill="#151D29" stroke="#334155" stroke-width="1"/>
+    <text x="502" y="69" fill="#A5B4FC" font-size="10.5" font-weight="600" letter-spacing="0.6">OPT-IN · EXTERNAL</text>
+    <text x="502" y="96" fill="#F8FAFC" font-size="17" font-weight="700">Chrome / Edge</text>
+    <text x="502" y="118" fill="#CBD5E1" font-size="12">Managed profile or extension</text>
+    <text x="502" y="136" fill="#8293AB" font-size="11">Quiet off-screen start + takeover</text>
+
+    <!-- Card 4: Standalone Electron -->
+    <rect x="720" y="46" width="216" height="108" rx="10" fill="#151D29" stroke="#334155" stroke-width="1"/>
+    <text x="734" y="69" fill="#34D399" font-size="10.5" font-weight="600" letter-spacing="0.6">OPT-IN · MANAGED</text>
+    <text x="734" y="96" fill="#F8FAFC" font-size="17" font-weight="700">Electron Window</text>
+    <text x="734" y="118" fill="#CBD5E1" font-size="12">Dedicated window + full CDP</text>
+    <text x="734" y="136" fill="#8293AB" font-size="11">Auto-provisioned on first use</text>
   </g>
 </svg>
