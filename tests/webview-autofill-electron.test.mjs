@@ -11,7 +11,7 @@ test('real Electron webview autofill opens the dropdown and captures browser-obs
   skip: !process.env.DSH_TEST_ELECTRON && 'set DSH_TEST_ELECTRON to an Electron executable',
   timeout: 30000,
 }, async () => {
-  const { stdout, stderr } = await promisify(execFile)(process.env.DSH_TEST_ELECTRON, [fixture], {
+  const { stdout, stderr } = await promisify(execFile)(process.env.DSH_TEST_ELECTRON, ['--no-sandbox', fixture], {
     timeout: 25000,
     env: { ...process.env, ELECTRON_ENABLE_LOGGING: '0' },
   })
