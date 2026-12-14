@@ -867,10 +867,10 @@ function embeddedSource(options: AutofillInpageOptions): string {
       if (snap.secret !== undefined && encodedVariants(snap.secret).some(value => value !== '' && text.includes(value))) return true;
       return snap.username !== undefined && encodedVariants(snap.username).some(value => value !== '' && text.includes(value));
     };
-    const profileBodyConfirms = (body, entries) => {
+    const profileBodyEntries = (body, entries) => {
       const text = bodyText(body);
-      if (text === '') return false;
-      return entries.some(entry => encodedVariants(entry.value).some(value => value !== '' && text.includes(value)));
+      if (text === '') return [];
+      return entries.filter(entry => encodedVariants(entry.value).some(value => value !== '' && text.includes(value)));
     };
     const captureNetwork = (method, body) => {
       try {
@@ -879,9 +879,12 @@ function embeddedSource(options: AutofillInpageOptions): string {
         const currentProfile = profileIntent;
         if (currentProfile !== undefined) {
           if (now - currentProfile.at > 5000) profileIntent = undefined;
-          else if (profileBodyConfirms(body, currentProfile.entries)) {
-            profileIntent = undefined;
-            sendProfileEntries(currentProfile.entries);
+          else {
+            const confirmed = profileBodyEntries(body, currentProfile.entries);
+            if (confirmed.length > 0) {
+              profileIntent = undefined;
+              sendProfileEntries(confirmed);
+            }
           }
         }
         const current = intent;
