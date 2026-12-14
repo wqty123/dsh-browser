@@ -167,7 +167,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
       for (const hint of hints) {
         if (emailHint(hint)) return 'email';
         if (/phone|mobile|tel(?:ephone)?|\u624b\u673a|\u7535\u8bdd/.test(hint)) return 'tel';
-        if (/full[ -]?name|first[ -]?name|last[ -]?name|given[ -]?name|family[ -]?name|holder[ -]?name|\u59d3\u540d|\u540d\u5b57/.test(hint)) return 'name';
+        if (/(?:full|first|last|given|family|holder|cust(?:omer)?)[ -]?name|\u59d3\u540d|\u540d\u5b57/.test(hint)) return 'name';
         if (/user(?:name)?|account|login|nickname|\u8d26\u53f7|\u8d26\u6237|\u6635\u79f0|\u7528\u6237(?:\u540d)?/.test(hint)) return 'username';
         if (/(^|[^a-z])name([^a-z]|$)/.test(hint)) return 'name';
       }
