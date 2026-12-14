@@ -89,6 +89,13 @@ app.whenReady().then(async () => {
   await waitFor(() => guest !== undefined && !guest.isDestroyed(), 'webview guest')
   const received = async () => await win.webContents.executeJavaScript('window.received', true)
   await waitFor(() => autofill._testing.guests.get(String(guest.id))?.autofillContextId !== undefined, 'isolated-world autofill runtime')
+  const autofillContextId = autofill._testing.guests.get(String(guest.id)).autofillContextId
+  await waitFor(async () => {
+    try {
+      const answer = await guest.debugger.sendCommand('Runtime.evaluate', { expression: 'window.__dshAutofillInpage === true', contextId: autofillContextId, returnByValue: true })
+      return answer?.result?.value === true
+    } catch { return false }
+  }, 'isolated-world autofill installation')
   win.focus()
   guest.focus()
   const nameBox = await guest.executeJavaScript(`(() => { const row = document.querySelector('[name=custname]').getBoundingClientRect(); return { x: row.left + row.width / 2, y: row.top + row.height / 2 } })()`, true)
