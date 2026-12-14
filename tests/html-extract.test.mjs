@@ -40,12 +40,13 @@ test('html extraction strips page chrome and scopes main content', () => {
 })
 
 test('clean_html allowlists attributes and strips unsafe URLs and wrappers', () => {
-  const html = '<div class="outer" onclick="x()"><span style="color:red"><p>Hello</p></span></div><a href="javascript:alert(1)" data-x="1" title="bad">bad link</a><a href="vbscript:alert(1)">vb</a><a href="data:text/html,<script>x</script>">data</a><a href="https://example.test" aria-label="good">good</a><img src="data:image/png;base64,' + 'x'.repeat(200) + '" alt="pix">'
+  const html = '<div class="outer" onclick="x()"><span style="color:red"><p>Hello</p></span></div><a href="javascript:alert(1)" data-x="1" title="bad">bad link</a><a href="vbscript:alert(1)">vb</a><a href="java\tscript:alert(1)">tabbed</a><a href="data:text/html,<script>x</script>">data</a><a href="https://example.test" aria-label="good">good</a><img src="data:image/png;base64,' + 'x'.repeat(200) + '" alt="pix">'
   const out = extractHtml(html)
   assert.match(out.cleanHtml, /<p>Hello<\/p>/)
   assert.doesNotMatch(out.cleanHtml, /class=|style=|onclick=|data-x=|javascript:|vbscript:|data:|data:image/)
   assert.match(out.cleanHtml, /<a title="bad">bad link<\/a>/)
   assert.match(out.cleanHtml, /<a>vb<\/a>/)
+  assert.match(out.cleanHtml, /<a>tabbed<\/a>/)
   assert.match(out.cleanHtml, /<a>data<\/a>/)
   assert.match(out.cleanHtml, /<a href="https:\/\/example\.test" aria-label="good">good<\/a>/)
   assert.match(out.cleanHtml, /<img alt="pix">/)

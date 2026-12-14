@@ -385,9 +385,13 @@ function escapeAttribute(value: string): string {
 }
 
 function safeUrl(value: string): boolean {
-  const trimmed = value.trim().replace(/[\x00-\x1f\x7f]+/g, '').toLowerCase()
-  const scheme = /^([a-z][a-z0-9+.-]*):/.exec(trimmed)?.[1]
-  return scheme === undefined || scheme === 'http' || scheme === 'https' || scheme === 'mailto' || scheme === 'tel'
+  if (/[\x00-\x1f\x7f]/.test(value)) return false
+  try {
+    const protocol = new URL(value, 'https://dsh.invalid/').protocol
+    return protocol === 'http:' || protocol === 'https:' || protocol === 'mailto:' || protocol === 'tel:'
+  } catch {
+    return false
+  }
 }
 
 function cleanAttributes(node: HtmlNode): string {
