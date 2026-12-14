@@ -112,6 +112,15 @@ function CompatibilityReport({ onChooseCarrier, onPatch } = {}) {
       }).then(async response => {
         const result = await response.json().catch(() => undefined)
         if (!response.ok || result?.ok === false) throw new Error(result?.error ?? result?.detail ?? `HTTP ${response.status}`)
+        // The clean-install compatibility action uses the same armed-worker handoff as the
+        // readiness control: on Windows the official menu must open after acceptance, or the
+        // helper waits for a Quit item that never appears.
+        if (result?.quit === "menu") {
+          const menu = typeof document.querySelector === "function"
+            ? document.querySelector("[data-windows-menu]")?.shadowRoot?.querySelector("button") : null
+          if (typeof menu?.click !== "function") throw new Error(tt("readiness.bridge.localOnly", "This action is only available in DSH Desktop."))
+          menu.click()
+        }
         return read()
       }).catch(error => window.alert?.(tt("compat.action.installBridge.failed", "Could not install or repair the sidebar bridge: {error}").replace("{error}", error instanceof Error ? error.message : String(error))))
     }

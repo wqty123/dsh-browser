@@ -50,6 +50,7 @@ const styles = {
   const sections = createPanelSections({ ...deps, styles, controls })
   const root = createPanelRoot({ ...deps, styles, controls, sections })
   return {
+    CompatibilityReport: root.CompatibilityReport,
     HostPatchControls: controls.HostPatchControls,
     Readiness: controls.Readiness,
     References: sections.References,

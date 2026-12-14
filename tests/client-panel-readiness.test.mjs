@@ -455,6 +455,36 @@ test('bridge management requires a detected desktop installation', async () => {
   }
 })
 
+test('clean-install compatibility maintenance opens the official menu after acknowledgement', async () => {
+  const clicks = []
+  const calls = []
+  const report = {
+    decisions: [{ feature: 'sidebar.nativeViews', status: 'unavailable', reasonCode: 'desktop-bridge-missing', userAction: 'install-bridge' }],
+  }
+  const fetchMock = async (url, init = {}) => {
+    const path = String(url)
+    calls.push({ path, init })
+    if (path.endsWith('/compat-report')) return { ok: true, status: 200, json: async () => ({ ok: true, report }) }
+    if (path.endsWith('/bridge-maintenance')) {
+      assert.deepEqual(clicks, [], 'the menu opens only after maintenance accepts the job')
+      return { ok: true, status: 202, json: async () => ({ ok: true, accepted: true, protocol: 1, quit: 'menu',
+        job: { id: 'reinstall-clean', phase: 'armed', action: 'reinstall' } }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, settings: DEFAULT_SETTINGS, path: '/tmp/settings.json' }) }
+  }
+  const mounted = await mount({ fetch: fetchMock, render: false, document: maintenanceDocument(clicks), timers: maintenanceTimers() })
+  activeSandbox.window.confirm = () => true
+  const tree = await renderPanel(mounted.exports.__compatibilityReport, mounted.host, fetchMock)
+  const install = elements(tree).find(node => node.type === 'button' && textOf(node).join('') === 'install-bridge')
+  assert.ok(install, 'the compatibility action is visible')
+  install.props.onClick()
+  await tick()
+  const post = calls.find(call => call.init.method === 'POST')
+  assert.equal(post?.path, '/dsh-builtin-browser/bridge-maintenance')
+  assert.deepEqual(JSON.parse(post.init.body), { action: 'reinstall' })
+  assert.deepEqual(clicks, ['official-menu'], 'the clean-install path completes the same menu handoff as readiness maintenance')
+})
+
 test('production settings reads host status even when the bridge endpoint is missing', async () => {
   for (const state of ['loaded', 'failed', 'pending-restart', 'not-installed']) {
     const fixture = maintenanceFixture({ state: 'missing' })
