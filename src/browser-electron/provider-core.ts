@@ -497,12 +497,14 @@ export abstract class ProviderCore {
     let treeAnswer: Record<string, unknown>
     let targetsAnswer: Record<string, unknown>
     if (!this.cdpFrameAutoAttachConfigured.has(tab.handle)) {
-      this.cdpFrameAutoAttachConfigured.add(tab.handle)
       // Flattened auto-attach makes OOPIF lifecycles visible to the browser target. Explicit
       // `Target.attachToTarget` below remains the command channel: it is idempotent enough for
       // lazy use and gives this provider the session id synchronously instead of depending on
-      // transport-specific event delivery.
-      void tab.handle.sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, { present: false, initialize: false }).catch(() => undefined)
+      // transport-specific event delivery. The tab is marked configured only once the command
+      // lands: a debugger that is not ready yet must not silence retries for the tab's whole
+      // lifetime, and a concurrent second call simply re-sends an idempotent command.
+      void tab.handle.sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, { present: false, initialize: false })
+        .then(() => { this.cdpFrameAutoAttachConfigured.add(tab.handle) }, () => undefined)
     }
     try {
       treeAnswer = await tab.handle.sendCommand('Page.getFrameTree', {}, { present: false, initialize: false })
@@ -627,7 +629,7 @@ export abstract class ProviderCore {
    * renderer. Interaction uses the owner identity for coverage checks; observation uses the
    * geometry to compose top-document coordinates.
    */
-  protected async cdpFrameOwnerGeometry(tab: Tab, targetId: string): Promise<{
+  protected async cdpFrameOwnerGeometry(tab: Tab, targetId: string, knownContexts?: readonly CdpFrameContext[]): Promise<{
     readonly context: CdpFrameContext
     readonly ownerTargetId?: string
     readonly backendNodeId: number
@@ -636,7 +638,7 @@ export abstract class ProviderCore {
     readonly width: number
     readonly height: number
   }> {
-    const contexts = await this.cdpFrameContexts(tab)
+    const contexts = knownContexts ?? await this.cdpFrameContexts(tab)
     const context = contexts.find(candidate => candidate.targetId === targetId)
     if (context === undefined) throw new BrowserError('browser: frame target detached', 'BROWSER_STALE_REF')
     const ownerTargetId = context.parentTargetId !== undefined && contexts.some(candidate => candidate.targetId === context.parentTargetId)
@@ -670,12 +672,16 @@ export abstract class ProviderCore {
    * Measure the cumulative top-document viewport offset of one OOPIF target, intersecting the
    * visible clip with every ancestor frame's clip.
    */
-  protected async cdpFrameOffset(tab: Tab, targetId: string, depth = 0): Promise<{ x: number; y: number; width: number; height: number; clipX?: number; clipY?: number; clipWidth?: number; clipHeight?: number }> {
+  protected async cdpFrameOffset(tab: Tab, targetId: string, depth = 0, knownContexts?: readonly CdpFrameContext[]): Promise<{ x: number; y: number; width: number; height: number; clipX?: number; clipY?: number; clipWidth?: number; clipHeight?: number }> {
     if (depth > 10) throw new Error('cdp frame ancestry cycle')
-    const owner = await this.cdpFrameOwnerGeometry(tab, targetId)
+    // One frame tree snapshot serves the whole ancestor chain: re-reading
+    // `Page.getFrameTree` plus `Target.getTargets` at every nesting level multiplies
+    // the cost of a single measurement by the depth of the embed.
+    const contexts = knownContexts ?? await this.cdpFrameContexts(tab)
+    const owner = await this.cdpFrameOwnerGeometry(tab, targetId, contexts)
     const local = { x: owner.x, y: owner.y, width: owner.width, height: owner.height }
     if (owner.ownerTargetId === undefined) return { ...local, clipX: local.x, clipY: local.y, clipWidth: local.width, clipHeight: local.height }
-    const parent = await this.cdpFrameOffset(tab, owner.ownerTargetId, depth + 1)
+    const parent = await this.cdpFrameOffset(tab, owner.ownerTargetId, depth + 1, contexts)
     const x = local.x + parent.x
     const y = local.y + parent.y
     const parentClipX = parent.clipX ?? parent.x

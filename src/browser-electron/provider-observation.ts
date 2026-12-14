@@ -18,7 +18,7 @@ export abstract class ProviderObservation extends ProviderNavigation {
   private cdpObservationHost(): CdpObservationHost {
     return {
       frameContexts: tab => this.cdpFrameContexts(tab),
-      frameOffset: (tab, targetId) => this.cdpFrameOffset(tab, targetId),
+      frameOffset: (tab, targetId, contexts) => this.cdpFrameOffset(tab, targetId, 0, contexts),
       attachFrame: (tab, targetId) => this.attachCdpFrame(tab, targetId),
       sendFrameCommand: (tab, targetId, method, params, options) => this.sendCdpFrameCommand(tab, targetId, method, params, options),
     }

@@ -7,7 +7,10 @@ test('content projection uses the fixed operation port with caller caps', async 
   let lastExpr = ''
   const host = makeHost({
     evaluate: (_method, params) => {
-      lastExpr = params.expression || ''
+      const expression = params.expression || ''
+      // The closed-shadow probe also evaluates in the page; the extraction script is the
+      // one carrying the caller's selector and caps.
+      if (expression.includes('__dshQuery')) lastExpr = expression
       return { result: { value: { ok: true, content: '# Title', truncated: false } } }
     },
   })
