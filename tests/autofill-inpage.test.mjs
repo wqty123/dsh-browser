@@ -560,6 +560,7 @@ test('profile field classification covers autocomplete, input types, and English
     + '<input id="full-name" name="user.name">'
     + '<input id="field-cust" name="custname">'
     + '<input id="field-customer" name="customername">'
+    + '<input id="customer-name" name="username">'
     + '<input id="address" autocomplete="address-line1" placeholder="Mailing address">'
     + '<input id="cc" type="tel" autocomplete="cc-number">'
     + '<input id="otp" type="tel" autocomplete="one-time-code">'
@@ -568,7 +569,7 @@ test('profile field classification covers autocomplete, input types, and English
   t.after(() => { server.close(); server.closeAllConnections?.() })
   await page.navigate(`http://127.0.0.1:${server.address().port}/`)
   await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
-  const expected = { email: 'email', zhmail: 'email', mail: 'email', camel: 'email', loweremail: 'email', upperemail: 'email', leadingemail: 'email', useremail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username', usernamecamel: 'username', loginname: 'username', holder: 'name', firstname: 'name', recipient: 'email', usernameguide: 'username', 'full-name': 'name', 'field-cust': 'name', 'field-customer': 'name' }
+  const expected = { email: 'email', zhmail: 'email', mail: 'email', camel: 'email', loweremail: 'email', upperemail: 'email', leadingemail: 'email', useremail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username', usernamecamel: 'username', loginname: 'username', holder: 'name', firstname: 'name', recipient: 'email', usernameguide: 'username', 'full-name': 'name', 'field-cust': 'name', 'field-customer': 'name', 'customer-name': 'username' }
   for (const [id, kind] of Object.entries(expected)) {
     await page.evaluate(`document.querySelector('#${id}').focus()`)
     await new Promise(resolve => setTimeout(resolve, 30))
