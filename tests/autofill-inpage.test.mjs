@@ -320,6 +320,31 @@ test('a related account fills only the username, never a cross-origin secret', {
   assert.equal(await page.evaluate("window.__sent.filter(message => message.kind === 'fill').length"), 0)
 })
 
+
+test('stale profile replies cannot reopen a newer field with the wrong kind', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const html = '<input id="email" type="email"><input id="phone" type="tel">'
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html) }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__queries = []; window.__dshBrowserAutofill = payload => { window.__queries.push(JSON.parse(payload)) }; ${source}`)
+  await page.evaluate("document.querySelector('#email').focus()")
+  await new Promise(resolve => setTimeout(resolve, 30))
+  await page.evaluate("document.querySelector('#phone').focus()")
+  await new Promise(resolve => setTimeout(resolve, 30))
+  const emailQuery = await page.evaluate("window.__queries.find(message => message.context === 'profile' && message.profileKind === 'email')")
+  const phoneQuery = await page.evaluate("window.__queries.find(message => message.context === 'profile' && message.profileKind === 'tel')")
+  assert.ok(emailQuery !== undefined)
+  assert.ok(phoneQuery !== undefined)
+  const deliver = message => page.evaluate(`window.__dshAutofillDeliver(${JSON.stringify(JSON.stringify(message))})`)
+  await deliver({ token: 'test-token', kind: 'profile', requestId: emailQuery.requestId, entries: [{ id: 'stale', value: 'stale@example.test' }] })
+  assert.equal((await autofillShadowText(page)).includes('stale@example.test'), false)
+  await deliver({ token: 'test-token', kind: 'profile', requestId: phoneQuery.requestId, entries: [{ id: 'phone', value: '5550100123' }] })
+  assert.equal((await autofillShadowText(page)).includes('5550100123'), true)
+})
+
 test('profile field classification covers autocomplete, input types, and English and Chinese hints', { skip, timeout: 30000 }, async t => {
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const page = await chromiumPage(t)
@@ -343,6 +368,8 @@ test('profile field classification covers autocomplete, input types, and English
     + '<input id="firstname" name="userfirstname">'
     + '<input id="voicemail" name="voicemailNumber">'
     + '<input id="emailsubject" name="emailsubject">'
+    + '<input id="recipient" name="email" aria-label="Message recipient email address">'
+    + '<input id="usernameguide" name="username" aria-label="Username (first name + last initial)">'
     + '<input id="address" autocomplete="address-line1" placeholder="Mailing address">'
     + '<input id="cc" type="tel" autocomplete="cc-number">'
     + '<input id="otp" type="tel" autocomplete="one-time-code">'
@@ -351,7 +378,7 @@ test('profile field classification covers autocomplete, input types, and English
   t.after(() => { server.close(); server.closeAllConnections?.() })
   await page.navigate(`http://127.0.0.1:${server.address().port}/`)
   await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
-  const expected = { email: 'email', zhmail: 'email', mail: 'email', camel: 'email', loweremail: 'email', upperemail: 'email', leadingemail: 'email', useremail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username', usernamecamel: 'username', loginname: 'username', holder: 'name', firstname: 'name' }
+  const expected = { email: 'email', zhmail: 'email', mail: 'email', camel: 'email', loweremail: 'email', upperemail: 'email', leadingemail: 'email', useremail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username', usernamecamel: 'username', loginname: 'username', holder: 'name', firstname: 'name', recipient: 'email', usernameguide: 'username' }
   for (const [id, kind] of Object.entries(expected)) {
     await page.evaluate(`document.querySelector('#${id}').focus()`)
     await new Promise(resolve => setTimeout(resolve, 30))
@@ -606,7 +633,7 @@ test('javascript form submissions record profile values after network confirmati
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const page = await chromiumPage(t)
   const html = '<form id="contact" onsubmit="return false"><input id="email" type="email"><input id="fullname" name="name"><button id="save" type="button">Save</button></form>'
-    + '<script>document.querySelector("#save").addEventListener("click", () => { fetch("/save", { method: "POST", body: new URLSearchParams({ email: document.querySelector("#email").value }) }) })</script>'
+    + '<script>document.querySelector("#save").addEventListener("click", () => { fetch("/save", { method: "POST", body: new URLSearchParams({ email: document.querySelector("#email").value, choice: "Annual" }) }) })</script>'
   const server = await import('node:http').then(({ createServer }) => createServer((request, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(request.url === '/save' ? 'ok' : html) }))
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => { server.close(); server.closeAllConnections?.() })
@@ -615,7 +642,7 @@ test('javascript form submissions record profile values after network confirmati
   await page.evaluate("document.querySelector('#email').focus()")
   await page.command('Input.insertText', { text: 'person@example.test' })
   await page.evaluate("document.querySelector('#fullname').focus()")
-  await page.command('Input.insertText', { text: 'Unsubmitted Name' })
+  await page.command('Input.insertText', { text: 'Ann' })
   assert.equal(await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record').length"), 0)
   const point = await page.evaluate("(() => { const rect = document.querySelector('#save').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } })()")
   await page.command('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 })
@@ -624,7 +651,7 @@ test('javascript form submissions record profile values after network confirmati
   const writes = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record')")
   assert.equal(writes.length, 1)
   assert.deepEqual(writes[0].entries.map(entry => entry.value), ['person@example.test'])
-  assert.equal(writes[0].entries.some(entry => entry.value === 'Unsubmitted Name'), false)
+  assert.equal(writes[0].entries.some(entry => entry.value === 'Ann'), false)
 })
 
 

@@ -82,7 +82,12 @@ function embeddedSource(options: AutofillInpageOptions): string {
 
   /* ---------- field classification ---------- */
   const visible = input => input.getClientRects().length > 0;
-  const hintOf = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').replace(/([a-z])([A-Z])/g, (match, lower, upper, offset, text) => lower === 'e' && (offset === 0 || /[^A-Za-z]/.test(text[offset - 1])) ? match : lower + ' ' + upper).toLowerCase();
+  const normalizeHint = value => String(value || '').replace(/([a-z])([A-Z])/g, (match, lower, upper, offset, text) => lower === 'e' && (offset === 0 || /[^A-Za-z]/.test(text[offset - 1])) ? match : lower + ' ' + upper).toLowerCase();
+  const hintOf = input => normalizeHint([input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' '));
+  const hintGroups = input => [
+    [input.name, input.id].map(normalizeHint).filter(hint => hint !== ''),
+    [input.placeholder, input.getAttribute('aria-label')].map(normalizeHint).filter(hint => hint !== ''),
+  ];
   const autocompleteTokens = input => String(input.autocomplete || '').toLowerCase().split(/[\\s,]+/).filter(Boolean);
   const usableText = input => {
     const type = String(input.type || 'text').toLowerCase();
@@ -145,13 +150,29 @@ function embeddedSource(options: AutofillInpageOptions): string {
     if (type === 'email') return 'email';
     if (type === 'tel') return 'tel';
     if (tokens.some(token => token === 'street-address' || token.startsWith('address-line') || token.startsWith('address-level'))) return undefined;
-    const hint = hintOf(input);
-    const emailMatch = /(?<!voic)e-?mail|(^|[^a-z])mail([^a-z]|$)|\u90ae\u7bb1|\u90ae\u4ef6/.exec(hint);
-    if (emailMatch !== null && !/^[^a-z]*(?:subject|body|message|content|title|template|ing)/.test(hint.slice(emailMatch.index + emailMatch[0].length))) return 'email';
-    if (/phone|mobile|tel(?:ephone)?|\u624b\u673a|\u7535\u8bdd/.test(hint)) return 'tel';
-    if (/full[ -]?name|first[ -]?name|last[ -]?name|given[ -]?name|family[ -]?name|holder[ -]?name|\u59d3\u540d|\u540d\u5b57/.test(hint)) return 'name';
-    if (/user(?:name)?|account|login|nickname|\u8d26\u53f7|\u8d26\u6237|\u6635\u79f0|\u7528\u6237(?:\u540d)?/.test(hint)) return 'username';
-    if (/(^|[^a-z])name([^a-z]|$)/.test(hint)) return 'name';
+    const emailHint = hint => {
+      const pattern = /(?<!voic)e-?mail|(^|[^a-z])mail([^a-z]|$)|\u90ae\u7bb1|\u90ae\u4ef6/g;
+      let match;
+      while ((match = pattern.exec(hint)) !== null) {
+        const after = hint.slice(match.index + match[0].length);
+        if (!/^[^a-z]*(?:subject|body|message|content|title|template|ing)/.test(after)) return true;
+      }
+      return false;
+    };
+    const kindIn = hints => {
+      for (const hint of hints) {
+        if (emailHint(hint)) return 'email';
+        if (/phone|mobile|tel(?:ephone)?|\u624b\u673a|\u7535\u8bdd/.test(hint)) return 'tel';
+        if (/full[ -]?name|first[ -]?name|last[ -]?name|given[ -]?name|family[ -]?name|holder[ -]?name|\u59d3\u540d|\u540d\u5b57/.test(hint)) return 'name';
+        if (/user(?:name)?|account|login|nickname|\u8d26\u53f7|\u8d26\u6237|\u6635\u79f0|\u7528\u6237(?:\u540d)?/.test(hint)) return 'username';
+        if (/(^|[^a-z])name([^a-z]|$)/.test(hint)) return 'name';
+      }
+      return undefined;
+    };
+    for (const hints of hintGroups(input)) {
+      const kind = kindIn(hints);
+      if (kind !== undefined) return kind;
+    }
     return undefined;
   };
   const classify = input => {
@@ -431,8 +452,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
     try {
       if (data === null || typeof data !== 'object' || data.token !== TOKEN) return;
       if (data.kind === 'accounts') {
-        const input = dropdown.input;
-        if (input === undefined || !document.contains(input)) return;
+        const input = consumeQueryInput(data);
+        if (input === undefined || input !== dropdown.input || !document.contains(input)) return;
         const items = (Array.isArray(data.accounts) ? data.accounts : []).slice(0, 8)
           .filter(entry => entry !== null && typeof entry === 'object' && typeof entry.id === 'string' && typeof entry.username === 'string')
           .map(entry => ({ sort: 'account', id: entry.id, username: String(entry.username).slice(0, 200), origin: String(entry.origin || '').slice(0, 300), matchKind: entry.matchKind === 'related' ? 'related' : 'exact' }));
@@ -447,15 +468,15 @@ function embeddedSource(options: AutofillInpageOptions): string {
         return;
       }
       if (data.kind === 'totp') {
-        const input = dropdown.input;
-        if (input === undefined || !document.contains(input)) return;
+        const input = consumeQueryInput(data);
+        if (input === undefined || input !== dropdown.input || !document.contains(input)) return;
         if (typeof data.code !== 'string' || data.code === '') { closeDropdown(); return; }
         openDropdown(input, 'otp', [{ sort: 'totp', code: data.code, username: String(data.username || ''), remaining: Number(data.remaining) || 0 }], Number(data.requestId) || 0);
         return;
       }
       if (data.kind === 'profile') {
-        const input = dropdown.input;
-        if (input === undefined || !document.contains(input)) return;
+        const input = consumeQueryInput(data);
+        if (input === undefined || input !== dropdown.input || !document.contains(input)) return;
         const items = (Array.isArray(data.entries) ? data.entries : []).slice(0, 20)
           .filter(entry => entry !== null && typeof entry === 'object' && typeof entry.id === 'string' && typeof entry.value === 'string')
           .map(entry => ({ sort: 'profile', id: entry.id, value: String(entry.value).slice(0, 300) }));
@@ -522,6 +543,24 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
 
   /* ---------- focus and keyboard ---------- */
+  const queryInputs = new Map();
+  const registerQuery = input => {
+    const requestId = nextRequestId++;
+    queryInputs.set(requestId, input);
+    if (queryInputs.size > 100) queryInputs.delete(queryInputs.keys().next().value);
+    return requestId;
+  };
+  const sendQuery = (message, input) => {
+    const requestId = registerQuery(input);
+    send(Object.assign({}, message, { requestId }));
+    return requestId;
+  };
+  const consumeQueryInput = data => {
+    const requestId = Number(data.requestId) || 0;
+    const input = queryInputs.get(requestId);
+    if (input !== undefined) queryInputs.delete(requestId);
+    return input;
+  };
   const removeProfile = item => {
     try {
       send({ kind: 'profile-delete', id: item.id, requestId: nextRequestId++ });
@@ -534,8 +573,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
   const queryFor = (input, kind) => {
     if (['email', 'username'].includes(kind)) {
-      const accountRequestId = nextRequestId++;
-      const profileRequestId = nextRequestId++;
+      const accountRequestId = registerQuery(input);
+      const profileRequestId = registerQuery(input);
       dropdown.input = input;
       dropdown.open = dropdown.open && dropdown.input === input;
       dropdown.combined = { input, accountRequestId, profileRequestId, accounts: [], profiles: [] };
@@ -547,18 +586,18 @@ function embeddedSource(options: AutofillInpageOptions): string {
       dropdown.input = input;
       dropdown.open = dropdown.open && dropdown.input === input;
       dropdown.combined = undefined;
-      send({ kind: 'query', context: 'profile', profileKind: kind, requestId: nextRequestId++ });
+      sendQuery({ kind: 'query', context: 'profile', profileKind: kind }, input);
       return;
     }
     if (kind === 'password') {
       dropdown.input = input;
       dropdown.open = dropdown.open && dropdown.input === input;
-      send({ kind: 'query', context: 'login', requestId: nextRequestId++ });
+      sendQuery({ kind: 'query', context: 'login' }, input);
       return;
     }
     if (kind === 'otp') {
       dropdown.input = input;
-      send({ kind: 'query', context: 'otp', requestId: nextRequestId++ });
+      sendQuery({ kind: 'query', context: 'otp' }, input);
       return;
     }
     if (kind === 'new-password') {
@@ -624,7 +663,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
       if (item === undefined || item.sort !== 'totp') return;
       item.remaining -= 1;
       if (item.remaining <= 0) {
-        if (dropdown.input !== undefined) send({ kind: 'query', context: 'otp', requestId: nextRequestId++ });
+        if (dropdown.input !== undefined) sendQuery({ kind: 'query', context: 'otp' }, dropdown.input);
         return;
       }
       render();
@@ -869,10 +908,43 @@ function embeddedSource(options: AutofillInpageOptions): string {
       if (snap.secret !== undefined && encodedVariants(snap.secret).some(value => value !== '' && text.includes(value))) return true;
       return snap.username !== undefined && encodedVariants(snap.username).some(value => value !== '' && text.includes(value));
     };
-    const profileBodyEntries = (body, entries) => {
+    const bodyValues = body => {
+      try {
+        if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return [...body.values()];
+        if (typeof FormData !== 'undefined' && body instanceof FormData) return [...body.values()].filter(value => typeof value === 'string');
+      } catch {}
       const text = bodyText(body);
       if (text === '') return [];
-      return entries.filter(entry => encodedVariants(entry.value).some(value => value !== '' && text.includes(value)));
+      try {
+        const parsed = JSON.parse(text);
+        const values = [];
+        const collect = value => {
+          if (typeof value === 'string') values.push(value);
+          else if (Array.isArray(value)) value.slice(0, 100).forEach(collect);
+          else if (value !== null && typeof value === 'object') Object.values(value).slice(0, 100).forEach(collect);
+        };
+        collect(parsed);
+        if (values.length > 0) return values.slice(0, 200);
+      } catch {}
+      if (text.includes('=')) {
+        try {
+          const values = [...new URLSearchParams(text).values()].filter(value => value !== '');
+          if (values.length > 0) return values;
+        } catch {}
+      }
+      return [text];
+    };
+    const sameSubmittedProfileValue = (submitted, entry) => {
+      const canonical = value => cleanProfileValue(value).toLowerCase();
+      if (canonical(submitted) !== '' && canonical(submitted) === canonical(entry.value)) return true;
+      if (entry.kind !== 'tel') return false;
+      const digits = value => String(value || '').replace(/\\D/g, '');
+      return digits(submitted) !== '' && digits(submitted) === digits(entry.value);
+    };
+    const profileBodyEntries = (body, entries) => {
+      const submitted = bodyValues(body);
+      if (submitted.length === 0) return [];
+      return entries.filter(entry => submitted.some(value => sameSubmittedProfileValue(value, entry)));
     };
     const captureNetwork = (method, body) => {
       try {
