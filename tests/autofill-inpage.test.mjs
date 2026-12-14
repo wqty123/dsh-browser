@@ -118,7 +118,7 @@ test('TOTP cards show tabular digits and a countdown ring using the supplied per
 test('visible associated labels capture httpbin custname without learning unrelated names', { skip, timeout: 30000 }, async t => {
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const page = await chromiumPage(t)
-  await page.navigate('data:text/html,' + encodeURIComponent('<form onsubmit="return false"><label>Customer name: <input name="custname"></label><label for="other">First name</label><input id="other"><span id="family">Family name</span><input aria-labelledby="family" id="last"><label>Company <input name="companyname"></label><label hidden>Full name<input name="hiddenname"></label><button>Submit</button></form>'))
+  await page.navigate('data:text/html,' + encodeURIComponent('<form onsubmit="return false"><label>Customer name: <input name="custname"></label><label for="other">First name</label><input id="other"><span id="family">Family name</span><input aria-labelledby="family" id="last"><label>Company name <input name="companyname"></label><label hidden>Full name<input name="hiddenname"></label><button>Submit</button></form>'))
   await page.evaluate(`window.__sent=[];window.__dshBrowserAutofill=p=>window.__sent.push(JSON.parse(p));${source}`)
   for (const [selector, text] of [['[name=custname]', 'Alice Example'], ['#other', 'Alice'], ['#last', 'Example'], ['[name=companyname]', 'Not a person']]) {
     await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`)
