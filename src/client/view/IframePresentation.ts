@@ -102,6 +102,9 @@ export class IframePresentation implements BrowserPresentation {
   private childRequestId = 0
   private identityTimer: ReturnType<typeof setTimeout> | undefined
   private identityRetried = false
+  private fillConfirmation: { readonly element: HTMLElement; readonly timer: ReturnType<typeof setTimeout>; readonly settle: (confirmed: boolean) => void } | undefined
+  private autofillPort: MessagePort | undefined
+  private autofillPortDocument: string | undefined
   private readonly receive = (event: MessageEvent): void => {
     // A sandboxed guest posts from the opaque origin `null`. The source check proves the frame, and
     // any other origin — including this application's own — belongs to a different, trusted frame.
@@ -126,24 +129,26 @@ export class IframePresentation implements BrowserPresentation {
       if (result.status === 'unsupported' && !(request.mode === 'native-opener' && targetUrl !== undefined)) this.events.capabilityFailed?.(result.code)
       return
     }
-    if (data?.type === 'dsh.browser.guest.autofill') {
-      if (this.owner !== undefined && data.loadId === this.loadId && data.documentId === this.documentId && typeof data.kind === 'string') {
-        const owner = this.owner
-        const pageId = this.pageId
-        const url = this.verifiedUrl
-        const element = this.element
-        void handleAutofillMessage({
-          owner,
-          pageId,
-          url,
-          token: 'sidebar-proxied',
-          deliver: message => {
-            try { element?.contentWindow?.postMessage({ type: 'dsh.browser.guest.autofill.reply', ...message }, '*') } catch { /* unloading document */ }
-          },
-        }, data as Record<string, unknown>).catch(() => {})
+    if (data?.type === 'dsh.browser.guest.autofill.channel') {
+      // The runtime boots before the navigation handshake assigns loadId. Its server-minted
+      // documentId is enough to stage the transferred port; every later autofill message is
+      // still held to the chrome-verified loadId/documentId pair before it can act.
+      if (this.owner !== undefined && typeof data.documentId === 'string' && data.documentId !== '' && data.token === 'sidebar-proxied'
+        && (this.documentId === undefined || data.documentId === this.documentId)) {
+        const port = event.ports?.[0]
+        if (port !== undefined && this.autofillPortDocument !== data.documentId) {
+          this.closeAutofillPort()
+          this.autofillPort = port
+          this.autofillPortDocument = data.documentId
+          port.addEventListener('message', message => { void this.handleAutofillPortMessage(message.data) })
+          port.start()
+        }
       }
       return
     }
+    // Legacy window messages are intentionally not an autofill capability: any script in the
+    // guest can forge or observe them. The runtime uses its transferred MessagePort instead.
+    if (data?.type === 'dsh.browser.guest.autofill') return
     if (data?.type === 'dsh.browser.guest.credentials.candidate') {
       // Never label a save prompt with the guest-supplied URL: a hostile document could otherwise
       // make its credentials look like another site's. Only the proxy-verified record for the exact
@@ -285,7 +290,82 @@ export class IframePresentation implements BrowserPresentation {
     })
   }
 
+  private closeAutofillPort(): void {
+    this.autofillPort?.close()
+    this.autofillPort = undefined
+    this.autofillPortDocument = undefined
+  }
+
+  private async handleAutofillPortMessage(value: unknown): Promise<void> {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return
+    const data = value as Record<string, unknown>
+    if (this.owner === undefined || this.autofillPort === undefined || this.autofillPortDocument !== this.documentId
+      || data.loadId !== this.loadId || data.documentId !== this.documentId || typeof data.kind !== 'string') return
+    const owner = this.owner
+    const pageId = this.pageId
+    const url = this.verifiedUrl
+    const port = this.autofillPort
+    const loadId = this.loadId
+    const documentId = this.documentId
+    if (data.kind === 'fill') {
+      const confirmed = await this.confirmFillRequest()
+      if (!confirmed || this.loadId !== loadId || this.documentId !== documentId || this.autofillPort !== port) return
+    }
+    await handleAutofillMessage({
+      owner,
+      pageId,
+      url,
+      token: 'sidebar-proxied',
+      deliver: message => {
+        try { port.postMessage({ type: 'dsh.browser.guest.autofill.reply', ...message }) } catch { /* closing port */ }
+      },
+    }, data)
+  }
+
+  /** Chrome-owned confirmation for plaintext fills requested by a proxied guest. */
+  private confirmFillRequest(): Promise<boolean> {
+    this.settleFillConfirmation(false)
+    const host = this.host
+    if (host === undefined) return Promise.resolve(false)
+    return new Promise(resolve => {
+      const element = document.createElement('div')
+      element.setAttribute('data-dsh-autofill-confirmation', '')
+      element.style.cssText = 'position:absolute;z-index:40;top:12px;left:50%;transform:translateX(-50%);max-width:min(92%,420px);padding:10px 12px;border-radius:8px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1f2328);border:1px solid var(--dsw-alias-line-color-gray,rgba(31,35,40,.18));box-shadow:0 8px 24px rgba(31,35,40,.22);font:13px/1.4 system-ui,sans-serif;display:flex;gap:10px;align-items:center'
+      const label = document.createElement('span')
+      label.textContent = 'Fill the saved password into this page?'
+      label.style.cssText = 'flex:1;min-width:0'
+      const confirm = document.createElement('button')
+      confirm.type = 'button'
+      confirm.textContent = 'Fill password'
+      confirm.style.cssText = 'flex:none;font:inherit;padding:4px 8px'
+      const cancel = document.createElement('button')
+      cancel.type = 'button'
+      cancel.textContent = 'Cancel'
+      cancel.style.cssText = 'flex:none;font:inherit;padding:4px 8px'
+      element.append(label, confirm, cancel)
+      const finish = (confirmed: boolean): void => {
+        if (this.fillConfirmation?.element !== element) return
+        this.settleFillConfirmation(confirmed)
+      }
+      const timer = setTimeout(() => finish(false), 30_000)
+      this.fillConfirmation = { element, timer, settle: resolve }
+      confirm.addEventListener('click', () => finish(true))
+      cancel.addEventListener('click', () => finish(false))
+      host.append(element)
+    })
+  }
+
+  private settleFillConfirmation(confirmed: boolean): void {
+    const current = this.fillConfirmation
+    if (current === undefined) return
+    this.fillConfirmation = undefined
+    clearTimeout(current.timer)
+    current.element.remove()
+    current.settle(confirmed)
+  }
+
   private invalidateGuest(): void {
+    this.settleFillConfirmation(false)
     this.unregisterPage?.()
     this.unregisterPage = undefined
     clearTimeout(this.identityTimer)
@@ -382,6 +462,7 @@ export class IframePresentation implements BrowserPresentation {
     const host = document.getElementById(viewportId)
     if (host === null) throw new Error('iframe presentation: viewport is not mounted')
     this.element?.remove()
+    this.closeAutofillPort()
     this.invalidateGuest()
     this.element = undefined
     this.host = host
@@ -391,6 +472,7 @@ export class IframePresentation implements BrowserPresentation {
     return () => {
       if (this.host !== host) return
       window.removeEventListener('message', this.receive)
+      this.closeAutofillPort()
       this.invalidateGuest()
       this.element?.remove()
       this.element = undefined
@@ -412,6 +494,7 @@ export class IframePresentation implements BrowserPresentation {
     if (this.owner !== undefined) discardCredentialCandidates(this.owner, this.pageId)
     this.sourceLifetime.abort()
     window.removeEventListener('message', this.receive)
+    this.closeAutofillPort()
     this.invalidateGuest()
     this.unregisterReference?.()
     this.element?.remove()
@@ -445,6 +528,7 @@ export class IframePresentation implements BrowserPresentation {
     const current = this.document
     const host = this.host
     if (current === undefined || host === undefined) return
+    this.closeAutofillPort()
     this.invalidateGuest()
     this.element?.remove()
     const element = document.createElement('iframe')

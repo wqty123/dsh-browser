@@ -85,6 +85,7 @@ function reply(ctx: AutofillHostContext, message: Record<string, unknown>): void
 
 /** Handle one validated autofill message coming out of a guest page. */
 export async function handleAutofillMessage(ctx: AutofillHostContext, data: Record<string, unknown>): Promise<void> {
+  if (data.token !== ctx.token) return
   const origin = pageOrigin(ctx)
   const kind = typeof data.kind === 'string' ? data.kind : ''
   const requestId = Number.isSafeInteger(data.requestId) ? Number(data.requestId) : 0
@@ -143,7 +144,7 @@ export async function handleAutofillMessage(ctx: AutofillHostContext, data: Reco
       return
     }
     if (kind === 'fill' && typeof data.id === 'string') {
-      if (origin === undefined) return
+      if (origin === undefined || data.userGesture !== true) return
       const prepare = await credentialPost({ action: 'prepare-use' })
       const token = typeof prepare.token === 'string' ? prepare.token : ''
       if (token === '') return

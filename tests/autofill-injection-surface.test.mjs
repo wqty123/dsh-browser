@@ -56,7 +56,7 @@ test('credential decisions are keyed by the proxy-verified document identity, ne
   const presentation = read('../src/client/view/IframePresentation.ts')
   // Both credential surfaces (capture prompts and autofill reads/fills) must consume only the
   // server-verified URL. The guest-reported observedUrl remains for display and history only.
-  const autofillBranch = presentation.split("data?.type === 'dsh.browser.guest.autofill'")[1]?.split('return')[0] ?? ''
+  const autofillBranch = presentation.split('private async handleAutofillPortMessage')[1]?.split('/** Chrome-owned confirmation')[0] ?? ''
   assert.ok(autofillBranch.includes('this.verifiedUrl'), 'autofill is keyed by the verified document URL')
   assert.ok(!autofillBranch.includes('this.observedUrl'), 'autofill never trusts the guest-reported URL')
   const captureBranch = presentation.split('dsh.browser.guest.credentials.candidate')[1]?.split('return')[0] ?? ''

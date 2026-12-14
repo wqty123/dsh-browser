@@ -6,6 +6,7 @@ import { rememberSubmittedUsername, recalledUsername, clearPairingMemory } from 
 import { otpauthSecret } from '../src/client/browser/otpauth-offers.ts'
 
 const source = autofillInpageScript({ transport: 'binding', token: 'test-token', capture: 'full', extras: '({})' })
+const proxiedSource = autofillInpageScript({ transport: 'postmessage', token: 'sidebar-proxied', capture: 'none', extras: '({ loadId: 1, documentId: \'doc\' })' })
 
 const skip = process.env.DSH_TEST_CHROME ? false : 'DSH_TEST_CHROME not set'
 
@@ -88,6 +89,61 @@ test('otpauth setup parser accepts TOTP URI and rejects non-TOTP secrets', () =>
   assert.equal(otpauthSecret('otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example'), 'JBSWY3DPEHPK3PXP')
   assert.equal(otpauthSecret('otpauth://hotp/Example?secret=JBSWY3DPEHPK3PXP'), undefined)
   assert.equal(otpauthSecret('otpauth://totp/Example?secret=not-valid'), undefined)
+})
+
+test('CDP isolated worlds expose the autofill binding without polluting the main world', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<input autocomplete="username">') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.command('Page.enable')
+  await page.command('Runtime.enable')
+  await page.command('Runtime.addBinding', { name: '__dshBrowserAutofill', executionContextName: 'dsh-browser-autofill' })
+  const tree = await page.command('Page.getFrameTree')
+  const created = await page.command('Page.createIsolatedWorld', { frameId: tree.frameTree.frame.id, worldName: 'dsh-browser-autofill' })
+  const contextId = created.executionContextId
+  await page.command('Runtime.evaluate', { expression: source, returnByValue: true, contextId })
+  const isolated = await page.command('Runtime.evaluate', { expression: 'typeof window.__dshBrowserAutofill + ":" + String(window.__dshAutofillInpage === true)', returnByValue: true, contextId })
+  assert.equal(isolated.result.value, 'function:true')
+  assert.equal(await page.evaluate('typeof window.__dshBrowserAutofill + ":" + String(window.__dshAutofillInpage === true)'), 'undefined:false')
+})
+
+test('proxied autofill bootstrap uses a transferred port invisible to window message listeners', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+    response.writeHead(200, { 'content-type': 'text/html' })
+    if (url.pathname === '/guest') {
+      response.end('<script>' + proxiedSource + '</script>'
+        + '<input id="u" autocomplete="username">'
+        + '<script>window.leaked = 0; window.patched = 0; window.addEventListener("message", event => { if (event.data && event.data.type === "dsh.browser.guest.autofill.reply") window.leaked += 1 });'
+        + 'MessagePort.prototype.postMessage = function() { window.patched += 1 };'
+        + 'document.querySelector("#u").focus();'
+        + 'setTimeout(() => { parent.postMessage({ type: "test-result", leaked: window.leaked, patched: window.patched }, new URL(location.href).origin) }, 500)</script>')
+      return
+    }
+    response.end('<script>window.bootstraps = []; window.legacyAutofill = 0; window.portMessages = []; window.reported = undefined;'
+      + 'window.addEventListener("message", event => { const data = event.data;'
+      + 'if (data && data.type === "dsh.browser.guest.autofill.channel") { window.bootstraps.push({ loadId: data.loadId, documentId: data.documentId, token: data.token, ports: event.ports.length });'
+      + 'const port = event.ports[0]; port.addEventListener("message", message => { window.portMessages.push(message.data); if (message.data.kind === "query") port.postMessage({ type: "dsh.browser.guest.autofill.reply", token: "sidebar-proxied", kind: "accounts", requestId: message.data.requestId, accounts: [] }) }); port.start() }'
+      + 'if (data && data.type === "dsh.browser.guest.autofill") window.legacyAutofill += 1;'
+      + 'if (data && data.type === "test-result") window.reported = data })</script>'
+      + '<iframe sandbox="allow-scripts allow-forms" src="/guest"></iframe>')
+  }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  for (const type of ['mousePressed', 'mouseReleased']) await page.command('Input.dispatchMouseEvent', { type, x: 20, y: 20, button: 'left', clickCount: 1 })
+  await new Promise(resolve => setTimeout(resolve, 1200))
+  const result = await page.evaluate('({ bootstraps: window.bootstraps, legacyAutofill: window.legacyAutofill, portMessages: window.portMessages, reported: window.reported })')
+  assert.deepEqual(result.bootstraps, [{ loadId: 1, documentId: 'doc', token: 'sidebar-proxied', ports: 1 }])
+  assert.equal(result.legacyAutofill, 0, 'autofill traffic never uses forgeable window messages')
+  assert.ok(result.portMessages.some(message => message.kind === 'query'), JSON.stringify(result.portMessages))
+  assert.equal(result.reported?.leaked, 0, 'host replies on the port are invisible to guest window listeners')
+  assert.equal(result.reported?.patched, 0, 'the runtime uses its captured port method rather than a monkeypatched prototype')
 })
 
 test('dropdown fills a single OTP input only after explicit selection', { skip, timeout: 30000 }, async t => {

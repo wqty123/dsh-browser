@@ -9,6 +9,7 @@ import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { readJsonBody } from '../host/http-body.ts'
 import { writeJsonText } from '../host/json-reply.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
+import { chromeReferer } from './chrome-referer.ts'
 import {
   AUTOFILL_PROFILE_KINDS,
   candidateAllowed,
@@ -75,7 +76,7 @@ export async function handleAutofillProfileRequest(
   openProfile: () => AutofillProfileStore = () => openAutofillProfile(),
 ): Promise<void> {
   const method = request.method ?? 'GET'
-  if (!sameOrigin(request, method !== 'GET') || !isDirectLoopback(request)) {
+  if (!sameOrigin(request, method !== 'GET') || !isDirectLoopback(request) || !chromeReferer(request)) {
     reply(response, 403, { ok: false, error: 'cross-origin request refused' })
     return
   }

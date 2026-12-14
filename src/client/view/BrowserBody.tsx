@@ -293,9 +293,17 @@ function useNativeCredentialCapture(owner: string, pageId: string | undefined): 
   }, [owner, pageId])
 }
 
+function randomToken(): string {
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
+  return [...bytes].map(value => value.toString(16).padStart(2, '0')).join('')
+}
+
 function useNativeAutofill(owner: string, pageId: string | undefined, url: string | undefined): void {
   const urlRef = useRef(url)
   urlRef.current = url
+  let originKey = ''
+  try { originKey = url === undefined ? '' : new URL(url).origin } catch { originKey = '' }
   useEffect(() => {
     if (pageId === undefined) return undefined
     const views = nativeViews()
@@ -305,11 +313,13 @@ function useNativeAutofill(owner: string, pageId: string | undefined, url: strin
     let polling = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let armedAt = 0
-    const token = `native-autofill:${pageId}`
+    const token = randomToken()
     const source = autofillInpageScript({ transport: 'binding', token, capture: 'partial' })
+    let contextId: number | undefined
     const deliver = (message: Record<string, unknown>): void => {
+      if (contextId === undefined) return
       const expression = `window.__dshAutofillDeliver && window.__dshAutofillDeliver(${JSON.stringify(JSON.stringify(message))})`
-      void views.command(pageId, 'Runtime.evaluate', { expression, returnByValue: true }).catch(() => {})
+      void views.command(pageId, 'Runtime.evaluate', { expression, returnByValue: true, contextId }).catch(() => {})
     }
     const arm = async (): Promise<void> => {
       await views.command(pageId, 'DshBrowser.armAutofill', { source, token, maxWaitMs: 600_000 })
@@ -329,7 +339,9 @@ function useNativeAutofill(owner: string, pageId: string | undefined, url: strin
         if (!stopped && Array.isArray(answer.events)) {
           for (const event of answer.events) {
             if (typeof event !== 'object' || event === null || Array.isArray(event)) continue
-            await handleAutofillMessage({ owner, pageId, url: urlRef.current, token, deliver }, event as Record<string, unknown>).catch(() => {})
+            const autofillEvent = event as Record<string, unknown>
+            if (Number.isSafeInteger(autofillEvent.contextId)) contextId = Number(autofillEvent.contextId)
+            await handleAutofillMessage({ owner, pageId, url: urlRef.current, token, deliver }, autofillEvent).catch(() => {})
           }
         }
         if (!stopped) timer = setTimeout(() => { void tick() }, 500)
@@ -345,7 +357,7 @@ function useNativeAutofill(owner: string, pageId: string | undefined, url: strin
       if (timer !== undefined) clearTimeout(timer)
       if (armed) void views.command(pageId, 'DshBrowser.disarmAutofill', {}).catch(() => {})
     }
-  }, [owner, pageId])
+  }, [owner, pageId, originKey])
 }
 
 function PasswordFillControl(props: {

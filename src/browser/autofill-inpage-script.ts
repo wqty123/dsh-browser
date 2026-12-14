@@ -47,11 +47,13 @@ function embeddedSource(options: AutofillInpageOptions): string {
   if (typeof document === 'undefined' || typeof document.addEventListener !== 'function'
     || typeof window.addEventListener !== 'function') return;
   window.__dshAutofillInpage = true;
-  const TOKEN = ${token};
+  window.__dshAutofillRotate = nextToken => { if (typeof nextToken !== 'string' || nextToken === '') return false; TOKEN = nextToken; return true; };
+  let TOKEN = ${token};
   const CAPTURE = ${capture};
   const PROXY_ROUTE = ${proxyRoute};
   const BINDING = '__dshBrowserAutofill';
   const TYPE = 'dsh.browser.guest.autofill';
+  const CHANNEL_TYPE = 'dsh.browser.guest.autofill.channel';
   const REPLY_TYPE = 'dsh.browser.guest.autofill.reply';
   const attempt = fn => { try { return fn(); } catch {} };
   const extrasFn = () => { const value = (() => { try { return ${extras}; } catch { return undefined; } })(); return value !== null && typeof value === 'object' ? value : {}; };
@@ -71,11 +73,13 @@ function embeddedSource(options: AutofillInpageOptions): string {
   const realOrigin = () => { try { return new URL(realUrl()).origin; } catch { return ''; } };
   const timeout = typeof setTimeout === 'function' ? setTimeout : () => 0;
   const interval = typeof setInterval === 'function' ? setInterval : () => 0;
+  let hostPort, postToHost;
+  ${postmessage ? `try { if (parent !== window && typeof MessageChannel === 'function') { const channel = new MessageChannel(); const portPostMessage = MessagePort.prototype.postMessage; hostPort = channel.port1; postToHost = message => portPostMessage.call(hostPort, message); hostPort.addEventListener('message', event => { handle(event.data); }); hostPort.start(); let targetOrigin = ''; try { targetOrigin = new URL(location.href).origin; } catch {} if (targetOrigin !== '' && targetOrigin !== 'null') parent.postMessage(Object.assign({ type: CHANNEL_TYPE }, extrasFn(), { token: TOKEN }), targetOrigin, [channel.port2]); } } catch {}` : ''}
   const send = message => {
     try {
       const out = Object.assign({ token: TOKEN }, extrasFn(), message);
       ${postmessage
-        ? `if (parent !== window) parent.postMessage(Object.assign({ type: TYPE }, out), '*');`
+        ? `if (postToHost !== undefined) postToHost(out);`
         : `const binding = window[BINDING]; if (typeof binding === 'function') binding(JSON.stringify(out));`}
     } catch {}
   };
@@ -502,12 +506,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     } catch {}
   };
   ${postmessage
-    ? `window.addEventListener('message', event => {
-    if (event.source !== parent) return;
-    const data = event.data;
-    if (data === null || typeof data !== 'object' || data.type !== REPLY_TYPE) return;
-    handle(data);
-  });`
+    ? ''
     : `window.__dshAutofillDeliver = payload => {
     try {
       const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
@@ -531,7 +530,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
           closeDropdown();
           return;
         }
-        send({ kind: 'fill', id: item.id, requestId: nextRequestId++ });
+        send({ kind: 'fill', id: item.id, requestId: nextRequestId++, userGesture: true });
       } else if (item.sort === 'totp') {
         fillOtp(item.code);
       } else if (item.sort === 'profile') {
