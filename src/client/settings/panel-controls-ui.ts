@@ -540,7 +540,7 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
         h("button", { key: "reinstall", type: "button", style: bridgeButtonStyle, disabled: controlsBusy || preparing, "aria-busy": bridgeButtonBusy ? "true" : undefined, onClick: () => bridgeAction("reinstall") }, t(bridgeRetryable ? "readiness.bridge.retry" : "readiness.bridge.reinstall")),
         // The only way out when the desktop integration itself is the problem: revert and stop,
         // instead of reinstall-and-repatch (#126). Kept next to reinstall so the row stays honest.
-        h("button", { key: "uninstall", type: "button", style: bridgeButtonStyle, disabled: controlsBusy || preparing, onClick: () => bridgeAction("uninstall") }, t("readiness.bridge.uninstall")),
+        runningTauri ? null : h("button", { key: "uninstall", type: "button", style: bridgeButtonStyle, disabled: controlsBusy || preparing, onClick: () => bridgeAction("uninstall") }, t("readiness.bridge.uninstall")),
         showExtensionSetup ? extensionButton : null,
       ]),
       h("p", { key: "hint", role: bridgeBusy !== null || bridgeActive ? "status" : undefined, style: styles.hint }, t(bridgeBusy !== null ? "readiness.bridge.working" : bridgeActive ? "readiness.bridge.progressHint" : "readiness.bridge.maintenanceHint")),

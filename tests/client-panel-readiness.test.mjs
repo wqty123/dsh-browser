@@ -691,6 +691,7 @@ test('a running DSH Tauri exposes automatic maintenance even when no Desktop bri
   const tree = await renderPanel(readinessComponent(mounted.exports), mounted.host, fixture.fetchMock)
   const button = elements(tree).find(node => node.props.key === 'reinstall')
   assert.ok(button, 'the running host keeps its maintenance control without requiring a Desktop install')
+  assert.equal(elements(tree).find(node => node.props.key === 'uninstall'), undefined, 'Tauri does not expose the unsupported uninstall-only action')
   await button.props.onClick()
   const post = fixture.calls.find(call => call.init.method === 'POST')
   assert.equal(post.path, '/dsh-builtin-browser/bridge-maintenance')
