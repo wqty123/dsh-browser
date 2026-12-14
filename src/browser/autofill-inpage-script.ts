@@ -957,7 +957,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
         }
         const current = intent;
         if (current === undefined || now - current.at > 5000) return;
-        if (current.confident || bodyConfirms(body, current.snap)) {
+        if (bodyConfirms(body, current.snap)) {
           intent = undefined;
           captureNow(undefined, current.snap);
         }

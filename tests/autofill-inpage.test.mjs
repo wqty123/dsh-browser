@@ -290,8 +290,9 @@ test('isolated-world capture uses browser-observed network bodies for JavaScript
   const server = await import('node:http').then(({ createServer }) => createServer((request, response) => {
     if (request.url === '/login') { response.writeHead(200, { 'content-type': 'text/plain' }); response.end('ok'); return }
     response.writeHead(200, { 'content-type': 'text/html' })
-    response.end('<input id="u" autocomplete="username"><input id="p" type="password" autocomplete="current-password"><button id="b">sign in</button>'
-      + '<script>document.querySelector("#b").addEventListener("click", () => { fetch("/login", { method: "POST", body: new URLSearchParams({ username: document.querySelector("#u").value, password: document.querySelector("#p").value }) }) })</script>')
+    response.end('<input id="u" autocomplete="username"><input id="p" type="password" autocomplete="current-password"><button id="analytics">sign in</button><button id="b">sign in</button>'
+      + '<script>document.querySelector("#analytics").addEventListener("click", () => { fetch("/analytics", { method: "POST", body: new URLSearchParams({ event: "click" }) }) });'
+      + 'document.querySelector("#b").addEventListener("click", () => { fetch("/login", { method: "POST", body: new URLSearchParams({ username: document.querySelector("#u").value, password: document.querySelector("#p").value }) }) })</script>')
   }))
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => { server.close(); server.closeAllConnections?.() })
@@ -306,10 +307,18 @@ test('isolated-world capture uses browser-observed network bodies for JavaScript
     const user = document.querySelector('#u'); const pass = document.querySelector('#p');
     user.value = 'alice'; user.dispatchEvent(new Event('input', { bubbles: true }));
     pass.value = 'fetch-capture-canary'; pass.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('#b').click();
+    document.querySelector('#analytics').click();
   })()`)
-  for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST'); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
-  const post = networkEvents.find(event => event.request?.method === 'POST')
+  for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/analytics')); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  const analytics = networkEvents.find(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/analytics'))
+  assert.ok(analytics?.request?.postData?.includes('event=click'), JSON.stringify(analytics))
+  await page.command('Runtime.evaluate', { expression: `window.__dshAutofillDeliver({ token: 'test-token', kind: 'network', method: 'POST', body: ${JSON.stringify(analytics.request.postData)} })`, returnByValue: true, contextId })
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const premature = await page.command('Runtime.evaluate', { expression: "window.__sent.filter(message => message.kind === 'capture')", returnByValue: true, contextId })
+  assert.equal(premature.result.value.length, 0, 'a confident click plus an unrelated POST must not capture the password')
+  await page.evaluate("document.querySelector('#b').click()")
+  for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/login')); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  const post = networkEvents.find(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/login'))
   assert.ok(post?.request?.postData?.includes('fetch-capture-canary'), JSON.stringify(post))
   const body = JSON.stringify(post.request.postData)
   await page.command('Runtime.evaluate', { expression: `window.__dshAutofillDeliver({ token: 'test-token', kind: 'network', method: 'POST', body: ${body} })`, returnByValue: true, contextId })

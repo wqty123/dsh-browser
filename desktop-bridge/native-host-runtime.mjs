@@ -735,11 +735,6 @@ function credentialCaptureScript(token) {
         if (!['POST', 'PUT', 'PATCH'].includes(String(method || 'GET').toUpperCase())) return;
         const current = intent;
         if (current === undefined || Date.now() - current.at > 5000) return;
-        if (current.confident) {
-          intent = undefined;
-          capture(undefined, current.credential);
-          return;
-        }
         if (bodyConfirms(body, current.credential)) {
           intent = undefined;
           capture(undefined, current.credential);
