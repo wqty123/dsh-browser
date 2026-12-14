@@ -393,12 +393,6 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
       const height = payload.height
       if (typeof height !== 'number' || !Number.isFinite(height)) return
       win.toolbarContentHeight = Math.max(TOOLBAR_HEIGHT, Math.min(4096, Math.ceil(height)))
-      if (win.toolbarContentHeight > TOOLBAR_HEIGHT && win.toolbarView !== undefined) {
-        try {
-          win.window.contentView.removeChildView(win.toolbarView)
-          win.window.contentView.addChildView(win.toolbarView)
-        } catch { /* window closing */ }
-      }
       layoutWindow(win)
       return
     }
@@ -725,6 +719,8 @@ export function revealViewInWindow(win: HostWindow, viewId: string, label?: stri
     try {
       win.window.contentView.removeChildView(entry.webContentsView)
       win.window.contentView.addChildView(entry.webContentsView)
+      // A tab switch must not cover floating controls whose height is unchanged.
+      if (win.toolbarView !== undefined) win.window.contentView.addChildView(win.toolbarView)
     } catch { /* window closing */ }
     win.visibleViewId = viewId
     entry.needsRepresent = false

@@ -140,6 +140,24 @@ test('measured overlay bounds grow without moving the page and clamp to the wind
   assert.equal(toolbarBounds.height, 64, 'closing the stack releases page input area')
 })
 
+test('switching tabs keeps the floating toolbar above the selected page', () => {
+  const start = hostSource.indexOf('function revealViewInWindow(')
+  const end = hostSource.indexOf('export function showViewInWindow(', start)
+  const context = vm.createContext({ refreshFindInWindow() {}, syncToolbar() {}, updateWindowTitle() {} })
+  vm.runInContext(hostSource.slice(start, end) + '; globalThis.reveal = revealViewInWindow;', context)
+  const stack = []
+  const page = { setVisible() {}, webContents: {} }
+  const toolbar = {}
+  const win = {
+    views: new Map([['next', { webContentsView: page }]]),
+    toolbarView: toolbar,
+    visibleViewId: undefined,
+    window: { contentView: { removeChildView() {}, addChildView(view) { stack.push(view) } } },
+  }
+  context.reveal(win, 'next')
+  assert.deepEqual(stack, [page, toolbar], 'toolbar is raised even without a resize')
+})
+
 test('the toolbar script wires up the controls the user interacts with', () => {
   // Behavioural guard: the bug's symptom was that NONE of these ran. Assert the
   // script still references each wiring point, so a future refactor cannot
