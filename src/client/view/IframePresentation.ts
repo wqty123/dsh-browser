@@ -18,6 +18,7 @@ import type { BrowserChildTabRequest } from '../../types.ts'
 import { isGuestProxyUrl } from '../browser/guest-proxy-url.ts'
 import { originDisplayPreference } from '../browser/display-preferences.ts'
 import { announceBrowserShortcut } from '../browser/chrome-events.ts'
+import { IframeDragSuppression } from './iframe-drag-suppression.ts'
 
 /** Route Web pages through the opaque-origin proxy. */
 function guestAccessToken(): string {
@@ -94,6 +95,7 @@ export class IframePresentation implements BrowserPresentation {
   private document: IframeDocument | undefined
   private rendered = false
   private readonly frameHistory = new GuestFrameHistory()
+  private readonly dragSuppression = new IframeDragSuppression()
   private loadId: number | undefined
   private documentId: string | undefined
   private loadedId: number | undefined
@@ -499,16 +501,19 @@ export class IframePresentation implements BrowserPresentation {
     this.invalidateGuest()
     this.element = undefined
     this.host = host
+    this.dragSuppression.start()
     window.addEventListener('message', this.receive)
     if (this.rendered) this.events.remounted()
     else this.render()
     return () => {
       if (this.host !== host) return
+      this.dragSuppression.stop()
       window.removeEventListener('message', this.receive)
       this.closeAutofillPort()
       this.invalidateGuest()
       this.element?.remove()
       this.element = undefined
+      this.dragSuppression.setFrame(undefined)
       this.host = undefined
     }
   }
@@ -526,12 +531,14 @@ export class IframePresentation implements BrowserPresentation {
   dispose(): void {
     if (this.owner !== undefined) discardCredentialCandidates(this.owner, this.pageId)
     this.sourceLifetime.abort()
+    this.dragSuppression.stop()
     window.removeEventListener('message', this.receive)
     this.closeAutofillPort()
     this.invalidateGuest()
     this.unregisterReference?.()
     this.element?.remove()
     this.element = undefined
+    this.dragSuppression.setFrame(undefined)
     this.host = undefined
     this.document = undefined
   }
@@ -592,6 +599,7 @@ export class IframePresentation implements BrowserPresentation {
     this.element = element
     this.rendered = true
     host.append(element)
+    this.dragSuppression.setFrame(element)
     const zoom = originDisplayPreference(current.target.url).zoom
     if (zoom !== 1) this.setZoomFactor(zoom)
   }
