@@ -114,6 +114,34 @@ test('the toolbar script parses as a classic script', () => {
   assert.doesNotThrow(() => new vm.Script(script))
 })
 
+test('measured overlay bounds grow without moving the page and clamp to the window', () => {
+  const start = hostSource.indexOf('export function layoutWindow(')
+  const end = hostSource.indexOf('\n}', start) + 2
+  const source = hostSource.slice(start, end).replace('export function layoutWindow(win: HostWindow): void', 'function layoutWindow(win)')
+  const context = vm.createContext({ TOOLBAR_HEIGHT: 64, TOOLBAR_OVERLAY_HEIGHT: 176, TOOLBAR_BANNER_HEIGHT: 24 })
+  vm.runInContext(source, context)
+  let toolbarBounds
+  let pageBounds
+  const win = {
+    window: { getContentSize: () => [900, 700] },
+    toolbarView: { setBounds: bounds => { toolbarBounds = bounds } },
+    views: new Map([['v1', { webContentsView: { setBounds: bounds => { pageBounds = bounds } } }]]),
+    toolbarOverlayOpen: true,
+    credentialBannerOpen: true,
+    toolbarContentHeight: 420,
+  }
+  context.layoutWindow(win)
+  assert.equal(toolbarBounds.height, 420, 'actual stack height replaces old fixed allowances')
+  assert.equal(pageBounds.y, 64, 'overlay changes never shift the website')
+  assert.equal(pageBounds.height, 636)
+  win.toolbarContentHeight = 900
+  context.layoutWindow(win)
+  assert.equal(toolbarBounds.height, 700, 'toolbar cannot exceed the host window')
+  win.toolbarContentHeight = 64
+  context.layoutWindow(win)
+  assert.equal(toolbarBounds.height, 64, 'closing the stack releases page input area')
+})
+
 test('the toolbar script wires up the controls the user interacts with', () => {
   // Behavioural guard: the bug's symptom was that NONE of these ran. Assert the
   // script still references each wiring point, so a future refactor cannot

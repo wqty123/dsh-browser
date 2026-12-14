@@ -51,6 +51,8 @@ export interface HostWindow {
   closeTimer: ReturnType<typeof setTimeout> | undefined
   /** Whether the autocomplete dropdown is temporarily overlaying the page. */
   toolbarOverlayOpen: boolean
+  /** Measured toolbar + stacked floating cards; page bounds never move. */
+  toolbarContentHeight?: number
   credentialBannerOpen?: boolean
   /** Recently closed restorable tab URLs, newest first. */
   closedTabs: string[]
@@ -395,6 +397,19 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
       }
       return
     }
+    case 'toolbar-resize': {
+      const height = payload.height
+      if (typeof height !== 'number' || !Number.isFinite(height)) return
+      win.toolbarContentHeight = Math.max(TOOLBAR_HEIGHT, Math.min(640, Math.ceil(height)))
+      if (win.toolbarContentHeight > TOOLBAR_HEIGHT && win.toolbarView !== undefined) {
+        try {
+          win.window.contentView.removeChildView(win.toolbarView)
+          win.window.contentView.addChildView(win.toolbarView)
+        } catch { /* window closing */ }
+      }
+      layoutWindow(win)
+      return
+    }
     case 'credential-banner-overlay': {
       const open = payload.open === true
       if (win.credentialBannerOpen !== open) {
@@ -556,7 +571,8 @@ export function layoutWindow(win: HostWindow): void {
     const size = win.window.getContentSize() ?? [0, 0]
     const width = size[0] ?? 0
     const height = size[1] ?? 0
-    try { win.toolbarView?.setBounds({ x: 0, y: 0, width, height: TOOLBAR_HEIGHT + (win.toolbarOverlayOpen ? TOOLBAR_OVERLAY_HEIGHT : 0) + (win.credentialBannerOpen ? TOOLBAR_BANNER_HEIGHT : 0) }) } catch { /* destroyed */ }
+    const toolbarHeight = win.toolbarContentHeight ?? (TOOLBAR_HEIGHT + (win.toolbarOverlayOpen ? TOOLBAR_OVERLAY_HEIGHT : 0) + (win.credentialBannerOpen ? TOOLBAR_BANNER_HEIGHT : 0))
+    try { win.toolbarView?.setBounds({ x: 0, y: 0, width, height: Math.min(height, toolbarHeight) }) } catch { /* destroyed */ }
     for (const v of win.views.values()) {
       try { v.webContentsView.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width, height: Math.max(0, height - TOOLBAR_HEIGHT) }) } catch { /* destroyed */ }
     }
@@ -635,6 +651,7 @@ export function createToolbar(win: HostWindow): WebContentsView | undefined {
         nodeIntegration: false,
       },
     })
+    view.setBackgroundColor('#00000000')
     void view.webContents.loadFile(join(TOOLBAR_DIR, 'toolbar.html')).catch(() => { /* toolbar loads async */ })
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     view.webContents.on('ipc-message', (_event, channel, ...args) => {
@@ -799,4 +816,3 @@ export function scheduleWindowClose(win: HostWindow): void {
     try { win.window.close() } catch { /* already gone */ }
   }, 250)
 }
-

@@ -37,6 +37,8 @@ export function createPanelSections({
 function DeliverySettings({ delivery, busy, onSave }) {
   const t = translateNow
   const [invalid, setInvalid] = useState(false)
+  const [onFail, setOnFail] = useState(delivery?.onFail ?? "keep-local")
+  useEffect(() => { setOnFail(delivery?.onFail ?? "keep-local") }, [delivery?.onFail])
   const toolPattern = /^[A-Za-z0-9_.-]+$/
   const submit = event => {
     event.preventDefault()
@@ -76,9 +78,12 @@ function DeliverySettings({ delivery, busy, onSave }) {
     h("fieldset", { key: "fields", disabled: busy, style: { border: 0, margin: 0, padding: 0, display: "grid", gap: "10px" } }, [
       field("tool", h("input", { key: "control", name: "tool", className: "dsh-bb-input", defaultValue: delivery?.tool ?? "", placeholder: "lark_drive_upload" })),
       field("args", h("textarea", { key: "control", name: "args", className: "dsh-bb-input", rows: 3, defaultValue: JSON.stringify(delivery?.args ?? { file_path: "{path}" }, null, 2) })),
-      field("onFail", h("select", { key: "control", name: "onFail", className: "dsh-bb-input", defaultValue: delivery?.onFail ?? "keep-local" }, [
-        h("option", { key: "keep", value: "keep-local" }, t("delivery.onFail.keep")),
-        h("option", { key: "stop", value: "stop" }, t("delivery.onFail.stop")),
+      field("onFail", h("span", { key: "control", className: "dsh-bb-delivery-failure" }, [
+        h("input", { key: "value", type: "hidden", name: "onFail", value: onFail }),
+        h(Dropdown, { key: "dropdown", label: t("delivery.onFail"), value: onFail, disabled: busy, onChange: setOnFail, options: [
+          { value: "keep-local", label: t("delivery.onFail.keep") },
+          { value: "stop", label: t("delivery.onFail.stop") },
+        ] }),
       ])),
       field("sites", h("textarea", { key: "control", name: "sites", className: "dsh-bb-input", rows: 3, defaultValue: Object.entries(delivery?.sites ?? {}).map(([host, tool]) => host + "=" + tool).join("\n") })),
       h("div", { key: "actions" }, h("button", { type: "submit", style: styles.button }, t("delivery.save"))),
@@ -183,6 +188,8 @@ function CredentialsSettings() {
   const [formOpen, setFormOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState("all")
+  const [passwordVisible, setPasswordVisible] = useState(false)
+  useEffect(() => { setPasswordVisible(false) }, [editing?.id, formOpen])
   const alive = useRef(true)
 
   const load = useCallback(() => {
@@ -308,7 +315,7 @@ function CredentialsSettings() {
   const pill = (name, label) => h("button", {
     key: name,
     type: "button",
-    style: { ...styles.button, padding: "2px 8px", fontSize: "12px", opacity: filter === name ? 1 : 0.72 },
+    style: { ...styles.button, ...styles.filterPill, ...(filter === name ? styles.filterSelected : {}) },
     "aria-pressed": filter === name,
     onClick: () => setFilter(name),
   }, `${label} ${counts[name]}`)
@@ -338,19 +345,19 @@ function CredentialsSettings() {
         flags.reused ? tt("passwords.audit.reused", "reused") : "",
         flags.insecureHttp ? tt("passwords.audit.insecureHttp", "HTTP") : "",
       ].filter(Boolean)
-      return h("div", { key: item.id, className: "dsh-bb-row", style: styles.row }, [
-        h("span", { key: "text", style: styles.label }, [
-          h("span", { key: "label" }, item.username),
+      return h("div", { key: item.id, className: "dsh-bb-row dsh-bb-vault-card", style: styles.row }, [
+        h("span", { key: "text", style: { ...styles.label, flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere", cursor: "default" } }, [
+          h("span", { key: "label", style: { fontWeight: 600, fontSize: "14px" } }, item.username),
           h("span", { key: "hint", style: styles.hint }, item.origin + (item.deletedAt ? ` · ${tt("passwords.deleted", "deleted")} ${item.deletedAt.slice(0, 10)}` : item.lastUsedAt ? " · " + item.lastUsedAt.slice(0, 10) : "")),
           warnings.length > 0 ? h("span", { key: "warnings", role: "status", style: styles.error }, warnings.join(" · ")) : null,
           filter === "totp" && item.hasTotp === true ? h(TotpCode, { key: "totp", item }) : null,
         ]),
-        h("span", { key: "actions", style: { display: "flex", gap: "6px" } }, item.deletedAt !== undefined ? [
+        h("span", { key: "actions", style: { display: "flex", gap: "6px", flexWrap: "wrap" } }, item.deletedAt !== undefined ? [
           h("button", { key: "restore", type: "button", style: styles.button, disabled: busy, onClick: () => credentialAction(item, "restore") }, tt("passwords.restore", "Restore")),
-          h("button", { key: "purge", type: "button", style: styles.button, disabled: busy, onClick: () => credentialAction(item, "purge", "passwords.confirmPurge") }, tt("passwords.purge", "Purge")),
+          h("button", { key: "purge", type: "button", className: "dsh-bb-danger", style: { ...styles.button, ...styles.dangerButton }, disabled: busy, onClick: () => credentialAction(item, "purge", "passwords.confirmPurge") }, tt("passwords.purge", "Purge")),
         ] : [
           h("button", { key: "edit", type: "button", style: styles.button, disabled: busy, onClick: () => { setEditing(item); setFormOpen(true) } }, t("passwords.edit")),
-          h("button", { key: "delete", type: "button", style: styles.button, disabled: busy, onClick: () => credentialAction(item, "remove", "passwords.confirmDelete") }, t("passwords.delete")),
+          h("button", { key: "delete", type: "button", className: "dsh-bb-danger", style: { ...styles.button, ...styles.dangerButton }, disabled: busy, onClick: () => credentialAction(item, "remove", "passwords.confirmDelete") }, t("passwords.delete")),
         ]),
       ])
     }),
@@ -361,8 +368,16 @@ function CredentialsSettings() {
         h("fieldset", { key: "fields", disabled: busy, style: { border: 0, margin: 0, padding: 0, display: "grid", gap: "10px" } }, [
           editing === null ? field("origin", h("input", { key: "control", name: "origin", className: "dsh-bb-input", required: true, placeholder: "https://example.com" })) : null,
           field("username", h("input", { key: "control", name: "username", className: "dsh-bb-input", required: true, defaultValue: editing?.username ?? "", autoComplete: "off" })),
-          field("password", h("span", { key: "control", style: { display: "flex", gap: "6px" } }, [
-            h("input", { key: "input", name: "password", type: "password", className: "dsh-bb-input", required: editing === null, autoComplete: "new-password", style: { flex: 1 } }),
+          field("password", h("span", { key: "control", className: "dsh-bb-password-controls" }, [
+            h("span", { key: "entry", className: "dsh-bb-password-entry" }, [
+              h("input", { key: "input", name: "password", type: passwordVisible ? "text" : "password", className: "dsh-bb-input", required: editing === null, autoComplete: "new-password" }),
+              h("button", { key: "visibility", type: "button", className: "dsh-bb-password-eye", "aria-label": passwordVisible ? tt("passwords.hide", "Hide password") : tt("passwords.show", "Show password"), "aria-pressed": passwordVisible, onClick: () => setPasswordVisible(value => !value) },
+                h("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, [
+                  h("path", { key: "outline", d: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" }),
+                  h("circle", { key: "pupil", cx: 12, cy: 12, r: 3 }),
+                  passwordVisible ? h("path", { key: "slash", d: "m3 3 18 18" }) : null,
+                ])),
+            ]),
             h("button", { key: "generate", type: "button", style: styles.button, onClick: generatePassword }, tt("passwords.generate", "Generate")),
           ])),
           field("totpSecret", h("input", { key: "control", name: "totpSecret", className: "dsh-bb-input", autoComplete: "off", placeholder: "Base32 or otpauth://totp/…" })),
