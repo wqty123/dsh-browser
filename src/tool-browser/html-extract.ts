@@ -54,6 +54,7 @@ const HEAD_TAGS = new Set(['base', 'basefont', 'bgsound', 'link', 'meta', 'nofra
 const IMPLIED_SCOPE_BOUNDARIES = new Set(['applet', 'caption', 'html', 'table', 'td', 'th', 'marquee', 'object', 'template', 'menu'])
 const P_CLOSING_TAGS = new Set(['address', 'article', 'aside', 'blockquote', 'center', 'details', 'dialog', 'dir', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'li', 'listing', 'main', 'menu', 'nav', 'ol', 'p', 'plaintext', 'pre', 'section', 'summary', 'table', 'ul', 'xmp'])
 const BLOCK_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'dl', 'blockquote', 'pre', 'table', 'figure', 'details', 'section', 'article', 'main', 'div', 'form', 'hr'])
+// Depth counts elements in the source tree; the document root is not counted.
 const MAX_DEPTH = 256
 const MAX_PARSE_DEPTH = MAX_DEPTH * 2
 
@@ -239,7 +240,7 @@ function parseHtml(html: string): HtmlNode {
     const current = stack[stack.length - 1]
     const depth = stack.length + uncappedDepth
     const leaf = selfClosing || VOID_TAGS.has(tag)
-    const emitted = uncappedDepth === 0 && !current.discard && (leaf || depth <= MAX_DEPTH)
+    const emitted = !current.discard && (leaf || (uncappedDepth === 0 && depth <= MAX_DEPTH))
     if (emitted) outputFrame(stack).node.children.push(node)
     const discard = current.discard || uncappedDepth > 0 || (!emitted && hiddenOrChrome(node))
     if (!leaf) {

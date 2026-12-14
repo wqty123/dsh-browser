@@ -192,6 +192,14 @@ test('html extraction keeps newline-wrapped safe links', () => {
   assert.match(out.cleanHtml, /href="https:\/\/example\.test\/some-/)
 })
 
+test('html extraction preserves flattened line breaks beyond the parser depth cap', () => {
+  const depth = 520
+  const html = `${'<div>'.repeat(depth)}<pre><code>one<br>two</code></pre>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html)
+  assert.equal(out.markdown, 'one\ntwo')
+  assert.match(out.cleanHtml, /<br>/)
+})
+
 test('html extraction keeps template markup from closing outer scope elements', () => {
   assert.equal(extractHtml('<head><title>T</title><template><p>inert</p></template><p>visible</p>').markdown, 'visible')
   const options = extractHtml('<select><option>one<template><option>inert</option></template><option>two</select>')
