@@ -205,10 +205,11 @@ function parseHtml(html: string): HtmlNode {
       children: [],
     }
     closeImpliedEndTags(stack, tag)
-    const depthExceeded = stack.length - 1 >= MAX_DEPTH
+    const depthExceeded = stack.length - 1 > MAX_DEPTH
+    const leaf = selfClosing || VOID_TAGS.has(tag)
     stack[stack.length - 1].children.push(node)
     cursor = end + 1
-    if (!selfClosing && !VOID_TAGS.has(tag) && !depthExceeded) stack.push(node)
+    if (!leaf && !depthExceeded) stack.push(node)
   }
   return root
 }
@@ -384,7 +385,7 @@ function escapeAttribute(value: string): string {
 }
 
 function safeUrl(value: string): boolean {
-  const trimmed = value.trim().replace(/[\x00-\x20]+/g, '').toLowerCase()
+  const trimmed = value.trim().replace(/[\x00-\x1f\x7f]+/g, '').toLowerCase()
   const scheme = /^([a-z][a-z0-9+.-]*):/.exec(trimmed)?.[1]
   return scheme === undefined || scheme === 'http' || scheme === 'https' || scheme === 'mailto' || scheme === 'tel'
 }

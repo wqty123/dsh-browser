@@ -752,6 +752,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
             const result = await browser.setValue(session, { target, value: spec.text }, exec.signal)
             readbackVerified = typeof result?.readbackVerified === 'boolean' ? result.readbackVerified : undefined
             stepOk = result?.readbackVerified !== false
+            dispatched = true
             detail = `${target.value} ← ${result?.sensitive === true ? `<${spec.text.length} characters, hidden>` : spec.text.slice(0, 40)}`
           } else if (kind === 'type') {
             const spec = value as { target?: unknown; text?: unknown }

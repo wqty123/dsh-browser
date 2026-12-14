@@ -77,6 +77,12 @@ test('html extraction decodes entities and resolves markdown links', () => {
   assert.match(out.markdown, /\[Guide\]\(https:\/\/example\.test\/guide\?q=1\)/)
 })
 
+test('html extraction preserves relative links containing spaces', () => {
+  const out = extractHtml('<a href="Chapter 1: Introduction.html">Chapter 1</a>', { baseUrl: 'https://example.test/docs/index.html' })
+  assert.match(out.markdown, /\[Chapter 1\]\(https:\/\/example\.test\/docs\/Chapter%201:%20Introduction\.html\)/)
+  assert.match(out.cleanHtml, /href="Chapter 1: Introduction\.html"/)
+})
+
 test('html extraction keeps invalid numeric character references as text', () => {
   const out = extractHtml('<p>before &#x110000; after</p>')
   assert.match(out.markdown, /before &#x110000; after/)
@@ -156,6 +162,13 @@ test('html extraction flattens deeply nested markup instead of overflowing the s
   const html = `${'<div>'.repeat(depth)}deep text${'</div>'.repeat(depth)}`
   const out = extractHtml(html)
   assert.match(out.markdown, /deep text/)
+})
+
+test('html extraction keeps content on the element at the depth boundary', () => {
+  const depth = 256
+  const html = `${'<div>'.repeat(depth)}<section id="boundary">boundary text <strong>nested text</strong></section>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html, { selector: '#boundary' })
+  assert.match(out.markdown, /boundary text nested text/)
 })
 
 test('html extraction keeps template markup from closing outer scope elements', () => {
