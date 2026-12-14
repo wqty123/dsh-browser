@@ -27,6 +27,7 @@ function guestFixture(id = 7) {
     sent.push({ method, params })
     if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame-1', loaderId: 'doc-1' } } }
     if (method === 'Page.createIsolatedWorld') return { executionContextId: nextContextId++ }
+    if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: `script-${sent.filter(row => row.method === method).length}` }
     if (method === 'Network.getRequestPostData') return { postData: 'custname=Alice' }
     return {}
   }
@@ -147,6 +148,71 @@ test('a fill message without a recent trusted input gesture never reaches chrome
   })
   await settle()
   assert.equal(scripts.length, 0)
+})
+
+test('a submission binding after did-start but before the CDP commit still reaches chrome', async () => {
+  const { contents, sent } = guestFixture()
+  const { shell, scripts } = shellFixture()
+  const autofill = createWebviewAutofill({ resolveShell: () => shell })
+  autofill.attach(contents)
+  contents.emit('dom-ready')
+  await settle()
+  const state = autofill._testing.guests.get('7')
+
+  contents.emit('did-start-navigation', {}, 'http://127.0.0.1/post', false, true)
+  contents.debugger.emit('message', {}, 'Runtime.bindingCalled', {
+    name: '__dshBrowserAutofill', executionContextId: 42,
+    payload: JSON.stringify({
+      token: state.token,
+      kind: 'profile-record',
+      entries: [
+        { kind: 'name', value: 'Alice Example' },
+        { kind: 'tel', value: '5550100123' },
+        { kind: 'email', value: 'alice@example.test' },
+      ],
+    }),
+  })
+  await settle()
+  assert.equal(scripts.length, 1)
+  assert.match(scripts[0], /profile-record/)
+  assert.match(scripts[0], /Alice Example/)
+
+  contents.debugger.emit('message', {}, 'Page.frameNavigated', { frame: { id: 'frame-2' } })
+  await settle()
+  const scriptsAdded = sent.filter(row => row.method === 'Page.addScriptToEvaluateOnNewDocument')
+  assert.equal(scriptsAdded.length, 2, 'rotation replaces the next-document isolated-world source')
+  assert.notEqual(scriptsAdded[0].params.source, scriptsAdded[1].params.source)
+  assert.equal(sent.some(row => row.method === 'Page.removeScriptToEvaluateOnNewDocument'), true)
+})
+
+test('async chrome replies drain without depending on console-message delivery', async () => {
+  const { contents, sent } = guestFixture()
+  const { shell, outbox } = shellFixture()
+  const autofill = createWebviewAutofill({ resolveShell: () => shell })
+  autofill.attach(contents)
+  contents.emit('dom-ready')
+  await settle()
+  const state = autofill._testing.guests.get('7')
+
+  contents.debugger.emit('message', {}, 'Runtime.bindingCalled', {
+    name: '__dshBrowserAutofill', executionContextId: 42,
+    payload: JSON.stringify({ token: state.token, kind: 'query', context: 'profile', profileKind: 'name', requestId: 9 }),
+  })
+  await settle()
+  const baseline = sent.filter(row => row.method === 'Runtime.evaluate').length
+  setTimeout(() => {
+    outbox.push([{ guestId: '7', token: state.token, message: { kind: 'profile', requestId: 9, entries: [{ id: 'name-1', value: 'Alice Example' }] } }])
+  }, 40)
+  const deadline = Date.now() + 2000
+  let delivered
+  while (Date.now() < deadline) {
+    delivered = sent.filter(row => row.method === 'Runtime.evaluate').at(-1)
+    if (delivered !== undefined && delivered.params.expression.includes('Alice Example')) break
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  assert.ok(delivered !== undefined && delivered.params.expression.includes('Alice Example'), 'the asynchronous outbox reply reached the isolated world')
+  assert.equal(delivered.params.contextId, 42)
+  assert.ok(sent.filter(row => row.method === 'Runtime.evaluate').length > baseline)
 })
 
 test('main-frame navigation rotates the token so stale replies cannot reach the next document', async () => {

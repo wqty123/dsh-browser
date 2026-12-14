@@ -285,6 +285,13 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         // below still precedes every caller-controlled navigation.
         await primeRenderer(view)
         view.webContents.debugger.on('message', (_event, method, params) => {
+          // Rotate on the CDP navigation event itself, not Electron's did-navigate:
+          // submission-time binding calls are emitted on this same ordered channel and
+          // must be validated before the next document's token replaces theirs.
+          const frame = (params as { frame?: { id?: unknown; parentId?: unknown } } | null)?.frame
+          if (method === 'Page.frameNavigated' && typeof frame?.id === 'string' && frame.parentId === undefined) {
+            autofill.rotateView(viewId, (cdpMethod, cdpParams) => view.webContents.debugger.sendCommand(cdpMethod, cdpParams))
+          }
           networkHistory.handleEvent(viewId, method, params)
           autofill.handleNetworkEvent(viewId, method, params, (cdpMethod, cdpParams) => view.webContents.debugger.sendCommand(cdpMethod, cdpParams))
           autofill.handleDebuggerEvent({ viewId, windowId: win.windowId, url: view.webContents.getURL() }, method, params)
@@ -319,7 +326,6 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         // changes (navigations, title updates).
         view.webContents.on('page-title-updated', () => { updateWindowTitle(win, viewId, undefined); syncToolbar(win) })
         view.webContents.on('did-navigate', () => {
-          autofill.rotateView(viewId, (method, params) => view.webContents.debugger.sendCommand(method, params))
           win.favicons.delete(viewId)
           // The renderer process was just replaced: mark the view so the next
           // show forces a fresh display surface (see showViewInWindow).

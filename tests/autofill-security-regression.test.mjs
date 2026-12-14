@@ -14,9 +14,10 @@ test('electron autofill uses an isolated world for binding, installation, evalua
   assert.match(host, /payload\.userGesture !== true \|\| !this\.consumeUserGesture/, 'fill requires the in-page trusted-gesture proof and chrome-observed input')
 })
 
-test('electron autofill tokens rotate on every main-frame navigation and user input is tracked', () => {
+test('electron autofill tokens rotate at every ordered main-frame CDP commit and user input is tracked', () => {
   const main = read('../src/browser-electron/host-main.ts')
-  assert.match(main, /did-navigate', \(\) => \{\s*autofill\.rotateView/)
+  assert.match(main, /method === 'Page\.frameNavigated'[\s\S]{0,300}autofill\.rotateView/)
+  assert.doesNotMatch(main, /did-navigate', \(\) => \{\s*autofill\.rotateView/, 'out-of-band Electron navigation events must not invalidate pre-commit binding calls')
   assert.ok(main.includes("input-event") && main.includes('autofill.noteUserGesture(viewId)'))
   assert.ok(main.includes("before-input-event"))
   const host = read('../src/browser-electron/autofill-host.ts')
