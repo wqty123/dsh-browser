@@ -40,7 +40,7 @@ function runtimeClasses(timerApi = { setTimeout, clearTimeout }) {
     electronApp: { isPackaged: false, on: () => {}, once: () => {}, off: () => {}, exit: () => {} },
     electronIpcMain: { handle: () => {}, removeHandler: () => {} },
     electronSession: { fromPartition: () => ({ cookies: {}, setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, setDevicePermissionHandler: () => {}, setDisplayMediaRequestHandler: () => {}, on: () => {}, webRequest: { onBeforeRequest: () => {} } }) },
-    ElectronView: class {},
+    ElectronView: class { addChildView() {} },
     ElectronWebContentsView: class {},
     execFile: () => {},
     createHash,
@@ -361,4 +361,88 @@ test('a native command timeout does not free the page queue before its effect se
   for (let index = 0; index < 6; index++) await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(sent, ['Runtime.evaluate', 'Page.getFrameTree'])
   await probe
+})
+
+test('an autofill arm on a new native view primes the renderer before its first CDP command', async () => {
+  const DesktopNativeViews = nativeViewsClass()
+  const service = new DesktopNativeViews(() => undefined, {})
+  const renderer = { isDestroyed: () => false, send: () => {} }
+  let finishPrime
+  const loaded = []
+  const sent = []
+  const contents = new EventEmitter()
+  contents.isDestroyed = () => false
+  contents.getURL = () => ''
+  contents.getTitle = () => ''
+  contents.loadURL = url => {
+    loaded.push(url)
+    return new Promise(resolve => { finishPrime = () => resolve() })
+  }
+  contents.debugger = new EventEmitter()
+  contents.debugger.isAttached = () => true
+  contents.debugger.attach = () => {}
+  contents.debugger.sendCommand = method => {
+    sent.push(method)
+    return Promise.resolve({})
+  }
+  const view = { webContents: contents }
+
+  const { lease } = service.install(renderer, 'scope', 'workspace', 'reservation', view, true)
+  const native = service.views.get(lease)
+  assert.deepEqual(loaded, ['about:blank'])
+
+  const command = service.armAutofill(native, { source: '(() => {})()', token: 'token', maxWaitMs: 1000 })
+  for (let index = 0; index < 4; index++) await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(sent, [])
+
+  finishPrime()
+  await command
+  assert.equal(sent[0], 'Page.enable')
+  clearTimeout(native.documentTimer)
+  clearTimeout(native.autofill?.timer)
+})
+
+test('renderer priming does not leave about:blank in native sidebar history', async () => {
+  const DesktopNativeViews = nativeViewsClass()
+  const service = new DesktopNativeViews(() => undefined, { reconcilePersistent: async () => {} })
+  const renderer = { isDestroyed: () => false, send: () => {} }
+  let url = ''
+  const entries = []
+  const contents = new EventEmitter()
+  contents.isDestroyed = () => false
+  contents.getURL = () => url
+  contents.getTitle = () => ''
+  contents.loadURL = target => {
+    url = target
+    entries.push({ url: target })
+    return Promise.resolve()
+  }
+  contents.navigationHistory = {
+    length: () => entries.length,
+    getEntryAtIndex: index => entries[index],
+    removeEntryAtIndex: index => { entries.splice(index, 1); return true },
+  }
+  contents.debugger = new EventEmitter()
+  contents.debugger.isAttached = () => true
+  contents.debugger.attach = () => {}
+  contents.debugger.sendCommand = method => {
+    if (method === 'Page.getFrameTree') return Promise.resolve({ frameTree: { frame: { id: 'frame', loaderId: 'document', url } } })
+    return Promise.resolve({})
+  }
+  const view = { webContents: contents }
+
+  const { lease } = service.install(renderer, 'scope', 'workspace', 'reservation', view, true)
+  const native = service.views.get(lease)
+  for (let index = 0; index < 4; index++) await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(entries.map(entry => entry.url), ['about:blank'])
+
+  url = 'https://example.test/'
+  entries.push({ url })
+  contents.emit('did-navigate')
+  for (let index = 0; index < 8; index++) await new Promise(resolve => setImmediate(resolve))
+
+  assert.deepEqual(entries.map(entry => entry.url), ['https://example.test/'])
+  assert.equal(native.primedBlankHistory, false)
+  assert.equal(native.state.stage, 'document')
+  clearTimeout(native.documentTimer)
 })

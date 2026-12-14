@@ -611,6 +611,35 @@ const documentIndependentMethods = new Set([
 ]);
 const AUTOFILL_WORLD = "dsh-browser-autofill";
 const AUTOFILL_GESTURE_WINDOW_MS = 2000;
+const RENDERER_PRIME_TIMEOUT_MS = 3000;
+
+/** CDP commands sent before the first renderer exists can never settle. */
+async function primeRenderer(view) {
+	let timer;
+	try {
+		await Promise.race([
+			view.webContents.loadURL("about:blank"),
+			new Promise((_resolve, reject) => {
+				timer = setTimeout(() => reject(new Error("renderer prime timeout")), RENDERER_PRIME_TIMEOUT_MS);
+			})
+		]);
+	} catch (_error) {
+		// A caller-controlled navigation can still create the renderer.
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+function discardPrimedBlankHistory(view) {
+	const history = view.webContents.navigationHistory;
+	if (history === void 0 || typeof history.getEntryAtIndex !== "function" || typeof history.removeEntryAtIndex !== "function") return;
+	try {
+		const length = typeof history.length === "function" ? history.length() : Number(history.length);
+		if (length > 1 && history.getEntryAtIndex(0)?.url === "about:blank") history.removeEntryAtIndex(0);
+	} catch (_error) {
+		// History cleanup is best effort; a host without editable history keeps the entry.
+	}
+}
 
 function credentialCaptureScript(token) {
   const encoded = JSON.stringify(token);
@@ -982,9 +1011,9 @@ var DesktopNativeViews = class {
 			this.policy.release(renderer, reservation.lease).catch((error) => console.error(error));
 			return refuse("BROWSER_NATIVE_SURFACE_UNAVAILABLE");
 		}
-		return this.install(renderer, address.wire, workspace, reservation.lease, view);
+		return this.install(renderer, address.wire, workspace, reservation.lease, view, true);
 	}
-	install(renderer, scope, workspace, reservation, view) {
+	install(renderer, scope, workspace, reservation, view, prime = false) {
 		const lease = randomUUID();
 		const generation = randomUUID();
 		const native = {
@@ -1028,6 +1057,10 @@ var DesktopNativeViews = class {
 			}
 		});
 		const committed = () => {
+			if (native.primedBlankHistory === true && view.webContents.getURL() !== "about:blank") {
+				discardPrimedBlankHistory(view);
+				native.primedBlankHistory = false;
+			}
 			const generation = native.generation;
 			this.send(native, "Page.getFrameTree").then(async (value) => {
 				await this.policy.reconcilePersistent().catch(() => {
@@ -1073,6 +1106,10 @@ var DesktopNativeViews = class {
 			}
 			this.detach(native);
 		});
+		if (prime === true && view.webContents.getURL() === "") {
+			native.primedBlankHistory = true;
+			native.rendererPrime = primeRenderer(view);
+		}
 		return { lease };
 	}
 	registerChildOwner(renderer, parent, slotId) {
@@ -1553,6 +1590,7 @@ var DesktopNativeViews = class {
 		const execute = async () => {
 			if (![...this.views.values()].includes(native) || native.view.webContents.isDestroyed()) return refuse("BROWSER_GUEST_CLOSED");
 			if (expectedGeneration !== void 0 && (native.generation !== expectedGeneration || native.state.stage !== "document")) return refuse("BROWSER_DOCUMENT_UNACKNOWLEDGED");
+			if (native.rendererPrime !== undefined) await native.rendererPrime;
 			const debugger_ = native.view.webContents.debugger;
 			if (!debugger_.isAttached()) debugger_.attach("1.3");
 			const running = debugger_.sendCommand(method, params);

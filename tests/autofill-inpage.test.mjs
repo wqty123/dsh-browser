@@ -558,6 +558,9 @@ test('profile field classification covers autocomplete, input types, and English
     + '<input id="recipient" name="email" aria-label="Message recipient email address">'
     + '<input id="usernameguide" name="username" aria-label="Username (first name + last initial)">'
     + '<input id="full-name" name="user.name">'
+    + '<input id="field-cust" name="custname">'
+    + '<input id="field-customer" name="customername">'
+    + '<input id="customer-name" name="username">'
     + '<input id="address" autocomplete="address-line1" placeholder="Mailing address">'
     + '<input id="cc" type="tel" autocomplete="cc-number">'
     + '<input id="otp" type="tel" autocomplete="one-time-code">'
@@ -566,7 +569,7 @@ test('profile field classification covers autocomplete, input types, and English
   t.after(() => { server.close(); server.closeAllConnections?.() })
   await page.navigate(`http://127.0.0.1:${server.address().port}/`)
   await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
-  const expected = { email: 'email', zhmail: 'email', mail: 'email', camel: 'email', loweremail: 'email', upperemail: 'email', leadingemail: 'email', useremail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username', usernamecamel: 'username', loginname: 'username', holder: 'name', firstname: 'name', recipient: 'email', usernameguide: 'username', 'full-name': 'name' }
+  const expected = { email: 'email', zhmail: 'email', mail: 'email', camel: 'email', loweremail: 'email', upperemail: 'email', leadingemail: 'email', useremail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username', usernamecamel: 'username', loginname: 'username', holder: 'name', firstname: 'name', recipient: 'email', usernameguide: 'username', 'full-name': 'name', 'field-cust': 'name', 'field-customer': 'name', 'customer-name': 'username' }
   for (const [id, kind] of Object.entries(expected)) {
     await page.evaluate(`document.querySelector('#${id}').focus()`)
     await new Promise(resolve => setTimeout(resolve, 30))
@@ -650,9 +653,9 @@ test('form submission records only allowed non-sensitive profile values', { skip
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const page = await chromiumPage(t)
   const html = '<form id="contact" method="post" action="/save" onsubmit="return false">'
-    + '<input id="email" type="email">'
-    + '<input id="name" autocomplete="name">'
-    + '<input id="phone" autocomplete="tel">'
+    + '<input name="custemail" type="email">'
+    + '<input name="custname">'
+    + '<input name="custtel">'
     + '<input id="otp" type="tel" autocomplete="one-time-code">'
     + '<input id="card" type="tel" autocomplete="cc-number">'
     + '<input id="cvv" type="tel" maxlength="4">'
@@ -671,9 +674,9 @@ test('form submission records only allowed non-sensitive profile values', { skip
     await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`)
     await page.command('Input.insertText', { text })
   }
-  await type('#email', 'person@example.test')
-  await type('#name', 'Alice Example')
-  await type('#phone', '+1 555 0100')
+  await type('[name=custemail]', 'person@example.test')
+  await type('[name=custname]', 'Alice Example')
+  await type('[name=custtel]', '+1 555 0100')
   await type('#otp', '123456')
   await type('#card', '4111111111111111')
   await type('#cvv', '123')
