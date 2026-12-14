@@ -117,6 +117,13 @@ function decisionForCapabilities(feature: BrowserFeature, inventory: CapabilityI
     userAction = undefined
   }
 
+  if (feature.id.startsWith('sidebar.') && status === 'unavailable' && (inventory.host.kind === 'web' || inventory.host.kind === 'none')) {
+    reasonCode = 'native-sidebar-host-not-applicable'
+    messageKey = 'compat.status.unavailable'
+    userAction = undefined
+    rows = [...rows, evidence('decision-compiler', 'verified', `host kind ${inventory.host.kind} has no native desktop sidebar surface`)]
+  }
+
   return {
     schema: COMPAT_SCHEMA,
     feature: feature.id,

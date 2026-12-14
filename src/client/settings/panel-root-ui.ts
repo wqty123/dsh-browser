@@ -142,12 +142,17 @@ export function createPanelRoot({
         setReport(nextReport)
         setError("")
         // Deliberate policy gates (reasonCode `<gate>-gate-off`) are user intent from the
-        // Permissions settings, and an unknown capability means the host has not proven support
-        // either way; neither is a host health problem. They stay visible in the detailed report
+        // Permissions settings, an unknown capability means the host has not proven support
+        // either way, and native-sidebar rows on a web/no-sidebar host are structurally
+        // inapplicable; none is a host health problem. They stay visible in the detailed report
         // below but never count as health issues that auto-expand the banner.
+        const hostKind = nextReport?.host?.kind
+        const inapplicableNativeSidebar = decision => decision.reasonCode === "native-sidebar-host-not-applicable"
+          || ((hostKind === "web" || hostKind === "none") && decision.feature.startsWith("sidebar."))
         const issues = (nextReport?.decisions ?? []).filter(decision => decision.status !== "available"
           && decision.status !== "unknown"
           && decision.reasonCode !== "carrier-capability-unknown"
+          && !inapplicableNativeSidebar(decision)
           && !/-gate-off$/.test(decision.reasonCode ?? "")).length
         onSummary?.({ unsupported: false, issues, error: "" })
       } catch (failure) {

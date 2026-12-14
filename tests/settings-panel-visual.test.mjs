@@ -283,6 +283,7 @@ visualTest('settings panel: extension installer, tab keyboard navigation, policy
   const react = await reactBundle()
   const panel = settingsPanelBundle()
   let compatDecisions = []
+  let compatHostKind = 'official-supported'
   let browserChannel = 'chrome'
   let systemProfile = 'user'
   const server = createServer((request, response) => {
@@ -301,7 +302,7 @@ visualTest('settings panel: extension installer, tab keyboard navigation, policy
     if (url.pathname === '/boot.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(BOOT); return }
     if (url.pathname === SETTINGS_ROUTE) return json({ ok: true, settings: { ...DEFAULT_SETTINGS, browser: { ...DEFAULT_SETTINGS.browser, channel: browserChannel, systemProfile } }, path: '/tmp/settings.json' })
     if (url.pathname === RUNTIME_STATUS_ROUTE) return json({ ok: true, runtime: { channel: browserChannel, carrier: browserChannel, readiness: 'ready', electron: { state: 'ready' }, bridge: { present: true, state: 'installed', running: true }, canProvision: false, extension: { browser: browserChannel, profile: systemProfile, connectionId: 'c1', state: 'connected' } } })
-    if (url.pathname === COMPAT_REPORT_ROUTE) return json({ ok: true, report: { generatedAt: '2026-01-01T00:00:00.000Z', decisions: compatDecisions } })
+    if (url.pathname === COMPAT_REPORT_ROUTE) return json({ ok: true, report: { generatedAt: '2026-01-01T00:00:00.000Z', host: { kind: compatHostKind }, decisions: compatDecisions } })
     if (url.pathname === CREDENTIALS_ROUTE) return json({ ok: true, credentials: [], protection: { mode: 'unavailable', available: false } })
     if (url.pathname === COOKIE_STATUS_ROUTE) return json({ ok: true, status: {}, assessment: {} })
     if (url.pathname === REFERENCE_LIST_ROUTE) return json({ ok: true, references: [] })
@@ -338,17 +339,29 @@ visualTest('settings panel: extension installer, tab keyboard navigation, policy
     assert.equal(await page.evaluate(`[...document.querySelectorAll('.dsh-bb-health-body')].some(el => el.textContent.includes(${JSON.stringify(feature)}))`), true, `${feature} still renders in the detailed compatibility report`)
   }
 
-  // DSH sidebar is not a personal browser profile, so its health details never offer the
-  // Chrome/Edge extension installer.
+  // DSH Web's expected iframe sidebar has no native desktop sidebar surface. Those rows stay in
+  // Compatibility details, but they are structurally inapplicable rather than health failures.
   browserChannel = 'sidebar'
   systemProfile = 'plugin'
+  compatHostKind = 'web'
+  compatDecisions = ['sidebar.acquire', 'sidebar.nativeViews', 'sidebar.childTabs'].map(feature => ({
+    feature,
+    status: 'unavailable',
+    reasonCode: 'native-sidebar-host-not-applicable',
+    messageKey: 'compat.status.unavailable',
+    evidence: [],
+  }))
   await page.navigate(`${origin}/?sidebar`)
-  await page.evaluate(`window.dshDesktop = { platform: 'linux' }; window.visualMount('en')`)
+  await page.evaluate(`delete window.dshDesktop; window.visualMount('en')`)
   await settle(8)
-  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-health')?.getAttribute('data-tone')`), 'ok', 'sidebar default install stays healthy with unknown compatibility rows')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-health')?.getAttribute('data-tone')`), 'ok', 'web sidebar install stays healthy with inapplicable native rows')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-health-body') === null`), true, 'banner does not auto-expand for inapplicable native rows')
   await page.evaluate(`document.querySelector('.dsh-bb-health-toggle').click()`)
   await settle()
   assert.equal(await page.evaluate(`[...document.querySelectorAll('.dsh-bb-health-body button')].some(b => b.textContent.includes('Install extension') || b.textContent.includes('extension'))`), false, 'sidebar mode hides the install extension control')
+  for (const feature of ['sidebar.acquire', 'sidebar.nativeViews', 'sidebar.childTabs']) {
+    assert.equal(await page.evaluate(`[...document.querySelectorAll('.dsh-bb-health-body')].some(el => el.textContent.includes(${JSON.stringify(feature)}))`), true, `${feature} still renders in the detailed compatibility report`)
+  }
 
   browserChannel = 'chrome'
   systemProfile = 'user'
@@ -389,8 +402,12 @@ visualTest('settings panel: extension installer, tab keyboard navigation, policy
   }
   assert.equal(await page.evaluate(`${copyButton}.textContent.trim()`), 'Copied', 'a resolved clipboard write shows the Copied confirmation')
 
-  // A genuine host problem (not a policy gate) still counts as a health issue.
-  compatDecisions = [{ feature: 'browser.execute', status: 'unavailable', reasonCode: 'execute-gate-off', messageKey: 'compat.error.executeDisabled', evidence: [] }, { feature: 'panel.sidebar', status: 'unavailable', reasonCode: 'carrier-capability-unavailable', messageKey: 'compat.error.carrierCapability', evidence: [] }]
+  // A genuine desktop native-sidebar failure (not a policy gate or web-only absence) still counts.
+  compatHostKind = 'official-supported'
+  compatDecisions = [
+    { feature: 'browser.execute', status: 'unavailable', reasonCode: 'execute-gate-off', messageKey: 'compat.error.executeDisabled', evidence: [] },
+    { feature: 'sidebar.nativeViews', status: 'unavailable', reasonCode: 'native-surface-unavailable', messageKey: 'compat.error.nativeSurfaceUnavailable', evidence: [] },
+  ]
   await page.navigate(`${origin}/?again`)
   await page.evaluate(`window.dshDesktop = { platform: 'linux' }; window.visualMount('en')`)
   await settle(8)

@@ -831,6 +831,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
             : 'bundled',
           fallbackReason: () => adoptedCarrier instanceof PreferredBrowserViewHost ? adoptedCarrier.fallbackReason : undefined,
           systemConnection: () => adoptedCarrier instanceof PreferredBrowserViewHost ? adoptedCarrier.fallback.connectionStatus?.() : adoptedCarrier instanceof SystemBrowserViewHost ? adoptedCarrier.connectionStatus() : undefined,
+          webSidebar: () => process.versions.electron === undefined && runningTauriRuntime() === undefined,
           hasBinary: hasElectronRuntime,
           provision: provisionSnapshot,
           bridgeError: () => DesktopBridgeViewHost.compatibilityError(),
@@ -906,7 +907,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
             pluginVersion: PLUGIN_VERSION,
             collect: options => collectCompatibilityFacts({
               ...options,
-              ...process.versions.electron === undefined ? {
+              ...process.versions.electron === undefined && runningTauriRuntime() === undefined ? {
                 web: true,
                 webPanelPresent: true,
                 webPatchable: (() => {
