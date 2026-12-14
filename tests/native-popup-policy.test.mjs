@@ -23,6 +23,7 @@ test('bridge blocks native windows for existing and future webview guests', () =
   const onGuestCreated = vm.runInNewContext(`(_event, contents) => {${match[1]}\n}`, {
     applySidebarGuestProxy(contents) { configured.push(contents) },
     attachProxyFallback(contents) { fallbacks.push(contents) },
+    webviewAutofill: { attach() {} },
   })
   for (const type of ['webview', 'window']) {
     let handler

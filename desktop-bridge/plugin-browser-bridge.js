@@ -30,6 +30,7 @@ import { app, net, webContents } from 'electron'
 import { downloadWithElectronNetwork } from './download-electron-network.mjs'
 import { sidebarProxyConfig, parseSystemProxy, normalizeGuestUserAgent, shouldFallbackToSystemProxy, DEFAULT_SIDEBAR_PROXY_BYPASS } from './guest-proxy.mjs'
 import { nativeGuestRegistry } from './native-guests.mjs'
+import { createWebviewAutofill } from './webview-autofill.mjs'
 
 /**
  * The conversation's sidebar panel exists but the shell is not displaying that conversation, so no
@@ -1237,6 +1238,7 @@ export function stop() {
   try { current.server.close() } catch { /* already closed */ }
   try { current.application.off('will-quit', current.onQuit) } catch { /* ignore */ }
   try { current.application.off('web-contents-created', current.onGuestCreated) } catch { /* ignore */ }
+  try { current.webviewAutofill?.stop() } catch { /* ignore */ }
   try {
     const file = endpointFile(current.api?.dshHome)
     const endpoint = JSON.parse(readFileSync(file, 'utf8'))
@@ -1255,6 +1257,7 @@ export function start(api) {
     else stop()
   }
   const application = api?.app ?? app
+  const webviewAutofill = createWebviewAutofill({ resolveShell })
   // Sidebar guests are created by the shell at any time (including after a
   // bridge reload), so configure both the existing guests and every future one.
   // Default policy is direct, which is fast but useless on a machine whose
@@ -1302,6 +1305,7 @@ export function start(api) {
 
   const onGuestCreated = (_event, contents) => {
     if (contents.getType() === 'webview') contents.setWindowOpenHandler?.(() => ({ action: 'deny' }))
+    webviewAutofill.attach(contents)
     void applySidebarGuestProxy(contents)
     attachProxyFallback(contents)
   }
@@ -1436,6 +1440,6 @@ export function start(api) {
   keepalive.unref?.()
   const onQuit = () => stop()
   application.on('will-quit', onQuit)
-  globalThis[ACTIVE] = { server, keepalive, onQuit, onGuestCreated, stop, api, application, token, sockets }
+  globalThis[ACTIVE] = { server, keepalive, onQuit, onGuestCreated, stop, api, application, token, sockets, webviewAutofill }
   return server
 }

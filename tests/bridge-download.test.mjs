@@ -28,7 +28,7 @@ source = source.replace(/import \{([^}]+)\} from ['"]electron['"]/, 'const {$1} 
 source = source.replace(/^start\(\)$/m, '').replace(/^main\(\)$/m, '')
 source += '\nexport { downloadGuest };\n'
 writeFileSync(join(directory, 'bridge.mjs'), source)
-for (const name of ['guest-proxy.mjs', 'native-guests.mjs', 'download-commit.mjs', 'download-electron-network.mjs']) {
+for (const name of ['guest-proxy.mjs', 'native-guests.mjs', 'download-commit.mjs', 'download-electron-network.mjs', 'webview-autofill.mjs', 'autofill-inpage-source.mjs']) {
   writeFileSync(join(directory, name), readFileSync(new URL(`../desktop-bridge/${name}`, import.meta.url)))
 }
 const { downloadGuest } = await import(pathToFileURL(join(directory, 'bridge.mjs')))
