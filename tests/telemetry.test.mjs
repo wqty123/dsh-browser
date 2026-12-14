@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -29,24 +29,41 @@ function input(overrides = {}) {
 }
 
 function memoryDb() {
-  const rows = []
+  const windows = []
+  const reports = []
+  const statements = []
   return {
-    rows,
+    windows,
+    reports,
+    statements,
     prepare(sql) {
       return {
         bind(...args) {
           return {
             async run() {
-              if (sql.startsWith('INSERT OR IGNORE INTO upload_windows') && !rows.some(row => row.ip === args[0] && row.windowStart === args[1])) rows.push({ ip: args[0], windowStart: args[1], count: 0 })
+              statements.push({ sql, args })
               let changes = 0
-              if (sql.startsWith('UPDATE upload_windows')) {
-                for (const row of rows) if (row.ip === args[0] && row.windowStart === args[1] && row.count < args[2]) { row.count += 1; changes = 1 }
+              if (sql.startsWith('INSERT OR IGNORE INTO upload_windows') && !windows.some(row => row.ip === args[0] && row.windowStart === args[1])) {
+                windows.push({ ip: args[0], windowStart: args[1], count: 0 })
+                changes = 1
               }
-              if (sql.startsWith('INSERT INTO telemetry_reports')) rows.push({ reportId: args[0], payload: args[8] })
+              if (sql.startsWith('UPDATE upload_windows')) {
+                for (const row of windows) if (row.ip === args[0] && row.windowStart === args[1] && row.count < args[2]) { row.count += 1; changes = 1 }
+              }
+              if (sql.startsWith('DELETE FROM upload_windows')) {
+                for (let index = windows.length - 1; index >= 0; index -= 1) if (windows[index].windowStart < args[0]) windows.splice(index, 1)
+              }
+              if (sql.startsWith('INSERT INTO telemetry_reports')) {
+                reports.push({ reportId: args[0], receivedAt: args[1], payload: args[8] })
+                changes = 1
+              }
+              if (sql.startsWith('DELETE FROM telemetry_reports')) {
+                for (let index = reports.length - 1; index >= 0; index -= 1) if (reports[index].receivedAt < args[0]) reports.splice(index, 1)
+              }
               return { meta: { changes } }
             },
             async first() {
-              if (sql.startsWith('SELECT count FROM upload_windows')) return rows.find(row => row.ip === args[0] && row.windowStart === args[1])
+              if (sql.startsWith('SELECT count FROM upload_windows')) return windows.find(row => row.ip === args[0] && row.windowStart === args[1])
               return undefined
             },
           }
@@ -381,6 +398,62 @@ test('preview exposes the exact payload and clear requires a direct local reques
   assert.equal(store.files().length, 0)
 })
 
+function snapshot() {
+  const store = new TelemetryStore(root())
+  store.append(input())
+  return buildTelemetrySnapshot(7, store, true)
+}
+
+test('worker validates JSON and schema in memory before touching D1 rate limits', async () => {
+  for (const body of ['{not-json', JSON.stringify({ schema: 'dsh-browser.telemetry-snapshot/v1', extraUrl: 'https://secret.example' })]) {
+    const db = memoryDb()
+    const response = await worker.fetch(new Request('https://worker.test/v1/report', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.20' },
+      body,
+    }), { TELEMETRY_DB: db })
+    assert.equal(response.status, 400)
+    assert.equal(db.statements.length, 0, 'malformed scan traffic returns before any D1 read or write')
+  }
+})
+
+test('worker enforces the global hourly circuit breaker', async t => {
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-12T08:00:00.000Z') })
+  t.after(() => mock.timers.reset())
+  const db = memoryDb()
+  const windowStart = Math.floor(Date.now() / (60 * 60 * 1000)) * 60 * 60 * 1000
+  db.windows.push({ ip: '__global__', windowStart, count: 500 })
+  const response = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.21' },
+    body: JSON.stringify(snapshot()),
+  }), { TELEMETRY_DB: db })
+  assert.equal(response.status, 503)
+  assert.deepEqual(await response.json(), { ok: false, error: 'global-rate-limited' })
+  assert.equal(db.reports.length, 0)
+  assert.equal(db.windows.find(row => row.ip === '__global__').count, 500)
+})
+
+test('worker deletes reports older than ninety days after storing a valid report', async t => {
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-12T08:00:00.000Z') })
+  t.after(() => mock.timers.reset())
+  const db = memoryDb()
+  db.reports.push(
+    { reportId: 'old', receivedAt: '2026-09-01T00:00:00.000Z', payload: '{}' },
+    { reportId: 'recent', receivedAt: '2026-11-01T00:00:00.000Z', payload: '{}' },
+  )
+  const response = await worker.fetch(new Request('https://worker.test/v1/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.22' },
+    body: JSON.stringify(snapshot()),
+  }), { TELEMETRY_DB: db })
+  assert.equal(response.status, 200)
+  assert.equal(db.reports.some(row => row.reportId === 'old'), false)
+  assert.equal(db.reports.some(row => row.reportId === 'recent'), true)
+  assert.equal(db.reports.length, 2)
+  assert.equal(db.statements.some(row => row.sql.startsWith('DELETE FROM telemetry_reports')), true)
+})
+
 test('worker accepts only the strict schema and rejects unknown keys or oversized payloads', async () => {
   const directory = root()
   const store = new TelemetryStore(directory)
@@ -394,7 +467,7 @@ test('worker accepts only the strict schema and rejects unknown keys or oversize
   }), { TELEMETRY_DB: db })
   assert.equal(accepted.status, 200)
   assert.equal((await accepted.json()).ok, true)
-  assert.equal(db.rows.some(row => row.ip === '203.0.113.10'), false, 'rate-limit state does not store a raw IP')
+  assert.equal(db.windows.some(row => row.ip === '203.0.113.10'), false, 'rate-limit state does not store a raw IP')
 
   const wrongContentType = await worker.fetch(new Request('https://worker.test/v1/report', {
     method: 'POST',
