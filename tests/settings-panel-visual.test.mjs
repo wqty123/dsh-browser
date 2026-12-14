@@ -200,6 +200,19 @@ visualTest('settings panel visual matrix renders every supported locale without 
   await page.navigate(`${origin}/`)
   await page.evaluate(`window.visualMount('en')`)
   await page.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: false })
+  assert.equal(await page.evaluate(`document.querySelectorAll('[role=tab]').length`), 4, '4-tab segmented bar renders')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-health')?.getAttribute('data-tone')`), 'ok', 'unified Health Banner collapses in healthy state')
+  await page.evaluate(`document.querySelector('[data-tab="permissions"]').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+  await page.evaluate(`document.querySelector('[data-preset="developer"]').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-inline-confirm') !== null`), true, 'preset switch uses inline confirmation bar')
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('input[type=text]')].every(input => input.classList.contains('dsh-bb-input'))`), true, 'all text inputs in Permissions use dsh-bb-input')
+  await page.evaluate(`document.querySelector('[data-tab="passwords"]').click()`)
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (await page.evaluate(`document.querySelector('.dsh-bb-vault-card') !== null`)) break
+    await page.evaluate('new Promise(resolve => setTimeout(resolve, 20))')
+  }
   const vault = await page.evaluate(`(() => {
     const pill = [...document.querySelectorAll('button[aria-pressed]')].find(b => b.textContent.startsWith('All'));
     const danger = document.querySelector('.dsh-bb-danger');
@@ -224,7 +237,11 @@ visualTest('settings panel visual matrix renders every supported locale without 
   await page.evaluate(`[...document.querySelectorAll('button[aria-pressed]')].find(b => b.textContent.startsWith('Deleted')).click()`)
   await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
   assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-vault-card').textContent.includes('Restore') && document.querySelector('.dsh-bb-danger').textContent === 'Purge'`), true)
+  await page.evaluate(`document.querySelector('[data-tab="advanced"]').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
   assert.equal(await page.evaluate(`document.querySelectorAll('select').length`), 0)
+  assert.equal(await page.evaluate(`document.querySelector('input[type=url]')?.classList.contains('dsh-bb-input')`), true, 'telemetry uploadEndpoint uses dsh-bb-input')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-path-code')?.textContent`), '/tmp/settings.json', 'config path renders in monospace copy box')
   await page.evaluate(`document.querySelector('.dsh-bb-delivery-failure button').click()`)
   await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
   assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-delivery-failure [role=listbox]') !== null`), true)
@@ -252,4 +269,5 @@ visualTest('settings panel visual matrix renders every supported locale without 
   await page.evaluate(`document.querySelector('input[name=onFail]').closest('form').requestSubmit()`)
   for (let attempt = 0; attempt < 20 && savedDelivery === undefined; attempt += 1) await page.evaluate('new Promise(resolve => setTimeout(resolve, 20))')
   assert.equal(savedDelivery?.onFail, 'stop', 'custom Dropdown preserves the form submission value')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-toast')?.getAttribute('data-state')`), 'saved', 'floating save toast appears after saving')
 })
