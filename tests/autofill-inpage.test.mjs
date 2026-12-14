@@ -623,3 +623,26 @@ test('javascript form submissions record profile values after network confirmati
   assert.deepEqual(writes[0].entries.map(entry => entry.value), ['person@example.test'])
   assert.equal(writes[0].entries.some(entry => entry.value === 'Unsubmitted Name'), false)
 })
+
+
+test('split javascript requests each record their confirmed profile values', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const html = '<form id="contact" onsubmit="return false"><input id="email" type="email"><input id="fullname" name="name"><button id="save" type="button">Save</button></form>'
+    + '<script>document.querySelector("#save").addEventListener("click", () => { fetch("/email", { method: "POST", body: new URLSearchParams({ email: document.querySelector("#email").value }) }); fetch("/name", { method: "POST", body: new URLSearchParams({ name: document.querySelector("#fullname").value }) }) })</script>'
+  const server = await import('node:http').then(({ createServer }) => createServer((request, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(['/email', '/name'].includes(request.url) ? 'ok' : html) }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
+  await page.evaluate("document.querySelector('#email').focus()")
+  await page.command('Input.insertText', { text: 'person@example.test' })
+  await page.evaluate("document.querySelector('#fullname').focus()")
+  await page.command('Input.insertText', { text: 'Person Name' })
+  const point = await page.evaluate("(() => { const rect = document.querySelector('#save').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } })()")
+  await page.command('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+  await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 })
+  await new Promise(resolve => setTimeout(resolve, 300))
+  const values = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record').flatMap(message => message.entries.map(entry => entry.value))")
+  assert.deepEqual(values.sort(), ['Person Name', 'person@example.test'])
+})

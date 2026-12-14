@@ -882,7 +882,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
           else {
             const confirmed = profileBodyEntries(body, currentProfile.entries);
             if (confirmed.length > 0) {
-              profileIntent = undefined;
+              const remaining = currentProfile.entries.filter(entry => !confirmed.includes(entry));
+              profileIntent = remaining.length > 0 ? { entries: remaining, at: currentProfile.at } : undefined;
               sendProfileEntries(confirmed);
             }
           }
