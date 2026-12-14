@@ -25,7 +25,7 @@ const NODE_MODE = /(?:^|\s)--expose-internals(?:\s|$)|\.[cm]?js(?:"|\s|$)|(?:^|\
 export const MAINTENANCE_WORKER_COMMAND = /(?:^|\s)--expose-internals(?:\s|$)/i
 
 /** GUI processes on macOS/Linux: `ps` gives pid, start time, executable path and argv. */
-async function posixExecutableProcesses(executables: readonly string[], bundleRoot?: string, nodeMode: RegExp = NODE_MODE): Promise<DesktopProcess[]> {
+async function posixExecutableProcesses(executables: readonly string[], bundleRoot?: string, nodeMode: RegExp | null = NODE_MODE): Promise<DesktopProcess[]> {
   const psEnv: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANG: 'C' }
   const [started, commands] = await Promise.all([
     execute('ps', ['-axww', '-o', 'pid=,lstart=,comm='], 15_000, psEnv),
@@ -50,7 +50,7 @@ async function posixExecutableProcesses(executables: readonly string[], bundleRo
     if (!Number.isFinite(at)) throw new Error('cannot identify a running host process')
     rows.push({ pid: Number(match[1]), path, command: argv.get(Number(match[1])) ?? '', started: new Date(at).toISOString() })
   }
-  return rows.filter(p => !nodeMode.test(p.command))
+  return rows.filter(p => nodeMode === null || !nodeMode.test(p.command))
 }
 
 async function posixDesktopProcesses(root: string, includeBundleHelpers = false): Promise<DesktopProcess[]> {
@@ -61,7 +61,7 @@ async function posixDesktopProcesses(root: string, includeBundleHelpers = false)
   return await posixExecutableProcesses([desktopPaths(root).executable], bundleRoot)
 }
 
-function identifyProcesses(value: unknown, matches: (path: string) => boolean, nodeMode: RegExp): DesktopProcess[] {
+function identifyProcesses(value: unknown, matches: (path: string) => boolean, nodeMode: RegExp | null): DesktopProcess[] {
   const rows = Array.isArray(value) ? value : value === null ? [] : [value]
   return rows.filter((row): row is DesktopProcess => {
     if (row === null || typeof row !== 'object') throw new Error('host process inspection was incomplete')
@@ -70,7 +70,7 @@ function identifyProcesses(value: unknown, matches: (path: string) => boolean, n
       throw new DesktopProcessIdentityUnavailable('cannot identify a running host process')
     }
     if (!matches(p.path)) return false
-    return !nodeMode.test(p.command)
+    return nodeMode === null || !nodeMode.test(p.command)
   })
 }
 
@@ -81,11 +81,11 @@ export function identifyDesktopProcesses(root: string, value: unknown): DesktopP
 }
 
 /** Validate a CIM snapshot against the exact executable paths one host may use. */
-export function identifyExecutableProcesses(executables: readonly string[], value: unknown, nodeMode: RegExp = NODE_MODE): DesktopProcess[] {
+export function identifyExecutableProcesses(executables: readonly string[], value: unknown, nodeMode: RegExp | null = NODE_MODE): DesktopProcess[] {
   return identifyProcesses(value, path => executables.some(expected => isDesktopExecutable(path, expected, undefined, 'win32')), nodeMode)
 }
 
-export async function executableProcesses(executables: readonly string[], nodeMode: RegExp = NODE_MODE): Promise<DesktopProcess[]> {
+export async function executableProcesses(executables: readonly string[], nodeMode: RegExp | null = NODE_MODE): Promise<DesktopProcess[]> {
   if (process.platform !== 'win32') return await posixExecutableProcesses(executables, undefined, nodeMode)
   const names = [...new Set(executables.map(path => basename(path)))].map(name => `Name='${name.replaceAll("'", "''")}'`).join(' OR ')
   const script = `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); $rows = @((Get-CimInstance Win32_Process -Filter "${names}" -ErrorAction Stop) | ForEach-Object { @{pid=[int]$_.ProcessId;path=$_.ExecutablePath;command=$_.CommandLine;started=$_.CreationDate.ToUniversalTime().ToString('o')} }); ConvertTo-Json -InputObject $rows -Compress`
@@ -156,7 +156,11 @@ export async function terminateDesktopProcesses(processes: readonly DesktopProce
   if (await desktopWindowedProcesses(processes) > 0) {
     throw new Error('Desktop did not exit; a remaining window or confirmation stays under your control.')
   }
+  const executables = [...new Set(processes.map(p => p.path))]
+  const currentRows = await executableProcesses(executables, null)
   for (const p of processes) {
+    const current = currentRows.find(row => row.pid === p.pid && row.started === p.started && isDesktopExecutable(row.path, p.path, undefined, 'win32'))
+    if (current === undefined) continue
     // Exit races are expected: the process may be gone by the time taskkill runs.
     await execute('taskkill', ['/F', '/PID', String(p.pid)], 15_000).catch(() => {})
   }

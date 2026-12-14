@@ -43,6 +43,7 @@ test('Tauri process identity selects only its runtime executable and never a Des
   ]
   const discovered = identifyExecutableProcesses([runtimeExecutable, launcherExecutable], rows, MAINTENANCE_WORKER_COMMAND)
   assert.deepEqual(discovered.map(row => row.pid), [6100, 6101, 6102, 6104, 6200])
+  assert.deepEqual(identifyExecutableProcesses([runtimeExecutable, launcherExecutable], rows, null).map(row => row.pid), [6100, 6101, 6102, 6103, 6104, 6200], 'cleanup re-identification includes Node-mode host processes')
   assert.deepEqual(discovered.filter(row => isTauriHostProcess(row, {
     executable: runtimeExecutable, launcher: launcherExecutable, runtime: dirname(runtimeExecutable),
   })).map(row => row.pid), [6100, 6101, 6102, 6200])
