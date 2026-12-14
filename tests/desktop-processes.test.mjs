@@ -41,6 +41,8 @@ test('maintenance includes helpers only in exit barriers and forces C locale for
         : ` 10 ${helper}\n` }
     },
   })
+  assert.match(source, /\$leftover = @\(Get-Process/, 'windowed processes are materialized before counting')
+  assert.match(source, /count=\$leftover\.Count/, 'one windowed process still counts as one')
   assert.equal((await inspect(root)).length, 0)
   assert.deepEqual(Array.from(await inspect(root, true), row => row.pid), [10])
   for (const call of calls) {

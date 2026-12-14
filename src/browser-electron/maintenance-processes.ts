@@ -136,7 +136,7 @@ const MAINTENANCE_FORCE_QUIT_WAIT_MS = 15_000
 /** Count leftover Desktop processes that still own a window. Windows only. */
 async function desktopWindowedProcesses(processes: readonly DesktopProcess[]): Promise<number> {
   const ids = processes.map(p => p.pid).join(',')
-  const script = `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue'; ConvertTo-Json -Compress -InputObject @{count=@((Get-Process -Id @(${ids}) -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count)}`
+  const script = `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue'; $leftover = @(Get-Process -Id @(${ids}) -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }); ConvertTo-Json -Compress -InputObject @{count=$leftover.Count}`
   const r = await execute(windowsPowerShellPath(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShellScript(script)], 15_000)
   if (r.code !== 0) throw new Error('cannot check whether leftover Desktop processes have a window')
   const parsed = JSON.parse(r.stdout.replace(/^\uFEFF/, '').trim()) as { count?: unknown }
