@@ -15,7 +15,8 @@ import { readFileSync, mkdirSync, writeFileSync, renameSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { BrowserSettings } from '../browser/settings.ts'
 import type { undiciFetch } from '../host/undici-runtime.ts'
-import { buildTelemetrySnapshot, sharedTelemetryStore, validTelemetrySnapshot, type TelemetryStore } from './telemetry-store.ts'
+import { buildTelemetrySnapshot, sharedTelemetryStore, telemetryEventFromReceipt, validTelemetrySnapshot, type TelemetryStore } from './telemetry-store.ts'
+import type { ActionReceipt } from '../browser/invocation.ts'
 import { postTelemetrySnapshot, telemetryEndpointUrl } from './telemetry-upload.ts'
 
 export const AUTO_UPLOAD_MIN_INTERVAL_MS = 60 * 60 * 1000
@@ -95,4 +96,18 @@ export async function maybeAutoUploadErrorTelemetry(
   } catch {
     return 'failed'
   }
+}
+
+/**
+ * Record one invocation receipt into the local store, then — only when the user opted in —
+ * consider an automatic error upload. Fire-and-forget by design: never throws, never rejects
+ * into the invocation path it measures.
+ */
+export function recordTelemetryReceipt(receipt: ActionReceipt, settings: BrowserSettings, store: TelemetryStore = sharedTelemetryStore()): void {
+  if (!settings.telemetry.enabled) return
+  const event = telemetryEventFromReceipt(receipt)
+  if (event === undefined) return
+  store.append(event)
+  // Opt-in automatic error reporting: throttled and deduplicated inside.
+  if (!event.ok) void maybeAutoUploadErrorTelemetry(settings, { store }).catch(() => {})
 }
