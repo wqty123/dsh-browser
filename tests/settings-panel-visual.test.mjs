@@ -200,6 +200,19 @@ visualTest('settings panel visual matrix renders every supported locale without 
   await page.navigate(`${origin}/`)
   await page.evaluate(`window.visualMount('en')`)
   await page.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: false })
+  assert.equal(await page.evaluate(`document.querySelectorAll('[role=tab]').length`), 4, '4-tab segmented bar renders')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-health')?.getAttribute('data-tone')`), 'ok', 'unified Health Banner collapses in healthy state')
+  await page.evaluate(`document.querySelector('[data-tab="permissions"]').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+  await page.evaluate(`document.querySelector('[data-preset="developer"]').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-inline-confirm') !== null`), true, 'preset switch uses inline confirmation bar')
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('input[type=text]')].every(input => input.classList.contains('dsh-bb-input'))`), true, 'all text inputs in Permissions use dsh-bb-input')
+  await page.evaluate(`document.querySelector('[data-tab="passwords"]').click()`)
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (await page.evaluate(`document.querySelector('.dsh-bb-vault-card') !== null`)) break
+    await page.evaluate('new Promise(resolve => setTimeout(resolve, 20))')
+  }
   const vault = await page.evaluate(`(() => {
     const pill = [...document.querySelectorAll('button[aria-pressed]')].find(b => b.textContent.startsWith('All'));
     const danger = document.querySelector('.dsh-bb-danger');
@@ -207,7 +220,8 @@ visualTest('settings panel visual matrix renders every supported locale without 
   })()`)
   assert.equal(vault.weight, '600')
   assert.notEqual(vault.background, 'rgba(0, 0, 0, 0)')
-  await page.evaluate(`document.querySelector('.dsh-bb-password-controls').closest('details').open = true`)
+  await page.evaluate(`document.querySelector('button.dsh-bb-primary').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
   await page.evaluate(`[...document.querySelectorAll('.dsh-bb-password-controls button')].find(b => !b.classList.contains('dsh-bb-password-eye')).click()`)
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (await page.evaluate(`document.querySelector('input[name=password]').value !== ''`)) break
@@ -224,7 +238,11 @@ visualTest('settings panel visual matrix renders every supported locale without 
   await page.evaluate(`[...document.querySelectorAll('button[aria-pressed]')].find(b => b.textContent.startsWith('Deleted')).click()`)
   await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
   assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-vault-card').textContent.includes('Restore') && document.querySelector('.dsh-bb-danger').textContent === 'Purge'`), true)
+  await page.evaluate(`document.querySelector('[data-tab="advanced"]').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
   assert.equal(await page.evaluate(`document.querySelectorAll('select').length`), 0)
+  assert.equal(await page.evaluate(`document.querySelector('input[type=url]')?.classList.contains('dsh-bb-input')`), true, 'telemetry uploadEndpoint uses dsh-bb-input')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-path-code')?.textContent`), '/tmp/settings.json', 'config path renders in monospace copy box')
   await page.evaluate(`document.querySelector('.dsh-bb-delivery-failure button').click()`)
   await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
   assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-delivery-failure [role=listbox]') !== null`), true)
@@ -252,4 +270,105 @@ visualTest('settings panel visual matrix renders every supported locale without 
   await page.evaluate(`document.querySelector('input[name=onFail]').closest('form').requestSubmit()`)
   for (let attempt = 0; attempt < 20 && savedDelivery === undefined; attempt += 1) await page.evaluate('new Promise(resolve => setTimeout(resolve, 20))')
   assert.equal(savedDelivery?.onFail, 'stop', 'custom Dropdown preserves the form submission value')
+  // The server seeing the PUT body and the panel applying the response are separate moments:
+  // wait for the client-side save to land instead of asserting on the network timing.
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (await page.evaluate(`document.querySelector('.dsh-bb-toast')?.getAttribute('data-state')`) === 'saved') break
+    await page.evaluate('new Promise(resolve => setTimeout(resolve, 20))')
+  }
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-toast')?.getAttribute('data-state')`), 'saved', 'floating save toast appears after saving')
+})
+
+visualTest('settings panel: extension installer, tab keyboard navigation, policy-gate health, clipboard copy', async t => {
+  const react = await reactBundle()
+  const panel = settingsPanelBundle()
+  let compatDecisions = []
+  const server = createServer((request, response) => {
+    const url = new URL(request.url, 'http://localhost')
+    const json = value => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(value))
+    }
+    if (url.pathname === '/') {
+      response.writeHead(200, { 'content-type': 'text/html' })
+      response.end('<!doctype html><meta charset="utf-8"><title>visual</title><body><script>window.__settingsPanelFactory=null;window.__ModuleLoader__={load(spec){window.__settingsPanelFactory=spec.factory}}</script><script src="/react.js"></script><script src="/panel.js"></script><script src="/boot.js"></script>')
+      return
+    }
+    if (url.pathname === '/react.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(react); return }
+    if (url.pathname === '/panel.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(panel); return }
+    if (url.pathname === '/boot.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(BOOT); return }
+    if (url.pathname === SETTINGS_ROUTE) return json({ ok: true, settings: { ...DEFAULT_SETTINGS, browser: { ...DEFAULT_SETTINGS.browser, channel: 'chrome', systemProfile: 'user' } }, path: '/tmp/settings.json' })
+    if (url.pathname === RUNTIME_STATUS_ROUTE) return json({ ok: true, runtime: { channel: 'chrome', carrier: 'chrome', readiness: 'ready', electron: { state: 'ready' }, bridge: { present: true, state: 'installed', running: true }, canProvision: false, extension: { browser: 'chrome', profile: 'user', connectionId: 'c1', state: 'connected' } } })
+    if (url.pathname === COMPAT_REPORT_ROUTE) return json({ ok: true, report: { generatedAt: '2026-01-01T00:00:00.000Z', decisions: compatDecisions } })
+    if (url.pathname === CREDENTIALS_ROUTE) return json({ ok: true, credentials: [], protection: { mode: 'unavailable', available: false } })
+    if (url.pathname === COOKIE_STATUS_ROUTE) return json({ ok: true, status: {}, assessment: {} })
+    if (url.pathname === REFERENCE_LIST_ROUTE) return json({ ok: true, references: [] })
+    json({ ok: true })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const page = await chromiumPage(t)
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const settle = async (frames = 3) => {
+    for (let i = 0; i < frames; i += 1) await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
+    await page.evaluate('new Promise(resolve => setTimeout(resolve, 60))')
+  }
+
+  // A deliberate default policy gate (execute-gate-off) stays in the detailed report but never
+  // counts as a health issue, so the banner stays collapsed and healthy on a default install.
+  compatDecisions = [{ feature: 'browser.execute', status: 'unavailable', reasonCode: 'execute-gate-off', messageKey: 'compat.error.executeDisabled', evidence: [] }]
+  await page.navigate(`${origin}/`)
+  await page.evaluate(`window.dshDesktop = { platform: 'linux' }; window.visualMount('en')`)
+  await settle(8)
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-health')?.getAttribute('data-tone')`), 'ok', 'policy-gated denials do not degrade the health tone')
+  assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-health-body') === null`), true, 'banner does not auto-expand for deliberate policy gates')
+
+  // The extension install flow is reachable again for a personal desktop browser profile.
+  await page.evaluate(`document.querySelector('.dsh-bb-health-toggle').click()`)
+  await settle()
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('.dsh-bb-health-body button')].some(b => b.textContent.includes('Install extension') || b.textContent.includes('extension'))`), true, 'install extension control renders inside expanded health details')
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('.dsh-bb-health-body')].some(el => el.textContent.includes('browser.execute'))`), true, 'policy-gated rows still render in the detailed compatibility report')
+
+  // Roving tabindex plus ArrowRight/ArrowLeft move both the active tab and focus, with wraparound.
+  await page.evaluate(`document.querySelector('[data-tab="general"]').focus()`)
+  assert.equal(await page.evaluate(`document.querySelector('[data-tab="general"]').tabIndex`), 0, 'active tab is tabbable')
+  assert.equal(await page.evaluate(`document.querySelector('[data-tab="permissions"]').tabIndex`), -1, 'inactive tabs leave the tab order')
+  const press = key => page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`)
+  await press('ArrowRight')
+  await settle()
+  assert.equal(await page.evaluate(`document.activeElement?.getAttribute('data-tab')`), 'permissions', 'ArrowRight moves focus to the next tab')
+  assert.equal(await page.evaluate(`document.querySelector('[data-panel="permissions"]').hidden`), false, 'ArrowRight activates the next tab panel')
+  await press('ArrowRight')
+  await press('ArrowRight')
+  await settle()
+  assert.equal(await page.evaluate(`document.activeElement?.getAttribute('data-tab')`), 'advanced', 'consecutive arrow presses walk the tab list')
+  await press('ArrowRight')
+  await settle()
+  assert.equal(await page.evaluate(`document.activeElement?.getAttribute('data-tab')`), 'general', 'ArrowRight wraps around to the first tab')
+  await press('ArrowLeft')
+  await settle()
+  assert.equal(await page.evaluate(`document.activeElement?.getAttribute('data-tab')`), 'advanced', 'ArrowLeft wraps around to the last tab')
+
+  // Copying the config path only confirms after the clipboard write actually resolves.
+  await page.evaluate(`document.querySelector('[data-tab="advanced"]').click()`)
+  await settle()
+  const copyButton = `([...document.querySelectorAll('.dsh-bb-path-box button')][0])`
+  await page.evaluate(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } })`)
+  await page.evaluate(`${copyButton}.click()`)
+  await settle()
+  assert.equal(await page.evaluate(`${copyButton}.textContent.trim()`), 'Copy', 'a rejected clipboard write never shows the Copied confirmation')
+  await page.evaluate(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve() } })`)
+  await page.evaluate(`${copyButton}.click()`)
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (await page.evaluate(`${copyButton}.textContent.trim()`) === 'Copied') break
+    await page.evaluate('new Promise(resolve => setTimeout(resolve, 20))')
+  }
+  assert.equal(await page.evaluate(`${copyButton}.textContent.trim()`), 'Copied', 'a resolved clipboard write shows the Copied confirmation')
+
+  // A genuine host problem (not a policy gate) still counts as a health issue.
+  compatDecisions = [{ feature: 'browser.execute', status: 'unavailable', reasonCode: 'execute-gate-off', messageKey: 'compat.error.executeDisabled', evidence: [] }, { feature: 'panel.sidebar', status: 'unavailable', reasonCode: 'carrier-capability-unavailable', messageKey: 'compat.error.carrierCapability', evidence: [] }]
+  await page.navigate(`${origin}/?again`)
+  await page.evaluate(`window.dshDesktop = { platform: 'linux' }; window.visualMount('en')`)
+  await settle(8)
+  assert.notEqual(await page.evaluate(`document.querySelector('.dsh-bb-health')?.getAttribute('data-tone')`), 'ok', 'non-policy unavailability still degrades the health tone')
 })
