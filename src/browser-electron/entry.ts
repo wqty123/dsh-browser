@@ -87,6 +87,7 @@ import { COMPAT_REPORT_ROUTE, handleCompatReport } from './compat-route.ts'
 import { AUDIT_ROUTE, handleAudit } from './audit-route.ts'
 import { PersistentAuditStore } from './persistent-audit.ts'
 import { buildTelemetrySnapshot, sharedTelemetryStore, telemetryEventFromReceipt } from './telemetry-store.ts'
+import { maybeAutoUploadErrorTelemetry } from './telemetry-auto-upload.ts'
 import { registerTelemetrySummaryProvider } from '../browser/telemetry-link.ts'
 import { browserInvocations } from '../browser/invocation.ts'
 import { browserAudit } from '../browser/audit.ts'
@@ -198,7 +199,12 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     const current = settings.get()
     if (current.telemetry.enabled) {
       const event = telemetryEventFromReceipt(receipt)
-      if (event !== undefined) telemetry.append(event)
+      if (event !== undefined) {
+        telemetry.append(event)
+        // Opt-in automatic error reporting: fire-and-forget, throttled and deduplicated inside,
+        // and it can never reject into the invocation path it measures.
+        if (!event.ok) void maybeAutoUploadErrorTelemetry(current, { store: telemetry }).catch(() => {})
+      }
     }
     const audit = current.audit
     if (!audit.persist || !browserAudit.isEnabled()) return

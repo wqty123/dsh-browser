@@ -567,3 +567,79 @@ test('worker accepts only the strict schema and rejects unknown keys or oversize
   }), { TELEMETRY_DB: db })
   assert.equal(limited.status, 429)
 })
+
+test('auto-upload defaults off and an unreadable telemetry section cannot enable it', async () => {
+  const { resolveSettings: resolve, DEFAULT_SETTINGS: defaults, SETTINGS_WHEN_UNREADABLE: unreadable } = await import('../lib/host/settings-store.js')
+  assert.equal(defaults.telemetry.autoUpload, false)
+  assert.equal(unreadable.telemetry.autoUpload, false)
+  assert.equal(resolve({}).telemetry.autoUpload, false, 'absent on a legacy document stays off')
+  assert.equal(resolve({ telemetry: { autoUpload: true } }).telemetry.autoUpload, true)
+  assert.equal(resolve({ telemetry: { autoUpload: 'true' } }).telemetry.autoUpload, false, 'present-but-mistyped resolves to off')
+  assert.equal(resolve({ telemetry: 'broken' }).telemetry.autoUpload, false, 'unreadable section resolves to off')
+})
+
+test('auto-upload is opt-in: disabled, endpointless and errorless states never send', async () => {
+  const { maybeAutoUploadErrorTelemetry } = await import('../lib/browser-electron/telemetry-auto-upload.js')
+  const directory = root()
+  const store = new TelemetryStore(directory)
+  store.append(input({ ok: false, errorCode: 'BROWSER_GONE', errorClass: 'BrowserError' }))
+  let posts = 0
+  const fetcher = async () => { posts += 1; return { ok: true, json: async () => ({ reportId: 'r1' }) } }
+  const base = { store, fetcher, stateFile: join(directory, 'state.json') }
+
+  assert.equal(await maybeAutoUploadErrorTelemetry(settings({ autoUpload: false, uploadEndpoint: 'https://telemetry.example.test/v1/report' }), base), 'disabled')
+  assert.equal(await maybeAutoUploadErrorTelemetry(settings({ enabled: false, autoUpload: true, uploadEndpoint: 'https://telemetry.example.test/v1/report' }), base), 'disabled')
+  assert.equal(await maybeAutoUploadErrorTelemetry(settings({ autoUpload: true }), base), 'no-endpoint')
+  const emptyStore = new TelemetryStore(root())
+  assert.equal(await maybeAutoUploadErrorTelemetry(settings({ autoUpload: true, uploadEndpoint: 'https://telemetry.example.test/v1/report' }), { ...base, store: emptyStore }), 'no-errors')
+  assert.equal(posts, 0, 'nothing was sent in any refused state')
+})
+
+test('auto-upload sends the strict snapshot once, then throttles and deduplicates', async () => {
+  const { maybeAutoUploadErrorTelemetry, AUTO_UPLOAD_MIN_INTERVAL_MS } = await import('../lib/browser-electron/telemetry-auto-upload.js')
+  const directory = root()
+  const store = new TelemetryStore(directory)
+  store.append(input({ ok: false, errorCode: 'BROWSER_GONE', errorClass: 'BrowserError' }))
+  const bodies = []
+  const fetcher = async (url, init) => { bodies.push(String(init.body)); return { ok: true, json: async () => ({ reportId: 'r1' }) } }
+  let clock = 1_000_000
+  const base = { store, fetcher, stateFile: join(directory, 'state.json'), now: () => clock }
+  const cfg = settings({ autoUpload: true, uploadEndpoint: 'https://telemetry.example.test/v1/report' })
+
+  assert.equal(await maybeAutoUploadErrorTelemetry(cfg, base), 'uploaded')
+  assert.equal(bodies.length, 1)
+  const sent = JSON.parse(bodies[0])
+  assert.equal(validTelemetrySnapshot(sent), true, 'the automatic upload is the same strict schema as the manual one')
+  assert.ok(!('url' in sent) && !('args' in sent), 'no sensitive fields')
+
+  clock += 1000
+  assert.equal(await maybeAutoUploadErrorTelemetry(cfg, base), 'throttled', 'inside the one-hour window')
+
+  clock += AUTO_UPLOAD_MIN_INTERVAL_MS
+  assert.equal(await maybeAutoUploadErrorTelemetry(cfg, base), 'deduplicated', 'same error pattern is not reported again')
+  assert.equal(bodies.length, 1)
+
+  store.append(input({ ok: false, errorCode: 'BROWSER_TIMEOUT', errorClass: 'BrowserError', toolName: 'dsh_browser_click' }))
+  assert.equal(await maybeAutoUploadErrorTelemetry(cfg, base), 'uploaded', 'a changed error pattern uploads again')
+  assert.equal(bodies.length, 2)
+})
+
+test('auto-upload state survives restart and failed sends do not consume the throttle', async () => {
+  const { maybeAutoUploadErrorTelemetry } = await import('../lib/browser-electron/telemetry-auto-upload.js')
+  const directory = root()
+  const store = new TelemetryStore(directory)
+  store.append(input({ ok: false, errorCode: 'BROWSER_GONE', errorClass: 'BrowserError' }))
+  const stateFile = join(directory, 'state.json')
+  const cfg = settings({ autoUpload: true, uploadEndpoint: 'https://telemetry.example.test/v1/report' })
+  let clock = 5_000_000
+
+  const failing = async () => { throw new Error('offline') }
+  assert.equal(await maybeAutoUploadErrorTelemetry(cfg, { store, fetcher: failing, stateFile, now: () => clock }), 'failed')
+  assert.equal(existsSync(stateFile), false, 'a failed upload leaves no throttle state behind')
+
+  let posts = 0
+  const fetcher = async () => { posts += 1; return { ok: true, json: async () => ({}) } }
+  assert.equal(await maybeAutoUploadErrorTelemetry(cfg, { store, fetcher, stateFile, now: () => clock }), 'uploaded')
+  assert.equal(await maybeAutoUploadErrorTelemetry(cfg, { store, fetcher, stateFile, now: () => clock + 60_000 }), 'throttled', 'a fresh process reading the same state file is still throttled')
+  assert.equal(posts, 1)
+})
