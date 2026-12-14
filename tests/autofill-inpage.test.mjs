@@ -333,6 +333,7 @@ test('profile field classification covers autocomplete, input types, and English
     + '<input id="zhuser" placeholder="\u6635\u79f0">'
     + '<input id="mail" name="mail">'
     + '<input id="camel" name="emailAddress">'
+    + '<input id="voicemail" name="voicemailNumber">'
     + '<input id="address" autocomplete="address-line1" placeholder="Mailing address">'
     + '<input id="cc" type="tel" autocomplete="cc-number">'
     + '<input id="otp" type="tel" autocomplete="one-time-code">'
@@ -350,7 +351,7 @@ test('profile field classification covers autocomplete, input types, and English
     assert.equal(query?.profileKind, kind, id)
     await page.evaluate('document.activeElement.blur()')
   }
-  for (const id of ['address', 'cc', 'otp']) {
+  for (const id of ['address', 'cc', 'otp', 'voicemail']) {
     const before = await page.evaluate('window.__sent.length')
     await page.evaluate(`document.querySelector('#${id}').focus()`)
     await new Promise(resolve => setTimeout(resolve, 60))
