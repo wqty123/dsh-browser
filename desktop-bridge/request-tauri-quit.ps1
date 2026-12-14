@@ -84,6 +84,32 @@ function Read-TrustedProcessIds {
   return $trusted
 }
 
+function Request-AccessibilityTree {
+  # Chromium creates renderer accessibility objects lazily. UIA enumeration alone can therefore
+  # see only the outer pane of a fresh electron-rs window; sending WM_GETOBJECT/OBJID_CLIENT is
+  # what a real accessibility client does and materializes the document tree without input.
+  if (-not ('NativeAccessibilityActivation' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class NativeAccessibilityActivation {
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+}
+'@
+  }
+  $windows = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
+  foreach ($window in $windows) {
+    try {
+      if (-not $script:targetPids.ContainsKey([int]$window.Current.ProcessId)) { continue }
+      $handle = [IntPtr]$window.Current.NativeWindowHandle
+      if ($handle -eq [IntPtr]::Zero) { continue }
+      $result = [IntPtr]::Zero
+      [void][NativeAccessibilityActivation]::SendMessageTimeout($handle, 0x003D, [IntPtr]::Zero, [IntPtr](-4), 0x0002, 250, [ref]$result)
+    } catch [Windows.Automation.ElementNotAvailableException] {
+    }
+  }
+}
+
 function Get-ContainingWindow($Element) {
   $current = $Element
   for ($depth = 0; $depth -lt 32 -and $null -ne $current; $depth++) {
@@ -271,6 +297,7 @@ try {
       Complete-Request @{ ok = $true; alreadyExited = $true; action = 'already-exited' } 0
     }
     Assert-TargetIdentity $process $creationTicks
+    Request-AccessibilityTree
 
     if ($null -ne $fileElement) {
       $candidates = [Collections.Generic.List[object]]::new()
