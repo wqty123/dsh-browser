@@ -333,6 +333,12 @@ test('profile field classification covers autocomplete, input types, and English
     + '<input id="zhuser" placeholder="\u6635\u79f0">'
     + '<input id="mail" name="mail">'
     + '<input id="camel" name="emailAddress">'
+    + '<input id="loweremail" name="emailaddress">'
+    + '<input id="upperemail" name="EMAILAddress">'
+    + '<input id="leadingemail" name="eMail">'
+    + '<input id="useremail" name="useremail">'
+    + '<input id="usernamecamel" name="userName">'
+    + '<input id="loginname" name="loginName">'
     + '<input id="voicemail" name="voicemailNumber">'
     + '<input id="address" autocomplete="address-line1" placeholder="Mailing address">'
     + '<input id="cc" type="tel" autocomplete="cc-number">'
@@ -342,7 +348,7 @@ test('profile field classification covers autocomplete, input types, and English
   t.after(() => { server.close(); server.closeAllConnections?.() })
   await page.navigate(`http://127.0.0.1:${server.address().port}/`)
   await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
-  const expected = { email: 'email', zhmail: 'email', mail: 'email', camel: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username' }
+  const expected = { email: 'email', zhmail: 'email', mail: 'email', camel: 'email', loweremail: 'email', upperemail: 'email', leadingemail: 'email', useremail: 'email', phone: 'tel', zhphone: 'tel', name: 'name', zhname: 'name', user: 'username', zhuser: 'username', usernamecamel: 'username', loginname: 'username' }
   for (const [id, kind] of Object.entries(expected)) {
     await page.evaluate(`document.querySelector('#${id}').focus()`)
     await new Promise(resolve => setTimeout(resolve, 30))
@@ -530,6 +536,27 @@ test('filtering away a highlighted profile row resets the implicit selection', {
   await pressKeys(page, 'Enter')
   await new Promise(resolve => setTimeout(resolve, 80))
   assert.equal(await page.evaluate("document.querySelector('#email').value"), 'ab')
+})
+
+
+test('a saved account fills an eMail login field from the password step', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<form><input id="email" name="eMail"><input id="password" type="password"></form>') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__dshBrowserAutofill = payload => {
+    const data = JSON.parse(payload);
+    if (data.kind === 'query' && data.context === 'login') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'accounts', requestId: data.requestId, accounts: [{ id: 'c1', username: 'saved@example.test', origin: 'http://127.0.0.1', matchKind: 'exact' }] }));
+    if (data.kind === 'fill') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'fill', requestId: data.requestId, username: 'saved@example.test', password: 'secret', origin: '' }));
+  }; ${source}`)
+  await page.evaluate("document.querySelector('#password').focus()")
+  await new Promise(resolve => setTimeout(resolve, 150))
+  await pressKeys(page, 'ArrowDown', 'Enter')
+  await new Promise(resolve => setTimeout(resolve, 150))
+  assert.equal(await page.evaluate("document.querySelector('#email').value"), 'saved@example.test')
+  assert.equal(await page.evaluate("document.querySelector('#password').value"), 'secret')
 })
 
 test('a saved account fills the focused email field when a form has several', { skip, timeout: 30000 }, async t => {

@@ -82,7 +82,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
 
   /* ---------- field classification ---------- */
   const visible = input => input.getClientRects().length > 0;
-  const hintOf = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  const hintOf = input => [input.autocomplete, input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ').replace(/([a-z])([A-Z])/g, (match, lower, upper, offset, text) => lower === 'e' && (offset === 0 || /[^A-Za-z]/.test(text[offset - 1])) ? match : lower + ' ' + upper).toLowerCase();
   const autocompleteTokens = input => String(input.autocomplete || '').toLowerCase().split(/[\\s,]+/).filter(Boolean);
   const usableText = input => {
     const type = String(input.type || 'text').toLowerCase();
@@ -146,10 +146,10 @@ function embeddedSource(options: AutofillInpageOptions): string {
     if (type === 'tel') return 'tel';
     if (tokens.some(token => token === 'street-address' || token.startsWith('address-line') || token.startsWith('address-level'))) return undefined;
     const hint = hintOf(input);
-    if (/(^|[^a-z])(?:e-?mail|mail)([^a-z]|$)|\u90ae\u7bb1|\u90ae\u4ef6/.test(hint)) return 'email';
+    if (/(?<!voic)e-?mail|(^|[^a-z])mail([^a-z]|$)|\u90ae\u7bb1|\u90ae\u4ef6/.test(hint)) return 'email';
     if (/phone|mobile|tel(?:ephone)?|\u624b\u673a|\u7535\u8bdd/.test(hint)) return 'tel';
-    if (/(^|[^a-z])(?:full[ -]?name|first[ -]?name|last[ -]?name|given[ -]?name|family[ -]?name|name)([^a-z]|$)|\u59d3\u540d|\u540d\u5b57/.test(hint)) return 'name';
     if (/user(?:name)?|account|login|nickname|\u8d26\u53f7|\u8d26\u6237|\u6635\u79f0|\u7528\u6237(?:\u540d)?/.test(hint)) return 'username';
+    if (/(^|[^a-z])(?:full[ -]?name|first[ -]?name|last[ -]?name|given[ -]?name|family[ -]?name|name)([^a-z]|$)|\u59d3\u540d|\u540d\u5b57/.test(hint)) return 'name';
     return undefined;
   };
   const classify = input => {
