@@ -141,7 +141,10 @@ export function createPanelRoot({
         setUnsupported(false)
         setReport(nextReport)
         setError("")
-        const issues = (nextReport?.decisions ?? []).filter(decision => decision.status !== "available").length
+        // Deliberate policy gates (reasonCode `<gate>-gate-off`) are user intent from the
+        // Permissions settings, not host health problems: they stay visible in the detailed
+        // report below but never count as health issues that auto-expand the banner.
+        const issues = (nextReport?.decisions ?? []).filter(decision => decision.status !== "available" && !/-gate-off$/.test(decision.reasonCode ?? "")).length
         onSummary?.({ unsupported: false, issues, error: "" })
       } catch (failure) {
         if (!alive.current) return
@@ -299,7 +302,7 @@ export function createPanelRoot({
         }, expanded ? tt("settings.health.hide", "Hide details") : tt("settings.health.details", "Details")),
       ]),
       expanded ? h("div", { key: "body", className: "dsh-bb-health-body" }, [
-        h(Readiness, { key: "readiness-" + channel + "-" + systemProfile, channel, experimental: false }),
+        h(Readiness, { key: "readiness-" + channel + "-" + systemProfile, channel, experimental: true }),
         h(CompatibilityReport, { key: "compatibility", onChooseCarrier, onPatch, onSummary: handleCompatSummary }),
       ]) : h("div", { key: "probe", hidden: true }, [
         h(CompatibilityReport, { key: "compatibility-probe", onChooseCarrier, onPatch, onSummary: handleCompatSummary }),
@@ -651,19 +654,28 @@ export function createPanelRoot({
       className: "dsh-bb-tab",
       "data-tab": tab.id,
       "aria-selected": activeTab === tab.id,
+      tabIndex: activeTab === tab.id ? 0 : -1,
       onClick: () => setActiveTab(tab.id),
       onKeyDown: event => {
-        if (event.key === "ArrowRight") setActiveTab(tabs[(index + 1) % tabs.length].id)
-        if (event.key === "ArrowLeft") setActiveTab(tabs[(index - 1 + tabs.length) % tabs.length].id)
+        const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
+        if (delta === 0) return
+        event.preventDefault()
+        const next = tabs[(index + delta + tabs.length) % tabs.length].id
+        setActiveTab(next)
+        event.currentTarget.closest('[role="tablist"]')?.querySelector(`[data-tab="${next}"]`)?.focus()
       },
     }, [
       icon(tab.icon, 14),
       h("span", { key: "label", className: "dsh-bb-tab-label" }, tab.label),
     ])))
 
-    const copyPath = () => {
-      if (!meta.path) return
-      void navigator.clipboard?.writeText?.(meta.path)
+    const copyPath = async () => {
+      if (!meta.path || typeof navigator.clipboard?.writeText !== "function") return
+      try {
+        await navigator.clipboard.writeText(meta.path)
+      } catch {
+        return
+      }
       setPathCopied(true)
       clearTimeout(copiedTimer.current)
       copiedTimer.current = setTimeout(() => setPathCopied(false), 1600)
