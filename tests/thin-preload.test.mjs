@@ -73,6 +73,7 @@ test('thin preload edits reuse each supported host line’s proven anchors', () 
     'v023-alpha4': 'v023-alpha4-revision9.json.gz', 'v030-alpha1': 'v030-alpha1-revision9.json.gz',
     // rc.1 first ships the thin revision; the alpha.1 revision proves the unchanged preload anchors.
     'v030-rc1': 'v030-alpha1-revision9.json.gz',
+    'v030-rc2': 'v030-alpha1-revision9.json.gz',
   }
   for (const [name, archive] of Object.entries(archives)) {
     const current = JSON.parse(readFileSync(new URL(`../dsh-host-patch/${name}.json`, import.meta.url), 'utf8'))

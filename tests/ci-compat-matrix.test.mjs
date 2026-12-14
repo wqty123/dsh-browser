@@ -6,7 +6,7 @@ test('compatibility matrix puts coverage on the newest host line', () => {
   const matrix = compatibilityMatrix()
   const covered = matrix.include.filter(lane => lane.coverage)
   assert.equal(covered.length, 1)
-  assert.equal(covered[0].dsh, '0.3.0-rc.1')
+  assert.equal(covered[0].dsh, '0.3.0-rc.2')
 })
 
 test('adding a newer prerelease moves coverage without editing the gate', () => {
