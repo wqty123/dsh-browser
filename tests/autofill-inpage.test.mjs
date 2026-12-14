@@ -529,3 +529,23 @@ test('filtering away a highlighted profile row resets the implicit selection', {
   await new Promise(resolve => setTimeout(resolve, 80))
   assert.equal(await page.evaluate("document.querySelector('#email').value"), 'ab')
 })
+
+test('a saved account fills the focused email field when a form has several', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<form><input id="first" type="email"><input id="second" type="email"></form>') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__dshBrowserAutofill = payload => {
+    const data = JSON.parse(payload);
+    if (data.kind === 'query' && data.context === 'login') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'accounts', requestId: data.requestId, accounts: [{ id: 'c1', username: 'saved@example.test', origin: 'http://127.0.0.1', matchKind: 'exact' }] }));
+    if (data.kind === 'fill') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'fill', requestId: data.requestId, username: 'saved@example.test', password: 'secret', origin: '' }));
+  }; ${source}`)
+  await page.evaluate("document.querySelector('#second').focus()")
+  await new Promise(resolve => setTimeout(resolve, 150))
+  await pressKeys(page, 'ArrowDown', 'Enter')
+  await new Promise(resolve => setTimeout(resolve, 150))
+  assert.equal(await page.evaluate("document.querySelector('#first').value"), '')
+  assert.equal(await page.evaluate("document.querySelector('#second').value"), 'saved@example.test')
+})

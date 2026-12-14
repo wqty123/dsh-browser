@@ -367,7 +367,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
       const anchor = dropdown.input !== undefined && document.contains(dropdown.input) ? dropdown.input : undefined;
       const scope = anchor !== undefined ? scopeOf(anchor) : document;
       const passwords = passwordInputsIn(scope).length > 0 ? passwordInputsIn(scope) : passwordInputsIn(document);
-      const user = usernameInputIn(scope);
+      const anchorKind = anchor === undefined ? undefined : profileKind(anchor);
+      const user = anchor !== undefined && ['email', 'username'].includes(anchorKind) ? anchor : usernameInputIn(scope);
       // Two-step sign-ins show a username-only or password-only step: fill whichever
       // half the step asks for rather than insisting on a complete pair.
       if (passwords.length === 0 && (user === undefined || username === '')) return;
