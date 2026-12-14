@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { handleAutofillMessage } from '../src/client/browser/autofill-controller.ts'
 import { AUTOFILL_PROFILE_ROUTE } from '../assets/browser-policy.mjs'
+import { credentialCandidate, consumeCredentialCandidate } from '../src/client/browser/credential-candidates.ts'
 
 function context(deliveries) {
   return {
@@ -77,4 +78,21 @@ test('fill requests require the protocol token and a trusted user gesture', asyn
   assert.equal(calls.length, 2)
   assert.equal(deliveries.at(-1).kind, 'fill')
   assert.equal(deliveries.at(-1).password, 'secret')
+})
+
+test('full credential captures enter the transient save prompt path', async () => {
+  const deliveries = []
+  const ctx = { ...context(deliveries), owner: 'webview-capture-owner', pageId: 'webview-capture-page' }
+  try {
+    await handleAutofillMessage(ctx, { token: 'token', kind: 'capture', username: 'alice', password: 'capture-secret' })
+    const candidate = credentialCandidate(ctx.owner, ctx.pageId)
+    assert.equal(candidate?.username, 'alice')
+    assert.equal(candidate?.password, 'capture-secret')
+    assert.equal(candidate?.url, ctx.url)
+    if (candidate !== undefined) consumeCredentialCandidate(candidate)
+    assert.equal(credentialCandidate(ctx.owner, ctx.pageId), undefined)
+  } finally {
+    const candidate = credentialCandidate(ctx.owner, ctx.pageId)
+    if (candidate !== undefined) consumeCredentialCandidate(candidate)
+  }
 })

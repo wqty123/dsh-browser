@@ -16,6 +16,10 @@ test('the in-page autofill script is injected only into sidebar guests and built
   for (const method of ['DshBrowser.armAutofill', 'DshBrowser.pollAutofill', 'DshBrowser.disarmAutofill']) {
     assert.ok(bridge.includes(method), `native sidebar guests expose ${method}`)
   }
+  const webviewAutofill = read('../desktop-bridge/webview-autofill.mjs')
+  for (const required of ['Page.createIsolatedWorld', 'Runtime.addBinding', 'Network.requestWillBeSent', 'dsh-browser-autofill']) {
+    assert.ok(webviewAutofill.includes(required), `Tauri webview guests use ${required}`)
+  }
   // System Chrome / Edge never receive the dropdown: they ship their own password managers.
   for (const carrier of ['../src/browser-electron/extension-browser.ts', '../src/browser-electron/system-browser.ts', '../src/browser-electron/system-browser-lifecycle.ts']) {
     const body = read(carrier)
@@ -32,6 +36,10 @@ test('the sidebar chrome answers autofill messages for both guest kinds', () => 
   assert.ok(body.includes('DshBrowser.armAutofill'), 'native guests are armed')
   assert.ok(body.includes('DshBrowser.pollAutofill'), 'native guest autofill events are polled')
   assert.ok(body.includes('useNativeAutofill('), 'the native autofill controller runs')
+  assert.ok(body.includes('useWebviewAutofill('), 'the Tauri webview autofill controller runs')
+  const webviewHook = read('../src/client/browser/webview-autofill.ts')
+  assert.ok(webviewHook.includes('dsh.browser.webview-autofill'), 'webview autofill events reach the controller')
+  assert.ok(webviewHook.includes('__dshBrowserWebviewAutofillOutbox'), 'webview autofill replies use the bridge-drained outbox')
 })
 
 test('the sidebar prompts cover save, update, and 2FA attach', () => {

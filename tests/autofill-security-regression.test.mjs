@@ -43,7 +43,7 @@ test('native sidebar tokens are random and rotate by origin', () => {
 })
 
 test('proxied autofill uses exact embedder origin, a transferred port, and chrome confirmation before plaintext', () => {
-  const inpage = read('../src/browser/autofill-inpage-script.ts')
+  const inpage = read('../desktop-bridge/autofill-inpage-source.mjs')
   assert.match(inpage, /postMessage\(Object\.assign\(\{ type: CHANNEL_TYPE \}, extrasFn\(\), \{ token: TOKEN \}\), targetOrigin, \[channel\.port2\]\)/)
   assert.ok(inpage.includes('postToHost(out)'), 'autofill traffic uses the transferred port rather than observable window messages')
   assert.ok(inpage.includes('MessagePort.prototype.postMessage'), 'the runtime captures the port method before page scripts can monkeypatch it')
@@ -72,7 +72,7 @@ test('browser-observed network bodies reach isolated credential capture without 
   assert.ok(runtime.includes('Network.enable'), 'native capture enables browser-side network observation')
   assert.ok(runtime.includes('Network.getRequestPostData'), 'native capture retrieves post bodies through CDP when needed')
   assert.ok(runtime.includes('__dshCredentialCaptureNetwork'), 'native capture exposes the network evidence hook only inside the isolated world')
-  const inpage = read('../src/browser/autofill-inpage-script.ts')
+  const inpage = read('../desktop-bridge/autofill-inpage-source.mjs')
   assert.ok(inpage.includes("data.kind === 'network'"), 'the autofill runtime consumes host-observed network evidence')
   assert.ok(inpage.includes('multipart\\\\/form-data'), 'browser-observed multipart bodies are parsed for confirmation')
   assert.doesNotMatch(inpage, /current\.confident \|\| bodyConfirms/, 'a confident click does not turn an unrelated POST into a credential capture')

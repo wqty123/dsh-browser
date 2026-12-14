@@ -117,14 +117,14 @@ jobs:
             "${coverage_args[@]}" \
             "--test-skip-pattern=^pack includes the extension and dependency-free native host" \
             "--test-skip-pattern=^packed host and cookie jar load after extraction"
-      - name: Native Electron toolbar regression
+      - name: Native Electron regressions
         if: matrix.browser_suite == 'full'
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
         run: |
           export DSH_HOME="$RUNNER_TEMP/toolbar-electron"
           node scripts/install-electron.mjs
           export DSH_TEST_ELECTRON="$DSH_HOME/dsh-builtin-browser-host/electron-runtime/node_modules/electron/dist/electron"
-          xvfb-run -a node tests/run.mjs tests/toolbar-native.test.mjs
+          xvfb-run -a node tests/run.mjs tests/toolbar-native.test.mjs tests/webview-autofill-electron.test.mjs
       - name: Full real-browser E2E
         if: matrix.browser_suite == 'full'
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser

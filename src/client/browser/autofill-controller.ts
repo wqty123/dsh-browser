@@ -168,6 +168,11 @@ export async function handleAutofillMessage(ctx: AutofillHostContext, data: Reco
       publishOtpauthOffer({ owner: ctx.owner, pageId: ctx.pageId, origin, uri: data.uri })
       return
     }
+    if (kind === 'capture' && typeof data.username === 'string' && typeof data.password === 'string') {
+      if (origin === undefined || ctx.url === undefined) return
+      publishCredentialCandidate({ owner: ctx.owner, pageId: ctx.pageId, url: ctx.url, username: data.username.trim(), password: data.password })
+      return
+    }
     if (kind === 'capture-username' && typeof data.username === 'string') {
       if (origin === undefined || ctx.url === undefined) return
       rememberSubmittedUsername(ctx.owner, origin, data.username)

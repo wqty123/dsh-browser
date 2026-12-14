@@ -26,6 +26,8 @@ writeFileSync(join(directory, 'guest-proxy.mjs'), readFileSync(new URL('../deskt
 writeFileSync(join(directory, 'native-guests.mjs'), readFileSync(new URL('../desktop-bridge/native-guests.mjs', import.meta.url)))
 writeFileSync(join(directory, 'download-commit.mjs'), readFileSync(new URL('../desktop-bridge/download-commit.mjs', import.meta.url)))
 writeFileSync(join(directory, 'download-electron-network.mjs'), readFileSync(new URL('../desktop-bridge/download-electron-network.mjs', import.meta.url)))
+writeFileSync(join(directory, 'webview-autofill.mjs'), readFileSync(new URL('../desktop-bridge/webview-autofill.mjs', import.meta.url)))
+writeFileSync(join(directory, 'autofill-inpage-source.mjs'), readFileSync(new URL('../desktop-bridge/autofill-inpage-source.mjs', import.meta.url)))
 const bridge = await import(pathToFileURL(join(directory, 'bridge.mjs')))
 
 function mount(t, { supported = true, selected = 'session-reader', marker = true, reader = { protocolVersion: 1, read() {}, wait() {} } } = {}) {

@@ -28,6 +28,7 @@ import { autofillIframePage, iframePage, subscribeIframePages } from '../browser
 import { consumeCredentialCandidate, credentialCandidate, publishCredentialCandidate, subscribeCredentialCandidates } from '../browser/credential-candidates.ts'
 import { consumeOtpauthOffer, otpauthOffer, subscribeOtpauthOffers } from '../browser/otpauth-offers.ts'
 import { handleAutofillMessage } from '../browser/autofill-controller.ts'
+import { useWebviewAutofill } from '../browser/webview-autofill.ts'
 import { autofillInpageScript } from '../../browser/autofill-inpage-script.ts'
 import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
@@ -808,6 +809,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
 
   useNativeCredentialCapture(sessionId, takeoverWebPage === undefined ? pageId : undefined)
   useNativeAutofill(sessionId, takeoverWebPage === undefined ? pageId : undefined, takeoverWebPage?.url ?? observedPage?.url)
+  useWebviewAutofill(sessionId, takeoverWebPage === undefined ? pageId : undefined, takeoverWebPage?.url ?? observedPage?.url)
 
   const searchEngineControl = <SearchEngineMenu data={startPage} t={t} actions={engines} onManage={() => { setEnginesOpen(true) }}
     onFailure={setEngineFailure} />
