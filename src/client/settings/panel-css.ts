@@ -161,7 +161,8 @@ export const SETTINGS_PANEL_CSS = `
   padding: 4px;
   border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.4));
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2, #2f2f2f);
+  background: var(--dsw-alias-bg-layer-2, light-dark(#ffffff, #26292f));
+  color: var(--dsw-alias-label-primary, light-dark(#1f2328, #e8eaed));
   box-shadow: 0 6px 20px rgba(0,0,0,.28);
 }
 .dsh-bb-dd-opt {

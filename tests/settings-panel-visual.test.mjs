@@ -228,6 +228,24 @@ visualTest('settings panel visual matrix renders every supported locale without 
   await page.evaluate(`document.querySelector('.dsh-bb-delivery-failure button').click()`)
   await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
   assert.equal(await page.evaluate(`document.querySelector('.dsh-bb-delivery-failure [role=listbox]') !== null`), true)
+  for (const theme of ['light', 'dark']) {
+    const colors = await page.evaluate(`(() => {
+      document.documentElement.style.colorScheme = ${JSON.stringify(theme)};
+      const list = document.querySelector('.dsh-bb-delivery-failure [role=listbox]');
+      return {background:getComputedStyle(list).backgroundColor, options:[...list.querySelectorAll('[role=option]')].map(o => ({text:getComputedStyle(o).color, background:getComputedStyle(o).backgroundColor}))};
+    })()`)
+    assert.equal(colors.background, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(38, 41, 47)', `${theme} popup uses its own theme surface without host tokens`)
+    const rgb = color => color.match(/[\d.]+/g).map(Number)
+    const luminance = channels => channels.slice(0, 3).map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
+    for (const option of colors.options) {
+      const surface = rgb(colors.background)
+      const fill = rgb(option.background)
+      const alpha = fill[3] ?? 1
+      const background = fill.slice(0, 3).map((value, index) => value * alpha + surface[index] * (1 - alpha))
+      const levels = [luminance(rgb(option.text)), luminance(background)].sort((a, b) => a - b)
+      assert.ok((levels[1] + 0.05) / (levels[0] + 0.05) >= 4.5, `${theme} normal and active options meet WCAG AA text contrast: ${JSON.stringify(option)}`)
+    }
+  }
   await page.evaluate(`document.querySelectorAll('.dsh-bb-delivery-failure [role=option]')[1].click()`)
   await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
   assert.equal(await page.evaluate(`document.querySelector('input[name=onFail]').value`), 'stop')
