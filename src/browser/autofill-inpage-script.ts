@@ -235,16 +235,19 @@ function embeddedSource(options: AutofillInpageOptions): string {
     hostNode.style.cssText = 'position:fixed;z-index:2147483647;display:none;';
     shadow = hostNode.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
-    style.textContent = '.box{font:13px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;background:#fff;color:#1f2328;border:1px solid rgba(31,35,40,.18);border-radius:8px;box-shadow:0 8px 24px rgba(31,35,40,.22);min-width:220px;max-width:340px;overflow:hidden;padding:4px}'
-      + '.row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+    style.textContent = '.box{box-sizing:border-box;font:13px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;background:#fff;color:#1f2328;border:1px solid rgba(31,35,40,.14);border-radius:10px;box-shadow:0 10px 28px rgba(31,35,40,.18);min-width:220px;max-width:340px;max-height:280px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:4px}'
+      + '.row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
       + '.row.active,.row:hover{background:#eef2f7}'
       + '.main{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}'
-      + '.sub{display:block;font-size:11px;color:#6a737d;overflow:hidden;text-overflow:ellipsis}'
-      + '.tag{font-size:10px;color:#57606a;border:1px solid #d0d7de;border-radius:8px;padding:0 6px;flex:none}'
-      + '.remove{border:0;background:transparent;color:#6a737d;cursor:pointer;font:14px/1 inherit;padding:2px 4px;flex:none}'
-      + '.remove:hover{color:#cf222e}'
-      + '.code{font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:1px}'
-      + '@media (prefers-color-scheme:dark){.box{background:#22252a;color:#e6e8eb;border-color:rgba(240,242,245,.2)}.row.active,.row:hover{background:#31363d}.sub{color:#9aa4b0}.tag{color:#9aa4b0;border-color:#474c54}.remove{color:#9aa4b0}.remove:hover{color:#f47067}}';
+      + '.title{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis}'
+      + '.sub{display:block;font-size:11px;color:#57606a;overflow:hidden;text-overflow:ellipsis;margin-top:1px}'
+      + '.totpRow{display:flex;align-items:center;justify-content:space-between;gap:8px}'
+      + '.code{font-variant-numeric:tabular-nums;font-weight:600;font-size:14px;letter-spacing:1.4px}'
+      + '.pill{font-variant-numeric:tabular-nums;font-size:10px;font-weight:600;color:#2563eb;background:rgba(37,99,235,.1);border-radius:999px;padding:1px 6px;flex:none}'
+      + '.tag{font-size:10px;color:#57606a;border:1px solid #d0d7de;border-radius:8px;padding:1px 6px;flex:none}'
+      + '.remove{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:0;border-radius:4px;background:transparent;color:#6a737d;cursor:pointer;padding:0;flex:none}'
+      + '.remove:hover{color:#cf222e;background:rgba(207,34,46,.1)}'
+      + '@media (prefers-color-scheme:dark){.box{background:#1e2126;color:#e6e8eb;border-color:rgba(240,242,245,.15);box-shadow:0 12px 32px rgba(0,0,0,.45)}.row.active,.row:hover{background:#2c313a}.sub{color:#9aa4b0}.pill{color:#59a8ff;background:rgba(89,168,255,.16)}.tag{color:#9aa4b0;border-color:#474c54}.remove{color:#9aa4b0}.remove:hover{color:#f47067;background:rgba(244,112,103,.14)}}';
     shadow.appendChild(style);
     listNode = document.createElement('div');
     listNode.className = 'box';
@@ -259,9 +262,14 @@ function embeddedSource(options: AutofillInpageOptions): string {
     if (!dropdown.open || dropdown.input === undefined) return;
     const rect = dropdown.input.getBoundingClientRect();
     const parts = ui();
-    const top = Math.min(window.innerHeight - 8, rect.bottom + 4);
+    const boxRect = parts.listNode.getBoundingClientRect();
+    const margin = 8, gap = 4, boxWidth = boxRect.width > 0 ? boxRect.width : 220;
+    const spaceBelow = window.innerHeight - rect.bottom - gap - margin, spaceAbove = rect.top - gap - margin;
+    const top = boxRect.height > spaceBelow && spaceAbove > spaceBelow
+      ? Math.max(margin, rect.top - boxRect.height - gap)
+      : Math.max(margin, Math.min(window.innerHeight - boxRect.height - margin, rect.bottom + gap));
     parts.hostNode.style.top = top + 'px';
-    parts.hostNode.style.left = Math.max(4, Math.min(window.innerWidth - 240, rect.left)) + 'px';
+    parts.hostNode.style.left = Math.max(margin, Math.min(window.innerWidth - boxWidth - margin, rect.left)) + 'px';
   };
   const closeDropdown = () => {
     dropdown.open = false;
@@ -282,38 +290,28 @@ function embeddedSource(options: AutofillInpageOptions): string {
       const main = document.createElement('div');
       main.className = 'main';
       if (item.sort === 'account') {
-        main.textContent = item.username;
-        const sub = document.createElement('span');
-        sub.className = 'sub';
-        sub.textContent = item.origin;
-        main.appendChild(sub);
+        const title = document.createElement('span'); title.className = 'title'; title.textContent = item.username; main.appendChild(title);
+        const sub = document.createElement('span'); sub.className = 'sub'; sub.textContent = item.origin; main.appendChild(sub);
       } else if (item.sort === 'totp') {
-        const code = document.createElement('span');
-        code.className = 'code';
-        code.textContent = item.code;
-        main.appendChild(code);
-        const sub = document.createElement('span');
-        sub.className = 'sub';
-        sub.textContent = item.username + ' · ' + String(item.remaining) + 's';
-        main.appendChild(sub);
+        const head = document.createElement('div'); head.className = 'totpRow';
+        const code = document.createElement('span'); code.className = 'code'; code.textContent = item.code; head.appendChild(code);
+        const pill = document.createElement('span'); pill.className = 'pill'; pill.textContent = String(item.remaining) + 's'; head.appendChild(pill);
+        main.appendChild(head);
+        const sub = document.createElement('span'); sub.className = 'sub'; sub.textContent = item.username; main.appendChild(sub);
       } else if (item.sort === 'profile') {
-        main.textContent = item.value;
+        const title = document.createElement('span'); title.className = 'title'; title.textContent = item.value; main.appendChild(title);
       } else {
-        main.textContent = item.label;
-        if (item.hint !== undefined) {
-          const sub = document.createElement('span');
-          sub.className = 'sub';
-          sub.textContent = item.hint;
-          main.appendChild(sub);
-        }
+        const title = document.createElement('span'); title.className = 'title'; title.textContent = item.label; main.appendChild(title);
+        if (item.hint !== undefined) { const sub = document.createElement('span'); sub.className = 'sub'; sub.textContent = item.hint; main.appendChild(sub); }
       }
       row.appendChild(main);
       if (item.sort === 'profile') {
         const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'remove';
-        remove.textContent = '×';
-        remove.setAttribute('aria-label', 'Remove autofill suggestion');
+        remove.type = 'button'; remove.className = 'remove'; remove.setAttribute('aria-label', 'Remove autofill suggestion');
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('width', '12'); svg.setAttribute('height', '12'); svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('fill', 'none'); svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(ns, 'path'); path.setAttribute('d', 'M4 4l8 8M12 4l-8 8'); path.setAttribute('stroke', 'currentColor'); path.setAttribute('stroke-width', '1.6'); path.setAttribute('stroke-linecap', 'round');
+        svg.appendChild(path); remove.appendChild(svg);
         remove.addEventListener('mousedown', event => {
           if (event.isTrusted === false) return;
           event.preventDefault();

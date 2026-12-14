@@ -1,6 +1,6 @@
 /** Common browser chrome; a presentation adapter attaches the page inside its content container. */
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import {
   Button,
   IconChevronLeftOutlineRegular,
@@ -360,6 +360,23 @@ function useNativeAutofill(owner: string, pageId: string | undefined, url: strin
   }, [owner, pageId, originKey])
 }
 
+const KeyIcon = (): ReactNode => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <circle cx="5.25" cy="8" r="2.75" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M8 8h6M12 8v2.25M14 8v1.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+)
+const StopIcon = (): ReactNode => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+)
+const MoreIcon = (): ReactNode => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <circle cx="3.5" cy="8" r="1.25" fill="currentColor" /><circle cx="8" cy="8" r="1.25" fill="currentColor" /><circle cx="12.5" cy="8" r="1.25" fill="currentColor" />
+  </svg>
+)
+
 function PasswordFillControl(props: {
   readonly owner: string
   readonly pageId: string | undefined
@@ -369,10 +386,13 @@ function PasswordFillControl(props: {
 }): ReactNode {
   const { owner, pageId, nativePageId, url, t } = props
   const [matches, setMatches] = useState<readonly CredentialMeta[]>([])
-  const [selected, setSelected] = useState('')
+  const [menuOpen, setMenuOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [vaultRevision, setVaultRevision] = useState(0)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return undefined
     const channel = new BroadcastChannel('dsh-browser:credentials-changed')
@@ -381,30 +401,43 @@ function PasswordFillControl(props: {
     return () => { channel.removeEventListener('message', changed); channel.close() }
   }, [])
   useEffect(() => {
-    if (url === undefined || (pageId === undefined && nativePageId === undefined)) { setMatches([]); return }
+    if (url === undefined || (pageId === undefined && nativePageId === undefined)) { setMatches([]); setMenuOpen(false); return }
     let origin = ''
-    try { origin = new URL(url).origin } catch { setMatches([]); return }
+    try { origin = new URL(url).origin } catch { setMatches([]); setMenuOpen(false); return }
     const lifetime = new AbortController()
     setFailed(false)
+    setMenuOpen(false)
     fetch(`${CREDENTIALS_ROUTE}?origin=${encodeURIComponent(origin)}`, { headers: { accept: 'application/json' }, signal: lifetime.signal })
       .then(async response => {
         const data = await response.json().catch(() => ({}))
         if (!response.ok || data.ok !== true || !Array.isArray(data.credentials)) throw new Error('credential lookup failed')
         setMatches(data.credentials)
-        setSelected(current => data.credentials.some((item: CredentialMeta) => item.id === current) ? current : data.credentials[0]?.id ?? '')
       })
       .catch(() => { if (!lifetime.signal.aborted) setMatches([]) })
     return () => { lifetime.abort() }
   }, [owner, pageId, nativePageId, url, vaultRevision])
+  useEffect(() => {
+    if (!menuOpen) return
+    const closeOutside = (event: MouseEvent): void => {
+      if (event.target instanceof Node && wrapRef.current?.contains(event.target) !== true) setMenuOpen(false)
+    }
+    document.addEventListener('click', closeOutside)
+    return () => { document.removeEventListener('click', closeOutside) }
+  }, [menuOpen])
+  useEffect(() => {
+    if (!menuOpen) return
+    const first = menuRef.current?.querySelector<HTMLButtonElement>('button[role="menuitem"]')
+    first?.focus()
+  }, [menuOpen])
   if ((pageId === undefined && nativePageId === undefined) || url === undefined || matches.length === 0) return null
 
-  const fill = async (): Promise<void> => {
+  const fill = async (credentialMeta: CredentialMeta): Promise<void> => {
     if (busy) return
+    setMenuOpen(false)
     setBusy(true)
     setFailed(false)
     const lifetime = new AbortController()
     try {
-      const credentialMeta = matches.find(item => item.id === selected) ?? matches[0]
       const origin = new URL(url).origin
       const prepare = await fetch(CREDENTIALS_ROUTE, {
         method: 'POST',
@@ -444,15 +477,35 @@ function PasswordFillControl(props: {
     }
   }
 
+  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Escape') { event.preventDefault(); setMenuOpen(false); triggerRef.current?.focus(); return }
+    const items = menuRef.current ? [...menuRef.current.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')] : []
+    if (items.length === 0) return
+    const index = items.indexOf(document.activeElement as HTMLButtonElement)
+    if (event.key === 'ArrowDown') { event.preventDefault(); items[(index + 1) % items.length]?.focus() }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); items[(index - 1 + items.length) % items.length]?.focus() }
+    else if (event.key === 'Home') { event.preventDefault(); items[0]?.focus() }
+    else if (event.key === 'End') { event.preventDefault(); items[items.length - 1]?.focus() }
+  }
+
+  const multi = matches.length > 1
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-      {matches.length > 1 && <select aria-label={t('password.fill')} value={selected} onChange={event => { setSelected(event.currentTarget.value) }} style={{ maxWidth: 120, font: 'inherit' }}>
-        {matches.map(item => <option key={item.id} value={item.id}>{item.username}</option>)}
-      </select>}
-      <button type="button" className={css.tool} aria-label={t('password.fill')} title={failed ? t('password.failed') : t('password.fill')} disabled={busy} onClick={() => { void fill() }}>
-        🔑
-      </button>
-    </span>
+    <div className={css.accountWrap} ref={wrapRef}>
+      <button ref={triggerRef} type="button" className={[css.tool, failed ? css.toolError : ''].join(' ')}
+        aria-label={t('password.fill')} title={failed ? t('password.failed') : t('password.fill')}
+        aria-haspopup={multi ? 'menu' : undefined} aria-expanded={multi ? menuOpen : undefined} disabled={busy}
+        onClick={() => { if (multi) setMenuOpen(open => !open); else void fill(matches[0]) }}><KeyIcon /></button>
+      {multi && menuOpen && (
+        <div ref={menuRef} className={css.accountMenu} role="menu" aria-label={t('password.fill')} onKeyDown={handleMenuKeyDown}>
+          {matches.map(item => (
+            <button key={item.id} type="button" role="menuitem" className={css.accountItem} disabled={busy} onClick={() => { void fill(item) }}>
+              <span className={css.accountUser}>{item.username}</span>
+              <span className={css.accountOrigin}>{item.origin.replace(/^https?:\/\//u, '')}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -794,7 +847,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         <button type="button" className={css.tool} aria-label={t('forward')} title={t('forward')} disabled={!frame.canGoForward} onClick={() => { goForward(tab.id) }}><IconChevronRightOutlineRegular /></button>
         <Tooltip label={t(frame.loading && chrome.stop ? 'stop' : 'reload')} shortcutKeys={tab.refreshShortcut?.keys} side="bottom" delayMs={500}>
           <button type="button" className={css.tool} aria-label={t(frame.loading && chrome.stop ? 'stop' : 'reload')} aria-keyshortcuts={tab.refreshShortcut?.aria} disabled={target === undefined || mountEpoch === 0}
-            onClick={() => { if (frame.loading && chrome.stop) stop(tab.id); else reload(tab.id) }}>{frame.loading && chrome.stop ? '×' : <IconRefreshOutlineRegular />}</button>
+            onClick={() => { if (frame.loading && chrome.stop) stop(tab.id); else reload(tab.id) }}>{frame.loading && chrome.stop ? <StopIcon /> : <IconRefreshOutlineRegular />}</button>
         </Tooltip>
         {!toolbarNarrow && searchEngineControl}
         <div className={css.addressBox}>
@@ -828,7 +881,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         {!toolbarNarrow && sandboxControl}
         {overflowHasContent && <div className={css.overflowWrap} ref={overflowRef}>
           <button type="button" className={css.tool} aria-label={t('menu.more')} title={t('menu.more')} aria-expanded={overflowOpen}
-            onClick={() => { setOverflowOpen(open => !open) }}>⋯</button>
+            onClick={() => { setOverflowOpen(open => !open) }}><MoreIcon /></button>
           {overflowOpen && <div className={css.overflowMenu} role="menu">
             {chrome.zoom && displayConfigurable && <div className={css.zoomRow}>
               <span>{t('zoom.label')}</span>
@@ -871,24 +924,14 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       </div>
       {popup !== undefined && <div key={popup.id} className={css.popupBanner} role="status">
         <span className={css.popupText}>{t('popup.message', { url: popup.url })}</span>
-        <button type="button" onClick={() => {
-          tab.actions.openTab('browser', { params: { url: popup.url }, revealIfOpened: false })
-          setPopup(undefined)
-        }}>{t('popup.openHere')}</button>
-        <button type="button" onClick={() => { window.open(popup.url, '_blank', 'noopener,noreferrer'); setPopup(undefined) }}>{t('popup.openExternal')}</button>
-        <button type="button" aria-label={t('popup.dismiss')} onClick={() => { setPopup(undefined) }}>×</button>
-      </div>}
-      {findOpen && chrome.find && <div className={css.findBar} role="search">
-        <input ref={findInputRef} value={findQuery} aria-label={t('find.placeholder')} placeholder={t('find.placeholder')}
-          onChange={event => { findRequestRef.current++; setFindQuery(event.currentTarget.value) }}
-          onKeyDown={event => {
-            if (event.key === 'Escape') { event.preventDefault(); closeFind() }
-            else if (event.key === 'Enter') { event.preventDefault(); runFind(event.shiftKey ? 'backward' : 'forward') }
-          }} />
-        <span className={css.findCount}>{t('find.count', { active: findCount.active, matches: findCount.matches })}</span>
-        <button type="button" aria-label={t('find.previous')} title={t('find.previous')} disabled={findQuery === ''} onClick={() => { runFind('backward') }}>↑</button>
-        <button type="button" aria-label={t('find.next')} title={t('find.next')} disabled={findQuery === ''} onClick={() => { runFind('forward') }}>↓</button>
-        <button type="button" aria-label={t('find.close')} title={t('find.close')} onClick={closeFind}>×</button>
+        <span className={css.popupActions}>
+          <button type="button" onClick={() => {
+            tab.actions.openTab('browser', { params: { url: popup.url }, revealIfOpened: false })
+            setPopup(undefined)
+          }}>{t('popup.openHere')}</button>
+          <button type="button" onClick={() => { window.open(popup.url, '_blank', 'noopener,noreferrer'); setPopup(undefined) }}>{t('popup.openExternal')}</button>
+          <button type="button" aria-label={t('popup.dismiss')} onClick={() => { setPopup(undefined) }}><StopIcon /></button>
+        </span>
       </div>}
       {sandboxed === false && <div className={css.sandboxWarning} role="status">{t('sandbox.warning')}</div>}
       {error !== undefined && <div className={css.failure} role="status">{error.code !== undefined && error.description !== undefined
@@ -903,6 +946,18 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       {engineFailure !== undefined && <div className={css.failure} role="alert">{t(`error.${engineFailure}`)}</div>}
       <div className={css.content} aria-busy={frame.loading}>
         {frame.loading && <div className={css.loadProgress} aria-hidden="true" />}
+        {findOpen && chrome.find && <div className={css.findBar} role="search">
+          <input ref={findInputRef} value={findQuery} aria-label={t('find.placeholder')} placeholder={t('find.placeholder')}
+            onChange={event => { findRequestRef.current++; setFindQuery(event.currentTarget.value) }}
+            onKeyDown={event => {
+              if (event.key === 'Escape') { event.preventDefault(); closeFind() }
+              else if (event.key === 'Enter') { event.preventDefault(); runFind(event.shiftKey ? 'backward' : 'forward') }
+            }} />
+          <span className={css.findCount}>{t('find.count', { active: findCount.active, matches: findCount.matches })}</span>
+          <button type="button" aria-label={t('find.previous')} title={t('find.previous')} disabled={findQuery === ''} onClick={() => { runFind('backward') }}>↑</button>
+          <button type="button" aria-label={t('find.next')} title={t('find.next')} disabled={findQuery === ''} onClick={() => { runFind('forward') }}>↓</button>
+          <button type="button" aria-label={t('find.close')} title={t('find.close')} onClick={closeFind}><StopIcon /></button>
+        </div>}
         <div id={viewportId} className={css.viewport} aria-label={t('type.label')} />
         {restoreTarget !== undefined && <section className={css.restore} aria-label={t('restore.previous')}>
           <p className={css.restoreLabel}>{t('restore.previous')}</p>
