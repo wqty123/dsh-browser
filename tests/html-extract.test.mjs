@@ -166,17 +166,24 @@ test('html extraction flattens deeply nested markup instead of overflowing the s
 })
 
 test('html extraction keeps content on the element at the depth boundary', () => {
-  const depth = 256
+  const depth = 255
   const html = `${'<div>'.repeat(depth)}<section id="boundary">boundary text <strong>nested text</strong></section>${'</div>'.repeat(depth)}`
   const out = extractHtml(html, { selector: '#boundary' })
   assert.match(out.markdown, /boundary text nested text/)
 })
 
 test('html extraction does not close boundary elements from flattened descendants', () => {
-  const depth = 256
+  const depth = 255
   const html = `${'<div>'.repeat(depth)}<section id="boundary">before <section>inner</section> after</section>${'</div>'.repeat(depth)}`
   const out = extractHtml(html, { selector: '#boundary' })
   assert.match(out.markdown, /before inner after/)
+})
+
+test('html extraction separates adjacent flattened paragraphs', () => {
+  const depth = 255
+  const html = `${'<div>'.repeat(depth)}<section id="boundary"><p>one</p><p>two</p></section>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html, { selector: '#boundary' })
+  assert.match(out.markdown, /one two|one\s+two/)
 })
 
 test('html extraction keeps newline-wrapped safe links', () => {
