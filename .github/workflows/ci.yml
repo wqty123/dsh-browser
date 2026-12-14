@@ -134,7 +134,7 @@ jobs:
         run: |
           export DSH_TEST_CHROME="$(dirname "$(readlink -f "$(command -v google-chrome)")")/chrome"
           test -x "$DSH_TEST_CHROME"
-          node tests/run.mjs --test-concurrency=1 tests/browser-use-p0.test.mjs tests/scripted-flow-p1.test.mjs tests/browser-use-antibot.test.mjs tests/browser-use-data.test.mjs tests/settings-panel-visual.test.mjs
+          node tests/run.mjs --test-concurrency=1 tests/browser-use-p0.test.mjs tests/scripted-flow-p1.test.mjs tests/browser-use-antibot.test.mjs tests/browser-use-data.test.mjs tests/settings-panel-visual.test.mjs tests/sidebar-resize.test.mjs
       - name: Real-browser smoke
         if: matrix.browser_suite == 'smoke'
         working-directory: ${{ env.WORKSPACE }}/packages/web/dsh-browser
