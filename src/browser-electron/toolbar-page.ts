@@ -180,15 +180,19 @@ for (const [id, name] of [['back', 'back'], ['fwd', 'forward'], ['reload', 'relo
 if (!headerMode && typeof ResizeObserver !== 'undefined') {
   const overlays = document.getElementById('overlays')
   let lastSize = ''
-  const observer = new ResizeObserver(() => {
+  const measure = () => {
     const visible = Array.from(overlays.children).filter(el => getComputedStyle(el).display !== 'none')
     const width = visible.length ? Math.max(...visible.map(el => Number(getComputedStyle(el).getPropertyValue('--card-width')) || 400)) + 16 : 0
     const height = visible.length ? Math.ceil(overlays.getBoundingClientRect().height) : 0
     const size = width + ':' + height
     if (size !== lastSize) { lastSize = size; post('overlay-resize', { width, height }) }
-  })
+  }
+  const observer = new ResizeObserver(measure)
   observer.observe(overlays)
   for (const card of overlays.children) observer.observe(card)
+  // Hidden native views do not get animation/layout frames. DOM mutations still
+  // run, so an incoming Find/suggestions update can size and reveal the view.
+  new MutationObserver(measure).observe(overlays, { subtree: true, childList: true, attributes: true, characterData: true })
 }
 let showErrT = 0
 let historyEntries = []
