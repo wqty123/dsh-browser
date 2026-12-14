@@ -1,18 +1,18 @@
-import { BROWSER_PROFILE_DIR, MAINTENANCE_PLAN_MAX_AGE_MS, MAINTENANCE_QUIT_WAIT_MS, MAINTENANCE_RESULT_CACHE_MS } from '../../assets/browser-policy.mjs'
+import { BROWSER_PROFILE_DIR, MAINTENANCE_PLAN_MAX_AGE_MS, MAINTENANCE_PROCESS_TIMEOUT_MS, MAINTENANCE_RESULT_CACHE_MS } from '../../assets/browser-policy.mjs'
 /** User-requested Desktop maintenance (Windows and macOS), coordinated outside the Desktop process tree. */
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import { connect, createServer, type Server } from 'node:net'
 import { existsSync, readFileSync } from 'node:fs'
-import { cp, mkdir, open, readFile, readdir, stat as statAsync, unlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, open, readFile, readdir, stat as statAsync, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { prepareBridgeMaintenance } from './bridge-maintenance.ts'
 import { launchMaintenanceBroker, type MaintenanceBrokerOptions, type MaintenanceBrokerResult } from './maintenance-broker.ts'
 import { runMaintenanceLifecycle, type MaintenanceState } from './maintenance-lifecycle.ts'
 import { defaultInstallerPath, runBridgeAction, waitForRestartedBridge, type BridgeActionResult, type HostPatchResult } from './bridge-install.ts'
-import { desktopLayout, desktopPaths, readAsarFile, readDesktopIdentity } from './desktop-identity.ts'
+import { desktopPaths, readAsarFile, readDesktopIdentity } from './desktop-identity.ts'
 import { dshHome } from '../host/paths.ts'
 import { encodePowerShellScript, windowsPowerShellPath } from './windows-system.ts'
 import { renameMaintenanceFile } from '../../desktop-bridge/maintenance-files.mjs'
@@ -21,11 +21,17 @@ import { installedProfileExtension, repairProfileExtension, reconcileProfile, pr
 import { withProfileCheckpoint } from './profile-checkpoint.ts'
 import { runProfileCommand } from './profile-command.ts'
 import { cleanProfileResidue, inspectProfileResidue, profileDependencyAbsent } from './profile-residue.ts'
+import { tauriLauncherExecutable, tauriRuntimeExecutable, tauriRuntimeMainScript } from './tauri-host.ts'
+import { MAINTENANCE_WORKER_COMMAND, desktopProcesses, executableProcesses, execute, terminateDesktopProcesses, waitForDesktopExit, waitForDesktopExitOrTerminate, type DesktopProcess } from './maintenance-processes.ts'
+export { identifyDesktopProcesses, identifyExecutableProcesses, waitForDesktopExit, waitForDesktopExitOrTerminate } from './maintenance-processes.ts'
 
-const { hostPatchStatus }: { hostPatchStatus: (packages: readonly string[], options?: { fs: object }) => HostPatchResult } = await import(new URL('../../dsh-host-patch/apply.mjs', import.meta.url).href)
+const { applyHostPatch, hostPatchStatus, restoreHostPatch }: {
+  applyHostPatch: (packages: string | readonly string[]) => HostPatchResult
+  hostPatchStatus: (packages: string | readonly string[], options?: { fs: object }) => HostPatchResult
+  restoreHostPatch: (packages: string | readonly string[]) => HostPatchResult
+} = await import(new URL('../../dsh-host-patch/apply.mjs', import.meta.url).href)
 const { stripLegacyBridge }: { stripLegacyBridge: (text: string) => string | undefined } = await import(new URL('../../dsh-host-patch/legacy-bridge.mjs', import.meta.url).href)
 
-interface DesktopProcess { readonly pid: number; readonly path: string; readonly command: string; readonly started: string }
 export interface AutomaticMaintenanceJob extends MaintenanceState { readonly id: string; readonly workerPid?: number; readonly workerPipe?: string; readonly startedAt?: string }
 export interface AutomaticMaintenanceOptions {
   readonly locale?: 'zh' | 'en'
@@ -34,7 +40,12 @@ interface AutomaticPlan {
   readonly version: 1
   readonly id: string
   readonly action: 'reinstall' | 'uninstall'
+  /** Undefined in the Desktop plans written before Tauri maintenance existed. */
+  readonly surface?: 'desktop-bridge' | 'tauri-host'
   readonly root: string
+  /** Tauri only: the electron-rs runtime to patch and the outer application launcher to restart. */
+  readonly runtime?: string
+  readonly launcher?: string
   readonly nodePath: string
   readonly electronNode: boolean
   readonly home: string
@@ -288,6 +299,7 @@ export async function maintenanceRetryableLive(job: AutomaticMaintenanceJob | un
 }
 const workerPath = fileURLToPath(new URL('./automatic-maintenance.js', import.meta.url))
 const quitPath = fileURLToPath(new URL('../../desktop-bridge/request-desktop-quit.ps1', import.meta.url))
+const tauriQuitPath = fileURLToPath(new URL('../../desktop-bridge/request-tauri-quit.ps1', import.meta.url))
 const progressPath = fileURLToPath(new URL('../../desktop-bridge/maintenance-progress.ps1', import.meta.url))
 const delay = async (ms: number): Promise<void> => await new Promise(resolve => setTimeout(resolve, ms))
 
@@ -316,168 +328,80 @@ function requireLiveDesktop(): void {
     throw new Error('automatic Desktop maintenance is forbidden in a test process')
   }
 }
-async function execute(command: string, args: readonly string[], timeout = 15_000, environment?: NodeJS.ProcessEnv): Promise<{ code: number; output: string; stdout: string }> {
-  return await new Promise(resolve => {
-    execFile(command, [...args], { windowsHide: true, shell: false, encoding: 'utf8', timeout, maxBuffer: 1_048_576,
-      ...(environment === undefined ? {} : { env: environment }) }, (error, stdout, stderr) => {
-      resolve({ code: error === null ? 0 : typeof error.code === 'number' ? error.code : 1, output: `${stdout}\n${stderr}`.trim(), stdout })
-    })
-  })
-}
-/** The Desktop GUI process on macOS: `ps` gives pid, start time, executable path and argv. */
-async function posixDesktopProcesses(root: string, includeBundleHelpers = false): Promise<DesktopProcess[]> {
-  const psEnv: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANG: 'C' }
-  const [started, commands] = await Promise.all([
-    execute('ps', ['-axww', '-o', 'pid=,lstart=,comm='], 15_000, psEnv),
-    execute('ps', ['-axww', '-o', 'pid=,args='], 15_000, psEnv),
-  ])
-  if (started.code !== 0 || commands.code !== 0) throw new Error('cannot inspect running DSH Desktop processes')
-  const argv = new Map<number, string>()
-  for (const line of commands.stdout.split('\n')) {
-    const match = /^\s*(\d+)\s(.*)$/.exec(line)
-    if (match !== null) argv.set(Number(match[1]), match[2] as string)
-  }
-  const expected = desktopPaths(root).executable
-  const layout = desktopLayout(root)
-  const bundleRoot = includeBundleHelpers && !('error' in layout) && layout.name === 'macos-bundle'
-    ? root
-    : undefined
-  const rows: DesktopProcess[] = []
-  for (const line of started.stdout.split('\n')) {
-    // lstart is always five fields under C locale: "Fri Nov 20 04:10:00 2026".
-    const match = /^\s*(\d+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d{4})\s+(.+)$/.exec(line)
-    if (match === null) continue
-    const path = (match[3] as string).trim()
-    if (!isAbsolute(path)) continue
-    const matched = isDesktopExecutable(path, expected, bundleRoot)
-    if (!matched) continue
-    const at = Date.parse(match[2] as string)
-    if (!Number.isFinite(at)) throw new Error('cannot identify a running DSH Desktop process')
-    rows.push({ pid: Number(match[1]), path, command: argv.get(Number(match[1])) ?? '', started: new Date(at).toISOString() })
-  }
-  return rows.filter(p => !NODE_MODE.test(p.command))
-}
-// The Desktop also ships a Node-mode CLI under its executable; it is not a GUI to close.
-const NODE_MODE = /(?:^|\s)--expose-internals(?:\s|$)|\.[cm]?js(?:"|\s|$)|(?:^|\s)(?:--eval|--print|--input-type)(?:=|\s|$)|(?:^|\s)-(?:e|p)(?:\s|$)/i
-async function desktopProcesses(root: string, includeBundleHelpers = false): Promise<DesktopProcess[]> {
-  if (process.platform !== 'win32') return await posixDesktopProcesses(root, includeBundleHelpers)
-  const script = "$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); $rows = @((Get-CimInstance Win32_Process -Filter \"Name='DeepSeek Harness.exe'\" -ErrorAction Stop) | ForEach-Object { @{pid=[int]$_.ProcessId;path=$_.ExecutablePath;command=$_.CommandLine;started=$_.CreationDate.ToUniversalTime().ToString('o')} }); ConvertTo-Json -InputObject $rows -Compress"
-  const r = await execute(windowsPowerShellPath(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShellScript(script)])
-  if (r.code !== 0) throw new Error('cannot inspect running DSH Desktop processes')
-  let value: unknown
-  try { value = JSON.parse(r.stdout.replace(/^\uFEFF/, '').trim()) } catch { throw new Error('Desktop process inspection returned invalid data') }
-  return identifyDesktopProcesses(root, value)
+function tauriLayout(target: { readonly runtime: string; readonly root: string }): { readonly executable: string; readonly launcher: string; readonly runtime: string; readonly root: string } {
+  const runtime = resolve(target.runtime)
+  const executable = tauriRuntimeExecutable(runtime)
+  if (executable === undefined) throw new Error('cannot identify the running DSH Tauri runtime executable')
+  return { executable, launcher: tauriLauncherExecutable(resolve(target.root)), runtime, root: resolve(target.root) }
 }
 
-class DesktopProcessIdentityUnavailable extends Error {}
+function isTauriCarrierProcess(command: string): boolean {
+  return /(?:^|\s)--input-type=module(?:\s|$)/i.test(command) && /(?:^|\s)--eval=import\('data:text\/javascript;base64,/i.test(command)
+}
 
-/** Validate a CIM snapshot without treating an incomplete process identity as an exited process. */
-export function identifyDesktopProcesses(root: string, value: unknown): DesktopProcess[] {
-  const rows = Array.isArray(value) ? value : value === null ? [] : [value]
-  const expected = desktopPaths(root).executable
-  return rows.filter((row): row is DesktopProcess => {
-    if (row === null || typeof row !== 'object') throw new Error('Desktop process inspection was incomplete')
-    const p = row as Partial<DesktopProcess>
-    if (typeof p.path !== 'string' || p.path === '' || typeof p.command !== 'string' || !Number.isSafeInteger(p.pid) || typeof p.started !== 'string') {
-      throw new DesktopProcessIdentityUnavailable('cannot identify a running DSH Desktop process')
+/** The Tauri application tree: outer launcher, electron-rs GUI, Chromium helpers and its Node-mode Harness core. */
+export function isTauriHostProcess(p: DesktopProcess, layout: { readonly executable: string; readonly launcher: string; readonly runtime: string }): boolean {
+  return samePath(p.path, layout.launcher) || isTauriRuntimeMain(p, layout)
+    || /(?:^|\s)--type(?:=|\s)/i.test(p.command) || isTauriCarrierProcess(p.command)
+}
+
+async function tauriHostProcesses(layout: { readonly executable: string; readonly launcher: string; readonly runtime: string }): Promise<DesktopProcess[]> {
+  const rows = await executableProcesses([layout.executable, layout.launcher], MAINTENANCE_WORKER_COMMAND)
+  return rows.filter(p => isTauriHostProcess(p, layout))
+}
+
+function commandCarriesPath(command: string, path: string): boolean {
+  const escaped = path.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+  const normalized = command.replaceAll('\\\\?\\', '')
+  return new RegExp(`(?:^|\\s)"?${escaped}"?(?:\\s|$)`, 'i').test(normalized)
+}
+
+/** electron-rs launches its GUI main as `<binary> <runtime>/main.cjs --port ...`; helpers never carry that script. */
+function isTauriRuntimeMain(processRow: DesktopProcess, layout: { readonly executable: string; readonly runtime: string }): boolean {
+  return samePath(processRow.path, layout.executable) && !/(?:^|\s)--type(?:=|\s)/i.test(processRow.command)
+    && commandCarriesPath(processRow.command, tauriRuntimeMainScript(layout.runtime))
+}
+
+/** The unresolved Tauri runtime patch preflight: only a clean absent/applied state is safe to rewrite. */
+function preflightTauriMaintenance(runtime: string): string {
+  const status = hostPatchStatus(runtime)
+  if (status.status === 'absent' || status.status === 'applied') return `${status.status}: ${status.reason}`
+  throw new ReinstallPreflightError('REINSTALL_HOST_CONFLICT',
+    `the running DSH Tauri host has unresolved manual changes (${status.status}: ${status.reason}); restore the original files before automatic maintenance`)
+}
+
+async function processesForMaintenancePlan(plan: AutomaticPlan, includeHelpers = false): Promise<DesktopProcess[]> {
+  if (plan.surface !== 'tauri-host') return await desktopProcesses(plan.root, includeHelpers)
+  return await tauriHostProcesses({ executable: plan.target.path, launcher: plan.launcher as string, runtime: plan.runtime as string })
+}
+
+function maintainTauriHostPatch(action: 'install' | 'uninstall', runtime: string): BridgeActionResult {
+  const outputs: string[] = []
+  if (action === 'install') {
+    if (hostPatchStatus(runtime).status === 'applied') {
+      const removed = restoreHostPatch(runtime)
+      if (removed.status !== 'absent') throw new Error(`REINSTALL_REMOVE_FAILED: ${removed.reason}`)
+      outputs.push(`restore: ${removed.reason}`)
     }
-    if (!isDesktopExecutable(p.path, expected, undefined, 'win32')) return false
-    return !NODE_MODE.test(p.command)
-  })
+    const applied = applyHostPatch(runtime)
+    if (applied.status !== 'applied') throw new Error(`REINSTALL_ADD_FAILED: ${applied.reason}`)
+    outputs.push(`apply: ${applied.reason}`)
+    return { ok: true, code: 0, output: outputs.join('\n'), command: `dsh-host-patch apply ${runtime}`, hostPatch: applied }
+  }
+  const removed = restoreHostPatch(runtime)
+  if (removed.status !== 'absent') throw new Error(`REINSTALL_REMOVE_FAILED: ${removed.reason}`)
+  return { ok: true, code: 0, output: `restore: ${removed.reason}`, command: `dsh-host-patch restore ${runtime}`, hostPatch: removed }
 }
 
-/** Wait through incomplete shutdown snapshots, but require a complete empty snapshot before writing. */
-export async function waitForDesktopExit(deps: {
-  readonly inspect: () => Promise<readonly DesktopProcess[]>
-  readonly checkCancelled: () => void
-  readonly pause?: () => Promise<void>
-  readonly now?: () => number
-  readonly waitMs?: number
-}): Promise<void> {
-  const now = deps.now ?? Date.now
-  const deadline = now() + (deps.waitMs ?? MAINTENANCE_QUIT_WAIT_MS)
-  let incomplete = false
-  while (now() < deadline) {
-    deps.checkCancelled()
-    try {
-      const rows = await deps.inspect()
-      deps.checkCancelled()
-      if (rows.length === 0) return
-      incomplete = false
-    } catch (error) {
-      if (!(error instanceof DesktopProcessIdentityUnavailable)) throw error
-      incomplete = true
-    }
-    await (deps.pause ?? (() => delay(1_000)))()
+async function waitForRestartedTauriRuntime(plan: AutomaticPlan): Promise<number> {
+  const deadline = Date.now() + MAINTENANCE_PROCESS_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    const rows = await processesForMaintenancePlan(plan, true)
+    const main = rows.find(p => isTauriRuntimeMain(p, { executable: plan.target.path, runtime: plan.runtime as string }))
+    if (main !== undefined) return main.pid
+    await delay(250)
   }
-  throw new Error(incomplete
-    ? 'cannot verify that DSH Desktop exited: process identity remains unavailable; maintenance was cancelled'
-    : 'Desktop did not exit; maintenance was cancelled. Any running-task confirmation remains under your control.')
-}
-const MAINTENANCE_FORCE_QUIT_WAIT_MS = 15_000
-
-/** Count leftover Desktop processes that still own a window. Windows only. */
-async function desktopWindowedProcesses(processes: readonly DesktopProcess[]): Promise<number> {
-  const ids = processes.map(p => p.pid).join(',')
-  const script = `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue'; ConvertTo-Json -Compress -InputObject @{count=@((Get-Process -Id @(${ids}) -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count)}`
-  const r = await execute(windowsPowerShellPath(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShellScript(script)], 15_000)
-  if (r.code !== 0) throw new Error('cannot check whether leftover Desktop processes have a window')
-  const parsed = JSON.parse(r.stdout.replace(/^\uFEFF/, '').trim()) as { count?: unknown }
-  return typeof parsed?.count === 'number' ? parsed.count : 0
-}
-
-/**
- * Terminate the Desktop processes a graceful quit could not stop — but only a windowless
- * one. A Desktop that stayed open WITH a window may be waiting on a user confirmation
- * (a declined running-task prompt); killing it would bypass that consent. A windowless
- * leftover cannot be waiting on a click: it is the wedged kind this fallback exists for.
- */
-async function terminateDesktopProcesses(processes: readonly DesktopProcess[]): Promise<void> {
-  if (process.platform !== 'win32') {
-    throw new Error('Desktop did not exit; any running-task confirmation remains under your control.')
-  }
-  if (await desktopWindowedProcesses(processes) > 0) {
-    throw new Error('Desktop did not exit; a remaining window or confirmation stays under your control.')
-  }
-  for (const p of processes) {
-    // Exit races are expected: the process may be gone by the time taskkill runs.
-    await execute('taskkill', ['/F', '/PID', String(p.pid)], 15_000).catch(() => {})
-  }
-}
-
-/**
- * Wait for Desktop to exit gracefully, and if the deadline passes with processes still
- * alive, terminate them and wait once more. A wedged quit — a will-quit handler that
- * re-quits after every window is gone (rev4) leaves the main process windowless and
- * alive forever — is a permanent dead end without this escape: the upgrade that would
- * fix the wedge can never start because its own quit never finishes.
- */
-export async function waitForDesktopExitOrTerminate(deps: {
-  readonly inspect: () => Promise<readonly DesktopProcess[]>
-  readonly checkCancelled: () => void
-  readonly terminate: (processes: readonly DesktopProcess[]) => Promise<void>
-  readonly pause?: () => Promise<void>
-  readonly now?: () => number
-  readonly waitMs?: number
-  readonly forceWaitMs?: number
-}): Promise<void> {
-  try {
-    await waitForDesktopExit(deps)
-    return
-  } catch (error) {
-    // A user cancellation always wins over the fallback.
-    deps.checkCancelled()
-    let leftover: readonly DesktopProcess[]
-    try {
-      leftover = await deps.inspect()
-    } catch {
-      // Identity was already unreliable during the graceful wait; keep that error.
-      throw error
-    }
-    if (leftover.length === 0) return
-    await deps.terminate(leftover)
-    await waitForDesktopExit({ ...deps, waitMs: deps.forceWaitMs ?? MAINTENANCE_FORCE_QUIT_WAIT_MS })
-  }
+  throw new Error('the restarted DSH Tauri runtime did not appear')
 }
 
 async function atomicJson(path: string, value: unknown, exclusive = false): Promise<void> {
@@ -672,15 +596,25 @@ function validatePlan(value: unknown, path: string, now = Date.now()): Automatic
     throw new Error('invalid or expired automatic maintenance plan')
   }
   const checked = plan as AutomaticPlan
+  const tauri = checked.surface === 'tauri-host'
+  if (checked.surface !== undefined && checked.surface !== 'desktop-bridge' && checked.surface !== 'tauri-host') {
+    throw new Error('invalid automatic maintenance host')
+  }
   if (!inside(basePath(checked.home), checked.directory) || dirname(checked.directory) !== basePath(checked.home)
     || basename(checked.directory) !== checked.id || checked.id.split('-')[0] !== checked.action
-    || resolve(path) !== join(checked.directory, 'automatic.json') || !readDesktopIdentity(checked.root).ok) {
+    || resolve(path) !== join(checked.directory, 'automatic.json')
+    || (!tauri && !readDesktopIdentity(checked.root).ok)
+    || (tauri && (typeof checked.runtime !== 'string' || !isAbsolute(checked.runtime) || typeof checked.launcher !== 'string' || !isAbsolute(checked.launcher)
+      || !inside(checked.root, checked.runtime) || !samePath(checked.launcher, tauriLauncherExecutable(checked.root))))) {
     throw new Error('invalid automatic maintenance plan paths or target')
   }
+  const expected = tauri ? tauriRuntimeExecutable(checked.runtime as string) : desktopPaths(checked.root).executable
+  if (expected === undefined) throw new Error('invalid automatic maintenance runtime')
   const target = checked.target
   if (target === null || typeof target !== 'object' || !Number.isSafeInteger(target.pid) || target.pid <= 0
-    || typeof target.path !== 'string' || !samePath(target.path, desktopPaths(checked.root).executable)
+    || typeof target.path !== 'string' || !samePath(target.path, expected)
     || typeof target.command !== 'string' || /(?:^|\s)--type(?:=|\s)/i.test(target.command)
+    || (tauri && !commandCarriesPath(target.command, tauriRuntimeMainScript(checked.runtime as string)))
     || typeof target.started !== 'string' || !Number.isFinite(Date.parse(target.started)) || Date.parse(target.started) > now) {
     throw new Error('invalid automatic maintenance target process')
   }
@@ -713,18 +647,30 @@ export async function commitAutomaticMaintenance(jobId: string, home = homePath(
   }
 }
 
-/** Only the new, authenticated explicit-click endpoint calls this function. */
-export async function startAutomaticMaintenance(action: 'reinstall' | 'uninstall', root: string, options: AutomaticMaintenanceOptions = {}): Promise<AutomaticMaintenanceJob> {
+interface AutomaticMaintenanceArmRequest {
+  readonly home: string
+  readonly prepare: (base: string) => Promise<{ readonly directory: string; readonly nodePath: string; readonly electronNode: boolean }>
+  readonly plan: {
+    readonly dependency: string
+    readonly root: string
+    readonly target: DesktopProcess
+    readonly surface?: 'desktop-bridge' | 'tauri-host'
+    readonly runtime?: string
+    readonly launcher?: string
+    readonly nestedResidue?: readonly string[]
+  }
+}
+
+/** Lock, stage, launch and arm one independent worker; the surface-specific starts only identify their host. */
+function validateAutomaticMaintenanceRequest(action: 'reinstall' | 'uninstall', options: AutomaticMaintenanceOptions): void {
   requireLiveDesktop()
   if (action !== 'reinstall' && action !== 'uninstall') throw new Error('invalid bridge maintenance action')
   if (options.locale !== undefined && !['zh', 'en'].includes(options.locale)) throw new Error('invalid bridge maintenance locale')
-  const dependency = await preflightReinstall(root, homePath())
-  if (!readDesktopIdentity(root).ok) throw new Error('the maintenance target is not a verified DSH Desktop installation')
-  if (process.platform === 'win32' && !existsSync(quitPath)) throw new Error('the packaged Desktop quit helper is missing')
-  const processes = await desktopProcesses(root)
-  const mains = processes.filter(p => !/(?:^|\s)--type(?:=|\s)/i.test(p.command))
-  if (mains.length !== 1) throw new Error('automatic maintenance requires one running DSH Desktop window')
-  const home = homePath()
+}
+
+async function armAutomaticMaintenance(action: 'reinstall' | 'uninstall', options: AutomaticMaintenanceOptions, request: AutomaticMaintenanceArmRequest): Promise<AutomaticMaintenanceJob> {
+  validateAutomaticMaintenanceRequest(action, options)
+  const home = request.home
   const base = basePath(home)
   await mkdir(base, { recursive: true, mode: 0o700 })
   const lockPath = join(base, 'active.lock')
@@ -737,16 +683,21 @@ export async function startAutomaticMaintenance(action: 'reinstall' | 'uninstall
   }
   let plan: AutomaticPlan | undefined
   try {
-    const prepared = await prepareBridgeMaintenance('install', root, { directory: base })
-    const original = JSON.parse(await readFile(prepared.planPath, 'utf8')) as { nodePath: string; electronNode: boolean }
+    const prepared = await request.prepare(base)
     const id = basename(prepared.directory).replace(/^install-/, action === 'uninstall' ? 'uninstall-' : 'reinstall-')
     const directory = join(base, id)
     await renameMaintenanceFile(prepared.directory, directory)
     const stagedWorker = await stageReinstallRuntime(directory)
     await lock.writeFile(id + '\n')
     await lock.close()
-    plan = { version: 1, id, action, dependency, nestedResidue: await inspectProfileResidue(home), root: resolve(root), nodePath: original.nodePath, electronNode: original.electronNode,
-      home, directory, target: mains[0] as DesktopProcess, createdAt: new Date().toISOString(),
+    plan = { version: 1, id, action,
+      ...request.plan.surface === undefined ? {} : { surface: request.plan.surface },
+      dependency: request.plan.dependency, root: request.plan.root,
+      ...request.plan.runtime === undefined ? {} : { runtime: request.plan.runtime },
+      ...request.plan.launcher === undefined ? {} : { launcher: request.plan.launcher },
+      nodePath: prepared.nodePath, electronNode: prepared.electronNode, home, directory, target: request.plan.target,
+      createdAt: new Date().toISOString(),
+      ...request.plan.nestedResidue === undefined ? {} : { nestedResidue: request.plan.nestedResidue },
       ...options.locale === undefined ? {} : { locale: options.locale } }
     const path = join(directory, 'automatic.json')
     await writeFile(path, JSON.stringify(plan, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
@@ -779,18 +730,61 @@ export async function startAutomaticMaintenance(action: 'reinstall' | 'uninstall
   }
 }
 
+/** Only the new, authenticated explicit-click endpoint calls this function. */
+export async function startAutomaticMaintenance(action: 'reinstall' | 'uninstall', root: string, options: AutomaticMaintenanceOptions = {}): Promise<AutomaticMaintenanceJob> {
+  validateAutomaticMaintenanceRequest(action, options)
+  const home = homePath()
+  const dependency = await preflightReinstall(root, home)
+  if (!readDesktopIdentity(root).ok) throw new Error('the maintenance target is not a verified DSH Desktop installation')
+  if (process.platform === 'win32' && !existsSync(quitPath)) throw new Error('the packaged Desktop quit helper is missing')
+  const processes = await desktopProcesses(root)
+  const mains = processes.filter(p => !/(?:^|\s)--type(?:=|\s)/i.test(p.command))
+  if (mains.length !== 1) throw new Error('automatic maintenance requires one running DSH Desktop window')
+  return await armAutomaticMaintenance(action, options, {
+    home,
+    prepare: async base => {
+      const prepared = await prepareBridgeMaintenance('install', root, { directory: base })
+      const original = JSON.parse(await readFile(prepared.planPath, 'utf8')) as { nodePath: string; electronNode: boolean }
+      return { directory: prepared.directory, nodePath: original.nodePath, electronNode: original.electronNode }
+    },
+    plan: { dependency, root: resolve(root), target: mains[0] as DesktopProcess, nestedResidue: await inspectProfileResidue(home) },
+  })
+}
+
+/** Arm the same independent lifecycle for the running Tauri host, targeting its electron-rs runtime. */
+export async function startTauriAutomaticMaintenance(action: 'reinstall' | 'uninstall', target: { readonly runtime: string; readonly root?: string }, options: AutomaticMaintenanceOptions = {}): Promise<AutomaticMaintenanceJob> {
+  validateAutomaticMaintenanceRequest(action, options)
+  if (target.root === undefined) throw new Error('automatic maintenance requires a DSH Tauri installation root')
+  const layout = tauriLayout({ ...target, root: target.root })
+  if (!samePath(process.execPath, layout.executable)) throw new Error('automatic maintenance requires the DSH Tauri runtime hosting this process')
+  if (!existsSync(layout.executable) || !existsSync(layout.launcher)) throw new Error('the running DSH Tauri installation is incomplete')
+  if (process.platform === 'win32' && !existsSync(tauriQuitPath)) throw new Error('the packaged Tauri quit helper is missing')
+  const dependency = preflightTauriMaintenance(layout.runtime)
+  const processes = await tauriHostProcesses(layout)
+  const mains = processes.filter(p => isTauriRuntimeMain(p, layout))
+  if (mains.length !== 1) throw new Error('automatic maintenance requires one running DSH Tauri window')
+  return await armAutomaticMaintenance(action, options, {
+    home: homePath(),
+    prepare: async base => ({ directory: await mkdtemp(join(base, 'install-')), nodePath: process.execPath, electronNode: true }),
+    plan: { dependency, root: layout.root, target: mains[0] as DesktopProcess, surface: 'tauri-host', runtime: layout.runtime, launcher: layout.launcher },
+  })
+}
+
 /**
  * Ask the verified macOS Desktop to quit through its own Quit command (Apple event), exactly as
  * Cmd-Q does: any running-task confirmation stays with the user. The pid and start time are
  * re-read first, so a reused pid or a second copy of the app is never asked.
  */
 async function requestPosixQuit(plan: AutomaticPlan): Promise<void> {
-  const current = (await desktopProcesses(plan.root)).filter(p => !/(?:^|\s)--type(?:=|\s)/i.test(p.command))
+  const rows = await processesForMaintenancePlan(plan)
+  const current = rows.filter(p => plan.surface === 'tauri-host'
+    ? isTauriRuntimeMain(p, { executable: plan.target.path, runtime: plan.runtime as string })
+    : samePath(p.path, plan.target.path) && !/(?:^|\s)--type(?:=|\s)/i.test(p.command))
   if (current.length !== 1 || current[0]?.pid !== plan.target.pid || current[0].started !== plan.target.started) {
-    throw new Error('the running Desktop is not the one maintenance was requested from; no quit was sent')
+    throw new Error('the running host is not the one maintenance was requested from; no quit was sent')
   }
   const result = await execute('osascript', ['-e', 'on run argv', '-e', 'tell application (item 1 of argv) to quit', '-e', 'end run', plan.root], 25_000)
-  if (result.code !== 0) throw new Error(result.output || 'the Desktop Quit command was not accepted')
+  if (result.code !== 0) throw new Error(result.output || 'the host Quit command was not accepted')
 }
 
 async function runWorker(path: string): Promise<void> {
@@ -853,7 +847,7 @@ async function runWorker(path: string): Promise<void> {
           return
         }
         await startMaintenanceProgressNotification({ jobId: plan.id, directory: plan.directory, locale: plan.locale ?? 'zh' })
-        const result = await execute(windowsPowerShellPath(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', quitPath,
+        const result = await execute(windowsPowerShellPath(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', plan.surface === 'tauri-host' ? tauriQuitPath : quitPath,
           '-TargetPid', String(plan.target.pid), '-ExpectedExecutable', plan.target.path,
           '-ExpectedStartTimeUtc', plan.target.started, '-TimeoutSeconds', '20'], 25_000)
         checkCancelled()
@@ -861,14 +855,18 @@ async function runWorker(path: string): Promise<void> {
       },
       waitUntilClosed: async () => {
         await waitForDesktopExitOrTerminate({
-          inspect: async () => await desktopProcesses(plan.root, true),
+          inspect: async () => await processesForMaintenancePlan(plan, true),
           checkCancelled,
           terminate: async processes => await terminateDesktopProcesses(processes),
         })
       },
       maintain: async () => {
         checkCancelled()
-        if ((await desktopProcesses(plan.root, true)).length > 0) throw new Error('DSH Desktop was reopened during maintenance; refusing to modify its files')
+        if ((await processesForMaintenancePlan(plan, true)).length > 0) throw new Error('the maintenance host was reopened during maintenance; refusing to modify its files')
+        if (plan.surface === 'tauri-host') {
+          if (preflightTauriMaintenance(plan.runtime as string) !== plan.dependency) throw new Error('REINSTALL_DEPENDENCY_CHANGED')
+          return maintainTauriHostPatch(plan.action === 'uninstall' ? 'uninstall' : 'install', plan.runtime as string)
+        }
         if (await preflightReinstall(plan.root, plan.home) !== plan.dependency) throw new Error('REINSTALL_DEPENDENCY_CHANGED')
         const bridge = async (action: 'install' | 'uninstall'): Promise<BridgeActionResult> => await runBridgeAction(action, plan.root, {
           node: () => plan.nodePath, installer: defaultInstallerPath, trackResult: true,
@@ -892,7 +890,20 @@ async function runWorker(path: string): Promise<void> {
         }, { reconcile: () => reconcileProfile(plan.root, plan.home) })
       },
       restart: async () => {
-        if ((await desktopProcesses(plan.root, true)).length > 0) throw new Error('DSH Desktop is already running; not opening a second instance')
+        if ((await processesForMaintenancePlan(plan, true)).length > 0) throw new Error('the maintenance host is already running; not opening a second instance')
+        if (plan.surface === 'tauri-host') {
+          const environment: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: plan.home }
+          for (const key of Object.keys(environment)) {
+            const upper = key.toUpperCase()
+            if (upper === 'ELECTRON_RUN_AS_NODE' || upper === 'ELECTRON_NO_ASAR' || upper.startsWith('DSH_BRIDGE_')) delete environment[key]
+          }
+          await new Promise<void>((resolve, reject) => {
+            const child = spawn(plan.launcher as string, [], { cwd: plan.root, env: environment, stdio: 'ignore', windowsHide: true, detached: true })
+            child.once('error', reject)
+            child.once('spawn', () => { child.unref(); resolve() })
+          })
+          return await waitForRestartedTauriRuntime(plan)
+        }
         const identity = readDesktopIdentity(plan.root)
         if (!identity.ok) throw new Error(`Desktop cannot be safely reopened: ${identity.reason}`)
         const environment: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: plan.home }
@@ -910,13 +921,18 @@ async function runWorker(path: string): Promise<void> {
       },
       verify: async (pid, action) => {
         if (action === 'reinstall') {
+          if (plan.surface === 'tauri-host') {
+            if (hostPatchStatus(plan.runtime as string).status !== 'applied') throw new Error('REINSTALL_HOST_VERIFY_FAILED')
+            await waitForRestartedBridge(pid, { timeoutMs: 45_000, endpointPath: join(plan.home, 'dsh-builtin-browser-bridge.json') })
+            return
+          }
           if (inspectReinstallHost(plan.root).status !== 'applied') throw new Error('REINSTALL_HOST_VERIFY_FAILED')
           await waitForRestartedBridge(pid, { timeoutMs: 45_000, endpointPath: join(plan.home, 'dsh-builtin-browser-bridge.json'),
             ...(extension === undefined ? {} : { extension, home: plan.home }) })
           return
         }
         await delay(1_500)
-        if (!(await desktopProcesses(plan.root)).some(p => p.pid === pid)) throw new Error('the reopened Desktop did not remain running')
+        if (!(await processesForMaintenancePlan(plan)).some(p => p.pid === pid)) throw new Error('the reopened host did not remain running')
       },
     })
   } catch (error) {

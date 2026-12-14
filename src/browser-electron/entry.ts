@@ -54,8 +54,8 @@ import { readHostExtensionStatus } from './profile-extension.ts'
 import { readBridgeEndpoint } from './bridge-endpoint.ts'
 import { runBridgeAction } from './bridge-install.ts'
 import { prepareBridgeMaintenance } from './bridge-maintenance.ts'
-import { automaticMaintenanceSupported, commitAutomaticMaintenance, maintenanceRetryable, readAutomaticMaintenance, startAutomaticMaintenance } from './automatic-maintenance.ts'
-import { AUTOMATIC_MAINTENANCE_ROUTE, createAutomaticMaintenanceHandler } from './maintenance-route.ts'
+import { maintenanceRetryable, readAutomaticMaintenance } from './automatic-maintenance.ts'
+import { AUTOMATIC_MAINTENANCE_ROUTE, automaticMaintenanceRouteDeps, createAutomaticMaintenanceHandler } from './maintenance-route.ts'
 import { HOST_PATCH_ROUTE, createHostPatchMaintenance, servedClientModules, servedSidebarPackage } from './host-patch-maintenance.ts'
 import { planMaintenance } from './maintenance-orchestrator.ts'
 import { hostProfile } from '../compat/host-profile.ts'
@@ -743,20 +743,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
           kind: 'exact', path: HOST_PATCH_ROUTE, auth: 'required',
           handler: authenticated(ctx, hostPatchMaintenance),
         }, 'dsh-builtin-browser: Web host patch maintenance'))
-        const automaticMaintenance = createAutomaticMaintenanceHandler({
-          supported: () => automaticMaintenanceSupported(),
-          // Windows quits through the Desktop's own menu, opened by the panel; macOS through its Quit Apple event.
-          quit: () => process.platform === 'win32' ? 'menu' : 'self',
-          busy: () => bridgeActionRunning,
-          read: () => readAutomaticMaintenance(),
-          commit: async id => { await commitAutomaticMaintenance(id) },
-          start: async (action, options) => {
-            const root = findDesktopInstall()
-            if (root === undefined) throw new Error(`no verified DSH Desktop installation was found: ${detectDesktopShell().reason}`)
-            return await runWithManualBridgePreference('install', patch => settings.update(patch),
-              async () => await startAutomaticMaintenance(action, root, options))
-          },
-        })
+        const automaticMaintenance = createAutomaticMaintenanceHandler(automaticMaintenanceRouteDeps({
+          busy: () => bridgeActionRunning, updatePreference: patch => settings.update(patch),
+        }))
         host.effect(() => host.webServer.register({
           kind: 'exact', path: AUTOMATIC_MAINTENANCE_ROUTE, auth: 'required',
           handler: authenticated(ctx, automaticMaintenance),

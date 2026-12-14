@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { closeStaleMaintenanceProgressWindows, commitAutomaticMaintenance, identifyDesktopProcesses, maintenanceProgressLaunchOptions, readAutomaticMaintenance, startAutomaticMaintenance, startMaintenanceProgressNotification, waitForDesktopExit, waitForDesktopExitOrTerminate } from '../lib/browser-electron/automatic-maintenance.js'
+import { closeStaleMaintenanceProgressWindows, commitAutomaticMaintenance, identifyDesktopProcesses, identifyExecutableProcesses, isTauriHostProcess, maintenanceProgressLaunchOptions, readAutomaticMaintenance, startAutomaticMaintenance, startMaintenanceProgressNotification, waitForDesktopExit, waitForDesktopExitOrTerminate } from '../lib/browser-electron/automatic-maintenance.js'
+import { MAINTENANCE_WORKER_COMMAND } from '../lib/browser-electron/maintenance-processes.js'
 import { runMaintenanceLifecycle } from '../lib/browser-electron/maintenance-lifecycle.js'
+import { tauriLauncherExecutable, tauriRuntimeExecutable } from '../lib/browser-electron/tauri-host.js'
 
 const processRoot = join(tmpdir(), 'desktop-process-fixture')
 const desktopProcess = { pid: 54600, path: join(processRoot, 'DeepSeek Harness.exe'), command: '"DeepSeek Harness.exe" --remote-debugging-port=9333', started: '2026-11-20T09:36:37.9057920Z' }
@@ -24,6 +26,37 @@ function exitWait(snapshots) {
 test('Desktop discovery accepts a debugging argument without requiring Explorer ancestry', () => {
   assert.deepEqual(identifyDesktopProcesses(processRoot, [desktopProcess]), [desktopProcess])
   assert.deepEqual(identifyDesktopProcesses(processRoot, [{ ...desktopProcess, command: '"DeepSeek Harness.exe" --expose-internals worker.js' }]), [])
+})
+
+test('Tauri process identity selects only its runtime executable and never a Desktop process', () => {
+  const runtimeExecutable = join(processRoot, 'tauri', 'runtime', 'win32-x64', 'DSH Tauri.exe')
+  const launcherExecutable = join(processRoot, 'tauri', 'deepseek-harness-desktop.exe')
+  const runtimeMain = { pid: 6100, path: runtimeExecutable, command: `"${runtimeExecutable}" "${join(dirname(runtimeExecutable), 'main.cjs')}" --port 49152 --tauri-identifier dsh-tauri`, started: '2026-12-14T09:36:37.9057920Z' }
+  const rows = [
+    runtimeMain,
+    { ...runtimeMain, pid: 6101, command: `"${runtimeExecutable}" --type=renderer --tauri-identifier dsh-tauri` },
+    { ...runtimeMain, pid: 6102, command: `"${runtimeExecutable}" --input-type=module --eval=import('data:text/javascript;base64,xx') --profile desktop` },
+    { ...runtimeMain, pid: 6103, command: `"${runtimeExecutable}" --expose-internals worker.js --automatic-maintenance plan.json` },
+    { ...runtimeMain, pid: 6104, command: `"${runtimeExecutable}" cli.js --profile web` },
+    { pid: 6200, path: launcherExecutable, command: `"${launcherExecutable}"`, started: runtimeMain.started },
+    { pid: 6300, path: join(processRoot, 'desktop', 'DeepSeek Harness.exe'), command: '"DeepSeek Harness.exe"', started: runtimeMain.started },
+  ]
+  const discovered = identifyExecutableProcesses([runtimeExecutable, launcherExecutable], rows, MAINTENANCE_WORKER_COMMAND)
+  assert.deepEqual(discovered.map(row => row.pid), [6100, 6101, 6102, 6104, 6200])
+  assert.deepEqual(identifyExecutableProcesses([runtimeExecutable, launcherExecutable], rows, null).map(row => row.pid), [6100, 6101, 6102, 6103, 6104, 6200], 'cleanup re-identification includes Node-mode host processes')
+  assert.deepEqual(discovered.filter(row => isTauriHostProcess(row, {
+    executable: runtimeExecutable, launcher: launcherExecutable, runtime: dirname(runtimeExecutable),
+  })).map(row => row.pid), [6100, 6101, 6102, 6200])
+})
+
+test('the Tauri quit helper verifies the exact process and stays inside File > Quit', () => {
+  const script = readFileSync(new URL('../desktop-bridge/request-tauri-quit.ps1', import.meta.url), 'utf8')
+  for (const required of ['PROCESS_IDENTITY_MISMATCH', 'PID_REUSED', 'AMBIGUOUS_QUIT_MENU', 'QUIT_MENU_TIMEOUT', 'uia-html-menu']) assert.ok(script.includes(required), required)
+  for (const label of ['\\u6587\\u4ef6', '\\u9000\\u51fa', 'File', 'Quit']) assert.ok(script.includes(label), label)
+  assert.match(script, /ControlType\]::Button/)
+  assert.match(script, /ControlType\]::MenuItem/)
+  assert.match(script, /BoundingRectangle/)
+  assert.doesNotMatch(script, /taskkill|Stop-Process/)
 })
 
 test('a complete empty process snapshot permits maintenance without waiting', async () => {
@@ -191,6 +224,40 @@ test('committing the current armed job writes a process-bound permission without
   assert.ok(Number.isFinite(Date.parse(commit.at)))
   assert.equal(readAutomaticMaintenance(f.home)?.phase, 'armed', 'only the independent worker moves the lifecycle forward')
   await assert.rejects(commitAutomaticMaintenance(f.id, f.home), /EEXIST/, 'a second commit cannot overwrite the permission')
+})
+
+test('a Tauri maintenance plan commits only when its target is the runtime executable', async t => {
+  const f = fixture(t)
+  const root = join(f.directory, 'tauri-install')
+  const runtime = join(root, 'runtime', 'win32-x64')
+  mkdirSync(runtime, { recursive: true })
+  writeFileSync(join(runtime, 'electron-rs.json'), JSON.stringify({ identifier: 'dsh-tauri', appName: 'DSH Tauri', binary: 'DSH Tauri.exe' }))
+  const mainScript = join(runtime, 'main.cjs')
+  Object.assign(f.plan, {
+    surface: 'tauri-host', root, runtime, launcher: tauriLauncherExecutable(root),
+    dependency: 'absent: original runtime files', target: { ...f.plan.target, path: tauriRuntimeExecutable(runtime), command: `"${tauriRuntimeExecutable(runtime)}" "${'\\\\?\\' + mainScript}" --port 49152 --tauri-identifier dsh-tauri` },
+  })
+  f.save()
+  await commitAutomaticMaintenance(f.id, f.home)
+  assert.equal(JSON.parse(readFileSync(join(f.jobDirectory, 'commit.json'), 'utf8')).id, f.id)
+
+  const second = fixture(t)
+  Object.assign(second.plan, {
+    surface: 'tauri-host', root, runtime, launcher: tauriLauncherExecutable(root),
+    dependency: 'absent: original runtime files',
+    target: { ...second.plan.target, path: join(root, 'deepseek-harness-desktop.exe') },
+  })
+  second.save()
+  await assert.rejects(commitAutomaticMaintenance(second.id, second.home), /invalid automatic maintenance target process/)
+  second.plan.target.path = tauriRuntimeExecutable(runtime)
+  second.plan.launcher = join(runtime, 'DSH Tauri.exe')
+  second.save()
+  await assert.rejects(commitAutomaticMaintenance(second.id, second.home), /invalid automatic maintenance plan paths or target/)
+  second.plan.launcher = tauriLauncherExecutable(root)
+  second.plan.target.command = `"${tauriRuntimeExecutable(runtime)}" --port 49152 --tauri-identifier dsh-tauri`
+  second.save()
+  await assert.rejects(commitAutomaticMaintenance(second.id, second.home), /invalid automatic maintenance target process/)
+  assert.equal(existsSync(join(second.jobDirectory, 'commit.json')), false)
 })
 
 test('a different, finished, cancelled or malformed job cannot be committed', async t => {

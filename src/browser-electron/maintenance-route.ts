@@ -4,7 +4,10 @@ import { sameOrigin } from '../host/origin-admission.ts'
 import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { replyJson } from '../host/json-reply.ts'
 import { readJsonBody } from '../host/http-body.ts'
-import { maintenanceRetryableLive, type AutomaticMaintenanceJob, type AutomaticMaintenanceOptions } from './automatic-maintenance.ts'
+import { automaticMaintenanceSupported, commitAutomaticMaintenance, maintenanceRetryableLive, readAutomaticMaintenance, startAutomaticMaintenance, startTauriAutomaticMaintenance, type AutomaticMaintenanceJob, type AutomaticMaintenanceOptions } from './automatic-maintenance.ts'
+import { detectDesktopShell, findDesktopInstall } from './bridge-status.ts'
+import { automaticMaintenanceTauriTarget } from './maintenance-target.ts'
+import { runWithManualBridgePreference } from './bridge-auto.ts'
 
 import { AUTOMATIC_MAINTENANCE_ROUTE } from '../../assets/browser-policy.mjs'
 export { AUTOMATIC_MAINTENANCE_ROUTE }
@@ -18,6 +21,33 @@ export interface AutomaticMaintenanceRouteDeps {
   readonly commit?: (id: string) => Promise<void>
   /** True while the legacy bridge-action route is running an installer. */
   readonly busy?: () => boolean
+}
+
+/** The live route dependencies: the running Tauri host wins over any Desktop install beside it. */
+export function automaticMaintenanceRouteDeps(deps: {
+  readonly busy: () => boolean
+  readonly updatePreference: (patch: { readonly bridge: { readonly autoInstall: false } }) => unknown
+}): AutomaticMaintenanceRouteDeps {
+  return {
+    supported: () => automaticMaintenanceSupported(),
+    // Windows Desktop quits through its own menu; Tauri drives its HTML menu itself, and macOS uses its Quit Apple event.
+    quit: () => automaticMaintenanceTauriTarget(detectDesktopShell()) !== undefined ? 'self' : process.platform === 'win32' ? 'menu' : 'self',
+    busy: deps.busy,
+    read: () => readAutomaticMaintenance(),
+    commit: async id => { await commitAutomaticMaintenance(id) },
+    start: async (action, options) => {
+      const shell = detectDesktopShell()
+      const tauri = automaticMaintenanceTauriTarget(shell)
+      if (tauri !== undefined) {
+        return await runWithManualBridgePreference('install', deps.updatePreference,
+          async () => await startTauriAutomaticMaintenance(action, tauri, options))
+      }
+      const root = findDesktopInstall()
+      if (root === undefined) throw new Error(`no verified DSH Desktop installation was found: ${shell.reason}`)
+      return await runWithManualBridgePreference('install', deps.updatePreference,
+        async () => await startAutomaticMaintenance(action, root, options))
+    },
+  }
 }
 
 /** Register behind the host's signed-session authentication, as with settings writes. */

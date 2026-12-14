@@ -57,13 +57,14 @@ export function readTauriRule(): TauriRule | undefined {
   }
 }
 
-function metadataOf(directory: string, rule: TauriRule): { identifier: string; appName?: string; target?: string; arch?: string } | undefined {
+function metadataOf(directory: string, rule: TauriRule): { identifier: string; appName?: string; binary?: string; target?: string; arch?: string } | undefined {
   try {
     const value = JSON.parse(readFileSync(join(directory, rule.metadata), 'utf8')) as Record<string, unknown>
     if (typeof value.identifier !== 'string' || !rule.identifiers.includes(value.identifier)) return undefined
     return {
       identifier: value.identifier,
       ...typeof value.appName === 'string' ? { appName: value.appName } : {},
+      ...typeof value.binary === 'string' ? { binary: value.binary } : {},
       ...typeof value.target === 'string' ? { target: value.target } : {},
       ...typeof value.arch === 'string' ? { arch: value.arch } : {},
     }
@@ -104,6 +105,33 @@ export function runningTauriRuntime(execPath: string = process.execPath): TauriR
   const metadata = metadataOf(runtime, rule)!
   const root = rootOf(runtime, rule)
   return { ...root === undefined ? {} : { root }, runtime, identifier: metadata.identifier, ...metadata.appName === undefined ? {} : { appName: metadata.appName }, running: true }
+}
+
+function runtimeBinaryName(metadata: { appName?: string; binary?: string }, platform: string): string {
+  const binary = metadata.binary ?? metadata.appName ?? 'DSH Tauri'
+  return platform === 'win32' ? binary : binary.replace(/\.exe$/i, '')
+}
+
+/** The Electron executable inside one validated electron-rs runtime directory. */
+export function tauriRuntimeExecutable(runtime: string, platform: string = process.platform): string | undefined {
+  const rule = readTauriRule()
+  if (rule === undefined) return undefined
+  const metadata = metadataOf(runtime, rule)
+  if (metadata === undefined) return undefined
+  const binary = runtimeBinaryName(metadata, platform)
+  if (platform === 'darwin') return join(runtime, `${metadata.appName ?? 'DSH Tauri'}.app`, 'Contents', 'MacOS', binary)
+  return join(runtime, binary)
+}
+
+/** The electron-rs entry script its GUI runtime main process must carry on its command line. */
+export function tauriRuntimeMainScript(runtime: string): string {
+  return join(runtime, 'main.cjs')
+}
+
+/** The outer Tauri launcher that owns the runtime process and starts the whole application again. */
+export function tauriLauncherExecutable(root: string, platform: string = process.platform): string {
+  const binary = platform === 'win32' ? 'deepseek-harness-desktop.exe' : 'deepseek-harness-desktop'
+  return platform === 'darwin' ? join(root, 'Contents', 'MacOS', binary) : join(root, binary)
 }
 
 /**

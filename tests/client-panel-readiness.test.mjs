@@ -681,6 +681,23 @@ test('production settings exposes exactly one fixed reinstall control in every b
   }
 })
 
+test('a running DSH Tauri exposes automatic maintenance even when no Desktop bridge exists', async () => {
+  const fixture = maintenanceFixture({ state: 'absent' })
+  fixture.setRuntime({
+    ...bridgeRuntime('absent', false),
+    shell: { kind: 'tauri', patchable: true, reason: 'DSH Tauri', recommendedCarrier: 'sidebar', running: true, hostPatch: { status: 'applied' } },
+  })
+  const mounted = await mount({ fetch: fixture.fetchMock, render: false, document: maintenanceDocument(), timers: maintenanceTimers() })
+  const tree = await renderPanel(readinessComponent(mounted.exports), mounted.host, fixture.fetchMock)
+  const button = elements(tree).find(node => node.props.key === 'reinstall')
+  assert.ok(button, 'the running host keeps its maintenance control without requiring a Desktop install')
+  assert.equal(elements(tree).find(node => node.props.key === 'uninstall'), undefined, 'Tauri does not expose the unsupported uninstall-only action')
+  await button.props.onClick()
+  const post = fixture.calls.find(call => call.init.method === 'POST')
+  assert.equal(post.path, '/dsh-builtin-browser/bridge-maintenance')
+  assert.deepEqual(JSON.parse(post.init.body), { action: 'reinstall', locale: 'zh' })
+})
+
 for (const [action, state, label, success] of [
   ['reinstall', 'missing', 'readiness.bridge.reinstall', 'readiness.bridge.installedDone'],
   ['reinstall', 'installed', 'readiness.bridge.reinstall', 'readiness.bridge.installedDone'],
