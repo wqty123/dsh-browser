@@ -142,6 +142,9 @@ function makeElement(tagName = 'div') {
     select() {
       el.selected += 1
     },
+    scrollIntoView(options) {
+      el.scrolledIntoView = options.block
+    },
     /** Dispatch a synthetic event to the addEventListener handlers. */
     fire(type, event = {}) {
       for (const fn of el.listeners.get(type) || []) fn(event)
@@ -388,6 +391,8 @@ test('history autocomplete ranks URL prefix and title matches and navigates on s
   addr.fire('input')
   assert.equal(suggest.children.length, 2)
   assert.equal(suggest.children[0].children[1].textContent, 'https://example.com/docs', 'URL prefix outranks a title match')
+  addr.fire('keydown', { key: 'ArrowDown', preventDefault() {} })
+  assert.equal(suggest.children[0].scrolledIntoView, 'nearest', 'keyboard selection scrolls the chosen result into view')
   suggest.children[0].mouseDown()
   assert.deepEqual(page.actions.at(-1), { action: 'navigate', payload: { url: 'https://example.com/docs' } })
 

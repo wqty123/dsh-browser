@@ -152,6 +152,7 @@ test('switching tabs keeps the floating toolbar above the selected page', () => 
     views: new Map([['next', { webContentsView: page }]]),
     toolbarView: toolbar,
     visibleViewId: undefined,
+    findState: { open: true },
     window: { contentView: { removeChildView() {}, addChildView(view) { stack.push(view) } } },
   }
   context.reveal(win, 'next')

@@ -275,6 +275,8 @@ function markSuggestion() {
   for (let i = 0; i < suggest.children.length; i += 1) {
     suggest.children[i].className = 'srow' + (i === suggestIndex ? ' active' : '')
   }
+  const selected = suggest.children[suggestIndex]
+  if (selected) selected.scrollIntoView({ block: 'nearest' })
 }
 document.getElementById('back').onclick = () => post('back')
 document.getElementById('fwd').onclick = () => post('forward')

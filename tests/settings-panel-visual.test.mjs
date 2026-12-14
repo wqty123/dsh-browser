@@ -121,6 +121,16 @@ visualTest('Electron toolbar themes and concurrent overlays stay below tabs and 
     assert.ok(state.resize.payload.height >= state.rects.at(-1).bottom, 'host receives the entire wrapped error height')
     await page.evaluate(`document.getElementById('addr').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'})); events.Find({open:false}); events.Downloads({downloads:[]}); events.Banner(null); events.Error('');`)
   }
+  await page.command('Emulation.setDeviceMetricsOverride', { width: 600, height: 230, deviceScaleFactor: 1, mobile: false })
+  const selection = await page.evaluate(`(() => {
+    events.Tabs({tabs:[], history:Array.from({length:8}, (_,i) => ({url:'https://example.com/' + i, title:'Example ' + i}))});
+    const addr = document.getElementById('addr');
+    addr.value = 'example'; addr.dispatchEvent(new Event('input'));
+    for (let i=0;i<8;i++) addr.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown'}));
+    const r = document.querySelector('#suggest .active').getBoundingClientRect();
+    return {top:r.top, bottom:r.bottom, height:innerHeight};
+  })()`)
+  assert.ok(selection.top >= 64 && selection.bottom <= selection.height, 'keyboard-selected history row stays visible in a short window')
 })
 
 visualTest('settings panel visual matrix renders every supported locale without horizontal overflow', async t => {
