@@ -114,30 +114,39 @@ test('the toolbar script parses as a classic script', () => {
   assert.doesNotThrow(() => new vm.Script(script))
 })
 
-test('measured overlay bounds grow without moving the page and clamp to the window', () => {
+test('floating cards use a bounded native surface without expanding the toolbar or moving the page', () => {
   const start = hostSource.indexOf('export function layoutWindow(')
   const end = hostSource.indexOf('\n}', start) + 2
   const source = hostSource.slice(start, end).replace(/^export /, '')
-  const context = vm.createContext({ TOOLBAR_HEIGHT: 64 })
+  const context = vm.createContext({ TOOLBAR_HEIGHT: 64, sendToolbar() {} })
   vm.runInContext(source, context)
   let toolbarBounds
   let pageBounds
+  let overlayBounds
+  let overlayVisible
   const win = {
     window: { getContentSize: () => [900, 700] },
     toolbarView: { setBounds: bounds => { toolbarBounds = bounds } },
+    overlayView: { setBounds: bounds => { overlayBounds = bounds }, setVisible: value => { overlayVisible = value } },
     views: new Map([['v1', { webContentsView: { setBounds: bounds => { pageBounds = bounds } } }]]),
-    toolbarContentHeight: 420,
+    overlaySize: { width: 356, height: 52 },
   }
   context.layoutWindow(win)
-  assert.equal(toolbarBounds.height, 420, 'actual stack height replaces old fixed allowances')
+  assert.equal(toolbarBounds.height, 64, 'header never expands over the website')
+  assert.equal(overlayBounds.x, 544, 'page left of Find remains outside the native overlay hit region')
+  assert.equal(overlayBounds.y, 64)
+  assert.equal(overlayBounds.width, 356)
+  assert.equal(overlayBounds.height, 52)
+  assert.equal(overlayVisible, true)
   assert.equal(pageBounds.y, 64, 'overlay changes never shift the website')
   assert.equal(pageBounds.height, 636)
-  win.toolbarContentHeight = 900
+  win.overlaySize = { width: 1200, height: 900 }
   context.layoutWindow(win)
-  assert.equal(toolbarBounds.height, 700, 'toolbar cannot exceed the host window')
-  win.toolbarContentHeight = 64
+  assert.equal(overlayBounds.height, 636, 'overlay cannot exceed the page viewport')
+  assert.equal(overlayBounds.width, 900)
+  win.overlaySize = { width: 0, height: 0 }
   context.layoutWindow(win)
-  assert.equal(toolbarBounds.height, 64, 'closing the stack releases page input area')
+  assert.equal(overlayVisible, false, 'closing the stack releases page input area')
 })
 
 test('switching tabs keeps the floating toolbar above the selected page', () => {
@@ -148,15 +157,17 @@ test('switching tabs keeps the floating toolbar above the selected page', () => 
   const stack = []
   const page = { setVisible() {}, webContents: {} }
   const toolbar = {}
+  const overlay = {}
   const win = {
     views: new Map([['next', { webContentsView: page }]]),
     toolbarView: toolbar,
+    overlayView: overlay,
     visibleViewId: undefined,
     findState: { open: true },
     window: { contentView: { removeChildView() {}, addChildView(view) { stack.push(view) } } },
   }
   context.reveal(win, 'next')
-  assert.deepEqual(stack, [page, toolbar], 'toolbar is raised even without a resize')
+  assert.deepEqual(stack, [page, toolbar, overlay], 'both UI surfaces are raised even without a resize')
 })
 
 test('the toolbar script wires up the controls the user interacts with', () => {

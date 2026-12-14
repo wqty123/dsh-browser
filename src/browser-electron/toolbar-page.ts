@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('bridge', {
   onError: cb => ipcRenderer.on('user-action-error', (_e, text) => cb(text)),
   onBanner: cb => ipcRenderer.on('credential-banner', (_e, payload) => cb(payload)),
   onFind: cb => ipcRenderer.on('find-state', (_e, state) => cb(state)),
+  onSuggestions: cb => ipcRenderer.on('suggestions', (_e, state) => cb(state)),
+  onDismissSuggestions: cb => ipcRenderer.on('dismiss-suggestions', cb),
 })
 ipcRenderer.on('focus-address', () => {
   const el = document.getElementById('addr')
@@ -58,6 +60,13 @@ button.tool:hover { background: var(--hover); }
 #overlays { position: absolute; top: 64px; left: 0; right: 0; padding: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-height: calc(var(--window-height, 800px) - 64px); overflow-y: auto; }
 #overlays:not(:has(.open, .show)) { display: none; }
 #overlays > div { flex: none; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+body.header #overlays { display: none; }
+body.overlay .strip, body.overlay .nav, body.overlay #loadbar { display: none; }
+body.overlay #overlays { top: 0; }
+body.overlay #overlays > div { width: calc(var(--card-width, 400) * 1px); }
+body.overlay #suggest { align-self: flex-end; margin: 0; }
+#suggest { --card-width: 680; }
+#findbar { --card-width: 340; }
 #suggest { display: none; align-self: stretch; margin: 0 64px 0 100px; overflow: auto; max-height: 176px; padding: 4px; }
 #suggest.open { display: block; }
 .srow { padding: 6px 9px; border-radius: 4px; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -132,6 +141,8 @@ button.tool:hover { background: var(--hover); }
 // Keep this block free of backticks — it lives inside a TS template literal.
 (() => {
 const tb = window.bridge
+const headerMode = document.body?.classList.contains('header') === true
+const overlayMode = document.body?.classList.contains('overlay') === true
 const addr = document.getElementById('addr')
 const strip = document.getElementById('strip')
 const errBox = document.getElementById('err')
@@ -162,13 +173,18 @@ for (const [id, name] of [['back', 'back'], ['fwd', 'forward'], ['reload', 'relo
 }
 // Report the actual stack, including wrapped error/banner text and download expiry.
 // Transparent WebContentsView + transparent body keep the page visible around the cards.
-if (typeof ResizeObserver !== 'undefined') {
+if (!headerMode && typeof ResizeObserver !== 'undefined') {
   const overlays = document.getElementById('overlays')
-  let lastHeight = -1
-  new ResizeObserver(() => {
-    const height = 64 + Math.ceil(overlays.getBoundingClientRect().height)
-    if (height !== lastHeight) { lastHeight = height; post('toolbar-resize', { height }) }
-  }).observe(overlays)
+  let lastSize = ''
+  const observer = new ResizeObserver(() => {
+    const visible = Array.from(overlays.children).filter(el => getComputedStyle(el).display !== 'none')
+    const width = visible.length ? Math.max(...visible.map(el => Number(getComputedStyle(el).getPropertyValue('--card-width')) || 400)) + 16 : 0
+    const height = visible.length ? Math.ceil(overlays.getBoundingClientRect().height) : 0
+    const size = width + ':' + height
+    if (size !== lastSize) { lastSize = size; post('overlay-resize', { width, height }) }
+  })
+  observer.observe(overlays)
+  for (const card of overlays.children) observer.observe(card)
 }
 let showErrT = 0
 let historyEntries = []
@@ -180,6 +196,7 @@ let activeViewId = ''
 let downloadHideT = 0
 function showErr(text) {
   errBox.textContent = String(text)
+  if (!text) { errBox.classList.remove('show'); return }
   errBox.classList.add('show')
   clearTimeout(showErrT)
   showErrT = setTimeout(() => errBox.classList.remove('show'), 5000)
@@ -236,6 +253,8 @@ function hideSuggestions() {
   suggestions = []
   suggest.classList.remove('open')
   suggest.textContent = ''
+  if (headerMode) post('suggestions', { rows: [], index: -1 })
+  if (overlayMode) post('dismiss-suggestions')
 }
 function chooseSuggestion(row) {
   if (!row) return
@@ -247,11 +266,13 @@ function chooseSuggestion(row) {
 function renderSuggestions() {
   suggestions = rankHistory(addr.value)
   suggestIndex = -1
+  renderSuggestionRows()
+  if (headerMode) post('suggestions', { rows: suggestions, index: suggestIndex })
+}
+function renderSuggestionRows() {
   suggest.textContent = ''
-  if (suggestions.length === 0) { hideSuggestions(); return }
-  if (!suggestOpen) {
-    suggestOpen = true
-  }
+  suggestOpen = suggestions.length > 0
+  if (!suggestOpen) { suggest.classList.remove('open'); return }
   for (const row of suggestions) {
     const el = document.createElement('div')
     el.className = 'srow'
@@ -277,7 +298,16 @@ function markSuggestion() {
   }
   const selected = suggest.children[suggestIndex]
   if (selected) selected.scrollIntoView({ block: 'nearest' })
+  if (headerMode) post('suggestions', { rows: suggestions, index: suggestIndex })
 }
+if (tb.onSuggestions) tb.onSuggestions(state => {
+  if (!overlayMode) return
+  suggestions = state.rows || []
+  suggestIndex = Number(state.index ?? -1)
+  renderSuggestionRows()
+  markSuggestion()
+})
+if (tb.onDismissSuggestions) tb.onDismissSuggestions(() => { if (headerMode) hideSuggestions() })
 document.getElementById('back').onclick = () => post('back')
 document.getElementById('fwd').onclick = () => post('forward')
 document.getElementById('reload').onclick = () => post(activeLoading ? 'stop' : 'reload', activeLoading && activeViewId !== '' ? { viewId: activeViewId } : {})
@@ -477,5 +507,6 @@ export function ensureToolbarFiles(): void {
   toolbarFilesReady = true
   mkdirSync(TOOLBAR_DIR, { recursive: true })
   writeFileSync(join(TOOLBAR_DIR, 'preload.js'), TOOLBAR_PRELOAD)
-  writeFileSync(join(TOOLBAR_DIR, 'toolbar.html'), TOOLBAR_HTML)
+  writeFileSync(join(TOOLBAR_DIR, 'toolbar.html'), TOOLBAR_HTML.replace('<body>', '<body class="header">'))
+  writeFileSync(join(TOOLBAR_DIR, 'overlay.html'), TOOLBAR_HTML.replace('<body>', '<body class="overlay">'))
 }

@@ -108,7 +108,7 @@ visualTest('Electron toolbar themes and concurrent overlays stay below tabs and 
     const state = await page.evaluate(`(() => {
       const ids = ['strip','nav','suggest','findbar','banner','dls','err'];
       const rects = ids.map(id => { const el = id === 'nav' ? document.querySelector('.nav') : document.getElementById(id); const r = el.getBoundingClientRect(); return {id, top:r.top, bottom:r.bottom, left:r.left, right:r.right, height:r.height}; });
-      return {rects, body:getComputedStyle(document.body).backgroundColor, bg:getComputedStyle(document.querySelector('.nav')).backgroundColor, resize:actions.filter(a => a.action === 'toolbar-resize').at(-1), error:document.getElementById('err').scrollHeight, svg:document.querySelectorAll('button svg').length};
+      return {rects, body:getComputedStyle(document.body).backgroundColor, bg:getComputedStyle(document.querySelector('.nav')).backgroundColor, resize:actions.filter(a => a.action === 'overlay-resize').at(-1), error:document.getElementById('err').scrollHeight, svg:document.querySelectorAll('button svg').length};
     })()`)
     assert.equal(state.body, 'rgba(0, 0, 0, 0)', 'expanded toolbar never paints an opaque band')
     assert.equal(state.bg, theme === 'light' ? 'rgb(245, 246, 248)' : 'rgb(30, 32, 36)')
@@ -118,7 +118,7 @@ visualTest('Electron toolbar themes and concurrent overlays stay below tabs and 
       assert.ok(rect.height > 0 && rect.left >= 0 && rect.right <= 1000, `${rect.id} is visible inside the viewport`)
       assert.ok(rect.top >= state.rects[i - 1].bottom, `${rect.id} never overlaps the previous row`)
     }
-    assert.ok(state.resize.payload.height >= state.rects.at(-1).bottom, 'host receives the entire wrapped error height')
+    assert.ok(64 + state.resize.payload.height >= state.rects.at(-1).bottom, 'host receives the entire wrapped error height')
     await page.evaluate(`document.getElementById('addr').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'})); events.Find({open:false}); events.Downloads({downloads:[]}); events.Banner(null); events.Error('');`)
   }
   await page.command('Emulation.setDeviceMetricsOverride', { width: 600, height: 230, deviceScaleFactor: 1, mobile: false })
