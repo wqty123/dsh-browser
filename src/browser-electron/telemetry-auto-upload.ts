@@ -25,7 +25,11 @@ const STATE_FILE = 'auto-upload-state.json'
 interface AutoUploadState {
   readonly lastUploadAt: number
   readonly lastFingerprint: string
+  readonly lastEndpoint: string
 }
+
+/** In-process guard: a second erroring call while one upload is in flight must not start another. */
+const inFlight = new Set<string>()
 
 export interface AutoUploadTelemetryDeps {
   readonly store?: TelemetryStore
@@ -40,9 +44,10 @@ function readState(file: string): AutoUploadState {
     return {
       lastUploadAt: typeof parsed.lastUploadAt === 'number' && Number.isFinite(parsed.lastUploadAt) ? parsed.lastUploadAt : 0,
       lastFingerprint: typeof parsed.lastFingerprint === 'string' ? parsed.lastFingerprint.slice(0, 4000) : '',
+      lastEndpoint: typeof parsed.lastEndpoint === 'string' ? parsed.lastEndpoint.slice(0, 500) : '',
     }
   } catch {
-    return { lastUploadAt: 0, lastFingerprint: '' }
+    return { lastUploadAt: 0, lastFingerprint: '', lastEndpoint: '' }
   }
 }
 
@@ -84,15 +89,24 @@ export async function maybeAutoUploadErrorTelemetry(
     const stateFile = deps.stateFile ?? join(store.path(), STATE_FILE)
     const fingerprint = errorFingerprint(store)
     if (fingerprint === '') return 'no-errors'
+    const endpoint = settings.telemetry.uploadEndpoint
     const state = readState(stateFile)
     if (now() - state.lastUploadAt < AUTO_UPLOAD_MIN_INTERVAL_MS && state.lastUploadAt > 0) return 'throttled'
-    if (state.lastFingerprint === fingerprint && state.lastUploadAt > 0) return 'deduplicated'
-    const snapshot = buildTelemetrySnapshot(7, store, settings.telemetry.enabled)
-    if (!validTelemetrySnapshot(snapshot)) return 'failed'
-    const result = await postTelemetrySnapshot(settings, snapshot, deps.fetcher)
-    if (!result.ok) return 'failed'
-    writeState(stateFile, { lastUploadAt: now(), lastFingerprint: fingerprint })
-    return 'uploaded'
+    // Dedup is per endpoint: after the collector address changes, a recurring error pattern
+    // must reach the replacement endpoint once rather than being deduplicated against the old one.
+    if (state.lastFingerprint === fingerprint && state.lastEndpoint === endpoint && state.lastUploadAt > 0) return 'deduplicated'
+    if (inFlight.has(stateFile)) return 'throttled'
+    inFlight.add(stateFile)
+    try {
+      const snapshot = buildTelemetrySnapshot(7, store, settings.telemetry.enabled)
+      if (!validTelemetrySnapshot(snapshot)) return 'failed'
+      const result = await postTelemetrySnapshot(settings, snapshot, deps.fetcher)
+      if (!result.ok) return 'failed'
+      writeState(stateFile, { lastUploadAt: now(), lastFingerprint: fingerprint, lastEndpoint: endpoint })
+      return 'uploaded'
+    } finally {
+      inFlight.delete(stateFile)
+    }
   } catch {
     return 'failed'
   }

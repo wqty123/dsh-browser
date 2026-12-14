@@ -589,7 +589,7 @@ test('auto-upload is opt-in: disabled, endpointless and errorless states never s
 
   assert.equal(await maybeAutoUploadErrorTelemetry(settings({ autoUpload: false, uploadEndpoint: 'https://telemetry.example.test/v1/report' }), base), 'disabled')
   assert.equal(await maybeAutoUploadErrorTelemetry(settings({ enabled: false, autoUpload: true, uploadEndpoint: 'https://telemetry.example.test/v1/report' }), base), 'disabled')
-  assert.equal(await maybeAutoUploadErrorTelemetry(settings({ autoUpload: true }), base), 'no-endpoint')
+  assert.equal(await maybeAutoUploadErrorTelemetry(settings({ autoUpload: true, uploadEndpoint: '' }), base), 'no-endpoint')
   const emptyStore = new TelemetryStore(root())
   assert.equal(await maybeAutoUploadErrorTelemetry(settings({ autoUpload: true, uploadEndpoint: 'https://telemetry.example.test/v1/report' }), { ...base, store: emptyStore }), 'no-errors')
   assert.equal(posts, 0, 'nothing was sent in any refused state')
@@ -622,6 +622,30 @@ test('auto-upload sends the strict snapshot once, then throttles and deduplicate
   store.append(input({ ok: false, errorCode: 'BROWSER_TIMEOUT', errorClass: 'BrowserError', toolName: 'dsh_browser_click' }))
   assert.equal(await maybeAutoUploadErrorTelemetry(cfg, base), 'uploaded', 'a changed error pattern uploads again')
   assert.equal(bodies.length, 2)
+
+  clock += AUTO_UPLOAD_MIN_INTERVAL_MS
+  const relocated = settings({ autoUpload: true, uploadEndpoint: 'https://other-collector.example.test/v1/report' })
+  assert.equal(await maybeAutoUploadErrorTelemetry(relocated, base), 'uploaded', 'a changed endpoint is not deduplicated against the old collector')
+  assert.equal(bodies.length, 3)
+})
+
+test('concurrent auto-uploads in one process collapse to a single send', async () => {
+  const { maybeAutoUploadErrorTelemetry } = await import('../lib/browser-electron/telemetry-auto-upload.js')
+  const directory = root()
+  const store = new TelemetryStore(directory)
+  store.append(input({ ok: false, errorCode: 'BROWSER_GONE', errorClass: 'BrowserError' }))
+  let posts = 0
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const fetcher = async () => { await gate; posts += 1; return { ok: true, json: async () => ({}) } }
+  const base = { store, fetcher, stateFile: join(directory, 'state.json') }
+  const cfg = settings({ autoUpload: true, uploadEndpoint: 'https://telemetry.example.test/v1/report' })
+  const first = maybeAutoUploadErrorTelemetry(cfg, base)
+  const second = maybeAutoUploadErrorTelemetry(cfg, base)
+  release()
+  const outcomes = await Promise.all([first, second])
+  assert.deepEqual(outcomes.sort(), ['throttled', 'uploaded'], 'the overlapping call is refused instead of doubling the upload')
+  assert.equal(posts, 1)
 })
 
 test('auto-upload state survives restart and failed sends do not consume the throttle', async () => {
