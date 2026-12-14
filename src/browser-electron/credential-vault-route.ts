@@ -5,13 +5,14 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
-import { GUEST_ROUTE, URL_PARSE_BASE } from '../../assets/browser-policy.mjs'
+import { URL_PARSE_BASE } from '../../assets/browser-policy.mjs'
 import { openCredentialVault, type CredentialVault } from '../host/credential-vault.ts'
 import { generateStrongPassword } from '../host/password-generator.ts'
 import { isDirectLoopback } from '../host/authenticated-route.ts'
 import { readJsonBody } from '../host/http-body.ts'
 import { writeJsonText } from '../host/json-reply.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
+import { chromeReferer } from './chrome-referer.ts'
 
 function reply(response: ServerResponse, status: number, body: unknown): void {
   writeJsonText(response, status, JSON.stringify(body), {
@@ -28,23 +29,6 @@ function errorMessage(error: unknown): string {
 
 const fillTokens = new Map<string, number>()
 
-function chromeReferer(request: IncomingMessage): boolean {
-  const referer = String(request.headers.referer ?? '')
-  if (referer !== '') {
-    try {
-      return !new URL(referer).pathname.startsWith(GUEST_ROUTE)
-    } catch {
-      return false
-    }
-  }
-  // Desktop custom-scheme documents can omit Referer. Their POSTs still carry a shell or
-  // opaque Origin; a proxied guest is same-origin with the app and cannot use either value.
-  const origin = String(request.headers.origin ?? '').trim().toLowerCase()
-  // Older desktop shells may omit both Referer and Origin; sameOrigin() has already
-  // admitted only the legacy shell-shaped local request in that case. A same-origin
-  // proxied guest cannot omit Origin on a readable POST, so absence is desktop evidence.
-  return origin === '' || origin.startsWith('dsh-app:') || origin.startsWith('dsh-desktop:')
-}
 
 function fillToken(): string {
   const now = Date.now()
@@ -79,7 +63,7 @@ export async function handleCredentialsRequest(
   openVault: () => Promise<CredentialVault> = () => openCredentialVault(),
 ): Promise<void> {
   const method = request.method ?? 'GET'
-  if (!sameOrigin(request, method !== 'GET') || !isDirectLoopback(request)) {
+  if (!sameOrigin(request, method !== 'GET') || !isDirectLoopback(request) || !chromeReferer(request)) {
     reply(response, 403, { ok: false, error: 'cross-origin request refused' })
     return
   }

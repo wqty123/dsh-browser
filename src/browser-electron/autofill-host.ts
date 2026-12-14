@@ -14,6 +14,8 @@ import { autofillInpageScript } from '../browser/autofill-inpage-script.ts'
 import { otpauthSecret } from '../client/browser/otpauth-offers.ts'
 
 const BANNER_TTL_MS = 2 * 60_000
+const AUTOFILL_WORLD = 'dsh-browser-autofill'
+const USER_GESTURE_WINDOW_MS = 2_000
 
 export interface AutofillViewContext {
   readonly viewId: string
@@ -38,8 +40,8 @@ interface PendingBanner {
 export interface AutofillHostDeps {
   readonly openVault?: () => Promise<CredentialVault>
   readonly openProfile?: () => AutofillProfileStore
-  /** Evaluate an expression in one view's page (fire-and-forget). */
-  readonly evaluate: (viewId: string, expression: string) => void
+  /** Evaluate an expression in one view's isolated autofill world (fire-and-forget). */
+  readonly evaluate: (viewId: string, expression: string, contextId?: number) => void
   /** Push one banner object (or null to clear) to a window's toolbar. */
   readonly showBanner: (windowId: string, banner: Record<string, unknown> | null) => void
   readonly log?: (line: string) => void
@@ -63,9 +65,9 @@ export interface ElectronShellDeps {
 /** Wire the autofill host against the child process's view/window lookup. */
 export function wireElectronAutofill(shellDeps: ElectronShellDeps): ElectronAutofillHost {
   return new ElectronAutofillHost({
-    evaluate: (viewId, expression) => {
+    evaluate: (viewId, expression, contextId) => {
       const contents = shellDeps.viewContents(viewId)
-      if (contents !== undefined) void contents.debugger.sendCommand('Runtime.evaluate', { expression, returnByValue: true }).catch(() => {})
+      if (contents !== undefined) void contents.debugger.sendCommand('Runtime.evaluate', { expression, returnByValue: true, ...(contextId === undefined ? {} : { contextId }) }).catch(() => {})
     },
     showBanner: (windowId, banner) => shellDeps.toolbarSend(windowId, 'credential-banner', banner),
     ...(shellDeps.log === undefined ? {} : { log: shellDeps.log }),
@@ -98,6 +100,10 @@ export function autofillToolbarAction(host: ElectronAutofillHost, win: ToolbarWi
 export class ElectronAutofillHost {
   private readonly deps: Required<Omit<AutofillHostDeps, 'log' | 'openVault' | 'openProfile'>> & { readonly openVault: () => Promise<CredentialVault>; readonly openProfile: () => AutofillProfileStore; readonly log: (line: string) => void }
   private readonly tokens = new Map<string, string>()
+  private readonly contexts = new Map<string, number>()
+  private readonly scripts = new Map<string, string>()
+  private readonly frames = new Map<string, string>()
+  private readonly gestures = new Map<string, number>()
   private readonly banners = new Map<string, PendingBanner>()
   private readonly bannerByWindow = new Map<string, string>()
 
@@ -128,16 +134,75 @@ export class ElectronAutofillHost {
       try {
         await sendCommand('Page.enable')
         await sendCommand('Runtime.enable')
-        await sendCommand('Runtime.addBinding', { name: '__dshBrowserAutofill' })
-        await sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: install.source })
+        await sendCommand('Runtime.addBinding', { name: '__dshBrowserAutofill', executionContextName: AUTOFILL_WORLD })
+        const added = await sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: install.source, worldName: AUTOFILL_WORLD }) as { identifier?: unknown }
+        if (typeof added.identifier === 'string') this.scripts.set(viewId, added.identifier)
+        try {
+          const tree = await sendCommand('Page.getFrameTree') as { frameTree?: { frame?: { id?: unknown } } }
+          const frameId = tree.frameTree?.frame?.id
+          if (typeof frameId === 'string') {
+            const created = await sendCommand('Page.createIsolatedWorld', { frameId, worldName: AUTOFILL_WORLD }) as { executionContextId?: unknown }
+            if (Number.isSafeInteger(created.executionContextId)) {
+              const contextId = Number(created.executionContextId)
+              this.frames.set(viewId, frameId)
+              this.contexts.set(viewId, contextId)
+              await sendCommand('Runtime.evaluate', { expression: install.source, returnByValue: true, contextId })
+            }
+          }
+        } catch { /* the next document still receives the isolated-world script */ }
       } catch { /* autofill is best-effort */ }
     })()
   }
 
+  /** Forward request bodies observed by the browser chrome into the isolated capture world. */
+  handleNetworkEvent(viewId: string, method: string, params: unknown, sendCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown>): void {
+    if (method !== 'Network.requestWillBeSent') return
+    const event = params as { requestId?: unknown; frameId?: unknown; request?: { method?: unknown; postData?: unknown; hasPostData?: unknown; headers?: Record<string, unknown> } } | null
+    const request = event?.request
+    const mainFrameId = this.frames.get(viewId)
+    if (typeof event?.frameId === 'string' && mainFrameId !== undefined && event.frameId !== mainFrameId) return
+    const requestMethod = String(request?.method ?? 'GET').toUpperCase()
+    const contentType = typeof request?.headers?.['Content-Type'] === 'string' ? request.headers['Content-Type'] : typeof request?.headers?.['content-type'] === 'string' ? request.headers['content-type'] : ''
+    if (!['POST', 'PUT', 'PATCH'].includes(requestMethod)) return
+    const forward = (body: unknown): void => {
+      const token = this.tokens.get(viewId)
+      if (token === undefined || typeof body !== 'string') return
+      this.deliver(viewId, { kind: 'network', token, method: requestMethod, body: body.slice(0, 65536), contentType })
+    }
+    if (typeof request?.postData === 'string') {
+      forward(request.postData)
+      return
+    }
+    if (request?.hasPostData === true && typeof event?.requestId === 'string') {
+      void sendCommand('Network.getRequestPostData', { requestId: event.requestId }).then(result => {
+        forward(typeof (result as { postData?: unknown }).postData === 'string' ? (result as { postData: string }).postData : '')
+      }).catch(() => { forward('') })
+      return
+    }
+    forward('')
+  }
+
   /** Route one CDP debugger event; returns true when it carried an autofill binding call. */
   handleDebuggerEvent(context: AutofillViewContext, method: string, params: unknown): boolean {
-    if (method !== 'Runtime.bindingCalled' || (params as { name?: unknown } | null)?.name !== '__dshBrowserAutofill') return false
-    const payload = (params as { payload?: unknown }).payload
+    const event = params as { name?: unknown; payload?: unknown; executionContextId?: unknown; frame?: { id?: unknown; parentId?: unknown }; context?: { id?: unknown; name?: unknown; auxData?: { frameId?: unknown } } } | null
+    if (method === 'Page.frameNavigated' && typeof event?.frame?.id === 'string' && event.frame.parentId === undefined) {
+      this.frames.set(context.viewId, event.frame.id)
+      return false
+    }
+    if (method === 'Runtime.executionContextCreated' && event?.context?.name === AUTOFILL_WORLD && Number.isSafeInteger(event.context.id)) {
+      const frameId = typeof event.context.auxData?.frameId === 'string' ? event.context.auxData.frameId : undefined
+      const mainFrameId = this.frames.get(context.viewId)
+      if ((mainFrameId !== undefined && frameId !== mainFrameId) || (mainFrameId === undefined && this.contexts.has(context.viewId))) return true
+      const contextId = Number(event.context.id)
+      this.contexts.set(context.viewId, contextId)
+      const install = this.install(context.viewId)
+      this.deps.evaluate(context.viewId, `window.__dshAutofillRotate && window.__dshAutofillRotate(${JSON.stringify(install.token)})`, contextId)
+      this.deps.evaluate(context.viewId, install.source, contextId)
+      return true
+    }
+    if (method !== 'Runtime.bindingCalled' || event?.name !== '__dshBrowserAutofill') return false
+    if (!Number.isSafeInteger(event.executionContextId) || this.contexts.get(context.viewId) !== Number(event.executionContextId)) return true
+    const payload = event.payload
     if (typeof payload !== 'string' || payload.length >= 65536) return true
     try {
       const message = JSON.parse(payload) as Record<string, unknown>
@@ -146,16 +211,53 @@ export class ElectronAutofillHost {
     return true
   }
 
+  /** Rotate the per-document token after navigation; the next isolated world carries only the fresh source. */
+  rotateView(viewId: string, sendCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown>): void {
+    this.tokens.set(viewId, randomUUID())
+    const install = this.install(viewId)
+    void (async () => {
+      try {
+        const added = await sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: install.source, worldName: AUTOFILL_WORLD }) as { identifier?: unknown }
+        if (typeof added.identifier === 'string') {
+          const previous = this.scripts.get(viewId)
+          this.scripts.set(viewId, added.identifier)
+          if (previous !== undefined && previous !== added.identifier) await sendCommand('Page.removeScriptToEvaluateOnNewDocument', { identifier: previous }).catch(() => {})
+        }
+      } catch { /* autofill rotation is best-effort */ }
+    })()
+    const contextId = this.contexts.get(viewId)
+    if (contextId !== undefined) {
+      this.deps.evaluate(viewId, `window.__dshAutofillRotate && window.__dshAutofillRotate(${JSON.stringify(install.token)})`, contextId)
+    }
+  }
+
+  /** Record a real input event observed by the browser chrome for one view. */
+  noteUserGesture(viewId: string): void {
+    this.gestures.set(viewId, Date.now())
+  }
+
+  private consumeUserGesture(viewId: string): boolean {
+    const at = this.gestures.get(viewId)
+    this.gestures.delete(viewId)
+    return at !== undefined && Date.now() - at <= USER_GESTURE_WINDOW_MS
+  }
+
   dropView(viewId: string): void {
     this.tokens.delete(viewId)
+    this.contexts.delete(viewId)
+    this.frames.delete(viewId)
+    this.scripts.delete(viewId)
+    this.gestures.delete(viewId)
     for (const [id, banner] of this.banners) {
       if (banner.viewId === viewId) this.clearBanner(id)
     }
   }
 
   private deliver(viewId: string, message: Record<string, unknown>): void {
+    const contextId = this.contexts.get(viewId)
+    if (contextId === undefined) return
     const expression = `window.__dshAutofillDeliver && window.__dshAutofillDeliver(${JSON.stringify(JSON.stringify(message))})`
-    this.deps.evaluate(viewId, expression)
+    this.deps.evaluate(viewId, expression, contextId)
   }
 
   private clearBanner(id: string): void {
@@ -273,7 +375,7 @@ export class ElectronAutofillHost {
         return
       }
       if (kind === 'fill' && typeof payload.id === 'string') {
-        if (origin === undefined) return
+        if (origin === undefined || payload.userGesture !== true || !this.consumeUserGesture(view.viewId)) return
         try {
           const credential = await vault.use(String(payload.id), origin)
           this.deliver(view.viewId, { kind: 'fill', requestId, token, username: credential.username, password: credential.password, origin })

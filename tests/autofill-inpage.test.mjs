@@ -6,6 +6,7 @@ import { rememberSubmittedUsername, recalledUsername, clearPairingMemory } from 
 import { otpauthSecret } from '../src/client/browser/otpauth-offers.ts'
 
 const source = autofillInpageScript({ transport: 'binding', token: 'test-token', capture: 'full', extras: '({})' })
+const proxiedSource = autofillInpageScript({ transport: 'postmessage', token: 'sidebar-proxied', capture: 'none', extras: '({ loadId: 1, documentId: \'doc\' })' })
 
 const skip = process.env.DSH_TEST_CHROME ? false : 'DSH_TEST_CHROME not set'
 
@@ -90,6 +91,61 @@ test('otpauth setup parser accepts TOTP URI and rejects non-TOTP secrets', () =>
   assert.equal(otpauthSecret('otpauth://totp/Example?secret=not-valid'), undefined)
 })
 
+test('CDP isolated worlds expose the autofill binding without polluting the main world', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<input autocomplete="username">') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.command('Page.enable')
+  await page.command('Runtime.enable')
+  await page.command('Runtime.addBinding', { name: '__dshBrowserAutofill', executionContextName: 'dsh-browser-autofill' })
+  const tree = await page.command('Page.getFrameTree')
+  const created = await page.command('Page.createIsolatedWorld', { frameId: tree.frameTree.frame.id, worldName: 'dsh-browser-autofill' })
+  const contextId = created.executionContextId
+  await page.command('Runtime.evaluate', { expression: source, returnByValue: true, contextId })
+  const isolated = await page.command('Runtime.evaluate', { expression: 'typeof window.__dshBrowserAutofill + ":" + String(window.__dshAutofillInpage === true)', returnByValue: true, contextId })
+  assert.equal(isolated.result.value, 'function:true')
+  assert.equal(await page.evaluate('typeof window.__dshBrowserAutofill + ":" + String(window.__dshAutofillInpage === true)'), 'undefined:false')
+})
+
+test('proxied autofill bootstrap uses a transferred port invisible to window message listeners', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+    response.writeHead(200, { 'content-type': 'text/html' })
+    if (url.pathname === '/guest') {
+      response.end('<script>' + proxiedSource + '</script>'
+        + '<input id="u" autocomplete="username">'
+        + '<script>window.leaked = 0; window.patched = 0; window.addEventListener("message", event => { if (event.data && event.data.type === "dsh.browser.guest.autofill.reply") window.leaked += 1 });'
+        + 'MessagePort.prototype.postMessage = function() { window.patched += 1 };'
+        + 'document.querySelector("#u").focus();'
+        + 'setTimeout(() => { parent.postMessage({ type: "test-result", leaked: window.leaked, patched: window.patched }, new URL(location.href).origin) }, 500)</script>')
+      return
+    }
+    response.end('<script>window.bootstraps = []; window.legacyAutofill = 0; window.portMessages = []; window.reported = undefined;'
+      + 'window.addEventListener("message", event => { const data = event.data;'
+      + 'if (data && data.type === "dsh.browser.guest.autofill.channel") { window.bootstraps.push({ loadId: data.loadId, documentId: data.documentId, token: data.token, ports: event.ports.length });'
+      + 'const port = event.ports[0]; port.addEventListener("message", message => { window.portMessages.push(message.data); if (message.data.kind === "query") port.postMessage({ type: "dsh.browser.guest.autofill.reply", token: "sidebar-proxied", kind: "accounts", requestId: message.data.requestId, accounts: [] }) }); port.start() }'
+      + 'if (data && data.type === "dsh.browser.guest.autofill") window.legacyAutofill += 1;'
+      + 'if (data && data.type === "test-result") window.reported = data })</script>'
+      + '<iframe sandbox="allow-scripts allow-forms" src="/guest"></iframe>')
+  }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  for (const type of ['mousePressed', 'mouseReleased']) await page.command('Input.dispatchMouseEvent', { type, x: 20, y: 20, button: 'left', clickCount: 1 })
+  await new Promise(resolve => setTimeout(resolve, 1200))
+  const result = await page.evaluate('({ bootstraps: window.bootstraps, legacyAutofill: window.legacyAutofill, portMessages: window.portMessages, reported: window.reported })')
+  assert.deepEqual(result.bootstraps, [{ loadId: 1, documentId: 'doc', token: 'sidebar-proxied', ports: 1 }])
+  assert.equal(result.legacyAutofill, 0, 'autofill traffic never uses forgeable window messages')
+  assert.ok(result.portMessages.some(message => message.kind === 'query'), JSON.stringify(result.portMessages))
+  assert.equal(result.reported?.leaked, 0, 'host replies on the port are invisible to guest window listeners')
+  assert.equal(result.reported?.patched, 0, 'the runtime uses its captured port method rather than a monkeypatched prototype')
+})
+
 test('dropdown fills a single OTP input only after explicit selection', { skip, timeout: 30000 }, async t => {
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const page = await chromiumPage(t)
@@ -148,6 +204,34 @@ test('account dropdown shows metadata only and a pick fills the login form', { s
   assert.equal(fillRequests, 1)
 })
 
+test('a delayed confirmed fill keeps the originally selected login form', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const html = '<form><input id="u1" autocomplete="username"><input id="p1" type="password" autocomplete="current-password"></form>'
+    + '<form><input id="u2" autocomplete="username"><input id="p2" type="password" autocomplete="current-password"></form>'
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html) }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__dshBrowserAutofill = payload => {
+    const data = JSON.parse(payload);
+    if (data.kind === 'query') window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'accounts', requestId: data.requestId, accounts: [{ id: 'c1', username: 'alice@example.test', origin: 'http://127.0.0.1', matchKind: 'exact' }] }));
+    if (data.kind === 'fill') window.__pendingFill = data;
+  }; ${source}`)
+  await page.evaluate("document.querySelector('#u1').focus()")
+  await new Promise(resolve => setTimeout(resolve, 150))
+  await pressKeys(page, 'ArrowDown', 'Enter')
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(await page.evaluate("typeof window.__pendingFill"), 'object')
+  await page.evaluate("document.querySelector('#u2').focus()")
+  await new Promise(resolve => setTimeout(resolve, 250))
+  await page.evaluate("(() => { const data = window.__pendingFill; window.__dshAutofillDeliver(JSON.stringify({ token: 'test-token', kind: 'fill', requestId: data.requestId, username: 'alice@example.test', password: 'delayed-secret-canary', origin: '' })) })()")
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(await page.evaluate("document.querySelector('#u1').value"), 'alice@example.test')
+  assert.equal(await page.evaluate("document.querySelector('#p1').value"), 'delayed-secret-canary')
+  assert.equal(await page.evaluate("document.querySelector('#p2').value"), '')
+})
+
 test('a username-only step-1 submission emits capture-username, a password-only step-2 emits capture-password', { skip, timeout: 30000 }, async t => {
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const page = await chromiumPage(t)
@@ -194,6 +278,109 @@ test('a full login submission emits one capture with username and password', { s
   assert.equal(captures.length, 1)
   assert.equal(captures[0].username, 'alice')
   assert.equal(captures[0].password, 'capture-canary')
+})
+
+test('isolated-world capture uses browser-observed network bodies for JavaScript logins', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const networkEvents = []
+  page.onEvent(event => {
+    if (event.method === 'Network.requestWillBeSent') networkEvents.push(event.params)
+  })
+  const server = await import('node:http').then(({ createServer }) => createServer((request, response) => {
+    if (request.url === '/login') { response.writeHead(200, { 'content-type': 'text/plain' }); response.end('ok'); return }
+    response.writeHead(200, { 'content-type': 'text/html' })
+    response.end('<input id="u" autocomplete="username"><input id="p" type="password" autocomplete="current-password"><button id="analytics">sign in</button><button id="b">sign in</button><button id="json">sign in</button>'
+      + '<script>document.querySelector("#analytics").addEventListener("click", () => { fetch("/analytics", { method: "POST", body: new URLSearchParams({ event: "click" }) }) });'
+      + 'document.querySelector("#b").addEventListener("click", () => { fetch("/login", { method: "POST", body: new URLSearchParams({ username: document.querySelector("#u").value, password: document.querySelector("#p").value }) }) });'
+      + 'document.querySelector("#json").addEventListener("click", () => { fetch("/login-json", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: document.querySelector("#u").value, password: document.querySelector("#p").value }) }) })</script>')
+  }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.command('Network.enable', { maxResourceBufferSize: 0, maxTotalBufferSize: 0 })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.command('Page.enable')
+  const tree = await page.command('Page.getFrameTree')
+  const created = await page.command('Page.createIsolatedWorld', { frameId: tree.frameTree.frame.id, worldName: 'dsh-browser-autofill' })
+  const contextId = created.executionContextId
+  await page.command('Runtime.evaluate', { expression: `window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`, returnByValue: true, contextId })
+  await page.evaluate(`(() => {
+    const user = document.querySelector('#u'); const pass = document.querySelector('#p');
+    user.value = 'alice'; user.dispatchEvent(new Event('input', { bubbles: true }));
+    pass.value = 'fetch-capture-\\u0027\\u0022-canary'; pass.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#analytics').click();
+  })()`)
+  for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/analytics')); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  const analytics = networkEvents.find(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/analytics'))
+  assert.ok(analytics?.request?.postData?.includes('event=click'), JSON.stringify(analytics))
+  await page.command('Runtime.evaluate', { expression: `window.__dshAutofillDeliver({ token: 'test-token', kind: 'network', method: 'POST', body: ${JSON.stringify(analytics.request.postData)} })`, returnByValue: true, contextId })
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const premature = await page.command('Runtime.evaluate', { expression: "window.__sent.filter(message => message.kind === 'capture')", returnByValue: true, contextId })
+  assert.equal(premature.result.value.length, 0, 'a confident click plus an unrelated POST must not capture the password')
+  await page.evaluate("document.querySelector('#b').click()")
+  for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/login')); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  const post = networkEvents.find(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/login'))
+  assert.ok(post?.request?.postData?.includes('fetch-capture-%27%22-canary'), JSON.stringify(post))
+  const body = JSON.stringify(post.request.postData)
+  await page.command('Runtime.evaluate', { expression: `window.__dshAutofillDeliver({ token: 'test-token', kind: 'network', method: 'POST', body: ${body} })`, returnByValue: true, contextId })
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const captures = await page.command('Runtime.evaluate', { expression: "window.__sent.filter(message => message.kind === 'capture')", returnByValue: true, contextId })
+  assert.equal(captures.result.value.length, 1)
+  assert.equal(captures.result.value[0].username, 'alice')
+  assert.equal(captures.result.value[0].password, 'fetch-capture-\u0027\u0022-canary')
+  await page.evaluate(`(() => {
+    const pass = document.querySelector('#p'); pass.value = 'json-capture-\\u0022-canary'; pass.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#json').click();
+  })()`)
+  for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/login-json')); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  const jsonPost = networkEvents.find(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/login-json'))
+  assert.ok(jsonPost?.request?.postData?.includes('json-capture-\\"-canary'), JSON.stringify(jsonPost))
+  await page.command('Runtime.evaluate', { expression: `window.__dshAutofillDeliver({ token: 'test-token', kind: 'network', method: 'POST', body: ${JSON.stringify(jsonPost.request.postData)} })`, returnByValue: true, contextId })
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const jsonCaptures = await page.command('Runtime.evaluate', { expression: "window.__sent.filter(message => message.kind === 'capture')", returnByValue: true, contextId })
+  assert.equal(jsonCaptures.result.value.length, 2)
+  assert.equal(jsonCaptures.result.value[1].password, 'json-capture-\u0022-canary')
+})
+
+test('isolated-world capture records multipart profile values from browser-observed bodies', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const networkEvents = []
+  page.onEvent(event => {
+    if (event.method === 'Network.requestWillBeSent') networkEvents.push(event.params)
+  })
+  const server = await import('node:http').then(({ createServer }) => createServer((request, response) => {
+    if (request.url === '/save') { response.writeHead(200, { 'content-type': 'text/plain' }); response.end('ok'); return }
+    response.writeHead(200, { 'content-type': 'text/html' })
+    response.end('<input id="email" type="email"><button id="save">save</button>'
+      + '<script>document.querySelector("#save").addEventListener("click", () => { const body = new FormData(); body.append("email", document.querySelector("#email").value); fetch("/save", { method: "POST", body }) })</script>')
+  }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.command('Network.enable', { maxResourceBufferSize: 0, maxTotalBufferSize: 0 })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.command('Page.enable')
+  const tree = await page.command('Page.getFrameTree')
+  const created = await page.command('Page.createIsolatedWorld', { frameId: tree.frameTree.frame.id, worldName: 'dsh-browser-autofill' })
+  const contextId = created.executionContextId
+  await page.command('Runtime.evaluate', { expression: `window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`, returnByValue: true, contextId })
+  await page.evaluate("document.querySelector('#email').focus()")
+  await page.command('Input.insertText', { text: 'multipart@example.test' })
+  await page.evaluate("document.querySelector('#save').click()")
+  for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/save')); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  const post = networkEvents.find(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/save'))
+  assert.ok(post !== undefined, 'missing multipart POST event')
+  let body = post.request?.postData
+  if (typeof body !== 'string') body = (await page.command('Network.getRequestPostData', { requestId: post.requestId }).catch(() => undefined))?.postData
+  assert.equal(typeof body, 'string', JSON.stringify(post))
+  const headers = post.request?.headers ?? {}
+  const contentType = String(headers['Content-Type'] ?? headers['content-type'] ?? '')
+  assert.match(contentType, /multipart\/form-data/i, JSON.stringify(headers))
+  await page.command('Runtime.evaluate', { expression: `window.__dshAutofillDeliver({ token: 'test-token', kind: 'network', method: 'POST', body: ${JSON.stringify(body)}, contentType: ${JSON.stringify(contentType)} })`, returnByValue: true, contextId })
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const writes = await page.command('Runtime.evaluate', { expression: "window.__sent.filter(message => message.kind === 'profile-record')", returnByValue: true, contextId })
+  assert.equal(writes.result.value.length, 1)
+  assert.deepEqual(writes.result.value[0].entries.map(entry => entry.value), ['multipart@example.test'])
 })
 
 test('a filled-in password is not recaptured as a new candidate', { skip, timeout: 30000 }, async t => {

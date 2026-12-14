@@ -47,11 +47,13 @@ function embeddedSource(options: AutofillInpageOptions): string {
   if (typeof document === 'undefined' || typeof document.addEventListener !== 'function'
     || typeof window.addEventListener !== 'function') return;
   window.__dshAutofillInpage = true;
-  const TOKEN = ${token};
+  window.__dshAutofillRotate = nextToken => { if (typeof nextToken !== 'string' || nextToken === '') return false; TOKEN = nextToken; return true; };
+  let TOKEN = ${token};
   const CAPTURE = ${capture};
   const PROXY_ROUTE = ${proxyRoute};
   const BINDING = '__dshBrowserAutofill';
   const TYPE = 'dsh.browser.guest.autofill';
+  const CHANNEL_TYPE = 'dsh.browser.guest.autofill.channel';
   const REPLY_TYPE = 'dsh.browser.guest.autofill.reply';
   const attempt = fn => { try { return fn(); } catch {} };
   const extrasFn = () => { const value = (() => { try { return ${extras}; } catch { return undefined; } })(); return value !== null && typeof value === 'object' ? value : {}; };
@@ -71,11 +73,13 @@ function embeddedSource(options: AutofillInpageOptions): string {
   const realOrigin = () => { try { return new URL(realUrl()).origin; } catch { return ''; } };
   const timeout = typeof setTimeout === 'function' ? setTimeout : () => 0;
   const interval = typeof setInterval === 'function' ? setInterval : () => 0;
+  let hostPort, postToHost;
+  ${postmessage ? `try { if (parent !== window && typeof MessageChannel === 'function') { const channel = new MessageChannel(); const portPostMessage = MessagePort.prototype.postMessage; hostPort = channel.port1; postToHost = message => portPostMessage.call(hostPort, message); hostPort.addEventListener('message', event => { handle(event.data); }); hostPort.start(); let targetOrigin = ''; try { targetOrigin = new URL(location.href).origin; } catch {} if (targetOrigin !== '' && targetOrigin !== 'null') parent.postMessage(Object.assign({ type: CHANNEL_TYPE }, extrasFn(), { token: TOKEN }), targetOrigin, [channel.port2]); } } catch {}` : ''}
   const send = message => {
     try {
       const out = Object.assign({ token: TOKEN }, extrasFn(), message);
       ${postmessage
-        ? `if (parent !== window) parent.postMessage(Object.assign({ type: TYPE }, out), '*');`
+        ? `if (postToHost !== undefined) postToHost(out);`
         : `const binding = window[BINDING]; if (typeof binding === 'function') binding(JSON.stringify(out));`}
     } catch {}
   };
@@ -250,7 +254,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     return { hostNode, shadow, listNode };
   };
   const dropdown = { open: false, input: undefined, kind: undefined, items: [], allItems: [], index: 0, requestId: 0, totpRequest: 0, combined: undefined };
-  const userEdited = new WeakMap();
+  const fillRequests = new Map(); const userEdited = new WeakMap();
   const position = () => {
     if (!dropdown.open || dropdown.input === undefined) return;
     const rect = dropdown.input.getBoundingClientRect();
@@ -384,10 +388,10 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
 
   /* ---------- fill execution ---------- */
-  const fillLogin = (username, password, expectedOrigin) => {
+  const fillLogin = (username, password, expectedOrigin, selected) => {
     try {
       if (expectedOrigin !== '' && realOrigin() !== expectedOrigin) return;
-      const anchor = dropdown.input !== undefined && document.contains(dropdown.input) ? dropdown.input : undefined;
+      const chosen = selected !== undefined && document.contains(selected) ? selected : undefined; const anchor = chosen !== undefined ? chosen : dropdown.input !== undefined && document.contains(dropdown.input) ? dropdown.input : undefined;
       const scope = anchor !== undefined ? scopeOf(anchor) : document;
       const passwords = passwordInputsIn(scope).length > 0 ? passwordInputsIn(scope) : passwordInputsIn(document);
       const anchorKind = anchor === undefined ? undefined : profileKind(anchor);
@@ -448,6 +452,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
   };
 
   /* ---------- host replies ---------- */
+  let networkCapture; const consumeFillInput = data => { const requestId = Number(data.requestId) || 0; const input = fillRequests.get(requestId);
+    if (input !== undefined) fillRequests.delete(requestId); return input; };
   const handle = data => {
     try {
       if (data === null || typeof data !== 'object' || data.token !== TOKEN) return;
@@ -490,24 +496,17 @@ function embeddedSource(options: AutofillInpageOptions): string {
         openDropdown(input, 'profile', items, replyId);
         return;
       }
-      if (data.kind === 'strong-password') {
-        if (typeof data.password === 'string' && data.password !== '') fillStrongPassword(data.password);
-        return;
-      }
+      if (data.kind === 'strong-password') { if (typeof data.password === 'string' && data.password !== '') fillStrongPassword(data.password); return; }
       if (data.kind === 'fill') {
-        if (typeof data.username === 'string' && typeof data.password === 'string') fillLogin(data.username, data.password, String(data.origin || ''));
+        if (typeof data.username === 'string' && typeof data.password === 'string') fillLogin(data.username, data.password, String(data.origin || ''), consumeFillInput(data));
         return;
       }
+      if (data.kind === 'network') { if (typeof networkCapture === 'function') networkCapture(data.method, data.body, data.contentType); return; }
       if (data.kind === 'dismiss') closeDropdown();
     } catch {}
   };
   ${postmessage
-    ? `window.addEventListener('message', event => {
-    if (event.source !== parent) return;
-    const data = event.data;
-    if (data === null || typeof data !== 'object' || data.type !== REPLY_TYPE) return;
-    handle(data);
-  });`
+    ? ''
     : `window.__dshAutofillDeliver = payload => {
     try {
       const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
@@ -531,7 +530,9 @@ function embeddedSource(options: AutofillInpageOptions): string {
           closeDropdown();
           return;
         }
-        send({ kind: 'fill', id: item.id, requestId: nextRequestId++ });
+        const requestId = nextRequestId++;
+        if (dropdown.input !== undefined) { fillRequests.set(requestId, dropdown.input); if (fillRequests.size > 20) fillRequests.delete(fillRequests.keys().next().value); }
+        send({ kind: 'fill', id: item.id, requestId, userGesture: true });
       } else if (item.sort === 'totp') {
         fillOtp(item.code);
       } else if (item.sort === 'profile') {
@@ -891,7 +892,9 @@ function embeddedSource(options: AutofillInpageOptions): string {
     };
     const encodedVariants = value => {
       const escaped = encodeURIComponent(value);
-      return [value, escaped, escaped.replace(/%20/g, '+')];
+      const formEscaped = escaped.replace(/[!'()~]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase());
+      const jsonEscaped = JSON.stringify(value).slice(1, -1);
+      return [value, escaped, formEscaped, escaped.replace(/%20/g, '+'), formEscaped.replace(/%20/g, '+'), jsonEscaped];
     };
     const bodyConfirms = (body, snap) => {
       const text = bodyText(body);
@@ -899,16 +902,16 @@ function embeddedSource(options: AutofillInpageOptions): string {
       if (snap.secret !== undefined && encodedVariants(snap.secret).some(value => value !== '' && text.includes(value))) return true;
       return snap.username !== undefined && encodedVariants(snap.username).some(value => value !== '' && text.includes(value));
     };
-    const bodyValues = body => {
+    const bodyValues = (body, contentType) => {
       try {
-        if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return [...body.values()];
-        if (typeof FormData !== 'undefined' && body instanceof FormData) return [...body.values()].filter(value => typeof value === 'string');
+        if (typeof contentType === 'string' && /multipart\\/form-data/i.test(contentType) && typeof body === 'string') { const multipart = []; const fields = body.matchAll(/name="[^"]*"[^\\r\\n]*\\r?\\n\\r?\\n([\\s\\S]*?)(?=\\r?\\n--|$)/g);
+          for (const field of fields) if (typeof field[1] === 'string') multipart.push(field[1]); if (multipart.length > 0) return multipart; }
+        if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return [...body.values()]; if (typeof FormData !== 'undefined' && body instanceof FormData) return [...body.values()].filter(value => typeof value === 'string');
       } catch {}
       const text = bodyText(body);
       if (text === '') return [];
       try {
-        const parsed = JSON.parse(text);
-        const values = [];
+        const parsed = JSON.parse(text); const values = [];
         const collect = value => {
           if (typeof value === 'string') values.push(value);
           else if (typeof value === 'number' && Number.isFinite(value)) values.push(String(value));
@@ -933,12 +936,12 @@ function embeddedSource(options: AutofillInpageOptions): string {
       const digits = value => String(value || '').replace(/\\D/g, '');
       return digits(submitted) !== '' && digits(submitted) === digits(entry.value);
     };
-    const profileBodyEntries = (body, entries) => {
-      const submitted = bodyValues(body);
+    const profileBodyEntries = (body, entries, contentType) => {
+      const submitted = bodyValues(body, contentType);
       if (submitted.length === 0) return [];
       return entries.filter(entry => submitted.some(value => sameSubmittedProfileValue(value, entry)));
     };
-    const captureNetwork = (method, body) => {
+    const captureNetwork = (method, body, contentType) => {
       try {
         if (!['POST', 'PUT', 'PATCH'].includes(String(method || 'GET').toUpperCase())) return;
         const now = Date.now();
@@ -946,7 +949,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
         if (currentProfile !== undefined) {
           if (now - currentProfile.at > 5000) profileIntent = undefined;
           else {
-            const confirmed = profileBodyEntries(body, currentProfile.entries);
+            const confirmed = profileBodyEntries(body, currentProfile.entries, contentType);
             if (confirmed.length > 0) {
               const remaining = currentProfile.entries.filter(entry => !confirmed.includes(entry));
               profileIntent = remaining.length > 0 ? { entries: remaining, at: currentProfile.at } : undefined;
@@ -956,12 +959,12 @@ function embeddedSource(options: AutofillInpageOptions): string {
         }
         const current = intent;
         if (current === undefined || now - current.at > 5000) return;
-        if (current.confident || bodyConfirms(body, current.snap)) {
+        if (bodyConfirms(body, current.snap)) {
           intent = undefined;
           captureNow(undefined, current.snap);
         }
       } catch {}
-    };
+    }; networkCapture = captureNetwork;
     attempt(() => {
       const nativeFetch = window.fetch;
       if (typeof nativeFetch === 'function') {

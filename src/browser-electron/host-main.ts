@@ -278,14 +278,15 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         // Attach the debugger BEFORE the view can be seen: an attach failure
         // then leaves nothing in the window (no visible ghost view).
         view.webContents.debugger.attach(CDP_VERSION)
-        view.webContents.debugger.on('message', (_event, method, params) => {
-          networkHistory.handleEvent(viewId, method, params)
-          autofill.handleDebuggerEvent({ viewId, windowId: win.windowId, url: view.webContents.getURL() }, method, params)
-        })
         // CDP commands sent to a renderer-less view never settle. Prime before
         // the first one; loading about:blank is host-internal, while the guard
         // below still precedes every caller-controlled navigation.
         await primeRenderer(view)
+        view.webContents.debugger.on('message', (_event, method, params) => {
+          networkHistory.handleEvent(viewId, method, params)
+          autofill.handleNetworkEvent(viewId, method, params, (cdpMethod, cdpParams) => view.webContents.debugger.sendCommand(cdpMethod, cdpParams))
+          autofill.handleDebuggerEvent({ viewId, windowId: win.windowId, url: view.webContents.getURL() }, method, params)
+        })
         // Issue #416: register the navigator.webdriver guard before the view
         // can navigate anywhere caller-controlled, so no document ever exposes
         // the marker. A failed registration leaves a view that works exactly as
@@ -296,6 +297,12 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         // Zero-settings in-page autofill: installed before the first caller-controlled
         // navigation so no document ever runs without it. Best-effort like the stealth guard.
         autofill.attachView(viewId, (method, params) => view.webContents.debugger.sendCommand(method, params))
+        view.webContents.on('input-event', (_event, input) => {
+          if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown') autofill.noteUserGesture(viewId)
+        })
+        view.webContents.on('before-input-event', (_event, input) => {
+          if (input.type === 'keyDown' || input.type === 'rawKeyDown') autofill.noteUserGesture(viewId)
+        })
         // Metadata-only Network events: zero resource buffering keeps the CDP domain lightweight.
         await withTimeout(
           view.webContents.debugger.sendCommand('Network.enable', CDP_NETWORK_ENABLE_PARAMS),
@@ -310,6 +317,7 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         // changes (navigations, title updates).
         view.webContents.on('page-title-updated', () => { updateWindowTitle(win, viewId, undefined); syncToolbar(win) })
         view.webContents.on('did-navigate', () => {
+          autofill.rotateView(viewId, (method, params) => view.webContents.debugger.sendCommand(method, params))
           win.favicons.delete(viewId)
           // The renderer process was just replaced: mark the view so the next
           // show forces a fresh display surface (see showViewInWindow).

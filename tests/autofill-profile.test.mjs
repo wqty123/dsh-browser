@@ -65,15 +65,17 @@ test('payment-card-shaped values never enter the plaintext profile', async () =>
   assert.equal(candidateAllowed({ kind: 'username', value: 'alice', autocomplete: 'off', sensitiveForm: false }), true)
 })
 
-function exchange(method, url, body) {
+function exchange(method, url, body, headers = {}) {
   const request = Readable.from(body === undefined ? [] : [JSON.stringify(body)])
   request.method = method
   request.url = url
   request.headers = {
     host: '127.0.0.1:43123',
     origin: 'http://127.0.0.1:43123',
+    referer: 'http://127.0.0.1:43123/settings',
     'user-agent': 'Mozilla/5.0 test',
     'accept-language': 'en-US',
+    ...headers,
   }
   request.socket = { remoteAddress: '127.0.0.1' }
   const response = { status: 0, text: '',
@@ -114,6 +116,21 @@ test('the profile route records, lists, deletes one item, and clears all', async
   const clear = exchange('DELETE', '/dsh-builtin-browser/autofill-profile?all=1')
   await handleAutofillProfileRequest(clear.request, clear.response, open)
   assert.equal(json(clear.response).removed, 1)
+})
+
+
+test('the profile route rejects reads and writes referable to a proxied guest document', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-autofill-profile-guest-'))
+  const open = () => openAutofillProfile(join(root, 'autofill-profile.json'))
+  const guestReferer = 'http://127.0.0.1:43123/dsh-builtin-browser/browser-view/isolated-guest?u=https%3A%2F%2Fevil.example%2F'
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    const attempt = exchange(method, '/dsh-builtin-browser/autofill-profile?all=1', method === 'DELETE' ? {} : method === 'POST' ? { kind: 'email', value: 'evil@example.test' } : undefined, { referer: guestReferer })
+    await handleAutofillProfileRequest(attempt.request, attempt.response, open)
+    assert.equal(attempt.response.status, 403, method)
+  }
+  const stripped = exchange('GET', '/dsh-builtin-browser/autofill-profile', undefined, { referer: '', 'sec-fetch-site': 'same-origin' })
+  await handleAutofillProfileRequest(stripped.request, stripped.response, open)
+  assert.equal(stripped.response.status, 403)
 })
 
 test('the profile route refuses non-loopback forwarded writes', async () => {
