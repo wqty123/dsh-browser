@@ -549,3 +549,23 @@ test('a saved account fills the focused email field when a form has several', { 
   assert.equal(await page.evaluate("document.querySelector('#first').value"), '')
   assert.equal(await page.evaluate("document.querySelector('#second').value"), 'saved@example.test')
 })
+
+test('formatted telephone values still enter profile history', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const html = '<form id="contact" onsubmit="return false"><input id="phone" type="tel"></form>'
+    + '<script>document.querySelector("#phone").addEventListener("input", event => { const digits = event.target.value.replace(/\\D/g, ""); if (digits.length === 10) event.target.value = digits.slice(0, 3) + "-" + digits.slice(3, 6) + "-" + digits.slice(6); })</script>'
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html) }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
+  await page.evaluate("document.querySelector('#phone').focus()")
+  await page.command('Input.insertText', { text: '5550100123' })
+  assert.equal(await page.evaluate("document.querySelector('#phone').value"), '555-010-0123')
+  await page.evaluate("document.querySelector('#contact').requestSubmit()")
+  await new Promise(resolve => setTimeout(resolve, 180))
+  const writes = await page.evaluate("window.__sent.filter(message => message.kind === 'profile-record')")
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0].entries.map(entry => entry.value), ['555-010-0123'])
+})

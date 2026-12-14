@@ -118,8 +118,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
     const numeric = String(input.inputMode || '').toLowerCase() === 'numeric' || ['tel', 'number'].includes(type);
     if (!numeric) return false;
     const lengthBox = input.maxLength >= 3 && input.maxLength <= 4;
-    const value = String(input.value || '').replace(/\s/g, '');
-    return lengthBox || /^\d{3,4}$/.test(value);
+    const value = String(input.value || '').replace(/\\s/g, '');
+    return lengthBox || /^\\d{3,4}$/.test(value);
   };
   const paymentInput = input => {
     if (autocompleteTokens(input).some(token => token.startsWith('cc-'))) return true;
@@ -684,9 +684,20 @@ function embeddedSource(options: AutofillInpageOptions): string {
       }
       return sum % 10 === 0;
     };
+    const sameEnteredValue = (input, kind) => {
+      const edited = userEdited.get(input);
+      if (edited === undefined) return false;
+      const current = String(input.value || '');
+      if (edited === current) return true;
+      const canonical = value => cleanProfileValue(value).toLowerCase();
+      if (canonical(current) !== '' && canonical(edited) === canonical(current)) return true;
+      if (kind !== 'tel') return false;
+      const digits = value => String(value || '').replace(/\\D/g, '');
+      return digits(current) !== '' && digits(edited) === digits(current);
+    };
     const profileCandidate = input => {
       const kind = profileKind(input);
-      if (kind === undefined || userEdited.get(input) !== String(input.value || '')) return undefined;
+      if (kind === undefined || !sameEnteredValue(input, kind)) return undefined;
       const autocomplete = String(input.autocomplete || '').toLowerCase();
       if (autocomplete === 'off' && sensitiveForm(input)) return undefined;
       const value = cleanProfileValue(input.value);
