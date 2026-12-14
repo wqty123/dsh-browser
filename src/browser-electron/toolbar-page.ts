@@ -26,6 +26,9 @@ ipcRenderer.on('focus-find', () => {
   const el = document.getElementById('findinput')
   if (el) { el.focus(); el.select() }
 })
+ipcRenderer.on('toolbar-viewport', (_e, height) => {
+  document.documentElement.style.setProperty('--window-height', height + 'px')
+})
 `
 
 
@@ -52,7 +55,7 @@ button.tool { background: transparent; border: none; color: inherit; width: 28px
 button.tool:hover { background: var(--hover); }
 .addrwrap { flex: 1; min-width: 0; position: relative; height: 24px; }
 #addr { width: 100%; min-width: 0; height: 24px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; padding: 0 10px; font: inherit; outline: none; }
-#overlays { position: absolute; top: 64px; left: 0; right: 0; padding: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+#overlays { position: absolute; top: 64px; left: 0; right: 0; padding: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-height: calc(var(--window-height, 800px) - 64px); overflow-y: auto; }
 #overlays:not(:has(.open, .show)) { display: none; }
 #overlays > div { flex: none; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
 #suggest { display: none; align-self: stretch; margin: 0 64px 0 100px; overflow: auto; max-height: 176px; padding: 4px; }
@@ -228,13 +231,11 @@ function rankHistory(query) {
   return rows.slice(0, 8)
 }
 function hideSuggestions() {
-  const wasOpen = suggestOpen
   suggestOpen = false
   suggestIndex = -1
   suggestions = []
   suggest.classList.remove('open')
   suggest.textContent = ''
-  if (wasOpen) post('autocomplete-overlay', { open: false })
 }
 function chooseSuggestion(row) {
   if (!row) return
@@ -250,7 +251,6 @@ function renderSuggestions() {
   if (suggestions.length === 0) { hideSuggestions(); return }
   if (!suggestOpen) {
     suggestOpen = true
-    post('autocomplete-overlay', { open: true })
   }
   for (const row of suggestions) {
     const el = document.createElement('div')
@@ -437,7 +437,6 @@ if (tb.onBanner) tb.onBanner(payload => {
   if (!payload || typeof payload.id !== 'string') {
     bannerId = ''
     bannerBox.classList.remove('show')
-    post('credential-banner-overlay', { open: false })
     return
   }
   bannerId = payload.id
@@ -454,9 +453,8 @@ if (tb.onBanner) tb.onBanner(payload => {
     bannerOk.textContent = 'Save'
   }
   bannerBox.classList.add('show')
-  post('credential-banner-overlay', { open: true })
 })
-const closeBanner = () => { bannerBox.classList.remove('show'); post('credential-banner-overlay', { open: false }) }
+const closeBanner = () => { bannerBox.classList.remove('show') }
 bannerOk.onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'confirm' }); closeBanner() }
 document.getElementById('bannerno').onclick = () => { if (bannerId !== '') post('credential-banner', { id: bannerId, choice: 'dismiss' }); closeBanner() }
 tb.onError(text => showErr(text))

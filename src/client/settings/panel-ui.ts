@@ -9,7 +9,7 @@ const styles = {
   group: { minWidth: 0 },
   groupTitle: { margin: "0 0 2px", fontSize: "14px", fontWeight: 600, color: "var(--dsw-alias-label-primary, inherit)" },
   row: { display: "flex", gap: "10px", alignItems: "flex-start" },
-  label: { display: "flex", flexDirection: "column", gap: "2px", cursor: "pointer" },
+  label: { display: "flex", flexDirection: "column", minWidth: 0, gap: "2px", cursor: "pointer" },
   hint: { color: "var(--dsw-alias-label-tertiary, inherit)", fontSize: "12px", lineHeight: 1.5 },
   status: { opacity: 0.7, minHeight: "18px" },
   error: { color: "var(--dsw-alias-label-error, #c9342c)" },

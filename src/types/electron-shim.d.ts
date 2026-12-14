@@ -108,6 +108,7 @@ declare module 'electron' {
     on(event: string, listener: (event: unknown, ...args: unknown[]) => void): this
   }
   export interface WebContentsView {
+    setBackgroundColor(color: string): void
     readonly webContents: WebContents
     setBounds(bounds: { x: number; y: number; width: number; height: number }): void
     setVisible(visible: boolean): void

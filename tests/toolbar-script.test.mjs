@@ -117,8 +117,8 @@ test('the toolbar script parses as a classic script', () => {
 test('measured overlay bounds grow without moving the page and clamp to the window', () => {
   const start = hostSource.indexOf('export function layoutWindow(')
   const end = hostSource.indexOf('\n}', start) + 2
-  const source = hostSource.slice(start, end).replace('export function layoutWindow(win: HostWindow): void', 'function layoutWindow(win)')
-  const context = vm.createContext({ TOOLBAR_HEIGHT: 64, TOOLBAR_OVERLAY_HEIGHT: 176, TOOLBAR_BANNER_HEIGHT: 24 })
+  const source = hostSource.slice(start, end).replace(/^export /, '')
+  const context = vm.createContext({ TOOLBAR_HEIGHT: 64 })
   vm.runInContext(source, context)
   let toolbarBounds
   let pageBounds
@@ -126,8 +126,6 @@ test('measured overlay bounds grow without moving the page and clamp to the wind
     window: { getContentSize: () => [900, 700] },
     toolbarView: { setBounds: bounds => { toolbarBounds = bounds } },
     views: new Map([['v1', { webContentsView: { setBounds: bounds => { pageBounds = bounds } } }]]),
-    toolbarOverlayOpen: true,
-    credentialBannerOpen: true,
     toolbarContentHeight: 420,
   }
   context.layoutWindow(win)

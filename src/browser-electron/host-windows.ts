@@ -16,11 +16,6 @@ export { MAX_DOWNLOAD_BYTES } from './page-download.ts'
 
 /** Toolbar height in CSS px: nav row + tab strip. Page views sit below it. */
 export const TOOLBAR_HEIGHT = 64
-export const TOOLBAR_BANNER_HEIGHT = 24
-
-/** Temporary dropdown overlay height while history autocomplete is open. */
-export const TOOLBAR_OVERLAY_HEIGHT = 176
-
 /** One view: the Electron object plus its CDP-backed surface. */
 export interface HostView {
   readonly webContentsView: WebContentsView
@@ -49,11 +44,8 @@ export interface HostWindow {
   lastFocusedViewId: string | undefined
   /** Deferred close: the last view may be re-created immediately (closeTab keeps one blank tab). */
   closeTimer: ReturnType<typeof setTimeout> | undefined
-  /** Whether the autocomplete dropdown is temporarily overlaying the page. */
-  toolbarOverlayOpen: boolean
   /** Measured toolbar + stacked floating cards; page bounds never move. */
   toolbarContentHeight?: number
-  credentialBannerOpen?: boolean
   /** Recently closed restorable tab URLs, newest first. */
   closedTabs: string[]
   /** Current in-page find bar state. */
@@ -400,7 +392,7 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
     case 'toolbar-resize': {
       const height = payload.height
       if (typeof height !== 'number' || !Number.isFinite(height)) return
-      win.toolbarContentHeight = Math.max(TOOLBAR_HEIGHT, Math.min(640, Math.ceil(height)))
+      win.toolbarContentHeight = Math.max(TOOLBAR_HEIGHT, Math.min(4096, Math.ceil(height)))
       if (win.toolbarContentHeight > TOOLBAR_HEIGHT && win.toolbarView !== undefined) {
         try {
           win.window.contentView.removeChildView(win.toolbarView)
@@ -408,28 +400,6 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
         } catch { /* window closing */ }
       }
       layoutWindow(win)
-      return
-    }
-    case 'credential-banner-overlay': {
-      const open = payload.open === true
-      if (win.credentialBannerOpen !== open) {
-        win.credentialBannerOpen = open
-        layoutWindow(win)
-      }
-      return
-    }
-    case 'autocomplete-overlay': {
-      const open = payload.open === true
-      if (win.toolbarOverlayOpen !== open) {
-        win.toolbarOverlayOpen = open
-        if (open && win.toolbarView !== undefined) {
-          try {
-            win.window.contentView.removeChildView(win.toolbarView)
-            win.window.contentView.addChildView(win.toolbarView)
-          } catch { /* window closing */ }
-        }
-        layoutWindow(win)
-      }
       return
     }
     // Credential banner answers and the quick-fill key are local to this child:
@@ -519,7 +489,7 @@ export function windowFor(windowId: string | undefined, onViewsDestroyed?: (view
       // Socket already gone (parent shutting down): nothing left to report to.
     }
   })
-  const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined, toolbarOverlayOpen: false, closedTabs: [], findState: EMPTY_FIND_STATE, findRequestId: 0, favicons: new Map(), boundsSaveTimer: undefined, restoreMaximized: restoreMaximized === true }
+  const win: HostWindow = { windowId: key, window: w, toolbarView: undefined, views: new Map(), visibleViewId: undefined, lastFocusedViewId: undefined, closeTimer: undefined, closedTabs: [], findState: EMPTY_FIND_STATE, findRequestId: 0, favicons: new Map(), boundsSaveTimer: undefined, restoreMaximized: restoreMaximized === true }
   w.on('close', event => {
     if (win.boundsSaveTimer !== undefined) clearTimeout(win.boundsSaveTimer)
     try { saveWindowBounds(currentWindowBounds(win)) } catch { /* already gone */ }
@@ -571,8 +541,9 @@ export function layoutWindow(win: HostWindow): void {
     const size = win.window.getContentSize() ?? [0, 0]
     const width = size[0] ?? 0
     const height = size[1] ?? 0
-    const toolbarHeight = win.toolbarContentHeight ?? (TOOLBAR_HEIGHT + (win.toolbarOverlayOpen ? TOOLBAR_OVERLAY_HEIGHT : 0) + (win.credentialBannerOpen ? TOOLBAR_BANNER_HEIGHT : 0))
+    const toolbarHeight = win.toolbarContentHeight ?? TOOLBAR_HEIGHT
     try { win.toolbarView?.setBounds({ x: 0, y: 0, width, height: Math.min(height, toolbarHeight) }) } catch { /* destroyed */ }
+    try { win.toolbarView?.webContents.send('toolbar-viewport', height) } catch { /* destroyed */ }
     for (const v of win.views.values()) {
       try { v.webContentsView.setBounds({ x: 0, y: TOOLBAR_HEIGHT, width, height: Math.max(0, height - TOOLBAR_HEIGHT) }) } catch { /* destroyed */ }
     }
@@ -662,7 +633,7 @@ export function createToolbar(win: HostWindow): WebContentsView | undefined {
     })
     // Once the toolbar page is up, push the current tab strip so it is not
     // empty until the first navigation event.
-    view.webContents.on('dom-ready', () => { syncToolbar(win); publishFindState(win) })
+    view.webContents.on('dom-ready', () => { syncToolbar(win); publishFindState(win); layoutWindow(win) })
     wireFocusRouting(win, view, TOOLBAR_FOCUS)
     wireAddressShortcut(win, view)
     win.window.contentView.addChildView(view)
