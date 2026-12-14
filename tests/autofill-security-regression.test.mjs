@@ -57,6 +57,11 @@ test('proxied autofill uses exact embedder origin, a transferred port, and chrom
   assert.match(presentation, /if \(data\?\.type === 'dsh\.browser\.guest\.autofill'\) return/, 'forgeable legacy window messages are ignored')
   const bootstrap = presentation.split("data?.type === 'dsh.browser.guest.autofill.channel'")[1]?.split('return')[0] ?? ''
   assert.equal(bootstrap.includes('data.documentId === this.documentId'), false, 'a newly booted document may stage its port before the navigation handshake')
+  assert.match(bootstrap, /data\.documentId !== this\.documentId/, 'the active document cannot replace its verified port')
+  assert.match(bootstrap, /data\.documentId !== this\.pendingAutofillPortDocument/, 'the pending bootstrap for a document cannot replace itself')
+  assert.match(bootstrap, /this\.noteAutofillBootstrapDocument\(data\.documentId\)/, 'the first bootstrap for a document cannot be replaced by page scripts')
+  assert.ok(presentation.includes('autofillBootstrapDocuments.has'), 'a document identity accepts only its first transferred port')
+  assert.match(presentation, /this\.autofillPort\?\.close\(\)\s*\n\s*this\.autofillPort = port/, 'activating a navigation candidate closes the previous document port')
 })
 
 test('browser-observed network bodies reach isolated credential capture without main-world hooks', () => {

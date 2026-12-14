@@ -105,6 +105,9 @@ export class IframePresentation implements BrowserPresentation {
   private fillConfirmation: { readonly element: HTMLElement; readonly timer: ReturnType<typeof setTimeout>; readonly settle: (confirmed: boolean) => void } | undefined
   private autofillPort: MessagePort | undefined
   private autofillPortDocument: string | undefined
+  private pendingAutofillPort: MessagePort | undefined
+  private pendingAutofillPortDocument: string | undefined
+  private readonly autofillBootstrapDocuments = new Set<string>()
   private readonly receive = (event: MessageEvent): void => {
     // A sandboxed guest posts from the opaque origin `null`. The source check proves the frame, and
     // any other origin — including this application's own — belongs to a different, trusted frame.
@@ -135,11 +138,11 @@ export class IframePresentation implements BrowserPresentation {
       // still held to the chrome-verified loadId/documentId pair before it can act.
       if (this.owner !== undefined && typeof data.documentId === 'string' && data.documentId !== '' && data.token === 'sidebar-proxied') {
         const port = event.ports?.[0]
-        if (port !== undefined && this.autofillPortDocument !== data.documentId) {
-          this.closeAutofillPort()
-          this.autofillPort = port
-          this.autofillPortDocument = data.documentId
-          port.addEventListener('message', message => { void this.handleAutofillPortMessage(message.data) })
+        if (port !== undefined && data.documentId !== this.documentId && data.documentId !== this.pendingAutofillPortDocument
+          && this.noteAutofillBootstrapDocument(data.documentId)) {
+          this.pendingAutofillPort?.close()
+          this.pendingAutofillPort = port
+          this.pendingAutofillPortDocument = data.documentId
           port.start()
         }
       }
@@ -197,6 +200,21 @@ export class IframePresentation implements BrowserPresentation {
       this.frameHistory.noteDocumentChange()
       this.loadId = ++this.nextLoadId
       this.documentId = data.documentId
+      if (this.pendingAutofillPort !== undefined) {
+        if (this.pendingAutofillPortDocument === data.documentId) {
+          const port = this.pendingAutofillPort
+          this.pendingAutofillPort = undefined
+          this.pendingAutofillPortDocument = undefined
+          this.autofillPort?.close()
+          this.autofillPort = port
+          this.autofillPortDocument = data.documentId
+          port.addEventListener('message', message => { void this.handleAutofillPortMessage(message.data) })
+        } else {
+          this.pendingAutofillPort.close()
+          this.pendingAutofillPort = undefined
+          this.pendingAutofillPortDocument = undefined
+        }
+      }
       this.verifiedUrl = undefined
       this.verifyingDocumentId = undefined
       if (nativeLoaded) this.nativeLoadId = this.loadId
@@ -289,10 +307,26 @@ export class IframePresentation implements BrowserPresentation {
     })
   }
 
+  private noteAutofillBootstrapDocument(documentId: string): boolean {
+    if (this.autofillBootstrapDocuments.has(documentId)) return false
+    this.autofillBootstrapDocuments.add(documentId)
+    if (this.autofillBootstrapDocuments.size > 32) {
+      for (const candidate of this.autofillBootstrapDocuments) {
+        if (candidate === this.autofillPortDocument || candidate === this.pendingAutofillPortDocument) continue
+        this.autofillBootstrapDocuments.delete(candidate)
+        break
+      }
+    }
+    return true
+  }
+
   private closeAutofillPort(): void {
     this.autofillPort?.close()
+    this.pendingAutofillPort?.close()
     this.autofillPort = undefined
     this.autofillPortDocument = undefined
+    this.pendingAutofillPort = undefined
+    this.pendingAutofillPortDocument = undefined
   }
 
   private async handleAutofillPortMessage(value: unknown): Promise<void> {
