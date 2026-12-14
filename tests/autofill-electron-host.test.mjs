@@ -216,13 +216,14 @@ test('CDP post data is forwarded only into the tracked isolated autofill world',
   activateIsolatedWorld(host, view)
   host.handleNetworkEvent(view.viewId, 'Network.requestWillBeSent', {
     requestId: 'request-1',
-    request: { method: 'POST', postData: 'username=alice&password=network-secret', hasPostData: true },
+    request: { method: 'POST', postData: 'username=alice&password=network-secret', hasPostData: true, headers: { 'content-type': 'application/x-www-form-urlencoded' } },
   }, async () => ({}))
   assert.equal(delivered.at(-1).contextId, 42)
   const network = JSON.parse(JSON.parse(delivered.at(-1).expression.match(/\((.*)\)$/s)[1]))
   assert.equal(network.kind, 'network')
   assert.equal(network.method, 'POST')
   assert.equal(network.body, 'username=alice&password=network-secret')
+  assert.equal(network.contentType, 'application/x-www-form-urlencoded')
   const before = delivered.length
   host.handleNetworkEvent(view.viewId, 'Network.requestWillBeSent', {
     requestId: 'request-2',

@@ -74,4 +74,7 @@ test('browser-observed network bodies reach isolated credential capture without 
   assert.ok(runtime.includes('__dshCredentialCaptureNetwork'), 'native capture exposes the network evidence hook only inside the isolated world')
   const inpage = read('../src/browser/autofill-inpage-script.ts')
   assert.ok(inpage.includes("data.kind === 'network'"), 'the autofill runtime consumes host-observed network evidence')
+  assert.ok(inpage.includes('multipart\\\\/form-data'), 'browser-observed multipart bodies are parsed for confirmation')
+  assert.doesNotMatch(inpage, /current\.confident \|\| bodyConfirms/, 'a confident click does not turn an unrelated POST into a credential capture')
+  assert.doesNotMatch(runtime, /if \(current\.confident\)/, 'native capture also requires the submitted body to contain the credential')
 })

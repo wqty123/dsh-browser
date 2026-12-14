@@ -501,7 +501,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
         if (typeof data.username === 'string' && typeof data.password === 'string') fillLogin(data.username, data.password, String(data.origin || ''), consumeFillInput(data));
         return;
       }
-      if (data.kind === 'network') { if (typeof networkCapture === 'function') networkCapture(data.method, data.body); return; }
+      if (data.kind === 'network') { if (typeof networkCapture === 'function') networkCapture(data.method, data.body, data.contentType); return; }
       if (data.kind === 'dismiss') closeDropdown();
     } catch {}
   };
@@ -900,16 +900,16 @@ function embeddedSource(options: AutofillInpageOptions): string {
       if (snap.secret !== undefined && encodedVariants(snap.secret).some(value => value !== '' && text.includes(value))) return true;
       return snap.username !== undefined && encodedVariants(snap.username).some(value => value !== '' && text.includes(value));
     };
-    const bodyValues = body => {
+    const bodyValues = (body, contentType) => {
       try {
-        if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return [...body.values()];
-        if (typeof FormData !== 'undefined' && body instanceof FormData) return [...body.values()].filter(value => typeof value === 'string');
+        if (typeof contentType === 'string' && /multipart\\/form-data/i.test(contentType) && typeof body === 'string') { const multipart = []; const fields = body.matchAll(/name="[^"]*"[^\\r\\n]*\\r?\\n\\r?\\n([\\s\\S]*?)(?=\\r?\\n--|$)/g);
+          for (const field of fields) if (typeof field[1] === 'string') multipart.push(field[1]); if (multipart.length > 0) return multipart; }
+        if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return [...body.values()]; if (typeof FormData !== 'undefined' && body instanceof FormData) return [...body.values()].filter(value => typeof value === 'string');
       } catch {}
       const text = bodyText(body);
       if (text === '') return [];
       try {
-        const parsed = JSON.parse(text);
-        const values = [];
+        const parsed = JSON.parse(text); const values = [];
         const collect = value => {
           if (typeof value === 'string') values.push(value);
           else if (typeof value === 'number' && Number.isFinite(value)) values.push(String(value));
@@ -934,12 +934,12 @@ function embeddedSource(options: AutofillInpageOptions): string {
       const digits = value => String(value || '').replace(/\\D/g, '');
       return digits(submitted) !== '' && digits(submitted) === digits(entry.value);
     };
-    const profileBodyEntries = (body, entries) => {
-      const submitted = bodyValues(body);
+    const profileBodyEntries = (body, entries, contentType) => {
+      const submitted = bodyValues(body, contentType);
       if (submitted.length === 0) return [];
       return entries.filter(entry => submitted.some(value => sameSubmittedProfileValue(value, entry)));
     };
-    const captureNetwork = (method, body) => {
+    const captureNetwork = (method, body, contentType) => {
       try {
         if (!['POST', 'PUT', 'PATCH'].includes(String(method || 'GET').toUpperCase())) return;
         const now = Date.now();
@@ -947,7 +947,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
         if (currentProfile !== undefined) {
           if (now - currentProfile.at > 5000) profileIntent = undefined;
           else {
-            const confirmed = profileBodyEntries(body, currentProfile.entries);
+            const confirmed = profileBodyEntries(body, currentProfile.entries, contentType);
             if (confirmed.length > 0) {
               const remaining = currentProfile.entries.filter(entry => !confirmed.includes(entry));
               profileIntent = remaining.length > 0 ? { entries: remaining, at: currentProfile.at } : undefined;

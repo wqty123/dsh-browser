@@ -730,7 +730,7 @@ function credentialCaptureScript(token) {
       return encoded(credential.secret).some((value) => value !== '' && text.includes(value))
         || encoded(credential.username).some((value) => value !== '' && text.includes(value));
     };
-    const credentialNetwork = (method, body) => {
+    const credentialNetwork = (method, body, contentType) => {
       try {
         if (!['POST', 'PUT', 'PATCH'].includes(String(method || 'GET').toUpperCase())) return;
         const current = intent;
@@ -758,8 +758,8 @@ function credentialCaptureScript(token) {
         }
       } catch (_error) {}
     };
-    window.__dshCredentialCaptureNetwork = (method, body) => {
-      try { credentialNetwork(method, body); } catch (_error) {}
+    window.__dshCredentialCaptureNetwork = (method, body, contentType) => {
+      try { credentialNetwork(method, body, contentType); } catch (_error) {}
     };
     document.addEventListener('click', (event) => {
       noteClick(event.composedPath?.()[0] ?? event.target);
@@ -1311,18 +1311,20 @@ var DesktopNativeViews = class {
 		const mainFrameId = native.autofillMainFrameId ?? native.state.frameId;
 		if (typeof params?.frameId === "string" && typeof mainFrameId === "string" && params.frameId !== mainFrameId) return;
 		const requestMethod = String(request?.method ?? "GET").toUpperCase();
+		const headers = request?.headers ?? {};
+		const contentType = String(headers["Content-Type"] ?? headers["content-type"] ?? "");
 		if (!["POST", "PUT", "PATCH"].includes(requestMethod)) return;
 		const deliver = body => {
 			if (typeof body !== "string" || native.autofillContextId === void 0) return;
 			const bounded = body.slice(0, 65536);
 			const contextId = native.autofillContextId;
 			if (native.autofill !== void 0) {
-				const message = { kind: "network", token: native.autofill.token, method: requestMethod, body: bounded };
+				const message = { kind: "network", token: native.autofill.token, method: requestMethod, body: bounded, contentType };
 				const expression = `window.__dshAutofillDeliver && window.__dshAutofillDeliver(${JSON.stringify(JSON.stringify(message))})`;
 				this.send(native, "Runtime.evaluate", { expression, returnByValue: true, contextId }).catch(() => {});
 			}
 			if (native.credentialCapture !== void 0) {
-				const expression = `window.__dshCredentialCaptureNetwork && window.__dshCredentialCaptureNetwork(${JSON.stringify(requestMethod)},${JSON.stringify(bounded)})`;
+				const expression = `window.__dshCredentialCaptureNetwork && window.__dshCredentialCaptureNetwork(${JSON.stringify(requestMethod)},${JSON.stringify(bounded)},${JSON.stringify(contentType)})`;
 				this.send(native, "Runtime.evaluate", { expression, returnByValue: true, contextId }).catch(() => {});
 			}
 		};

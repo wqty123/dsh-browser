@@ -157,16 +157,17 @@ export class ElectronAutofillHost {
   /** Forward request bodies observed by the browser chrome into the isolated capture world. */
   handleNetworkEvent(viewId: string, method: string, params: unknown, sendCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown>): void {
     if (method !== 'Network.requestWillBeSent') return
-    const event = params as { requestId?: unknown; frameId?: unknown; request?: { method?: unknown; postData?: unknown; hasPostData?: unknown } } | null
+    const event = params as { requestId?: unknown; frameId?: unknown; request?: { method?: unknown; postData?: unknown; hasPostData?: unknown; headers?: Record<string, unknown> } } | null
     const request = event?.request
     const mainFrameId = this.frames.get(viewId)
     if (typeof event?.frameId === 'string' && mainFrameId !== undefined && event.frameId !== mainFrameId) return
     const requestMethod = String(request?.method ?? 'GET').toUpperCase()
+    const contentType = typeof request?.headers?.['Content-Type'] === 'string' ? request.headers['Content-Type'] : typeof request?.headers?.['content-type'] === 'string' ? request.headers['content-type'] : ''
     if (!['POST', 'PUT', 'PATCH'].includes(requestMethod)) return
     const forward = (body: unknown): void => {
       const token = this.tokens.get(viewId)
       if (token === undefined || typeof body !== 'string') return
-      this.deliver(viewId, { kind: 'network', token, method: requestMethod, body: body.slice(0, 65536) })
+      this.deliver(viewId, { kind: 'network', token, method: requestMethod, body: body.slice(0, 65536), contentType })
     }
     if (typeof request?.postData === 'string') {
       forward(request.postData)

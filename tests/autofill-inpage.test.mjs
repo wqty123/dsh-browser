@@ -329,6 +329,47 @@ test('isolated-world capture uses browser-observed network bodies for JavaScript
   assert.equal(captures.result.value[0].password, 'fetch-capture-canary')
 })
 
+test('isolated-world capture records multipart profile values from browser-observed bodies', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const networkEvents = []
+  page.onEvent(event => {
+    if (event.method === 'Network.requestWillBeSent') networkEvents.push(event.params)
+  })
+  const server = await import('node:http').then(({ createServer }) => createServer((request, response) => {
+    if (request.url === '/save') { response.writeHead(200, { 'content-type': 'text/plain' }); response.end('ok'); return }
+    response.writeHead(200, { 'content-type': 'text/html' })
+    response.end('<input id="email" type="email"><button id="save">save</button>'
+      + '<script>document.querySelector("#save").addEventListener("click", () => { const body = new FormData(); body.append("email", document.querySelector("#email").value); fetch("/save", { method: "POST", body }) })</script>')
+  }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.command('Network.enable', { maxResourceBufferSize: 0, maxTotalBufferSize: 0 })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.command('Page.enable')
+  const tree = await page.command('Page.getFrameTree')
+  const created = await page.command('Page.createIsolatedWorld', { frameId: tree.frameTree.frame.id, worldName: 'dsh-browser-autofill' })
+  const contextId = created.executionContextId
+  await page.command('Runtime.evaluate', { expression: `window.__sent = []; window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`, returnByValue: true, contextId })
+  await page.evaluate("document.querySelector('#email').focus()")
+  await page.command('Input.insertText', { text: 'multipart@example.test' })
+  await page.evaluate("document.querySelector('#save').click()")
+  for (let attempt = 0; attempt < 30 && !networkEvents.some(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/save')); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  const post = networkEvents.find(event => event.request?.method === 'POST' && event.request?.url?.endsWith('/save'))
+  assert.ok(post !== undefined, 'missing multipart POST event')
+  let body = post.request?.postData
+  if (typeof body !== 'string') body = (await page.command('Network.getRequestPostData', { requestId: post.requestId }).catch(() => undefined))?.postData
+  assert.equal(typeof body, 'string', JSON.stringify(post))
+  const headers = post.request?.headers ?? {}
+  const contentType = String(headers['Content-Type'] ?? headers['content-type'] ?? '')
+  assert.match(contentType, /multipart\/form-data/i, JSON.stringify(headers))
+  await page.command('Runtime.evaluate', { expression: `window.__dshAutofillDeliver({ token: 'test-token', kind: 'network', method: 'POST', body: ${JSON.stringify(body)}, contentType: ${JSON.stringify(contentType)} })`, returnByValue: true, contextId })
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const writes = await page.command('Runtime.evaluate', { expression: "window.__sent.filter(message => message.kind === 'profile-record')", returnByValue: true, contextId })
+  assert.equal(writes.result.value.length, 1)
+  assert.deepEqual(writes.result.value[0].entries.map(entry => entry.value), ['multipart@example.test'])
+})
+
 test('a filled-in password is not recaptured as a new candidate', { skip, timeout: 30000 }, async t => {
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const page = await chromiumPage(t)
