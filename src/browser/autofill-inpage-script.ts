@@ -550,17 +550,8 @@ function embeddedSource(options: AutofillInpageOptions): string {
     if (queryInputs.size > 100) queryInputs.delete(queryInputs.keys().next().value);
     return requestId;
   };
-  const sendQuery = (message, input) => {
-    const requestId = registerQuery(input);
-    send(Object.assign({}, message, { requestId }));
-    return requestId;
-  };
-  const consumeQueryInput = data => {
-    const requestId = Number(data.requestId) || 0;
-    const input = queryInputs.get(requestId);
-    if (input !== undefined) queryInputs.delete(requestId);
-    return input;
-  };
+  const sendQuery = (message, input) => { const requestId = registerQuery(input); send(Object.assign({}, message, { requestId })); return requestId; };
+  const consumeQueryInput = data => { const requestId = Number(data.requestId) || 0; const input = queryInputs.get(requestId); if (input !== undefined) queryInputs.delete(requestId); return input; };
   const removeProfile = item => {
     try {
       send({ kind: 'profile-delete', id: item.id, requestId: nextRequestId++ });
