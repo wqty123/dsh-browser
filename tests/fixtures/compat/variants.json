@@ -380,9 +380,9 @@
       },
       "summary": {"available":21,"degraded":0,"unavailable":6,"unknown":0},
       "decisionChanges": {
-        "sidebar.acquire": "unavailable:carrier-capability-unavailable",
-        "sidebar.nativeViews": "unavailable:native-surface-unavailable",
-        "sidebar.childTabs": "unavailable:native-child-unavailable",
+        "sidebar.acquire": "unavailable:native-sidebar-host-not-applicable",
+        "sidebar.nativeViews": "unavailable:native-sidebar-host-not-applicable",
+        "sidebar.childTabs": "unavailable:native-sidebar-host-not-applicable",
         "maintenance.patch": "unavailable:host-web-patch-not-probed"
       },
       "carrierStatusChanges": {
@@ -442,9 +442,9 @@
         "browser.tabs": "unavailable:carrier-capability-unavailable",
         "browser.session": "unavailable:carrier-capability-unavailable",
         "reference.capture": "unavailable:carrier-capability-unavailable",
-        "sidebar.acquire": "unavailable:carrier-capability-unavailable",
-        "sidebar.nativeViews": "unavailable:native-surface-unavailable",
-        "sidebar.childTabs": "unavailable:native-child-unavailable",
+        "sidebar.acquire": "unavailable:native-sidebar-host-not-applicable",
+        "sidebar.nativeViews": "unavailable:native-sidebar-host-not-applicable",
+        "sidebar.childTabs": "unavailable:native-sidebar-host-not-applicable",
         "maintenance.patch": "unavailable:host-web-patch-not-probed"
       },
       "carrierStatusChanges": {
@@ -513,9 +513,9 @@
         "panel.navigate": "unavailable:panel-unavailable",
         "reference.manual": "unavailable:carrier-capability-unavailable",
         "browser.takeover": "unknown:carrier-capability-unknown",
-        "sidebar.acquire": "unavailable:carrier-capability-unavailable",
-        "sidebar.nativeViews": "unavailable:native-surface-unavailable",
-        "sidebar.childTabs": "unavailable:native-child-unavailable",
+        "sidebar.acquire": "unavailable:native-sidebar-host-not-applicable",
+        "sidebar.nativeViews": "unavailable:native-sidebar-host-not-applicable",
+        "sidebar.childTabs": "unavailable:native-sidebar-host-not-applicable",
         "maintenance.patch": "unavailable:host-absent"
       },
       "carrierStatusChanges": {
@@ -576,9 +576,9 @@
         "browser.session": "unknown:carrier-capability-unknown",
         "browser.takeover": "unknown:carrier-capability-unknown",
         "reference.capture": "unknown:carrier-capability-unknown",
-        "sidebar.acquire": "unavailable:carrier-capability-unavailable",
-        "sidebar.nativeViews": "unavailable:native-surface-unavailable",
-        "sidebar.childTabs": "unavailable:native-child-unavailable",
+        "sidebar.acquire": "unavailable:native-sidebar-host-not-applicable",
+        "sidebar.nativeViews": "unavailable:native-sidebar-host-not-applicable",
+        "sidebar.childTabs": "unavailable:native-sidebar-host-not-applicable",
         "maintenance.patch": "unavailable:host-absent"
       },
       "carrierStatusChanges": {

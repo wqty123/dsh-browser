@@ -478,6 +478,50 @@ test('compatibility health ignores unknown capabilities and deliberate password-
   }
 })
 
+test('compatibility health ignores structurally inapplicable native sidebar rows on web while keeping them visible', async () => {
+  const report = {
+    host: { kind: 'web' },
+    decisions: ['sidebar.acquire', 'sidebar.nativeViews', 'sidebar.childTabs'].map(feature => ({
+      feature,
+      status: 'unavailable',
+      reasonCode: 'native-sidebar-host-not-applicable',
+      messageKey: 'compat.status.unavailable',
+      evidence: [],
+    })),
+  }
+  const fetchMock = async url => {
+    if (String(url).endsWith('/compat-report')) return { ok: true, status: 200, json: async () => ({ ok: true, report }) }
+    return { ok: true, status: 200, json: async () => ({ ok: true, settings: DEFAULT_SETTINGS, path: '/tmp/settings.json' }) }
+  }
+  const mounted = await mount({ fetch: fetchMock, render: false })
+  const summaries = []
+  const tree = await renderPanel(() => mounted.exports.__compatibilityReport({ onSummary: summary => summaries.push(summary) }), mounted.host, fetchMock)
+  assert.equal(summaries.at(-1)?.issues, 0, 'inapplicable native sidebar rows do not count as web health issues')
+  const text = textOf(tree).join(' | ')
+  for (const feature of ['sidebar.acquire', 'sidebar.nativeViews', 'sidebar.childTabs']) {
+    assert.match(text, new RegExp(feature.replaceAll('.', '\\.')), `${feature} remains visible in the detailed report`)
+  }
+})
+
+test('compatibility health counts native sidebar failures on desktop hosts', async () => {
+  const report = {
+    host: { kind: 'official-supported' },
+    decisions: [
+      { feature: 'sidebar.acquire', status: 'unavailable', reasonCode: 'carrier-capability-unavailable', messageKey: 'compat.error.carrierCapability', evidence: [] },
+      { feature: 'sidebar.nativeViews', status: 'unavailable', reasonCode: 'native-surface-unavailable', messageKey: 'compat.error.nativeSurfaceUnavailable', evidence: [] },
+      { feature: 'sidebar.childTabs', status: 'unavailable', reasonCode: 'native-child-unavailable', messageKey: 'compat.error.nativeChildUnavailable', evidence: [] },
+    ],
+  }
+  const fetchMock = async url => {
+    if (String(url).endsWith('/compat-report')) return { ok: true, status: 200, json: async () => ({ ok: true, report }) }
+    return { ok: true, status: 200, json: async () => ({ ok: true, settings: DEFAULT_SETTINGS, path: '/tmp/settings.json' }) }
+  }
+  const mounted = await mount({ fetch: fetchMock, render: false })
+  const summaries = []
+  await renderPanel(() => mounted.exports.__compatibilityReport({ onSummary: summary => summaries.push(summary) }), mounted.host, fetchMock)
+  assert.equal(summaries.at(-1)?.issues, 3)
+})
+
 test('compatibility health still counts proven non-policy degradation and unavailability', async () => {
   const report = {
     decisions: [

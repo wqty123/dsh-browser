@@ -171,6 +171,21 @@ test('the sidebar carrier is ready when the bridge is installed AND the shell is
   assert.equal(status.bridge.running, true)
 })
 
+test('the DSH Web iframe sidebar is ready without a desktop bridge', () => {
+  const status = readRuntimeStatus({
+    channel: () => 'sidebar',
+    hasBinary: () => false,
+    provision: () => provision('idle'),
+    bridge: noDesktop,
+    endpoint: noShell,
+    detectBrowser: () => undefined,
+    webSidebar: () => true,
+  })
+  assert.equal(status.carrier, 'sidebar')
+  assert.equal(status.readiness, 'ready')
+  assert.equal(status.bridge.state, 'absent', 'the detailed rows still say why no desktop bridge exists')
+})
+
 test('an installed bridge with no running shell is NOT ready', () => {
   // The most common broken state there is: the desktop app is simply closed. The install tree still
   // says installed, the endpoint file is stale or gone, and every call would dial a dead port.

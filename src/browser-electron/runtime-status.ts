@@ -163,6 +163,8 @@ export interface RuntimeStatusDeps {
   readonly detectBrowser?: (channel: BrowserChannel) => DetectedBrowser | undefined
   /** The provider's current carrier, including a fallback selected after sidebar loss. */
   readonly selectedCarrier?: () => Exclude<CarrierKind, 'auto'> | undefined
+  /** Whether this process is the DSH Web surface whose iframe sidebar is itself the expected sidebar carrier. */
+  readonly webSidebar?: () => boolean
   readonly systemConnection?: () => { connected: boolean; detail: string; launch?: SystemBrowserLaunchDiagnostic } | undefined
   /** Resolve one host peer; defaults to this plugin's own `require.resolve` (issue #59). */
   readonly resolvePeer?: (name: string) => string
@@ -236,12 +238,14 @@ export function readRuntimeStatus(deps: RuntimeStatusDeps): RuntimeStatusReport 
   const bridge: BridgeReadiness = bridgeError === undefined ? installedBridge
     : { ...installedBridge, state: 'stale', detail: bridgeError }
 
-  // The sidebar needs BOTH halves: our patch inside the shell it will be driven through, and that
-  // shell actually running. Either one alone is the false green this report exists to prevent.
+  // Desktop sidebar needs BOTH halves: our patch inside the shell it will be driven through, and
+  // that shell actually running. DSH Web is different: its host-provided iframe sidebar is itself
+  // the expected sidebar surface, so the absent desktop bridge is structural rather than a failure.
   // On DSH Tauri the patch is the host patch, which starts the same bridge inside electron-rs.
   const shell = deps.shell?.()
-  const sidebarReady = bridge.running && (bridge.state === 'installed'
-    || (shell?.kind === 'tauri' && shell.running === true && shell.hostPatch?.status === 'applied'))
+  const webSidebar = deps.webSidebar?.() === true
+  const sidebarReady = webSidebar || (bridge.running && (bridge.state === 'installed'
+    || (shell?.kind === 'tauri' && shell.running === true && shell.hostPatch?.status === 'applied')))
 
   const selected = preferExtension ? deps.selectedCarrier?.() ?? (extension?.connected ? 'extension' : 'cdp') : undefined
   const checkSystemBrowser = carrier === 'system' || selected === 'cdp'
