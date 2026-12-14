@@ -200,6 +200,16 @@ test('html extraction preserves flattened line breaks beyond the parser depth ca
   assert.match(out.cleanHtml, /<br>/)
 })
 
+test('html extraction suppresses hidden and inert content beyond the depth cap', () => {
+  const depth = 520
+  const hidden = '<div hidden><img alt="hidden pixel" src="https://example.test/hidden.png"></div><template><img alt="template pixel" src="https://example.test/template.png"></template>'
+  const html = `${'<div>'.repeat(depth)}${hidden}<p>visible</p>${'</div>'.repeat(depth)}`
+  const out = extractHtml(html)
+  assert.match(out.markdown, /visible/)
+  assert.doesNotMatch(out.markdown, /hidden pixel|template pixel/)
+  assert.doesNotMatch(out.cleanHtml, /hidden\.png|template\.png/)
+})
+
 test('html extraction keeps template markup from closing outer scope elements', () => {
   assert.equal(extractHtml('<head><title>T</title><template><p>inert</p></template><p>visible</p>').markdown, 'visible')
   const options = extractHtml('<select><option>one<template><option>inert</option></template><option>two</select>')

@@ -20,6 +20,12 @@ interface ParseFrame {
   node: HtmlNode
   emitted: boolean
   discard: boolean
+  output: HtmlNode
+}
+
+interface ParseStack {
+  frames: ParseFrame[]
+  positions: Map<string, number[]>
 }
 
 interface SimpleSelector {
@@ -56,7 +62,6 @@ const P_CLOSING_TAGS = new Set(['address', 'article', 'aside', 'blockquote', 'ce
 const BLOCK_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'ul', 'ol', 'dl', 'blockquote', 'pre', 'table', 'figure', 'details', 'section', 'article', 'main', 'div', 'form', 'hr'])
 // Depth counts elements in the source tree; the document root is not counted.
 const MAX_DEPTH = 256
-const MAX_PARSE_DEPTH = MAX_DEPTH * 2
 
 const NAMED_ENTITIES: Record<string, string> = {
   nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", mdash: '—', ndash: '–', hellip: '…', copy: '©',
@@ -95,45 +100,60 @@ function appendText(parent: HtmlNode, raw: string): void {
   else parent.children.push({ text })
 }
 
-function outputFrame(stack: ParseFrame[]): ParseFrame {
-  for (let index = stack.length - 1; index >= 0; index -= 1) {
-    if (stack[index].emitted) return stack[index]
-  }
-  return stack[0]
+function pushFrame(stack: ParseStack, frame: ParseFrame): void {
+  const index = stack.frames.length
+  stack.frames.push(frame)
+  const positions = stack.positions.get(frame.node.tag) ?? []
+  positions.push(index)
+  stack.positions.set(frame.node.tag, positions)
 }
 
-function appendOutputText(stack: ParseFrame[], raw: string): void {
-  if (stack[stack.length - 1].discard) return
-  appendText(outputFrame(stack).node, raw)
+function popFrame(stack: ParseStack): ParseFrame | undefined {
+  const frame = stack.frames.pop()
+  if (frame === undefined) return undefined
+  const positions = stack.positions.get(frame.node.tag)
+  positions?.pop()
+  if (positions?.length === 0) stack.positions.delete(frame.node.tag)
+  return frame
 }
 
-function appendFlattenedBoundary(stack: ParseFrame[], tag: string, discard: boolean): void {
-  if (!discard && BLOCK_TAGS.has(tag)) appendText(outputFrame(stack).node, ' ')
+function truncateFrames(stack: ParseStack, length: number): void {
+  while (stack.frames.length > length) popFrame(stack)
 }
 
-function closeTag(stack: ParseFrame[], tag: string): ParseFrame | undefined {
-  for (let index = stack.length - 1; index > 0; index -= 1) {
-    if (stack[index].node.tag === tag) {
-      const frame = stack[index]
-      stack.length = index
-      return frame
-    }
-  }
-  return undefined
+function appendOutputText(stack: ParseStack, raw: string): void {
+  const current = stack.frames[stack.frames.length - 1]
+  if (current.discard) return
+  appendText(current.output, raw)
 }
 
-function closeOpenTag(stack: ParseFrame[], tags: ReadonlySet<string>, boundaries: ReadonlySet<string> = new Set()): boolean {
-  for (let index = stack.length - 1; index > 0; index -= 1) {
-    if (tags.has(stack[index].node.tag)) {
-      stack.length = index
-      return true
-    }
-    if (boundaries.has(stack[index].node.tag)) return false
-  }
-  return false
+function appendFlattenedBoundary(stack: ParseStack, tag: string, discard: boolean): void {
+  const current = stack.frames[stack.frames.length - 1]
+  if (!discard && BLOCK_TAGS.has(tag)) appendText(current.output, ' ')
 }
 
-function closeImpliedEndTags(stack: ParseFrame[], tag: string): void {
+function closeTag(stack: ParseStack, tag: string): ParseFrame | undefined {
+  const index = stack.positions.get(tag)?.at(-1)
+  if (index === undefined || index === 0) return undefined
+  const frame = stack.frames[index]
+  truncateFrames(stack, index)
+  return frame
+}
+
+function lastOpenIndex(stack: ParseStack, tags: ReadonlySet<string>): number {
+  let last = -1
+  for (const tag of tags) last = Math.max(last, stack.positions.get(tag)?.at(-1) ?? -1)
+  return last
+}
+
+function closeOpenTag(stack: ParseStack, tags: ReadonlySet<string>, boundaries: ReadonlySet<string> = new Set()): boolean {
+  const tagIndex = lastOpenIndex(stack, tags)
+  if (tagIndex <= 0 || tagIndex < lastOpenIndex(stack, boundaries)) return false
+  truncateFrames(stack, tagIndex)
+  return true
+}
+
+function closeImpliedEndTags(stack: ParseStack, tag: string): void {
   if (!HEAD_TAGS.has(tag) && tag !== 'html' && tag !== 'head') closeOpenTag(stack, new Set(['head']), IMPLIED_SCOPE_BOUNDARIES)
   if (P_CLOSING_TAGS.has(tag)) closeOpenTag(stack, new Set(['p']), IMPLIED_SCOPE_BOUNDARIES)
   if (tag === 'li') closeOpenTag(stack, new Set(['li']), new Set([...IMPLIED_SCOPE_BOUNDARIES, 'ul', 'ol']))
@@ -175,18 +195,18 @@ function tagEnd(html: string, open: number): number {
 
 function parseHtml(html: string): HtmlNode {
   const root: HtmlNode = { tag: '#document', attrs: {}, children: [] }
-  const stack: ParseFrame[] = [{ node: root, emitted: true, discard: false }]
-  let uncappedDepth = 0
+  const stack: ParseStack = { frames: [], positions: new Map() }
+  pushFrame(stack, { node: root, emitted: true, discard: false, output: root })
   let cursor = 0
   while (cursor < html.length) {
-    const parentFrame = stack[stack.length - 1]
+    const parentFrame = stack.frames[stack.frames.length - 1]
     const parent = parentFrame.node
     if (RAW_TEXT_TAGS.has(parent.tag)) {
       const close = new RegExp(`</${parent.tag}\\s*>`, 'i').exec(html.slice(cursor))
       const end = close === null ? html.length : cursor + close.index
       appendOutputText(stack, html.slice(cursor, end))
       cursor = close === null ? html.length : end + close[0].length
-      stack.pop()
+      popFrame(stack)
       continue
     }
     const open = html.indexOf('<', cursor)
@@ -209,11 +229,8 @@ function parseHtml(html: string): HtmlNode {
       const end = html.indexOf('>', open + 2)
       if (end < 0) break
       const tag = html.slice(open + 2, end).trim().split(/\s+/, 1)[0].toLowerCase()
-      if (uncappedDepth > 0) uncappedDepth -= 1
-      else {
-        const closed = closeTag(stack, tag)
-        if (closed !== undefined && !closed.emitted) appendFlattenedBoundary(stack, tag, closed.discard)
-      }
+      const closed = closeTag(stack, tag)
+      if (closed !== undefined && !closed.emitted) appendFlattenedBoundary(stack, tag, closed.discard)
       cursor = end + 1
       continue
     }
@@ -236,17 +253,16 @@ function parseHtml(html: string): HtmlNode {
       attrs: parseAttributes(firstSpace < 0 ? '' : body.slice(firstSpace + 1)),
       children: [],
     }
-    if (uncappedDepth === 0) closeImpliedEndTags(stack, tag)
-    const current = stack[stack.length - 1]
-    const depth = stack.length + uncappedDepth
+    closeImpliedEndTags(stack, tag)
+    const current = stack.frames[stack.frames.length - 1]
+    const depth = stack.frames.length
     const leaf = selfClosing || VOID_TAGS.has(tag)
-    const emitted = !current.discard && (leaf || (uncappedDepth === 0 && depth <= MAX_DEPTH))
-    if (emitted) outputFrame(stack).node.children.push(node)
-    const discard = current.discard || uncappedDepth > 0 || (!emitted && hiddenOrChrome(node))
+    const emitted = !current.discard && (leaf || depth <= MAX_DEPTH)
+    if (emitted) current.output.children.push(node)
+    const discard = current.discard || (!emitted && hiddenOrChrome(node))
     if (!leaf) {
       if (!emitted) appendFlattenedBoundary(stack, tag, discard)
-      if (depth <= MAX_PARSE_DEPTH && uncappedDepth === 0) stack.push({ node, emitted, discard })
-      else uncappedDepth += 1
+      pushFrame(stack, { node, emitted, discard, output: emitted ? node : current.output })
     }
     cursor = end + 1
   }
