@@ -70,5 +70,29 @@
   "v030-rc1/preload.before.js": {
     "bytes": 145801,
     "sha256": "2e6c749ec60ff7109dcd344f673d29457d57fb83acfa4a7ded94bb68e775b358"
+  },
+  "v030-rc2/client.before.js": {
+    "bytes": 143702,
+    "sha256": "f048022e197f6b8e4193dc6876547bc45fb9afadb06dbbdaacb34853661d97cc"
+  },
+  "v030-rc2/client.after.js": {
+    "bytes": 151529,
+    "sha256": "5fc3feea227dfdf1418632896f2f9ff3b62672273480e00fbc4b16b502949711"
+  },
+  "v030-rc2/main.before.js": {
+    "bytes": 1050174,
+    "sha256": "e82fe64425f60a1450b6cb69c2f62b79e54fdc1815350e53c4378d515187ab80"
+  },
+  "v030-rc2/main.after.js": {
+    "bytes": 1055456,
+    "sha256": "65f1f72fea997c0dddee66dc57ab5fa2f362e44e7585181d007a167e8bec8d33"
+  },
+  "v030-rc2/preload.before.js": {
+    "bytes": 145801,
+    "sha256": "2e6c749ec60ff7109dcd344f673d29457d57fb83acfa4a7ded94bb68e775b358"
+  },
+  "v030-rc2/preload.after.js": {
+    "bytes": 149421,
+    "sha256": "690bb2491359493ef4e55f18ecceac9ca0951a6d66a4d00d2914c19ac0867432"
   }
 }
