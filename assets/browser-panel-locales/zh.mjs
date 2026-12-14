@@ -172,7 +172,7 @@ export const zh = {
   "extension.notConnected": extensionMessages.zh.notConnected,
   "extension.storeHint": "请在商店中安装扩展",
   "readiness.carrier.extension": "浏览器扩展",
-  "extension.quiet": "扩展用后台标签，不抢焦点；断开不关闭标签。",
+  "extension.quiet": "扩展标签后台运行：不抢焦点、不动鼠标；接管只用 DSH 聊天卡片。调试提示条保留；网站弹窗、下载和浏览器权限界面例外。断开仅分离，不关闭标签。",
   "browser.sidebar": "DSH 侧栏",
   "browser.bundled": "DSH 侧栏（旧版内置选项）",
   "browser.electron": "独立 Electron 窗口",
