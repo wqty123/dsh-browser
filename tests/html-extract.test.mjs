@@ -179,6 +179,12 @@ test('html extraction does not close boundary elements from flattened descendant
   assert.match(out.markdown, /before inner after/)
 })
 
+test('html extraction keeps newline-wrapped safe links', () => {
+  const out = extractHtml('<a href="https://example.test/some-\nwrapped-path">wrapped</a>')
+  assert.match(out.markdown, /\[wrapped\]\(https:\/\/example\.test\/some-wrapped-path\)/)
+  assert.match(out.cleanHtml, /href="https:\/\/example\.test\/some-/)
+})
+
 test('html extraction keeps template markup from closing outer scope elements', () => {
   assert.equal(extractHtml('<head><title>T</title><template><p>inert</p></template><p>visible</p>').markdown, 'visible')
   const options = extractHtml('<select><option>one<template><option>inert</option></template><option>two</select>')

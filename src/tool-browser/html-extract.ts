@@ -390,10 +390,14 @@ function escapeAttribute(value: string): string {
   return escapeHtml(value).replace(/"/g, '&quot;')
 }
 
+function normalizedUrl(value: string): string {
+  return value.replace(/[\t\r\n]/g, '')
+}
+
 function safeUrl(value: string): boolean {
-  if (/[\x00-\x1f\x7f]/.test(value)) return false
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)) return false
   try {
-    const protocol = new URL(value, 'https://dsh.invalid/').protocol
+    const protocol = new URL(normalizedUrl(value), 'https://dsh.invalid/').protocol
     return protocol === 'http:' || protocol === 'https:' || protocol === 'mailto:' || protocol === 'tel:'
   } catch {
     return false
@@ -405,7 +409,8 @@ function cleanAttributes(node: HtmlNode): string {
   for (const [name, value] of Object.entries(node.attrs)) {
     if (!SAFE_ATTRS.has(name) || name.startsWith('on')) continue
     if ((name === 'href' || name === 'src') && !safeUrl(value)) continue
-    attrs.push(value === '' ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`)
+    const outputValue = name === 'href' || name === 'src' ? normalizedUrl(value) : value
+    attrs.push(outputValue === '' ? ` ${name}` : ` ${name}="${escapeAttribute(outputValue)}"`)
   }
   return attrs.join('')
 }
@@ -461,8 +466,9 @@ function inlineText(node: HtmlNode | HtmlText, baseUrl?: string): string {
     const label = body.trim() || node.attrs.href || ''
     const href = node.attrs.href ?? ''
     if (href === '' || !safeUrl(href)) return label
-    let resolved = href
-    try { resolved = baseUrl === undefined ? href : new URL(href, baseUrl).toString() } catch { resolved = href }
+    const normalizedHref = normalizedUrl(href)
+    let resolved = normalizedHref
+    try { resolved = baseUrl === undefined ? normalizedHref : new URL(normalizedHref, baseUrl).toString() } catch { resolved = normalizedHref }
     return `[${label}](${resolved})`
   }
   return body
