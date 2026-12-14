@@ -19,7 +19,13 @@ function embeddedSource(options) {
   if (typeof document === 'undefined' || typeof document.addEventListener !== 'function'
     || typeof window.addEventListener !== 'function') return;
   window.__dshAutofillInpage = true;
-  window.__dshAutofillRotate = nextToken => { if (typeof nextToken !== 'string' || nextToken === '') return false; TOKEN = nextToken; return true; };
+  let queryActiveField = () => false;
+  window.__dshAutofillRotate = nextToken => {
+    if (typeof nextToken !== 'string' || nextToken === '') return false;
+    TOKEN = nextToken;
+    queryActiveField();
+    return true;
+  };
   let TOKEN = ${token};
   const CAPTURE = ${capture};
   const PROXY_ROUTE = ${proxyRoute};
@@ -535,7 +541,9 @@ function embeddedSource(options) {
       else syncProfileFilter();
     } catch {}
   };
+  let lastFieldQuery = { input: undefined, kind: undefined, token: undefined };
   const queryFor = (input, kind) => {
+    lastFieldQuery = { input, kind, token: TOKEN };
     if (['email', 'username'].includes(kind)) {
       const accountRequestId = registerQuery(input);
       const profileRequestId = registerQuery(input);
@@ -576,6 +584,18 @@ function embeddedSource(options) {
       queryFor(input, kind);
     });
   }, true);
+  // A document script can win the navigation race and focus a field before this
+  // world finishes installing. Treat an already-focused field as the first focus;
+  // rotation scans again because a pre-rotation query carries the retired token.
+  queryActiveField = () => {
+    const input = document.activeElement;
+    const kind = classify(input);
+    if (kind === undefined) return false;
+    if (lastFieldQuery.input === input && lastFieldQuery.kind === kind && lastFieldQuery.token === TOKEN) return false;
+    queryFor(input, kind);
+    return true;
+  };
+  attempt(queryActiveField);
   document.addEventListener('input', event => {
     attempt(() => {
       if (event.isTrusted !== false && event.target instanceof HTMLInputElement) userEdited.set(event.target, String(event.target.value || ''));

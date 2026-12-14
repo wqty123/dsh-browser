@@ -221,8 +221,11 @@ async function run() {
   assert.ok(counts.profilePost > 0, 'chrome relay issued the profile POST write')
 
   await guest.loadURL(`${origin}/form`)
+  // Focus as soon as the control exists, before the isolated world is necessarily
+  // installed: a fast user can win that race after navigation, and late runtime
+  // installation must still query the already-focused field.
   await waitFor(async () => {
-    try { return await guest.executeJavaScript('document.readyState === "complete" && !!document.querySelector("#name")') }
+    try { return await guest.executeJavaScript('!!document.querySelector("#name")') }
     catch { return false }
   }, 'reloaded guest form')
   guest.focus()

@@ -532,6 +532,27 @@ test('stale profile replies cannot reopen a newer field with the wrong kind', { 
   assert.equal((await autofillShadowText(page)).includes('5550100123'), true)
 })
 
+test('a late autofill install queries an already-focused profile field', { skip, timeout: 30000 }, async t => {
+  const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
+  const page = await chromiumPage(t)
+  const server = await import('node:http').then(({ createServer }) => createServer((_, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<input id="email" type="email">') }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections?.() })
+  await page.navigate(`http://127.0.0.1:${server.address().port}/`)
+  await page.evaluate(`window.__sent = []; document.querySelector('#email').focus(); window.__dshBrowserAutofill = payload => { window.__sent.push(JSON.parse(payload)) }; ${source}`)
+  const query = await page.evaluate('window.__sent.find(message => message.context === "profile")')
+  assert.equal(query?.kind, 'query')
+  assert.equal(query?.profileKind, 'email')
+  assert.equal(query?.token, 'test-token')
+  await page.evaluate(`window.__dshAutofillRotate('rotated-token')`)
+  const profileQueries = await page.evaluate('window.__sent.filter(message => message.context === "profile")')
+  assert.equal(profileQueries.length, 2)
+  const rotated = profileQueries.at(-1)
+  assert.equal(rotated?.kind, 'query')
+  assert.equal(rotated?.profileKind, 'email')
+  assert.equal(rotated?.token, 'rotated-token')
+})
+
 test('profile field classification covers autocomplete, input types, and English and Chinese hints', { skip, timeout: 30000 }, async t => {
   const { chromiumPage } = await import('./fixtures/chromium-page.mjs')
   const page = await chromiumPage(t)
