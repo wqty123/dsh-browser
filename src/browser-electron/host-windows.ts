@@ -319,6 +319,7 @@ function handleToolbarAction(win: HostWindow, action: string, payload: Record<st
     case 'navigate': {
       const url = normalizeUrl(String(payload.url ?? ''))
       if (url === '') return
+      try { win.toolbarView?.webContents.send('commit-address', url) } catch { /* toolbar gone */ }
       sendUserAction({ type: 'navigate', windowId, url })
       return
     }

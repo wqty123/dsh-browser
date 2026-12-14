@@ -171,6 +171,8 @@ test('switching tabs keeps the floating toolbar above the selected page', () => 
 })
 
 test('the toolbar script wires up the controls the user interacts with', () => {
+  assert.match(hostSource, /send\('commit-address', url\)/, 'overlay navigation commits the URL into the header renderer')
+  assert.match(preload, /el.value = url; el.blur\(\)/, 'header releases the old focused query after a suggestion click')
   // Behavioural guard: the bug's symptom was that NONE of these ran. Assert the
   // script still references each wiring point, so a future refactor cannot
   // quietly drop them.

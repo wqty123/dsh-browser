@@ -28,6 +28,10 @@ ipcRenderer.on('focus-find', () => {
   const el = document.getElementById('findinput')
   if (el) { el.focus(); el.select() }
 })
+ipcRenderer.on('commit-address', (_e, url) => {
+  const el = document.getElementById('addr')
+  if (el) { el.value = url; el.blur() }
+})
 ipcRenderer.on('toolbar-viewport', (_e, height) => {
   document.documentElement.style.setProperty('--window-height', height + 'px')
 })
