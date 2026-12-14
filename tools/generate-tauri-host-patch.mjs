@@ -11,24 +11,8 @@ const output = fileURLToPath(new URL('dsh-host-patch/tauri.json', root))
 const releases = ['0.33.0', '0.37.2']
 const marker = '/* dsh-host-patch: tauri sidebar session r2 */'
 
-function acquireEdits(release) {
-  if (release === '0.37.2') {
-    return [
-      {
-        before: 'acquire(e,a){if(this.owner(e),',
-        after: 'async acquire(e,a){if(this.owner(e),',
-      },
-      {
-        before: 'let o=this.partitions.get(a);if(!o){o=`electron-browser-`+(0,n.randomUUID)();',
-        after: 'let o=dshSidebarSession.partition();if(!this.partitions.has(o)){',
-      },
-      {
-        before: 'this.partitions.set(a,o)}let s=(0,n.randomUUID)();',
-        after: 'this.partitions.set(o,o)}if(await dshSidebarSession.attach(t.session.fromPartition(o)),this.owner(e),e.trustedNavigationPending)throw Error(`browser guest: trusted navigation pending`);let s=(0,n.randomUUID)();',
-      },
-    ]
-  }
-  return [
+const acquireEditSets = {
+  '0.33.0': [
     {
       before: 'acquire(e,r){if(this.owner(e),',
       after: 'async acquire(e,r){if(this.owner(e),',
@@ -41,7 +25,25 @@ function acquireEdits(release) {
       before: 'this.partitions.set(r,i)}let a=(0,n.randomUUID)();',
       after: 'this.partitions.set(i,i)}if(await dshSidebarSession.attach(t.session.fromPartition(i)),this.owner(e),e.trustedNavigationPending)throw Error(`browser guest: trusted navigation pending`);let a=(0,n.randomUUID)();',
     },
-  ]
+  ],
+  '0.37.2': [
+    {
+      before: 'acquire(e,a){if(this.owner(e),',
+      after: 'async acquire(e,a){if(this.owner(e),',
+    },
+    {
+      before: 'let o=this.partitions.get(a);if(!o){o=`electron-browser-`+(0,n.randomUUID)();',
+      after: 'let o=dshSidebarSession.partition();if(!this.partitions.has(o)){',
+    },
+    {
+      before: 'this.partitions.set(a,o)}let s=(0,n.randomUUID)();',
+      after: 'this.partitions.set(o,o)}if(await dshSidebarSession.attach(t.session.fromPartition(o)),this.owner(e),e.trustedNavigationPending)throw Error(`browser guest: trusted navigation pending`);let s=(0,n.randomUUID)();',
+    },
+  ],
+}
+
+function acquireEdits(release) {
+  return acquireEditSets[release]
 }
 
 function embedded(name) {

@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "totals": {
-    "targets": 10,
-    "edits": 83,
-    "anchorBytes": 44276,
-    "replacementBytes": 102658,
-    "netAddedBytes": 58479
+    "targets": 11,
+    "edits": 89,
+    "anchorBytes": 44634,
+    "replacementBytes": 111190,
+    "netAddedBytes": 66666
   },
   "specs": {
     "rc3.json": {
@@ -30,11 +30,11 @@
       "netAddedBytes": 16802
     },
     "tauri.json": {
-      "targets": 1,
-      "edits": 6,
-      "anchorBytes": 358,
-      "replacementBytes": 8532,
-      "netAddedBytes": 8187
+      "targets": 2,
+      "edits": 12,
+      "anchorBytes": 716,
+      "replacementBytes": 17064,
+      "netAddedBytes": 16374
     }
   }
 }
