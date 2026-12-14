@@ -220,7 +220,8 @@ visualTest('settings panel visual matrix renders every supported locale without 
   })()`)
   assert.equal(vault.weight, '600')
   assert.notEqual(vault.background, 'rgba(0, 0, 0, 0)')
-  await page.evaluate(`document.querySelector('.dsh-bb-password-controls').closest('details').open = true`)
+  await page.evaluate(`document.querySelector('button.dsh-bb-primary').click()`)
+  await page.evaluate('new Promise(resolve => requestAnimationFrame(resolve))')
   await page.evaluate(`[...document.querySelectorAll('.dsh-bb-password-controls button')].find(b => !b.classList.contains('dsh-bb-password-eye')).click()`)
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (await page.evaluate(`document.querySelector('input[name=password]').value !== ''`)) break
