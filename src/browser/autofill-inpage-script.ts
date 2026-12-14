@@ -299,6 +299,7 @@ function embeddedSource(options: AutofillInpageOptions): string {
     const top = viewport ? viewport.offsetTop : 0;
     const width = viewport ? viewport.width : window.innerWidth;
     const height = viewport ? viewport.height : window.innerHeight;
+    if (rect.bottom <= top || rect.top >= top + height || rect.right <= left || rect.left >= left + width || !visible(dropdown.input)) { closeDropdown(); return; }
     parts.hostNode.style.width = Math.max(0, Math.min(340, width - 8)) + 'px';
     boxNode.style.maxHeight = '280px';
     const below = Math.max(0, top + height - rect.bottom - 8);

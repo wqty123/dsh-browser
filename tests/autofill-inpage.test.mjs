@@ -95,6 +95,8 @@ test('autofill cards flip, clamp their measured width and scroll in narrow light
   }
   await page.evaluate("document.querySelector('input').style.top = '4px'; document.querySelector('input').style.bottom = 'auto'; dispatchEvent(new Event('resize'))")
   assert.ok((await shadowMetrics(page, 'box')).top > 20, 'top-edge input opens downward')
+  await page.evaluate("document.querySelector('input').style.top = '-100px'; dispatchEvent(new Event('resize'))")
+  assert.equal(await page.evaluate("document.querySelector('[data-dsh-autofill]').style.display"), 'none', 'offscreen anchor dismisses its card')
 })
 
 test('TOTP cards show tabular digits and a countdown ring using the supplied period', { skip, timeout: 30000 }, async t => {
