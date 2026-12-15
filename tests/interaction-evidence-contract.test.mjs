@@ -96,3 +96,28 @@ test('autocomplete suggestion selection accepts calendar gridcells', async () =>
   assert.deepEqual(selected, { label: '15', selector: '[data-day="15"]' })
   assert.equal(clicked[0].target.rootIndex, 2)
 })
+
+
+test('autocomplete falls back to visible DOM rows when a11y omits custom suggestions', async () => {
+  const executeCalls = []
+  const clicks = []
+  const browser = {
+    a11y: async () => ({ nodes: [] }),
+    execute: async (_session, request) => {
+      executeCalls.push(request)
+      return { ok: true, value: [{ label: 'Friedrichstr.', selector: 'body > div > ul > li:nth-of-type(2)' }] }
+    },
+    click: async (_session, request) => { clicks.push(request) },
+  }
+  const selected = await selectAutocompleteSuggestion(browser, 'session-1', 'Friedrichstr.')
+  assert.deepEqual(selected, { label: 'Friedrichstr.', selector: 'body > div > ul > li:nth-of-type(2)' })
+  assert.equal(executeCalls.length, 1)
+  assert.equal(executeCalls[0].trustedInternal, true)
+  assert.deepEqual(executeCalls[0].args, ['Friedrichstr.'])
+  assert.match(executeCalls[0].script, /querySelectorAll\('body \*'\)/)
+  assert.ok(executeCalls[0].script.trimStart().startsWith('(() =>'))
+  new Function(`return (${executeCalls[0].script})`)
+  assert.equal(clicks.length, 1)
+  assert.equal(clicks[0].target.by, 'css')
+  assert.equal(clicks[0].target.value, 'body > div > ul > li:nth-of-type(2)')
+})
