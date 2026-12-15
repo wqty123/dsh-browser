@@ -106,6 +106,12 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   // this facade for direct location reads and navigation. The facade itself deliberately uses
   // the native methods after converting the target back into the proxy.
   window.__dshGuestLocation = locationFacade;
+  attempt(() => {
+    window.__dshGuestWindow = new Proxy({}, {
+      get: (_, key) => key === 'location' ? locationFacade : Reflect.get(window, key),
+      has: (_, key) => key === 'location' || key in window,
+    });
+  });
   const policies = ['no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url'];
   const referrerPolicy = override => {
     if (policies.includes(override)) return override;

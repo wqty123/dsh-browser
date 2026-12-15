@@ -106,6 +106,14 @@ test('the rewritten location facade navigates back through the proxy', () => {
   assert.equal(navigations[3], guestPath('https://ordinary.example/dir/page#next'))
 })
 
+test('the facade window supplies logical location to destructuring while forwarding ordinary globals', () => {
+  const { context } = page()
+  const destructured = vm.runInContext('(() => { const { location: aliased } = __dshGuestWindow; return aliased })()', context)
+  assert.equal(destructured, context.__dshGuestLocation)
+  assert.equal(vm.runInContext('__dshGuestWindow.history === history', context), true)
+  assert.equal(vm.runInContext('"location" in __dshGuestWindow', context), true)
+})
+
 test('a guaranteed-denied opaque-origin IndexedDB API is hidden so sites can use their fallbacks', () => {
   const { context } = page()
   for (const name of ['indexedDB', 'webkitIndexedDB', 'mozIndexedDB', 'msIndexedDB']) assert.equal(context[name], undefined)

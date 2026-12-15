@@ -21,6 +21,15 @@ test('direct location identity reads use the logical upstream URL', () => {
   assert.ok(rewritten.includes('__dshGuestLocation.hash = "#next"'))
 })
 
+test('window destructuring uses a facade window and aliased object keys do not disable bare globals', () => {
+  const source = 'const{history:r,location:o}=window; const cfg={location:ct}; let create=()=>location.protocol+"//"+location.host'
+  const rewritten = rewriteJavaScriptNavigation(source)
+  assert.ok(rewritten.includes('const{history:r,location:o}=__dshGuestWindow'))
+  assert.ok(rewritten.includes('const cfg={location:ct}'))
+  assert.ok(rewritten.includes('__dshGuestLocation.protocol'))
+  assert.ok(rewritten.includes('__dshGuestLocation.host'))
+})
+
 test('regex literal quote and template characters do not desynchronize code scanning', () => {
   const source = 'const r = /"`<[a-z\\"]+>/.test(x); window.location.search; const q = a / b; location.href = "/next"'
   const rewritten = rewriteJavaScriptNavigation(source)

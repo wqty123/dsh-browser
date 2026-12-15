@@ -12,6 +12,7 @@
 
 function rewriteCodeSegment(segment: string, rewriteBareLocation: boolean): string {
   const rewritten = segment
+    .replace(/(\b(?:var|let|const)\s*\{[^{}]*\blocation\b[^{}]*\}\s*=\s*)window\b/gu, '$1__dshGuestWindow')
     .replace(/(?<![\w$.])window\s*\.\s*location\s*=(?!=)/gu, '__dshGuestLocation.href=')
     .replace(/(?<![\w$.])window\s*\.\s*location\s*\.\s*(assign|replace|href|protocol|hostname|host|port|pathname|search|hash|origin|toString)\b/gu, '__dshGuestLocation.$1')
   if (!rewriteBareLocation) return rewritten
@@ -20,9 +21,20 @@ function rewriteCodeSegment(segment: string, rewriteBareLocation: boolean): stri
     .replace(/(?<![\w$.])location\s*\.\s*(assign|replace|href|protocol|hostname|host|port|pathname|search|hash|origin|toString)\b/gu, '__dshGuestLocation.$1')
 }
 
-/** Conservative lexical-binding guard: a local `location` must never be rewritten as the global object. */
+/**
+ * Conservative lexical-binding guard: a true local `location` binding must never be rewritten as
+ * the global object. Object properties and aliased destructuring such as `{ location: alias }`
+ * do not bind `location`, so they must not disable bare-global rewriting for the whole bundle.
+ */
 function mayShadowLocation(source: string): boolean {
-  return /(?:\b(?:var|let|const|function)\s+|[(,{]\s*)location(?:\s*[,)\]=:}]|\s*=>)|(?:^|[;{}]\s*)location\s*=>/u.test(source)
+  return /\b(?:var|let|const)\s+location(?![\w$])/u.test(source)
+    || /\bfunction\s+location(?![\w$])\s*\(/u.test(source)
+    || /\bfunction\b[^()]*\([^)]*(?<![\w$.])location(?![\w$])\s*[,)=]/u.test(source)
+    || /\bfunction\b[^()]*\([^)]*(?<![\w$.])location(?![\w$])\s*=/u.test(source)
+    || /\bcatch\s*\(\s*location(?![\w$])\s*\)/u.test(source)
+    || /(?:^|[;{}]\s*)location\s*=>/u.test(source)
+    || /\(\s*location(?![\w$])\s*\)\s*=>/u.test(source)
+    || /\b(?:var|let|const)\s*\{[^{}]*\blocation(?:\s*[,}]|\s*:\s*location(?![\w$]))/u.test(source)
 }
 
 type ScanState = 'code' | 'string' | 'line-comment' | 'block-comment' | 'template' | 'regex'
