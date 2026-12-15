@@ -282,6 +282,19 @@ function transientUpstreamError(error: unknown): boolean {
 
 /** JavaScript responses whose direct location navigation can stay inside the proxy. */
 const JAVASCRIPT_TYPE = /(?:javascript|ecmascript)/iu
+const GENERIC_SCRIPT_TYPE = /^(?:application\/octet-stream|binary\/octet-stream|application\/x-unknown-content-type|text\/plain)(?:;|$)/iu
+const JAVASCRIPT_FILE = /\.(?:mjs|cjs|js)$/iu
+
+/**
+ * CDN edge servers sometimes label JavaScript as octet-stream or text/plain. Because guest
+ * responses carry nosniff, correcting only explicit script-file subresources preserves the MIME
+ * hardening while keeping those scripts executable and rewriteable.
+ */
+function scriptCompatibleType(type: string, target: URL, subRequest: boolean): string {
+  if (!subRequest || JAVASCRIPT_TYPE.test(type) || !GENERIC_SCRIPT_TYPE.test(type) || !JAVASCRIPT_FILE.test(target.pathname)) return type
+  const charset = /(?:^|;)\s*charset\s*=\s*("?)([^";]+)\1/iu.exec(type)?.[2]
+  return 'text/javascript' + (charset === undefined ? '' : '; charset=' + charset)
+}
 
 function pauseBeforeUpstreamRetry(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 250))
@@ -784,7 +797,7 @@ export async function handleGuest(
       const upstreamName = downloadName === '' ? contentDispositionFileName(upstream.headers.get('content-disposition')) : undefined
       out.set('content-disposition', attachmentDisposition(upstreamName ?? downloadName, target))
     }
-    const type = upstream.headers.get('content-type') ?? 'application/octet-stream'
+    const type = scriptCompatibleType(upstream.headers.get('content-type') ?? 'application/octet-stream', target, subRequest)
     const attachment = downloadName !== undefined || /\battachment\b/iu.test(upstream.headers.get('content-disposition') ?? '')
     if (method === 'HEAD' || upstream.body === null) {
       writeHead(upstream.status, Object.fromEntries(out))
@@ -832,6 +845,7 @@ export async function handleGuest(
       const rewritten = rewriteJavaScriptNavigation(bytes.toString('latin1'))
       out.delete('etag')
       out.delete('content-md5')
+      out.set('content-type', type)
       writeHead(upstream.status, Object.fromEntries(out))
       response.end(Buffer.from(rewritten, 'latin1'))
       return

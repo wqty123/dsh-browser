@@ -128,6 +128,7 @@ test('a transient GET subresource failure retries once; POST is never replayed',
     calls.set(path, (calls.get(path) ?? 0) + 1)
     const error = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
     if (path === '/post' || calls.get(path) === 1) throw error
+    if (path.endsWith('.cjs')) return new Response('window.location.host; location.replace("https://weibo.com/")', { headers: { 'content-type': 'application/octet-stream' } })
     if (path.endsWith('.js')) return new Response('location.replace("https://weibo.com/"); const text="location.replace(x)"', { headers: { 'content-type': 'application/javascript' } })
     return new Response('ok', { headers: { 'content-type': 'text/css' } })
   }
@@ -143,7 +144,7 @@ test('a transient GET subresource failure retries once; POST is never replayed',
     const req = request({ hostname: '127.0.0.1', port: server.address().port,
       path: guestPath('https://cdn.example' + path), method,
       headers: { 'x-dsh-guest-sub': '1', 'content-type': 'application/json' } }, async res => {
-      try { let body = ''; for await (const chunk of res) body += chunk; resolve({ status: res.statusCode, body }) } catch (error) { reject(error) }
+      try { let body = ''; for await (const chunk of res) body += chunk; resolve({ status: res.statusCode, headers: res.headers, body }) } catch (error) { reject(error) }
     })
     req.on('error', reject); req.end(method === 'POST' ? '{}' : undefined)
   })
@@ -156,6 +157,11 @@ test('a transient GET subresource failure retries once; POST is never replayed',
   assert.ok(script.body.includes('__dshGuestLocation.replace("https://weibo.com/")'))
   assert.ok(script.body.includes('const text="location.replace(x)"'))
   assert.equal(calls.get('/app.js'), 2)
+  const mislabeled = await call('/validate.cjs')
+  assert.equal(mislabeled.status, 200)
+  assert.equal(mislabeled.headers['content-type'], 'text/javascript')
+  assert.ok(mislabeled.body.includes('__dshGuestLocation.host'))
+  assert.ok(mislabeled.body.includes('__dshGuestLocation.replace("https://weibo.com/")'))
   const post = await call('/post', 'POST')
   assert.equal(post.status, 502)
   assert.equal(calls.get('/post'), 1)
