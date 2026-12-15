@@ -22,6 +22,8 @@ export function carrierHarness(t, { channel = 'sidebar', discover = async () => 
   const folder = mkdtempSync(join(tmpdir(), 'dsh-carrier-contract-'))
   const oldHome = process.env.DSH_HOME
   const oldChrome = process.env.DSH_BROWSER_CHROME_PATH
+  const oldElectron = process.versions.electron
+  if (oldElectron === undefined) Object.defineProperty(process.versions, 'electron', { value: 'test-desktop', configurable: true, writable: true })
   process.env.DSH_HOME = folder
   process.env.DSH_BROWSER_CHROME_PATH = process.execPath
   mkdirSync(join(folder, 'dsh-builtin-browser-host'))
@@ -57,6 +59,7 @@ export function carrierHarness(t, { channel = 'sidebar', discover = async () => 
     for (const host of registered) host.dispose?.()
     if (oldHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = oldHome
     if (oldChrome === undefined) delete process.env.DSH_BROWSER_CHROME_PATH; else process.env.DSH_BROWSER_CHROME_PATH = oldChrome
+    if (oldElectron === undefined) delete process.versions.electron; else process.versions.electron = oldElectron
     rmSync(folder, { recursive: true, force: true })
   })
   apply(ctx, { viewHost })
