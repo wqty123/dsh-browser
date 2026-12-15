@@ -15,6 +15,15 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   const accessParam = ${JSON.stringify(GUEST_ACCESS_PARAM)};
   const attempt = fn => { try { return fn(); } catch {} };
   attempt(() => {
+    // A sandboxed opaque guest exposes IndexedDB on Chromium but open() then throws a
+    // SecurityError. Feature-detection fallbacks key off the API being absent, so hiding it is
+    // more compatible than leaving a guaranteed-throwing object behind.
+    for (const name of ['indexedDB', 'webkitIndexedDB', 'mozIndexedDB', 'msIndexedDB']) {
+      try { Object.defineProperty(window, name, { configurable: true, writable: true, value: undefined }); }
+      catch { try { window[name] = undefined; } catch {} }
+    }
+  });
+  attempt(() => {
     const cache = { match: async () => undefined, matchAll: async () => [], keys: async () => [],
       add: async () => {}, addAll: async () => {}, put: async () => {}, delete: async () => false };
     const caches = { open: async () => cache, match: async () => undefined, has: async () => false,

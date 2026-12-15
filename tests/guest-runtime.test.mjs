@@ -34,6 +34,7 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
     FormData: class { constructor(form, submitter) { this.values = [...form.fields]; if (submitter) this.values.push(['button', 'search']) }
       [Symbol.iterator]() { return this.values[Symbol.iterator]() } },
     document: { addEventListener(name, listener) { addListener('document:' + name, listener) } }, navigator: {},
+    indexedDB: { open() { throw new DOMException('denied', 'SecurityError') } }, webkitIndexedDB: { open() {} }, mozIndexedDB: undefined, msIndexedDB: undefined,
     MutationObserver: class {
       constructor(callback) { this.callback = callback; observers.push(this) }
       observe(target, options) { this.target = target; this.options = options }
@@ -93,6 +94,11 @@ test('the rewritten location facade navigates back through the proxy', () => {
   assert.equal(replacements[0], guestPath('https://weibo.com/'))
   assert.equal(navigations[0], guestPath('https://ordinary.example/next'))
   assert.equal(navigations[1], guestPath('https://sudokukingdom.example/zh/'))
+})
+
+test('a guaranteed-denied opaque-origin IndexedDB API is hidden so sites can use their fallbacks', () => {
+  const { context } = page()
+  for (const name of ['indexedDB', 'webkitIndexedDB', 'mozIndexedDB', 'msIndexedDB']) assert.equal(context[name], undefined)
 })
 
 test('mobile layout mode propagates through runtime proxy URLs', () => {
