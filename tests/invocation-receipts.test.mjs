@@ -32,10 +32,9 @@ async function mount(browser) {
 }
 
 test('a successful open records one trace with owner, session, carrier, policy, feature and after epoch', async () => {
-  let epoch = 0
   const browser = {
     open: async () => 'browser:receipt-open',
-    pageEpoch: async () => ({ frameId: 'frame-a', loaderId: `loader-${++epoch}`, url: 'https://fixture.test/page' }),
+    pageEpoch: async () => ({ frameId: 'frame-a', loaderId: 'loader-1', url: 'https://fixture.test/page' }),
   }
   const { run } = await mount(browser)
   await run('open', { url: 'https://fixture.test/page', surface: 'builtin' })

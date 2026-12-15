@@ -18,6 +18,7 @@ import { blockRetryDelayMs } from '../browser/anti-bot.ts'
 import { referenceOwnerKey } from '../reference-owner.ts'
 import { effectProperties, effectText, mutationReceipt, receiptUrl, pageFingerprint } from './probe-client.ts'
 import { interactionEffect } from './interaction-effect.ts'
+import { rememberObservationRefs } from './refs.ts'
 
 /** Sleep, cut short by the call's cancellation. */
 
@@ -259,6 +260,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           const snapshot = await browser.snapshot(session, exec.signal)
           exec.signal?.throwIfAborted()
           rememberSession(browser, state, key, agentOf(exec), session, args.url)
+          const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+          rememberObservationRefs(state, key, session, snapshot.url, 'snapshot', snapshot.elements, epoch, undefined, snapshot.mutationGeneration)
           return {
             ...snapshot.title !== undefined ? { title: snapshot.title } : {},
             elements: snapshot.elements.map(el => projectElement(el)),
@@ -347,6 +350,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
         snapshot = await browser.snapshot(session, exec.signal)
       }
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
+      const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      rememberObservationRefs(state, key, session, snapshot.url, 'snapshot', snapshot.elements, epoch, undefined, snapshot.mutationGeneration)
       return {
         carrier: String((globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier ?? 'bundled'),
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},

@@ -801,15 +801,6 @@
     },
     {
       "schema": "dsh.browser.compat/v1",
-      "feature": "browser.artifactRead",
-      "status": "available",
-      "reasonCode": "carrier-capability-available",
-      "messageKey": "compat.status.available",
-      "evidence": [{"source":"desktop-shell","confidence":"verified","detail":"official-supported fixture shell","at":"2026-01-01T00:00:00.000Z"}],
-      "policyRevision": "sha256:4275476903bb40af1ab0fe914f8f7f32656790a409e83059c5051122ecdacd67"
-    },
-    {
-      "schema": "dsh.browser.compat/v1",
       "feature": "browser.observe",
       "status": "available",
       "reasonCode": "carrier-capability-available",
@@ -1038,6 +1029,6 @@
       "policyRevision": "sha256:4275476903bb40af1ab0fe914f8f7f32656790a409e83059c5051122ecdacd67"
     }
   ],
-  "summary": {"available":25,"degraded":0,"unavailable":2,"unknown":0},
+  "summary": {"available":24,"degraded":0,"unavailable":2,"unknown":0},
   "toolRegistration": {"mode":"dynamic-settings-watch","refresh":"settings-file-change"}
 }

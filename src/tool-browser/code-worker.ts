@@ -689,12 +689,11 @@ const helpers = {
   refresh: () => text('navigate', { action: 'refresh' }),
   read: async (opts: Record<string, unknown> = {}) => {
     const maxChars = Math.max(200, Math.min(Number(opts.maxChars ?? 20000), 50000))
-    const out = await value('content', { format: 'markdown', maxChars: 20000, ...opts }) as { content?: string; truncated?: boolean; artifactPath?: string }
-    if (typeof out.artifactPath === 'string') {
-      const artifact = await value('read_artifact', { path: out.artifactPath, maxChars }) as { content?: string; truncated?: boolean; nextOffsetChars?: number }
-      return (artifact.content ?? '') + (artifact.truncated === true ? `\n[truncated; continue with read_artifact path=${JSON.stringify(out.artifactPath)} offsetChars=${String(artifact.nextOffsetChars ?? maxChars)}]` : '')
-    }
-    return (out.content ?? '') + (out.truncated === true ? '\n[truncated; pass selector or maxChars]' : '')
+    const out = await value('content', { format: 'markdown', maxChars, ...opts }) as { content?: string; truncated?: boolean; artifactPath?: string }
+    const suffix = typeof out.artifactPath === 'string'
+      ? `\n[full content written to ${out.artifactPath}]`
+      : out.truncated === true ? '\n[truncated; pass selector or maxChars]' : ''
+    return (out.content ?? '') + suffix
   },
   snapshot: (opts: Record<string, unknown> = {}) => text('snapshot', opts),
   find: (needle: string, opts: Record<string, unknown> = {}) => text('find', { text: needle, ...opts }),

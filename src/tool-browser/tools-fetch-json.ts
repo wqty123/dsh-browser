@@ -155,7 +155,7 @@ export function fetchJsonTools(scope: ToolScope): ToolDefinition[] {
           receipt: { type: 'object', additionalProperties: true, required: true },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: `${String(value.status)} ${String(value.url)} (${String(value.bytes)} bytes, ${String(value.contentType || 'no content-type')})${typeof value.artifactPath === 'string' ? `\nartifact: ${value.artifactPath} (read windows with dsh_browser_read_artifact)` : ''}\n${String(value.body)}${value.truncated === true ? `\n(body truncated at ${String(value.body.length)} of ${String(value.chars)} characters — raise maxChars or narrow the API)` : ''}` }],
+      render: (_args, value) => [{ type: 'text', text: `${String(value.status)} ${String(value.url)} (${String(value.bytes)} bytes, ${String(value.contentType || 'no content-type')})${typeof value.artifactPath === 'string' ? `\nartifact: ${value.artifactPath} (read with host file tools)` : ''}\n${String(value.body)}${value.truncated === true ? `\n(body truncated at ${String(value.body.length)} of ${String(value.chars)} characters — raise maxChars or narrow the API)` : ''}` }],
     },
     timeoutMs,
     isConcurrencySafe: args => isReadMethod(args.method),
