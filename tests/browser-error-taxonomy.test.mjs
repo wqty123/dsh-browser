@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { BrowserToolError, browserErrorTaxonomy, codedError, toBrowserToolError } from '../lib/tool-browser/errors.js'
 import { BROWSER_ERROR_TAXONOMY } from '../lib/compat/error-codes.js'
@@ -65,7 +66,7 @@ test('taxonomy codes are unique and include every tool-thrown compatibility gate
 
 
 test('every error-shaped browser code in source is registered in the taxonomy', () => {
-  const root = new URL('..', import.meta.url).pathname.replace(/\/$/u, '')
+  const root = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/u, '')
   const files = []
   const walk = directory => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {

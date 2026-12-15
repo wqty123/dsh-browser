@@ -2,8 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const root = new URL('..', import.meta.url).pathname.replace(/\/$/u, '')
+const root = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/u, '')
 const sources = []
 function walk(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -26,7 +27,7 @@ const allowedToolCompatImports = new Set(['tool-runtime', 'execution-authority',
 test('tool-layer host probes and settings imports stay behind the compatibility runtime', () => {
   const offenders = []
   for (const path of sources) {
-    const relative = path.slice(root.length + 1)
+    const relative = path.slice(root.length + 1).replace(/\\/gu, '/')
     if (!relative.startsWith('src/tool-browser/')) continue
     for (const specifier of importsOf(path)) {
       const compat = compatImport.exec(specifier)
@@ -39,7 +40,7 @@ test('tool-layer host probes and settings imports stay behind the compatibility 
 test('the browser capability core never imports the tool implementation layer', () => {
   const offenders = []
   for (const path of sources) {
-    const relative = path.slice(root.length + 1)
+    const relative = path.slice(root.length + 1).replace(/\\/gu, '/')
     if (!relative.startsWith('src/browser/')) continue
     for (const specifier of importsOf(path)) {
       if (specifier.includes('tool-browser/')) offenders.push(`${relative}: ${specifier}`)
@@ -56,7 +57,7 @@ test('compatibility contracts stay serialization-first and dependency-free', () 
 test('new provider code does not import the settings store directly', () => {
   const offenders = []
   for (const path of sources) {
-    const relative = path.slice(root.length + 1)
+    const relative = path.slice(root.length + 1).replace(/\\/gu, '/')
     if (!relative.startsWith('src/browser-electron/provider') && !relative.startsWith('src/browser-electron/system-browser')) continue
     for (const specifier of importsOf(path)) {
       if (/(?:^|\/)settings-store\.ts$/u.test(specifier)) offenders.push(`${relative}: ${specifier}`)
@@ -91,7 +92,7 @@ test('fixed page operations stay behind the fixed carrier port', () => {
 test('carrier implementations never open host persistent stores directly', () => {
   const offenders = []
   for (const path of sources) {
-    const relative = path.slice(root.length + 1)
+    const relative = path.slice(root.length + 1).replace(/\\/gu, '/')
     if (!relative.startsWith('src/browser-electron/provider')) continue
     for (const specifier of importsOf(path)) {
       if (/(?:^|\/)host\/(?:credential-vault|history-store|open-slot)\.ts$/u.test(specifier)) offenders.push(`${relative}: ${specifier}`)
@@ -115,7 +116,7 @@ test('implementation imports are explicit legacy debts and cannot grow', () => {
   const remaining = new Map([...implementationImportDebts].map(([prefix, entries]) => [prefix, new Set(entries)]))
   const offenders = []
   for (const path of sources) {
-    const relative = path.slice(root.length + 1)
+    const relative = path.slice(root.length + 1).replace(/\\/gu, '/')
     for (const [prefix, entries] of remaining) {
       if (!relative.startsWith(prefix)) continue
       for (const specifier of importsOf(path)) {

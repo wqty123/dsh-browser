@@ -454,6 +454,49 @@ test('a submission binding after did-start but before the CDP commit still reach
   clearTimeout(native.autofill?.timer)
 })
 
+test('a navigation-interrupted autofill arm keeps partial installation valid for retry', async () => {
+  const DesktopNativeViews = nativeViewsClass()
+  const service = new DesktopNativeViews(() => undefined, { reconcilePersistent: async () => {} })
+  const renderer = { isDestroyed: () => false, send: () => {} }
+  const contents = new EventEmitter()
+  contents.isDestroyed = () => false
+  contents.getURL = () => 'https://httpbin.org/forms/post'
+  contents.getTitle = () => 'form'
+  contents.debugger = new EventEmitter()
+  contents.debugger.isAttached = () => true
+  contents.debugger.attach = () => {}
+  let failEvaluation = true
+  contents.debugger.sendCommand = async (method, params = {}) => {
+    if (method === 'Runtime.evaluate' && failEvaluation) throw new Error('target navigated')
+    if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'script-1' }
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: 42 }
+    return {}
+  }
+  const view = { webContents: contents }
+  const { lease } = service.install(renderer, 'scope', 'workspace', 'reservation', view)
+  const native = service.views.get(lease)
+  native.state = { stage: 'document', generation: native.generation, frameId: 'frame-1', loaderId: 'document-1' }
+
+  const input = { source: '(() => {})()', token: 'token', maxWaitMs: 1000 }
+  await assert.rejects(service.armAutofill(native, input), /target navigated/)
+  assert.ok(native.autofill, 'a partially installed arm remains armed for the retry')
+  contents.debugger.emit('message', {}, 'Runtime.bindingCalled', {
+    name: '__dshBrowserAutofill',
+    executionContextId: 42,
+    payload: JSON.stringify({ token: 'token', kind: 'profile-record', entries: [{ kind: 'email', value: 'alice@example.test' }] }),
+  })
+  assert.equal(native.autofill.events.length, 1, 'emissions from the partially installed persistent script are not dropped')
+
+  failEvaluation = false
+  await service.armAutofill(native, input)
+  assert.equal(native.autofillContextId, 42)
+  const polled = service.pollAutofill(native).events
+  assert.equal(polled.length, 1)
+  assert.equal(polled[0].kind, 'profile-record')
+  clearTimeout(native.documentTimer)
+  clearTimeout(native.autofill?.timer)
+})
+
 test('renderer priming does not leave about:blank in native sidebar history', async () => {
   const DesktopNativeViews = nativeViewsClass()
   const service = new DesktopNativeViews(() => undefined, { reconcilePersistent: async () => {} })

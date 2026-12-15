@@ -9,6 +9,8 @@ const { DesktopBrowserGuests, DesktopNativeViews } = require('../../desktop-brid
 const { embeddedSource } = require('../../desktop-bridge/autofill-inpage-source.mjs')
 
 const result = { ok: false }
+const timeline = []
+let observedNative
 let nextProfileId = 1
 const profiles = []
 
@@ -74,10 +76,25 @@ const shellScript = String.raw`
     const source = await window.nativeHarness.source(token)
     await call({ op: 'command', lease, method: 'DshBrowser.armAutofill', params: { source, token, maxWaitMs: 600000 } })
     const polling = (async () => {
+      let failures = 0
       for (;;) {
-        const answer = await call({ op: 'command', lease, method: 'DshBrowser.pollAutofill', params: {} })
-        for (const message of Array.isArray(answer.events) ? answer.events : []) await handle(lease, token, message).catch(() => {})
-        await new Promise(resolve => setTimeout(resolve, 100))
+        try {
+          if (window.injectPollFailure === true) {
+            window.injectPollFailure = false
+            throw new Error('BROWSER_DOCUMENT_UNACKNOWLEDGED')
+          }
+          const answer = await call({ op: 'command', lease, method: 'DshBrowser.pollAutofill', params: {} })
+          for (const message of Array.isArray(answer.events) ? answer.events : []) await handle(lease, token, message).catch(() => {})
+          failures = 0
+          await new Promise(resolve => setTimeout(resolve, 100))
+        } catch (error) {
+          // Submit-time navigation briefly rejects native commands before the next document
+          // acknowledges itself. Production backs off and keeps the pump alive; this harness
+          // must exercise that behavior instead of retiring with the first Windows race.
+          if (window.firstPollError === undefined) window.firstPollError = String(error && error.message ? error.message : error)
+          failures += 1
+          await new Promise(resolve => setTimeout(resolve, Math.min(1000, 100 * failures)))
+        }
       }
     })()
     polling.catch(() => {})
@@ -199,6 +216,28 @@ async function run() {
   const setup = await shellWindow.webContents.executeJavaScript(`window.runNativeHarness(${JSON.stringify(`${origin}/form`)})`, true)
   const lease = setup.lease
   const native = await waitFor(() => nativeViews.views.get(lease), 'native view')
+  observedNative = native
+  native.view.webContents.debugger.on('message', (_event, method, params) => {
+    if (!['Runtime.bindingCalled', 'Page.frameNavigated', 'Runtime.executionContextCreated', 'Runtime.executionContextDestroyed'].includes(method)) return
+    const row = { t: Date.now(), method }
+    if (method === 'Runtime.bindingCalled') {
+      row.name = params?.name
+      row.contextId = params?.executionContextId
+      try {
+        const payload = JSON.parse(String(params?.payload ?? ''))
+        row.kind = payload?.kind
+      } catch {}
+    } else if (method === 'Page.frameNavigated') {
+      row.frameId = params?.frame?.id
+      row.parent = params?.frame?.parentId !== undefined
+    } else {
+      row.contextId = params?.context?.id
+      row.world = params?.context?.name
+      row.frameId = params?.context?.auxData?.frameId
+    }
+    timeline.push(row)
+    if (timeline.length > 80) timeline.shift()
+  })
   await waitFor(() => native.autofillContextId !== undefined, 'native isolated world')
   await waitFor(async () => {
     try {
@@ -212,26 +251,40 @@ async function run() {
   }, 'native guest form')
 
   native.view.webContents.focus()
-  const click = (x, y) => {
-    native.view.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
-    native.view.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
+  const click = async (x, y) => {
+    const point = { x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 }
+    native.view.webContents.sendInputEvent({ ...point, type: 'mouseDown' })
+    native.view.webContents.sendInputEvent({ ...point, type: 'mouseUp' })
+    await new Promise(resolve => setTimeout(resolve, 30))
   }
   const point = async selector => {
     const box = await native.view.webContents.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + 4, y: r.y + 4 } })()`)
-    click(box.x, box.y)
+    await click(box.x, box.y)
   }
   const type = async (selector, text) => {
     await point(selector)
     await native.view.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).focus()`, true)
     native.view.webContents.focus()
-    await native.view.webContents.insertText(text)
+    await native.view.webContents.debugger.sendCommand('Input.insertText', { text })
   }
   await type('#name', 'Alice Example')
   await type('#tel', '5550100123')
   await type('#email', 'alice@example.test')
-  await point('#submit')
+  result.beforeSubmit = await native.view.webContents.executeJavaScript(`(() => ({
+    active: document.activeElement && document.activeElement.id,
+    values: [...document.querySelectorAll('input')].map(input => [input.id, input.value]),
+  }))()`)
+  // Native WebContentsView synthetic mouse input is not reliable on every Windows display
+  // scale. The untrusted click still primes the in-page network fallback, and the real form
+  // navigation/post it starts is the transport behavior this harness needs to exercise.
+  // Force one navigation-shaped poll refusal at the same moment: the event must remain in
+  // the native queue and be written after the retry instead of retiring the pump.
+  await shellWindow.webContents.executeJavaScript('window.injectPollFailure = true', true)
+  await native.view.webContents.executeJavaScript(`document.querySelector('#submit').click()`, true)
 
   await waitFor(() => profiles.length >= 3, 'profile POST write')
+  result.firstPollError = await shellWindow.webContents.executeJavaScript('window.firstPollError', true)
+  assert.equal(result.firstPollError, 'BROWSER_DOCUMENT_UNACKNOWLEDGED')
   assert.deepEqual(profiles.map(({ kind, value }) => ({ kind, value })), [
     { kind: 'name', value: 'Alice Example' },
     { kind: 'tel', value: '5550100123' },
@@ -277,6 +330,16 @@ run().then(() => {
   console.log('NATIVE_AUTOFILL_RESULT=' + JSON.stringify(result))
   app.exit(0)
 }, error => {
+  result.timeline = timeline
+  if (observedNative !== undefined) {
+    result.nativeState = {
+      autofillContextId: observedNative.autofillContextId,
+      autofillWorldFrameId: observedNative.autofillWorldFrameId,
+      autofillMainFrameId: observedNative.autofillMainFrameId,
+      queuedKinds: Array.isArray(observedNative.autofill?.events) ? observedNative.autofill.events.map(event => event.kind) : [],
+    }
+  }
+  console.error('NATIVE_AUTOFILL_FAILURE=' + JSON.stringify(result))
   console.error(error)
   app.exit(1)
 })

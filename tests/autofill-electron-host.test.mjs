@@ -248,7 +248,7 @@ test('binding calls outside the tracked isolated execution context are ignored',
   await new Promise(resolve => setImmediate(resolve))
   const before = delivered.length
   assert.equal(host.handleDebuggerEvent(view, 'Runtime.bindingCalled', { name: '__dshBrowserAutofill', executionContextId: 42, payload }), true)
-  await new Promise(resolve => setImmediate(resolve))
+  for (let index = 0; index < 100 && delivered.length === before; index += 1) await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(delivered.length, before + 1, 'only the valid isolated-world binding produces a reply')
 })
 

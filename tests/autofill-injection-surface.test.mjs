@@ -37,9 +37,11 @@ test('the sidebar chrome answers autofill messages for both guest kinds', () => 
   assert.ok(body.includes('DshBrowser.pollAutofill'), 'native guest autofill events are polled')
   assert.ok(body.includes('useNativeAutofill('), 'the native autofill controller runs')
   assert.ok(body.includes('useWebviewAutofill('), 'the Tauri webview autofill controller runs')
+  assert.ok(body.includes('failures += 1'), 'a transient native command failure backs off instead of retiring the autofill pump')
   const webviewHook = read('../src/client/browser/webview-autofill.ts')
   assert.ok(webviewHook.includes('dsh.browser.webview-autofill'), 'webview autofill events reach the controller')
   assert.ok(webviewHook.includes('__dshBrowserWebviewAutofillOutbox'), 'webview autofill replies use the bridge-drained outbox')
+  assert.ok(webviewHook.includes('__dshBrowserWebviewAutofillPages'), 'the panel advertises which webview guest listeners it owns')
 })
 
 test('the sidebar prompts cover save, update, and 2FA attach', () => {

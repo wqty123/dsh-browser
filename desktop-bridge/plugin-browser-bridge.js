@@ -1257,7 +1257,7 @@ export function start(api) {
     else stop()
   }
   const application = api?.app ?? app
-  const webviewAutofill = createWebviewAutofill({ resolveShell })
+  const webviewAutofill = createWebviewAutofill({ resolveShell, listContents: () => webContents.getAllWebContents() })
   // Sidebar guests are created by the shell at any time (including after a
   // bridge reload), so configure both the existing guests and every future one.
   // Default policy is direct, which is fast but useless on a machine whose
@@ -1303,6 +1303,21 @@ export function start(api) {
     contents.on('did-fail-load', handler)
   }
 
+  // Drop any debugger attachment this process is still holding BEFORE arming webview autofill.
+  //
+  // An attachment belongs to the webContents, not to this module, so it outlives both the listener
+  // and the reload `main.js` performs when the file changes. A stale one is the worst kind of
+  // broken: `isAttached()` answers true, so the next bridge skips its own attach, and every command
+  // sent into it hangs — no error, no reply, nothing to see. A bridge that has JUST started has no
+  // attachments of its own, which makes whatever is attached right now a leftover: safe to drop,
+  // and exact. Detaching after the initial guest sweep instead raced autofill's first attach and
+  // could sever the debugger session it had just created. (If DevTools happens to be open on the
+  // shell it loses that session; the shell itself is unaffected, and that is the cheaper cost.)
+  try {
+    for (const contents of webContents.getAllWebContents()) {
+      try { if (contents.debugger.isAttached()) contents.debugger.detach() } catch { /* gone */ }
+    }
+  } catch { /* no webContents at all; nothing to detach */ }
   const onGuestCreated = (_event, contents) => {
     if (contents.getType() === 'webview') contents.setWindowOpenHandler?.(() => ({ action: 'deny' }))
     webviewAutofill.attach(contents)
@@ -1313,20 +1328,6 @@ export function start(api) {
   for (const contents of webContents.getAllWebContents()) {
     onGuestCreated(undefined, contents)
   }
-  // Drop any debugger attachment this process is still holding.
-  //
-  // An attachment belongs to the webContents, not to this module, so it outlives both the listener
-  // and the reload `main.js` performs when the file changes. A stale one is the worst kind of
-  // broken: `isAttached()` answers true, so the next bridge skips its own attach, and every command
-  // sent into it hangs — no error, no reply, nothing to see. A bridge that has JUST started has no
-  // attachments of its own, which makes whatever is attached right now a leftover: safe to drop,
-  // and exact. (If DevTools happens to be open on the shell it loses that session; the shell itself
-  // is unaffected, and that is the cheaper cost.)
-  try {
-    for (const contents of webContents.getAllWebContents()) {
-      try { if (contents.debugger.isAttached()) contents.debugger.detach() } catch { /* gone */ }
-    }
-  } catch { /* no webContents at all; nothing to detach */ }
   const token = randomBytes(24).toString('hex')
   const sockets = new Set()
   const server = createServer(socket => {
