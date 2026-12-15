@@ -73,6 +73,15 @@ test('the Tauri quit helper verifies the exact process and stays inside File > Q
   assert.doesNotMatch(script, /taskkill|Stop-Process/)
 })
 
+test('the Windows GUI restart is not spawned with windowsHide', () => {
+  // Node's windowsHide suppresses an Electron GUI's initial window too, not only a console.
+  // The maintenance worker stays hidden through its broker; the user-facing relaunch must be normal.
+  const source = readFileSync(new URL('../src/browser-electron/automatic-maintenance.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /windowsHide:\s*true/)
+  assert.match(source, /spawn\(plan\.launcher as string, \[\], \{ cwd: plan\.root, env: environment, stdio: 'ignore', detached: true \}\)/)
+  assert.match(source, /spawn\(desktopPaths\(plan\.root\)\.executable, \[\], \{ cwd: plan\.root, env: environment, stdio: 'ignore', detached: true \}\)/)
+})
+
 test('a complete empty process snapshot permits maintenance without waiting', async () => {
   const f = exitWait([[]])
   await waitForDesktopExit(f.deps)
