@@ -740,7 +740,7 @@ function describe(error: unknown): string {
   if (/\bpage is not defined\b/.test(message)) guidance.push('This runtime has no page object. Read the page with evaluate_page("...page JavaScript...") and inspect location with page_info().')
   if (/\bbrowser is not defined\b/.test(message)) guidance.push('This runtime has no browser object. Use the explicit helpers: open_url, new_tab, list_tabs, with_tab, evaluate_page, click, type, snapshot.')
   if (/\bwindow is not defined\b/.test(message)) guidance.push('window exists only inside the string passed to evaluate_page; the host cell itself has no DOM window.')
-  if (/script\.replace is not defined|expects the page JavaScript as a string/.test(message)) guidance.push('evaluate_page/js expects a string. Pass evaluate_page("document.title"), not evaluate_page(() => document.title).')
+  if (/script\.replace is not a function|expects the page JavaScript as a string/.test(message)) guidance.push('evaluate_page/js expects a string. Pass evaluate_page("document.title"), not evaluate_page(() => document.title).')
   return guidance.length === 0 ? head : `${head}\nGuidance: ${guidance.join(' ')}`
 }
 
