@@ -184,7 +184,7 @@ const TOOL_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
  * description, runtime CHALLENGE banners, and SKILL.md so unrelated conversations do not pay for
  * a long global manual or inherit cross-plugin behavior rules.
  */
-const CORE_PROMPT = 'Use DSH search/fetch first; use dsh_browser_* for live pages or login. Use snapshot/a11y refs in dsh_browser_do; reuse state.refs. Use dsh_browser_code only when deterministic tools fail. Load extras via dsh_browser_load_tools; follow CHALLENGE banners.'
+const CORE_PROMPT = 'Use DSH search/fetch for ordinary public reads; use dsh_browser_* for live pages or login. Load the browser fetch group when public reads need artifact/hash evidence, JSON projection, batch/range/cache, or controlled egress. Use snapshot/a11y refs in dsh_browser_do; reuse state.refs. Use dsh_browser_code only when deterministic tools fail. Load extras via dsh_browser_load_tools; follow CHALLENGE banners.'
 
 /** Minimal static routing hint for the `tools` surface. */
 const TOOLS_PROMPT = 'Use DSH search/fetch first; use dsh_browser_* for live pages. Locate with a11y/snapshot, fill with dsh_browser_input, list with dsh_browser_scrape, batch with dsh_browser_do, verify with dsh_browser_assert/console/network; reuse state.refs; follow CHALLENGE banners.'
