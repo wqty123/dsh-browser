@@ -21,6 +21,22 @@ test('direct location identity reads use the logical upstream URL', () => {
   assert.ok(rewritten.includes('__dshGuestLocation.hash = "#next"'))
 })
 
+test('regex literal quote and template characters do not desynchronize code scanning', () => {
+  const source = 'const r = /"`<[a-z\\"]+>/.test(x); window.location.search; const q = a / b; location.href = "/next"'
+  const rewritten = rewriteJavaScriptNavigation(source)
+  assert.ok(rewritten.includes('__dshGuestLocation.search'))
+  assert.ok(rewritten.includes('__dshGuestLocation.href = "/next"'))
+  assert.ok(rewritten.includes('const q = a / b'))
+})
+
+test('nested template interpolation remains executable code and is rewritten', () => {
+  const source = 'const x = `outer ${`inner ${window.location.host}`} ${location.search}`; const y = `literal location.href`'
+  const rewritten = rewriteJavaScriptNavigation(source)
+  assert.ok(rewritten.includes('`inner ${__dshGuestLocation.host}`'))
+  assert.ok(rewritten.includes('${__dshGuestLocation.search}`'))
+  assert.ok(rewritten.includes('`literal location.href`'))
+})
+
 test('string, comment, and template text is not rewritten', () => {
   const source = 'const s = "location.replace(x)"; // location.assign(x)\n/* window.location.href = x */ const t = `location.replace(x)`'
   assert.equal(rewriteJavaScriptNavigation(source), source)
