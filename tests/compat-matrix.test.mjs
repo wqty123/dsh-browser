@@ -128,8 +128,8 @@ test('bridge, nativeViews and childTabs variants drive the sidebar decisions', (
 
 test('web and no-host fixtures fall back explicitly instead of guessing', () => {
   assert.equal(decision('web.panel', 'panel.open').status, 'available')
-  assert.equal(decision('web.no-system-browser', 'browser.navigate').status, 'unavailable')
-  assert.deepEqual(decision('web.no-system-browser', 'browser.navigate').fallback, { feature: 'panel.navigate', carrier: 'webPanel', automatic: false })
+  assert.equal(decision('web.no-system-browser', 'browser.navigate').status, 'available')
+  assert.equal(decision('web.no-system-browser', 'browser.navigate').fallback, undefined)
   assert.equal(decision('no-host.standard', 'panel.open').reasonCode, 'panel-unavailable')
   assert.equal(decision('no-host.standard', 'browser.navigate').status, 'available')
   assert.equal(decision('no-host.unprobed', 'browser.navigate').status, 'unknown')

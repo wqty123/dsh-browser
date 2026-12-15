@@ -158,7 +158,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_open',
-    description: 'Open a URL on the active browser surface (default: panel) and return a live snapshot. presentation:"visible" (default) when the user should watch, "background" for silent scraping/automation. On a Web iframe host without CDP, returns carrier "web-panel-manual" for manual navigation; automation tools then refuse explicitly. Bare DSH roots (http://127.0.0.1:<port>/) are refused; use the authenticated `dsh web` URL. On blocked pages (403/bot wall), follow any CHALLENGE banner or try the site\'s JSON/API, sitemap, search, or archives before reporting a blocker.',
+    description: 'Open a URL on the active browser surface (default: panel) and return a live snapshot. presentation:"visible" (default) when the user should watch, "background" for silent scraping/automation. On a Web sidebar host, controls the sidebar through the proxied guest automation channel; it is not CDP and input is synthetic DOM input. Legacy manual-only hosts return carrier "web-panel-manual" and automation refuses explicitly. Bare DSH roots (http://127.0.0.1:<port>/) are refused; use the authenticated `dsh web` URL. On blocked pages (403/bot wall), follow any CHALLENGE banner or try the site\'s JSON/API, sitemap, search, or archives before reporting a blocker.',
     parameters: {
       url: { type: 'string', required: true, description: 'The URL to open (HTTP/HTTPS).' },
       newTab: { type: 'boolean', description: 'Open in a new tab instead of the active one.' },
@@ -190,7 +190,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       // `coords` parameter, so coordinates stay off here (dsh_browser_snapshot owns
       // that switch for callers that actually target pixels).
       render: (_args, value) => [{ type: 'text', text: value.carrier === 'web-panel-manual'
-        ? `Opened ${String(value.url)} in the Web sidebar in manual-navigation mode. Live snapshots and automation are unavailable on this carrier; use surface: "builtin" or a CDP-backed Chrome/Edge/Desktop sidebar for automation.`
+        ? `Opened ${String(value.url)} in the Web sidebar in manual-navigation mode. This legacy manual carrier cannot automate; use a current Web sidebar build, surface: "builtin", or a CDP-backed Chrome/Edge/Desktop sidebar.`
         : formatSnapshot(value, {}) }],
     },
     timeoutMs,
@@ -228,9 +228,8 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
             assertSurfaceCanHost(surface, args.url)
             exec.signal?.throwIfAborted()
             if (webPanelManualNavigationAvailable()) {
-              // The Web iframe is a manual-navigation carrier: it can display the proxied page,
-              // but it has no CDP session. Record that state instead of pretending the open failed
-              // or silently starting another browser.
+              // A legacy/manual Web iframe can display the proxied page but has no automation
+              // session. Record that state instead of pretending the open failed or starting another browser.
               const hosts = panelHostsForOwner(referenceOwnerKey(key))
               let admitted = await guestTargetAllowed(target)
               for (const host of hosts) {

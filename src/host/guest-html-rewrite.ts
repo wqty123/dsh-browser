@@ -11,7 +11,7 @@
  * every pattern it matches is ASCII, so multi-byte sequences pass through untouched.
  * @module dsh-builtin-browser/host/guest-html-rewrite
  */
-import { GUEST_DOWNLOAD_PARAM } from '../../assets/browser-policy.mjs'
+import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../../assets/browser-policy.mjs'
 import { decodeHtmlAttribute } from './guest-html-stream.ts'
 import { rewriteCss } from './guest-css.ts'
 import { rewriteJavaScriptNavigation } from './guest-js.ts'
@@ -66,7 +66,7 @@ export function rewriteTagAttributes(tag: string, base: URL, accessToken = '', e
   const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken, extraQuery)
   const isLink = /^<link\b/iu.test(tag)
   const downloadName = tagDownloadName(tag)
-  return tag.replace(
+  const rewritten = tag.replace(
     /(\s+)([^\s"'<>/=]+)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+))/gu,
     (match, space: string, name: string, equals: string, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
       const value = decodeHtmlAttribute(doubleQuoted ?? singleQuoted ?? bare ?? '')
@@ -94,6 +94,13 @@ export function rewriteTagAttributes(tag: string, base: URL, accessToken = '', e
       return space + name + equals + quote + escapeAttribute(next, quote) + quote
     },
   )
+  // opaque-image-cors: opaque-origin media requests otherwise go through ORB as no-cors.
+  // The proxy answers CORS for the null origin, so media elements opt into CORS explicitly.
+  if (/^<(?:img|video|audio|source)\b/iu.test(tag) && rewritten.includes(GUEST_ROUTE + '?') && !/\scrossorigin(?:\s|=|\/|>)/iu.test(rewritten)) {
+    return rewritten.replace(/\/?>$/u, close => (close === '/>' ? ' crossorigin="anonymous"/>' : ' crossorigin="anonymous">'))
+  }
+  return rewritten
+
 }
 
 function findTagEnd(text: string, start: number): number {

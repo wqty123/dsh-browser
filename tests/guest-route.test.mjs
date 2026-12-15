@@ -628,11 +628,11 @@ test('sub-requests use cors metadata, origin for POST, and never navigation-only
     assert.equal(headers['sec-fetch-site'], 'same-origin')
     assert.equal(headers['sec-fetch-mode'], 'cors')
     assert.equal(headers['sec-fetch-dest'], 'empty')
+    assert.equal(headers.referer, method === 'GET' ? 'https://ordinary.example/' : undefined)
     assert.equal(headers['sec-fetch-user'], undefined)
     assert.equal(headers['upgrade-insecure-requests'], undefined)
   }
 })
-
 test('GET and HEAD deep links send one upstream request without a proactive warm-up', async () => {
   for (const [host, method] of [['warm-get.example', 'GET'], ['warm-head.example', 'HEAD']]) {
     const before = forwarded.length
@@ -846,7 +846,7 @@ test('HTML rewriting does not reinterpret raw text, comments or attribute values
     const text = 'href = $(this).children("a").attr("href"); <img src="/literal.png">'
     const html = `<${kind} src="/actual.js">${text}</${kind}><img src="/actual.png">`
     assert.equal(rewriteDocument(html, base),
-      `<${kind} src="${guestPath('https://ordinary.example/actual.js')}">${text}</${kind}><img src="${guestPath('https://ordinary.example/actual.png')}">`)
+      `<${kind} src="${guestPath('https://ordinary.example/actual.js')}">${text}</${kind}><img src="${guestPath('https://ordinary.example/actual.png')}" crossorigin="anonymous">`)
   }
   for (const html of ['', '<!-- <img src="/literal.png"> -->', '<button onclick="href = \'/literal\'">', '<script>href = "/literal";']) {
     assert.equal(rewriteDocument(html, base), html)
@@ -897,9 +897,9 @@ test('srcset candidates decode entities before resolving and safely retain liter
   for (const quote of ['"', "'"]) {
     const html = `<img srcset=${quote}/image?a=1&amp;b=2 1x, /&#x69;mage?size=2&#38;v=3 2x${quote}>`
     const expected = `${guestPath('https://ordinary.example/image?a=1&b=2')} 1x, ${guestPath('https://ordinary.example/image?size=2&v=3')} 2x`
-    assert.equal(rewriteDocument(html, base), `<img srcset=${quote}${expected}${quote}>`)
+    assert.equal(rewriteDocument(html, base), `<img srcset=${quote}${expected}${quote} crossorigin="anonymous">`)
   }
-  assert.equal(rewriteDocument('<img srcset=/image?a=1&amp;b=2>', base), `<img srcset="${guestPath('https://ordinary.example/image?a=1&b=2')}">`)
+  assert.equal(rewriteDocument('<img srcset=/image?a=1&amp;b=2>', base), `<img srcset="${guestPath('https://ordinary.example/image?a=1&b=2')}" crossorigin="anonymous">`)
   assert.equal(rewriteDocument('<img srcset="about:&quot;blank&quot;">', base), '<img srcset="about:&#34;blank&#34;">')
 })
 

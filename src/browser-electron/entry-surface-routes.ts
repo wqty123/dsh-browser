@@ -4,6 +4,7 @@ import { OPEN_REQUEST_ROUTE, SURFACE_DECL_ROUTE } from '../../assets/browser-pol
 import { getLastOpen, rememberPanelHost } from '../host/open-slot.ts'
 import { declareBrowserSurface } from '../host/surface-state.ts'
 import { readJsonBody } from '../host/http-body.ts'
+import { WEB_PANEL_AUTOMATION_ROUTE, type WebPanelAutomationHub } from '../host/web-panel-automation.ts'
 import { replyJson } from '../host/json-reply.ts'
 import type { SettingsStore } from '../host/settings-store.ts'
 import { authenticated, type WebServerHost } from './entry-settings-routes.ts'
@@ -62,4 +63,14 @@ export function installSurfaceCoordinationRoutes(host: WebServerHost, ctx: Conte
       replyJson(response, 200, { ok: true, surface, open: usesExternalBrowser && !explicitPanel ? null : fresh ?? null })
     }),
   }))
+}
+
+/** Install the authenticated Web-sidebar automation command poll. */
+export function installWebPanelAutomationRoute(host: WebServerHost, ctx: Context, hub: WebPanelAutomationHub): void {
+  host.effect(() => host.webServer.register({
+    kind: 'exact',
+    path: WEB_PANEL_AUTOMATION_ROUTE,
+    auth: 'required',
+    handler: authenticated(ctx, (request, response) => hub.route(request, response)),
+  }, 'dsh-builtin-browser: web sidebar automation'))
 }

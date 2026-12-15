@@ -657,6 +657,11 @@ export async function handleGuest(
       if (value !== undefined) headers.set('referer', value)
     } catch {}
   }
+  // Static media elements cannot carry the runtime's explicit page-referer header, and the
+  // proxy response intentionally suppresses browser referrers. Some CDN edges nevertheless reject
+  // cors/empty subresource fetches with no Referer at all. The target's own origin is a same-origin
+  // subresource fallback referer: it does not disclose which page embedded the resource.
+  if (subRequest && (method === 'GET' || method === 'HEAD') && typeof pageReferer !== 'string' && !headers.has('referer') && target.protocol === 'https:') headers.set('referer', target.origin + '/')
   let cookieJar: GuestCookieJar
   try { cookieJar = cookies ?? localGuestCookies() } catch {
     writeHead(503, { 'content-type': 'text/plain; charset=utf-8' })

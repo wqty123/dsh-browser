@@ -7,7 +7,7 @@
 
 - **DSH version requirement:** `1.0.x` requires DSH **`>=0.2.2-rc.3 <0.3.0`** (CI continuously validates `0.2.2-rc.3`, `0.2.2-rc.5`, `0.2.3-alpha.3`, `0.2.3-alpha.4`, `0.3.0-alpha.1`, `0.3.0-rc.1`, and `0.3.0-rc.2`; DSH evaluates prereleases inside this range). Desktop shells still embedding `0.2.2-rc.1` (such as `dataelement/dsh-desktop` 0.14.0) should wait for the shell to upgrade its base, or remain on `0.5.8` for now.
 - **Desktop:** Windows and macOS provide in-settings bridge maintenance. Available functionality depends on host-exposed interfaces and bridge state. Host patches are verified against supported DSH **0.2.2-rc.3 / rc.5, 0.2.3-alpha.3 / alpha.4, and 0.3.0-alpha.1 / rc.1 / rc.2** builds; arbitrary artifacts with the same version string are not promised to apply. The rc.5 Desktop patch baseline comes from a source build and does not mean every distributed package has been verified. Unrecognized files, backups, or conflicting modifications are refused rather than force-installed.
-- **Web:** manual browsing and references are available; Desktop CDP, native views, and opener semantics are not. The Web host patch does not upgrade an iframe into a native browser.
+- **Web:** the proxied sidebar can be navigated, observed, clicked, and typed into by the agent through the authenticated guest command channel. This is not CDP: input is synthetic DOM input, and screenshots, downloads, cookie export/import, native tabs, native views, and opener semantics are unavailable. The Web host patch does not upgrade an iframe into a native browser.
 - **No standalone fallback:** default and legacy `bundled` / `auto` values use only the sidebar; there is no path that automatically chooses an external browser. Standalone Electron starts only after explicit selection, and that selection triggers a one-time runtime download rather than a silent fallback.
 - **Native child tabs:** Desktop hosts with protocol support place real browser child pages in the same sidebar. Web and older hosts with only URL notification support only child tabs that do not depend on opener; they do not fabricate window handles or cover the original tab to impersonate a new one. See the [child-tab contract](child-tabs.md).
 - **Quiet mode:** plugin operations do not steal system focus or move the system mouse. Browser debugging infobars, permission prompts, download prompts, and similar UI remain outside plugin control.
@@ -16,7 +16,7 @@
 
 Pages and nested iframes are proxied. Site cookies are held by the plugin, which does not read the DSH application's own credentials. DSH 0.2.3's Host fence rejects `Origin: null` / cross-site requests from isolated origins; the plugin therefore uses the host-supported `webserver/request` hook to take over early only on exact guest-proxy routes whose requests carry the random capability injected into the owning application document. Only the authenticated owning document can renew that capability; guest requests themselves cannot. The client revokes it immediately when the page closes, and abnormal disconnects still expire after at most five idle minutes. Other routes and requests with missing/wrong capabilities continue through the original fence. The sandbox does not enable `allow-same-origin`; pages remain in an opaque origin and cannot reach DSH same-origin storage or APIs.
 
-Pages depending on cross-window sign-in, workers, or other restricted capabilities may still need the Desktop native sidebar or a local browser.
+Pages depending on cross-window sign-in, workers, trusted browser input, or other restricted capabilities may still need the Desktop native sidebar or a local browser. Synthetic Web-sidebar clicks and keys are real page events but are not Chromium trusted input.
 
 Nested documents remain constrained by response sandboxing. Because same-origin ancestors cannot be distinguished semantically through `frame-ancestors`, the guest route does not use `frame-ancestors` to forbid all external embedding; the isolation boundary is not a clickjacking guarantee.
 
@@ -30,7 +30,7 @@ Nested documents remain constrained by response sandboxing. Because same-origin 
 
 ## Screenshots
 
-Screenshots and sizing depend on the selected carrier. The Desktop sidebar may return PNG when JPEG is requested; read the returned media type. Full-page screenshots can fail in some software-compositing environments; use viewport screenshots when necessary. Read-only remote preview is not the Web guest CDP screenshot API.
+Screenshots and sizing depend on the selected carrier. The Desktop sidebar may return PNG when JPEG is requested; read the returned media type. Full-page screenshots can fail in some software-compositing environments; use viewport screenshots when necessary. The Web guest has no screenshot API; read-only remote preview is not a substitute for carrier screenshots.
 
 ## Permissions and gates
 

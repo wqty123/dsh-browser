@@ -359,6 +359,11 @@ export class BrowserRuntime extends Service {
     }
   }
 
+  /** Mechanism capabilities of the provider backing one session, or the selected default provider. */
+  carrierCapabilities(session?: BrowserSessionId): import('./types.ts').CarrierCapabilities {
+    return this.resolveProvider(session).capabilities.carrier
+  }
+
   /** Open a URL through the selected provider, optionally in a new tab. */
   async openUrl(session: BrowserSessionId, request: BrowserOpenRequest, signal?: AbortSignal): Promise<void> {
     return this.resolveProvider(session).openUrl(session, request, signal)

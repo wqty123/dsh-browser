@@ -702,3 +702,47 @@ test('observer proxies parsed resource subtrees and attribute mutations without 
   vm.runInContext(guestRuntimeScript('https://ignored.example/'), context)
   assert.equal(observers.length, 2)
 })
+
+test('the guest executes authenticated automation scripts and returns serializable values', async () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  listeners.get('message')({ source: context.parent, origin: 'https://dsh.example',
+    data: { type: 'dsh.browser.guest.navigation.request', loadId: 7 } })
+  const navigation = sent.find(data => data.type === 'dsh.browser.guest.navigation')
+  assert.ok(navigation)
+  sent.length = 0
+  listeners.get('message')({ source: context.parent, origin: 'https://dsh.example',
+    data: {
+      type: 'dsh.browser.guest.reference.request', operation: 'automation', requestId: 1,
+      loadId: 7, documentId: navigation.documentId, url: 'https://ordinary.example/dir/page',
+      spec: { script: '(async (left, right) => ({ total: left + right, logical: window.__dshGuestLocation.href }))(20, 22)', args: [] },
+    } })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const ack = sent.find(data => data.type === 'dsh.browser.guest.reference.ack')
+  assert.ok(ack)
+  assert.equal(ack.ok, true)
+  assert.equal(ack.value.value.total, 42)
+  assert.equal(ack.value.value.logical, 'https://ordinary.example/dir/page')
+})
+
+test('the guest automation channel reports page exceptions without dropping the ack', async () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  listeners.get('message')({ source: context.parent, origin: 'https://dsh.example',
+    data: { type: 'dsh.browser.guest.navigation.request', loadId: 3 } })
+  const navigation = sent.find(data => data.type === 'dsh.browser.guest.navigation')
+  sent.length = 0
+  listeners.get('message')({ source: context.parent, origin: 'https://dsh.example',
+    data: {
+      type: 'dsh.browser.guest.reference.request', operation: 'automation', requestId: 1,
+      loadId: 3, documentId: navigation.documentId, url: 'https://ordinary.example/dir/page',
+      spec: { script: 'missingAutomationFunction()' },
+    } })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const ack = sent.find(data => data.type === 'dsh.browser.guest.reference.ack')
+  assert.ok(ack)
+  assert.equal(ack.ok, true)
+  assert.match(String(ack.value.exception), /missingAutomationFunction/)
+})

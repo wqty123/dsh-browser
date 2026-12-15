@@ -10,15 +10,27 @@
  * @module dsh-builtin-browser/host/guest-js
  */
 
+const LOCATION_REWRITE_HINT = /\b(?:location|window)\b/u
+
+const LOCATION_MEMBER = String.raw`assign|replace|href|protocol|hostname|host|port|pathname|search|hash|origin|toString`
+const WINDOW_DESTRUCTURING = String.raw`(\b(?:var|let|const)\s*\{[^{}]*\blocation\b[^{}]*\}\s*=\s*)window\b`
+const WINDOW_LOCATION_ASSIGN = String.raw`(?<![\w$.])window\s*\.\s*location\s*=(?!=)`
+const WINDOW_LOCATION_MEMBER = String.raw`(?<![\w$.])window\s*\.\s*location\s*\.\s*(${LOCATION_MEMBER})\b`
+const BARE_LOCATION_ASSIGN = String.raw`(?<![\w$.])location\s*=(?!=)`
+const BARE_LOCATION_MEMBER = String.raw`(?<![\w$.])location\s*\.\s*(${LOCATION_MEMBER})\b`
+const WINDOW_LOCATION_PATTERN = new RegExp(`${WINDOW_DESTRUCTURING}|${WINDOW_LOCATION_ASSIGN}|${WINDOW_LOCATION_MEMBER}`, 'gu')
+const ALL_LOCATION_PATTERN = new RegExp(`${WINDOW_DESTRUCTURING}|${WINDOW_LOCATION_ASSIGN}|${WINDOW_LOCATION_MEMBER}|${BARE_LOCATION_ASSIGN}|${BARE_LOCATION_MEMBER}`, 'gu')
+
 function rewriteCodeSegment(segment: string, rewriteBareLocation: boolean): string {
-  const rewritten = segment
-    .replace(/(\b(?:var|let|const)\s*\{[^{}]*\blocation\b[^{}]*\}\s*=\s*)window\b/gu, '$1__dshGuestWindow')
-    .replace(/(?<![\w$.])window\s*\.\s*location\s*=(?!=)/gu, '__dshGuestLocation.href=')
-    .replace(/(?<![\w$.])window\s*\.\s*location\s*\.\s*(assign|replace|href|protocol|hostname|host|port|pathname|search|hash|origin|toString)\b/gu, '__dshGuestLocation.$1')
-  if (!rewriteBareLocation) return rewritten
-  return rewritten
-    .replace(/(?<![\w$.])location\s*=(?!=)/gu, '__dshGuestLocation.href=')
-    .replace(/(?<![\w$.])location\s*\.\s*(assign|replace|href|protocol|hostname|host|port|pathname|search|hash|origin|toString)\b/gu, '__dshGuestLocation.$1')
+  if (!LOCATION_REWRITE_HINT.test(segment)) return segment
+  return segment.replace(
+    rewriteBareLocation ? ALL_LOCATION_PATTERN : WINDOW_LOCATION_PATTERN,
+    (match, destructuring: string | undefined, windowMember: string | undefined, bareMember: string | undefined) => {
+      if (destructuring !== undefined) return destructuring + '__dshGuestWindow'
+      const member = windowMember ?? bareMember
+      return member === undefined ? '__dshGuestLocation.href=' : '__dshGuestLocation.' + member
+    },
+  )
 }
 
 /**
@@ -39,12 +51,11 @@ function mayShadowLocation(source: string): boolean {
 
 type ScanState = 'code' | 'string' | 'line-comment' | 'block-comment' | 'template' | 'regex'
 
-function regexAllowed(code: string, output: string): boolean {
-  const tail = (code.trimEnd() || output.trimEnd()).slice(-160)
-  if (tail === '') return true
-  if (/[(,=:\[!&|?;{}+\-*%^~<>]\s*$/u.test(tail)) return true
-  return /(?:^|[^\w$])(?:return|typeof|case|delete|void|throw|new|in|of|yield|await|else|do|=>)\s*$/u.test(tail)
-}
+const CODE_TOKEN_PATTERN = /['"`\/]/gu
+const CODE_INTERPOLATION_TOKEN_PATTERN = /['"`\/{}]/gu
+const REGEX_TOKEN_PATTERN = /[\\\[\]\/]/gu
+const TEMPLATE_TOKEN_PATTERN = /[\\`$]/gu
+const LINE_END_PATTERN = /[\r\n]/gu
 
 /**
  * Rewrite direct location uses outside string, comment, and template text.
@@ -55,136 +66,220 @@ function regexAllowed(code: string, output: string): boolean {
  * only loses rewrite coverage because source bytes always pass through unchanged.
  */
 export function rewriteJavaScriptNavigation(source: string): string {
-  let output = ''
-  let code = ''
+  if (!LOCATION_REWRITE_HINT.test(source)) return source
+  const parts: string[] = []
+  const rewriteBareLocation = !mayShadowLocation(source)
+  const interpolationDepths: number[] = []
   let state: ScanState = 'code'
   let quote = ''
-  let escaped = false
   let regexClass = false
-  const interpolationDepths: number[] = []
-  const rewriteBareLocation = !mayShadowLocation(source)
-  const flushCode = (): void => {
-    output += rewriteCodeSegment(code, rewriteBareLocation)
-    code = ''
+  let index = 0
+  let codeStart = 0
+  let plainStart = -1
+
+  const push = (text: string): void => {
+    if (text === '') return
+    parts.push(text)
   }
-  for (let index = 0; index < source.length; index += 1) {
-    const character = source[index]!
-    const next = source[index + 1]
+  const emitCode = (end: number): void => {
+    if (end <= codeStart) return
+    push(rewriteCodeSegment(source.slice(codeStart, end), rewriteBareLocation))
+    codeStart = end
+  }
+  const emitPlain = (end: number): void => {
+    if (plainStart >= 0 && end > plainStart) push(source.slice(plainStart, end))
+    plainStart = -1
+  }
+  const enterPlain = (nextState: ScanState, at: number): void => {
+    emitCode(at)
+    state = nextState
+    plainStart = at
+  }
+  const enterCode = (at: number): void => {
+    state = 'code'
+    codeStart = at
+  }
+  const slashIsRegex = (at: number): boolean => {
+    // Raw lexical context is sufficient for this heuristic: string/comment bytes are not operators
+    // merely because they contain punctuation, and a miss only loses rewrite coverage.
+    const context = source.slice(Math.max(0, at - 160), at)
+    if (context.trimEnd() === '') return true
+    if (/[(,=:\[!&|?;{}+\-*%^~<>]\s*$/u.test(context)) return true
+    return /(?:^|[^\w$])(?:return|typeof|case|delete|void|throw|new|in|of|yield|await|else|do|=>)\s*$/u.test(context)
+  }
+  const nextOf = (pattern: RegExp, from: number): number => {
+    pattern.lastIndex = from
+    const match = pattern.exec(source)
+    return match === null ? -1 : match.index
+  }
+  const nextQuoteOrEscape = (from: number): { at: number, character: string } | undefined => {
+    // Never probe for an absent escape with an unbounded indexOf: on a bundle with no later
+    // backslash it scans to EOF for every string and makes rewriting quadratic.
+    let cursor = from
+    while (cursor < source.length) {
+      const close = source.indexOf(quote, cursor)
+      if (close === -1) return undefined
+      for (let at = cursor; at < close; at += 1) {
+        if (source[at] === '\\') return { at, character: '\\' }
+      }
+      return { at: close, character: quote }
+    }
+    return undefined
+  }
+
+  while (index < source.length) {
     if (state === 'code') {
-      const interpolationDepth = interpolationDepths[interpolationDepths.length - 1]
-      if (character === '}' && interpolationDepth !== undefined) {
-        if (interpolationDepth === 1) {
-          flushCode()
-          interpolationDepths.pop()
-          output += character
-          state = 'template'
-          escaped = false
-        } else {
-          interpolationDepths[interpolationDepths.length - 1] = interpolationDepth - 1
-          code += character
-        }
-        continue
+      const active = interpolationDepths.length > 0
+      const at = nextOf(active ? CODE_INTERPOLATION_TOKEN_PATTERN : CODE_TOKEN_PATTERN, index)
+      if (at === -1) {
+        index = source.length
+        break
       }
-      if (character === '{' && interpolationDepth !== undefined) {
-        interpolationDepths[interpolationDepths.length - 1] = interpolationDepth + 1
-        code += character
-        continue
-      }
+      const character = source[at]!
+      const next = source[at + 1]
       if (character === '"' || character === "'" || character === '`') {
-        flushCode()
-        state = character === '`' ? 'template' : 'string'
         quote = character
-        escaped = false
-        output += character
-      } else if (character === '/' && next === '/') {
-        flushCode()
-        state = 'line-comment'
-        output += '//'
-        index += 1
-      } else if (character === '/' && next === '*') {
-        flushCode()
-        state = 'block-comment'
-        output += '/*'
-        index += 1
-      } else if (character === '/' && regexAllowed(code, output)) {
-        flushCode()
-        state = 'regex'
-        escaped = false
+        enterPlain(character === '`' ? 'template' : 'string', at)
+        index = at + 1
+        continue
+      }
+      if (character === '/' && next === '/') {
+        enterPlain('line-comment', at)
+        index = at + 2
+        continue
+      }
+      if (character === '/' && next === '*') {
+        enterPlain('block-comment', at)
+        index = at + 2
+        continue
+      }
+      if (character === '/' && slashIsRegex(at)) {
         regexClass = false
-        output += character
-      } else code += character
+        enterPlain('regex', at)
+        index = at + 1
+        continue
+      }
+      if (active && character === '{') {
+        interpolationDepths[interpolationDepths.length - 1] = interpolationDepths[interpolationDepths.length - 1]! + 1
+        index = at + 1
+        continue
+      }
+      if (active && character === '}') {
+        const depth = interpolationDepths[interpolationDepths.length - 1]!
+        if (depth === 1) {
+          emitCode(at)
+          interpolationDepths.pop()
+          state = 'template'
+          plainStart = at
+        } else {
+          interpolationDepths[interpolationDepths.length - 1] = depth - 1
+        }
+        index = at + 1
+        continue
+      }
+      index = at + 1
       continue
     }
-    if (state === 'regex') {
-      output += character
-      if (escaped) {
-        escaped = false
+
+    if ((state as ScanState) === 'string') {
+      const hit = nextQuoteOrEscape(index)
+      if (hit === undefined) {
+        index = source.length
+        break
+      }
+      if (hit.character === '\\') {
+        index = Math.min(source.length, hit.at + 2)
         continue
       }
+      index = hit.at + 1
+      emitPlain(index)
+      enterCode(index)
+      continue
+    }
+
+    if ((state as ScanState) === 'regex') {
+      const at = nextOf(REGEX_TOKEN_PATTERN, index)
+      if (at === -1) {
+        index = source.length
+        break
+      }
+      const character = source[at]!
       if (character === '\\') {
-        escaped = true
+        index = Math.min(source.length, at + 2)
         continue
       }
       if (character === '[') {
         regexClass = true
+        index = at + 1
         continue
       }
       if (character === ']') {
         regexClass = false
+        index = at + 1
         continue
       }
-      if (character === '/' && !regexClass) state = 'code'
+      if (!regexClass) {
+        index = at + 1
+        emitPlain(index)
+        enterCode(index)
+      } else index = at + 1
       continue
     }
-    if (state === 'template') {
-      if (escaped) {
-        output += character
-        escaped = false
-        continue
+
+    if ((state as ScanState) === 'template') {
+      const at = nextOf(TEMPLATE_TOKEN_PATTERN, index)
+      if (at === -1) {
+        index = source.length
+        break
       }
+      const character = source[at]!
       if (character === '\\') {
-        output += character
-        escaped = true
+        index = Math.min(source.length, at + 2)
         continue
       }
       if (character === '`') {
-        output += character
-        state = 'code'
+        index = at + 1
+        emitPlain(index)
+        enterCode(index)
         continue
       }
-      if (character === '$' && next === '{') {
-        output += '${'
-        index += 1
+      if (character === '$' && source[at + 1] === '{') {
+        index = at + 2
+        emitPlain(index)
         interpolationDepths.push(1)
-        state = 'code'
+        enterCode(index)
         continue
       }
-      output += character
+      index = at + 1
       continue
     }
-    output += character
-    if (state === 'line-comment') {
-      if (character === '\n' || character === '\r') state = 'code'
-      continue
-    }
-    if (state === 'block-comment') {
-      if (character === '*' && next === '/') {
-        output += '/'
-        index += 1
-        state = 'code'
+
+    if ((state as ScanState) === 'line-comment') {
+      const at = nextOf(LINE_END_PATTERN, index)
+      if (at === -1) {
+        index = source.length
+        break
       }
+      index = at + 1
+      emitPlain(index)
+      enterCode(index)
       continue
     }
-    if (escaped) {
-      escaped = false
+
+    if ((state as ScanState) === 'block-comment') {
+      const at = source.indexOf('*/', index)
+      if (at === -1) {
+        index = source.length
+        break
+      }
+      index = at + 2
+      emitPlain(index)
+      enterCode(index)
       continue
     }
-    if (character === '\\') {
-      escaped = true
-      continue
-    }
-    if (state === 'string' && character === quote) state = 'code'
   }
-  flushCode()
-  return output
+
+  if (plainStart >= 0) emitPlain(source.length)
+  if (state === 'code') emitCode(source.length)
+  return parts.join('')
 }

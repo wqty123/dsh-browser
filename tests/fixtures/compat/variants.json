@@ -404,6 +404,10 @@
         "webPanel.panel": "available",
         "webPanel.panel-navigation": "available",
         "webPanel.reference-service": "available",
+        "webPanel.cdp": "available",
+        "webPanel.liveSnapshot": "available",
+        "webPanel.interaction": "available",
+        "webPanel.referenceCapture": "available",
         "webPanel.visible-controllable-carrier": "available"
       }
     },
@@ -430,18 +434,12 @@
         "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
-      "summary": {"available":10,"degraded":0,"unavailable":16,"unknown":0},
+      "summary": {"available":16,"degraded":0,"unavailable":10,"unknown":0},
       "decisionChanges": {
-        "browser.navigate": "unavailable:carrier-capability-unavailable",
-        "browser.observe": "unavailable:carrier-capability-unavailable",
         "browser.screenshot": "unavailable:carrier-capability-unavailable",
-        "browser.interaction": "unavailable:carrier-capability-unavailable",
-        "browser.executionEngine": "unavailable:carrier-capability-unavailable",
         "browser.download": "unavailable:carrier-capability-unavailable",
         "browser.auth": "unavailable:carrier-capability-unavailable",
         "browser.tabs": "unavailable:carrier-capability-unavailable",
-        "browser.session": "unavailable:carrier-capability-unavailable",
-        "reference.capture": "unavailable:carrier-capability-unavailable",
         "sidebar.acquire": "unavailable:native-sidebar-host-not-applicable",
         "sidebar.nativeViews": "unavailable:native-sidebar-host-not-applicable",
         "sidebar.childTabs": "unavailable:native-sidebar-host-not-applicable",
@@ -466,6 +464,10 @@
         "webPanel.panel": "available",
         "webPanel.panel-navigation": "available",
         "webPanel.reference-service": "available",
+        "webPanel.cdp": "available",
+        "webPanel.liveSnapshot": "available",
+        "webPanel.interaction": "available",
+        "webPanel.referenceCapture": "available",
         "webPanel.visible-controllable-carrier": "available",
         "chrome.cdp": "unavailable",
         "chrome.liveSnapshot": "unavailable",
@@ -537,6 +539,10 @@
         "webPanel.panel": "unavailable",
         "webPanel.panel-navigation": "unavailable",
         "webPanel.reference-service": "unavailable",
+        "webPanel.cdp": "unavailable",
+        "webPanel.liveSnapshot": "unavailable",
+        "webPanel.interaction": "unavailable",
+        "webPanel.referenceCapture": "unavailable",
         "webPanel.visible-controllable-carrier": "unavailable"
       }
     },

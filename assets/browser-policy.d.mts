@@ -66,6 +66,7 @@ export const HOST_PATCH_ROUTE: string
 export const AUTOMATIC_MAINTENANCE_ROUTE: string
 export const TAKEOVER_ROUTE: string
 export const WEB_SOURCE_ROUTE: string
+export const WEB_PANEL_AUTOMATION_ROUTE: string;
 export const WEB_BROWSER_SANDBOX: string
 export const RELAXED_BROWSER_SANDBOX: string
 export const COMPAT_REPORT_ROUTE: string
