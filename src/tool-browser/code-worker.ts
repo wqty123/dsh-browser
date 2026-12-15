@@ -689,12 +689,11 @@ const helpers = {
   refresh: () => text('navigate', { action: 'refresh' }),
   read: async (opts: Record<string, unknown> = {}) => {
     const maxChars = Math.max(200, Math.min(Number(opts.maxChars ?? 20000), 50000))
-    const out = await value('content', { format: 'markdown', maxChars: 20000, ...opts }) as { content?: string; truncated?: boolean; artifactPath?: string }
-    if (typeof out.artifactPath === 'string') {
-      const artifact = await value('read_artifact', { path: out.artifactPath, maxChars }) as { content?: string; truncated?: boolean; nextOffsetChars?: number }
-      return (artifact.content ?? '') + (artifact.truncated === true ? `\n[truncated; continue with read_artifact path=${JSON.stringify(out.artifactPath)} offsetChars=${String(artifact.nextOffsetChars ?? maxChars)}]` : '')
-    }
-    return (out.content ?? '') + (out.truncated === true ? '\n[truncated; pass selector or maxChars]' : '')
+    const out = await value('content', { format: 'markdown', maxChars, ...opts }) as { content?: string; truncated?: boolean; artifactPath?: string }
+    const suffix = typeof out.artifactPath === 'string'
+      ? `\n[full content written to ${out.artifactPath}]`
+      : out.truncated === true ? '\n[truncated; pass selector or maxChars]' : ''
+    return (out.content ?? '') + suffix
   },
   snapshot: (opts: Record<string, unknown> = {}) => text('snapshot', opts),
   find: (needle: string, opts: Record<string, unknown> = {}) => text('find', { text: needle, ...opts }),
@@ -741,7 +740,7 @@ function describe(error: unknown): string {
   if (/\bpage is not defined\b/.test(message)) guidance.push('This runtime has no page object. Read the page with evaluate_page("...page JavaScript...") and inspect location with page_info().')
   if (/\bbrowser is not defined\b/.test(message)) guidance.push('This runtime has no browser object. Use the explicit helpers: open_url, new_tab, list_tabs, with_tab, evaluate_page, click, type, snapshot.')
   if (/\bwindow is not defined\b/.test(message)) guidance.push('window exists only inside the string passed to evaluate_page; the host cell itself has no DOM window.')
-  if (/script\.replace is not a function|expects the page JavaScript as a string/.test(message)) guidance.push('evaluate_page/js expects a string. Pass evaluate_page("document.title"), not evaluate_page(() => document.title).')
+  if (/script\.replace is not defined|expects the page JavaScript as a string/.test(message)) guidance.push('evaluate_page/js expects a string. Pass evaluate_page("document.title"), not evaluate_page(() => document.title).')
   return guidance.length === 0 ? head : `${head}\nGuidance: ${guidance.join(' ')}`
 }
 

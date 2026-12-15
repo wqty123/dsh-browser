@@ -138,7 +138,6 @@ export const LOAD_TOOL = 'dsh_browser_load_tools'
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot',
   'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_find',
-  'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact',
   'dsh_browser_request_takeover', 'dsh_browser_help',
 ])
 
@@ -151,6 +150,7 @@ export const TOOL_GROUPS: Readonly<Record<string, readonly string[]>> = {
   interaction: ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_key', 'dsh_browser_scroll', 'dsh_browser_get_value', 'dsh_browser_hover', 'dsh_browser_pointer', 'dsh_browser_drag'],
   forms: ['dsh_browser_file_grant', 'dsh_browser_upload', 'dsh_browser_dialog', 'dsh_browser_checkout_evidence'],
   navigation: ['dsh_browser_navigate', 'dsh_browser_tabs', 'dsh_browser_download', 'dsh_browser_visited'],
+  fetch: ['dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch'],
   debug: ['dsh_browser_console', 'dsh_browser_network', 'dsh_browser_network_request', 'dsh_browser_wait_for_response', 'dsh_browser_data_sources', 'dsh_browser_fetch_json', 'dsh_browser_assert', 'dsh_browser_doctor', 'dsh_browser_challenge'],
   auth: ['dsh_browser_login_status', 'dsh_browser_fill_saved_login', 'dsh_browser_auth'],
   reference: ['dsh_browser_reference_capture', 'dsh_browser_reference_list', 'dsh_browser_reference_reveal'],
@@ -170,6 +170,7 @@ const TOOL_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
   interaction: 'click/input/form/pointer input',
   forms: 'uploads/dialogs/checkout evidence',
   navigation: 'navigation/tabs/downloads',
+  fetch: 'direct public HTTP fetch (single/batch)',
   debug: 'console/network/assertions',
   auth: 'sign-in status/saved login/session cookies',
   reference: 'page text/image citation capsules',
@@ -183,10 +184,10 @@ const TOOL_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
  * description, runtime CHALLENGE banners, and SKILL.md so unrelated conversations do not pay for
  * a long global manual or inherit cross-plugin behavior rules.
  */
-const CORE_PROMPT = 'Use dsh_browser_snapshot or dsh_browser_a11y refs in dsh_browser_do; after actions reuse state.refs. Use dsh_browser_web_fetch for public URLs without login state. Use dsh_browser_code only when deterministic tools fail (help topic=code). Write partial artifacts early as evidence, not deliverables. Load extras with dsh_browser_load_tools; follow CHALLENGE banners.'
+const CORE_PROMPT = 'Use DSH search/fetch first; use dsh_browser_* for live pages or login. Use snapshot/a11y refs in dsh_browser_do; reuse state.refs. Use dsh_browser_code only when deterministic tools fail. Load extras via dsh_browser_load_tools; follow CHALLENGE banners.'
 
 /** Minimal static routing hint for the `tools` surface. */
-const TOOLS_PROMPT = 'Use dsh_browser_* tools to drive the built-in browser (per-task isolated sessions). Prefer dsh_browser_a11y or dsh_browser_snapshot to locate targets, dsh_browser_input for forms, dsh_browser_scrape for lists, dsh_browser_do for multi-step runs, and dsh_browser_assert or dsh_browser_console/network to verify; use returned state.refs before re-observing after actions; follow any CHALLENGE banner.'
+const TOOLS_PROMPT = 'Use DSH search/fetch first; use dsh_browser_* for live pages. Locate with a11y/snapshot, fill with dsh_browser_input, list with dsh_browser_scrape, batch with dsh_browser_do, verify with dsh_browser_assert/console/network; reuse state.refs; follow CHALLENGE banners.'
 
 /** Register all browser tools with `ctx.tools`. */
 export function apply(ctx: Context, config: Config = {}): void {
