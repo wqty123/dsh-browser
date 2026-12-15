@@ -640,7 +640,7 @@ export function webFetchTools(scope: ToolScope): ToolDefinition[] {
   }
   return [defineTool({
     name: 'dsh_browser_web_fetch',
-    description: 'GET a public URL without opening the browser or sending browser cookies (static pages, public APIs, docs). Prefer this over generic host fetch when you need workspace artifacts with hashes, JSON projection, byte ranges/cache, or controlled egress/proxy. Use dsh_browser_fetch_json instead when the request needs the page login state. GET only: it cannot submit or mutate. Use output=artifact for large payloads. Honors webFetchAllowPrivateNetwork, an operator webFetchProxyUrl, or the inherited system proxy. Failures return BROWSER_WEB_FETCH_* codes; range/cache/schema details live on the parameters.',
+    description: 'GET a public URL without opening the browser or sending cookies. Prefer over generic host fetch for artifact/hash evidence, JSON projection, range/cache, or controlled egress. Use dsh_browser_fetch_json when page login state is required. GET only; use output=artifact for large payloads. Honors private-network/proxy settings. Failures return BROWSER_WEB_FETCH_* codes; range/cache/schema details live on the parameters.',
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute http/https URL. Query values are redacted in receipts.' },
       format: { type: 'string', enum: ['auto', 'markdown', 'clean_html', 'text', 'json', 'bytes'], description: 'Output format (default auto: json APIs, markdown for HTML and embedded PDF text, text for text, bytes otherwise).' },
