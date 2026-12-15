@@ -1507,7 +1507,11 @@ var DesktopNativeViews = class {
 		try {
 			await this.installAutofill(native, autofill);
 		} catch (error) {
-			if (native.autofill === autofill) this.clearAutofill(native);
+			// A navigation can interrupt installation after Page.addScriptToEvaluateOnNewDocument
+			// has already succeeded. Keeping the armed state is what makes that partial install
+			// safe to retry: pre-commit emission still matches the token and is queued, while the
+			// next arm attempt completes the missing world/context evaluation instead of starting
+			// over with events silently dropped.
 			throw error;
 		}
 		return { armed: true, expiresAt: autofill.expiresAt };
@@ -1573,7 +1577,10 @@ var DesktopNativeViews = class {
 		try {
 			await this.installCredentialCapture(native, capture);
 		} catch (error) {
-			if (native.credentialCapture === capture) this.clearCredentialCapture(native);
+			// Installation is retryable and can be partially complete around a navigation: the
+			// persistent document script may already be installed even when the final in-context
+			// evaluation failed. Keep the armed state so those events still validate against the
+			// same token instead of being dropped before the caller's retry completes installation.
 			throw error;
 		}
 		return { armed: true, expiresAt: capture.expiresAt };

@@ -133,6 +133,29 @@ test('the profile route rejects reads and writes referable to a proxied guest do
   assert.equal(stripped.response.status, 403)
 })
 
+test('the profile route admits trusted desktop and electron-rs shell evidence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-autofill-profile-shell-'))
+  const open = () => openAutofillProfile(join(root, 'autofill-profile.json'))
+  for (const [name, headers] of [
+    ['desktop-origin', { origin: 'dsh-app://app', referer: '', 'sec-fetch-site': 'cross-site' }],
+    ['tauri-origin', { origin: 'http://tauri.localhost', referer: '', 'sec-fetch-site': 'same-origin' }],
+    ['ipc-referer', { origin: '', referer: 'http://ipc.localhost/settings', 'sec-fetch-site': 'same-origin' }],
+  ]) {
+    const attempt = exchange('POST', '/dsh-builtin-browser/autofill-profile', { entries: [{ kind: 'email', value: `${name}@example.test` }] }, headers)
+    await handleAutofillProfileRequest(attempt.request, attempt.response, open)
+    assert.equal(attempt.response.status, 200, name)
+  }
+  assert.equal(open().list('email').length, 3)
+  for (const [name, headers] of [
+    ['tauri-read-origin', { origin: 'http://tauri.localhost', referer: '', 'sec-fetch-site': 'same-origin' }],
+    ['ipc-read-referer', { origin: '', referer: 'http://ipc.localhost/settings', 'sec-fetch-site': 'same-origin' }],
+  ]) {
+    const attempt = exchange('GET', '/dsh-builtin-browser/autofill-profile?kind=email', undefined, headers)
+    await handleAutofillProfileRequest(attempt.request, attempt.response, open)
+    assert.equal(attempt.response.status, 200, name)
+  }
+})
+
 test('the profile route refuses non-loopback forwarded writes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-autofill-profile-remote-'))
   const open = () => openAutofillProfile(join(root, 'autofill-profile.json'))
@@ -157,7 +180,8 @@ test('the profile document is owner-readable JSON separate from vault metadata',
 test('agent tools never import or expose the autofill profile', async () => {
   const { readFileSync, readdirSync } = await import('node:fs')
   const { join } = await import('node:path')
-  const root = new URL('../src/tool-browser/', import.meta.url).pathname
+  const { fileURLToPath } = await import('node:url')
+  const root = fileURLToPath(new URL('../src/tool-browser/', import.meta.url))
   for (const file of readdirSync(root).filter(name => name.endsWith('.ts'))) {
     const source = readFileSync(join(root, file), 'utf8')
     assert.equal(source.includes('autofill-profile'), false, file)

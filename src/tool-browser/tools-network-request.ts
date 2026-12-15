@@ -89,7 +89,7 @@ export function networkRequestTools(scope: ToolScope): ToolDefinition[] {
         if (entry.responseHeadersSnippet !== undefined) parts.push(`response-headers: ${String(entry.responseHeadersSnippet)}`)
         if (entry.requestBodySnippet !== undefined) parts.push(`request-body: ${String(entry.requestBodySnippet)}`)
         if (entry.responseBodySnippet !== undefined) parts.push(`response-body: ${String(entry.responseBodySnippet)}${entry.responseBodyTruncated === true ? ' …(truncated)' : ''}`)
-        if (entry.artifactPath !== undefined) parts.push(`artifact: ${String(entry.artifactPath)} (${String(entry.artifactBytes)} bytes; read windows with dsh_browser_read_artifact${typeof entry.omittedChars === 'number' ? `, ${String(entry.omittedChars)} chars omitted inline` : ''})`)
+        if (entry.artifactPath !== undefined) parts.push(`artifact: ${String(entry.artifactPath)} (${String(entry.artifactBytes)} bytes; read with host file tools${typeof entry.omittedChars === 'number' ? `, ${String(entry.omittedChars)} chars omitted inline` : ''})`)
         if (entry.bodyEvidence === undefined && entry.requestBodySnippet === undefined && entry.responseBodySnippet === undefined) parts.push('bodies: not captured; call dsh_browser_network with captureBodies:true before the request, then retry the action')
         return [{ type: 'text', text: parts.join('\n') }]
       },

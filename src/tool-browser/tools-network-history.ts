@@ -125,7 +125,7 @@ function rowLine(row: ProbeRow, waterfall: boolean): string {
 /** Render network rows in compact rows or HAR-like JSON. */
 export function renderNetworkRows(args: Record<string, unknown>, value: Record<string, unknown>): Array<{ type: 'text'; text: string }> {
   const rows = value.entries as ProbeRow[]
-  const artifactNote = typeof value.artifactPath === 'string' ? `full network artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read windows with dsh_browser_read_artifact` : ''
+  const artifactNote = typeof value.artifactPath === 'string' ? `full network artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read with host file tools` : ''
   const artifactLine = artifactNote === '' ? '' : `\n(${artifactNote})`
   if (args.format === 'har') {
     const entries = rows.map(row => {

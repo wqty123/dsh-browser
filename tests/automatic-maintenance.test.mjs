@@ -55,8 +55,31 @@ test('the Tauri quit helper verifies the exact process and stays inside File > Q
   for (const label of ['\\u6587\\u4ef6', '\\u9000\\u51fa', 'File', 'Quit']) assert.ok(script.includes(label), label)
   assert.match(script, /ControlType\]::Button/)
   assert.match(script, /ControlType\]::MenuItem/)
+  assert.match(script, /ControlType\]::Hyperlink/)
+  assert.match(script, /ControlType\]::Custom/)
+  assert.match(script, /ConvertTo-MenuLabel/)
+  assert.match(script, /Ctrl\|Control\|Alt\|Shift/)
+  assert.match(script, /TreeScope\]::Children, \[Windows\.Automation\.Condition\]::TrueCondition/)
+  assert.match(script, /Read-TrustedProcessIds/)
+  assert.match(script, /ParentProcessId/)
+  assert.match(script, /Request-AccessibilityTree/)
+  assert.match(script, /SendMessageTimeout/)
+  assert.match(script, /0x003D/)
+  assert.match(script, /Invoke-MouseClick/)
+  assert.match(script, /mouse_event/)
+  assert.match(script, /\$down -ge 0 -and \$down -le 600/)
   assert.match(script, /BoundingRectangle/)
+  assert.doesNotMatch(script, /LegacyIAccessiblePattern/)
   assert.doesNotMatch(script, /taskkill|Stop-Process/)
+})
+
+test('the Windows GUI restart is not spawned with windowsHide', () => {
+  // Node's windowsHide suppresses an Electron GUI's initial window too, not only a console.
+  // The maintenance worker stays hidden through its broker; the user-facing relaunch must be normal.
+  const source = readFileSync(new URL('../src/browser-electron/automatic-maintenance.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /windowsHide:\s*true/)
+  assert.match(source, /spawn\(plan\.launcher as string, \[\], \{ cwd: plan\.root, env: environment, stdio: 'ignore', detached: true \}\)/)
+  assert.match(source, /spawn\(desktopPaths\(plan\.root\)\.executable, \[\], \{ cwd: plan\.root, env: environment, stdio: 'ignore', detached: true \}\)/)
 })
 
 test('a complete empty process snapshot permits maintenance without waiting', async () => {

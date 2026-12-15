@@ -898,7 +898,8 @@ async function runWorker(path: string): Promise<void> {
             if (upper === 'ELECTRON_RUN_AS_NODE' || upper === 'ELECTRON_NO_ASAR' || upper.startsWith('DSH_BRIDGE_')) delete environment[key]
           }
           await new Promise<void>((resolve, reject) => {
-            const child = spawn(plan.launcher as string, [], { cwd: plan.root, env: environment, stdio: 'ignore', windowsHide: true, detached: true })
+            // windowsHide also suppresses an Electron GUI's initial window on Windows.
+            const child = spawn(plan.launcher as string, [], { cwd: plan.root, env: environment, stdio: 'ignore', detached: true })
             child.once('error', reject)
             child.once('spawn', () => { child.unref(); resolve() })
           })
@@ -914,7 +915,7 @@ async function runWorker(path: string): Promise<void> {
           }
         }
         return await new Promise<number>((resolve, reject) => {
-          const child = spawn(desktopPaths(plan.root).executable, [], { cwd: plan.root, env: environment, stdio: 'ignore', windowsHide: true, detached: true })
+          const child = spawn(desktopPaths(plan.root).executable, [], { cwd: plan.root, env: environment, stdio: 'ignore', detached: true })
           child.once('error', reject)
           child.once('spawn', () => { child.unref(); resolve(child.pid as number) })
         })

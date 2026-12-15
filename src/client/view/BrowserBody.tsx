@@ -256,6 +256,7 @@ function useNativeCredentialCapture(owner: string, pageId: string | undefined): 
     let polling = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let armedAt = 0
+    let failures = 0
     const arm = async (): Promise<void> => {
       await views.command(pageId, 'DshBrowser.armCredentialCapture', { maxWaitMs: 600_000 })
       if (stopped) {
@@ -278,9 +279,14 @@ function useNativeCredentialCapture(owner: string, pageId: string | undefined): 
             publishCredentialCandidate({ owner, pageId, url: value.url, username: value.username.trim(), password: value.password })
           }
         }
+        failures = 0
         if (!stopped) timer = setTimeout(() => { void tick() }, 1_000)
       } catch {
-        stopped = true
+        // Navigation briefly makes the native command surface unavailable. That race must not
+        // retire the pump: the isolated world keeps emitting into the native queue even while
+        // one poll fails, so back off and resume instead of permanently stopping here.
+        failures += 1
+        if (!stopped) timer = setTimeout(() => { void tick() }, Math.min(5_000, 1_000 * failures))
       } finally {
         polling = false
       }
@@ -314,6 +320,7 @@ function useNativeAutofill(owner: string, pageId: string | undefined, url: strin
     let polling = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let armedAt = 0
+    let failures = 0
     const token = randomToken()
     const source = autofillInpageScript({ transport: 'binding', token, capture: 'partial' })
     let contextId: number | undefined
@@ -345,9 +352,14 @@ function useNativeAutofill(owner: string, pageId: string | undefined, url: strin
             await handleAutofillMessage({ owner, pageId, url: urlRef.current, token, deliver }, autofillEvent).catch(() => {})
           }
         }
+        failures = 0
         if (!stopped) timer = setTimeout(() => { void tick() }, 500)
       } catch {
-        stopped = true
+        // The native view can reject commands for a few hundred milliseconds around a
+        // navigation commit. Keep the pump alive with bounded backoff; stopping here strands
+        // every binding event that the still-installed isolated world continues to emit.
+        failures += 1
+        if (!stopped) timer = setTimeout(() => { void tick() }, Math.min(5_000, 500 * (failures + 1)))
       } finally {
         polling = false
       }

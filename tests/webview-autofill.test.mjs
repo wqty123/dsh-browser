@@ -35,17 +35,25 @@ function guestFixture(id = 7) {
   return { contents, sent }
 }
 
-function shellFixture() {
+function shellFixture({ registered = true, type = 'window', url = 'dsh-app://app/' } = {}) {
   const scripts = []
+  const probes = []
   const outbox = []
   return {
     scripts,
+    probes,
     outbox,
     shell: {
       isDestroyed: () => false,
+      getType: () => type,
+      getURL: () => url,
       on: () => {},
       off: () => {},
       executeJavaScript: async script => {
+        if (script.includes('__dshBrowserWebviewAutofillPages')) {
+          probes.push(script)
+          return registered
+        }
         scripts.push(script)
         return outbox.shift() ?? []
       },
@@ -132,6 +140,49 @@ test('isolated-world autofill events cross into chrome and replies return withou
   assert.equal(delivered.params.contextId, 42)
   assert.match(delivered.params.expression, /secret-password/)
   assert.match(delivered.params.expression, /\\"kind\\":\\"fill\\"/)
+})
+
+test('the chrome target is the trusted window that registered the exact guest listener', async () => {
+  const { contents } = guestFixture()
+  const fallback = shellFixture({ registered: false })
+  const panel = shellFixture({ registered: true })
+  const autofill = createWebviewAutofill({ resolveShell: () => fallback.shell, listContents: () => [contents, panel.shell] })
+  autofill.attach(contents)
+  contents.emit('dom-ready')
+  await settle()
+  const state = autofill._testing.guests.get('7')
+
+  contents.debugger.emit('message', {}, 'Runtime.bindingCalled', {
+    name: '__dshBrowserAutofill', executionContextId: 42,
+    payload: JSON.stringify({ token: state.token, kind: 'profile-record', entries: [{ kind: 'email', value: 'person@example.test' }] }),
+  })
+  await settle()
+
+  assert.equal(fallback.scripts.length, 0)
+  assert.equal(panel.scripts.length, 1)
+  assert.match(panel.scripts[0], /CustomEvent\("dsh\.browser\.webview-autofill"/)
+  assert.match(panel.probes[0] ?? '', /"7"|\\"7\\"/)
+})
+
+test('the chrome-target scan never trusts an untrusted guest window that registers itself', async () => {
+  const { contents } = guestFixture()
+  const fallback = shellFixture({ registered: false })
+  const malicious = shellFixture({ registered: true, type: 'window', url: 'https://evil.example/' })
+  const autofill = createWebviewAutofill({ resolveShell: () => fallback.shell, listContents: () => [malicious.shell] })
+  autofill.attach(contents)
+  contents.emit('dom-ready')
+  await settle()
+  const state = autofill._testing.guests.get('7')
+
+  contents.debugger.emit('message', {}, 'Runtime.bindingCalled', {
+    name: '__dshBrowserAutofill', executionContextId: 42,
+    payload: JSON.stringify({ token: state.token, kind: 'profile-record', entries: [{ kind: 'email', value: 'person@example.test' }] }),
+  })
+  await settle()
+
+  assert.equal(malicious.probes.length, 0)
+  assert.equal(malicious.scripts.length, 0)
+  assert.equal(fallback.scripts.length, 1)
 })
 
 test('a fill message without a recent trusted input gesture never reaches chrome', async () => {

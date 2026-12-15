@@ -24,7 +24,7 @@ import { codedError } from './errors.ts'
 import { workspaceFor } from './tools-web-fetch.ts'
 import { regexMatchesBounded } from './safe-regex.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { escalateHumanChallenge } from './challenge-escalation.ts'
 import { semanticFind } from './tools-find-semantic.ts'
@@ -95,7 +95,7 @@ function artifactDecision(output: unknown, renderedLength: number): boolean {
 function artifactNote(value: { artifactPath?: unknown; artifactBytes?: unknown; omittedElements?: unknown; omittedNodes?: unknown }): string {
   if (typeof value.artifactPath !== 'string') return ''
   const omitted = Number(value.omittedElements ?? value.omittedNodes ?? 0)
-  return `\n(full observation artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes${omitted > 0 ? `; ${omitted} rows omitted inline` : ''}; read windows with dsh_browser_read_artifact)`
+  return `\n(full observation artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes${omitted > 0 ? `; ${omitted} rows omitted inline` : ''}; read with host file tools)`
 }
 
 function formatFindHits(hits: Array<{ ref?: unknown; role?: unknown; name?: unknown; context?: unknown; x?: unknown; y?: unknown }>, truncated: boolean): string {
@@ -465,7 +465,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         // Compact, unlike the pretty-printed form this used to emit: two-space indentation
         // carries no information a model can use and cost 13.7% of a measured 39,559-character
         // result. The count leads so the caller can tell a short list from a capped one.
-        text: `${value.count} item(s)${typeof value.total === 'number' && value.total !== value.count ? ` of ${value.total}` : ''}${typeof value.scrollsPerformed === 'number' ? ` collected over ${value.scrollsPerformed} scroll(s)${value.reachedEnd === true ? ' (list end reached)' : ''}, ${String(value.deduplicatedCount ?? 0)} duplicate(s) dropped` : ''}:\n${JSON.stringify(value.items)}${typeof value.omittedItems === 'number' && value.omittedItems > 0 ? `\n(${value.omittedItems} item(s) omitted inline)` : ''}${typeof value.artifactPath === 'string' ? `\n(full extraction artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read windows with dsh_browser_read_artifact)` : ''}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
+        text: `${value.count} item(s)${typeof value.total === 'number' && value.total !== value.count ? ` of ${value.total}` : ''}${typeof value.scrollsPerformed === 'number' ? ` collected over ${value.scrollsPerformed} scroll(s)${value.reachedEnd === true ? ' (list end reached)' : ''}, ${String(value.deduplicatedCount ?? 0)} duplicate(s) dropped` : ''}:\n${JSON.stringify(value.items)}${typeof value.omittedItems === 'number' && value.omittedItems > 0 ? `\n(${value.omittedItems} item(s) omitted inline)` : ''}${typeof value.artifactPath === 'string' ? `\n(full extraction artifact: ${value.artifactPath}, ${String(value.artifactBytes ?? 0)} bytes; read with host file tools)` : ''}${value.validation !== undefined ? `\nvalidation: ${(value.validation as { complete?: boolean }).complete === true ? 'complete' : 'incomplete'} ${JSON.stringify((value.validation as { coverage?: unknown }).coverage)}${JSON.stringify((value.validation as { errors?: unknown[] }).errors ?? [])}` : ''}`,
       }],
     },
     timeoutMs,
@@ -510,57 +510,6 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const artifact = await writeObservationArtifact(ctx, exec, 'scrape', JSON.stringify({ count: result.count, total: result.total ?? result.count, items, validation }, null, 2))
       const inlineItems = items.slice(0, 20)
       return { ...base, items: inlineItems as never, ...artifact, omittedItems: Math.max(0, items.length - inlineItems.length) }
-    },
-  }))
-
-  tools.push(defineTool({
-    name: 'dsh_browser_read_artifact',
-    description: 'Read a window of a text artifact previously written inside this task workspace, using offsetChars/maxChars instead of loading the whole file. Use after snapshot/a11y/content/scrape/network/fetch returns an artifactPath when the inline preview was truncated. This is for text, markdown, JSON, HAR-like or captured body artifacts; it does not execute artifact contents.',
-    parameters: {
-      path: { type: 'string', required: true, description: 'Artifact path returned by a browser tool, absolute inside the task workspace or relative to it.' },
-      offsetChars: { type: 'number', description: '0-based character offset into the artifact (default 0).' },
-      maxChars: { type: 'number', description: 'Window size in characters (default 12000, max 50000).' },
-    },
-    output: {
-      schema: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          path: { type: 'string', required: true }, offsetChars: { type: 'number', required: true }, totalChars: { type: 'number', required: true },
-          content: { type: 'string', required: true }, truncated: { type: 'boolean', required: true }, nextOffsetChars: { type: 'number' },
-        },
-      },
-      render: (_args, value) => [{ type: 'text', text: `${String(value.content)}${value.truncated === true ? `
-(artifact window truncated at ${String(value.offsetChars)}+${String(value.content.length)} of ${String(value.totalChars)} chars; continue with offsetChars=${String(value.nextOffsetChars)})` : ''}` }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => true,
-    async execute(args, exec) {
-      assertAllowed(state, 'dsh_browser_read_artifact', taskKey(exec))
-      const workspaceInput = resolve(await workspaceFor(ctx, exec))
-      const workspace = await realpath(workspaceInput)
-      const raw = String(args.path ?? '')
-      if (raw === '') throw codedError('dsh_browser_read_artifact:invalid_path: path is empty', 'BROWSER_ARTIFACT_PATH_INVALID', 'invalid_path')
-      const resolved = resolve(raw.startsWith('/') ? raw : join(workspace, raw))
-      if (resolved !== workspace && !resolved.startsWith(workspace + sep) && resolved !== workspaceInput && !resolved.startsWith(workspaceInput + sep)) {
-        throw codedError('dsh_browser_read_artifact:path_outside_workspace: artifact path must stay inside the task workspace', 'BROWSER_ARTIFACT_PATH_OUTSIDE_WORKSPACE', 'path_outside_workspace')
-      }
-      const offset = Math.max(0, Math.floor(Number(args.offsetChars ?? 0)))
-      const limit = Math.max(200, Math.min(Math.floor(Number(args.maxChars ?? 12_000)), 50_000))
-      let realTarget = ''
-      try { realTarget = await realpath(resolved) } catch { realTarget = '' }
-      if (realTarget === '' || (realTarget !== workspace && !realTarget.startsWith(workspace + sep))) {
-        throw codedError('dsh_browser_read_artifact:path_outside_workspace: artifact path must stay inside the task workspace', 'BROWSER_ARTIFACT_PATH_OUTSIDE_WORKSPACE', 'path_outside_workspace')
-      }
-      let text = ''
-      try { text = await readFile(realTarget, 'utf8') } catch (error) {
-        throw codedError(`dsh_browser_read_artifact:invalid_file: cannot read artifact (${error instanceof Error ? error.message : String(error)})`, 'BROWSER_ARTIFACT_READ_FAILED', 'invalid_file')
-      }
-      const content = text.slice(offset, offset + limit)
-      const next = offset + content.length
-      return {
-        path: resolved, offsetChars: offset, totalChars: text.length, content,
-        truncated: next < text.length, ...next < text.length ? { nextOffsetChars: next } : {},
-      }
     },
   }))
 

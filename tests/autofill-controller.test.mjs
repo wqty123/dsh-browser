@@ -18,7 +18,7 @@ test('sidebar profile queries, records and deletes through the isolated profile 
   const calls = []
   const originalFetch = globalThis.fetch
   globalThis.fetch = async (url, options = {}) => {
-    calls.push({ url: String(url), method: options.method ?? 'GET', body: options.body })
+    calls.push({ url: String(url), method: options.method ?? 'GET', body: options.body, credentials: options.credentials })
     return {
       ok: true,
       json: async () => ({ ok: true, entries: [{ id: 'one', value: 'person@example.test' }] }),
@@ -30,16 +30,19 @@ test('sidebar profile queries, records and deletes through the isolated profile 
 
   await handleAutofillMessage(ctx, { token: 'token', kind: 'query', context: 'profile', profileKind: 'email', requestId: 7 })
   assert.equal(calls[0].url, `${AUTOFILL_PROFILE_ROUTE}?kind=email`)
+  assert.equal(calls[0].credentials, 'include')
   assert.deepEqual(deliveries[0], { token: 'token', kind: 'profile', requestId: 7, entries: [{ id: 'one', value: 'person@example.test' }] })
 
   await handleAutofillMessage(ctx, { token: 'token', kind: 'profile-record', entries: [{ kind: 'email', value: 'person@example.test' }] })
   assert.equal(calls[1].method, 'POST')
   assert.equal(calls[1].url, AUTOFILL_PROFILE_ROUTE)
+  assert.equal(calls[1].credentials, 'include')
   assert.deepEqual(JSON.parse(calls[1].body), { entries: [{ kind: 'email', value: 'person@example.test' }] })
 
   await handleAutofillMessage(ctx, { token: 'token', kind: 'profile-delete', id: 'a b' })
   assert.equal(calls[2].method, 'DELETE')
   assert.equal(calls[2].url, `${AUTOFILL_PROFILE_ROUTE}?id=a%20b`)
+  assert.equal(calls[2].credentials, 'include')
 })
 
 test('sidebar profile messages ignore unsupported field kinds', async t => {
