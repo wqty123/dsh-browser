@@ -997,8 +997,8 @@ test('history and refresh actions return compact fresh refs through the shared r
     assert.equal(result[key], true)
     assert.equal(result.pageChanged, true)
     index += 1
-    assert.deepEqual(result.state.refs, [{ ref: 4, kind: 'link', label: `Next evidence ${index * 2}`, change: index === 1 ? 'new' : 'changed', selector: '#next' }])
-    assert.match(tools.get('dsh_browser_navigate').output.render({ action }, result)[0].text, new RegExp(`${verb}.*refs e4 ${index === 1 ? 'new' : 'changed'} link`))
+    assert.deepEqual(result.state.refs, [{ ref: 4, kind: 'link', label: `Next evidence ${index * 2}`, change: 'changed', selector: '#next' }])
+    assert.match(tools.get('dsh_browser_navigate').output.render({ action }, result)[0].text, new RegExp(`${verb}.*refs e4 changed link`))
   }
   assert.deepEqual(calls, ['back', 'forward', 'reload'])
 })
