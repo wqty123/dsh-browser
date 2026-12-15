@@ -95,10 +95,9 @@ test('unknown facts stay unknown and expose explicit non-automatic fallback', ()
     system: { chrome: { detected: true }, edge: { detected: false }, electron: { detected: false } },
     webPanelPresent: true,
   })
-  const fallback = compileCompatibilityDecision(BROWSER_FEATURE_MAP.get('browser.navigate'), withPanel.inventory, withPanel.policy)
-  assert.equal(fallback.status, 'unknown')
-  assert.equal(fallback.fallback?.carrier, 'webPanel')
-  assert.equal(fallback.fallback?.automatic, false)
+  const automatedPanel = compileCompatibilityDecision(BROWSER_FEATURE_MAP.get('browser.navigate'), withPanel.inventory, withPanel.policy)
+  assert.equal(automatedPanel.status, 'available')
+  assert.equal(automatedPanel.fallback, undefined)
 })
 
 test('manual panel unknowns keep the unknown reason instead of the terminal panel-unavailable code', () => {

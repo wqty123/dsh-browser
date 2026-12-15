@@ -262,7 +262,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
         else panel.host.dispose()
       })
   }
-  const webPanelProvider = process.versions.electron === undefined
+  const webPanelProvider = process.versions.electron === undefined && runningTauriRuntime() === undefined
     ? new WebPanelProvider(webPanelAutomation, { snapshotMaxElements: config.snapshotMaxElements })
     : undefined
   const unregisterPanel = ctx.browser.registerPanelProvider(async () => {

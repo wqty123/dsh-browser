@@ -70,6 +70,7 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_NAVIGATION_CANCELLED', 'navigation-cancelled', 'compat.error.navigationCancelled'),
   entry('BROWSER_NAVIGATION_FAILED', 'navigation-failed', 'compat.error.navigationFailed', 'retry'),
   entry('BROWSER_NAVIGATION_SUPERSEDED', 'navigation-superseded', 'compat.error.navigationSuperseded'),
+  entry('BROWSER_URL_INVALID', 'url-invalid', 'compat.error.urlInvalid'),
   entry('BROWSER_NON_VISUAL_COORDINATES', 'non-visual-coordinates', 'compat.error.nonVisualCoordinates', 'report-compatibility'),
   entry('BROWSER_OWNER_UNKNOWN', 'owner-unknown', 'compat.error.ownerUnknown', 'retry'),
   entry('BROWSER_POINTER_INVALID', 'pointer-invalid', 'compat.error.pointerInvalid'),
