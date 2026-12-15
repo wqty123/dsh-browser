@@ -13,11 +13,11 @@
 function rewriteCodeSegment(segment: string, rewriteBareLocation: boolean): string {
   const rewritten = segment
     .replace(/(?<![\w$.])window\s*\.\s*location\s*=(?!=)/gu, '__dshGuestLocation.href=')
-    .replace(/(?<![\w$.])window\s*\.\s*location\s*\.\s*(assign|replace|href)\b/gu, '__dshGuestLocation.$1')
+    .replace(/(?<![\w$.])window\s*\.\s*location\s*\.\s*(assign|replace|href|protocol|hostname|host|port|pathname|search|hash|origin|toString)\b/gu, '__dshGuestLocation.$1')
   if (!rewriteBareLocation) return rewritten
   return rewritten
     .replace(/(?<![\w$.])location\s*=(?!=)/gu, '__dshGuestLocation.href=')
-    .replace(/(?<![\w$.])location\s*\.\s*(assign|replace|href)\b/gu, '__dshGuestLocation.$1')
+    .replace(/(?<![\w$.])location\s*\.\s*(assign|replace|href|protocol|hostname|host|port|pathname|search|hash|origin|toString)\b/gu, '__dshGuestLocation.$1')
 }
 
 /** Conservative lexical-binding guard: a local `location` must never be rewritten as the global object. */

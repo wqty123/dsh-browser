@@ -12,6 +12,15 @@ test('direct location navigation rewrites to the guest proxy facade', () => {
   assert.ok(!rewritten.includes('window.location'))
 })
 
+test('direct location identity reads use the logical upstream URL', () => {
+  const source = 'const endpoint = "https://" + window.location.host + "/visitor/genvisitor2"; const path = location.pathname + location.search; location.hash = "#next"'
+  const rewritten = rewriteJavaScriptNavigation(source)
+  assert.ok(rewritten.includes('__dshGuestLocation.host'))
+  assert.ok(rewritten.includes('__dshGuestLocation.pathname'))
+  assert.ok(rewritten.includes('__dshGuestLocation.search'))
+  assert.ok(rewritten.includes('__dshGuestLocation.hash = "#next"'))
+})
+
 test('string, comment, and template text is not rewritten', () => {
   const source = 'const s = "location.replace(x)"; // location.assign(x)\n/* window.location.href = x */ const t = `location.replace(x)`'
   assert.equal(rewriteJavaScriptNavigation(source), source)

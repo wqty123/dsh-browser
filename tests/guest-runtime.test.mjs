@@ -94,6 +94,16 @@ test('the rewritten location facade navigates back through the proxy', () => {
   assert.equal(replacements[0], guestPath('https://weibo.com/'))
   assert.equal(navigations[0], guestPath('https://ordinary.example/next'))
   assert.equal(navigations[1], guestPath('https://sudokukingdom.example/zh/'))
+  assert.equal(facade.protocol, 'https:')
+  assert.equal(facade.host, 'ordinary.example')
+  assert.equal(facade.hostname, 'ordinary.example')
+  assert.equal(facade.pathname, '/dir/page')
+  assert.equal(facade.origin, 'https://ordinary.example')
+  assert.equal(String(facade), 'https://ordinary.example/dir/page')
+  facade.search = '?a=1'
+  facade.hash = '#next'
+  assert.equal(navigations[2], guestPath('https://ordinary.example/dir/page?a=1'))
+  assert.equal(navigations[3], guestPath('https://ordinary.example/dir/page#next'))
 })
 
 test('a guaranteed-denied opaque-origin IndexedDB API is hidden so sites can use their fallbacks', () => {

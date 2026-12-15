@@ -79,7 +79,23 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   const locationFacade = {
     assign: value => location.assign(toProxy(value)),
     replace: value => location.replace(toProxy(value)),
+    toString: () => real,
   };
+  const realParts = () => new URL(real);
+  const navigatePart = (part, value) => {
+    const url = realParts();
+    url[part] = String(value);
+    location.assign(toProxy(url.href));
+  };
+  for (const part of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) {
+    Object.defineProperty(locationFacade, part, {
+      configurable: true,
+      enumerable: true,
+      get: () => realParts()[part],
+      set: value => navigatePart(part, value),
+    });
+  }
+  Object.defineProperty(locationFacade, 'origin', { configurable: true, enumerable: true, get: () => realParts().origin });
   Object.defineProperty(locationFacade, 'href', {
     configurable: true,
     enumerable: true,
@@ -87,7 +103,7 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     set: value => location.assign(toProxy(value)),
   });
   // Chromium's Location object is unforgeable, so proxied scripts are source-rewritten to use
-  // this facade for direct assign/replace/href navigation. The facade itself deliberately uses
+  // this facade for direct location reads and navigation. The facade itself deliberately uses
   // the native methods after converting the target back into the proxy.
   window.__dshGuestLocation = locationFacade;
   const policies = ['no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url'];
