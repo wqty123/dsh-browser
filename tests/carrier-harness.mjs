@@ -27,10 +27,15 @@ export function carrierHarness(t, { channel = 'sidebar', discover = async () => 
   mkdirSync(join(folder, 'dsh-builtin-browser-host'))
   let settings = { ...DEFAULT_SETTINGS, browser: { ...DEFAULT_SETTINGS.browser, channel } }
   t.mock.method(SettingsStore.prototype, 'get', () => settings)
-  t.mock.method(SettingsStore.prototype, 'update', patch => {
-    settings = { ...settings, browser: { ...settings.browser, ...patch.browser } }
+  const mergeSettings = patch => {
+    settings = {
+      ...settings,
+      ...patch.browser !== undefined ? { browser: { ...settings.browser, ...patch.browser } } : {},
+      ...patch.ui !== undefined ? { ui: { ...settings.ui, ...patch.ui } } : {},
+    }
     return settings
-  })
+  }
+  t.mock.method(SettingsStore.prototype, 'update', mergeSettings)
   t.mock.method(DesktopBridgeViewHost, 'discover', discover)
   const registered = [], warnings = [], disposers = []
   let current, handler, panelFactory
@@ -58,6 +63,7 @@ export function carrierHarness(t, { channel = 'sidebar', discover = async () => 
   return {
     get current() { return current }, registered, warnings,
     openPanel: () => panelFactory?.(),
+    patchSettings: mergeSettings,
     async choose(nextChannel, systemProfile) {
       const request = Readable.from([JSON.stringify({ browser: { channel: nextChannel, ...systemProfile ? { systemProfile } : {} } })])
       request.method = 'PUT'

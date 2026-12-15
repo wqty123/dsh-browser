@@ -16,6 +16,7 @@ import { blockRetryDelayMs, classifyBlock } from '../browser/anti-bot.ts'
 import type { GuestCookieJar } from './guest-cookie-jar.ts'
 import { localGuestCookies } from './guest-cookie-store.ts'
 import { rewriteCss } from './guest-css.ts'
+import { rewriteJavaScriptNavigation } from './guest-js.ts'
 import { GuestStorage, localGuestStorage } from './guest-storage.ts'
 import { captureBody, pipeCapturedBody, type CapturedBody } from './guest-body.ts'
 import { DocumentPolicyStripStream } from './guest-html-stream.ts'
@@ -267,6 +268,23 @@ function upstreamErrorCode(error: unknown): string | undefined {
       && typeof value.code === 'string' && UPSTREAM_ERROR_CODES.has(value.code)) return value.code
   }
   return undefined
+}
+
+const TRANSIENT_UPSTREAM_ERROR_CODES = new Set([
+  'ECONNRESET', 'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
+])
+
+function transientUpstreamError(error: unknown): boolean {
+  const code = upstreamErrorCode(error)
+  return code !== undefined && TRANSIENT_UPSTREAM_ERROR_CODES.has(code)
+}
+
+/** JavaScript responses whose direct location navigation can stay inside the proxy. */
+const JAVASCRIPT_TYPE = /(?:javascript|ecmascript)/iu
+
+function pauseBeforeUpstreamRetry(): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, 250))
 }
 
 /** Decode CSS bytes honoring BOM, Content-Type charset, and @charset; unknown encodings pass through untouched. */
@@ -699,7 +717,18 @@ export async function handleGuest(
       }
       body = Buffer.concat(chunks)
     }
-    upstream = await fetchTarget(target, { method, headers, body: body as BodyInit | undefined, redirect: 'manual' })
+    const load = (): Promise<Response> => fetchTarget(target, { method, headers, body: body as BodyInit | undefined, redirect: 'manual' })
+    try {
+      upstream = await load()
+    } catch (error) {
+      // A CDN edge that resets an idle pooled connection otherwise turns one CSS or script into
+      // an unstyled/unbuilt page even though the same GET usually succeeds immediately afterwards.
+      // Idempotent subresources get exactly one bounded retry; navigations keep their explicit
+      // retry page, and non-idempotent methods are never replayed.
+      if (!subRequest || (method !== 'GET' && method !== 'HEAD') || !transientUpstreamError(error)) throw error
+      await pauseBeforeUpstreamRetry()
+      upstream = await load()
+    }
     upstreamReceived = true
     cookieJar.setCookies(target, upstream.headers.getSetCookie?.() ?? [])
     // Anti-bot interception recognition plus one retry (the classifier is shared with in-page detection in
@@ -788,6 +817,23 @@ export async function handleGuest(
       out.set('content-type', 'text/css; charset=utf-8')
       writeHead(upstream.status, Object.fromEntries(out))
       response.end(css)
+      return
+    }
+    if (subRequest && JAVASCRIPT_TYPE.test(type) && !(upstream.status >= 300 && upstream.status < 400)) {
+      const scriptCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
+      if (scriptCapture.oversized) {
+        writeHead(upstream.status, Object.fromEntries(out))
+        await pipeCapturedBody(scriptCapture, response)
+        return
+      }
+      const bytes = Buffer.concat(scriptCapture.chunks)
+      // JavaScript is byte-rewritten as latin1 because every replacement is ASCII; non-ASCII
+      // source bytes pass through unchanged instead of being reinterpreted as UTF-8.
+      const rewritten = rewriteJavaScriptNavigation(bytes.toString('latin1'))
+      out.delete('etag')
+      out.delete('content-md5')
+      writeHead(upstream.status, Object.fromEntries(out))
+      response.end(Buffer.from(rewritten, 'latin1'))
       return
     }
     const htmlDocument = /^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)

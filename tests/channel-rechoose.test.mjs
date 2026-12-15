@@ -80,3 +80,15 @@ test('explicit browser modes outrank a composition sidebar and can switch back w
   assert.equal(h.current.constructor.name, 'SystemBrowserViewHost')
   assert.equal(supplied.disposed, false)
 })
+
+test('an installed-browser carrier reads the live quiet setting instead of forcing quiet forever', async t => {
+  const h = carrierHarness(t)
+  await h.choose('chrome', 'user')
+  assert.equal(h.current.constructor.name, 'PreferredBrowserViewHost')
+  const managed = h.current.fallback
+  assert.equal(managed.isQuiet(), false, 'the default shares windows with the person')
+  h.patchSettings({ ui: { quiet: true } })
+  assert.equal(managed.isQuiet(), true, 'quiet mode parks/backgrounds presentation')
+  h.patchSettings({ ui: { quiet: false } })
+  assert.equal(managed.isQuiet(), false, 'turning quiet off is visible to the same carrier without a restart')
+})

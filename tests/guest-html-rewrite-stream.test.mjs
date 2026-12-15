@@ -34,6 +34,19 @@ test('HTML treats CDATA syntax as a bogus comment and keeps rewriting after it',
   assert.ok(output.includes(guestPath('https://ordinary.example/after.png')))
 })
 
+test('inline script navigation is rewritten while string text remains unchanged', () => {
+  const stream = new DocumentRewriteStream({ base: new URL('https://ordinary.example/page') })
+  const output = Buffer.concat([
+    stream.write(Buffer.from('<html><body><script>location.replace("https://weibo.com/"); const text="location.replace(x)"; window.location.href="/next"</script>')),
+    stream.write(Buffer.from('<script>window.location = "/top"</script></body></html>')),
+    stream.end(),
+  ]).toString('utf8')
+  assert.ok(output.includes('__dshGuestLocation.replace("https://weibo.com/")'))
+  assert.ok(output.includes('const text="location.replace(x)"'))
+  assert.ok(output.includes('__dshGuestLocation.href="/next"'))
+  assert.ok(output.includes('__dshGuestLocation.href= "/top"'))
+})
+
 test('XML CDATA streams incrementally without buffering the section', () => {
   const stream = new DocumentRewriteStream({ base: new URL('https://ordinary.example/page'), xml: true })
   const first = stream.write(Buffer.from('<html><body><![CDATA[first segment'))

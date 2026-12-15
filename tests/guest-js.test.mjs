@@ -1,0 +1,30 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { rewriteJavaScriptNavigation } from '../src/host/guest-js.ts'
+
+test('direct location navigation rewrites to the guest proxy facade', () => {
+  const source = 'location.replace("https://weibo.com/"); window.location.assign("/next"); location.href = "/home"; window.location = "/top"'
+  const rewritten = rewriteJavaScriptNavigation(source)
+  assert.ok(rewritten.includes('__dshGuestLocation.replace("https://weibo.com/")'))
+  assert.ok(rewritten.includes('__dshGuestLocation.assign("/next")'))
+  assert.ok(rewritten.includes('__dshGuestLocation.href = "/home"'))
+  assert.ok(rewritten.includes('__dshGuestLocation.href= "/top"'))
+  assert.ok(!rewritten.includes('window.location'))
+})
+
+test('string, comment, and template text is not rewritten', () => {
+  const source = 'const s = "location.replace(x)"; // location.assign(x)\n/* window.location.href = x */ const t = `location.replace(x)`'
+  assert.equal(rewriteJavaScriptNavigation(source), source)
+})
+
+test('comparison and object member spelling are not mistaken for navigation assignment', () => {
+  const source = 'if (location == target) obj.location = value; location === other'
+  assert.equal(rewriteJavaScriptNavigation(source), source)
+})
+
+test('a locally declared location is not rewritten, while window.location remains global', () => {
+  const source = 'function f(location) { location.replace("local"); window.location.replace("global") }'
+  const rewritten = rewriteJavaScriptNavigation(source)
+  assert.ok(rewritten.includes('location.replace("local")'))
+  assert.ok(rewritten.includes('__dshGuestLocation.replace("global")'))
+})

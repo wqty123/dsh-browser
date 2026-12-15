@@ -6,7 +6,7 @@ import { GUEST_ROUTE, guestPath, relayTag } from '../src/host/guest-route.ts'
 import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
 
 function page(storage, storageAvailable = true, referrerPolicy, accessToken = '', mobile = false) {
-  const requests = [], navigations = [], listeners = new Map(), observers = []
+  const requests = [], navigations = [], replacements = [], listeners = new Map(), observers = []
   class Element {
     nodeType = 1
     attributes = new Map()
@@ -26,7 +26,7 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
     send(body) { this.body = body }
   }
   const location = { origin: 'https://dsh.example', href: 'https://dsh.example' + guestPath('https://ordinary.example/dir/page') + (mobile ? '&mobile=1' : ''),
-    assign(url) { navigations.push(url) } }
+    assign(url) { navigations.push(url) }, replace(url) { replacements.push(url) } }
   const history = { pushState(state, title, url) { location.href = new URL(url, location.href).href },
     replaceState(state, title, url) { location.href = new URL(url, location.href).href } }
   const context = {
@@ -69,7 +69,7 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
   if (!storageAvailable) delete context.Storage
   vm.createContext(context)
   vm.runInContext(guestRuntimeScript('https://ordinary.example/dir/page', storage, referrerPolicy, accessToken), context)
-  return { context, requests, navigations, listeners, Element, Form, XHR, observers }
+  return { context, requests, navigations, replacements, listeners, Element, Form, XHR, observers }
 }
 
 test('guest navigation carries the tab storage context without changing the upstream identity', () => {
@@ -82,6 +82,18 @@ test('guest navigation carries the tab storage context without changing the upst
   }
 })
 
+
+test('the rewritten location facade navigates back through the proxy', () => {
+  const { context, navigations, replacements } = page()
+  const facade = context.__dshGuestLocation
+  assert.equal(facade.href, 'https://ordinary.example/dir/page')
+  facade.replace('https://weibo.com/')
+  facade.assign('/next')
+  facade.href = 'https://sudokukingdom.example/zh/'
+  assert.equal(replacements[0], guestPath('https://weibo.com/'))
+  assert.equal(navigations[0], guestPath('https://ordinary.example/next'))
+  assert.equal(navigations[1], guestPath('https://sudokukingdom.example/zh/'))
+})
 
 test('mobile layout mode propagates through runtime proxy URLs', () => {
   const { context } = page(undefined, true, undefined, '', true)

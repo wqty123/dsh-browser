@@ -586,10 +586,11 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // The headless mode rides along so a display-less host (systemd, container, SSH-only server)
       // still gets a working browser instead of "exited immediately after launch" — issue #32.
       ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'launched-plugin-profile'
-      // Plugin-owned automation starts hidden whenever a display exists. An explicit visible open
-      // or a human takeover can still reveal the same window; hiding it is the default, not a
-      // process-wide claim that no person is present. Without a display the launch itself is headless.
-      const quiet = () => true
+      // Quiet is a live user setting, not a property of the external-browser carrier. The host
+      // reads it at launch/page-creation time: quiet mode parks windows off-screen, while turning
+      // it off makes the next windowed open visible. `browser.headless` alone decides whether the
+      // process has a window at all.
+      const quiet = () => settings.get().ui.quiet
       const managed = new SystemBrowserViewHost(detected, profileDir, [], !persist ? profileDir : undefined,
         undefined, settings.get().browser.headless, quiet,
         undefined, { managed: true })
