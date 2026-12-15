@@ -213,19 +213,12 @@ test('dsh_browser_do stops when the challenge probe consumes the remaining batch
   assert.match(value.reason, /budget .* exhausted/)
 })
 
-
 test('refs printed by dsh_browser_open are directly actionable in dsh_browser_do', async () => {
   const { tools, exec, calls } = mount({
-    pageOperation: async (_session, request) => {
-      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
-      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
-      return { ok: true, value: '1' }
-    },
+    pageOperation: async (_session, request) => ({ ok: true, value: request.operation === 'url' ? JSON.stringify('https://example.test/') : request.operation === 'probe' && request.method === 'summary' ? JSON.stringify({}) : '1' }),
   })
   await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
-  const value = await tools.get('dsh_browser_do').execute({
-    steps: [{ action: 'click', target: { ref: 1 } }],
-  }, exec)
+  const value = await tools.get('dsh_browser_do').execute({ steps: [{ action: 'click', target: { ref: 1 } }] }, exec)
   assert.equal(value.ok, true, value.reason)
   assert.deepEqual(calls.find(([name]) => name === 'click')[1].target, { by: 'css', value: '#go' })
 })
