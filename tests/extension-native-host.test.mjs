@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { encode, decoder, MAX_FRAME, MAX_MESSAGE, chunkMessage, Reassembler, send } from '../native-host/protocol.mjs'
 import { serve, pair, saveConfiguration } from '../native-host/host.mjs'
 import { NativeBrowserClient, proof } from '../native-host/client.mjs'
-import { registration, secureWindowsDirectory } from '../native-host/install.mjs'
+import { install, registration, secureWindowsDirectory } from '../native-host/install.mjs'
 import { AUTH_TIMEOUT_MS, NATIVE_FILES } from '../browser-extension/constants.mjs'
 
 const extensionId = 'a'.repeat(32)
@@ -202,4 +202,12 @@ test('a wedged relay pipe fails the connect phase on its own deadline instead of
   const started = Date.now()
   await assert.rejects(client.connect(), /connect timed out/)
   assert.ok(Date.now() - started < AUTH_TIMEOUT_MS, 'connect must fail on the connect deadline, not the auth timeout')
+})
+
+test('POSIX native host launcher sets ELECTRON_RUN_AS_NODE=1', { skip: process.platform === 'win32' }, t => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-posix-native-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  install({ browser: 'chrome', directory, register: false })
+  const launcher = readFileSync(join(directory, 'dsh-browser-native'), 'utf8')
+  assert.match(launcher, /^#!\/bin\/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec /)
 })

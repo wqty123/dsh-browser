@@ -139,7 +139,7 @@ export function install({ browser, extensionId = EXTENSION_ID, directory, label,
       '$ErrorActionPreference="Stop"; Add-Type -TypeDefinition $env:DSH_NATIVE_SOURCE -OutputAssembly $env:DSH_NATIVE_EXE -OutputType ConsoleApplication'],
     { env: { ...process.env, DSH_NATIVE_SOURCE: source, DSH_NATIVE_EXE: temporary }, windowsHide: true, stdio: 'pipe' }))
   } else {
-    const bytes = `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(hostScript)} --config ${shellQuote(configPath)} "$@"\n`
+    const bytes = `#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec ${shellQuote(process.execPath)} ${shellQuote(hostScript)} --config ${shellQuote(configPath)} "$@"\n`
     let same = false
     try { same = readFileSync(launcher, 'utf8') === bytes } catch {}
     if (!same) {

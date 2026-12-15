@@ -11,11 +11,15 @@ If an operation reports a missing or stale carrier, explain the limitation and a
 to repair the bridge or select another supported carrier. Do not open another browser
 as a fallback on your own.
 
+Prefer DSH's built-in search and fetch tools for general web lookups; use `dsh_browser_*` when
+a task needs real browser rendering, interaction, or login state.
+
 The default surface exposes core `dsh_browser_*` tools: open/observe/read/find, `dsh_browser_do`,
-`dsh_browser_wait`, public web fetch, artifact readback, human takeover and help. Direct input
-primitives stay out of the default surface; use `dsh_browser_do` first. For a missing native
-tool, use `dsh_browser_load_tools` with an array of group names, such as `{groups: ['debug']}`.
-Groups: `interaction`, `forms`, `navigation`, `debug`, `auth`, `reference`, `tasks`, `session`, `more`.
+`dsh_browser_wait`, human takeover and help. Direct input primitives and direct public HTTP fetch
+stay out of the default surface; use `dsh_browser_do` first, and read workspace artifacts with
+DSH's file tools. For a missing native tool, use `dsh_browser_load_tools` with an array of group
+names, such as `{groups: ['debug']}`.
+Groups: `interaction`, `forms`, `navigation`, `fetch`, `debug`, `auth`, `reference`, `tasks`, `session`, `more`.
 
 Use `dsh_browser_do` for a fixed list of steps. In standard mode, use `dsh_browser_code`
 for loops and branching; in PTC mode with the default surface, use DSH's `run_code`.

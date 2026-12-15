@@ -6,15 +6,12 @@
     "dsh_browser_find",
     "dsh_browser_help",
     "dsh_browser_open",
-    "dsh_browser_read_artifact",
     "dsh_browser_request_takeover",
     "dsh_browser_scrape",
     "dsh_browser_screenshot",
     "dsh_browser_snapshot",
     "dsh_browser_state",
-    "dsh_browser_wait",
-    "dsh_browser_web_fetch",
-    "dsh_browser_web_fetch_batch"
+    "dsh_browser_wait"
   ],
   "groups": {
     "interaction": [
@@ -76,6 +73,10 @@
       "dsh_browser_restrict",
       "dsh_browser_session",
       "dsh_browser_shortcuts"
+    ],
+    "fetch": [
+      "dsh_browser_web_fetch",
+      "dsh_browser_web_fetch_batch"
     ]
   }
 }
