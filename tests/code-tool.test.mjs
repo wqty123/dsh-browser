@@ -13,14 +13,15 @@ import { mountCodeTools as mount } from './helpers/mount-code-tools.mjs'
 
 test('the default surface is the core tools, the loader and the code tool', async () => {
   const { tools, exec } = mount()
-  for (const name of ['dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot', 'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_find', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact', 'dsh_browser_request_takeover', 'dsh_browser_help', 'dsh_browser_code', 'dsh_browser_load_tools']) assert.ok(tools.has(name), name)
-  for (const name of ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_network', 'dsh_browser_task_start', 'dsh_browser_reference_capture']) assert.equal(tools.has(name), false, `${name} stays out of the default core`)
+  for (const name of ['dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot', 'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_find', 'dsh_browser_request_takeover', 'dsh_browser_help', 'dsh_browser_code', 'dsh_browser_load_tools']) assert.ok(tools.has(name), name)
+  for (const name of ['dsh_browser_click', 'dsh_browser_input', 'dsh_browser_network', 'dsh_browser_task_start', 'dsh_browser_reference_capture', 'dsh_browser_web_fetch', 'dsh_browser_web_fetch_batch', 'dsh_browser_read_artifact']) assert.equal(tools.has(name), false, `${name} stays out of the default core`)
   const value = await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)
   assert.ok(value.loaded.includes('dsh_browser_network') && tools.has('dsh_browser_network'))
   assert.deepEqual((await tools.get('dsh_browser_load_tools').execute({ groups: ['debug'] }, exec)).loaded, [])
-  const more = await tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'forms', 'navigation', 'debug', 'auth', 'reference', 'tasks', 'session', 'more'] }, exec)
+  const more = await tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'forms', 'navigation', 'fetch', 'debug', 'auth', 'reference', 'tasks', 'session', 'more'] }, exec)
   assert.ok(more.available.length > 0)
-  assert.ok(tools.has('dsh_browser_click') && tools.has('dsh_browser_task_start') && tools.has('dsh_browser_reference_capture'))
+  assert.ok(tools.has('dsh_browser_click') && tools.has('dsh_browser_task_start') && tools.has('dsh_browser_reference_capture') && tools.has('dsh_browser_web_fetch') && tools.has('dsh_browser_web_fetch_batch'))
+  assert.equal(tools.has('dsh_browser_read_artifact'), false)
   const { tools: all } = mount({}, { surface: 'tools' })
   for (const name of all.keys()) assert.ok(tools.has(name), `${name} is reachable by loading a group`)
   await assert.rejects(tools.get('dsh_browser_load_tools').execute({ groups: ['nope'] }, exec), /must be one of|unknown tool group/)
@@ -212,20 +213,6 @@ test('dsh_browser_do stops when the challenge probe consumes the remaining batch
   assert.match(value.reason, /budget .* exhausted/)
 })
 
-
-test('dsh_browser_read_artifact reads bounded workspace windows and refuses outside paths', async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'dsh-artifact-window-'))
-  mkdirSync(join(cwd, '.dsh-browser'), { recursive: true })
-  writeFileSync(join(cwd, '.dsh-browser', 'artifact.txt'), 'abcdefghijklmnopqrstuvwxyz')
-  const { tools } = mount()
-  const exec = { agent: { id: 'artifact-owner', session: { header: { cwd } } } }
-  const first = await tools.get('dsh_browser_read_artifact').execute({ path: '.dsh-browser/artifact.txt', offsetChars: 2, maxChars: 200 }, exec)
-  assert.equal(first.content, 'cdefghijklmnopqrstuvwxyz')
-  assert.equal(first.truncated, false)
-  const windowed = await tools.get('dsh_browser_read_artifact').execute({ path: '.dsh-browser/artifact.txt', offsetChars: 0, maxChars: 200 }, exec)
-  assert.equal(windowed.totalChars, 26)
-  await assert.rejects(tools.get('dsh_browser_read_artifact').execute({ path: '../outside.txt' }, exec), /path_outside_workspace/)
-})
 
 test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for later steps', async () => {
   const { tools, exec, calls } = mount({
