@@ -214,6 +214,22 @@ test('dsh_browser_do stops when the challenge probe consumes the remaining batch
 })
 
 
+test('refs printed by dsh_browser_open are directly actionable in dsh_browser_do', async () => {
+  const { tools, exec, calls } = mount({
+    pageOperation: async (_session, request) => {
+      if (request.operation === 'url') return { ok: true, value: JSON.stringify('https://example.test/') }
+      if (request.operation === 'probe' && request.method === 'summary') return { ok: true, value: JSON.stringify({}) }
+      return { ok: true, value: '1' }
+    },
+  })
+  await tools.get('dsh_browser_open').execute({ url: 'https://example.test/', surface: 'builtin' }, exec)
+  const value = await tools.get('dsh_browser_do').execute({
+    steps: [{ action: 'click', target: { ref: 1 } }],
+  }, exec)
+  assert.equal(value.ok, true, value.reason)
+  assert.deepEqual(calls.find(([name]) => name === 'click')[1].target, { by: 'css', value: '#go' })
+})
+
 test('dsh_browser_do accepts a canonical snapshot step and refreshes refs for later steps', async () => {
   const { tools, exec, calls } = mount({
     setValue: async (_session, request) => { calls.push(['setValue', request]); return { method: 'input', value: request.value, readbackVerified: true, submitted: request.submit === true } },
@@ -409,7 +425,14 @@ test('dsh_browser_do rejects an explicitly invalid input target instead of typin
 
 test('dsh_browser_do returns compact post-action refs without an explicit snapshot step', async () => {
   let generation = 0
+  let snapshots = 0
   const { tools, exec } = mount({
+    snapshot: async () => {
+      snapshots += 1
+      const elements = [{ ref: 1, kind: 'button', label: 'Go', selector: '#go', x: 1, y: 2 }]
+      if (snapshots > 1) elements.push({ ref: 2, kind: 'button', label: 'Go next', selector: '#go-next', x: 3, y: 4 })
+      return { url: 'https://example.test/', title: 'Example', truncated: false, elements }
+    },
     execute: async () => {
       generation += 1
       return { ok: true, value: JSON.stringify(['https://example.test/', 'Example', null, 0, 0, generation, 100]) }
@@ -426,9 +449,9 @@ test('dsh_browser_do returns compact post-action refs without an explicit snapsh
   }, exec)
   assert.equal(value.ok, true, value.reason)
   assert.equal(value.log[0].pageChanged, true)
-  assert.equal(value.log[0].state.refs[0].ref, 1)
+  assert.equal(value.log[0].state.refs[0].ref, 2)
   assert.equal(value.log[0].state.refs[0].change, 'new')
-  assert.match(value.log[0].detail, /refs e1 new button "Go"/)
+  assert.match(value.log[0].detail, /refs e2 new button "Go next"/)
 })
 
 test('dsh_browser_do does not hoist stale refs across an explicit snapshot', async () => {
@@ -463,7 +486,8 @@ test('dsh_browser_do coalesces intermediate form-mutation probes and hoists fina
   const { tools, exec } = mount({
     snapshot: async () => {
       snapshots += 1
-      return { url: 'https://example.test/', title: 'Example', truncated: false, elements: [{ ref: 1, kind: 'button', label: snapshots === 1 ? 'Go' : 'Go again', selector: '#go', x: 1, y: 2 }] }
+      const label = ['Go', 'Go again', 'Go third'][Math.min(snapshots - 1, 2)]
+      return { url: 'https://example.test/', title: 'Example', truncated: false, elements: [{ ref: 1, kind: 'button', label, selector: '#go', x: 1, y: 2 }] }
     },
     execute: async (_session, request) => {
       if (typeof request?.script === 'string' && request.script.includes('__dshOverlayProbe')) return { ok: true, value: [] }
@@ -489,7 +513,6 @@ test('dsh_browser_do coalesces intermediate form-mutation probes and hoists fina
   challengeReads = 0
   mutations = 0
   challengePoints.length = 0
-  snapshots = 0
   const inputs = Array.from({ length: 5 }, (_, index) => ({
     action: 'input',
     target: { by: 'css', value: `#field-${index}` },
@@ -511,7 +534,7 @@ test('dsh_browser_do coalesces intermediate form-mutation probes and hoists fina
   }
   assert.equal(value.log[5].state.refs[0].ref, 1)
   assert.equal(value.state.refs[0].ref, 1, 'the batch result carries the final reusable refs once')
-  assert.match(value.log[5].detail, /refs e1 new button "Go"/)
+  assert.match(value.log[5].detail, /refs e1 changed button "Go again"/)
   for (const row of value.log.slice(0, 5)) assert.doesNotMatch(row.detail, /refs e1/)
 
   const checked = await tools.get('dsh_browser_do').execute({
@@ -519,14 +542,21 @@ test('dsh_browser_do coalesces intermediate form-mutation probes and hoists fina
   }, exec)
   assert.equal(checked.ok, true, checked.reason)
   const rendered = tools.get('dsh_browser_do').output.render({}, checked)[0].text
-  assert.match(rendered, /Final refs: e1 changed button "Go again"/)
+  assert.match(rendered, /Final refs: e1 changed button "Go third"/)
   assert.equal((rendered.match(/Final refs:/g) ?? []).length, 1, 'the render prints the final refs once')
   assert.equal((rendered.match(/; refs e/g) ?? []).length, 0, 'no step detail repeats those refs')
 })
 
 test('dsh_browser_do perStepEffect keeps full receipts on intermediate steps', async () => {
   let fingerprints = 0
+  let snapshots = 0
   const { tools, exec } = mount({
+    snapshot: async () => {
+      snapshots += 1
+      const elements = [{ ref: 1, kind: 'button', label: 'Go', selector: '#go', x: 1, y: 2 }]
+      if (snapshots > 1) elements.push({ ref: 2, kind: 'button', label: 'Go next', selector: '#go-next', x: 3, y: 4 })
+      return { url: 'https://example.test/', title: 'Example', truncated: false, elements }
+    },
     execute: async (_session, request) => {
       if (typeof request?.script === 'string' && request.script.includes('__dshOverlayProbe')) return { ok: true, value: [] }
       fingerprints += 1
@@ -550,7 +580,7 @@ test('dsh_browser_do perStepEffect keeps full receipts on intermediate steps', a
   }, exec)
   assert.equal(value.ok, true, value.reason)
   assert.equal(fingerprints, 4, 'per-step debugging keeps before/after fingerprints for both inputs')
-  assert.equal(value.log[0].state.refs[0].ref, 1)
+  assert.equal(value.log[0].state.refs[0].ref, 2)
   assert.equal('state' in value.log[1], true, 'the intermediate receipt keeps its state payload in debugging mode')
 })
 
