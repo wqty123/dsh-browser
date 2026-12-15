@@ -166,3 +166,29 @@ test('a transient GET subresource failure retries once; POST is never replayed',
   assert.equal(post.status, 502)
   assert.equal(calls.get('/post'), 1)
 })
+
+test('a modern multi-megabyte JavaScript bundle still receives location rewriting', async t => {
+  const originalFetch = globalThis.fetch, originalLookup = dns.lookup
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }]
+  const largeScript = 'window.location.host;location.replace("https://weibo.com/");' + 'x'.repeat(4 * 1024 * 1024 + 128)
+  globalThis.fetch = async () => new Response(largeScript, { headers: { 'content-type': 'application/javascript' } })
+  const server = createServer((req, res) => {
+    void handleGuest(req, res, '', '', new GuestCookieJar()).catch(error => res.destroy(error))
+  }).listen(0, '127.0.0.1')
+  t.after(async () => {
+    globalThis.fetch = originalFetch; dns.lookup = originalLookup
+    await new Promise(resolve => server.close(resolve))
+  })
+  await once(server, 'listening')
+  const result = await new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port: server.address().port,
+      path: guestPath('https://cdn.example/index-large.js'), headers: { 'sec-fetch-dest': 'script' } }, async res => {
+      try { let body = ''; for await (const chunk of res) body += chunk; resolve({ status: res.statusCode, body }) } catch (error) { reject(error) }
+    })
+    req.on('error', reject); req.end()
+  })
+  assert.equal(result.status, 200)
+  assert.ok(result.body.includes('__dshGuestLocation.host'))
+  assert.ok(result.body.includes('__dshGuestLocation.replace("https://weibo.com/")'))
+  assert.ok(result.body.length > 4 * 1024 * 1024)
+})

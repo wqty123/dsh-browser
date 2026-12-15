@@ -240,6 +240,8 @@ class UnsafeGuestTargetError extends Error {}
 
 /** CSS responses larger than this pass through without rewriting. HTML documents stream regardless of size. */
 const MAX_REWRITE_BYTES = 4 * 1024 * 1024
+/** Modern application bundles commonly exceed the CSS cap; keep JavaScript rewriting bounded but realistic. */
+const MAX_SCRIPT_REWRITE_BYTES = 16 * 1024 * 1024
 /**
  * Pass-through responses are read this far before headers so small or immediately failing upstream bodies
  * can still become a clean 502; beyond this bounded prefix they stream rather than being materialized.
@@ -833,7 +835,7 @@ export async function handleGuest(
       return
     }
     if (subRequest && JAVASCRIPT_TYPE.test(type) && !(upstream.status >= 300 && upstream.status < 400)) {
-      const scriptCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
+      const scriptCapture = await captureBody(upstream, MAX_SCRIPT_REWRITE_BYTES, response)
       if (scriptCapture.oversized) {
         writeHead(upstream.status, Object.fromEntries(out))
         await pipeCapturedBody(scriptCapture, response)
