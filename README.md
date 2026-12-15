@@ -1,110 +1,149 @@
 <p align="center">
-  <img src="https://img.shields.io/github/stars/wqty123/dsh-browser?style=flat&amp;label=%E2%98%85&amp;color=08C" alt="GitHub stars">
-  <img src="https://img.shields.io/npm/v/dsh-builtin-browser?style=flat&amp;label=npm&amp;color=CB3837" alt="npm version">
-  <img src="https://img.shields.io/badge/license-MIT-2EA44F?style=flat" alt="MIT License">
-  <img src="https://img.shields.io/badge/DSH-Plugin-47848F?style=flat" alt="DeepSeek Harness plugin">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme-hero-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme-hero-light.svg">
+    <img alt="dsh-builtin-browser: Sidebar-first browser and agent automation for DeepSeek Harness" src="assets/readme-hero-light.svg" width="960">
+  </picture>
 </p>
 
-<p align="center"><sub><a href="README.zh.md">中文</a> · English</sub></p>
+<p align="center">
+  <a href="https://github.com/wqty123/dsh-browser/stargazers"><img src="https://img.shields.io/github/stars/wqty123/dsh-browser?style=flat-square&amp;label=Stars&amp;color=2563EB" alt="GitHub stars"></a>
+  <a href="https://www.npmjs.com/package/dsh-builtin-browser"><img src="https://img.shields.io/npm/v/dsh-builtin-browser?style=flat-square&amp;label=npm&amp;color=CB3837" alt="npm version"></a>
+  <a href="https://github.com/wqty123/dsh-browser/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wqty123/dsh-browser/ci.yml?branch=master&amp;style=flat-square&amp;label=CI" alt="CI status"></a>
+  <a href="docs/limitations.md"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.3%20%3C0.3.0-47848F?style=flat-square" alt="DSH compatibility"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square" alt="MIT License"></a>
+</p>
 
-# Browser plugin for DeepSeek Harness
+<p align="center">
+  <strong>English</strong> · <a href="README.zh.md">中文</a>
+</p>
 
-Browse in the DSH sidebar and add formatted page selections to the conversation. On supported Desktop hosts, the Agent operates the same page you are watching; tabs and action history belong to their own tasks. [1.2.0 release changes](CHANGELOG.md)
+<p align="center">
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#why-dsh-builtin-browser">Highlights</a> ·
+  <a href="#browser-carriers">Carriers</a> ·
+  <a href="#agent-tools-at-a-glance">Tools</a> ·
+  <a href="#security--privacy">Security</a> ·
+  <a href="#documentation">Docs</a>
+</p>
 
-Release packing writes a sibling `<tarball>.evidence.json` with the package version, tarball byte count/SHA-256, npm integrity metadata, toolchain, and dependency ranges; publish that evidence beside the tarball so installers can verify what was released.
+---
 
-![Browser carriers: Desktop sidebar, isolated Web sidebar, and explicitly selected Chrome or Edge](assets/browser-carriers.svg)
+Most browser agents fight you for focus, pop up stray windows, or run blind in the background. **dsh-builtin-browser** puts the browser right inside the **DeepSeek Harness (DSH)** sidebar so you and the agent watch the same live page — with task-scoped tabs, formatted web references, and a local OS-keychain vault that never exposes passwords or cookies to the model.
 
-## Quick start
+## Quick Start
 
-Desktop and Web use separate DSH profiles. These commands install the version currently published on npm:
+Desktop and Web keep separate DSH profiles. Install the latest npm release for whichever surface you use:
 
 ```sh
+# DSH Desktop / DSH Tauri
 dsh plugin --profile desktop add dsh-builtin-browser
+
+# DSH Web
 dsh plugin --profile web add dsh-builtin-browser
 ```
 
-If the plugin is already installed, run `dsh plugin --profile desktop remove dsh-builtin-browser` before adding the target version; replace `desktop` with `web` for Web. See the [update steps](docs/user-guide.md#remove-before-installing).
+> **Upgrading an existing install?** DSH refuses to overwrite an already-installed bundle in place. Run `dsh plugin --profile desktop remove dsh-builtin-browser` (or `--profile web`) first, then add the target version. See [Update steps](docs/user-guide.md#remove-before-installing).
 
-**Desktop (Windows / macOS).** Use **DSH sidebar** by default. When the bridge needs repair, save active work and use the available **Uninstall and reinstall** action in **Settings → Browser**. Supported builds can use this to apply the host patch bundled with the plugin; it modifies local DSH files and is not required for Chrome or Edge. When tasks are running, DSH prompts and the user confirms whether to quit. Recheck bridge status after a host update.
+- **Desktop (Windows / macOS) & DSH Tauri:** Uses the **DSH sidebar** by default. If the sidebar bridge needs repair after a host upgrade, save active work and click **Uninstall and reinstall** in **Settings → Browser**. Using your own Chrome or Edge does not require any host patch.
+- **Web (`dsh web`):** Opens an isolated sidebar browser for browsing, highlighting, and sending web references. It does not expose native CDP; switch to a supported Desktop sidebar or a local Chrome/Edge carrier when a task requires full CDP automation.
 
-**Web (`dsh web`).** Open the browser from the DSH sidebar to navigate, select content, and send references inside an isolated page. That page provides neither native CDP nor opener-dependent child tabs. When a task truly needs CDP, use a supported Desktop sidebar or explicitly select a local browser.
+## Why dsh-builtin-browser
 
-## Choose a browser
-
-| Option | How it is used |
+| Capability | What it gives you |
 | --- | --- |
-| DSH sidebar (default) | Uses the current host's sidebar. Missing capabilities are reported with reasons; no separate browser window is opened. |
-| Local Chrome / Edge | Uses a DSH-managed separate browser profile by default. To prefer your own browser, the optional extension can reuse login state; when the extension is unavailable, new sessions use the separate profile. |
-| Standalone Electron window | Uses a plugin-managed separate window. After first selection, the Electron runtime is prepared once automatically; Environment check shows download state and retry. |
-| Bundled browser / Auto (legacy settings) | Both are compatibility aliases for sidebar-only behavior; neither downloads Electron nor automatically selects an external browser. |
+| **Shared Sidebar Browsing** | Watch the agent click, scroll, and navigate the exact page in front of you — across DSH Desktop (`0.2.2-rc.3` through `0.3.0-rc.2`), DSH Tauri `0.37.2`, and DSH Web. Tabs and action history stay scoped to each task. |
+| **Rich Web References** | Highlight paragraphs, links, tables, or math formulas in the sidebar and drop them into chat via the floating bar. Sent quotes collapse into clean reference capsules with hover previews and one-click jump-back. |
+| **Zero-Config Autofill & Vault** | Encrypted local credential vault backed by your OS keychain, with built-in TOTP 2FA codes, weak/reused password audits, trash recovery, and non-sensitive form profiles. Plaintext secrets never enter prompts or tool outputs. |
+| **Clean 4-Tab Settings** | Unified health banner that stays quiet when everything is healthy, segmented permission presets, searchable password vault, and validated delivery rules. |
+| **Deep DOM & `web_fetch`** | Handles cross-origin iframes (OOPIF), closed Shadow DOM, ARIA comboboxes, and trusted CDP rich-text editing. Includes proxy-aware `web_fetch` with clean HTML and readable PDF extraction. |
+| **Human Takeover & Delivery** | Hands control back to you for logins and CAPTCHAs instead of guessing. Downloads use the page's live session and can auto-deliver to connected MCP upload tools (Baidu Netdisk, Feishu, etc.). |
 
-## Reference web content in a conversation
+## Browser Carriers
 
-Select page content in the sidebar, then use the floating bar to add the selection to the conversation. Supported selections preserve paragraphs, links, tables, formulas, and other formatting. After sending, only reference capsules are shown rather than repeated quote text; hover for a preview, or click **Return to original page** to open the source and locate the selection. When the source changes, the saved preview remains available.
+<p align="center">
+  <img src="assets/browser-carriers.svg" alt="Browser carriers: Desktop and Tauri sidebar, isolated Web sidebar, Chrome or Edge, and standalone Electron" width="960">
+</p>
 
-## Browser settings
+| Carrier | Best for | CDP & Automation | Notes |
+| --- | --- | --- | --- |
+| **DSH Sidebar** *(default)* | Everyday browsing alongside chat | Full CDP on patched Desktop / Tauri | Never opens extra windows; reports missing capabilities explicitly. |
+| **Local Chrome / Edge** | Reusing existing browser logins or heavy sites | Full CDP | Uses a DSH-managed profile by default, or your own browser via the optional extension. Quiet mode keeps the first window off-screen until takeover. |
+| **Standalone Electron** | Dedicated window without touching system Chrome | Full CDP | Prepares its Electron runtime once on first selection; progress and retry appear in Settings. |
+| **DSH Web (`dsh web`)** | Lightweight reference collection in browser | Isolated page (no native CDP) | Supports navigation, text/formula selection, and web reference capsules. |
 
-- **Environment check** shows the selected carrier, sidebar bridge state, and detected Chrome / Edge installations.
-- **Quiet mode** avoids raising the host window. With DSH sidebar selected, opening a URL reveals the target conversation's sidebar page, and explicit tab switching selects the corresponding sidebar tab. External-browser window behavior applies only to explicitly selected Chrome / Edge: in quiet mode its first window opens off-screen, neither stealing focus nor covering the display while pages render normally; Agent navigation or tab switching does not move it. When you select a tab in the panel or the Agent requests human takeover, it moves onto the primary display.
-- **Presentation** provides sidebar auto-expansion, closing the browser with the session, Agent cursor, and remote viewing switches.
-- **Agent permissions** controls page scripts, file downloads, and login-state reads/writes. Arbitrary JavaScript execution is a high-risk permission and is off by default; Agent use of saved passwords is disabled unless **Confirm each time** is explicitly selected.
-- **Credentials** manages saved sign-ins in an encrypted vault. The vault key is protected by the operating-system keychain when available, with a file-key fallback on unsupported hosts; **Require OS key protection** refuses that fallback. One-click filling requires the exact site origin, does not submit forms, and never exposes passwords to the Agent or tool results. Chromium/Firefox-shaped password CSV exports can be imported locally with `node tools/import-password-csv.mjs <passwords.csv> --dry-run` and then without `--dry-run`; the importer reports counts only and the plaintext CSV should be deleted after verification. Vaults protected by Desktop-only Electron safeStorage must be migrated inside the running host first; the importer refuses them rather than weakening protection. Vault, history, and reference mutations are serialized across local DSH instances so concurrent writes are not silently lost.
-- **Advanced settings** provides browsing history, coordinate-click and drag permission, sign-in persistence and window mode for explicitly selected Chrome / Edge. The delivery form validates and saves tool name, argument template, failure handling, and site rules together.
+## Agent Tools at a Glance
 
-On the local machine or in an isolated test environment, enable **Allow remote viewing** and use DSH's viewing entry to watch a read-only view of the session. The image refreshes as JPEG at up to two frames per second.
+Common `dsh_browser_*` tools load by default so the prompt stays lean; specialized groups load on demand via `dsh_browser_load_tools`.
 
-## Download delivery
+- **Single actions & observation:** consolidated navigation/tabs, viewport-prioritized snapshots, OOPIF & closed-shadow targeting, trusted CDP input, and structured receipts.
+- **Multi-step workflows:** run deterministic sequences with `dsh_browser_do`, or loops, branches, and concurrent reads with `dsh_browser_code` (or host `run_code` in DSH PTC mode).
+- **Lightweight reads:** `web_fetch` inherits your system proxy, extracts clean HTML and readable PDF text, and keeps large responses out of context via artifacts.
 
-In **Advanced settings → Delivery**, enter the name of an upload tool connected to DSH and configure the destination directory according to that tool's parameters. Automatic delivery uses DSH's native tool executor and preserves the current task's tool permissions. Files are first saved locally, then handed to the selected tool; results include the local path and the upload tool's complete return value.
+See the full parameter guide in [docs/tool-reference.md](docs/tool-reference.md) and agent playbook in [skills/dsh-builtin-browser/SKILL.md](skills/dsh-builtin-browser/SKILL.md).
 
-DSH sidebar downloads use the login state of the browser session owning the target page, save files in parts, commit them to the target location after completion, and preserve existing files with the same name.
+## Security & Privacy
 
-For example, the official Baidu Netdisk stdio MCP upload tool uses this argument template:
+- **Zero secret exposure:** Saved passwords and TOTP codes live in an AES-GCM encrypted vault (bound to origin and username via AAD, backed by the OS keychain when available). One-click autofill requires an exact origin match and fresh user confirmation — secrets fill directly into the page and never return to the model.
+- **Safe defaults:** Arbitrary page-script execution (`evaluate`) is **off by default** and explicitly opt-in. Cookie export uses short-lived opaque handles rather than raw cookie strings.
+- **Human-in-the-loop:** Sign-ins, 2FA prompts, and CAPTCHAs trigger an explicit takeover request instead of brittle auto-solving.
+- **Local CSV import:** Migrate Chromium/Firefox password exports locally with `node tools/import-password-csv.mjs <passwords.csv> --dry-run` (then without `--dry-run`); delete the plaintext CSV afterward.
+- **Opt-in diagnostics:** Local anonymous error diagnostics with manual or explicitly opt-in upload; sensitive fields, tokens, and bodies are redacted fail-closed.
+
+## Advanced & Operator Notes
+
+<details>
+<summary><strong>Download Delivery (MCP Upload Integration)</strong></summary>
+
+In **Settings → Advanced → Delivery**, configure any upload tool registered in DSH. Downloads use the owning tab's live login session, write atomically without overwriting existing files, and hand off the local path to DSH's native tool executor under the current task's permissions.
+
+Example template for the official [Baidu Netdisk stdio MCP](https://github.com/baidu-netdisk/mcp) (`mcp__<serverName>__upload_file`):
 
 ```json
 {
   "local_file_path": "{path}",
-  "remote_path": "/来自：mcp_server/DSH下载"
+  "remote_path": "/apps/mcp_server/dsh-downloads"
 }
 ```
 
-`{path}` is replaced with the downloaded file's absolute path. `remote_path` is the destination folder. Use the tool name actually registered in DSH, in the form `mcp__<serverName>__upload_file`. [Baidu Netdisk MCP parameters](https://github.com/baidu-netdisk/mcp)
+`{path}` expands to the downloaded file's absolute path. Feishu and other MCP upload tools work the same way using their declared parameter names.
 
-Feishu destinations can use an MCP tool with file-upload capability; fill the argument template according to the fields declared by that tool.
+</details>
 
-## Browser tools
+<details>
+<summary><strong>DSH Host Patch & Automatic Maintenance (Desktop / Tauri)</strong></summary>
 
-Common `dsh_browser_*` tools are available by default. Load the rest by group with `dsh_browser_load_tools`, or execute fixed steps with `dsh_browser_do`. For loops, conditions, or concurrent reads, use `dsh_browser_code` in standard mode or the host's `run_code` in DSH PTC mode.
+Supported Desktop builds (`0.2.2-rc.3` / `rc.5`, `0.2.3-alpha.3` / `alpha.4`, `0.3.0-alpha.1` / `rc.1` / `rc.2`) and **DSH Tauri `0.37.2`** can apply or repair the bundled thin host patch from **Settings → Browser → Uninstall and reinstall**:
 
-When sign-in, CAPTCHA, or another human-only operation is required, ask the Agent to request takeover; the plugin does not solve verification automatically. Cookie login-state export uses a short-lived opaque handle rather than exposing cookie values. Saved-password filling is available only for the exact current origin after fresh user confirmation; the password is filled into the page but is never returned to the model.
+- Preflight verifies Desktop identity, exact host file hashes, and restore backups; unrecognized builds or backup conflicts refuse safely without modifying files.
+- Maintenance runs from an independent worker outside the plugin directory, waits for a normal user-confirmed exit, restores original host files, applies the matching patch, and verifies live bridge health after restart.
+- Web/npm installs can also run the standalone CLI directly. Full patch specs, verification, and restore commands live in [dsh-host-patch/README.md](dsh-host-patch/README.md).
 
-## DSH host patch
+</details>
 
-Windows / macOS Desktop Settings → Browser provides one fixed **Uninstall and reinstall** button:
+<details>
+<summary><strong>Remote Viewing & Release Verification</strong></summary>
 
-- Preflight verifies Desktop identity, host files, and restore backups, then captures the exact plugin dependency source from the current Desktop profile. Missing dependencies are explicit refusals: no maintenance files are written and no substitute source is selected. Packed installation uses `resources/app.asar` as authoritative and does not trust stale extracted directories.
-- The standalone maintenance process, installer, and host patch are staged outside the plugin directory. After one normal exit, it removes the profile plugin, restores original host files, applies the bundled version-matched patch for **DSH 0.2.2-rc.3 / 0.2.2-rc.5 and versioned alpha/RC builds through 0.3.0-rc.2**, then adds the plugin back from the captured dependency source; the original precise restore baseline is retained, and backup conflicts refuse maintenance.
-- Settings continues to show `not-installed` / `pending-restart` / `loaded` / `failed` main-extension state. Web host-patch controls and manual terminal install/restore entries are unchanged.
-- Maintenance retains normal exit and task confirmation: cancelling exit or leaving processes running means no installation. After restart, it validates the endpoint for the current DSH home, new process PID, host `loaded` state, package version, and live bridge-code digest.
+- **Remote viewing:** Enable **Allow remote viewing** in Settings to watch a read-only JPEG stream of the session (up to 2 fps) on localhost or an isolated test environment.
+- **Release evidence:** Release packing writes a sibling `<tarball>.evidence.json` containing the package version, tarball size/SHA-256, npm integrity metadata, toolchain, and dependency ranges so installers can verify released artifacts.
 
-Patches are selected by exact host package version and original-file verification; anchor mismatches fail safely. The rc.5 Desktop original-file hashes come from a source build and have not been checked against every published desktop installer. See the [host-patch notes](dsh-host-patch/README.md) and [#36 integration and acceptance record](https://github.com/wqty123/dsh-browser/blob/master/dev-docs/pr64-extension-status.md).
-
-Revision 9 includes `childTabs` v2 and sidebar sessions persisted by `DSH_HOME`: child pages preserve opener, messaging, named targets, POST, and close semantics without replaying URLs or creating extra windows; workspaces in the same home share sign-in, and session cookies without expiry are saved and restored across restarts. Each partition is restored only once, and page loading is blocked until completion; later checkpoints save only live cookies and do not replay signed-out login state. Invalid entries are skipped individually; read failures retain `.bak` after bounded retries and continue running. The plugin detects persistence capability and keeps the original in-memory session when unsupported. Safe upgrades and exact restore are supported for revisions 2 / 3 / 4 / 5 / 6 / 7 / 8. Unsupported native opener requests explicitly return `BROWSER_NATIVE_CHILD_UNAVAILABLE`; explicit URL-only behavior is unchanged. See [integration and acceptance](https://github.com/wqty123/dsh-browser/blob/master/dev-docs/pr64-native-children.md).
-
-Background browser operations use `ctx.sidebarRight.holdRendering(sessionId)` when capability detection supports it and do not switch the user's current conversation; unpatched hosts retain existing behavior.
-
-Web/npm installations can run the standalone CLI from the package directory; patch notes, verification/restore commands, and upstream source patches are in [dsh-host-patch/README.md](dsh-host-patch/README.md).
+</details>
 
 ## Documentation
 
-- [User guide](docs/user-guide.md)
-- [Tool parameters and examples](docs/tool-reference.md)
-- [Tool selection, page targeting, and action steps](skills/dsh-builtin-browser/SKILL.md)
-- [Architecture](https://github.com/wqty123/dsh-browser/blob/master/dev-docs/architecture.md)
-- [Compatibility and operating conditions](docs/limitations.md)
-- [Build and test](https://github.com/wqty123/dsh-browser/blob/master/dev-docs/development.md)
+| Guide | What you'll find |
+| --- | --- |
+| [User Guide](docs/user-guide.md) | Installation, two-step upgrades, settings walkthrough, and troubleshooting |
+| [Tool Reference](docs/tool-reference.md) | Complete `dsh_browser_*` and `web_fetch` parameters and examples |
+| [Agent Skill](skills/dsh-builtin-browser/SKILL.md) | Tool selection, ref-first targeting, and step-by-step agent playbook |
+| [Compatibility & Limitations](docs/limitations.md) | Supported DSH versions (`>=0.2.2-rc.3 <0.3.0`), carrier boundaries, and known caveats |
+| [Host Patch Guide](dsh-host-patch/README.md) | Desktop & Tauri patch specs, CLI install/verify/restore commands |
+| [Changelog](CHANGELOG.md) | Release history and migration notes |
+| [Architecture](dev-docs/architecture.md) · [Development](dev-docs/development.md) | Internal design, build pipeline, and test suite |
 
-This project is a community plugin built on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [Cordis](https://github.com/cordiverse/cordis). Thanks to contributors who submit issues, reproduction steps, and patches.
+---
 
-Author WeChat **hui13866591135** · [MIT License](LICENSE)
+<p align="center">
+  Community plugin built on <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> and <a href="https://github.com/cordiverse/cordis">Cordis</a>.<br>
+  Author WeChat: <strong>hui13866591135</strong> · <a href="LICENSE">MIT License</a>
+</p>
