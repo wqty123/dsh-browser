@@ -2,6 +2,22 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
+## 1.3.0 (2026-12-16) — Windows/Web 验收回归修复与 Web 侧栏自动化
+
+### 主要变化
+
+- **Web 侧栏自动化**：Web sidebar 现在是如实声明的自动化载体，可在沙箱代理页面内导航、观察、点击、输入、滚动、执行受限脚本和捕获引用；它不是 CDP，输入是 synthetic DOM input，截图、下载、cookie 导出、原生标签和 trusted input 仍不可用。
+- **Windows 自动填充与 Tauri 维护**：修复桌面桥接/webview 自动填充中继、导航期半安装状态和 Tauri 退出菜单维护超时。
+- **外部 Edge/Chrome 可见性**：`browser.channel=edge/chrome` 且 `browser.headless=windowed` 时不再被 quiet 硬编码停到离屏窗口。
+- **Web guest 兼容**：直接 `location.*` 导航回到代理，子资源瞬时网络错误有一次有界重试，微博媒体不再因 ORB/CORS/Referer 组合黑屏，容量较大的现代 JS bundle 可正确重写且重写耗时显著降低。
+- **性能**：静态重写资源保留同一 `storage-context`，避免核心 JS/CSS 被预加载一次、运行时再改写成第二次请求；真实 Weibo 侧栏复测重复对为 0。代理 HTML 首包仍存在约 4 秒级上游/代理延迟，作为已知限制继续跟踪。
+- **工具边界**：`dsh_browser_web_fetch` 的适用边界、Web 自动化限制和兼容性事实已明确，减少模型把 Web 侧栏误认为完整 CDP 载体的情况。
+
+### 验证
+
+- 未发布 tarball 已在真实 Windows Web/Desktop 验证；Web 侧栏用真实点击完成整局简单数独（58/58 步），微博 reload 后可见图片无 broken、视频无黑屏症状。
+- PR #511 CI 13/13 通过；本版本仍未声称解决 #148/#216 的长时间渲染进程内存问题，也未声称 Web 侧栏具备 CDP/trusted input。
+
 ## 1.2.2 (2026-12-04) — Browser-owned batching, carrier architecture closeout, and release blockers
 
 ### Release-blocking fixes
