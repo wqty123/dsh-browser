@@ -233,97 +233,97 @@
           "evidence": [{"source":"web-panel-facts","confidence":"inferred","detail":"web panel presence not probed","at":"2026-01-01T00:00:00.000Z"}]
         },
         "cdp": {
-          "status": "unavailable",
-          "limitations": ["no-cdp","no-automation"],
+          "status": "unknown",
+          "limitations": ["not-probed"],
           "evidence": [
             {
               "source": "web-panel-facts",
               "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "detail": "web iframe panel is controlled through the authenticated guest command channel; it is not CDP and input is synthetic DOM input",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "liveSnapshot": {
-          "status": "unavailable",
-          "limitations": ["no-cdp","no-automation"],
+          "status": "unknown",
+          "limitations": ["not-probed"],
           "evidence": [
             {
               "source": "web-panel-facts",
               "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "detail": "web iframe panel is controlled through the authenticated guest command channel; it is not CDP and input is synthetic DOM input",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "interaction": {
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel is controlled through the authenticated guest command channel; it is not CDP and input is synthetic DOM input",
+              "at": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        "referenceCapture": {
+          "status": "unknown",
+          "limitations": ["not-probed"],
+          "evidence": [
+            {
+              "source": "web-panel-facts",
+              "confidence": "verified",
+              "detail": "web iframe panel is controlled through the authenticated guest command channel; it is not CDP and input is synthetic DOM input",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "screenshot": {
           "status": "unavailable",
-          "limitations": ["no-cdp","no-automation"],
+          "limitations": ["web-panel-carrier-limit"],
           "evidence": [
             {
               "source": "web-panel-facts",
               "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
-              "at": "2026-01-01T00:00:00.000Z"
-            }
-          ]
-        },
-        "interaction": {
-          "status": "unavailable",
-          "limitations": ["no-cdp","no-automation"],
-          "evidence": [
-            {
-              "source": "web-panel-facts",
-              "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "detail": "web iframe automation cannot capture screenshots, manage native tabs, save downloads, or export cookies",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "download": {
           "status": "unavailable",
-          "limitations": ["no-cdp","no-automation"],
+          "limitations": ["web-panel-carrier-limit"],
           "evidence": [
             {
               "source": "web-panel-facts",
               "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "detail": "web iframe automation cannot capture screenshots, manage native tabs, save downloads, or export cookies",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "cookies": {
           "status": "unavailable",
-          "limitations": ["no-cdp","no-automation"],
+          "limitations": ["web-panel-carrier-limit"],
           "evidence": [
             {
               "source": "web-panel-facts",
               "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "detail": "web iframe automation cannot capture screenshots, manage native tabs, save downloads, or export cookies",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
         },
         "tabs": {
           "status": "unavailable",
-          "limitations": ["no-cdp","no-automation"],
+          "limitations": ["web-panel-carrier-limit"],
           "evidence": [
             {
               "source": "web-panel-facts",
               "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
-              "at": "2026-01-01T00:00:00.000Z"
-            }
-          ]
-        },
-        "referenceCapture": {
-          "status": "unavailable",
-          "limitations": ["no-cdp","no-automation"],
-          "evidence": [
-            {
-              "source": "web-panel-facts",
-              "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "detail": "web iframe automation cannot capture screenshots, manage native tabs, save downloads, or export cookies",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
@@ -340,7 +340,7 @@
             {
               "source": "web-panel-facts",
               "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "detail": "web iframe panel is controlled through the authenticated guest command channel; it is not CDP and input is synthetic DOM input",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
@@ -352,7 +352,7 @@
             {
               "source": "web-panel-facts",
               "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "detail": "web iframe panel is controlled through the authenticated guest command channel; it is not CDP and input is synthetic DOM input",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]
@@ -364,7 +364,7 @@
             {
               "source": "web-panel-facts",
               "confidence": "verified",
-              "detail": "web iframe panel has no CDP or trusted automation surface",
+              "detail": "web iframe panel is controlled through the authenticated guest command channel; it is not CDP and input is synthetic DOM input",
               "at": "2026-01-01T00:00:00.000Z"
             }
           ]

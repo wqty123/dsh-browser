@@ -67,11 +67,8 @@
     "web.no-system-browser": {
       "dsh_browser_open": {
         "visible": true,
-        "status": "degraded",
-        "reasonCodes": [
-          "carrier-capability-unavailable",
-          "manual-panel-fallback"
-        ]
+        "status": "available",
+        "reasonCodes": []
       },
       "dsh_browser_execute": {
         "visible": false,

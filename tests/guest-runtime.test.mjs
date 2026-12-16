@@ -6,7 +6,7 @@ import { GUEST_ROUTE, guestPath, relayTag } from '../src/host/guest-route.ts'
 import { GUEST_ACCESS_PARAM, GUEST_DOWNLOAD_PARAM } from '../assets/browser-policy.mjs'
 
 function page(storage, storageAvailable = true, referrerPolicy, accessToken = '', mobile = false) {
-  const requests = [], navigations = [], listeners = new Map(), observers = []
+  const requests = [], navigations = [], replacements = [], listeners = new Map(), observers = []
   class Element {
     nodeType = 1
     attributes = new Map()
@@ -26,7 +26,7 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
     send(body) { this.body = body }
   }
   const location = { origin: 'https://dsh.example', href: 'https://dsh.example' + guestPath('https://ordinary.example/dir/page') + (mobile ? '&mobile=1' : ''),
-    assign(url) { navigations.push(url) } }
+    assign(url) { navigations.push(url) }, replace(url) { replacements.push(url) } }
   const history = { pushState(state, title, url) { location.href = new URL(url, location.href).href },
     replaceState(state, title, url) { location.href = new URL(url, location.href).href } }
   const context = {
@@ -34,6 +34,7 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
     FormData: class { constructor(form, submitter) { this.values = [...form.fields]; if (submitter) this.values.push(['button', 'search']) }
       [Symbol.iterator]() { return this.values[Symbol.iterator]() } },
     document: { addEventListener(name, listener) { addListener('document:' + name, listener) } }, navigator: {},
+    indexedDB: { open() { throw new DOMException('denied', 'SecurityError') } }, webkitIndexedDB: { open() {} }, mozIndexedDB: undefined, msIndexedDB: undefined,
     MutationObserver: class {
       constructor(callback) { this.callback = callback; observers.push(this) }
       observe(target, options) { this.target = target; this.options = options }
@@ -69,7 +70,7 @@ function page(storage, storageAvailable = true, referrerPolicy, accessToken = ''
   if (!storageAvailable) delete context.Storage
   vm.createContext(context)
   vm.runInContext(guestRuntimeScript('https://ordinary.example/dir/page', storage, referrerPolicy, accessToken), context)
-  return { context, requests, navigations, listeners, Element, Form, XHR, observers }
+  return { context, requests, navigations, replacements, listeners, Element, Form, XHR, observers }
 }
 
 test('guest navigation carries the tab storage context without changing the upstream identity', () => {
@@ -82,6 +83,41 @@ test('guest navigation carries the tab storage context without changing the upst
   }
 })
 
+
+test('the rewritten location facade navigates back through the proxy', () => {
+  const { context, navigations, replacements } = page()
+  const facade = context.__dshGuestLocation
+  assert.equal(facade.href, 'https://ordinary.example/dir/page')
+  facade.replace('https://weibo.com/')
+  facade.assign('/next')
+  facade.href = 'https://sudokukingdom.example/zh/'
+  assert.equal(replacements[0], guestPath('https://weibo.com/'))
+  assert.equal(navigations[0], guestPath('https://ordinary.example/next'))
+  assert.equal(navigations[1], guestPath('https://sudokukingdom.example/zh/'))
+  assert.equal(facade.protocol, 'https:')
+  assert.equal(facade.host, 'ordinary.example')
+  assert.equal(facade.hostname, 'ordinary.example')
+  assert.equal(facade.pathname, '/dir/page')
+  assert.equal(facade.origin, 'https://ordinary.example')
+  assert.equal(String(facade), 'https://ordinary.example/dir/page')
+  facade.search = '?a=1'
+  facade.hash = '#next'
+  assert.equal(navigations[2], guestPath('https://ordinary.example/dir/page?a=1'))
+  assert.equal(navigations[3], guestPath('https://ordinary.example/dir/page#next'))
+})
+
+test('the facade window supplies logical location to destructuring while forwarding ordinary globals', () => {
+  const { context } = page()
+  const destructured = vm.runInContext('(() => { const { location: aliased } = __dshGuestWindow; return aliased })()', context)
+  assert.equal(destructured, context.__dshGuestLocation)
+  assert.equal(vm.runInContext('__dshGuestWindow.history === history', context), true)
+  assert.equal(vm.runInContext('"location" in __dshGuestWindow', context), true)
+})
+
+test('a guaranteed-denied opaque-origin IndexedDB API is hidden so sites can use their fallbacks', () => {
+  const { context } = page()
+  for (const name of ['indexedDB', 'webkitIndexedDB', 'mozIndexedDB', 'msIndexedDB']) assert.equal(context[name], undefined)
+})
 
 test('mobile layout mode propagates through runtime proxy URLs', () => {
   const { context } = page(undefined, true, undefined, '', true)
@@ -665,4 +701,48 @@ test('observer proxies parsed resource subtrees and attribute mutations without 
   assert.deepEqual(Array.from(observers[1].options.attributeFilter), ['hidden', 'aria-hidden', 'class', 'style'])
   vm.runInContext(guestRuntimeScript('https://ignored.example/'), context)
   assert.equal(observers.length, 2)
+})
+
+test('the guest executes authenticated automation scripts and returns serializable values', async () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  listeners.get('message')({ source: context.parent, origin: 'https://dsh.example',
+    data: { type: 'dsh.browser.guest.navigation.request', loadId: 7 } })
+  const navigation = sent.find(data => data.type === 'dsh.browser.guest.navigation')
+  assert.ok(navigation)
+  sent.length = 0
+  listeners.get('message')({ source: context.parent, origin: 'https://dsh.example',
+    data: {
+      type: 'dsh.browser.guest.reference.request', operation: 'automation', requestId: 1,
+      loadId: 7, documentId: navigation.documentId, url: 'https://ordinary.example/dir/page',
+      spec: { script: '(async (left, right) => ({ total: left + right, logical: window.__dshGuestLocation.href }))(20, 22)', args: [] },
+    } })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const ack = sent.find(data => data.type === 'dsh.browser.guest.reference.ack')
+  assert.ok(ack)
+  assert.equal(ack.ok, true)
+  assert.equal(ack.value.value.total, 42)
+  assert.equal(ack.value.value.logical, 'https://ordinary.example/dir/page')
+})
+
+test('the guest automation channel reports page exceptions without dropping the ack', async () => {
+  const { context, listeners } = page()
+  const sent = []
+  context.parent.postMessage = data => sent.push(data)
+  listeners.get('message')({ source: context.parent, origin: 'https://dsh.example',
+    data: { type: 'dsh.browser.guest.navigation.request', loadId: 3 } })
+  const navigation = sent.find(data => data.type === 'dsh.browser.guest.navigation')
+  sent.length = 0
+  listeners.get('message')({ source: context.parent, origin: 'https://dsh.example',
+    data: {
+      type: 'dsh.browser.guest.reference.request', operation: 'automation', requestId: 1,
+      loadId: 3, documentId: navigation.documentId, url: 'https://ordinary.example/dir/page',
+      spec: { script: 'missingAutomationFunction()' },
+    } })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const ack = sent.find(data => data.type === 'dsh.browser.guest.reference.ack')
+  assert.ok(ack)
+  assert.equal(ack.ok, true)
+  assert.match(String(ack.value.exception), /missingAutomationFunction/)
 })

@@ -74,6 +74,7 @@ export const HOST_PATCH_ROUTE = '/dsh-builtin-browser/host-patch-maintenance'
 export const AUTOMATIC_MAINTENANCE_ROUTE = '/dsh-builtin-browser/bridge-maintenance'
 export const TAKEOVER_ROUTE = '/dsh-builtin-browser/browser/takeover'
 export const WEB_SOURCE_ROUTE = '/dsh-builtin-browser/reference/source'
+export const WEB_PANEL_AUTOMATION_ROUTE = '/dsh-builtin-browser/browser/web-panel-automation'
 // The Web guest must stay an opaque origin. DSH 0.2.3's Host fence rejects its `Origin: null`
 // and cross-site fetch metadata, so the plugin admits only credentialed guest-proxy requests through
 // the host's `webserver/request` hook instead of giving browsed pages this application's origin.

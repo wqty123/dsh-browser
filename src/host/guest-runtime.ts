@@ -15,6 +15,15 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   const accessParam = ${JSON.stringify(GUEST_ACCESS_PARAM)};
   const attempt = fn => { try { return fn(); } catch {} };
   attempt(() => {
+    // A sandboxed opaque guest exposes IndexedDB on Chromium but open() then throws a
+    // SecurityError. Feature-detection fallbacks key off the API being absent, so hiding it is
+    // more compatible than leaving a guaranteed-throwing object behind.
+    for (const name of ['indexedDB', 'webkitIndexedDB', 'mozIndexedDB', 'msIndexedDB']) {
+      try { Object.defineProperty(window, name, { configurable: true, writable: true, value: undefined }); }
+      catch { try { window[name] = undefined; } catch {} }
+    }
+  });
+  attempt(() => {
     const cache = { match: async () => undefined, matchAll: async () => [], keys: async () => [],
       add: async () => {}, addAll: async () => {}, put: async () => {}, delete: async () => false };
     const caches = { open: async () => cache, match: async () => undefined, has: async () => false,
@@ -67,6 +76,42 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     } catch { return value; }
   };
   window.__dshGuestToProxy = toProxy;
+  const locationFacade = {
+    assign: value => location.assign(toProxy(value)),
+    replace: value => location.replace(toProxy(value)),
+    toString: () => real,
+  };
+  const realParts = () => new URL(real);
+  const navigatePart = (part, value) => {
+    const url = realParts();
+    url[part] = String(value);
+    location.assign(toProxy(url.href));
+  };
+  for (const part of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) {
+    Object.defineProperty(locationFacade, part, {
+      configurable: true,
+      enumerable: true,
+      get: () => realParts()[part],
+      set: value => navigatePart(part, value),
+    });
+  }
+  Object.defineProperty(locationFacade, 'origin', { configurable: true, enumerable: true, get: () => realParts().origin });
+  Object.defineProperty(locationFacade, 'href', {
+    configurable: true,
+    enumerable: true,
+    get: () => real,
+    set: value => location.assign(toProxy(value)),
+  });
+  // Chromium's Location object is unforgeable, so proxied scripts are source-rewritten to use
+  // this facade for direct location reads and navigation. The facade itself deliberately uses
+  // the native methods after converting the target back into the proxy.
+  window.__dshGuestLocation = locationFacade;
+  attempt(() => {
+    window.__dshGuestWindow = new Proxy({}, {
+      get: (_, key) => key === 'location' ? locationFacade : Reflect.get(window, key),
+      has: (_, key) => key === 'location' || key in window,
+    });
+  });
   const policies = ['no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url'];
   const referrerPolicy = override => {
     if (policies.includes(override)) return override;
@@ -196,6 +241,32 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
   const documentId = mintedDocumentId !== '' ? mintedDocumentId : String(Date.now()) + ':' + String(Math.random());
   let referenceRequestId = 0;
   const reference = ${guestReferenceHandlerScript()};
+  const cloneAutomationValue = value => {
+    if (value === undefined) return null;
+    if (typeof value === 'number' && !Number.isFinite(value)) return String(value);
+    if (typeof value === 'bigint') return String(value);
+    try {
+      const text = JSON.stringify(value);
+      return text === undefined ? null : JSON.parse(text);
+    } catch {
+      try { return String(value); } catch { return null; }
+    }
+  };
+  const runAutomation = spec => {
+    if (!spec || typeof spec.script !== 'string' || spec.script.length === 0 || spec.script.length > 200000) throw new Error('invalid automation script');
+    const args = Array.isArray(spec.args) ? spec.args.slice(0, 20) : [];
+    const body = /^\s*return\b/.test(spec.script) ? spec.script : 'return (' + spec.script + ')';
+    let value;
+    try {
+      value = Function(body).apply(null, args);
+    } catch (error) {
+      return { exception: String(error && error.stack || error).slice(0, 2000) };
+    }
+    return Promise.resolve(value).then(
+      resolved => ({ value: cloneAutomationValue(resolved) }),
+      error => ({ exception: String(error && error.stack || error).slice(0, 2000) }),
+    );
+  };
   const autoFilledPasswords = new WeakSet();
   const fillLogin = spec => {
     const passwords = [...document.querySelectorAll('input[type="password"]')].filter(input => !input.disabled && !input.readOnly);
@@ -439,8 +510,8 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
         const current = new URL(real), source = new URL(data.url);
         current.hash = ''; source.hash = '';
         if (current.href !== source.href || document.readyState === 'loading') throw new Error('source document is not ready');
-        if (!data.spec || typeof data.spec !== 'object' || Array.isArray(data.spec) || !['text', 'highlight', 'element', 'summary', 'autofill', 'find', 'stopFind'].includes(data.operation)) throw new Error('invalid reference command');
-        if (!['element', 'autofill', 'find', 'stopFind'].includes(data.operation) && (!Number.isSafeInteger(data.spec.maxChars) || data.spec.maxChars <= 0
+        if (!data.spec || typeof data.spec !== 'object' || Array.isArray(data.spec) || !['text', 'highlight', 'element', 'summary', 'autofill', 'find', 'stopFind', 'automation'].includes(data.operation)) throw new Error('invalid reference command');
+        if (!['element', 'autofill', 'find', 'stopFind', 'automation'].includes(data.operation) && (!Number.isSafeInteger(data.spec.maxChars) || data.spec.maxChars <= 0
           || data.spec.maxChars > 2000000 || typeof data.spec.legacy !== 'boolean')) throw new Error('invalid text specification');
         if (data.operation === 'find' && (typeof data.spec.query !== 'string' || data.spec.query.length > 512
           || !['forward', 'backward', undefined].includes(data.spec.direction))) throw new Error('invalid find specification');
@@ -452,11 +523,17 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
           || data.spec.username.length > 512 || data.spec.password.length > 1024)) throw new Error('invalid autofill specification');
         const value = data.operation === 'summary'
           ? { url: real, title: String(document.title || '').slice(0, 1000), snapshotHint: reference('text', { maxChars: 1500, legacy: false }).text, fresh: true }
-          : data.operation === 'autofill' ? fillLogin(data.spec)
-            : data.operation === 'find' ? performFind(data.spec)
-              : data.operation === 'stopFind' ? stopFind() : reference(data.operation, data.spec);
-        if (data.operation === 'autofill') data.spec.password = '';
-        parent.postMessage({ ...ack, ok: true, value }, event.origin);
+          : data.operation === 'automation' ? runAutomation(data.spec)
+            : data.operation === 'autofill' ? fillLogin(data.spec)
+              : data.operation === 'find' ? performFind(data.spec)
+                : data.operation === 'stopFind' ? stopFind() : reference(data.operation, data.spec);
+        Promise.resolve(value).then(resolved => {
+          if (data.operation === 'autofill') data.spec.password = '';
+          parent.postMessage({ ...ack, ok: true, value: resolved }, event.origin);
+        }, error => {
+          if (data.operation === 'autofill') data.spec.password = '';
+          parent.postMessage({ ...ack, ok: false, reason: String(error).slice(0, 200) }, event.origin);
+        });
       } catch (error) { parent.postMessage({ ...ack, ok: false, reason: String(error).slice(0, 200) }, event.origin); }
     } else if (event.data.type === 'dsh.browser.guest.history') {
       if (event.data.delta === -1) history.back();
@@ -533,6 +610,8 @@ export function guestRuntimeScript(pageUrl: string, storage?: GuestStorageConfig
     const rewriteResource = node => {
       if (!node || node.nodeType !== 1) return;
       if (node.tagName === 'LINK' && node.hasAttribute('integrity')) node.removeAttribute('integrity');
+      // opaque media elements use CORS so Chromium never applies no-cors ORB to valid proxied bytes.
+      if (/^(?:IMG|VIDEO|AUDIO|SOURCE)$/.test(node.tagName) && !node.hasAttribute('crossorigin')) node.setAttribute('crossorigin', 'anonymous');
       if (String(node.getAttribute('crossorigin') || '').trim().toLowerCase() === 'use-credentials') node.setAttribute('crossorigin', 'anonymous');
       rewriteStyleText(node);
       const attributes = /^(A|FORM)$/.test(node.tagName) ? ['style'] : ['src', 'href', 'srcset', 'poster', 'style'];

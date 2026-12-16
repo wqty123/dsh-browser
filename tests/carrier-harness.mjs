@@ -22,15 +22,22 @@ export function carrierHarness(t, { channel = 'sidebar', discover = async () => 
   const folder = mkdtempSync(join(tmpdir(), 'dsh-carrier-contract-'))
   const oldHome = process.env.DSH_HOME
   const oldChrome = process.env.DSH_BROWSER_CHROME_PATH
+  const oldElectron = process.versions.electron
+  if (oldElectron === undefined) Object.defineProperty(process.versions, 'electron', { value: 'test-desktop', configurable: true, writable: true })
   process.env.DSH_HOME = folder
   process.env.DSH_BROWSER_CHROME_PATH = process.execPath
   mkdirSync(join(folder, 'dsh-builtin-browser-host'))
   let settings = { ...DEFAULT_SETTINGS, browser: { ...DEFAULT_SETTINGS.browser, channel } }
   t.mock.method(SettingsStore.prototype, 'get', () => settings)
-  t.mock.method(SettingsStore.prototype, 'update', patch => {
-    settings = { ...settings, browser: { ...settings.browser, ...patch.browser } }
+  const mergeSettings = patch => {
+    settings = {
+      ...settings,
+      ...patch.browser !== undefined ? { browser: { ...settings.browser, ...patch.browser } } : {},
+      ...patch.ui !== undefined ? { ui: { ...settings.ui, ...patch.ui } } : {},
+    }
     return settings
-  })
+  }
+  t.mock.method(SettingsStore.prototype, 'update', mergeSettings)
   t.mock.method(DesktopBridgeViewHost, 'discover', discover)
   const registered = [], warnings = [], disposers = []
   let current, handler, panelFactory
@@ -52,12 +59,14 @@ export function carrierHarness(t, { channel = 'sidebar', discover = async () => 
     for (const host of registered) host.dispose?.()
     if (oldHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = oldHome
     if (oldChrome === undefined) delete process.env.DSH_BROWSER_CHROME_PATH; else process.env.DSH_BROWSER_CHROME_PATH = oldChrome
+    if (oldElectron === undefined) delete process.versions.electron; else process.versions.electron = oldElectron
     rmSync(folder, { recursive: true, force: true })
   })
   apply(ctx, { viewHost })
   return {
     get current() { return current }, registered, warnings,
     openPanel: () => panelFactory?.(),
+    patchSettings: mergeSettings,
     async choose(nextChannel, systemProfile) {
       const request = Readable.from([JSON.stringify({ browser: { channel: nextChannel, ...systemProfile ? { systemProfile } : {} } })])
       request.method = 'PUT'

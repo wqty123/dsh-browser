@@ -11,15 +11,18 @@
  * every pattern it matches is ASCII, so multi-byte sequences pass through untouched.
  * @module dsh-builtin-browser/host/guest-html-rewrite
  */
-import { GUEST_DOWNLOAD_PARAM } from '../../assets/browser-policy.mjs'
+import { GUEST_DOWNLOAD_PARAM, GUEST_ROUTE } from '../../assets/browser-policy.mjs'
 import { decodeHtmlAttribute } from './guest-html-stream.ts'
 import { rewriteCss } from './guest-css.ts'
+import { rewriteJavaScriptNavigation } from './guest-js.ts'
 import { guestPath } from './guest-paths.ts'
 import type { BodyTransform } from './guest-body.ts'
 
 const MAX_TAG_CHARS = 64 * 1024
 /** Inline style blocks beyond this stream through unrewritten rather than growing memory without bound. */
 const MAX_STYLE_CHARS = 1024 * 1024
+/** Inline scripts beyond this pass through unrewritten rather than growing memory without bound. */
+const MAX_SCRIPT_CHARS = 4 * 1024 * 1024
 const RAW_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'])
 
 function escapeAttribute(value: string, quote: string): string {
@@ -63,7 +66,7 @@ export function rewriteTagAttributes(tag: string, base: URL, accessToken = '', e
   const proxied = (raw: string): string | undefined => proxyReference(raw, base, accessToken, extraQuery)
   const isLink = /^<link\b/iu.test(tag)
   const downloadName = tagDownloadName(tag)
-  return tag.replace(
+  const rewritten = tag.replace(
     /(\s+)([^\s"'<>/=]+)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+))/gu,
     (match, space: string, name: string, equals: string, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
       const value = decodeHtmlAttribute(doubleQuoted ?? singleQuoted ?? bare ?? '')
@@ -91,6 +94,13 @@ export function rewriteTagAttributes(tag: string, base: URL, accessToken = '', e
       return space + name + equals + quote + escapeAttribute(next, quote) + quote
     },
   )
+  // opaque-image-cors: opaque-origin media requests otherwise go through ORB as no-cors.
+  // The proxy answers CORS for the null origin, so media elements opt into CORS explicitly.
+  if (/^<(?:img|video|audio|source)\b/iu.test(tag) && rewritten.includes(GUEST_ROUTE + '?') && !/\scrossorigin(?:\s|=|\/|>)/iu.test(rewritten)) {
+    return rewritten.replace(/\/?>$/u, close => (close === '/>' ? ' crossorigin="anonymous"/>' : ' crossorigin="anonymous">'))
+  }
+  return rewritten
+
 }
 
 function findTagEnd(text: string, start: number): number {
@@ -151,7 +161,7 @@ export interface DocumentRewriteOptions {
   readonly bodyTail?: string
 }
 
-type ScanState = 'data' | 'comment' | 'cdata' | 'tagoverflow' | 'rawtext' | 'styletext' | 'metadecide'
+type ScanState = 'data' | 'comment' | 'cdata' | 'tagoverflow' | 'rawtext' | 'scripttext' | 'styletext' | 'metadecide'
 
 /**
  * Incremental document rewriter implementing the guest-body transform contract.
@@ -218,6 +228,12 @@ export class DocumentRewriteStream implements BodyTransform {
 
   private readonly proxied = (raw: string): string | undefined => proxyReference(raw, this.base, this.accessToken, this.extraQuery)
 
+  private rawContent(content: string): string {
+    if (this.state === 'styletext') return rewriteCss(content, this.proxied)
+    if (this.state === 'scripttext' && content.length <= MAX_SCRIPT_CHARS) return rewriteJavaScriptNavigation(content)
+    return content
+  }
+
   /** Emit the head payload ahead of content the document should not have started with. */
   private headFallback(): string {
     if (this.headDone) return ''
@@ -267,31 +283,32 @@ export class DocumentRewriteStream implements BodyTransform {
         this.tagQuote = undefined
         continue
       }
-      if (this.state === 'rawtext' || this.state === 'styletext') {
+      if (this.state === 'rawtext' || this.state === 'scripttext' || this.state === 'styletext') {
         const close = rawCloseIndex(this.pending, this.rawName)
         if (close === -1) {
           if (final) {
-            output += this.state === 'styletext' ? rewriteCss(this.pending, this.proxied) : this.pending
+            output += this.rawContent(this.pending)
             this.pending = ''
             this.state = 'data'
             break
           }
           if (this.state === 'styletext' && this.pending.length <= MAX_STYLE_CHARS) break
+          if (this.state === 'scripttext' && this.pending.length <= MAX_SCRIPT_CHARS) break
           const keep = this.rawName.length + 3
           output += this.pending.slice(0, Math.max(0, this.pending.length - keep))
           this.pending = this.pending.slice(-keep)
-          // Inline style over the cap: the unrewritten remainder still renders, matching an oversized passthrough.
-          if (this.state === 'styletext') this.state = 'rawtext'
+          // Inline style/script over the cap: the unrewritten remainder still renders, matching an oversized passthrough.
+          if (this.state === 'styletext' || this.state === 'scripttext') this.state = 'rawtext'
           break
         }
         const end = findTagEnd(this.pending, close)
         if (end === -1) {
           if (final) {
-            output += this.state === 'styletext' ? rewriteCss(this.pending, this.proxied) : this.pending
+            output += this.rawContent(this.pending)
             this.pending = ''
             this.state = 'data'
           } else if (this.pending.length - close > MAX_TAG_CHARS) {
-            output += this.state === 'styletext' ? rewriteCss(this.pending.slice(0, close), this.proxied) + this.pending.slice(close) : this.pending
+            output += this.rawContent(this.pending.slice(0, close)) + this.pending.slice(close)
             this.pending = ''
             this.state = 'data'
             this.rawName = ''
@@ -299,7 +316,7 @@ export class DocumentRewriteStream implements BodyTransform {
           break
         }
         const content = this.pending.slice(0, close)
-        output += this.state === 'styletext' ? rewriteCss(content, this.proxied) : content
+        output += this.rawContent(content)
         output += this.pending.slice(close, end)
         this.pending = this.pending.slice(end)
         this.state = 'data'
@@ -441,7 +458,7 @@ export class DocumentRewriteStream implements BodyTransform {
         continue
       }
       if (!selfClosing && RAW_TEXT_ELEMENTS.has(parts.name)) {
-        this.state = parts.name === 'style' ? 'styletext' : 'rawtext'
+        this.state = parts.name === 'style' ? 'styletext' : parts.name === 'script' ? 'scripttext' : 'rawtext'
         this.rawName = parts.name
       }
     }

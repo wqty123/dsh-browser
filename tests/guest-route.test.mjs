@@ -628,11 +628,11 @@ test('sub-requests use cors metadata, origin for POST, and never navigation-only
     assert.equal(headers['sec-fetch-site'], 'same-origin')
     assert.equal(headers['sec-fetch-mode'], 'cors')
     assert.equal(headers['sec-fetch-dest'], 'empty')
+    assert.equal(headers.referer, method === 'GET' ? 'https://ordinary.example/' : undefined)
     assert.equal(headers['sec-fetch-user'], undefined)
     assert.equal(headers['upgrade-insecure-requests'], undefined)
   }
 })
-
 test('GET and HEAD deep links send one upstream request without a proactive warm-up', async () => {
   for (const [host, method] of [['warm-get.example', 'GET'], ['warm-head.example', 'HEAD']]) {
     const before = forwarded.length
@@ -688,7 +688,7 @@ test('POST and sub-request challenges are never warmed or retried', async () => 
 test('large HTML responses stream through rewriting without challenge probing', async () => {
   const result = await call(guestPath('https://ordinary.example/large'))
   assert.match(result.body, new RegExp(`^<script data-dsh-guest-runtime="1">`))
-  assert.ok(result.body.includes(`<a href="${guestPath('https://ordinary.example/raw')}">` + 'x'.repeat(4 * 1024 * 1024) + '</a>'))
+  assert.ok(result.body.includes(`<a href="${guestPath('https://ordinary.example/raw')}`) && result.body.includes('x'.repeat(4 * 1024 * 1024) + '</a>'))
 })
 
 test('HTML sub-requests stay raw by explicit marker or fetch destination; framing headers are stripped', async () => {
@@ -846,7 +846,7 @@ test('HTML rewriting does not reinterpret raw text, comments or attribute values
     const text = 'href = $(this).children("a").attr("href"); <img src="/literal.png">'
     const html = `<${kind} src="/actual.js">${text}</${kind}><img src="/actual.png">`
     assert.equal(rewriteDocument(html, base),
-      `<${kind} src="${guestPath('https://ordinary.example/actual.js')}">${text}</${kind}><img src="${guestPath('https://ordinary.example/actual.png')}">`)
+      `<${kind} src="${guestPath('https://ordinary.example/actual.js')}">${text}</${kind}><img src="${guestPath('https://ordinary.example/actual.png')}" crossorigin="anonymous">`)
   }
   for (const html of ['', '<!-- <img src="/literal.png"> -->', '<button onclick="href = \'/literal\'">', '<script>href = "/literal";']) {
     assert.equal(rewriteDocument(html, base), html)
@@ -897,9 +897,9 @@ test('srcset candidates decode entities before resolving and safely retain liter
   for (const quote of ['"', "'"]) {
     const html = `<img srcset=${quote}/image?a=1&amp;b=2 1x, /&#x69;mage?size=2&#38;v=3 2x${quote}>`
     const expected = `${guestPath('https://ordinary.example/image?a=1&b=2')} 1x, ${guestPath('https://ordinary.example/image?size=2&v=3')} 2x`
-    assert.equal(rewriteDocument(html, base), `<img srcset=${quote}${expected}${quote}>`)
+    assert.equal(rewriteDocument(html, base), `<img srcset=${quote}${expected}${quote} crossorigin="anonymous">`)
   }
-  assert.equal(rewriteDocument('<img srcset=/image?a=1&amp;b=2>', base), `<img srcset="${guestPath('https://ordinary.example/image?a=1&b=2')}">`)
+  assert.equal(rewriteDocument('<img srcset=/image?a=1&amp;b=2>', base), `<img srcset="${guestPath('https://ordinary.example/image?a=1&b=2')}" crossorigin="anonymous">`)
   assert.equal(rewriteDocument('<img srcset="about:&quot;blank&quot;">', base), '<img srcset="about:&#34;blank&#34;">')
 })
 
@@ -987,7 +987,7 @@ test('rewritten HTML, CSS, redirects and the runtime propagate mobile layout and
   const navigation = { headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' } }
   const access = '&access-token=' + encodeURIComponent(token)
   const document = await call(guestPath('https://ordinary.example/doc') + access + '&mobile=1', navigation)
-  assert.equal(document.status, 200); assert.ok(document.body.includes('data-dsh-narrow-overflow-guard="1"')); assert.ok(document.body.includes('mobile=1'))
+  assert.equal(document.status, 200); assert.ok(document.body.includes('data-dsh-narrow-overflow-guard="1"')); assert.ok(document.body.includes('mobile=1')); assert.match(document.body, /storage-context=[\w:-]{16,128}/u)
   assert.ok(document.body.includes(guestPath('https://ordinary.example/pic.png', token).replaceAll('&', '&amp;')))
   assert.ok(document.body.includes(JSON.stringify(token))); const upstreamDocumentRequest = forwarded.filter(row => new URL(row.target).pathname === '/doc').at(-1)
   assert.match(upstreamDocumentRequest.options.headers.get('user-agent'), /Android 14; Pixel 8.*Mobile Safari/); const sheet = await call(guestPath('https://ordinary.example/styles/site.css') + access, { headers: { 'x-dsh-guest-sub': '1' } })

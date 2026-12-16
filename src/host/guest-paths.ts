@@ -10,7 +10,7 @@ export function guestPath(target: string, accessToken = '', extraQuery = ''): st
   // The host's route registry only registers EXACT paths, so the target rides in a query parameter
   // instead of the path. Every rewritten reference keeps the same shape, including the opaque-guest capability.
   return `${GUEST_ROUTE}?u=${encodeURIComponent(target)}` + (accessToken === '' ? '' : `&${GUEST_ACCESS_PARAM}=${encodeURIComponent(accessToken)}`)
-    + (/^&[a-z-]+=[^&\s]*$/iu.test(extraQuery) ? extraQuery : '')
+    + (/^(?:&[a-z-]+=[^&\s]*)+$/iu.test(extraQuery) ? extraQuery : '')
 }
 
 /**

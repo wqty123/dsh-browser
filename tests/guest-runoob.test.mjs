@@ -17,11 +17,12 @@ const source = 'https://www.runoob.com/html/html-tables.html'
 const markup = readFileSync(new URL('./fixtures/runoob-html-tables.html', import.meta.url), 'utf8')
 const scripts = html => [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu)].map(match => match[1])
 
-test('the public Runoob fixture keeps every inline script byte-for-byte through rewriting', () => {
+test('the public Runoob fixture keeps inline scripts byte-for-byte except deliberate navigation rewriting', () => {
   const original = scripts(markup)
   assert.ok(original.some(script => script.includes('href = $(this).children("a").attr("href");')))
   const served = scripts(rewriteDocument(markup, new URL(source)))
-  assert.deepEqual(served, original)
+  assert.ok(served.some(script => script.includes('__dshGuestLocation.href')))
+  assert.deepEqual(served.map(script => script.replaceAll('__dshGuestLocation', 'window.location')), original)
   for (const script of served) assert.doesNotThrow(() => new Script(script))
 })
 

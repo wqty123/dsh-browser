@@ -46,14 +46,24 @@ function manualPanelFacts(input: CarrierFactsInput): CarrierFacts {
   const facts: CarrierFacts = {}
   const probedAbsent = input.webPanel?.present === false
   put(facts, MANUAL_CAPABILITIES, present
-    ? fact('available', ['manual-only', 'no-cdp', 'no-automation'], panelEvidence)
+    ? fact('available', ['no-cdp', 'synthetic-dom-input'], panelEvidence)
     : probedAbsent
       ? fact('unavailable', ['panel-absent'], panelEvidence)
       : fact('unknown', ['not-probed'], panelEvidence))
-  const automationEvidence = [evidence('web-panel-facts', 'verified', 'web iframe panel has no CDP or trusted automation surface', at)]
-  put(facts, AUTOMATION_CAPABILITIES, fact('unavailable', ['no-cdp', 'no-automation'], automationEvidence))
+  const automationEvidence = [evidence('web-panel-facts', 'verified', 'web iframe panel is controlled through the authenticated guest command channel; it is not CDP and input is synthetic DOM input', at)]
+  const automationStatus: SupportStatus = present ? 'available' : probedAbsent ? 'unavailable' : 'unknown'
+  const automationLimitations = present ? ['no-cdp', 'synthetic-dom-input'] : probedAbsent ? ['panel-absent'] : ['not-probed']
+  const automationFact = fact(automationStatus, automationLimitations, automationEvidence)
+  facts.cdp = automationFact
+  facts.liveSnapshot = automationFact
+  facts.interaction = automationFact
+  facts.referenceCapture = automationFact
+  const unsupportedEvidence = [evidence('web-panel-facts', 'verified', 'web iframe automation cannot capture screenshots, manage native tabs, save downloads, or export cookies', at)]
+  for (const capability of ['screenshot', 'download', 'cookies', 'tabs'] as const) {
+    facts[capability] = fact('unavailable', ['web-panel-carrier-limit'], unsupportedEvidence)
+  }
   facts[VISIBLE_CAPABILITY] = present
-    ? fact('available', ['manual-only', 'human-controlled', 'no-agent-control'], panelEvidence)
+    ? fact('available', ['synthetic-dom-input', 'no-cdp'], panelEvidence)
     : probedAbsent
       ? fact('unavailable', ['panel-absent'], panelEvidence)
       : fact('unknown', ['not-probed'], panelEvidence)

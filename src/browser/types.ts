@@ -979,6 +979,19 @@ export const WEB_PANEL_CAPABILITIES: CarrierCapabilities = Object.freeze({
   nativeTabs: false, backgroundRender: false, takeover: false, referenceCapture: false,
 })
 
+/** The connected Web sidebar guest: opaque and non-CDP, but controllable through the trusted command channel. */
+export const WEB_PANEL_AUTOMATION_CAPABILITIES: CarrierCapabilities = Object.freeze({
+  cdp: false, liveSnapshot: true, interaction: true, screenshot: false,
+  nativeTabs: false, backgroundRender: false, takeover: true, referenceCapture: true,
+})
+
+/** Provider-level feature contract for the Web sidebar automation carrier. */
+export const WEB_PANEL_AUTOMATION_PROVIDER_CAPABILITIES: BrowserCarrierCapabilities = Object.freeze({
+  carrier: WEB_PANEL_AUTOMATION_CAPABILITIES,
+  features: Object.freeze(['browser.navigate', 'browser.observe', 'browser.interaction', 'browser.execute', 'browser.session', 'reference.capture']),
+  limitations: Object.freeze(['no-cdp', 'synthetic-dom-input-not-trusted-input', 'no-screenshot', 'no-native-tabs', 'no-downloads', 'no-cookie-export']),
+})
+
 /** A tool needed a capability the current carrier lacks. */
 export class CarrierCapabilityError extends BrowserError {
   readonly capability: CarrierCapability

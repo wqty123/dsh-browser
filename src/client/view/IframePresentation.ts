@@ -7,6 +7,7 @@ import css from './Browser.module.css'
 import { GuestFrameHistory } from '../browser/frame-history.ts'
 import { registerIframePage, registerIframeReference, type GuestReferenceCommand } from '../browser/iframe-reference.ts'
 import { connectWebReferenceSource } from '../browser/web-reference-source.ts'
+import { connectWebPanelAutomation } from '../browser/web-panel-automation.ts'
 import { registerTakeoverSummary } from '../browser/takeover-channel.ts'
 import type { TakeoverSummary } from '../../takeover-protocol.ts'
 import { sameReferenceDocument } from '../../reference-page.ts'
@@ -260,6 +261,17 @@ export class IframePresentation implements BrowserPresentation {
       const loadId = this.loadId
       return (operation, spec, signal) => this.command(operation, spec, signal, url, loadId)
     })
+    if (owner !== undefined) connectWebPanelAutomation({
+      owner,
+      pageId: this.pageId,
+      state: () => ({
+        url: this.observedUrl ?? '',
+        ...this.documentId === undefined ? {} : { documentId: this.documentId },
+        ...this.loadId === undefined ? {} : { loadId: this.loadId },
+        ready: this.documentId !== undefined && this.loadId !== undefined && this.loadedId === this.loadId,
+      }),
+      run: (spec, signal) => this.command('automation', spec, signal, this.observedUrl ?? '', this.loadId),
+    }, this.sourceLifetime.signal)
   }
 
   private command(operation: Parameters<GuestReferenceCommand>[0], spec: object, signal: AbortSignal,
@@ -272,7 +284,11 @@ export class IframePresentation implements BrowserPresentation {
     const win = this.element.contentWindow
     const requestId = ++this.nextRequestId
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { finish(undefined, new Error('GUEST_REFERENCE_TIMEOUT: source iframe did not acknowledge the reveal')) }, 5000)
+      const requestedTimeout = operation === 'automation' && typeof (spec as { timeoutMs?: unknown }).timeoutMs === 'number'
+        ? Math.max(1000, Math.min(65_000, (spec as { timeoutMs: number }).timeoutMs + 5_000))
+        : operation === 'automation' ? 35_000 : 5000
+      const timeoutMs = requestedTimeout
+      const timer = setTimeout(() => { finish(undefined, new Error(operation === 'automation' ? 'WEB_PANEL_AUTOMATION_TIMEOUT: source iframe did not acknowledge the command' : 'GUEST_REFERENCE_TIMEOUT: source iframe did not acknowledge the reveal')) }, timeoutMs)
       const finish = (value?: Record<string, unknown>, error?: Error): void => {
         clearTimeout(timer)
         this.pending.delete(requestId)

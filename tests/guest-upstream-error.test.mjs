@@ -118,3 +118,77 @@ test('connect/TLS/ALPN and upstream body failures return complete non-sensitive 
   }
   assert.deepEqual(unhandled, [])
 })
+
+test('a transient GET subresource failure retries once; POST is never replayed', async t => {
+  const originalFetch = globalThis.fetch, originalLookup = dns.lookup
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }]
+  const calls = new Map()
+  globalThis.fetch = async target => {
+    const path = new URL(target).pathname
+    calls.set(path, (calls.get(path) ?? 0) + 1)
+    const error = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
+    if (path === '/post' || calls.get(path) === 1) throw error
+    if (path.endsWith('.cjs')) return new Response('window.location.host; location.replace("https://weibo.com/")', { headers: { 'content-type': 'application/octet-stream' } })
+    if (path.endsWith('.js')) return new Response('location.replace("https://weibo.com/"); const text="location.replace(x)"', { headers: { 'content-type': 'application/javascript' } })
+    return new Response('ok', { headers: { 'content-type': 'text/css' } })
+  }
+  const server = createServer((req, res) => {
+    void handleGuest(req, res, '', '', new GuestCookieJar()).catch(error => res.destroy(error))
+  }).listen(0, '127.0.0.1')
+  t.after(async () => {
+    globalThis.fetch = originalFetch; dns.lookup = originalLookup
+    await new Promise(resolve => server.close(resolve))
+  })
+  await once(server, 'listening')
+  const call = (path, method = 'GET') => new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port: server.address().port,
+      path: guestPath('https://cdn.example' + path), method,
+      headers: { 'x-dsh-guest-sub': '1', 'content-type': 'application/json' } }, async res => {
+      try { let body = ''; for await (const chunk of res) body += chunk; resolve({ status: res.statusCode, headers: res.headers, body }) } catch (error) { reject(error) }
+    })
+    req.on('error', reject); req.end(method === 'POST' ? '{}' : undefined)
+  })
+  const retried = await call('/style.css')
+  assert.equal(retried.status, 200)
+  assert.equal(retried.body, 'ok')
+  assert.equal(calls.get('/style.css'), 2)
+  const script = await call('/app.js')
+  assert.equal(script.status, 200)
+  assert.ok(script.body.includes('__dshGuestLocation.replace("https://weibo.com/")'))
+  assert.ok(script.body.includes('const text="location.replace(x)"'))
+  assert.equal(calls.get('/app.js'), 2)
+  const mislabeled = await call('/validate.cjs')
+  assert.equal(mislabeled.status, 200)
+  assert.equal(mislabeled.headers['content-type'], 'text/javascript')
+  assert.ok(mislabeled.body.includes('__dshGuestLocation.host'))
+  assert.ok(mislabeled.body.includes('__dshGuestLocation.replace("https://weibo.com/")'))
+  const post = await call('/post', 'POST')
+  assert.equal(post.status, 502)
+  assert.equal(calls.get('/post'), 1)
+})
+
+test('a modern multi-megabyte JavaScript bundle still receives location rewriting', async t => {
+  const originalFetch = globalThis.fetch, originalLookup = dns.lookup
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }]
+  const largeScript = 'window.location.host;location.replace("https://weibo.com/");' + 'x'.repeat(4 * 1024 * 1024 + 128)
+  globalThis.fetch = async () => new Response(largeScript, { headers: { 'content-type': 'application/javascript' } })
+  const server = createServer((req, res) => {
+    void handleGuest(req, res, '', '', new GuestCookieJar()).catch(error => res.destroy(error))
+  }).listen(0, '127.0.0.1')
+  t.after(async () => {
+    globalThis.fetch = originalFetch; dns.lookup = originalLookup
+    await new Promise(resolve => server.close(resolve))
+  })
+  await once(server, 'listening')
+  const result = await new Promise((resolve, reject) => {
+    const req = request({ hostname: '127.0.0.1', port: server.address().port,
+      path: guestPath('https://cdn.example/index-large.js'), headers: { 'sec-fetch-dest': 'script' } }, async res => {
+      try { let body = ''; for await (const chunk of res) body += chunk; resolve({ status: res.statusCode, body }) } catch (error) { reject(error) }
+    })
+    req.on('error', reject); req.end()
+  })
+  assert.equal(result.status, 200)
+  assert.ok(result.body.includes('__dshGuestLocation.host'))
+  assert.ok(result.body.includes('__dshGuestLocation.replace("https://weibo.com/")'))
+  assert.ok(result.body.length > 4 * 1024 * 1024)
+})

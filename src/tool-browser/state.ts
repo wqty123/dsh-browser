@@ -260,6 +260,9 @@ export function panelBound(state: ToolBrowserState, key: string): boolean {
  */
 export function carrierCapabilities(browser: NonNullable<Context['browser']>, state: ToolBrowserState, key: string): CarrierCapabilities {
   const session = state.authority.sessionFor(key)
+  if (session !== undefined && browser.exists(session)) {
+    try { return browser.carrierCapabilities(session) } catch { /* fall through to the pre-registration shape */ }
+  }
   return panelBound(state, key) && (session === undefined || !browser.exists(session)) ? WEB_PANEL_CAPABILITIES : CDP_CARRIER_CAPABILITIES
 }
 
@@ -286,11 +289,12 @@ export function rememberSession(browser: NonNullable<Context['browser']>, state:
 export async function ensureSession(browser: NonNullable<Context['browser']>, state: ToolBrowserState, key: string, agent?: ExecAgent, create = false): Promise<BrowserSessionId> {
   await state.pendingPanelOpens.get(key)
   return state.authority.ensure(browser, key, agent?.ctx, () => {
-    assertCapability(carrierCapabilities(browser, state, key), 'cdp',
-      'dsh-builtin-browser: the panel surface has no live CDP session for this operation. '
-      + 'Use the CDP-backed DSH desktop sidebar with a connected desktop bridge and call dsh_browser_open again. '
-      + 'The Web iframe panel cannot provide live snapshots, a11y, content, scrape, screenshots, interactions, '
-      + 'uploads, downloads, or reference capture. Use dsh_browser_open with surface: "builtin" or choose a CDP-backed Chrome/Edge/Desktop sidebar. Reading tools never start a separate browser.')
+    const capabilities = carrierCapabilities(browser, state, key)
+    if (!capabilities.cdp && !(capabilities.liveSnapshot && capabilities.interaction)) {
+      throw new Error('dsh-builtin-browser: the panel surface has no controllable automation session for this operation. '
+        + 'Use the Web sidebar after it has connected, the CDP-backed DSH desktop sidebar, or dsh_browser_open with surface: "builtin". '
+        + 'Reading tools never start a separate browser.')
+    }
     // Starting a browser is `dsh_browser_open`'s job and nobody else's. A read tool asking "what is on
     // screen" used to start one — which, with the human's own Edge already running, handed the command over
     // and opened yet another window, reported as "one look, two Edge windows". A reader with nothing open
