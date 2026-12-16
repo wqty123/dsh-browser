@@ -688,7 +688,7 @@ test('POST and sub-request challenges are never warmed or retried', async () => 
 test('large HTML responses stream through rewriting without challenge probing', async () => {
   const result = await call(guestPath('https://ordinary.example/large'))
   assert.match(result.body, new RegExp(`^<script data-dsh-guest-runtime="1">`))
-  assert.ok(result.body.includes(`<a href="${guestPath('https://ordinary.example/raw')}">` + 'x'.repeat(4 * 1024 * 1024) + '</a>'))
+  assert.ok(result.body.includes(`<a href="${guestPath('https://ordinary.example/raw')}`) && result.body.includes('x'.repeat(4 * 1024 * 1024) + '</a>'))
 })
 
 test('HTML sub-requests stay raw by explicit marker or fetch destination; framing headers are stripped', async () => {
@@ -987,7 +987,7 @@ test('rewritten HTML, CSS, redirects and the runtime propagate mobile layout and
   const navigation = { headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' } }
   const access = '&access-token=' + encodeURIComponent(token)
   const document = await call(guestPath('https://ordinary.example/doc') + access + '&mobile=1', navigation)
-  assert.equal(document.status, 200); assert.ok(document.body.includes('data-dsh-narrow-overflow-guard="1"')); assert.ok(document.body.includes('mobile=1'))
+  assert.equal(document.status, 200); assert.ok(document.body.includes('data-dsh-narrow-overflow-guard="1"')); assert.ok(document.body.includes('mobile=1')); assert.match(document.body, /storage-context=[\w:-]{16,128}/u)
   assert.ok(document.body.includes(guestPath('https://ordinary.example/pic.png', token).replaceAll('&', '&amp;')))
   assert.ok(document.body.includes(JSON.stringify(token))); const upstreamDocumentRequest = forwarded.filter(row => new URL(row.target).pathname === '/doc').at(-1)
   assert.match(upstreamDocumentRequest.options.headers.get('user-agent'), /Android 14; Pixel 8.*Mobile Safari/); const sheet = await call(guestPath('https://ordinary.example/styles/site.css') + access, { headers: { 'x-dsh-guest-sub': '1' } })

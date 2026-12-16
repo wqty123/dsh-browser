@@ -870,8 +870,9 @@ export async function handleGuest(
     }
     // Fetch metadata is browser-controlled: scripts must not fetch another site's storage capability.
     const context = query.get('storage-context') ?? randomUUID()
+    const validContext = /^[\w:-]{16,128}$/u.test(context)
     const storageConfig = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
-      && /^[\w:-]{16,128}$/u.test(context)
+      && validContext
       ? { token: (storage ?? localGuestStorage()).issue(target.origin, context), context, cookies: cookieJar.getDocumentCookie(target), accessToken } : undefined
     const script = (content: string, attribute = ''): string => xmlDocument
       ? `<script${attribute}><![CDATA[${content.replaceAll(']]>', ']]]]><![CDATA[>')}]]></script>`
@@ -892,7 +893,8 @@ export async function handleGuest(
     // Documents of any size stream through the rewriter: sniffed bytes go first, the live reader
     // follows, and byte one leaves as soon as the (small) classification window is in.
     upstreamCapture ??= { chunks: [], oversized: true, reader: upstream.body.getReader() }
-    const transform = new DocumentRewriteStream({ base: target, accessToken, extraQuery, xml: xmlDocument, headInsert: runtime + '\n' + NARROW_OVERFLOW_GUARD, bodyTail: tail })
+    const documentExtraQuery = validContext ? extraQuery + '&storage-context=' + encodeURIComponent(context) : extraQuery
+    const transform = new DocumentRewriteStream({ base: target, accessToken, extraQuery: documentExtraQuery, xml: xmlDocument, headInsert: runtime + '\n' + NARROW_OVERFLOW_GUARD, bodyTail: tail })
     await pipeCapturedBody(upstreamCapture, response, transform)
   } catch (error) {
     failUpstream('response', error)
