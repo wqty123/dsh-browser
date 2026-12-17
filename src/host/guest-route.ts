@@ -11,6 +11,8 @@ import { promises as dns, type LookupAddress } from 'node:dns'
 import { Agent, undiciFetch } from './undici-runtime.ts'
 import { networkInterfaces } from 'node:os'
 import { randomUUID } from 'node:crypto'
+import { performance } from 'node:perf_hooks'
+import { clearGuestAssetCache, defaultGuestAssetCache, formatServerTiming, GuestAssetCache, lookupGuestAsset, storeGuestAsset } from './guest-asset-cache.ts'
 import { guestRuntimeScript } from './guest-runtime.ts'
 import { blockRetryDelayMs, classifyBlock } from '../browser/anti-bot.ts'
 import type { GuestCookieJar } from './guest-cookie-jar.ts'
@@ -48,7 +50,7 @@ function isSelfTarget(url: URL): boolean {
   return false
 }
 
-export { GUEST_ROUTE }
+export { GUEST_ROUTE, GuestAssetCache, clearGuestAssetCache }
 
 function blockedTarget(url: URL, host: string): boolean {
   return !/^https?:$/u.test(url.protocol) || url.username !== '' || url.password !== ''
@@ -85,7 +87,7 @@ interface VettedConnection {
   dispatcher?: Agent
 }
 
-const VETTED_CONNECTION_TTL_MS = 30_000
+const VETTED_CONNECTION_TTL_MS = 120_000
 const VETTED_CONNECTION_LIMIT = 64
 const vettedConnections = new Map<string, VettedConnection>()
 const pendingVettedConnections = new Map<string, Promise<VettedConnection>>()
@@ -188,6 +190,7 @@ function pinnedDispatcher(entry: VettedConnection): Agent {
   if (entry.dispatcher !== undefined) return entry.dispatcher
   const addresses = entry.addresses
   entry.dispatcher = new Agent({
+    allowH2: true,
     connect: {
       lookup: (_hostname: string, options: unknown, callback?: (...args: unknown[]) => void) => {
         const done = typeof options === 'function' ? options as (...args: unknown[]) => void : callback!
@@ -253,7 +256,7 @@ const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
  * 64 KB window, small enough that even a slow upstream delays byte one by a fraction of the old
  * full-document capture. Challenge pages are tiny, so one completing inside this window classifies.
  */
-const BLOCK_SNIFF_BYTES = 64 * 1024
+const BLOCK_SNIFF_BYTES = 16 * 1024
 
 const UPSTREAM_ERROR_CODES = new Set([
   'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT',
@@ -513,6 +516,7 @@ export async function handleGuest(
   sessionId: string,
   cookies?: GuestCookieJar,
   storage?: GuestStorage,
+  assetCache?: GuestAssetCache,
 ): Promise<void> {
   const method = request.method ?? 'GET'
   const authority = request.headers.host ?? ''
@@ -691,6 +695,14 @@ export async function handleGuest(
     headers.set('sec-fetch-user', '?1')
     headers.set('upgrade-insecure-requests', '1')
   }
+  const activeCache = assetCache ?? (globalThis.fetch === defaultGlobalFetch ? defaultGuestAssetCache : undefined)
+  const assetLookup = lookupGuestAsset(activeCache, { target, subRequest, method, downloadName, mobileLayout, accessToken, extraQuery, requestHeaders: headers })
+  if (assetLookup.hit !== undefined) {
+    writeHead(assetLookup.hit.status, { ...Object.fromEntries(assetLookup.hit.headers), 'server-timing': formatServerTiming({ cache: 'hit' }) })
+    response.end(assetLookup.hit.body)
+    return
+  }
+  let upstreamMs: number | undefined, sniffMs: number | undefined
   const safeNavigation = !subRequest && (method === 'GET' || method === 'HEAD')
   const warmRoot = async (): Promise<void> => {
     const root = new URL('/', target.origin)
@@ -737,6 +749,7 @@ export async function handleGuest(
       }
       body = Buffer.concat(chunks)
     }
+    const upstreamStart = performance.now()
     const load = (): Promise<Response> => fetchTarget(target, { method, headers, body: body as BodyInit | undefined, redirect: 'manual' })
     try {
       upstream = await load()
@@ -749,6 +762,7 @@ export async function handleGuest(
       await pauseBeforeUpstreamRetry()
       upstream = await load()
     }
+    upstreamMs = performance.now() - upstreamStart
     upstreamReceived = true
     cookieJar.setCookies(target, upstream.headers.getSetCookie?.() ?? [])
     // Anti-bot interception recognition plus one retry (the classifier is shared with in-page detection in
@@ -760,7 +774,9 @@ export async function handleGuest(
     // as Referer. If it still fails, hand the original page upward (in-page detection recommends takeover
     // or another route); network/IP blocks are not retried.
     if (safeNavigation && target.pathname !== '/' && /^text\/html/iu.test(upstream.headers.get('content-type') ?? '')) {
+      const sniffStart = performance.now()
       upstreamCapture = await captureBody(upstream, BLOCK_SNIFF_BYTES, response)
+      sniffMs = performance.now() - sniffStart
       if (!upstreamCapture.oversized) {
         const probe = Buffer.concat(upstreamCapture.chunks).toString('utf8')
         const verdict = classifyBlock({ status: upstream.status, text: probe.slice(0, 64 * 1024) })
@@ -806,56 +822,51 @@ export async function handleGuest(
     }
     const type = scriptCompatibleType(upstream.headers.get('content-type') ?? 'application/octet-stream', target, subRequest)
     const attachment = downloadName !== undefined || /\battachment\b/iu.test(upstream.headers.get('content-disposition') ?? '')
+    const hasSetCookie = (upstream.headers.getSetCookie?.() ?? []).length > 0
+    const cacheMeta = { target, status: upstream.status, requestHeaders: headers, upstreamHeaders: upstream.headers, responseHeaders: out, contentType: type, hasSetCookie }
     if (method === 'HEAD' || upstream.body === null) {
-      writeHead(upstream.status, Object.fromEntries(out))
-      response.end()
-      return
+      out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, sniffMs }))
+      writeHead(upstream.status, Object.fromEntries(out)); response.end(); return
     }
     if (attachment && !(upstream.status >= 300 && upstream.status < 400)) {
       upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
-      writeHead(upstream.status, Object.fromEntries(out))
-      await pipeCapturedBody(upstreamCapture, response)
-      return
+      out.set('server-timing', formatServerTiming({ cache: 'bypass', upstreamMs, sniffMs }))
+      writeHead(upstream.status, Object.fromEntries(out)); await pipeCapturedBody(upstreamCapture, response); return
     }
     if (/^text\/css(?:;|$)/iu.test(type) && !(upstream.status >= 300 && upstream.status < 400)) {
       const cssCapture = await captureBody(upstream, MAX_REWRITE_BYTES, response)
       if (cssCapture.oversized) {
-        writeHead(upstream.status, Object.fromEntries(out))
-        await pipeCapturedBody(cssCapture, response)
-        return
+        out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs }))
+        writeHead(upstream.status, Object.fromEntries(out)); await pipeCapturedBody(cssCapture, response); return
       }
       const bytes = Buffer.concat(cssCapture.chunks)
       const decoded = decodeCssBytes(bytes, type)
       if (decoded === undefined) {
-        writeHead(upstream.status, Object.fromEntries(out))
-        response.end(bytes)
-        return
+        out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs }))
+        writeHead(upstream.status, Object.fromEntries(out)); response.end(bytes); return
       }
-      const css = rewriteCss(decoded, value => proxyReference(value, target, accessToken, extraQuery))
-      out.delete('etag')
-      out.delete('content-md5')
-      out.set('content-type', 'text/css; charset=utf-8')
-      writeHead(upstream.status, Object.fromEntries(out))
-      response.end(css)
-      return
+      const rewriteStart = performance.now()
+      const cssBuffer = Buffer.from(rewriteCss(decoded, value => proxyReference(value, target, accessToken, extraQuery)), 'utf8')
+      const rewriteMs = performance.now() - rewriteStart
+      out.delete('etag'); out.delete('content-md5'); out.set('content-type', 'text/css; charset=utf-8')
+      storeGuestAsset(activeCache, assetLookup.eligible, assetLookup.cssKey, { ...cacheMeta, body: cssBuffer })
+      out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, rewriteMs }))
+      writeHead(upstream.status, Object.fromEntries(out)); response.end(cssBuffer); return
     }
     if (subRequest && JAVASCRIPT_TYPE.test(type) && !(upstream.status >= 300 && upstream.status < 400)) {
       const scriptCapture = await captureBody(upstream, MAX_SCRIPT_REWRITE_BYTES, response)
       if (scriptCapture.oversized) {
-        writeHead(upstream.status, Object.fromEntries(out))
-        await pipeCapturedBody(scriptCapture, response)
-        return
+        out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs }))
+        writeHead(upstream.status, Object.fromEntries(out)); await pipeCapturedBody(scriptCapture, response); return
       }
       const bytes = Buffer.concat(scriptCapture.chunks)
-      // JavaScript is byte-rewritten as latin1 because every replacement is ASCII; non-ASCII
-      // source bytes pass through unchanged instead of being reinterpreted as UTF-8.
-      const rewritten = rewriteJavaScriptNavigation(bytes.toString('latin1'))
-      out.delete('etag')
-      out.delete('content-md5')
-      out.set('content-type', type)
-      writeHead(upstream.status, Object.fromEntries(out))
-      response.end(Buffer.from(rewritten, 'latin1'))
-      return
+      const rewriteStart = performance.now()
+      const scriptBuffer = Buffer.from(rewriteJavaScriptNavigation(bytes.toString('latin1')), 'latin1')
+      const rewriteMs = performance.now() - rewriteStart
+      out.delete('etag'); out.delete('content-md5'); out.set('content-type', type)
+      storeGuestAsset(activeCache, assetLookup.eligible, assetLookup.jsKey, { ...cacheMeta, body: scriptBuffer })
+      out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, rewriteMs }))
+      writeHead(upstream.status, Object.fromEntries(out)); response.end(scriptBuffer); return
     }
     const htmlDocument = /^(text\/html|application\/xhtml\+xml)(?:;|$)/iu.test(type)
     const xmlDocument = /^application\/xhtml\+xml(?:;|$)/iu.test(type)
@@ -863,10 +874,14 @@ export async function handleGuest(
     const rewriteCandidate = !subRequest && htmlDocument && !redirect && REWRITABLE.test(type)
     if (!rewriteCandidate) {
       upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
+      out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, sniffMs }))
+      if (!htmlDocument && !redirect && !upstreamCapture.oversized && assetLookup.eligible) {
+        const rawBuffer = Buffer.concat(upstreamCapture.chunks)
+        storeGuestAsset(activeCache, assetLookup.eligible, assetLookup.rawKey, { ...cacheMeta, body: rawBuffer })
+        writeHead(upstream.status, Object.fromEntries(out)); response.end(rawBuffer); return
+      }
       writeHead(upstream.status, Object.fromEntries(out))
-      const transform = htmlDocument ? new DocumentPolicyStripStream(xmlDocument) : undefined
-      await pipeCapturedBody(upstreamCapture, response, transform)
-      return
+      await pipeCapturedBody(upstreamCapture, response, htmlDocument ? new DocumentPolicyStripStream(xmlDocument) : undefined); return
     }
     // Fetch metadata is browser-controlled: scripts must not fetch another site's storage capability.
     const context = query.get('storage-context') ?? randomUUID()
@@ -889,6 +904,7 @@ export async function handleGuest(
     out.set('content-type', type)
     out.delete('last-modified')
     out.set('cache-control', 'no-store')
+    out.set('server-timing', formatServerTiming({ cache: 'bypass', upstreamMs, sniffMs }))
     writeHead(upstream.status, Object.fromEntries(out))
     // Documents of any size stream through the rewriter: sniffed bytes go first, the live reader
     // follows, and byte one leaves as soon as the (small) classification window is in.
