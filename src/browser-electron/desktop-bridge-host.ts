@@ -13,6 +13,8 @@ export { bridgeEndpointPath }
 
 const PANEL_NOT_DISPLAYED = 'panel-not-displayed'
 const PANEL_INITIALIZING = 'panel-initializing'
+/** Bridge error codes meaning a single session/handle was retired or expired on the host. */
+const STALE_SESSION_CODES = new Set(['BROWSER_HANDLE_STALE', 'BROWSER_SESSION_UNKNOWN', 'BROWSER_SESSION_EXPIRED'])
 /** Time the client leaves for the bridge's own timeout answer after the operation deadline. */
 const BRIDGE_REPLY_GRACE_MS = 2_000
 
@@ -40,6 +42,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
   private activeScope: BrowserSessionWireId | undefined
   private readonly retiredSessions = new Set<BrowserSessionWireId>()
   private lostListener: ((reason: CarrierLossReason) => void) | undefined
+  private staleSessionListener: ((scope: BrowserSessionWireId) => void) | undefined
   private static refuseIframe = false
   private static versionError: string | undefined
   private readonly isQuiet: () => boolean
@@ -49,6 +52,23 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
   }
 
   onLost(listener: (reason: CarrierLossReason) => void): void { this.lostListener = listener }
+  onStaleSession(listener: (scope: BrowserSessionWireId) => void): void { this.staleSessionListener = listener }
+
+  private handleStaleAnswer(answer: Record<string, unknown>, handle: BrowserSessionWireId | BrowserTabWireId): void {
+    const code = typeof answer.code === 'string' ? answer.code : ''
+    if (!STALE_SESSION_CODES.has(code)) return
+    let scope: BrowserSessionWireId
+    try {
+      scope = sessionWireId(readTabHandle(handle as BrowserTabWireId))
+    } catch {
+      scope = handle as BrowserSessionWireId
+    }
+    for (const [id, entry] of this.views) if (entry.scope === scope) this.views.delete(id)
+    for (const [id, held] of this.orphaned) if (held === scope) this.orphaned.delete(id)
+    if (this.activeScope === scope) this.activeScope = undefined
+    this.retiredSessions.add(scope)
+    this.staleSessionListener?.(scope)
+  }
   available(): boolean { return true }
   static refusedIframePanel(): boolean { return this.refuseIframe }
   static compatibilityError(): string | undefined { return this.versionError }
@@ -84,7 +104,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
   async listPages(scope: BrowserSessionWireId, _options: { readonly requireRunning?: boolean } = {}): Promise<readonly CarrierPage[]> {
     resolveSessionHandle(scope)
     const answer = await this.connection.call({ op: 'list', handle: scope }, CARRIER_PROBE_TIMEOUT_MS)
-    if (answer.ok !== true) throw new Error(String(answer.error ?? 'sidebar page listing failed'))
+    if (answer.ok !== true) { this.handleStaleAnswer(answer, scope); throw Object.assign(new Error(String(answer.error ?? 'sidebar page listing failed')), { code: answer.code }) }
     if (!Array.isArray(answer.sidebar)) throw new Error('invalid sidebar page listing')
     const pages: CarrierPage[] = []
     for (const page of answer.sidebar) {
@@ -98,7 +118,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
   async adoptPage(id: BrowserTabWireId, scope = sessionWireId(readTabHandle(id))): Promise<ElectronViewHandle> {
     const identity = tabWireId(resolveTabHandle(resolveSessionHandle(scope), id))
     const answer = await this.connection.call({ op: 'adoptPage', handle: identity })
-    if (answer.ok !== true || answer.id !== id) throw new Error(String(answer.error ?? 'sidebar page adoption failed'))
+    if (answer.ok !== true || answer.id !== id) { this.handleStaleAnswer(answer, scope); throw Object.assign(new Error(String(answer.error ?? 'sidebar page adoption failed')), { code: answer.code }) }
     const handle = this.createView(identity)
     const entry = this.views.get(handle.id)!
     entry.bound = true
@@ -110,7 +130,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
     const identity = tabWireId(resolveTabHandle(resolveSessionHandle(scope), id))
     const blank = this.views.get(id)?.bound === false
     const answer = await this.connection.call({ op: blank ? 'releaseTab' : 'closePage', handle: identity }, 10_000)
-    if (answer.ok !== true || (!blank && answer.closed !== 1)) throw new Error(`dsh-builtin-browser: could not close sidebar page: ${String(answer.error ?? 'close not acknowledged')}`)
+    if (answer.ok !== true || (!blank && answer.closed !== 1)) { this.handleStaleAnswer(answer, scope); throw Object.assign(new Error(`dsh-builtin-browser: could not close sidebar page: ${String(answer.error ?? 'close not acknowledged')}`), { code: answer.code }) }
     this.views.delete(id)
     this.orphaned.delete(id)
   }
@@ -140,6 +160,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
     } finally { options?.signal?.removeEventListener('abort', cancel) }
     check()
     if (answer.ok !== true) {
+      this.handleStaleAnswer(answer, id)
       const code = String(answer.code ?? 'panel-initialization-failed')
       const detail = String(answer.error ?? 'sidebar unavailable')
       if (code === PANEL_NOT_DISPLAYED || code === PANEL_INITIALIZING) throw new BrowserPanelNotDisplayedError(detail, code)
@@ -164,7 +185,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
       download: async (url, savePath) => {
         await this.guestFor(id)
         const answer = await this.connection.call({ op: 'download', handle: id, url, savePath }, CARRIER_DOWNLOAD_TIMEOUT_MS)
-        if (answer.ok !== true) throw new Error(`dsh-builtin-browser: sidebar download failed: ${String(answer.error)}`)
+        if (answer.ok !== true) { this.handleStaleAnswer(answer, id); throw Object.assign(new Error(`dsh-builtin-browser: sidebar download failed: ${String(answer.error)}`), { code: answer.code }) }
         return answer.transfer as BrowserDownloadNetworkEvidence | undefined
       },
       sendCommand: async (method, params, options) => {
@@ -186,6 +207,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
           ...options?.sessionId !== undefined ? { sessionId: options.sessionId } : {},
         }, operationMs + BRIDGE_REPLY_GRACE_MS)
         if (answer.ok !== true) {
+          this.handleStaleAnswer(answer, id)
           const message = `dsh-builtin-browser: sidebar command failed: ${String(answer.error)}`
           const error = new Error(message)
           // Newer bridges mark command expiry as a code. The text fallback keeps an older installed
@@ -207,7 +229,8 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
   showView(handle: ElectronViewHandle, _label?: string, options?: { readonly quiet?: boolean; readonly select?: boolean }): void {
     if ((options?.quiet ?? this.isQuiet()) && options?.select !== true) return
     if (!this.views.get(handle.id)?.bound) return
-    void this.connection.call({ op: 'showTab', handle: tabWireId(readTabHandle(handle.id)) }, CARRIER_PROBE_TIMEOUT_MS).catch(() => {})
+    const id = tabWireId(readTabHandle(handle.id))
+    void this.connection.call({ op: 'showTab', handle: id }, CARRIER_PROBE_TIMEOUT_MS).then(answer => { if (answer.ok !== true) this.handleStaleAnswer(answer, id) }, () => {})
   }
 
   onUserAction(_handler: (action: BrowserUserAction) => void): void {}
@@ -217,7 +240,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
     const id = tabWireId(readTabHandle(handle.id))
     await this.guestFor(id)
     const answer = await this.connection.call({ op: 'showTab', handle: id })
-    if (answer.ok !== true) throw Object.assign(new Error(String(answer.error ?? 'sidebar selection failed')), { code: answer.code })
+    if (answer.ok !== true) { this.handleStaleAnswer(answer, id); throw Object.assign(new Error(String(answer.error ?? 'sidebar selection failed')), { code: answer.code }) }
   }
 
   async retireSession(scope: BrowserSessionWireId): Promise<void> {
@@ -229,7 +252,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
     if (this.retiredSessions.has(scope)) return
     this.retiredSessions.add(scope)
     const answer = await this.connection.call({ op: 'releaseSession', handle: scope, ...closePages ? { closePages: true } : {} })
-    if (answer.ok !== true) throw new Error(String(answer.error ?? 'sidebar release failed'))
+    if (answer.ok !== true) { this.handleStaleAnswer(answer, scope); throw Object.assign(new Error(String(answer.error ?? 'sidebar release failed')), { code: answer.code }) }
     for (const [id, held] of this.orphaned) if (held === scope) this.orphaned.delete(id)
   }
 

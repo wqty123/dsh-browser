@@ -76,7 +76,7 @@ export interface ElectronBrowserViewHost {
    * Optional: pages this carrier holds that the provider never created.
    *
    * A sidebar panel and an installed browser both own their own page creation. Clicking a link
-   * that opens a new page — or any `window.open` the page performs — produces a page the provider
+   * that opens a new page — or any `window.open`, produces a page the provider
    * did not ask for and therefore never recorded. Those pages are real: they are what the human
    * sees, they hold memory, and they persist until something closes them. Without this the tab
    * model reports only what the provider itself made, so the extras are invisible to
@@ -198,6 +198,13 @@ export interface ElectronBrowserViewHost {
    * @param listener - called once, when the carrier concludes it is gone.
    */
   onLost?(listener: (reason: CarrierLossReason) => void): void
+  /**
+   * Report that the carrier has retired or forgotten one session scope (for
+   * example, `BROWSER_HANDLE_STALE` from the desktop bridge), so the provider
+   * can evict that session and let the next call open a fresh one without
+   * tearing down the entire carrier.
+   */
+  onStaleSession?(listener: (scope: BrowserSessionId) => void): void
   /**
    * Fold the carrier's presentation away while keeping the page alive.
    *
@@ -544,4 +551,3 @@ export interface ScreenshotOptions {
    */
   readonly quiet?: boolean
 }
-
