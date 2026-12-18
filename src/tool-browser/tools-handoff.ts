@@ -8,7 +8,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { SettingsStore } from '../host/settings-store.ts'
 import { getLastOpen, setLastOpen } from '../host/open-slot.ts'
 import { rechooseCarrier } from '../browser/carrier-control.ts'
-import { agentOf, ensureSession, taskKey, type ToolDefinition, type ToolScope } from './state.ts'
+import { agentOf, taskKey, type ToolDefinition, type ToolScope } from './state.ts'
 import { HANDOFF_CARRIERS, HANDOFF_FRESH_SESSION_NOTE, HANDOFF_SAME_CARRIER_NOTE, handoffEnabled, planHandoff } from './handoff-plan.ts'
 
 const delay = (ms: number): Promise<void> => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.() })
@@ -67,7 +67,7 @@ export function handoffTool(scope: ToolScope): ToolDefinition {
         // we are leaving.
         if (!rechooseCarrier()) await delay(6_500)
       }
-      const session = await ensureSession(browser, state, key, agentOf(exec), true)
+      const session = await state.authority.replace(browser, key, agentOf(exec)?.ctx)
       await browser.openUrl(session, { url: plan.url, presentation: 'visible' }, exec.signal)
       state.presentationByTask.set(key, 'visible')
       setLastOpen(plan.url, Date.now(), key, 'builtin')

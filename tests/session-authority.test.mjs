@@ -2,7 +2,7 @@ import './helpers/register-fixture-compat-probes.mjs'
 // SessionAuthority: one owner per session, one shared first open, a single ordered cleanup path.
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,6 +11,7 @@ process.env.DSH_HOME = home
 after(() => rmSync(home, { recursive: true, force: true }))
 const { SessionAuthority, exitCleanups } = await import('../lib/browser/session-authority.js')
 const { apply } = await import('../lib/tool-browser/index.js')
+const { registerCarrierChooser } = await import('../lib/browser/carrier-control.js')
 
 function carrier({ live = new Set(), closeFails = false } = {}) {
   const calls = []
@@ -155,6 +156,29 @@ test('replacing a session closes the previous one and moves ownership', async ()
   assert.equal(authority.ownerOf('browser:other'), 'task')
 })
 
+test('replace opens a fresh session before retiring the live one', async () => {
+  const authority = new SessionAuthority()
+  const browser = carrier()
+  const first = await authority.ensure(browser, 'task', undefined)
+  const replacement = await authority.replace(browser, 'task', undefined)
+  assert.notEqual(replacement, first)
+  assert.equal(authority.sessionFor('task'), replacement)
+  await new Promise(setImmediate)
+  assert.deepEqual(closes(browser.calls), [['close', first, undefined]])
+})
+
+test('a failed replacement keeps the live session mapped and does not close it', async () => {
+  const authority = new SessionAuthority()
+  const browser = carrier()
+  const first = await authority.ensure(browser, 'task', undefined)
+  const open = browser.open
+  browser.open = async () => { throw new Error('cannot launch') }
+  await assert.rejects(authority.replace(browser, 'task', undefined), /cannot launch/)
+  browser.open = open
+  assert.equal(authority.live(browser, 'task'), first)
+  assert.deepEqual(closes(browser.calls), [])
+})
+
 test('the shared default task closes at process exit, and a released one leaves no exit hook', async () => {
   const authority = new SessionAuthority()
   const browser = carrier()
@@ -281,4 +305,27 @@ test('tools: tab handles from another task are refused', async () => {
   await theirs.run('open', { url: 'https://example.com/', surface: 'builtin' })
   const { tabs } = await theirs.run('list_tabs')
   await assert.rejects(mine.run('switch_tab', { tabId: tabs[0].id }), /not open in this owner\/session/)
+})
+
+
+test('tools: handoff replaces the existing session instead of reusing it', async () => {
+  mkdirSync(join(home, 'dsh-builtin-browser-host'), { recursive: true })
+  writeFileSync(join(home, 'dsh-builtin-browser-host', 'settings.json'), JSON.stringify({
+    schema: 'dsh.browser.settings/v1',
+    browser: { channel: 'sidebar', allowHandoff: true },
+  }))
+  const unregister = registerCarrierChooser(() => {})
+  try {
+    const { run, calls } = mount()
+    await run('open', { url: 'https://example.com/', surface: 'builtin' })
+    const result = await run('handoff', { carrier: 'edge', url: 'https://example.com/', reason: 'validate replacement' })
+    assert.equal(result.ok, true)
+    assert.equal(result.handedOff, true)
+    assert.equal(calls.filter(call => call.name === 'open').length, 2, 'handoff must open a new carrier session')
+    await new Promise(setImmediate)
+    assert.deepEqual(calls.filter(call => call.name === 'close').map(call => call.session), ['browser:1'])
+    assert.equal(calls.filter(call => call.name === 'openUrl').at(-1).session, 'browser:2')
+  } finally {
+    unregister()
+  }
 })
