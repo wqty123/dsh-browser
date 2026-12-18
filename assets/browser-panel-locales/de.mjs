@@ -79,6 +79,8 @@ export const de = {
   "browser.profile.hint": "Erfordert einen Neustart von DSH",
   "browser.headless": "Fenstermodus",
   "browser.headless.hint": "Erfordert einen Neustart von DSH",
+  "browser.allowHandoff": "Übergabe bei Verifizierungssperren erlauben",
+  "browser.allowHandoff.hint": "Erlaubt dsh_browser_handoff, eine blockierte Seite an einen sichtbaren externen Träger (Chrome / Edge / Electron) zu übergeben; dort beginnt eine neue Sitzung ohne Cookies oder Formularzustand. Standardmäßig aus.",
   "browser.headless.auto": "Anzeige automatisch erkennen",
   "browser.headless.windowed": "Ein Fenster anzeigen",
   "browser.headless.headless": "Kopflos laufen",

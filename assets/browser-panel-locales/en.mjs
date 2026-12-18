@@ -79,6 +79,8 @@ export const en = {
   "browser.profile.hint": "Requires restarting DSH",
   "browser.headless": "Window mode",
   "browser.headless.hint": "Requires restarting DSH",
+  "browser.allowHandoff": "Allow challenge handoff",
+  "browser.allowHandoff.hint": "Lets dsh_browser_handoff move a blocked page to a visible external carrier (Chrome / Edge / Electron); that carrier opens a fresh session without your cookies or form state. Off by default.",
   "browser.headless.auto": "Detect display automatically",
   "browser.headless.windowed": "Show a window",
   "browser.headless.headless": "Run headless",

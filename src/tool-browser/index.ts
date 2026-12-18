@@ -138,7 +138,7 @@ export const LOAD_TOOL = 'dsh_browser_load_tools'
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'dsh_browser_open', 'dsh_browser_snapshot', 'dsh_browser_a11y', 'dsh_browser_state', 'dsh_browser_screenshot',
   'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_do', 'dsh_browser_wait', 'dsh_browser_find',
-  'dsh_browser_request_takeover', 'dsh_browser_help',
+  'dsh_browser_request_takeover', 'dsh_browser_handoff', 'dsh_browser_help',
 ])
 
 /**

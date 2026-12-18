@@ -56,6 +56,12 @@ export class SettingsStore {
     return this.file
   }
 
+  /** Drop the cached document so the next read reflects the file committed by another store instance. */
+  invalidate(): void {
+    this.cached = undefined
+    this.cachedMtimeMs = -1
+  }
+
   /**
    * Current settings, re-read when the file changed on disk.
    * @returns the resolved settings document.
