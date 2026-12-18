@@ -2,6 +2,11 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
+## Unreleased — DSH 0.3.0-rc.3/rc.4 host adaptation
+
+- Add host-patch specifications, installer fixtures, and byte-exact apply/restore regressions for `0.3.0-rc.3` and `0.3.0-rc.4`; the compatibility matrix and full-coverage lane now move to rc.4.
+- Real Windows Desktop `0.3.0-rc.4` validation: after exact local-tarball installation, in-settings maintenance unpacked `app.asar`, applied the host patch, and restarted automatically; `dsh_browser_open(surface: panel, foreground)` then opened the Sudoku sidebar and `dsh_browser_state` returned complete structured state.
+
 ## 1.3.0 (2026-12-16) — Windows/Web 验收回归修复与 Web 侧栏自动化
 
 ### 主要变化

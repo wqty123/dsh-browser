@@ -43,6 +43,14 @@ const LINE_FEATURES = {
     ranges: { '@deepseek-ai/cordis': '~4.2.0', '@deepseek-ai/schemastery': '~3.20.0' },
     react19Client: true,
   },
+  '0.3.0-rc.3': {
+    ranges: { '@deepseek-ai/cordis': '~4.2.1', '@deepseek-ai/schemastery': '~3.20.1' },
+    react19Client: true,
+  },
+  '0.3.0-rc.4': {
+    ranges: { '@deepseek-ai/cordis': '~4.2.1', '@deepseek-ai/schemastery': '~3.20.1' },
+    react19Client: true,
+  },
 }
 const LINE = LINE_FEATURES[DSH_VERSION] ?? LINE_FEATURES[DSH_VERSION.split('-')[0]]
 if (!LINE) {
