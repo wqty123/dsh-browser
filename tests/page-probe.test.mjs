@@ -60,6 +60,13 @@ test('summary and findText normalize whitespace without deleting lowercase s', (
 
 
 
+test('summary and url expose the logical guest location inside a proxied Web sidebar page', () => {
+  const logical = 'https://logical.example/forms/post'
+  const { page, probe } = install({ __dshGuestLocation: { href: logical } })
+  assert.equal(probe.summary().url, logical)
+  assert.equal(vm.runInNewContext(pageOperationScript({ operation: 'url' }), page), JSON.stringify(logical))
+})
+
 test('summary truncates inside the UTF-16 budget without splitting a surrogate pair', () => {
   const { page, probe } = install()
   page.document.body.innerText = `${'x'.repeat(399)}😀tail`
