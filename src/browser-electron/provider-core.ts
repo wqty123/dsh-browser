@@ -483,6 +483,10 @@ export abstract class ProviderCore {
     // A window the human closed ends the session it showed: the next call opens a
     // clean one instead of driving a page nobody can see.
     this.host.onViewClosed?.(windowId => { if (!this.disposed) void this.handleViewClosed(windowId) })
+    // A session retired or forgotten by the carrier (e.g. BROWSER_HANDLE_STALE)
+    // is evicted so the next browser call opens a clean session instead of
+    // permanently failing against the dead handle.
+    this.host.onStaleSession?.(scope => { if (!this.disposed) this.evictStaleSession(scope) })
     this.startReferenceEntryPump()
   }
 
@@ -915,6 +919,7 @@ export abstract class ProviderCore {
   protected abstract interrupt(handle: ElectronViewHandle, timedOut: boolean): void
   protected abstract quarantine(handle: ElectronViewHandle): void
   protected abstract handleViewClosed(windowId: string): Promise<void>
+  protected abstract evictStaleSession(scope: BrowserSessionId): void
   protected abstract handleUserAction(action: BrowserUserAction, propagate?: boolean): Promise<void>
   protected abstract isQuiet(): boolean
   protected abstract showActive(s: Session, select?: boolean, user?: boolean): void
