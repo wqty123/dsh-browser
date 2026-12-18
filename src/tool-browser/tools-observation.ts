@@ -113,14 +113,14 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
     description: 'Capture a compact interaction snapshot to obtain element refs for later actions. Prefer dsh_browser_a11y for more complete hierarchy or element states. Pass printed refs back as target.ref. Refs belong to the snapshot that produced them: navigation or DOM mutation invalidates them, so capture a new snapshot or use the state.refs returned by the last action before acting. Use screenshot coordinates only for visually located/canvas targets.',
     parameters: {
       coords: { type: 'boolean', description: 'Also print each element\'s viewport coordinates. Off by default; only useful when a vision pass is going to click a pixel position.' },
-      diff: { type: 'boolean', description: 'Render only changes since this task\'s previous snapshot in the same browser session. The first diff snapshot is a full baseline; later ones are compact.' },
+      diff: { type: 'boolean', description: 'Render only changes since this task\'s previous snapshot in the same browser session. The first diff snapshot is a full baseline; later ones are compact. Diff observations always use and return the unpruned page state.' },
       output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints rows; artifact writes the full rendered observation inside the task workspace; auto does that when the rendered observation is large (default auto).' },
       selector: { type: 'string', description: 'CSS selector limiting the snapshot to matching region(s), including open shadow roots and same-origin frames.' },
       ref: { type: 'json', description: 'Snapshot/a11y ref limiting the snapshot to that element subtree when it has selector evidence; mutually exclusive with selector.' },
       depth: { type: 'number', description: 'Maximum DOM depth below the scoped root. Use with selector/ref for a bounded region read.' },
       viewportOnly: { type: 'boolean', description: 'Return only elements intersecting the current viewport (default false).' },
       selectors: { type: 'boolean', description: 'Print positional selector chains inline. Off by default: selectors stay available for actions either way, and printing them costs 80-150 characters per row.' },
-      query: { type: 'string', description: 'Optional task-scoped dynamic pruning query (Prune4Web-style). Keeps matching controls plus active dialog/combobox context while preserving original refs. Automatically falls back to the full static snapshot if nothing matches (e.g. icon-only or synonym labels).' },
+      query: { type: 'string', description: 'Optional task-scoped dynamic pruning query (Prune4Web-style). Keeps matching controls plus active dialog/combobox context while preserving original refs. Automatically falls back to the full static snapshot if nothing matches (e.g. icon-only or synonym labels). Ignored when diff is true.' },
     },
     output: {
       schema: {
@@ -191,11 +191,15 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       const queryText = typeof args.query === 'string' && args.query.trim() !== '' ? args.query : undefined
-      const pruned = queryText !== undefined ? pruneSnapshotElements(snapshot.elements, queryText) : undefined
+      const pruned = queryText !== undefined && args.diff !== true ? pruneSnapshotElements(snapshot.elements, queryText) : undefined
       const selectedElements = pruned !== undefined ? pruned.items : snapshot.elements
-      const projected = {
+      const fullProjected = {
         url: snapshot.url,
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
+        elements: snapshot.elements.map(el => projectElement(el)),
+      }
+      const projected = {
+        ...fullProjected,
         elements: selectedElements.map(el => projectElement(el)),
       }
       rememberObservationRefs(state, key, session, projected.url, 'snapshot', snapshot.elements, epoch, pruned?.cited, snapshot.mutationGeneration)
@@ -212,14 +216,14 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const previous = state.snapshotBaselines.get(baselineKey) as { url: string; title?: string; elements: readonly SnapshotRow[]; humanGeneration?: number } | undefined
       let diff: string | undefined
       if (args.diff === true && previous !== undefined) {
-        diff = snapshotDiffReport(previous, projected, { coords: args.coords === true, selectors: args.selectors === true })
+        diff = snapshotDiffReport(previous, fullProjected, { coords: args.coords === true, selectors: args.selectors === true })
         if (previous.humanGeneration !== undefined && humanGeneration !== undefined && previous.humanGeneration !== humanGeneration) diff += '\n(human input observed since the previous snapshot; verify the current state before acting on unchanged elements)'
       }
       if (!state.snapshotBaselines.has(baselineKey) && state.snapshotBaselines.size >= 64) {
         const oldest = state.snapshotBaselines.keys().next()
         if (!oldest.done) state.snapshotBaselines.delete(oldest.value)
       }
-      state.snapshotBaselines.set(baselineKey, { ...projected, humanGeneration })
+      state.snapshotBaselines.set(baselineKey, { ...fullProjected, humanGeneration })
       const challenge = snapshot.challenge !== undefined ? reportChallenge(snapshot.challenge, snapshot.url) : undefined
       const mergedNote = [snapshot.note, pruned?.note].filter((entry): entry is string => typeof entry === 'string' && entry !== '').join('; ')
       const displayed = {
