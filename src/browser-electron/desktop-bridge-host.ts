@@ -13,8 +13,8 @@ export { bridgeEndpointPath }
 
 const PANEL_NOT_DISPLAYED = 'panel-not-displayed'
 const PANEL_INITIALIZING = 'panel-initializing'
-/** Bridge error codes meaning a single session/handle was retired or expired on the host. */
-const STALE_SESSION_CODES = new Set(['BROWSER_HANDLE_STALE', 'BROWSER_SESSION_UNKNOWN', 'BROWSER_SESSION_EXPIRED'])
+/** Bridge error codes meaning the whole session was retired or expired on the host. */
+const STALE_SESSION_CODES = new Set(['BROWSER_SESSION_UNKNOWN', 'BROWSER_SESSION_EXPIRED'])
 /** Time the client leaves for the bridge's own timeout answer after the operation deadline. */
 const BRIDGE_REPLY_GRACE_MS = 2_000
 
@@ -56,7 +56,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
 
   private handleStaleAnswer(answer: Record<string, unknown>, handle: BrowserSessionWireId | BrowserTabWireId): void {
     const code = typeof answer.code === 'string' ? answer.code : ''
-    if (!STALE_SESSION_CODES.has(code)) return
+    if (!STALE_SESSION_CODES.has(code) && !(code === 'BROWSER_HANDLE_STALE' && answer.staleSession === true)) return
     let scope: BrowserSessionWireId
     try {
       scope = sessionWireId(readTabHandle(handle as BrowserTabWireId))

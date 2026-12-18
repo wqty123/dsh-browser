@@ -1,8 +1,9 @@
-const IDENT_PATTERN = /[-\w]+/uy
-const IMPORT_PATTERN = /@import\b/iuy
-const WHITESPACE_PATTERN = /\s+/uy
-
 export function rewriteCss(css: string, proxy: (url: string) => string | undefined): string {
+  // These patterns live inside the function because the guest runtime serializes
+  // `rewriteCss.toString()` into the proxied page; no module-scope helper exists there.
+  const IDENT_PATTERN = /[-\w]+/uy
+  const IMPORT_PATTERN = /@import\b/iuy
+  const WHITESPACE_PATTERN = /\s+/uy
   const scanner = {
     decode(value: string): string { return value.replace(/\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\r\n\f])|([\s\S]))/giu,
       (_match, hex: string | undefined, newline: string | undefined, literal: string) => {
@@ -26,11 +27,6 @@ export function rewriteCss(css: string, proxy: (url: string) => string | undefin
   let plainStart = 0
   let position = 0
   let importing = false
-  const emitReplacement = (from: number, to: number, text: string): void => {
-    if (from > plainStart) parts.push(css.slice(plainStart, from))
-    parts.push(text)
-    plainStart = to
-  }
   while (position < css.length) {
     const character = css[position]!
     if (character === '/' && css[position + 1] === '*') {
@@ -48,7 +44,11 @@ export function rewriteCss(css: string, proxy: (url: string) => string | undefin
       const end = scanner.stringEnd(position)
       const next = css[end - 1] === character && (importing || /^(?:-webkit-)?image-set$/iu.test(functions.at(-1) ?? ''))
         ? scanner.replacement(css.slice(position + 1, end - 1)) : undefined
-      if (next !== undefined) emitReplacement(position, end, `"${next}"`)
+      if (next !== undefined) {
+        if (position > plainStart) parts.push(css.slice(plainStart, position))
+        parts.push(`"${next}"`)
+        plainStart = end
+      }
       importing = false
       position = end
       continue
@@ -89,7 +89,11 @@ export function rewriteCss(css: string, proxy: (url: string) => string | undefin
       const raw = quoted ? css.slice(valueStart + 1, valueEnd - 1) : css.slice(valueStart, valueEnd).trim()
       const next = scanner.replacement(raw)
       position++
-      if (next !== undefined) emitReplacement(start, position, `url("${next}")`)
+      if (next !== undefined) {
+        if (start > plainStart) parts.push(css.slice(plainStart, start))
+        parts.push(`url("${next}")`)
+        plainStart = position
+      }
       importing = false
       continue
     }

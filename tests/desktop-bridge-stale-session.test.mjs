@@ -30,14 +30,19 @@ function createFakeBridgeHost(responder) {
   return host
 }
 
-test('DesktopBridgeViewHost notifies onStaleSession and cleans views on BROWSER_HANDLE_STALE / SESSION_UNKNOWN / SESSION_EXPIRED', async () => {
-  for (const code of ['BROWSER_HANDLE_STALE', 'BROWSER_SESSION_UNKNOWN', 'BROWSER_SESSION_EXPIRED']) {
+test('DesktopBridgeViewHost distinguishes tab-stale answers from whole-session stale answers', async () => {
+  for (const [code, staleSession, shouldEvict] of [
+    ['BROWSER_HANDLE_STALE', false, false],
+    ['BROWSER_HANDLE_STALE', true, true],
+    ['BROWSER_SESSION_UNKNOWN', false, true],
+    ['BROWSER_SESSION_EXPIRED', false, true],
+  ]) {
     const staleScopes = []
     const { scope, tab } = makeHandles()
 
     const host = createFakeBridgeHost(async payload => {
       if (payload.op === 'ensureSidebar') return { ok: true, id: tab }
-      return { ok: false, code, error: 'the browser handle was released' }
+      return { ok: false, code, error: 'the browser handle was released', ...(staleSession ? { staleSession: true } : {}) }
     })
     host.onStaleSession(evicted => staleScopes.push(evicted))
 
@@ -47,28 +52,27 @@ test('DesktopBridgeViewHost notifies onStaleSession and cleans views on BROWSER_
       err => err.code === code,
     )
 
-    assert.deepEqual(staleScopes, [scope], `expected onStaleSession to fire for ${code}`)
-    assert.equal(host.views.size, 0, 'views for stale scope must be cleared')
-    assert.equal(host.orphaned.size, 0, 'orphaned tabs for stale scope must be cleared')
-    assert.ok(host.retiredSessions.has(scope), 'stale scope must be marked retired')
+    assert.deepEqual(staleScopes, shouldEvict ? [scope] : [], `${code} staleSession=${staleSession}`)
+    assert.equal(host.views.has(tab), !shouldEvict)
+    assert.equal(host.retiredSessions.has(scope), shouldEvict)
   }
 })
 
-test('DesktopBridgeViewHost notifies onStaleSession on listPages and ensureSidebar stale replies', async () => {
+test('DesktopBridgeViewHost notifies onStaleSession on session-scoped stale replies', async () => {
   const staleScopes = []
   const { scope } = makeHandles()
 
   const host = createFakeBridgeHost(async () => ({
     ok: false,
     code: 'BROWSER_HANDLE_STALE',
-    error: 'the browser handle was released',
+    staleSession: true,
+    error: 'the browser session was released',
   }))
   host.onStaleSession(evicted => staleScopes.push(evicted))
 
   await assert.rejects(() => host.listPages(scope), err => err.code === 'BROWSER_HANDLE_STALE')
   assert.deepEqual(staleScopes, [scope])
 
-  // Fresh scope failing during ensureSidebar
   const { scope: scope2, tab: tab2 } = makeHandles()
   const view2 = host.createView(tab2)
   await assert.rejects(

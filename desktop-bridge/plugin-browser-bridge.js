@@ -53,9 +53,10 @@ const RENDERING_HOLD_MS = 30_000
  * @param {string} message - the human-readable explanation.
  * @returns {Error} the error, with `code` set.
  */
-function codedError(code, message) {
+function codedError(code, message, extra = undefined) {
   const error = new Error(message)
   error.code = code
+  if (extra !== undefined) Object.assign(error, extra)
   return error
 }
 
@@ -758,7 +759,7 @@ async function handleRequest(request, checkCancelled, controller, hooks) {
   finally { if (pendingSidebarOpens.get(key) === token) pendingSidebarOpens.delete(key) }
 }
 
-function wireHandle(wire, kind) {
+function parseWireHandle(wire, kind) {
   const prefix = kind === 'tab' ? 'dsh-tab:v1:' : 'dsh-session:v1:'
   let values
   try {
@@ -769,9 +770,29 @@ function wireHandle(wire, kind) {
     if (prefix + encodeURIComponent(JSON.stringify(values)) !== wire) throw new Error()
   } catch { throw codedError('BROWSER_HANDLE_INVALID', 'invalid or noncanonical browser handle') }
   const [owner, session, tab] = values
-  const sessionKey = 'dsh-session:v1:' + encodeURIComponent(JSON.stringify([owner, session]))
-  if (retiredHandles.has(wire) || retiredSessions.has(sessionKey)) throw codedError('BROWSER_HANDLE_STALE', 'the browser handle was released')
   return { owner, session, tab }
+}
+
+function hasLiveSessionHandle(owner, session) {
+  for (const entry of handles.values()) {
+    if (entry.owner === owner && entry.session === session
+      && !entry.guest.isDestroyed() && guestById(entry.guest.id) === entry.guest) return true
+  }
+  return false
+}
+
+function wireHandle(wire, kind) {
+  const parsed = parseWireHandle(wire, kind)
+  const { owner, session } = parsed
+  const sessionKey = 'dsh-session:v1:' + encodeURIComponent(JSON.stringify([owner, session]))
+  if (retiredSessions.has(sessionKey)) throw codedError('BROWSER_HANDLE_STALE', 'the browser session was released', { staleSession: true })
+  if (retiredHandles.has(wire)) {
+    // A closed tab must not poison sibling tabs in the same session. Only when no live
+    // handle remains is the session itself unrecoverable and worth evicting upstream.
+    throw codedError('BROWSER_HANDLE_STALE', 'the browser handle was released',
+      kind === 'tab' && !hasLiveSessionHandle(owner, session) ? { staleSession: true } : undefined)
+  }
+  return parsed
 }
 
 function retireHandle(handle) {
@@ -780,11 +801,12 @@ function retireHandle(handle) {
 }
 
 function boundGuest(handle) {
-  wireHandle(handle, 'tab')
+  const scope = wireHandle(handle, 'tab')
   const entry = handles.get(handle)
   if (!entry || entry.guest.isDestroyed() || guestById(entry.guest.id) !== entry.guest) {
     retireHandle(handle)
-    throw codedError('BROWSER_HANDLE_STALE', 'the browser tab handle is stale; list tabs again')
+    throw codedError('BROWSER_HANDLE_STALE', 'the browser tab handle is stale; list tabs again',
+      !hasLiveSessionHandle(scope.owner, scope.session) ? { staleSession: true } : undefined)
   }
   return entry.guest
 }
@@ -1406,6 +1428,7 @@ export function start(api) {
             // screen (issue #37).
             ...error?.code === undefined ? {} : { code: String(error.code) },
             ...error?.initialization === undefined ? {} : { initialization: error.initialization },
+            ...error?.staleSession === true ? { staleSession: true } : {},
             bridgeRequestId: request.bridgeRequestId,
           }) + '\n'))
       }
