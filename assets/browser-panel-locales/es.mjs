@@ -79,6 +79,8 @@ export const es = {
   "browser.profile.hint": "Requiere reiniciar DSH",
   "browser.headless": "Modo ventana",
   "browser.headless.hint": "Requiere reiniciar DSH",
+  "browser.allowHandoff": "Permitir traspaso de desafío",
+  "browser.allowHandoff.hint": "Permite que dsh_browser_handoff pase una página bloqueada a un portador externo visible (Chrome / Edge / Electron); allí se abre una sesión nueva sin tus cookies ni el estado de formularios. Desactivado por defecto.",
   "browser.headless.auto": "Detectar pantalla automáticamente",
   "browser.headless.windowed": "mostrar una ventana",
   "browser.headless.headless": "Corre sin cabeza",

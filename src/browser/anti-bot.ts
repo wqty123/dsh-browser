@@ -244,7 +244,7 @@ export function fallbackRoutes(target: string): FallbackRoute[] {
 export function recoveryAdvice(challenge: BrowserChallenge): string {
   if (challenge.blocked !== true) return ''
   switch (challenge.recovery) {
-    case 'takeover': return 'Human verification: never solve it or retry it yourself. Call dsh_browser_request_takeover so the human completes it in the browser, then re-read the page. If takeover is skipped or unavailable, use the fallback routes.'
+    case 'takeover': return 'Human verification: never solve it or retry it yourself. Call dsh_browser_request_takeover so the human completes it in the browser. If the browser is not visible to the human or takeover is skipped or unavailable, call dsh_browser_handoff to move the page to a visible carrier (chrome/edge/electron) and request takeover there; then re-read the page. If neither works, use the fallback routes.'
     case 'wait': return 'A self-clearing interstitial: dsh_browser_wait (a few seconds) and re-check; if it turns into a human check, request takeover; if it persists, use the fallback routes.'
     case 'environment': return 'The site refuses this network (an environment limit, not something to work around): do not retry. Use the fallback routes and report the block.'
     default: return 'The site refused automated access. One paced retry in a fresh session was already made when it says so; do not hammer the site. Use the fallback routes for the same public information.'

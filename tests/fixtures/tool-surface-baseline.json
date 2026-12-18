@@ -4,6 +4,7 @@
     "dsh_browser_content",
     "dsh_browser_do",
     "dsh_browser_find",
+    "dsh_browser_handoff",
     "dsh_browser_help",
     "dsh_browser_open",
     "dsh_browser_request_takeover",

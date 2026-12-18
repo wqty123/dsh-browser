@@ -21,6 +21,7 @@ import { openCredentialVault } from '../host/credential-vault.ts'
 import { formatSnapshot } from './observation-format.ts'
 import { readTelemetrySummary } from '../browser/telemetry-link.ts'
 import { takeoverTool } from './tools-takeover.ts'
+import { handoffTool } from './tools-handoff.ts'
 import { evidenceUrl, networkTool } from './tools-network-history.ts'
 import { webFetchProxyDiagnostics } from '../host/web-fetch-proxy.ts'
 /**
@@ -63,6 +64,7 @@ export function debugTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, takeovers, timeoutMs, maxWaitMs, execution } = scope
   const tools: ToolDefinition[] = []
   tools.push(takeoverTool(scope, takeoverApprovalZh))
+  tools.push(handoffTool(scope))
 
   tools.push(defineTool({
     name: 'dsh_browser_restrict',

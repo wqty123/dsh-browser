@@ -79,6 +79,8 @@ export const fr = {
   "browser.profile.hint": "Nécessite le redémarrage de DSH",
   "browser.headless": "Mode fenêtre",
   "browser.headless.hint": "Nécessite le redémarrage de DSH",
+  "browser.allowHandoff": "Autoriser la passation de vérification",
+  "browser.allowHandoff.hint": "Permet à dsh_browser_handoff de transférer une page bloquée vers un porteur externe visible (Chrome / Edge / Electron) ; il ouvre une nouvelle session sans vos cookies ni l'état du formulaire. Désactivé par défaut.",
   "browser.headless.auto": "Détecter automatiquement l'affichage",
   "browser.headless.windowed": "Afficher une fenêtre",
   "browser.headless.headless": "Courir sans tête",

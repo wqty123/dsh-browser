@@ -36,7 +36,7 @@ export const BROWSER_FEATURES = Object.freeze([
   feature({ id: 'browser.passwordFill', tier: 'T2', capabilities: ['cdp', 'interaction'], gates: ['agentPasswordFill'], tools: ['dsh_browser_fill_saved_login'] }),
   feature({ id: 'browser.tabs', tier: 'T2', capabilities: ['cdp', 'tabs'], gates: [], tools: ['dsh_browser_tabs'] }),
   feature({ id: 'browser.session', tier: 'T2', capabilities: ['cdp'], gates: [], tools: ['dsh_browser_task_start', 'dsh_browser_task_status', 'dsh_browser_task_steer', 'dsh_browser_task_stop', 'dsh_browser_task_question', 'dsh_browser_task_answer', 'dsh_browser_session', 'dsh_browser_reset', 'dsh_browser_restrict', 'dsh_browser_shortcuts'] }),
-  feature({ id: 'browser.takeover', tier: 'T2', capabilities: ['visible-controllable-carrier'], gates: [], tools: ['dsh_browser_request_takeover'] }),
+  feature({ id: 'browser.takeover', tier: 'T2', capabilities: ['visible-controllable-carrier'], gates: [], tools: ['dsh_browser_request_takeover', 'dsh_browser_handoff'] }),
   feature({ id: 'reference.capture', tier: 'T2', capabilities: ['cdp', 'referenceCapture'], gates: [], tools: ['dsh_browser_reference_capture'] }),
   feature({ id: 'sidebar.acquire', tier: 'T3', capabilities: ['sidebar'], gates: [], tools: [] }),
   feature({ id: 'sidebar.nativeViews', tier: 'T3', capabilities: ['nativeViews'], gates: [], tools: [] }),

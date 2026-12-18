@@ -347,7 +347,7 @@ export { MAX_FILL_FIELDS }
 
 /** Every tool, in the order the entry registers it (and the code tool's catalog lists it). */
 export const REGISTRATION_ORDER: readonly string[] = [
-  'dsh_browser_request_takeover', 'dsh_browser_shortcuts', 'dsh_browser_open', 'dsh_browser_snapshot',
+  'dsh_browser_request_takeover', 'dsh_browser_handoff', 'dsh_browser_shortcuts', 'dsh_browser_open', 'dsh_browser_snapshot',
   'dsh_browser_a11y', 'dsh_browser_challenge', 'dsh_browser_wait', 'dsh_browser_execute',
   'dsh_browser_content', 'dsh_browser_scrape', 'dsh_browser_click',
   'dsh_browser_input', 'dsh_browser_scroll', 'dsh_browser_navigate',
