@@ -15,10 +15,12 @@
  * @param element - the mounted guest element.
  * @param tops - `document.elementFromPoint` results, one per sample point.
  * @param rect - the guest's layout box.
+ * @param ignore - host elements sampled before the guest was inserted; they are part of the
+ * existing layout rather than covers opened over it later.
  */
-export function webviewOccluded(element: Element, tops: readonly (Element | null)[], rect: Pick<DOMRect, 'width' | 'height'>): boolean {
+export function webviewOccluded(element: Element, tops: readonly (Element | null)[], rect: Pick<DOMRect, 'width' | 'height'>, ignore?: (element: Element) => boolean): boolean {
   if (rect.width <= 0 || rect.height <= 0) return true
-  return tops.some(top => top !== null && top !== element && !element.contains(top) && !top.contains(element))
+  return tops.some(top => top !== null && ignore?.(top) !== true && top !== element && !element.contains(top) && !top.contains(element))
 }
 
 /**
