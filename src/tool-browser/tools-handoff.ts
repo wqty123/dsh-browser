@@ -7,7 +7,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { SettingsStore } from '../host/settings-store.ts'
 import { getLastOpen, setLastOpen } from '../host/open-slot.ts'
-import { rechooseCarrier } from '../browser-electron/carrier-control.ts'
+import { rechooseCarrier } from '../browser/carrier-control.ts'
 import { agentOf, ensureSession, taskKey, type ToolDefinition, type ToolScope } from './state.ts'
 import { HANDOFF_CARRIERS, HANDOFF_FRESH_SESSION_NOTE, HANDOFF_SAME_CARRIER_NOTE, handoffEnabled, planHandoff } from './handoff-plan.ts'
 

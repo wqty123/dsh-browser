@@ -5,7 +5,7 @@
  * persisted setting. This seam lets that write take effect immediately when both halves
  * are loaded in the same plugin process, while keeping the settings-file watcher as the
  * fallback for older/separate runtimes.
- * @module dsh-browser/browser-electron/carrier-control
+ * @module dsh-browser/browser/carrier-control
  */
 
 type CarrierChooser = () => void
