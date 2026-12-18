@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { WebPanelAutomationHub } from '../src/host/web-panel-automation.ts'
 import { WebPanelProvider } from '../src/host/web-panel-provider.ts'
+import { a11yScript, snapshotScript } from '../src/host/web-panel-page-scripts.ts'
 
 function installPage(hub, over = {}) {
   const page = {
@@ -61,4 +62,11 @@ test('web panel pageEpoch uses the server-minted document and load identities', 
   provider.sessions.get(session).pageId = 'iframe:one'
   const result = await provider.pageOperation(session, { operation: 'pageEpoch' })
   assert.deepEqual(result, { ok: true, value: { frameId: 'doc-epoch', loaderId: '9', url: 'https://example.test/final' } })
+})
+
+test('web panel observations use implicit wrapping label text for controls', () => {
+  for (const script of [snapshotScript({}, 80), a11yScript({}, 500)]) {
+    assert.match(script, /el\.closest\('label'\)/)
+    assert.ok(script.includes('labelText || el.name'), 'the wrapping label is considered before the control name fallback')
+  }
 })

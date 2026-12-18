@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 test('a11y collection indexes labels once and measures only inclusion candidates', () => {
   const source = readFileSync(new URL('../src/browser-electron/provider-observation.ts', import.meta.url), 'utf8')
   assert.ok(source.includes('const labelMaps = new WeakMap()'), 'labels are indexed per document')
+  assert.ok(source.includes("el.closest('label')"), 'implicit wrapping labels contribute accessible names')
   assert.equal(source.includes("document.querySelector('label[for='"), false,
     'no per-element label query: that made collection quadratic in the number of ids')
 

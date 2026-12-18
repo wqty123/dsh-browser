@@ -339,7 +339,9 @@ export function snapshotScript(request: BrowserSnapshotRequest, cap: number): st
         const tag = String(el.tagName || '').toLowerCase()
         const type = String(el.type || '').toLowerCase()
         const kind = tag === 'a' ? 'link' : tag === 'button' || el.getAttribute('role') === 'button' ? 'button' : tag === 'select' ? 'select' : tag === 'textarea' ? 'textarea' : type === 'checkbox' ? 'checkbox' : tag === 'input' || el.isContentEditable || el.getAttribute('role') === 'searchbox' ? 'input' : 'other'
-        const label = String(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.placeholder || el.getAttribute('alt') || el.name || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 120)
+        const associatedLabel = el.labels && el.labels.length ? el.labels[0] : (typeof el.closest === 'function' ? el.closest('label') : null)
+        const labelText = associatedLabel ? String(associatedLabel.innerText || associatedLabel.textContent || '').replace(/\s+/g, ' ').trim() : ''
+        const label = String(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.placeholder || el.getAttribute('alt') || labelText || el.name || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 120)
         rows.push({ ref: rows.length + 1, kind, label, selector: __dshSelectorFor(el), x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2), observationWidth: Math.round(rect.width), observationHeight: Math.round(rect.height), observationInView: !(rect.bottom < 0 || rect.right < 0 || rect.top > innerHeight || rect.left > innerWidth) })
         if (rows.length >= cap) return true
       }
@@ -375,7 +377,9 @@ export function a11yScript(request: BrowserA11yRequest, cap: number): string {
       const tag = String(el.tagName || '').toLowerCase()
       const type = String(el.type || '').toLowerCase()
       const role = el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'button' ? 'button' : tag === 'select' ? 'combobox' : tag === 'textarea' || tag === 'input' ? (type === 'checkbox' ? 'checkbox' : type === 'radio' ? 'radio' : 'textbox') : /^h[123]$/.test(tag) ? 'heading' : tag)
-      const name = String(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.placeholder || el.getAttribute('alt') || el.name || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 160)
+      const associatedLabel = el.labels && el.labels.length ? el.labels[0] : (typeof el.closest === 'function' ? el.closest('label') : null)
+      const labelText = associatedLabel ? String(associatedLabel.innerText || associatedLabel.textContent || '').replace(/\s+/g, ' ').trim() : ''
+      const name = String(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.placeholder || el.getAttribute('alt') || labelText || el.name || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 160)
       const states = []
       if (el.disabled) states.push('disabled')
       if ('checked' in el) states.push(el.checked ? 'checked' : 'unchecked')

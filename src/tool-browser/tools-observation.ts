@@ -8,6 +8,7 @@ import { SCREENSHOT_MAX_WIDTH, SCREENSHOT_MAX_HEIGHT, screenshotDimension, scree
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { CHALLENGE_SCHEMA, challengeBanner, reportChallenge } from './block-recovery.ts'
 import { formatA11y, formatSnapshot, snapshotDiffReport, type SnapshotRow } from './observation-format.ts'
+import { pruneA11yNodes, pruneSnapshotElements } from './observation-prune.ts'
 import type { BrowserOmittedRegion } from '../browser/types.ts'
 
 // The output schema infers plain mutable rows with `position` as a string; the provider's
@@ -119,6 +120,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       depth: { type: 'number', description: 'Maximum DOM depth below the scoped root. Use with selector/ref for a bounded region read.' },
       viewportOnly: { type: 'boolean', description: 'Return only elements intersecting the current viewport (default false).' },
       selectors: { type: 'boolean', description: 'Print positional selector chains inline. Off by default: selectors stay available for actions either way, and printing them costs 80-150 characters per row.' },
+      query: { type: 'string', description: 'Optional task-scoped dynamic pruning query (Prune4Web-style). Keeps matching controls plus active dialog/combobox context while preserving original refs. Automatically falls back to the full static snapshot if nothing matches (e.g. icon-only or synonym labels).' },
     },
     output: {
       schema: {
@@ -159,7 +161,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           omittedElements: { type: 'number' },
         },
       },
-      render: (args, value) => [{ type: 'text', text: `${typeof value.diff === 'string' ? `${value.diff}${challengeBanner(value.challenge)}` : formatSnapshot(value, { coords: args.coords === true, selectors: args.selectors === true })}${artifactNote(value)}` }],
+      render: (args, value) => [{ type: 'text', text: `${typeof value.diff === 'string' ? `${value.diff}${challengeBanner(value.challenge)}` : formatSnapshot(value, { coords: args.coords === true, selectors: args.selectors === true })}${typeof value.note === 'string' && value.note !== '' && value.blank !== true && value.canvas !== true ? `\n(${value.note})` : ''}${artifactNote(value)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
@@ -188,12 +190,15 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }, exec.signal)
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
+      const queryText = typeof args.query === 'string' && args.query.trim() !== '' ? args.query : undefined
+      const pruned = queryText !== undefined ? pruneSnapshotElements(snapshot.elements, queryText) : undefined
+      const selectedElements = pruned !== undefined ? pruned.items : snapshot.elements
       const projected = {
         url: snapshot.url,
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
-        elements: snapshot.elements.map(el => projectElement(el)),
+        elements: selectedElements.map(el => projectElement(el)),
       }
-      rememberObservationRefs(state, key, session, projected.url, 'snapshot', snapshot.elements, epoch, undefined, snapshot.mutationGeneration)
+      rememberObservationRefs(state, key, session, projected.url, 'snapshot', snapshot.elements, epoch, pruned?.cited, snapshot.mutationGeneration)
       let humanGeneration: number | undefined
       if (snapshot.blank !== true) try {
           await installProbe(browser, session, exec.signal)
@@ -216,12 +221,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }
       state.snapshotBaselines.set(baselineKey, { ...projected, humanGeneration })
       const challenge = snapshot.challenge !== undefined ? reportChallenge(snapshot.challenge, snapshot.url) : undefined
+      const mergedNote = [snapshot.note, pruned?.note].filter((entry): entry is string => typeof entry === 'string' && entry !== '').join('; ')
       const displayed = {
         ...projected,
         truncated: snapshot.truncated,
         ...snapshot.omittedRegions !== undefined ? { omittedRegions: projectOmittedRegions(snapshot.omittedRegions) } : {},
         ...snapshot.blank !== undefined ? { blank: snapshot.blank } : {},
-        ...snapshot.note !== undefined ? { note: snapshot.note } : {},
+        ...mergedNote !== '' ? { note: mergedNote } : {},
         ...snapshot.canvas !== undefined ? { canvas: snapshot.canvas } : {},
         ...challenge !== undefined ? { challenge } : {},
       }
@@ -256,6 +262,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints nodes; artifact writes the full rendered tree inside the task workspace; auto does that when the rendered tree is large (default auto).' },
       viewportOnly: { type: 'boolean', description: 'Return only nodes intersecting the current viewport (default false).' },
       selectors: { type: 'boolean', description: 'Print positional selector chains inline. Off by default: selectors stay available for actions either way, and printing them costs 80-150 characters per row.' },
+      query: { type: 'string', description: 'Optional task-scoped dynamic pruning query (Prune4Web-style). Keeps matching nodes plus active dialog/combobox context while preserving original refs. Automatically falls back to the full static tree if nothing matches (e.g. icon-only or synonym labels).' },
     },
     output: {
       schema: {
@@ -267,6 +274,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           count: { type: 'number', required: true },
           total: { type: 'number' },
           truncated: { type: 'boolean' },
+          note: { type: 'string' },
           omittedRegions: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { region: { type: 'string', required: true }, count: { type: 'number', required: true }, position: { type: 'string' } } } },
           artifactPath: { type: 'string' },
           artifactSha256: { type: 'string' },
@@ -280,7 +288,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           },
         },
       },
-      render: (args, value) => [{ type: 'text', text: `${formatA11y(value as never, { coords: args.coords === true, selectors: args.selectors === true })}${artifactNote(value)}` }],
+      render: (args, value) => [{ type: 'text', text: `${formatA11y(value as never, { coords: args.coords === true, selectors: args.selectors === true })}${typeof value.note === 'string' && value.note !== '' ? `\n(${value.note})` : ''}${artifactNote(value)}` }],
     },
     timeoutMs,
     isConcurrencySafe: () => true,
@@ -307,16 +315,21 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...typeof args.depth === 'number' ? { depth: args.depth } : {},
         ...args.viewportOnly === true ? { viewportOnly: true } : {},
       }, exec.signal)
-      const projectedNodes = result.nodes.map(n => projectNode(n)) as never
-      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, undefined, result.mutationGeneration)
+      const queryText = typeof args.query === 'string' && args.query.trim() !== '' ? args.query : undefined
+      const pruned = queryText !== undefined ? pruneA11yNodes(result.nodes, queryText) : undefined
+      const selectedNodes = pruned !== undefined ? pruned.items : result.nodes
+      const projectedNodes = selectedNodes.map(n => projectNode(n)) as never
+      rememberObservationRefs(state, taskKey(exec), session, result.url, 'a11y', result.nodes, epoch, pruned?.cited, result.mutationGeneration)
       const rendered = formatA11y({ url: result.url, ...result.title !== undefined ? { title: result.title } : {}, truncated: result.truncated, ...result.omittedRegions !== undefined ? { omittedRegions: projectOmittedRegions(result.omittedRegions) } : {}, nodes: projectedNodes as never }, { coords: args.coords === true, selectors: args.selectors === true })
       const artifact = artifactDecision(args.output, rendered.length) ? await writeObservationArtifact(ctx, exec, 'a11y', rendered) : undefined
       const nodes = artifact === undefined ? projectedNodes : (projectedNodes as unknown[]).slice(0, OBSERVATION_INLINE_ROWS) as never
       return {
         url: result.url,
         ...result.title !== undefined ? { title: result.title } : {},
-        count: result.count,
+        count: selectedNodes.length,
+        ...pruned !== undefined && pruned.pruned ? { total: result.count } : {},
         truncated: result.truncated,
+        ...pruned?.note !== undefined ? { note: pruned.note } : {},
         // The projection drops `value: null` (the schema declares a string, and the contract is
         // that an absent value means "not applicable"), so the run-time shape and the inferred
         // type differ by exactly that. The field table is what keeps the schema and the
@@ -330,7 +343,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         // test that walks every registered tool is what checks the agreement for real.
         nodes,
         ...result.omittedRegions !== undefined ? { omittedRegions: projectOmittedRegions(result.omittedRegions) } : {},
-        ...artifact !== undefined ? { ...artifact, omittedNodes: Math.max(0, result.nodes.length - (nodes as unknown[]).length) } : {},
+        ...artifact !== undefined ? { ...artifact, omittedNodes: Math.max(0, selectedNodes.length - (nodes as unknown[]).length) } : {},
       }
     },
   }))
@@ -620,7 +633,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       output: { type: 'string', enum: ['inline', 'artifact', 'auto'], description: 'inline prints hits; artifact writes the full rendered result inside the task workspace; auto does that when the rendered result is large (default auto).' },
     },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, truncated: { type: 'boolean' }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, status: { type: 'string' }, confidence: { type: 'number' }, candidates: { type: 'array', items: { type: 'object', additionalProperties: true } }, evidence: { type: 'array', items: { type: 'string' } }, artifactPath: { type: 'string' }, artifactSha256: { type: 'string' }, artifactBytes: { type: 'number' } } },
+      schema: {
+        type: 'object', additionalProperties: false, properties: { count: { type: 'number', required: true }, truncated: { type: 'boolean' }, hits: { type: 'array', items: { type: 'object', additionalProperties: true }, required: true }, status: { type: 'string' }, confidence: { type: 'number' }, candidates: { type: 'array', items: { type: 'object', additionalProperties: true } }, evidence: { type: 'array', items: { type: 'string' } }, artifactPath: { type: 'string' }, artifactSha256: { type: 'string' }, artifactBytes: { type: 'number' } } },
       render: (_args, value) => {
         if (typeof value.status === 'string') {
           const candidates = (value.candidates ?? []) as Array<{ ref?: unknown; described?: unknown; targetText?: unknown; name?: unknown }>

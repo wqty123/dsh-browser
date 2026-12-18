@@ -33,7 +33,7 @@ import { fetchScript } from './page-probe-fetch.ts'
 import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
 import { BODY_REDACTION_SOURCE } from './body-redaction.ts'
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 23
+export const PROBE_VERSION = 24
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
 /**
@@ -510,7 +510,7 @@ ${BODY_REDACTION_SOURCE}
     const query = (selector) => { try { return document.querySelectorAll(selector).length } catch (error) { return 0 } }
     const settled = state.settle()
     return {
-      url: String(location.href),
+      url: String((globalThis.__dshGuestLocation && globalThis.__dshGuestLocation.href) || location.href),
       title: String(document.title || ''),
       readyState: settled.readyState,
       pending: settled.pending,
@@ -983,7 +983,7 @@ const PULSE_SCRIPT = `(() => {${UNICODE_TEXT_SOURCE}
 export function pageOperationScript(request: BrowserPageOperationRequest): string {
   switch (request.operation) {
     case 'install': return PROBE_INSTALL_SCRIPT
-    case 'url': return 'JSON.stringify(location.href)'
+    case 'url': return 'JSON.stringify((globalThis.__dshGuestLocation && globalThis.__dshGuestLocation.href) || location.href)'
     case 'pulse': return PULSE_SCRIPT
     case 'fetch': return fetchScript(request.url, request.init)
     case 'text': return 'JSON.stringify((document.body ? document.body.innerText : "").indexOf(' + JSON.stringify(request.text) + ') !== -1)'
