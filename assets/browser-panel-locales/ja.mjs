@@ -79,6 +79,8 @@ export const ja = {
   "browser.profile.hint": "DSH の再起動が必要です",
   "browser.headless": "ウィンドウモード",
   "browser.headless.hint": "DSH の再起動が必要です",
+  "browser.allowHandoff": "検証ブロックの引き継ぎを許可",
+  "browser.allowHandoff.hint": "dsh_browser_handoff がブロックされたページを表示可能な外部キャリア（Chrome / Edge / Electron）へ引き継ぐことを許可します。引き継ぎ先は新しいセッションで、Cookie や入力途中のフォーム状態は引き継がれません。既定ではオフです。",
   "browser.headless.auto": "ディスプレイを自動検出",
   "browser.headless.windowed": "ウィンドウを表示する",
   "browser.headless.headless": "ヘッドレスで実行する",

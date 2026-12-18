@@ -337,7 +337,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_challenge',
-    description: 'Check whether the current page is a bot wall: human verification (CAPTCHA, slider, Turnstile), a "Just a moment" interstitial, access-denied/429, or a network block. Returns the kind, the recovery (takeover | wait | retry | environment) and public fallback routes. Never solve a human verification: call dsh_browser_request_takeover. A blocked page is not the end of the task: try the site\'s JSON/API endpoints or sitemap, search results, or archived copies first, keep each value tied to its source, and report a blocker only once those routes are exhausted.',
+    description: 'Check whether the current page is a bot wall: human verification (CAPTCHA, slider, Turnstile), a "Just a moment" interstitial, access-denied/429, or a network block. Returns the kind, the recovery (takeover | wait | retry | environment) and public fallback routes. Never solve a human verification: call dsh_browser_request_takeover; if the browser is not visible to the human, call dsh_browser_handoff first to move the page to a visible carrier (chrome/edge/electron). A blocked page is not the end of the task: try the site\'s JSON/API endpoints or sitemap, search results, or archived copies first, keep each value tied to its source, and report a blocker only once those routes are exhausted.',
     parameters: {},
     output: {
       schema: CHALLENGE_SCHEMA,

@@ -50,6 +50,7 @@ test('ordinary pages are not blocks, even when they mention the words', () => {
 test('every recovery has advice, and a clean page has none', () => {
   assert.equal(recoveryAdvice({ blocked: false }), '')
   assert.match(recoveryAdvice({ blocked: true, recovery: 'takeover' }), /never solve it.*dsh_browser_request_takeover/su)
+  assert.match(recoveryAdvice({ blocked: true, recovery: 'takeover' }), /dsh_browser_handoff.*visible carrier.*request takeover/su)
   assert.match(recoveryAdvice({ blocked: true, recovery: 'environment' }), /environment limit.*do not retry/su)
   assert.match(recoveryAdvice({ blocked: true, recovery: 'retry' }), /fallback routes/u)
   assert.match(recoveryAdvice({ blocked: true, recovery: 'wait' }), /dsh_browser_wait/u)

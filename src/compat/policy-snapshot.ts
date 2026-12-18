@@ -12,6 +12,7 @@ export function compilePolicySnapshot(settings: SettingsFacts, capabilityHash: s
     channel: settings.settings.browser.channel,
     headless: settings.settings.browser.headless,
     systemProfile: settings.settings.browser.systemProfile,
+    allowHandoff: settings.settings.browser.allowHandoff,
     quiet: settings.settings.ui.quiet,
   } as const
   const revision = factHash({ settingsHash: settings.settingsHash, capabilityHash, gates: settings.gates, browser })

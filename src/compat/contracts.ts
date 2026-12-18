@@ -95,6 +95,7 @@ export interface PolicySnapshot {
     readonly channel: string
     readonly headless: 'auto' | 'headless' | 'windowed'
     readonly systemProfile: 'user' | 'plugin'
+    readonly allowHandoff: boolean
     readonly quiet: boolean
   }
   readonly createdAt: string

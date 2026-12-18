@@ -79,6 +79,8 @@ export const pt = {
   "browser.profile.hint": "Requer reinicialização do DSH",
   "browser.headless": "Modo janela",
   "browser.headless.hint": "Requer reinicialização do DSH",
+  "browser.allowHandoff": "Permitir repasse de verificação",
+  "browser.allowHandoff.hint": "Permite que dsh_browser_handoff mova uma página bloqueada para um transportador externo visível (Chrome / Edge / Electron); lá a página abre em uma nova sessão, sem seus cookies nem o estado do formulário. Desativado por padrão.",
   "browser.headless.auto": "Detectar exibição automaticamente",
   "browser.headless.windowed": "Mostrar uma janela",
   "browser.headless.headless": "Corra sem cabeça",

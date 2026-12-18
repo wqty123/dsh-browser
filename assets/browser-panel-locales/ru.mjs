@@ -79,6 +79,8 @@ export const ru = {
   "browser.profile.hint": "Требуется перезапуск DSH",
   "browser.headless": "Оконный режим",
   "browser.headless.hint": "Требуется перезапуск DSH",
+  "browser.allowHandoff": "Разрешить передачу при проверке",
+  "browser.allowHandoff.hint": "Разрешает dsh_browser_handoff передавать заблокированную страницу в видимый внешний носитель (Chrome / Edge / Electron); там откроется новая сессия без ваших cookie и состояния формы. По умолчанию выключено.",
   "browser.headless.auto": "Автоматическое определение дисплея",
   "browser.headless.windowed": "Показать окно",
   "browser.headless.headless": "Беги без головы",
