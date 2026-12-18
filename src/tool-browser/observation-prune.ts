@@ -165,11 +165,18 @@ function applyPrune<T extends { readonly ref: number }>(
   }
   const threshold = options.threshold ?? DEFAULT_PRUNE_THRESHOLD
   const kept: T[] = []
+  let sawLiteralMatch = false
   for (const item of items) {
-    if (scorer(item, tokens, options) >= threshold) kept.push(item)
+    const score = scorer(item, tokens, options)
+    if (score < threshold) continue
+    kept.push(item)
+    // Dialog/combobox context is useful once something matches, but it is not itself
+    // a query match. Comparing against the empty-token score separates literal hits
+    // from structural retention so context alone cannot suppress the safe fallback.
+    if (!sawLiteralMatch && score > scorer(item, [], options)) sawLiteralMatch = true
   }
   // Safe fallback for icon-only or synonym controls that share zero literal query tokens.
-  if (kept.length === 0) {
+  if (!sawLiteralMatch) {
     return {
       items,
       pruned: false,

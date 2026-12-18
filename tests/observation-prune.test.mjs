@@ -79,6 +79,19 @@ test('a11y dynamic pruning retains ARIA combobox, matching option, and portal di
   assert.deepEqual(res.items.map(n => n.ref), [2, 4, 5])
 })
 
+test('structural-only combobox context does not suppress zero-match fallback', () => {
+  const nodes = [
+    { ref: 1, role: 'combobox', name: 'Language', observationInView: true, observationLandmark: 'main' },
+    { ref: 2, role: 'button', name: 'Ship it', observationInView: true, observationLandmark: 'main' },
+  ]
+  const res = pruneA11yNodes(nodes, 'approve change')
+  assert.equal(res.pruned, false)
+  assert.equal(res.fallback, true)
+  assert.equal(res.items.length, 2, 'structural context alone is not a literal query match')
+  assert.equal(res.cited, undefined)
+  assert.match(res.note ?? '', /icon-only or synonym/)
+})
+
 test('ambiguous synonym or icon-only button falls back safely to full static observation', () => {
   const elements = [
     { ref: 1, kind: 'button', label: 'Cancel', observationInView: true, observationLandmark: 'main' },
