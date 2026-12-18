@@ -9,6 +9,8 @@ const LANES = [
   { dsh: '0.3.0-alpha.1', browser_suite: 'smoke' },
   { dsh: '0.3.0-rc.1', browser_suite: 'smoke' },
   { dsh: '0.3.0-rc.2', browser_suite: 'smoke' },
+  { dsh: '0.3.0-rc.3', browser_suite: 'smoke' },
+  { dsh: '0.3.0-rc.4', browser_suite: 'smoke' },
 ]
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/

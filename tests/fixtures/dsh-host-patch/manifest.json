@@ -94,5 +94,53 @@
   "v030-rc2/preload.after.js": {
     "bytes": 149421,
     "sha256": "690bb2491359493ef4e55f18ecceac9ca0951a6d66a4d00d2914c19ac0867432"
+  },
+  "v030-rc3/client.before.js": {
+    "bytes": 143702,
+    "sha256": "f048022e197f6b8e4193dc6876547bc45fb9afadb06dbbdaacb34853661d97cc"
+  },
+  "v030-rc3/client.after.js": {
+    "bytes": 151529,
+    "sha256": "5fc3feea227dfdf1418632896f2f9ff3b62672273480e00fbc4b16b502949711"
+  },
+  "v030-rc3/main.before.js": {
+    "bytes": 1050174,
+    "sha256": "16a8072b06d3ffe223ae938053626ab507816d9a341be6ffe4264e4f9178d782"
+  },
+  "v030-rc3/main.after.js": {
+    "bytes": 1055456,
+    "sha256": "f3360f0702086dc24a8d1b487d4f3dff25933954bcac9f4774f883a92ee8b928"
+  },
+  "v030-rc3/preload.before.js": {
+    "bytes": 145801,
+    "sha256": "2e6c749ec60ff7109dcd344f673d29457d57fb83acfa4a7ded94bb68e775b358"
+  },
+  "v030-rc3/preload.after.js": {
+    "bytes": 149421,
+    "sha256": "690bb2491359493ef4e55f18ecceac9ca0951a6d66a4d00d2914c19ac0867432"
+  },
+  "v030-rc4/client.before.js": {
+    "bytes": 143702,
+    "sha256": "f048022e197f6b8e4193dc6876547bc45fb9afadb06dbbdaacb34853661d97cc"
+  },
+  "v030-rc4/client.after.js": {
+    "bytes": 151529,
+    "sha256": "5fc3feea227dfdf1418632896f2f9ff3b62672273480e00fbc4b16b502949711"
+  },
+  "v030-rc4/main.before.js": {
+    "bytes": 1050174,
+    "sha256": "51e29e769a85d4ff5181d9e9d838d981b98f292844ba690da335a8a1733c7b10"
+  },
+  "v030-rc4/main.after.js": {
+    "bytes": 1055456,
+    "sha256": "ea39de8fa2d8cc4cd6660abceb2abd4f18de8ed198a1bd56c68df50814f24224"
+  },
+  "v030-rc4/preload.before.js": {
+    "bytes": 145801,
+    "sha256": "2e6c749ec60ff7109dcd344f673d29457d57fb83acfa4a7ded94bb68e775b358"
+  },
+  "v030-rc4/preload.after.js": {
+    "bytes": 149421,
+    "sha256": "690bb2491359493ef4e55f18ecceac9ca0951a6d66a4d00d2914c19ac0867432"
   }
 }

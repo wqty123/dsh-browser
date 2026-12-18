@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { minify } from 'terser'
 
-const specFiles = ['rc3', 'rc5', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4', 'v030-alpha1', 'v030-rc1', 'v030-rc2']
+const specFiles = ['rc3', 'rc5', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4', 'v030-alpha1', 'v030-rc1', 'v030-rc2', 'v030-rc3', 'v030-rc4']
   .map(name => new URL(`../dsh-host-patch/${name}.json`, import.meta.url))
 const preloadReserved = ['listeners', 'callbacks', 'request', 'lease', 'listener']
 
