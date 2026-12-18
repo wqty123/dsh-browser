@@ -102,6 +102,19 @@ test('0.3.0-rc.2 spec keeps exact native targets and release hashes', () => {
   assert.equal(spec.targets.find(target => target.id === 'preload').sha256, '2e6c749ec60ff7109dcd344f673d29457d57fb83acfa4a7ded94bb68e775b358')
 })
 
+for (const [release, version, mainHash] of [
+  ['v030-rc3', '0.3.0-rc.3', '16a8072b06d3ffe223ae938053626ab507816d9a341be6ffe4264e4f9178d782'],
+  ['v030-rc4', '0.3.0-rc.4', '51e29e769a85d4ff5181d9e9d838d981b98f292844ba690da335a8a1733c7b10'],
+]) test(`${version} spec keeps exact native targets and release hashes`, () => {
+  const spec = JSON.parse(readFileSync(new URL(`../dsh-host-patch/${release}.json`, import.meta.url), 'utf8'))
+  assert.equal(spec.version, version)
+  assert.equal(spec.native, true)
+  assert.equal(spec.revision, 10)
+  assert.deepEqual(spec.targets.map(target => target.id), ['client', 'main', 'preload'])
+  assert.equal(spec.targets.find(target => target.id === 'main').sha256, mainHash)
+  assert.equal(spec.targets.find(target => target.id === 'preload').sha256, '2e6c749ec60ff7109dcd344f673d29457d57fb83acfa4a7ded94bb68e775b358')
+})
+
 test('apply.mjs still imports when a shipped revision is 0 bytes', async t => {
   const w = workspace(t)
   cpSync(join(process.cwd(), 'dsh-host-patch'), join(w.root, 'dsh-host-patch'), { recursive: true })
