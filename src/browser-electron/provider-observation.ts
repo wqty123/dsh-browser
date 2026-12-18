@@ -338,7 +338,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
         const imageAlt = el.tagName === 'A' || el.tagName === 'BUTTON'
           ? (el.querySelector('img[alt]')?.getAttribute('alt') ?? '')
           : ''
-        const label = (el.getAttribute('aria-label') || el.placeholder || el.textContent || imageAlt
+        const associatedLabel = el.labels && el.labels.length ? el.labels[0] : (typeof el.closest === 'function' ? el.closest('label') : null)
+        const labelText = associatedLabel ? String(associatedLabel.innerText || associatedLabel.textContent || '').trim() : ''
+        const label = (el.getAttribute('aria-label') || el.placeholder || el.textContent || imageAlt || labelText
           || (el.tagName === 'INPUT' && String(el.type || '').toLowerCase() === 'password' ? '' : el.value) || el.name || el.id || '').toString().replace(/\\s+/g, ' ').trim().slice(0, ${String(SNAPSHOT_LABEL_MAX)})
         if (!label && kind !== 'link') continue
         let a = absRect(el, el.ownerDocument, r)
@@ -590,12 +592,12 @@ export abstract class ProviderObservation extends ProviderNavigation {
           const t = visibleNameText(el)
           if (t) return t
         }
-        if (el.id) {
-          const lbl = labelFor(el)
-          if (lbl) {
-            const t = (lbl.textContent || '').trim()
-            if (t) return t
-          }
+        const explicitLabel = el.id ? labelFor(el) : undefined
+        const implicitLabel = typeof el.closest === 'function' ? el.closest('label') : null
+        const lbl = explicitLabel ?? implicitLabel
+        if (lbl) {
+          const t = (lbl.textContent || '').trim()
+          if (t) return t
         }
         return ''
       }
