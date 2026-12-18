@@ -134,6 +134,15 @@ export interface BrowserSettings {
      * Explicit `user` attaches to the running, paired extension profile; never launches it.
      */
     readonly systemProfile: SystemProfile
+    /**
+     * Opt-in for `dsh_browser_handoff` (issue #503): allow the agent to move a page that needs a
+     * human verification to another carrier (chrome / edge / electron) when this one cannot show
+     * it. Off by default — the handoff tool refuses with an explanatory error instead of switching
+     * browsers, and nothing switches carriers automatically. A handoff opens the URL in the
+     * target carrier's own profile: a fresh session, with no shared cookies or in-progress form
+     * state.
+     */
+    readonly allowHandoff: boolean
   }
   /** Whether the agent may read cookies / export login state. */
   readonly credentials: {
@@ -235,7 +244,7 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   ui: { autoExpandOnce: true, closeWithSession: false, virtualCursor: true, quiet: false },
   vision: { strategy: 'auto' },
   // External browsers require an explicit choice; automatic modes never open native windows.
-  browser: { channel: 'sidebar', headless: 'auto', systemProfile: 'plugin' },
+  browser: { channel: 'sidebar', headless: 'auto', systemProfile: 'plugin', allowHandoff: false },
   credentials: { allowRead: true, agentPasswordFill: 'off', keyProtection: 'auto' },
   // Off unless the host turns it on. A frame can show a CAPTCHA, an account name, or logged-in
   // content, so watching is an explicit decision rather than something a remote client can arrange.
@@ -466,6 +475,10 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
       // was always true and the browser always ran on the user profile — with Edge open, Chromium exited
       // with exit 21 and the plugin reported that the engine could not start.
       systemProfile: (browser as { systemProfile?: unknown } | undefined)?.systemProfile === 'user' ? 'user' : 'plugin',
+      // Opt-in (issue #503): only an explicit `true` enables the handoff tool; anything else
+      // (missing, malformed, another type) stays off so a bad edit can never move a page to a
+      // different carrier by accident.
+      allowHandoff: gate(browser?.allowHandoff, DEFAULT_SETTINGS.browser.allowHandoff),
     },
     credentials: {
       // `gate` returns false for anything present-and-not-a-boolean, so an unreadable section

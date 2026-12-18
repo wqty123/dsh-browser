@@ -162,6 +162,36 @@ export class SessionAuthority {
   }
 
   /**
+   * Replace the task's session only after a new one opened successfully.
+   *
+   * Unlike {@link ensure}, this never reuses the live mapping. That matters when the carrier
+   * itself changes: a sidebar panel session can remain technically alive while no longer being
+   * the carrier the caller just selected. The replacement is bound through {@link remember},
+   * so the old session closes only after the new one exists; a failed open leaves the old page
+   * usable.
+   */
+  async replace(carrier: SessionCarrier, key: string, owner: SessionOwnerScope | undefined, admit?: () => void): Promise<BrowserSessionId> {
+    const prior = this.#pending.get(key)
+    const opening: Promise<BrowserSessionId> = (prior ?? Promise.resolve(undefined)).catch(() => undefined).then(async () => {
+      admit?.()
+      const session = await carrier.open(key)
+      try {
+        this.remember(carrier, key, owner, session)
+      } catch (error) {
+        void this.discard(carrier, key, session, 'open-failed').catch(() => {})
+        throw error
+      }
+      return session
+    })
+    this.#pending.set(key, opening)
+    try {
+      return await opening
+    } finally {
+      if (this.#pending.get(key) === opening) this.#pending.delete(key)
+    }
+  }
+
+  /**
    * Bind (or unbind) the task's session and panel placement, tying its lifetime to `owner`.
    *
    * With an owner scope, the session closes when that scope is disposed. The shared default key

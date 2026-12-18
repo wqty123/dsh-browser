@@ -716,6 +716,8 @@ export function createPanelRoot({
           headless => patch({ browser: { headless } }),
           "browser.headless.hint",
         ) : null,
+        // Issue #503: opt-in challenge handoff (dsh_browser_handoff), off by default.
+        toggle("browser", "allowHandoff", "browser.allowHandoff", "browser.allowHandoff.hint"),
       ]),
       card("ui.title", "layout", t("ui.title"), [
         toggle("ui", "quiet", "ui.quiet", "ui.quiet.hint"),

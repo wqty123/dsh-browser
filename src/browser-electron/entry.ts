@@ -71,6 +71,7 @@ import { installReferenceRoutes } from './entry-reference-routes.ts'
 import { installSurfaceCoordinationRoutes, installWebPanelAutomationRoute } from './entry-surface-routes.ts'
 import { createPanelReferenceService } from './entry-reference-service.ts'
 import { watchCarrierSettingsFile } from './entry-settings-watch.ts'
+import { registerCarrierChooser } from '../browser/carrier-control.ts'
 import { installReferenceCapture } from './entry-reference-capture.ts'
 import { adoptLegacyProfileRoot, authenticated, installSettingsRoute, paired } from './entry-settings-routes.ts'
 import type { PreviewBrowser, WebServerHost } from './entry-settings-routes.ts'
@@ -608,6 +609,8 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     }
   }
 
+  const unregisterChooser = registerCarrierChooser(() => { settings.invalidate(); chooseCarrier() })
+  ctx.effect(() => () => unregisterChooser())
   chooseCarrier()
   void nativeRegistration.ensure().catch(() => {})
 

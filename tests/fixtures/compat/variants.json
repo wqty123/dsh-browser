@@ -22,11 +22,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:3e964badb1d2c1faa1624dd2eeefc67c78b7b55aa527069f9c5c75f17f1b7f5b",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:a548d21f1e79d899f6aed5e266c48e42b2c185744677e305150d0451666d29b2",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:3450dae02f416f2cfa233c94ef121482ce752767b740b6af3a0992a3ce510045",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":23,"degraded":1,"unavailable":2,"unknown":0},
@@ -52,11 +52,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:885a1a64d32b901b5cc3b292a5213cc55822cc2a105def72405370340deb99ce",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:1e600d098db953e3182595cc6fcd57f72dde979b51223abe0a6e6481787be257",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:728d2685d4fbf8d75672e90ad7b1fbba6db1d17eafd9b60fad675cf945a1fe16",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":23,"degraded":0,"unavailable":3,"unknown":0},
@@ -78,11 +78,11 @@
       "protocols": {"browserBridge":{"version":1,"methods":["acquire","onOpenRequested","release"],"errorCodes":[]}},
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:99d5f9a55dd3d4e45a5722a99ae95be1670f23f80c4886504e3fd5f7017a0ed3",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:5bc61eea1a084cd33127b40ca01e920a2f729cfffc05e4bf8212f2a7fb4bfdee",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:a7151d8c30814e30c3bef6f44a3e9352fb6a3ae7a6cd58f01c00b436c8cfa0b9",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":21,"degraded":0,"unavailable":4,"unknown":1},
@@ -120,11 +120,11 @@
       "protocols": {},
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:81cb47d1e346f85949d0a9ebb2b9a19e01d077abb1c5843499145a36be1e4bd2",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:61bb28c33928157e7d8d82e13cf9f7919e7a0d1ba29517634d5f1c9d62d1346e",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:18a481f8d52c67c3fae746ecf5a09c24b7f3f95f0d3e69ff2d4e35b14b8cd785",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":17,"degraded":0,"unavailable":2,"unknown":7},
@@ -175,11 +175,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:b1349a66f15cd39b49a98ca3d39e238147cd930cc536f91e0a2332ccfcaa0155",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:f23a20203b00c0af2d106247ec5ea7be0eaa3a2e0602e8f8c710a2ebe3a263b8",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:1a041b9a0d335f5e66effda599a7b5782013fd82b406b60b7db91350165ff99f",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":23,"degraded":0,"unavailable":3,"unknown":0},
@@ -209,11 +209,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:6ba0bb82ed0e9c1df885d18193ca3a27391c304df1c3ce41aa0f3ab6522a4040",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:e73c8d2007236f6c04d8bb5ec73dadb4d73822a490c35e76c32b1a202a1d90d2",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:3f205137b0fed356390589749a8db7363e35833c81ebee5fd4a5fef2b375024b",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":24,"degraded":0,"unavailable":2,"unknown":0},
@@ -238,11 +238,11 @@
       "protocols": {},
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:d62467474bb45601a6679bd1b6be8c358a4a73f08a319d3b9458999c181bc542",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:9744d823bcd682d740008b1b5649b84a223976a5f624972b7880dfed74879f7d",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:e91af2571d0e8c437b3689098f769a1db5f9c90122bdd9561775686f865dd640",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":17,"degraded":0,"unavailable":2,"unknown":7},
@@ -293,11 +293,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:afef9751a5cd627739bcf94d20098f57c376b94e4ed08054bb7a634efa3cd952",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:f41a1ce631bb57734062b2b906af2f4966aba6e21d4bee78ea2e8aa106fc3713",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:84b409431c6dfa414bc8938651804ed23c1b21a20d1bbb5b1ec7922af9e737a4",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":23,"degraded":0,"unavailable":3,"unknown":0},
@@ -319,11 +319,11 @@
       "protocols": {},
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:e6dcab2d8ac325cac9b930fb5104c971027e83bb1e4508eb3def5f46297cc8af",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:e930a79f21e66663a59f44f6aabaae5894a082ce9e4c2aa2df8598a719b369a3",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:2088b4ebaf5c29ea1e1d4dcbc3a651b318ad5cc1b4b378816e2bee9609541541",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":16,"degraded":0,"unavailable":6,"unknown":4},
@@ -371,11 +371,11 @@
       "protocols": {},
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:4626fd006936a944fc0a790f1d2175505b431d0d7a21b4f667797558cf492098",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:7fb2cace02311b2f1e716d07400bb1a1815a5458ff258b89e4d68f5418dff444",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:24403134dcd0864775c49588e8313a820dd39c80c0826e59be12c453a4cc0f66",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":20,"degraded":0,"unavailable":6,"unknown":0},
@@ -427,11 +427,11 @@
       "protocols": {},
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:f8c3fa7c7244084a6a80cc2834c4a78206961558ddb89e60f2d67865bc5ee3f3",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:bab4c1c8e8787d3b70ff4faab9d9df3664362d0f97b78fd7dd81a7c7390ade71",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:fe506bf4db5734bac55782e18fa0e2906fcfc58680ab6eba6e784256be67eadb",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":16,"degraded":0,"unavailable":10,"unknown":0},
@@ -502,11 +502,11 @@
       "protocols": {},
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:d90417a1ccfe41bab0322154e836a6e31bc8f1f6eb2e319ad73d22a4fdd0b3c4",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:bb6a4a30ab0c65904a4720124b7df0dc8876d5fbba3705ff189c857b924d3ab0",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:5713b40e23bfe5fa36f6734adfda9f2030e2fcd5f9ced61b92d0de39f1e2535b",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":16,"degraded":0,"unavailable":9,"unknown":1},
@@ -559,11 +559,11 @@
       "protocols": {},
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:92a0230c013331f81fffbeec93993f5919535e93949c1fcf05b2bd84bbf5cb9e",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:fa1ed767266f2124c6c7901fd84f75bbb53f95f2d44fa19d4d2850d76dfe9ffd",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:b918e8b0b67e9916770430f86062b7b5ea850d8322d48f257ef0f0bb1647a369",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":6,"degraded":0,"unavailable":6,"unknown":14},
@@ -642,11 +642,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:4275476903bb40af1ab0fe914f8f7f32656790a409e83059c5051122ecdacd67",
-        "settingsHash": "sha256:467b4d600f20f8a8a5b09774112f2da928a8f40035f7a5b7d8c84aa161a21f76",
+        "revision": "sha256:79a388aa89504575b36bce1c0687eb9164e65bbee3e7dc5f1953e886100b32b5",
+        "settingsHash": "sha256:e8374e3f0037d38b5939b2e9c21774cf7ecf42f53696072a2323087efbeeeef0",
         "capabilityHash": "sha256:898d9393f0c1acbafe491b575141df1f3e737b5dc6c683f76b39308f5e23a5b9",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":24,"degraded":0,"unavailable":2,"unknown":0},
@@ -673,11 +673,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:ed326e39b003b5c34f041946e170ed707b788729e96dbcffef6dc2c2c642aef4",
-        "settingsHash": "sha256:6e3eb64a974844274d13698079e16baf1a861e33ab108dca1fed47c2d7b5aca9",
+        "revision": "sha256:b99ad5eaec6a168e21e0637b690785d49d6ea225194a08581bb92144b73a9f3e",
+        "settingsHash": "sha256:70b2b72d328052893b6e35a4799ee80ced7c4c71aa93753d23284d8aa1bf0898",
         "capabilityHash": "sha256:898d9393f0c1acbafe491b575141df1f3e737b5dc6c683f76b39308f5e23a5b9",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":true,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":25,"degraded":0,"unavailable":1,"unknown":0},
@@ -704,11 +704,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:a5bf50b43f0b97bd30768a91667a0adeaa408f8de5a00f73c875da166f58cc49",
-        "settingsHash": "sha256:774021351c27aa76cbe7bd2a3877e60bb5565f284bb5fb25ffee16d942c8dec6",
+        "revision": "sha256:48c82e928eb3d5869d0f9fdaf551fd7488e99d90c49a20ebf75c10cc225680b1",
+        "settingsHash": "sha256:88e6a334809c8205865d834e4d46b9cf07fa4ce69df1cc9811a50416cd8765fc",
         "capabilityHash": "sha256:898d9393f0c1acbafe491b575141df1f3e737b5dc6c683f76b39308f5e23a5b9",
         "gates": {"execute":false,"download":false,"credentialRead":true,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":23,"degraded":0,"unavailable":3,"unknown":0},
@@ -735,11 +735,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:6adfdec2f4c430bd9d3ecc1368e9f95c877584fc078a3e7f8118659668c3bc6f",
-        "settingsHash": "sha256:efc3d18e795d04bd184de1bbb9ae8d88e54999441a9e789a76c9ae14294f2eac",
+        "revision": "sha256:76756eb460ce30bf56026cbc2583c9f0019b2ac6818b022a59c8872c6a6cdee1",
+        "settingsHash": "sha256:93c53a6c7438533b7cd6e5f3f924c8bee1f28ba832601fbff6857b18459bf75d",
         "capabilityHash": "sha256:898d9393f0c1acbafe491b575141df1f3e737b5dc6c683f76b39308f5e23a5b9",
         "gates": {"execute":false,"download":true,"credentialRead":false,"credentialWrite":true,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":23,"degraded":0,"unavailable":3,"unknown":0},
@@ -766,11 +766,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:411a616dfa5c9fde0708cb5a4efc789d296b717562dfb21ab6e85db242518442",
-        "settingsHash": "sha256:72b0eb96a81eedda3487fdde70d6ef8cfa7962706fb4a8b56596c0e359d0372a",
+        "revision": "sha256:3f808e2bea58c18490fb34e0b443e601d1a10423f624b9a822421d0071d93f30",
+        "settingsHash": "sha256:ae19c89586a525437e457cc17c9dab858d6b47ead9d33987ae78fd9f2d2da774",
         "capabilityHash": "sha256:898d9393f0c1acbafe491b575141df1f3e737b5dc6c683f76b39308f5e23a5b9",
         "gates": {"execute":false,"download":true,"credentialRead":true,"credentialWrite":false,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":23,"degraded":0,"unavailable":3,"unknown":0},
@@ -797,11 +797,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:2969e507f3e3c50c22483b422432429fc05d5a0e851c7e6dc7274c9ade747bb9",
-        "settingsHash": "sha256:9cdb01604735721d82f92e57e1e2d74597359d2e6681da355e2f654baf9c2580",
+        "revision": "sha256:2dad14af72b9073ca31b40de94e671c0edf709e9ba98f433405a6de799562d41",
+        "settingsHash": "sha256:f54bc1d811a5d0843da3187ad316a9c5e3b36840a36912c011918c290f21d9fb",
         "capabilityHash": "sha256:898d9393f0c1acbafe491b575141df1f3e737b5dc6c683f76b39308f5e23a5b9",
         "gates": {"execute":false,"download":false,"credentialRead":false,"credentialWrite":false,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":22,"degraded":0,"unavailable":4,"unknown":0},
@@ -828,11 +828,11 @@
       },
       "policy": {
         "schema": "dsh.browser.policy/v1",
-        "revision": "sha256:e89fb55b040f79a97a7dd782faac7158069acab43310fa29e05e1a9005c76675",
-        "settingsHash": "sha256:85dfe92183b2c179c4804d46ab14d68d073628365dc37af94eb52c21faf6d1da",
+        "revision": "sha256:11b09bfe6dd5448d408349e37d64b923528472aa30a72c17a405b1cf80e1cab4",
+        "settingsHash": "sha256:1f5a0d40272fbd5e000347be9290fb297a142a845246d568300bccee6b9cae27",
         "capabilityHash": "sha256:898d9393f0c1acbafe491b575141df1f3e737b5dc6c683f76b39308f5e23a5b9",
         "gates": {"execute":false,"download":false,"credentialRead":true,"credentialWrite":false,"agentPasswordFill":false,"remoteView":false,"history":true},
-        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","quiet":false},
+        "browser": {"channel":"sidebar","headless":"auto","systemProfile":"plugin","allowHandoff":false,"quiet":false},
         "createdAt": "2026-01-01T00:00:01.000Z"
       },
       "summary": {"available":22,"degraded":0,"unavailable":4,"unknown":0},

@@ -79,6 +79,8 @@ export const zh = {
   "browser.profile.hint": "重启 DSH 后生效",
   "browser.headless": "窗口模式",
   "browser.headless.hint": "重启 DSH 后生效",
+  "browser.allowHandoff": "允许验证墙交接",
+  "browser.allowHandoff.hint": "允许 dsh_browser_handoff 把被人机验证挡住、当前载体又无法显示的页面交给可见的外部载体（Chrome / Edge / Electron）；目标载体是全新会话，不共享 cookie 和表单状态。默认关闭。",
   "browser.headless.auto": "自动检测显示环境",
   "browser.headless.windowed": "显示窗口",
   "browser.headless.headless": "无头运行",
