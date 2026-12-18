@@ -53,6 +53,17 @@ test('a still-hidden guest keeps reporting the cover, not an ancestor', () => {
   assert.equal(webviewOccluded(guest, [menu], RECT), true)
 })
 
+test('baseline host elements are ignored while later covers still occlude', () => {
+  const guest = element()
+  const hostOverlay = element()
+  const modal = element()
+  const baseline = new Set([hostOverlay])
+  const ignore = top => baseline.has(top)
+  assert.equal(webviewOccluded(guest, [hostOverlay, hostOverlay, hostOverlay], RECT, ignore), false)
+  assert.equal(webviewOccluded(guest, [hostOverlay, modal, hostOverlay], RECT, ignore), true)
+  assert.equal(webviewOccluded(guest, [hostOverlay, hostOverlay, hostOverlay], RECT), true)
+})
+
 test('a zero-size guest counts as occluded (collapsed sidebar)', () => {
   const guest = element()
   assert.equal(webviewOccluded(guest, [], { width: 0, height: 0 }), true)

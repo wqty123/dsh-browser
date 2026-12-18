@@ -43,6 +43,7 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
   private zoomRevision = 0
   private occlusionObserver: MutationObserver | undefined
   private occlusionResizer: ResizeObserver | undefined
+  private occlusionBaseline: ReadonlySet<Element> | undefined
   private occlusionQueued = false
   private readonly queueOcclusionCheck = (): void => {
     if (this.occlusionQueued) return
@@ -103,10 +104,17 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
   present(element: WebviewElement): void {
     if (this.host === undefined) throw new Error('Electron presentation: cannot attach without a content container')
     this.clear()
+    // Sample before inserting the guest. A persistent host layout element can hit-test over
+    // the sidebar in DSH 0.3.0; because the guest paints above host DOM, those hits otherwise
+    // look exactly like a modal and keep the loaded page permanently hidden.
+    const hostRect = this.host.getBoundingClientRect()
+    const baseline = hostRect.width > 0 && hostRect.height > 0
+      ? new Set(occlusionSamplePoints(hostRect).map(([x, y]) => document.elementFromPoint(x, y)).filter((top): top is Element => top !== null))
+      : undefined
     this.element = element
     element.addEventListener('dom-ready', this.ready)
     this.host.append(element)
-    this.startOcclusionWatch()
+    this.startOcclusionWatch(baseline)
   }
 
   /**
@@ -154,10 +162,11 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
    * any sampled point of its box is covered, restoring it when the cover
    * clears.
    */
-  private startOcclusionWatch(): void {
+  private startOcclusionWatch(baseline?: ReadonlySet<Element>): void {
     this.stopOcclusionWatch()
     const element = this.element
     if (element === undefined) return
+    this.occlusionBaseline = baseline
     this.occlusionObserver = new MutationObserver(mutations => {
       // The guest's own attribute writes (the visibility this sets) must not
       // requeue a check; every other host change can open or move a cover.
@@ -182,6 +191,7 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
     this.occlusionResizer?.disconnect()
     this.occlusionResizer = undefined
     window.removeEventListener('resize', this.queueOcclusionCheck)
+    this.occlusionBaseline = undefined
     this.occlusionQueued = false
   }
 
@@ -195,7 +205,14 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
     const tops = rect.width > 0 && rect.height > 0
       ? occlusionSamplePoints(rect).map(([x, y]) => document.elementFromPoint(x, y))
       : []
-    const visibility = webviewOccluded(element, tops, rect) ? 'hidden' : ''
+    // If the host had no layout box when the guest was inserted, fall back to the first
+    // laid-out state. That is less precise than pre-insertion sampling, but still separates
+    // the persistent host layout from covers that appear afterwards.
+    if (this.occlusionBaseline === undefined && rect.width > 0 && rect.height > 0) {
+      this.occlusionBaseline = new Set(tops.filter((top): top is Element => top !== null))
+    }
+    const baseline = this.occlusionBaseline
+    const visibility = webviewOccluded(element, tops, rect, top => baseline?.has(top) === true) ? 'hidden' : ''
     if (element.style.visibility !== visibility) element.style.visibility = visibility
   }
 
