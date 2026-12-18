@@ -1,7 +1,7 @@
 import { app as electronApp, ipcMain as electronIpcMain, session as electronSession, View as ElectronView, WebContentsView as ElectronWebContentsView } from "electron";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile as readFile$1, rename, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, readFile as readFile$1, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as setTimeout$1 } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -99,10 +99,13 @@ var SidebarSessionCookies = class SidebarSessionCookies {
 		return store;
 	}
 	writes = Promise.resolve();
+	flushing;
+	dirty = false;
 	file;
 	ready = false;
 	disposed = false;
 	permissions;
+	permissionsRetryAt = 0;
 	lastSnapshot;
 	restoration;
 	backupPending = false;
@@ -124,38 +127,46 @@ var SidebarSessionCookies = class SidebarSessionCookies {
 			await chmod(dirname(this.file), 448);
 			return;
 		}
-		const script = [
-			"$ErrorActionPreference=\"Stop\"",
-			"$u=[Security.Principal.WindowsIdentity]::GetCurrent().User",
-			"$d=New-Object Security.AccessControl.DirectorySecurity",
-			"$d.SetOwner($u)",
-			"$d.SetAccessRuleProtection($true,$false)",
-			"$r=New-Object Security.AccessControl.FileSystemAccessRule($u,\"FullControl\",\"ContainerInherit,ObjectInherit\",\"None\",\"Allow\")",
-			"$d.AddAccessRule($r)",
-			"Set-Acl -LiteralPath $env:DSH_SIDECAR_DIRECTORY -AclObject $d",
-			"if(Test-Path -LiteralPath $env:DSH_SIDECAR_FILE){$f=New-Object Security.AccessControl.FileSecurity;$f.SetOwner($u);$f.SetAccessRuleProtection($true,$false);$f.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($u,\"FullControl\",\"Allow\")));Set-Acl -LiteralPath $env:DSH_SIDECAR_FILE -AclObject $f}"
-		].join(";");
 		const systemRoot = process.env.SystemRoot;
 		if (typeof systemRoot !== "string" || systemRoot.length === 0) throw new HarnessError("Windows SystemRoot is unavailable", "BROWSER_PERSISTENT_SESSION_UNAVAILABLE");
-		const powershell = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-		await promisify(execFile)(powershell, [
-			"-NoProfile",
-			"-NonInteractive",
-			"-EncodedCommand",
-			Buffer.from(script, "utf16le").toString("base64")
+		const userName = process.env.USERNAME;
+		if (typeof userName !== "string" || userName.length === 0) throw new HarnessError("Windows USERNAME is unavailable", "BROWSER_PERSISTENT_SESSION_UNAVAILABLE");
+		const userDomain = process.env.USERDOMAIN;
+		const principal = typeof userDomain === "string" && userDomain.length > 0 ? `${userDomain}\\${userName}` : userName;
+		const icacls = join(systemRoot, "System32", "icacls.exe");
+		const runIcacls = promisify(execFile);
+		await runIcacls(icacls, [
+			dirname(this.file),
+			"/inheritance:r",
+			"/grant:r",
+			`${principal}:(OI)(CI)F`
 		], {
 			windowsHide: true,
-			timeout: 1e4,
-			env: {
-				...process.env,
-				DSH_SIDECAR_DIRECTORY: dirname(this.file),
-				DSH_SIDECAR_FILE: this.file
-			}
+			timeout: 1e4
+		});
+		let fileExists = false;
+		try {
+			await access(this.file);
+			fileExists = true;
+		} catch (error) {
+			if (error?.code !== "ENOENT") throw error;
+		}
+		if (fileExists) await runIcacls(icacls, [
+			this.file,
+			"/inheritance:r",
+			"/grant:r",
+			`${principal}:F`
+		], {
+			windowsHide: true,
+			timeout: 1e4
 		});
 	}
 	protection() {
-		this.permissions ??= this.protect().catch((error) => {
+		if (this.permissions !== void 0) return this.permissions;
+		if (Date.now() < this.permissionsRetryAt) return Promise.reject(this.failure());
+		this.permissions = this.protect().catch((error) => {
 			this.permissions = void 0;
+			this.permissionsRetryAt = Date.now() + 6e4;
 			throw error;
 		});
 		return this.permissions;
@@ -227,44 +238,57 @@ var SidebarSessionCookies = class SidebarSessionCookies {
 			}
 		}
 		this.ready = true;
-		await this.flush().catch(() => {
+		void this.flush().catch(() => {
 			this.warn();
 		});
+	}
+	async writeSnapshot() {
+		await this.protection();
+		await this.preserveCheckpoint();
+		const cookies = [];
+		for (const value of await this.browserSession.cookies.get({ session: true })) {
+			const parsed = cookieRecord.safeParse(value);
+			if (!parsed.success) {
+				this.warn();
+				continue;
+			}
+			try {
+				details(parsed.data);
+				cookies.push(parsed.data);
+			} catch (_unsupportedScope) {
+				this.warn();
+			}
+		}
+		const raw = JSON.stringify({
+			version: 1,
+			cookies
+		});
+		if (raw === this.lastSnapshot) return;
+		await writeFileAtomic(this.file, raw, {
+			mode: 384,
+			dirMode: 448
+		});
+		this.lastSnapshot = raw;
 	}
 	/** Await after host cookie mutations/logout, including deletion and replacement. */
 	flush() {
 		if (!this.ready || this.disposed) return this.writes;
-		this.writes = this.writes.catch(() => void 0).then(async () => {
-			await this.protection();
-			await this.preserveCheckpoint();
-			const cookies = [];
-			for (const value of await this.browserSession.cookies.get({ session: true })) {
-				const parsed = cookieRecord.safeParse(value);
-				if (!parsed.success) {
-					this.warn();
-					continue;
-				}
-				try {
-					details(parsed.data);
-					cookies.push(parsed.data);
-				} catch (_unsupportedScope) {
-					this.warn();
-				}
+		this.dirty = true;
+		if (this.flushing !== void 0) return this.flushing;
+		const run = this.writes.catch(() => void 0).then(async () => {
+			while (this.dirty && !this.disposed) {
+				this.dirty = false;
+				await this.writeSnapshot();
 			}
-			const raw = JSON.stringify({
-				version: 1,
-				cookies
-			});
-			if (raw === this.lastSnapshot) return;
-			await writeFileAtomic(this.file, raw, {
-				mode: 384,
-				dirMode: 448
-			});
-			this.lastSnapshot = raw;
 		}).catch(() => {
+			this.dirty = false;
 			throw this.failure();
+		}).finally(() => {
+			if (this.flushing === run) this.flushing = void 0;
 		});
-		return this.writes;
+		this.flushing = run;
+		this.writes = run;
+		return run;
 	}
 	/** Drain changes, checkpoint, flush Chromium, then detach the listener. */
 	async shutdown() {
@@ -1060,10 +1084,7 @@ var DesktopNativeViews = class {
 				native.primedBlankHistory = false;
 			}
 			const generation = native.generation;
-			this.send(native, "Page.getFrameTree").then(async (value) => {
-				await this.policy.reconcilePersistent().catch(() => {
-					console.error("Sidebar cookie reconciliation failed");
-				});
+			this.send(native, "Page.getFrameTree").then((value) => {
 				const frame = record$5(record$5(record$5(value).frameTree).frame);
 				if (this.views.get(lease) === native && generation === native.generation && typeof frame.id === "string" && typeof frame.loaderId === "string") {
 					clearTimeout(native.documentTimer);
@@ -1074,6 +1095,9 @@ var DesktopNativeViews = class {
 						loaderId: frame.loaderId
 					});
 				}
+				void this.policy.reconcilePersistent().catch(() => {
+					console.error("Sidebar cookie reconciliation failed");
+				});
 			}).catch((_error) => {
 				if (this.views.get(lease) === native) this.fail(lease, native, "BROWSER_DOCUMENT_UNACKNOWLEDGED");
 			});
@@ -1326,7 +1350,10 @@ var DesktopNativeViews = class {
 		const expectedGeneration = documentIndependentMethods.has(method) ? void 0 : native.generation;
 		try {
 			const result = await this.send(native, method === "Storage.setCookies" ? "Network.setCookies" : method, input, expectedGeneration);
-			if (method === "Storage.setCookies" || method === "Runtime.evaluate") await this.policy.reconcilePersistent();
+			if (method === "Storage.setCookies") await this.policy.reconcilePersistent();
+			else if (method === "Runtime.evaluate") void this.policy.reconcilePersistent().catch(() => {
+				console.error("Sidebar cookie reconciliation failed");
+			});
 			return result;
 		} catch (error) {
 			if (error instanceof DesktopNativeViewError && error.code === "BROWSER_DOCUMENT_TIMEOUT") this.fail(id, native, "BROWSER_DOCUMENT_TIMEOUT");

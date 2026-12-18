@@ -367,6 +367,17 @@ export abstract class ProviderTabs extends ProviderCore {
    * (see {@link handleViewClosed}), so callers that cache ids must ask first.
    * @param session - the session id to test.
    */
+  /** Evict a session whose carrier handle was retired or expired on the host. */
+  protected evictStaleSession(scope: BrowserSessionId): void {
+    const existing = this.sessions.get(scope)
+    if (existing === undefined) return
+    this.sessions.delete(scope)
+    this.heldPointers.delete(scope)
+    this.operationJournal.clear(scope)
+    if (this.referenceSession === scope) this.referenceSession = undefined
+    for (const tab of existing.tabs) this.destroyTab(tab, { keepPage: true })
+  }
+
   exists(session: BrowserSessionId): boolean {
     return this.sessions.has(session)
   }

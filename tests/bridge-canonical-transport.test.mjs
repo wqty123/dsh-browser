@@ -173,6 +173,9 @@ writeFileSync(join(directory, 'autofill-inpage-source.mjs'), readFileSync(new UR
   })
   assert.equal(guests.has(3), false)
   await assert.rejects(run('close_tab', { tabId: id }), /stale|released/)
+  const tabStale = await wire.call({ op: 'cdp', handle: id, method: 'Runtime.evaluate' })
+  assert.equal(tabStale.code, 'BROWSER_HANDLE_STALE')
+  assert.equal(tabStale.staleSession, undefined, 'one closed tab must not poison its sibling tab session')
   addGuest('session-a', 5)
   const dead = (await run('list_tabs')).tabs.find(tab => tab.url === 'https://page5.example/').id
   guests.delete(5)
@@ -183,9 +186,13 @@ writeFileSync(join(directory, 'autofill-inpage-source.mjs'), readFileSync(new UR
   assert.equal(runtime.exists(session), false, 'a refused native close still retires the provider session')
   assert.equal(guests.has(2), true, 'close refusal is not reported as a successful native close')
   for (const op of ['ensureSidebar', 'adoptPage', 'cdp', 'closePage']) {
-    assert.equal((await wire.call({ op, handle: id })).code, 'BROWSER_HANDLE_STALE')
+    const stale = await wire.call({ op, handle: id })
+    assert.equal(stale.code, 'BROWSER_HANDLE_STALE')
+    assert.equal(stale.staleSession, true, 'a retired session must be distinguishable from one stale tab')
   }
-  assert.equal((await wire.call({ op: 'list', handle: session })).code, 'BROWSER_HANDLE_STALE')
+  const staleList = await wire.call({ op: 'list', handle: session })
+  assert.equal(staleList.code, 'BROWSER_HANDLE_STALE')
+  assert.equal(staleList.staleSession, true)
   assert.ok(commands.some(command => command.id === 3 && command.method === 'Runtime.evaluate'))
   assert.ok(commands.some(command => command.id === 2 && command.method === 'Page.getFrameTree'))
   assert.ok(commands.some(command => command.id === 2 && command.method === 'Runtime.evaluate' && command.params.expression.includes('document.readyState')))
