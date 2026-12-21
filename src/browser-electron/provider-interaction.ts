@@ -415,6 +415,9 @@ export abstract class ProviderInteraction extends ProviderObservation {
         const hitX = Math.round(r.x + r.width / 2)
         const hitY = Math.round(r.y + r.height / 2)
         const hit = document.elementFromPoint(hitX, hitY)
+        if (hit === null) {
+          return { ok: false, error: 'not_visible: target is outside viewport after scrolling (elementFromPoint returned null); scroll or adjust viewport before retrying', errorClass: 'not_visible' }
+        }
         let insideHost = false
         for (let root = el.getRootNode && el.getRootNode(); root && root.host; root = root.host.getRootNode()) insideHost = insideHost || hit === root.host
         const inShadowChain = (node, leaf) => { for (let root = leaf.getRootNode && leaf.getRootNode(); root && root.host; root = root.host.getRootNode()) if (node === root.host) return true; return false }

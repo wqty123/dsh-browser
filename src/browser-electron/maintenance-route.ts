@@ -16,7 +16,7 @@ export interface AutomaticMaintenanceRouteDeps {
   /** How Desktop is asked to quit: `menu` waits for the panel to open the native menu, `self` needs nothing from it. */
   readonly quit?: () => 'menu' | 'self'
   readonly read: () => AutomaticMaintenanceJob | undefined
-  readonly start: (action: 'reinstall', options?: AutomaticMaintenanceOptions) => Promise<AutomaticMaintenanceJob>
+  readonly start: (action: 'reinstall' | 'uninstall', options?: AutomaticMaintenanceOptions) => Promise<AutomaticMaintenanceJob>
   /** Commit only after the accepted response has been flushed to the client. */
   readonly commit?: (id: string) => Promise<void>
   /** True while the legacy bridge-action route is running an installer. */
@@ -66,11 +66,11 @@ export function createAutomaticMaintenanceHandler(deps: AutomaticMaintenanceRout
       return
     }
     if (!deps.supported()) { replyJson(response, 409, { ok: false, error: 'automatic bridge maintenance requires DSH Desktop on Windows or macOS' }); return }
-    let action: 'reinstall'
+    let action: 'reinstall' | 'uninstall'
     let locale: 'zh' | 'en' | undefined
     try {
       const value = await readJsonBody<{ action?: unknown; locale?: unknown; mode?: unknown; hostStatus?: unknown }>(request, 4096)
-      if (value?.action !== 'reinstall') throw new Error('action must be reinstall')
+      if (value?.action !== 'reinstall' && value?.action !== 'uninstall') throw new Error('action must be reinstall or uninstall')
       if (value.mode !== undefined || value.hostStatus !== undefined) throw new Error('mode and hostStatus are no longer supported')
       if (value.locale !== undefined && value.locale !== 'zh' && value.locale !== 'en') throw new Error('locale must be zh or en')
       action = value.action
