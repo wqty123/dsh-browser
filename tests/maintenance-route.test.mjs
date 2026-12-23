@@ -95,11 +95,18 @@ test('the acknowledgement says whether the panel must open the Desktop menu', as
 })
 
 test('legacy actions and mode selection are rejected before worker startup', async () => {
-  for (const body of [{ action: 'install' }, { action: 'uninstall' }, { action: 'reinstall', mode: 'profile' }, { action: 'reinstall', hostStatus: { state: 'loaded' } }]) {
+  for (const body of [{ action: 'install' }, { action: 'reinstall', mode: 'profile' }, { action: 'reinstall', hostStatus: { state: 'loaded' } }]) {
     const f = fixture()
     assert.equal((await f.request({ body: JSON.stringify(body) })).statusCode, 400)
     assert.deepEqual(f.calls, [])
   }
+})
+
+test('the remove-bridge action starts an uninstall worker', async () => {
+  const f = fixture()
+  const r = await f.request({ body: JSON.stringify({ action: 'uninstall' }) })
+  assert.equal(r.statusCode, 202)
+  assert.deepEqual(f.calls, ['uninstall'])
 })
 
 test('missing dependency preflight returns its structured error and never commits', async () => {
