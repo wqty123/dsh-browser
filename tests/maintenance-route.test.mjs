@@ -128,7 +128,7 @@ test('the remove-bridge action persists the manual-install opt-out before starti
   const store = new SettingsStore(settings)
   store.update({ bridge: { autoInstall: true } })
   const deps = automaticMaintenanceRouteDeps({ busy: () => false, updatePreference: patch => store.update(patch) })
-  await assert.rejects(deps.start('uninstall'), /forbidden in a test process/)
+  await assert.rejects(deps.start('uninstall'), /forbidden in a test process|requires DSH Desktop on Windows or macOS/)
   assert.equal(new SettingsStore(settings).get().bridge.autoInstall, false)
 })
 
