@@ -125,7 +125,14 @@ export abstract class ProviderNavigation extends ProviderTabs {
       const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
       const deadline = Date.now() + timeoutMs
       // Document identity of the page we are leaving (see settleDocument).
-      const before = await this.documentIdentity(handle, signal, () => { this.checkNavigation(tab, navigation) }, deadline).catch(() => undefined)
+      const before = await this.documentIdentity(handle, signal, () => { this.checkNavigation(tab, navigation) }, deadline)
+        .catch((error: unknown) => {
+          // The identity probe is best-effort for ordinary page failures, but a host
+          // that failed to load must reach the caller with its diagnostic rather than
+          // being masked by the navigation timeout/quarantine path.
+          if ((error as { code?: unknown } | null)?.code === 'BROWSER_HOST_START_FAILED') throw error
+          return undefined
+        })
       this.checkNavigation(tab, navigation)
       signal?.throwIfAborted()
       const result = await withTimeout(

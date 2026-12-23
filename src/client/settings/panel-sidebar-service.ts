@@ -10,6 +10,18 @@ import {
   tabStripFor,
 } from './panel-dom.ts'
 
+export const OPEN_REQUEST_POLL_MS = 2000
+/** Keep the idle cadence below the host's 10 s open-record TTL so a fresh open is never missed. */
+export const OPEN_REQUEST_IDLE_MAX_MS = 6000
+
+export function openRequestPollDelay(idlePolls) {
+  if (idlePolls <= 0) return OPEN_REQUEST_POLL_MS
+  return Math.min(OPEN_REQUEST_IDLE_MAX_MS, OPEN_REQUEST_POLL_MS * 2 ** idlePolls)
+}
+
+/** At most one polling loop per page, even when the client plugin remounts quickly. */
+let stopActiveOpenRequestPolling = null
+
 /**
  * Publish the service every host-side panel request goes through.
  *
@@ -102,64 +114,131 @@ export function installPanelService(ctx) {
     } catch { return "panel" }
   }
   /**
-   * The timestamp of the newest open record already placed.
+   * Newest open record timestamps already placed, keyed by conversation.
    *
-   * This used to live only in memory, so a refresh reset it while the host still retained the last
-   * open record and the closed sidebar/page reopened. sessionStorage keeps refreshes in the same
-   * browsing session from replaying it without leaking it into a new tab.
-   * @returns the newest handled open timestamp in milliseconds.
+   * A single global timestamp let one conversation's handled record hide another's, and lived only
+   * in memory, so a refresh replayed the host slot. Persist a per-session map while still reading
+   * the previous numeric key as a legacy fallback. Deliberately no expiry here: the host owns the
+   * 10 s OPEN_REQUEST_TTL_MS slot and stops returning stale records.
    */
-  let lastOpenHandled = (() => {
+  const OPEN_HANDLED_KEY = "dsh-builtin-browser:last-open-handled"
+  const lastOpenHandledBySession = (() => {
+    const handled = new Map()
     try {
-      const raw = sessionStorage.getItem("dsh-builtin-browser:last-open-handled")
-      const value = raw === null ? 0 : Number(raw)
-      return Number.isFinite(value) ? value : 0
-    } catch { return 0 }
+      const raw = sessionStorage.getItem(OPEN_HANDLED_KEY)
+      if (raw !== null) {
+        if (raw.trim().startsWith("{")) {
+          const parsed = JSON.parse(raw)
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            for (const [session, at] of Object.entries(parsed)) {
+              if (typeof at === "number" && Number.isFinite(at)) handled.set(session, at)
+            }
+          }
+        } else {
+          const value = Number(raw)
+          if (Number.isFinite(value) && value > 0) handled.set("*", value)
+        }
+      }
+    } catch { /* ignore unavailable sessionStorage */ }
+    return handled
   })()
 
-  /**
-   * Remember a handled open across refreshes.
-   * @param at - that open record's timestamp in milliseconds.
-   */
-  function rememberOpenHandled(at) {
-    lastOpenHandled = at
-    try { sessionStorage.setItem("dsh-builtin-browser:last-open-handled", String(at)) } catch { /* ignore privacy-mode storage refusals */ }
+  function lastOpenHandledFor(sessionId) {
+    return Math.max(lastOpenHandledBySession.get(sessionId) ?? 0, lastOpenHandledBySession.get("*") ?? 0)
   }
 
-  function drainOpenRequest() {
-    const sessionId = guestSession()
+  /**
+   * Remember a handled open across refreshes for this conversation only.
+   * @param sessionId - the conversation that placed the open record.
+   * @param at - that open record's timestamp in milliseconds.
+   */
+  function rememberOpenHandled(sessionId, at) {
     if (typeof sessionId !== "string" || sessionId === "") return
-    fetch(OPEN_REQUEST_ROUTE + "?session=" + encodeURIComponent(sessionId), { headers: { accept: "application/json" } })
+    lastOpenHandledBySession.delete("*")
+    lastOpenHandledBySession.set(sessionId, at)
+    try {
+      sessionStorage.setItem(OPEN_HANDLED_KEY, JSON.stringify(Object.fromEntries(lastOpenHandledBySession)))
+    } catch { /* ignore privacy-mode storage refusals */ }
+  }
+
+  const openRequestsInFlight = new Map()
+
+  /** Single-flight open-request fetch per conversation. Returns true when a fresh open was handled. */
+  function drainOpenRequest(sessionId, signal) {
+    if (typeof sessionId !== "string" || sessionId === "") return Promise.resolve(false)
+    const existing = openRequestsInFlight.get(sessionId)
+    if (existing !== undefined) return existing
+    const request = fetch(OPEN_REQUEST_ROUTE + "?session=" + encodeURIComponent(sessionId), {
+      headers: { accept: "application/json" },
+      ...signal === undefined ? {} : { signal },
+    })
       .then(response => (response.ok ? response.json() : undefined))
       .then(body => {
         const open = body && body.open
-        if (!open || typeof open.url !== "string" || typeof open.at !== "number") return
-        if (typeof open.owner === "string" && open.owner.replace(/^session-/, "") !== sessionId) return
+        if (!open || typeof open.url !== "string" || typeof open.at !== "number") return false
+        if (typeof open.owner === "string" && open.owner.replace(/^session-/, "") !== sessionId) return false
         // Only act when the HOST says it is in panel mode. A host that predates the single-surface
         // switch still opens its own browser for every call, so placing a tab here as well produced TWO
         // live views of one page (the reported double-open). No echo, no tab.
-        if (body.surface !== "panel") return
-        if (open.at <= lastOpenHandled) return
+        if (body.surface !== "panel") return false
+        if (open.at <= lastOpenHandledFor(sessionId)) return false
         const frame = document.querySelector('iframe[data-sidebar-browser-frame]')
         const already = frame !== null && decodeURIComponent(frame.getAttribute("src") || "").includes(encodeURIComponent(open.url).slice(0, 24))
-        if (already) { rememberOpenHandled(open.at); return }
-        rememberOpenHandled(open.at)
+        if (already) { rememberOpenHandled(sessionId, open.at); return true }
+        rememberOpenHandled(sessionId, open.at)
         const api = globalThis.__dshBuiltinBrowser
         if (api && typeof api.openPanel === "function") api.openPanel("session-" + sessionId, open.url)
+        return true
       })
-      .catch(() => {})
+      .catch(() => false)
+      .finally(() => { if (openRequestsInFlight.get(sessionId) === request) openRequestsInFlight.delete(sessionId) })
+    openRequestsInFlight.set(sessionId, request)
+    return request
   }
-  // Poll only while visible, and catch up immediately when the page returns.
-  // Web has no host-to-client push channel for tool-opened pages (Desktop has the bridge), but a
-  // hidden long-lived DSH tab should not keep asking once per second.
-  if (typeof setInterval === "function") setInterval(() => {
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") return
-    drainOpenRequest()
-  }, 2000)
-  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState !== "hidden") drainOpenRequest()
-    })
+
+  // Poll only while visible, catch up immediately when the page returns, back off while idle,
+  // and own every timer/listener on an effect so plugin unload and remounts leave one loop.
+  function startOpenRequestPolling() {
+    if (typeof setInterval !== "function") return () => {}
+    const abort = new AbortController()
+    let stopped = false, pollInFlight = false, idlePolls = 0, nextPollAt = 0
+    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden"
+    const poll = async (wake = false) => {
+      if (stopped) return
+      if (wake) { idlePolls = 0; nextPollAt = 0 }
+      if (pollInFlight) return
+      const sessionId = guestSession()
+      if (typeof sessionId !== "string" || sessionId === "") return
+      pollInFlight = true
+      try {
+        const found = await drainOpenRequest(sessionId, abort.signal)
+        if (stopped) return
+        if (found) { idlePolls = 0; nextPollAt = 0; return }
+        idlePolls = Math.min(idlePolls + 1, 8)
+        nextPollAt = Date.now() + openRequestPollDelay(idlePolls)
+      } finally { pollInFlight = false }
+    }
+    const timer = setInterval(() => {
+      if (stopped || hidden()) return
+      if (Date.now() < nextPollAt) return
+      void poll(false)
+    }, OPEN_REQUEST_POLL_MS)
+    const onVisibility = () => { if (!hidden()) void poll(true) }
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", onVisibility)
+    }
+    const stop = () => {
+      if (stopped) return
+      stopped = true
+      clearInterval(timer)
+      if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+        document.removeEventListener("visibilitychange", onVisibility)
+      }
+      abort.abort()
+      openRequestsInFlight.clear()
+      if (stopActiveOpenRequestPolling === stop) stopActiveOpenRequestPolling = null
+    }
+    return stop
   }
   /**
    * The conversation a proxied guest should attribute its quote to.
@@ -738,8 +817,12 @@ export function installPanelService(ctx) {
     },
   }
   ctx.effect(() => {
+    stopActiveOpenRequestPolling?.()
+    const stopPolling = startOpenRequestPolling()
+    stopActiveOpenRequestPolling = stopPolling
     globalThis.__dshBuiltinBrowser = api
     return () => {
+      stopPolling()
       for (const transaction of initializing.values()) transaction.controller.abort(new Error("the panel service was disposed"))
       initializing.clear()
       releaseAllRendering()
@@ -747,4 +830,3 @@ export function installPanelService(ctx) {
     }
   }, "dsh-builtin-browser: conversation panel service")
 }
-

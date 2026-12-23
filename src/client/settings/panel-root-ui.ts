@@ -149,10 +149,17 @@ export function createPanelRoot({
         const hostKind = nextReport?.host?.kind
         const inapplicableNativeSidebar = decision => decision.reasonCode === "native-sidebar-host-not-applicable"
           || ((hostKind === "web" || hostKind === "none") && decision.feature.startsWith("sidebar."))
+        // Host-level maintenance limitations (host-absent, host-third-party-readonly, ...)
+        // describe a host the plugin refuses to patch, not a browser problem the operator
+        // can resolve by changing carrier or permissions. Keep them in the detailed report
+        // but out of the health-issue count.
+        const hostOwnedMaintenanceLimitation = decision => decision.feature === "maintenance.patch"
+          && /^host-/.test(decision.reasonCode ?? "")
         const issues = (nextReport?.decisions ?? []).filter(decision => decision.status !== "available"
           && decision.status !== "unknown"
           && decision.reasonCode !== "carrier-capability-unknown"
           && !inapplicableNativeSidebar(decision)
+          && !hostOwnedMaintenanceLimitation(decision)
           && !/-gate-off$/.test(decision.reasonCode ?? "")).length
         onSummary?.({ unsupported: false, issues, error: "" })
       } catch (failure) {

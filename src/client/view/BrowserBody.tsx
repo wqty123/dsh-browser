@@ -23,7 +23,7 @@ import type { StartPageFailure } from '../startpage/model.ts'
 import type { BrowserStore } from '../browser/store.ts'
 import { EngineSettingsDialog, SearchEngineMenu, ShortcutDialog, StartPage } from './StartPage.tsx'
 import { TakeoverBanner } from './TakeoverBanner.tsx'
-import { connectBrowserTakeover } from '../browser/takeover-channel.ts'
+import { connectBrowserTakeover, nextTakeoverState } from '../browser/takeover-channel.ts'
 import { autofillIframePage, iframePage, subscribeIframePages } from '../browser/iframe-reference.ts'
 import { consumeCredentialCandidate, credentialCandidate, publishCredentialCandidate, subscribeCredentialCandidates } from '../browser/credential-candidates.ts'
 import { consumeOtpauthOffer, otpauthOffer, subscribeOtpauthOffers } from '../browser/otpauth-offers.ts'
@@ -605,7 +605,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
     const lifetime = new AbortController()
     takeoverChannel.current = connectBrowserTakeover({ owner: sessionId, tabId: tab.id, pageId,
       current: () => takeoverCurrent.current,
-      changed: (notice, error) => { setTakeover({ notice, error }) },
+      changed: (notice, error) => { setTakeover(previous => nextTakeoverState(previous, notice, error)) },
     }, lifetime.signal)
     return () => { lifetime.abort(); takeoverChannel.current = undefined }
   }, [sessionId, tab.id, pageId])

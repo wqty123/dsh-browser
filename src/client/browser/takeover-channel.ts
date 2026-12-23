@@ -1,6 +1,52 @@
 import { referenceOwnerKey } from '../../reference-owner.ts'
 import { TAKEOVER_ROUTE, type TakeoverNotice, type TakeoverSummary } from '../../takeover-protocol.ts'
 
+/** Poll cadence during an active (or pending) takeover. Must stay below the host's 3 s active window. */
+export const TAKEOVER_POLL_MS = 400
+/** Idle backoff cap; still within the host's 3 s active window so takeover adoption stays responsive. */
+export const TAKEOVER_IDLE_MAX_POLL_MS = 2_000
+
+export interface TakeoverTimers {
+  setTimeout(callback: () => void, ms: number): unknown
+  clearTimeout(handle: unknown): void
+}
+
+const liveTimers: TakeoverTimers = {
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
+}
+
+/** Delay before the next poll after `idlePolls` consecutive polls without a notice. */
+export function takeoverPollDelay(idlePolls: number): number {
+  if (idlePolls <= 0) return TAKEOVER_POLL_MS
+  return Math.min(TAKEOVER_IDLE_MAX_POLL_MS, TAKEOVER_POLL_MS * 2 ** idlePolls)
+}
+
+export interface TakeoverState {
+  readonly notice?: TakeoverNotice
+  readonly error?: boolean
+}
+
+function sameNotice(left?: TakeoverNotice, right?: TakeoverNotice): boolean {
+  if (left === right) return true
+  if (left === undefined || right === undefined) return false
+  return left.id === right.id && left.phase === right.phase && left.reason === right.reason && left.instructions === right.instructions
+}
+
+/** Compare normalized takeover UI state so an unchanged poll reuses the previous object. */
+export function sameTakeoverState(left: TakeoverState, right: TakeoverState): boolean {
+  return (left.error === true) === (right.error === true) && sameNotice(left.notice, right.notice)
+}
+
+/** Build the next takeover UI state, reusing `previous`'s identity when nothing changed. */
+export function nextTakeoverState(previous: TakeoverState, notice?: TakeoverNotice, error?: boolean): TakeoverState {
+  const next: TakeoverState = {
+    ...notice === undefined ? {} : { notice },
+    ...error === true ? { error: true } : {},
+  }
+  return sameTakeoverState(previous, next) ? previous : next
+}
+
 const readers = new Map<string, { owner: string; read: (signal: AbortSignal) => Promise<TakeoverSummary> }>()
 
 export function registerTakeoverSummary(pageId: string, owner: string, read: (signal: AbortSignal) => Promise<TakeoverSummary>): () => void {
@@ -21,9 +67,22 @@ export function connectBrowserTakeover(options: {
   readonly pageId: string
   readonly current: () => { url: string; active: boolean; navigationUrl?: string }
   readonly changed: (notice?: TakeoverNotice, error?: boolean) => void
+  /** Test seam for deterministic polling; production uses the global timers. */
+  readonly timers?: TakeoverTimers
 }, signal: AbortSignal): { answer(outcome: 'done' | 'skipped'): Promise<void> } {
-  let lease: string | undefined, notice: TakeoverNotice | undefined, timer: ReturnType<typeof setTimeout> | undefined
-  let answering = false
+  const timers = options.timers ?? liveTimers
+  let lease: string | undefined, notice: TakeoverNotice | undefined, timer: unknown
+  let answering = false, stopped = false, idlePolls = 0
+  let emitted: TakeoverState = {}
+  const emit = (activeNotice?: TakeoverNotice, error?: boolean): void => {
+    const next: TakeoverState = {
+      ...activeNotice === undefined ? {} : { notice: activeNotice },
+      ...error === true ? { error: true } : {},
+    }
+    if (sameTakeoverState(emitted, next)) return
+    emitted = next
+    options.changed(next.notice, next.error)
+  }
   const post = async (body: object): Promise<{ lease?: string; notice?: TakeoverNotice }> => {
     const response = await fetch(TAKEOVER_ROUTE, { method: 'POST', credentials: 'include',
       headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
@@ -33,7 +92,15 @@ export function connectBrowserTakeover(options: {
     }
     return response.json()
   }
+  const schedule = (delay: number): void => {
+    if (stopped || signal.aborted) return
+    timer = timers.setTimeout(() => {
+      timer = undefined
+      if (!stopped && !signal.aborted) void poll()
+    }, delay)
+  }
   const poll = async (): Promise<void> => {
+    let returnedNotice: TakeoverNotice | undefined
     try {
       if (!lease) {
         const registered = await post({ operation: 'register', owner: options.owner, tabId: options.tabId, pageId: options.pageId, ...options.current() })
@@ -41,32 +108,43 @@ export function connectBrowserTakeover(options: {
         if (!lease) throw new Error('browser takeover lease missing')
       }
       const result = await post({ operation: 'poll', lease, ...options.current() })
+      if (stopped || signal.aborted) return
+      returnedNotice = result.notice
       notice = result.notice
-      if (!signal.aborted) options.changed(notice?.phase === 'waiting' && !answering ? notice : undefined)
+      emit(notice?.phase === 'waiting' && !answering ? notice : undefined)
       if (notice?.phase === 'summary' && options.pageId.startsWith('iframe:')) {
         const summary = await readTakeoverSummary(options.pageId, options.owner, AbortSignal.any([signal, AbortSignal.timeout(5000)]))
+        if (stopped || signal.aborted) return
         await post({ operation: 'summary', lease, id: notice.id, summary })
       }
     } catch {
-      if (!signal.aborted) options.changed(undefined)
+      if (!stopped && !signal.aborted) {
+        returnedNotice = undefined
+        emit(undefined)
+      }
     }
-    if (!signal.aborted) timer = setTimeout(() => { void poll() }, 400)
+    if (stopped || signal.aborted) return
+    idlePolls = returnedNotice === undefined ? Math.min(idlePolls + 1, 8) : 0
+    schedule(takeoverPollDelay(idlePolls))
   }
   const stop = (): void => {
-    clearTimeout(timer)
-    options.changed(undefined)
+    if (stopped) return
+    stopped = true
+    if (timer !== undefined) { timers.clearTimeout(timer); timer = undefined }
+    emit(undefined)
     if (lease) void fetch(TAKEOVER_ROUTE, { method: 'POST', credentials: 'include', keepalive: true,
       headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operation: 'remove', lease }) }).catch(() => {})
   }
   signal.addEventListener('abort', stop, { once: true })
-  if (!signal.aborted) void poll()
+  if (signal.aborted) stop()
+  else void poll()
   return { async answer(outcome) {
     if (!notice || notice.phase !== 'waiting' || answering || signal.aborted) return
     answering = true
     const current = notice
-    options.changed(undefined)
+    emit(undefined)
     try { await post({ operation: 'answer', lease, id: current.id, outcome }) }
-    catch { if (!signal.aborted) options.changed(current, true) }
+    catch { if (!signal.aborted && !stopped) emit(current, true) }
     finally { answering = false }
   } }
 }

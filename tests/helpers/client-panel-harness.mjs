@@ -134,6 +134,10 @@ export function bundleFactory(timers) {
     AbortController,
     setTimeout: timers?.setTimeout ?? setTimeout,
     clearTimeout: timers?.clearTimeout ?? clearTimeout,
+    ...timers?.setInterval === undefined ? {} : {
+      setInterval: timers.setInterval,
+      clearInterval: timers.clearInterval ?? (() => {}),
+    },
     queueMicrotask,
     fetch: (...args) => activeFetch(...args),
     document: {
@@ -279,8 +283,10 @@ export async function mount(options = {}) {
   // each surface, and keep `registration` pointing at the settings section the
   // existing panel tests render.
   const registrations = []
+  const cleanups = []
+  const addCleanup = (value) => { if (typeof value === 'function') cleanups.push(value) }
   const ctx = {
-    effect: (fn) => { fn() },
+    effect: (fn) => { addCleanup(fn()) },
     locale: options.locale ?? { register: () => {}, bind: () => (key) => key },
     slots: {
       inject: (_name, fn) => fn(),
@@ -296,7 +302,7 @@ export async function mount(options = {}) {
     // Each service is dispatched by name, so a host that offers one and not the other is
     // expressible: that is the case the two separate `inject` calls in the bundle exist for.
     inject: (names, fn) => {
-      const scope = { effect: (run) => { run() } }
+      const scope = { effect: (run) => { addCleanup(run()) } }
       let bound = false
       if (names.includes('sidebarBrowserInitialization') && options.initializationReader !== undefined) {
         scope.sidebarBrowserInitialization = options.initializationReader
@@ -316,17 +322,20 @@ export async function mount(options = {}) {
   exports.apply(ctx)
   assert.ok(registration !== undefined, 'apply() registered a settings section')
   assert.equal(registration.spec.name, 'settings.section')
+  const dispose = () => {
+    for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+  }
 
   // `render: false` stops after apply. A test that renders a component of its own must use the SAME
   // host: the bundle's `react` object is captured from the host it was loaded with, so a second host
   // records no hooks at all — and the failure looks like "the effect never ran" rather than like a
   // harness mix-up.
-  if (options.render === false) return { tree: undefined, host, exports, registration, registrations, panel: activeSandbox.__dshBuiltinBrowser }
+  if (options.render === false) return { tree: undefined, host, exports, registration, registrations, panel: activeSandbox.__dshBuiltinBrowser, dispose }
 
   // A test that supplies its own fetch keeps it: the watch panel's probe resolves across the render
   // loop, so clobbering the hook mid-test would hide the very requests the test is about.
   const tree = await renderPanel(registration.Component, host, options.fetch)
-  return { tree, host, exports, registration, registrations, panel: activeSandbox.__dshBuiltinBrowser }
+  return { tree, host, exports, registration, registrations, panel: activeSandbox.__dshBuiltinBrowser, dispose }
 }
 
 export function makeStrip(sessionId, guests = []) {
@@ -715,4 +724,3 @@ export function maintenanceFixture({ state = 'missing', initialJob, post } = {})
     setOffline(next) { offline = next },
   }
 }
-

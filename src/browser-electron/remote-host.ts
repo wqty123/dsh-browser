@@ -40,7 +40,7 @@ import type { BrowserUserAction, CommandOptions, ElectronBrowserViewHost, Electr
 import type { BrowserDownloadNetworkEvidence, ExportedCookie } from '../browser/types.ts'
 import { readTabHandle, tabWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { electronPathInternals, resolveElectronPath } from './electron-paths.ts'
-import { appendHostLog, ElectronChildClient, HostGoneError, hostStamp, READY_TIMEOUT_MS } from './remote-child-client.ts'
+import { appendHostLog, ElectronChildClient, HostGoneError, HostStartError, hostStamp, READY_TIMEOUT_MS } from './remote-child-client.ts'
 import type { CdpNetworkHistoryEntry } from './cdp-network-buffer.ts'
 export { managedElectronDir } from './electron-paths.ts'
 
@@ -690,7 +690,10 @@ class DeferredRemoteView implements ElectronViewHandle {
       const view = await this.materializeOnce()
       return await op(view)
     } catch (error) {
-      if (!(error instanceof HostGoneError)) throw error
+      // A host that failed to load is not a transient view death; retrying the same
+      // broken child would only repeat the load error (and hide its diagnostics in a
+      // second spawn). Other HostGoneErrors still self-heal on the next call.
+      if (!(error instanceof HostGoneError) || error instanceof HostStartError) throw error
       // The backing child is gone: a retry on the same materialization can
       // never succeed. Rebuild against a fresh child and retry once; a second
       // failure (fresh host also failing to start) surfaces to the caller.

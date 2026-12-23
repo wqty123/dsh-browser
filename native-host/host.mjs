@@ -16,6 +16,34 @@ export function saveConfiguration(path, value) {
 
 const PAIR_LOCK_STALE_MS = 30_000
 
+/**
+ * Strip a leading UTF-8 BOM from a Windows native-messaging stdin stream.
+ *
+ * Windows launchers can prepend EF BB BF before the first frame. The protocol reads a
+ * 4-byte little-endian length header, so leaving the BOM in place turns the header into
+ * 0xBFBBEF and makes the decoder fail closed. The filter buffers at most the first three
+ * bytes, handles a BOM split across reads, and is a pass-through everywhere else.
+ */
+export function createLeadingBomFilter(platform = process.platform) {
+  let pending = platform === 'win32' ? Buffer.alloc(0) : undefined
+  return {
+    push(chunk) {
+      if (pending === undefined) return chunk
+      pending = Buffer.concat([pending, chunk])
+      if (pending.length < 3) return Buffer.alloc(0)
+      const body = pending.readUIntLE(0, 3) === 0xbfbbef ? pending.subarray(3) : pending
+      pending = undefined
+      return body
+    },
+    flush() {
+      if (pending === undefined || pending.length === 0) return Buffer.alloc(0)
+      const body = pending
+      pending = undefined
+      return body
+    },
+  }
+}
+
 const equal = (a, b) => {
   if (typeof a !== 'string' || typeof b !== 'string') return false
   const left = Buffer.from(a, 'utf8'), right = Buffer.from(b, 'utf8')
@@ -158,8 +186,16 @@ export async function serve({ input, output, configPath, origin, keepaliveInterv
       }
     })().catch(stop)
   }, stop)
-  input.on('data', value => frames.push(value))
-  input.on('end', () => { frames.end(); stop() })
+  const bomFilter = createLeadingBomFilter(process.platform)
+  input.on('data', value => {
+    const filtered = bomFilter.push(value)
+    if (filtered.length > 0) frames.push(filtered)
+  })
+  input.on('end', () => {
+    const tail = bomFilter.flush()
+    if (tail.length > 0) frames.push(tail)
+    frames.end(); stop()
+  })
   input.on('error', stop); output.on('error', stop)
   return { stop }
 }
