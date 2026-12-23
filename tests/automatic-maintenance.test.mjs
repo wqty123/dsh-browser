@@ -202,7 +202,7 @@ test('inspection failures and explicit cancellation are not retried as shutdown 
   }, checkCancelled: () => f.deps.checkCancelled() }), /cancelled during inspection/)
 })
 
-function fixture(t) {
+function fixture(t, options = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-automatic-maintenance-'))
   t.after(() => {
     assert.equal(dirname(directory), tmpdir())
@@ -210,7 +210,8 @@ function fixture(t) {
   })
   const home = join(directory, 'home')
   const root = join(directory, 'desktop')
-  const id = 'reinstall-test123'
+  const id = options.id ?? 'reinstall-test123'
+  const action = options.action ?? 'reinstall'
   const base = join(home, 'dsh-builtin-browser-host', 'maintenance')
   const jobDirectory = join(base, id)
   mkdirSync(join(root, 'resources', 'app', 'lib'), { recursive: true })
@@ -218,11 +219,11 @@ function fixture(t) {
   writeFileSync(join(root, 'resources', 'app', 'lib', 'main.js'), '// private identity fixture')
   mkdirSync(jobDirectory, { recursive: true })
   const plan = {
-    version: 1, id, action: 'reinstall', dependency: 'file:../../plugin.tgz', root, nodePath: process.execPath, electronNode: false, home,
+    version: 1, id, action, dependency: 'file:../../plugin.tgz', root, nodePath: process.execPath, electronNode: false, home,
     directory: jobDirectory, target: { pid: 1234, path: join(root, 'DeepSeek Harness.exe'), command: '"DeepSeek Harness.exe"', started: new Date(Date.now() - 1_000).toISOString() },
     createdAt: new Date().toISOString(),
   }
-  const state = { id, action: 'reinstall', phase: 'armed', workerPid: 5678, at: new Date().toISOString() }
+  const state = { id, action, phase: 'armed', workerPid: 5678, at: new Date().toISOString() }
   const save = () => {
     writeFileSync(join(jobDirectory, 'automatic.json'), JSON.stringify(plan))
     writeFileSync(join(jobDirectory, 'state.json'), JSON.stringify(state))
@@ -247,6 +248,16 @@ test('committing the current armed job writes a process-bound permission without
   assert.ok(Number.isFinite(Date.parse(commit.at)))
   assert.equal(readAutomaticMaintenance(f.home)?.phase, 'armed', 'only the independent worker moves the lifecycle forward')
   await assert.rejects(commitAutomaticMaintenance(f.id, f.home), /EEXIST/, 'a second commit cannot overwrite the permission')
+})
+
+test('committing an uninstall job accepts its uninstall job id and writes the permission', async t => {
+  const f = fixture(t, { id: 'uninstall-test123', action: 'uninstall' })
+  assert.equal(readAutomaticMaintenance(f.home)?.action, 'uninstall')
+  await commitAutomaticMaintenance(f.id, f.home)
+  const commit = JSON.parse(readFileSync(join(f.jobDirectory, 'commit.json'), 'utf8'))
+  assert.equal(commit.id, f.id)
+  assert.equal(commit.workerPid, f.state.workerPid)
+  await assert.rejects(commitAutomaticMaintenance('install-test123', f.home), /invalid bridge maintenance job id/)
 })
 
 test('a Tauri maintenance plan commits only when its target is the runtime executable', async t => {

@@ -2,7 +2,12 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
-## Unreleased — DSH 0.3.0-rc.3/rc.4 host adaptation
+## Unreleased — Fix viewport out-of-view click misreported as success and bridge remove failure
+
+- **Fix P0: click outside viewport reported as success** (`src/browser-electron/provider-interaction.ts`): `document.elementFromPoint` returns `null` when target center is outside viewport (e.g. Bilibili header search input at x=470 with sidebar viewport 408px). Previous code skipped the null check and returned `ok:true`, causing agent to see `tap: ok` while actual events landed on `HTML/BODY`. Now returns `not_visible` explicitly so agent retries with scroll/adjust, reducing Bilibili search task from ~12min to <2min. Fully compatible, no interface break.
+- **Fix P1: "Remove bridge only" 100% fails with `action must be reinstall`** (`src/browser-electron/maintenance-route.ts`): Settings page sends both `reinstall` and `uninstall` to `/dsh-builtin-browser/bridge-maintenance`, but route validation only accepted `reinstall`. Now accepts both, delegating to existing `startAutomaticMaintenance` which already supports `uninstall`. Pure enum widening, non-breaking.
+
+## Unreleased — DSH 0.3.0-rc.3/rc.4 host adaptation (merged)
 
 - Add host-patch specifications, installer fixtures, and byte-exact apply/restore regressions for `0.3.0-rc.3` and `0.3.0-rc.4`; the compatibility matrix and full-coverage lane now move to rc.4.
 - Real Windows Desktop `0.3.0-rc.4` validation: after exact local-tarball installation, in-settings maintenance unpacked `app.asar`, applied the host patch, and restarted automatically; `dsh_browser_open(surface: panel, foreground)` then opened the Sudoku sidebar and `dsh_browser_state` returned complete structured state.
