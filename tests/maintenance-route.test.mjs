@@ -2,7 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { EventEmitter } from 'node:events'
-import { createAutomaticMaintenanceHandler } from '../lib/browser-electron/maintenance-route.js'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { automaticMaintenanceRouteDeps, createAutomaticMaintenanceHandler } from '../lib/browser-electron/maintenance-route.js'
+import { SettingsStore } from '../lib/host/settings-store.js'
+import { makeUnpackedInstall } from './fake-asar.mjs'
 
 const job = { id: 'reinstall-fixture', action: 'reinstall', phase: 'armed', at: new Date().toISOString() }
 function fixture(overrides = {}) {
@@ -107,6 +112,24 @@ test('the remove-bridge action starts an uninstall worker', async () => {
   const r = await f.request({ body: JSON.stringify({ action: 'uninstall' }) })
   assert.equal(r.statusCode, 202)
   assert.deepEqual(f.calls, ['uninstall'])
+})
+
+test('the remove-bridge action persists the manual-install opt-out before starting maintenance', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-maintenance-route-'))
+  const install = makeUnpackedInstall({ fixtureRoot: dir })
+  const previous = process.env.DSH_DESKTOP_PATH
+  process.env.DSH_DESKTOP_PATH = install
+  t.after(() => {
+    if (previous === undefined) delete process.env.DSH_DESKTOP_PATH
+    else process.env.DSH_DESKTOP_PATH = previous
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const settings = join(dir, 'settings.json')
+  const store = new SettingsStore(settings)
+  store.update({ bridge: { autoInstall: true } })
+  const deps = automaticMaintenanceRouteDeps({ busy: () => false, updatePreference: patch => store.update(patch) })
+  await assert.rejects(deps.start('uninstall'), /forbidden in a test process/)
+  assert.equal(new SettingsStore(settings).get().bridge.autoInstall, false)
 })
 
 test('missing dependency preflight returns its structured error and never commits', async () => {

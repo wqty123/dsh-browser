@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import vm from 'node:vm'
 
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
 import { DEFAULT_SETTINGS } from '../lib/host/settings-store.js'
 import { executionAuthorityForSettings } from '../lib/compat/execution-authority.js'
 
 /** Record native browser input separately from fixed viewport inspection. */
-async function recordingProvider(onMouse = async () => {}) {
+async function recordingProvider(onMouse = async () => {}, locate = async () => ({ ok: true, x: 90, y: 120, __point: { x: 90, y: 120 } })) {
   const commands = []
   const presentations = []
   let loaderId = 'document-1'
@@ -16,7 +17,7 @@ async function recordingProvider(onMouse = async () => {}) {
       commands.push({ method, params, options })
       if (method === 'Runtime.evaluate') {
         const expr = String(params?.expression ?? '')
-        if (expr.includes('scrollIntoView')) return { result: { value: { ok: true, x: 90, y: 120, __point: { x: 90, y: 120 } } } }
+        if (expr.includes('scrollIntoView')) return { result: { value: await locate(expr) } }
         if (expr.includes('__dsh_agent_cursor__')) return { result: { value: true } }
         return { result: { value: { width: 500, height: 400 } } }
       }
@@ -188,4 +189,38 @@ test('click settles cursor paint before mouseMoved/mousePressed/mouseReleased an
   const locateExpr = String(check.commands[0].params.expression)
   assert.match(locateExpr, /requestAnimationFrame/, 'click waits for compositor frames after scrolling')
   assert.match(locateExpr, /frameElement/, 'click converts same-origin iframe rects to top-viewport coordinates')
+})
+
+test('a target whose center is outside the viewport reports not_visible instead of clicking', async () => {
+  const target = {
+    tagName: 'BUTTON',
+    id: 'offscreen',
+    textContent: 'Search',
+    innerText: 'Search',
+    childNodes: [],
+    isConnected: true,
+    disabled: false,
+    getAttribute: () => null,
+    getClientRects: () => [{ x: 470, y: 20, width: 100, height: 20 }],
+    getBoundingClientRect: () => ({ x: 470, y: 20, width: 100, height: 20 }),
+    scrollIntoView: () => {},
+  }
+  const document = {
+    querySelectorAll: selector => selector === '#offscreen' ? [target] : [],
+    elementFromPoint: () => null,
+  }
+  target.ownerDocument = document
+  const sandbox = { document, setTimeout, clearTimeout, scrollX: 0, scrollY: 0, console: { log() {} } }
+  const check = await recordingProvider(undefined, async expression => await vm.runInNewContext(expression, sandbox))
+  await assert.rejects(
+    check.provider.click(check.session, { target: { by: 'css', value: '#offscreen' } }),
+    error => {
+      assert.equal(error.code, 'BROWSER_CLICK_FAILED')
+      assert.equal(error.errorClass, 'not_visible')
+      assert.match(error.message, /elementFromPoint returned null/)
+      return true
+    },
+  )
+  assert.deepEqual(check.mouse(), [], 'no native input is dispatched outside the viewport')
+  assert.deepEqual(check.presentations, [], 'the click fails before presenting the view')
 })

@@ -623,7 +623,7 @@ function validatePlan(value: unknown, path: string, now = Date.now()): Automatic
 
 /** Commit only the armed job after its accepted HTTP response has finished writing. */
 export async function commitAutomaticMaintenance(jobId: string, home = homePath()): Promise<void> {
-  if (typeof jobId !== 'string' || !/^reinstall-[A-Za-z0-9]+$/.test(jobId)) throw new Error('invalid bridge maintenance job id')
+  if (typeof jobId !== 'string' || !/^(?:reinstall|uninstall)-[A-Za-z0-9]+$/.test(jobId)) throw new Error('invalid bridge maintenance job id')
   const state = readAutomaticMaintenance(home)
   if (state?.id !== jobId || state.phase !== 'armed' || !Number.isSafeInteger(state.workerPid) || Number(state.workerPid) <= 0) {
     throw new Error('the bridge maintenance job is no longer armed')

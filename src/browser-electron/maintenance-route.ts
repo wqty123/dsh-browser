@@ -39,12 +39,12 @@ export function automaticMaintenanceRouteDeps(deps: {
       const shell = detectDesktopShell()
       const tauri = automaticMaintenanceTauriTarget(shell)
       if (tauri !== undefined) {
-        return await runWithManualBridgePreference('install', deps.updatePreference,
+        return await runWithManualBridgePreference(action === 'uninstall' ? 'uninstall' : 'install', deps.updatePreference,
           async () => await startTauriAutomaticMaintenance(action, tauri, options))
       }
       const root = findDesktopInstall()
       if (root === undefined) throw new Error(`no verified DSH Desktop installation was found: ${shell.reason}`)
-      return await runWithManualBridgePreference('install', deps.updatePreference,
+      return await runWithManualBridgePreference(action === 'uninstall' ? 'uninstall' : 'install', deps.updatePreference,
         async () => await startAutomaticMaintenance(action, root, options))
     },
   }
