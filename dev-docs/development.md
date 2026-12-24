@@ -174,7 +174,7 @@ with **no `Ignored build scripts`**, `scripts` exactly `build,prepack,test`, and
 
 ## About the DSH version range
 
-The plugin declares `>=0.2.2-rc.3 <0.3.0` in **`engines.dsh`**.
+The plugin declares `>=0.2.2-rc.3 <0.3.1` in **`engines.dsh`**.
 
 The location was not chosen arbitrarily. Since 0.2.1-alpha.3, DSH uses `engines.dsh` when present and ignores
 `peerDependencies` on `@deepseek-ai/dsh*`; only without `engines.dsh` does it fall back to peer rules
@@ -182,8 +182,8 @@ The location was not chosen arbitrarily. Since 0.2.1-alpha.3, DSH uses `engines.
 `docs/upgrade-guide/v0.2.1-alpha.3/plugin-engines-dsh/`).
 
 This plugin's 1.0.x line depends on `@deepseek-ai/dsh-error` and the `0.2.2-rc.3+` host contract. After moving into the monorepo,
-peers use `workspace:^` (resolved to `^0.2.2-rc.3` when published), and CI continuously validates the `0.2.2-rc.3`,
-`0.2.2-rc.5`, and `0.2.3-alpha.3` baselines. With `engines.dsh` aligned to the real lower bound, hosts still on earlier versions
+peers use `workspace:^` (resolved to the host range when published), and CI continuously validates the ten lanes from
+`0.2.2-rc.3` through `0.3.0-rc.5`. With `engines.dsh` aligned to the real lower bound, hosts still on earlier versions
 such as `0.2.2-rc.1` receive a clear refusal during installation checks instead of being admitted and rolled back later for missing peer packages.
 
 Under **default semver semantics**, this range **does not match** any prerelease-tagged version (such as `0.2.3-alpha.3`) — that is

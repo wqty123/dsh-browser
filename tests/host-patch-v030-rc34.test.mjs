@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { applyHostPatch, hostPatchStatus, patchText, restoreHostPatch } from '../dsh-host-patch/apply.mjs'
 import { hostPatchFixture } from './helpers/host-patch-fixture.mjs'
 
-for (const release of ['v030-rc3', 'v030-rc4']) {
+for (const release of ['v030-rc3', 'v030-rc4', 'v030-rc5']) {
   const spec = JSON.parse(fs.readFileSync(new URL(`../dsh-host-patch/${release}.json`, import.meta.url), 'utf8'))
   const fixture = (id, kind) => hostPatchFixture(id, kind, release)
 

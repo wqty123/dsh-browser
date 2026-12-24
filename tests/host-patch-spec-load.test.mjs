@@ -105,6 +105,7 @@ test('0.3.0-rc.2 spec keeps exact native targets and release hashes', () => {
 for (const [release, version, mainHash] of [
   ['v030-rc3', '0.3.0-rc.3', '16a8072b06d3ffe223ae938053626ab507816d9a341be6ffe4264e4f9178d782'],
   ['v030-rc4', '0.3.0-rc.4', '51e29e769a85d4ff5181d9e9d838d981b98f292844ba690da335a8a1733c7b10'],
+  ['v030-rc5', '0.3.0-rc.5', '70bd4320625b0237c1842e571d10aedfa1cd174e07c5a97555c345916e5ba5ab'],
 ]) test(`${version} spec keeps exact native targets and release hashes`, () => {
   const spec = JSON.parse(readFileSync(new URL(`../dsh-host-patch/${release}.json`, import.meta.url), 'utf8'))
   assert.equal(spec.version, version)

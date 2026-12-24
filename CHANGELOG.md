@@ -2,15 +2,25 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
-## Unreleased — Fix viewport out-of-view click misreported as success and bridge remove failure
+## 1.3.1 (2026-12-24) — DSH 0.3.0-rc.5 compatibility and #528/#530 fixes
 
-- **Fix P0: click outside viewport reported as success** (`src/browser-electron/provider-interaction.ts`): `document.elementFromPoint` returns `null` when target center is outside viewport (e.g. Bilibili header search input at x=470 with sidebar viewport 408px). Previous code skipped the null check and returned `ok:true`, causing agent to see `tap: ok` while actual events landed on `HTML/BODY`. Now returns `not_visible` explicitly so agent retries with scroll/adjust, reducing Bilibili search task from ~12min to <2min. Fully compatible, no interface break.
-- **Fix P1: "Remove bridge only" 100% fails with `action must be reinstall`** (`src/browser-electron/maintenance-route.ts`): Settings page sends both `reinstall` and `uninstall` to `/dsh-builtin-browser/bridge-maintenance`, but route validation only accepted `reinstall`. Now accepts both, delegating to existing `startAutomaticMaintenance` which already supports `uninstall`. Pure enum widening, non-breaking.
+### DSH 0.3.0-rc.5 and Web/Desktop compatibility
 
-## Unreleased — DSH 0.3.0-rc.3/rc.4 host adaptation (merged)
+- Extend compatibility through DSH `0.3.0-rc.5` across the full supported line, not only the newest lane: `engines.dsh` is now `>=0.2.2-rc.3 <0.3.1` (the published host peer ranges match it; the upper bound holds the 0.3.0 line and does not claim `0.4.0-alpha.1`). The CI compatibility matrix adds the `0.3.0-rc.5` smoke lane with Cordis `~4.2.1` and Schemastery `~3.20.1`; every earlier lane and host-patch spec remains installed and tested.
+- Add exact `dsh-host-patch/v030-rc5.json` and `tests/fixtures/dsh-host-patch/v030-rc5/` from the installed Windows Desktop `0.3.0-rc.5` `resources/app.asar` (the archive wins over any unpacked leftover; the fixture's main, sidebar client and preload bytes all match archive entries and their SHA-256 anchors). Host-patch status read through the packed archive snapshot returns `absent` for the installed build, and apply/restore regressions pass. README and limitation docs now list `0.3.0-rc.3` / `rc.4` / `rc.5` as supported Desktop builds.
+- Real DSH `0.3.0-rc.5` Web validation: install the local 1.3.1 tarball into an isolated Web profile, load the Web client (`window.__dshBuiltinBrowser` present, no runtime exceptions), then `dsh_browser_open` on `https://example.com` succeeds with a verified navigation; `dsh_browser_state` returns a complete state and `dsh_browser_content` returns page text. The Desktop rc.3/rc.4 host-patch specs and fixtures, including the real Windows rc.4 unpack/apply/restart validation, remain covered.
 
-- Add host-patch specifications, installer fixtures, and byte-exact apply/restore regressions for `0.3.0-rc.3` and `0.3.0-rc.4`; the compatibility matrix and full-coverage lane now move to rc.4.
-- Real Windows Desktop `0.3.0-rc.4` validation: after exact local-tarball installation, in-settings maintenance unpacked `app.asar`, applied the host patch, and restarted automatically; `dsh_browser_open(surface: panel, foreground)` then opened the Sudoku sidebar and `dsh_browser_state` returned complete structured state.
+### Fixes from #528
+
+- **Click outside the viewport no longer reports success** (`src/browser-electron/provider-interaction.ts`): `document.elementFromPoint` returns `null` for an off-viewport target; the null case now returns `not_visible` instead of `ok:true`.
+- **“Remove bridge only” no longer fails with `action must be reinstall`** (`src/browser-electron/maintenance-route.ts`): the bridge-maintenance route accepts both `reinstall` and `uninstall`, commits `uninstall-*` maintenance job ids, and persists `bridge.autoInstall=false` before uninstall maintenance starts.
+
+### Fixes from #530
+
+- **Electron host startup and errors (#524)**: the standalone Electron host no longer imports `@deepseek-ai/dsh-error` as a required peer; it resolves host `HarnessError` when available and falls back to a local base in standalone runtimes, preserving `instanceof`/carrier contracts. Host startup diagnostics are classified separately from guest quarantine.
+- **Health banner (#525)**: excludes host-owned `maintenance.patch` limitations from the settings health issue count.
+- **Windows native-messaging BOM (#526)**: strips an optional UTF-8 BOM from stdin across packet boundaries.
+- **Client polling (#529)**: adds idle backoff and cleanup for takeover, open-request and delivery polling, and reuses unchanged takeover state.
 
 ## 1.3.0 (2026-12-16) — Windows/Web 验收回归修复与 Web 侧栏自动化
 
