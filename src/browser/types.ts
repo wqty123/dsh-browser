@@ -7,8 +7,8 @@
  * @module dsh-browser/browser/types
  */
 
-import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { BrowserScrapeRequest } from './scrape-types.ts'
+import { HarnessError } from './harness-error.ts'
 
 /**
  * Stable identity of one browser session, resolved by the Host through a

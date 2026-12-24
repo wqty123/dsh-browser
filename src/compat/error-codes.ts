@@ -19,6 +19,7 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_BRIDGE_PROTOCOL_MISMATCH', 'bridge-protocol-mismatch', 'compat.error.bridgeProtocolMismatch', 'install-bridge'),
   entry('BROWSER_BRIDGE_OUTDATED', 'bridge-outdated', 'compat.error.bridgeOutdated', 'install-bridge'),
   entry('BROWSER_NATIVE_SURFACE_UNAVAILABLE', 'native-surface-unavailable', 'compat.error.nativeSurfaceUnavailable', 'install-bridge'),
+  entry('BROWSER_HOST_START_FAILED', 'host-start-failed', 'compat.error.hostStartFailed', 'report-compatibility'),
   entry('BROWSER_NATIVE_CHILD_UNAVAILABLE', 'native-child-unavailable', 'compat.error.nativeChildUnavailable', 'choose-chrome'),
   entry('BROWSER_EXECUTE_DISABLED', 'execute-gate-off', 'compat.error.executeDisabled', 'enable-execute'),
   entry('BROWSER_DOWNLOAD_DISABLED', 'download-gate-off', 'compat.error.downloadDisabled', 'enable-download'),

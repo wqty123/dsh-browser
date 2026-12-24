@@ -7,6 +7,8 @@ import { resolveElectronPath } from './electron-paths.ts'
 
 export const READY_TIMEOUT_MS = 20_000
 const MAX_RPC_BUFFER_BYTES = 512 * 1024 * 1024
+const MAX_STARTUP_DIAGNOSTIC_BYTES = 16 * 1024
+const MAX_STARTUP_DIAGNOSTIC_MESSAGE = 2_000
 
 interface Pending {
   resolve(result: unknown): void
@@ -21,10 +23,46 @@ interface Pending {
  * observe the behavior (auto-restart), not the class.
  */
 export class HostGoneError extends Error {
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'HostGoneError'
   }
+}
+
+/**
+ * The child never became ready because it failed to load/start (for example a missing
+ * package in the standalone Electron resolution path). It is still a HostGoneError so
+ * crash recovery can recognize a dead host, but carries a distinct machine code and the
+ * captured diagnostics so tool errors are not misreported as a wedged guest.
+ */
+export class HostStartError extends HostGoneError {
+  readonly code = 'BROWSER_HOST_START_FAILED'
+  readonly errorClass = 'host_start_failed'
+  readonly diagnostics: string
+
+  constructor(message: string, diagnostics = '', options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'HostStartError'
+    this.diagnostics = diagnostics
+  }
+}
+
+/** Extract the line(s) that explain a module-resolution failure from child stderr. */
+function moduleResolutionFailure(text: string): string | undefined {
+  const lines = text.split(/\r?\n/u).map(line => line.trim()).filter(line => line !== '')
+  const relevant = lines.filter(line => /ERR_MODULE_NOT_FOUND|Cannot find (?:package|module)\b/u.test(line))
+  if (relevant.length === 0) return undefined
+  return relevant.slice(0, 4).join(' ')
+}
+
+/** Bound the startup stderr kept for diagnostics. */
+function startupFailureSummary(text: string): string {
+  const lines = text.split(/\r?\n/u).map(line => line.trim()).filter(line => line !== '')
+  const relevant = lines.filter(line => /ERR_MODULE_NOT_FOUND|Cannot find (?:package|module)|Error|App threw/u.test(line))
+  const summary = (relevant.length > 0 ? relevant : lines).slice(0, 8).join(' | ')
+  return summary.length > MAX_STARTUP_DIAGNOSTIC_MESSAGE
+    ? `${summary.slice(0, MAX_STARTUP_DIAGNOSTIC_MESSAGE)}…`
+    : summary
 }
 
 /**
@@ -58,6 +96,9 @@ export class ElectronChildClient {
   private readonly onViewClosed?: (windowId: string) => void
   private readonly executable?: string
   private readonly userDataDir?: string
+  /** Bounded stderr captured until the child authenticates, for startup diagnosis. */
+  private startupStderr = ''
+  private startupFailureReported = false
   constructor(
     hostMainPath: string,
     port: number,
@@ -127,6 +168,7 @@ export class ElectronChildClient {
       const text = String(chunk)
       process.stderr.write(`[dsh-browser host] ${text}`)
       appendHostLog(text)
+      this.noteStartupDiagnostic(text)
     })
     // Send the spawn token over stdin (first line). The child reads it from
     // stdin instead of argv so the token is never visible in the process
@@ -143,7 +185,7 @@ export class ElectronChildClient {
       // The cached availability answer is retired by `onExit` below, which this reaches
       // through fail(): the decision needs the host's view of what is on disk, not the
       // client's.
-      this.fail(new Error(`dsh-builtin-browser: browser host failed to start: ${String(error)}`))
+      this.fail(new HostStartError(`dsh-builtin-browser: browser host failed to start: ${String(error)}`, startupFailureSummary(this.startupStderr), { cause: error }))
     })
     this.child.on('exit', (code, signal) => {
       // The exit code/signal is the other half of a crash report; without it a
@@ -161,8 +203,23 @@ export class ElectronChildClient {
         // up unable to load the app entry and exits 1 with empty stderr.
         + (entryExists ? '' : ' [entry script missing at exit]')
       appendHostLog(`${line}\n`)
-      this.fail(new Error(`dsh-builtin-browser: ${line}`))
+      const diagnostics = this.connected ? '' : startupFailureSummary(this.startupStderr)
+      const message = `dsh-builtin-browser: ${line}${diagnostics === '' ? '' : ` — ${diagnostics}`}`
+      this.fail(this.connected ? new Error(message) : new HostStartError(message, diagnostics))
     })
+  }
+
+  /** Detect a fatal module-resolution startup error as soon as it reaches stderr. */
+  private noteStartupDiagnostic(text: string): void {
+    if (!this.awaitingHello || this.dead || this.startupFailureReported) return
+    this.startupStderr = (this.startupStderr + text).slice(-MAX_STARTUP_DIAGNOSTIC_BYTES)
+    const failure = moduleResolutionFailure(this.startupStderr)
+    if (failure === undefined) return
+    const diagnostics = startupFailureSummary(this.startupStderr)
+    this.startupFailureReported = true
+    this.fail(new HostStartError(`dsh-builtin-browser: browser host failed to start: ${failure}`, diagnostics))
+    // Electron may be blocked on its modal load-error dialog after printing this.
+    try { this.child.kill() } catch { /* already gone */ }
   }
 
   /**
@@ -433,4 +490,3 @@ export function appendHostLog(text: string): void {
     appendFileSync(file, text)
   } catch { /* diagnostics are best-effort only */ }
 }
-

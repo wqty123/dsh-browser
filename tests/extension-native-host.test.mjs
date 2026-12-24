@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { encode, decoder, MAX_FRAME, MAX_MESSAGE, chunkMessage, Reassembler, send } from '../native-host/protocol.mjs'
-import { serve, pair, saveConfiguration } from '../native-host/host.mjs'
+import { createLeadingBomFilter, serve, pair, saveConfiguration } from '../native-host/host.mjs'
 import { NativeBrowserClient, proof } from '../native-host/client.mjs'
 import { install, registration, secureWindowsDirectory } from '../native-host/install.mjs'
 import { AUTH_TIMEOUT_MS, NATIVE_FILES } from '../browser-extension/constants.mjs'
@@ -72,6 +72,45 @@ test('bounded native framing supports fragmentation/coalescing and fails closed 
     let error; decoder(() => assert.fail(), value => { error = value }).push(Buffer.concat([header, body])); assert.ok(error)
   }
   let truncated; const partial = decoder(() => assert.fail(), error => { truncated = error }); partial.push(Buffer.from([1])); partial.end(); assert.match(truncated.message, /truncated/)
+})
+
+test('Windows native input strips an optional leading UTF-8 BOM across packet boundaries', () => {
+  const message = { type: 'hello', installId: 'a'.repeat(36), browser: 'edge' }
+  const payload = encode(message)
+  const bom = Buffer.from([0xef, 0xbb, 0xbf])
+  const decodeThrough = (platform, chunks) => {
+    const values = [], errors = [], frames = decoder(value => values.push(value), error => errors.push(error))
+    const filter = createLeadingBomFilter(platform)
+    for (const chunk of chunks) {
+      const filtered = filter.push(chunk)
+      if (filtered.length > 0) frames.push(filtered)
+    }
+    const tail = filter.flush()
+    if (tail.length > 0) frames.push(tail)
+    frames.end()
+    return { values, errors }
+  }
+  // No BOM: unchanged on Windows.
+  let result = decodeThrough('win32', [payload])
+  assert.deepEqual(result.errors, [])
+  assert.deepEqual(result.values, [message])
+  // Complete BOM in the first packet.
+  result = decodeThrough('win32', [Buffer.concat([bom, payload])])
+  assert.deepEqual(result.errors, [])
+  assert.deepEqual(result.values, [message])
+  // BOM split across one-byte reads, with the frame itself fragmented as well.
+  const split = Math.floor(payload.length / 2)
+  result = decodeThrough('win32', [
+    bom.subarray(0, 1),
+    bom.subarray(1, 2),
+    Buffer.concat([bom.subarray(2), payload.subarray(0, split)]),
+    payload.subarray(split),
+  ])
+  assert.deepEqual(result.errors, [])
+  assert.deepEqual(result.values, [message])
+  // Non-Windows platforms keep the bytes untouched (the BOM is not silently consumed).
+  const passthrough = createLeadingBomFilter('linux').push(Buffer.concat([bom, payload]))
+  assert.deepEqual(passthrough, Buffer.concat([bom, payload]))
 })
 
 test('chunking bounds aggregate size and rejects duplicate, reordered and invalid chunks', () => {

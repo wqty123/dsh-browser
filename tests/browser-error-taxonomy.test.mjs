@@ -62,6 +62,9 @@ test('taxonomy codes are unique and include every tool-thrown compatibility gate
   for (const code of ['BROWSER_EXECUTE_DISABLED', 'BROWSER_DOWNLOAD_DISABLED', 'BROWSER_AUTH_DISABLED', 'BROWSER_AUTH_WRITE_DISABLED', 'BROWSER_CREDENTIAL_HANDLE_INVALID']) {
     assert.ok(browserErrorTaxonomy(code), code)
   }
+  const hostStart = browserErrorTaxonomy('BROWSER_HOST_START_FAILED')
+  assert.equal(hostStart?.reasonCode, 'host-start-failed')
+  assert.notEqual(hostStart?.userAction, 'install-bridge')
 })
 
 

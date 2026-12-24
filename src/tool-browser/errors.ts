@@ -144,7 +144,11 @@ export function toBrowserToolError(error: unknown, signal?: AbortSignal): unknow
   if (error instanceof BrowserError) {
     const code = typeof error.code === 'string' && error.code !== '' ? error.code : 'BROWSER_TOOL_FAILED'
     if (browserErrorTaxonomy(code) !== undefined) return withErrorClass(new BrowserToolError(error.message, code, { cause: error }), error)
-    return error
+    // BrowserError uses a local fallback base when the standalone Electron child cannot
+    // resolve @deepseek-ai/dsh-error. Re-wrap only that fallback in the host HarnessError
+    // subclass so DSH still records tool/result error name/code.
+    if (error instanceof HarnessError) return error
+    return withErrorClass(new BrowserToolError(error.message, code, { cause: error }), error)
   }
   if (error instanceof HarnessError) return error
   if (signal?.aborted === true) return error

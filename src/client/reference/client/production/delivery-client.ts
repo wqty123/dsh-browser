@@ -68,7 +68,13 @@ export interface DeliveryPollerOptions {
    */
   readonly onSettled?: () => void
   readonly intervalMs?: number
+  /** Upper bound for idle backoff; defaults to min(6 s, interval * 8). */
+  readonly maxIdleIntervalMs?: number
   readonly scheduler?: PollerScheduler
+  /** Clock seam used for the idle schedule; defaults to Date.now(). */
+  readonly now?: () => number
+  /** Visibility seam; defaults to reading document.visibilityState. */
+  readonly isHidden?: () => boolean
   /** Abort source shared with the http client; created internally when absent. */
   readonly cancellation?: CancellationSource
 }
@@ -92,12 +98,32 @@ export function createDeliveryPoller(options: DeliveryPollerOptions): DeliveryPo
   const http = options.http
   const scheduler = options.scheduler ?? liveScheduler
   const interval = options.intervalMs ?? 1500
+  const maxIdleInterval = Math.max(interval, options.maxIdleIntervalMs ?? Math.min(6_000, interval * 8))
+  const now = options.now ?? (() => Date.now())
+  const isHidden = options.isHidden ?? (() => {
+    const doc = (globalThis as { document?: { visibilityState?: string } }).document
+    return doc?.visibilityState === 'hidden'
+  })
   const cancellation = options.cancellation ?? createCancellationSource()
   let generation = 0
   let polling = false
   let disposed = false
   let handle: unknown
   let lastError: unknown
+  let idleCycles = 0
+  let nextPollAt = 0
+
+  const resetBackoff = (): void => {
+    idleCycles = 0
+    nextPollAt = 0
+  }
+
+  /** Empty batches (and failed cycles) slow down; real work restores the base cadence. */
+  const noteCycle = (response: DeliveriesResponse | undefined): void => {
+    if (response !== undefined && response.deliveries.length > 0) { resetBackoff(); return }
+    idleCycles = Math.min(idleCycles + 1, 8)
+    nextPollAt = now() + Math.min(maxIdleInterval, interval * 2 ** idleCycles)
+  }
 
   const active = (token: number): boolean => !disposed && token === generation
 
@@ -122,6 +148,7 @@ export function createDeliveryPoller(options: DeliveryPollerOptions): DeliveryPo
     generation += 1
     cancellation.reset()
     inFlight = undefined
+    resetBackoff()
     if (handle !== undefined) { scheduler.clearInterval(handle); handle = undefined }
   }
 
@@ -143,6 +170,7 @@ export function createDeliveryPoller(options: DeliveryPollerOptions): DeliveryPo
       // A network failure never calls onCycle, so this is the ONLY place the
       // dock can learn the plugin is offline: publish on the failure path too.
       options.onSettled?.()
+      noteCycle(undefined)
       return undefined
     }
     if (!isActive()) return undefined
@@ -160,11 +188,12 @@ export function createDeliveryPoller(options: DeliveryPollerOptions): DeliveryPo
       console.warn('[dsh-builtin-browser] delivery cycle failed:', error)
       if (isActive()) options.onSettled?.()
     }
+    if (isActive()) noteCycle(response)
     return response
   }
 
   /** Coalesce concurrent triggers onto the in-flight request. */
-  const pollOnce = (): Promise<DeliveriesResponse | undefined> => {
+  const startPoll = (): Promise<DeliveriesResponse | undefined> => {
     if (disposed) return Promise.resolve(undefined)
     if (inFlight !== undefined) return inFlight
     const task = runPoll().finally(() => {
@@ -176,13 +205,25 @@ export function createDeliveryPoller(options: DeliveryPollerOptions): DeliveryPo
     return task
   }
 
+  /** Public/manual triggers (wake, session switch, explicit poll) are activity: reset idle cadence. */
+  const pollOnce = (): Promise<DeliveriesResponse | undefined> => {
+    if (disposed) return Promise.resolve(undefined)
+    resetBackoff()
+    return startPoll()
+  }
+
   return {
     pollOnce,
     start() {
       if (disposed || polling) return
       polling = true
-      handle = scheduler.setInterval(() => { void pollOnce() }, interval)
-      void pollOnce()
+      resetBackoff()
+      handle = scheduler.setInterval(() => {
+        if (disposed || !polling || isHidden()) return
+        if (now() < nextPollAt) return
+        void startPoll()
+      }, interval)
+      if (!isHidden()) void pollOnce()
     },
     stop,
     setSession(_sessionId: string) {
@@ -194,6 +235,7 @@ export function createDeliveryPoller(options: DeliveryPollerOptions): DeliveryPo
       generation += 1
       cancellation.reset()
       inFlight = undefined
+      resetBackoff()
       // While polling is active, fetch the NEW session's cards immediately
       // instead of making the user wait a whole interval (up to 1500 ms).
       if (polling && !disposed) void pollOnce()
