@@ -1,4 +1,5 @@
 import type { BrowserTab } from './types.ts'
+import { sameSessionOwner } from './session-owner.ts'
 
 export interface BrowserOwnerHandle {
   readonly owner: string
@@ -24,7 +25,7 @@ export function browserSessionHandle(owner: string, session: string): BrowserSes
   identity(session)
   if (session.startsWith('dsh-session:')) {
     const handle = resolveSessionHandle(session)
-    if (handle.owner !== owner) throw new Error('browser: session handle belongs to another owner')
+    if (!sameSessionOwner(handle.owner, owner)) throw new Error('browser: session handle belongs to another owner')
     return handle
   }
   return { owner, session }
@@ -84,6 +85,6 @@ export function readTabHandle(wire: string): BrowserTabHandle {
 export function resolveTabHandle(scope: BrowserSessionHandle, wire: string): BrowserTabHandle {
   const handle = readTabHandle(wire)
   const { owner, session } = handle
-  if (owner !== scope.owner || session !== scope.session) throw new Error('browser: tab handle is not open in this owner/session; list tabs again')
+  if (!sameSessionOwner(owner, scope.owner) || session !== scope.session) throw new Error('browser: tab handle is not open in this owner/session; list tabs again')
   return handle
 }

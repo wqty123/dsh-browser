@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { JsonValue } from './download-handoff.ts'
 import { CURSOR_ID } from '../browser/page-overlay.ts'
 import type { BrowserSessionId, BrowserPageOperationRequest, BrowserProbeMethod } from '../browser/types.ts'
+import { isDocumentSwapRace } from '../browser/document-swap.ts'
 
 export const effectProperties = {
   ok: { type: 'boolean' as const, required: true as const, description: 'Whether the requested operation itself succeeded. For mutating tools this is the mutation; task-level outcome remains separate.' },
@@ -238,8 +239,16 @@ export async function pause(ms: number): Promise<void> {
 /** Poll until the callback returns something, or the budget runs out. */
 export async function poll<T>(check: () => Promise<T | undefined>, budgetMs: number, intervalMs = 200): Promise<T | undefined> {
   const deadline = Date.now() + budgetMs
+  const attempt = async (): Promise<T | undefined> => {
+    try { return await check() } catch (error) {
+      // A navigation or redirect can replace the Web guest document while a condition is
+      // being probed. That is not a failed wait: the replacement document is the one to ask.
+      if (isDocumentSwapRace(error)) return undefined
+      throw error
+    }
+  }
   for (;;) {
-    const value = await check()
+    const value = await attempt()
     if (value !== undefined) return value
     const left = deadline - Date.now()
     if (left <= 0) return undefined
@@ -247,9 +256,29 @@ export async function poll<T>(check: () => Promise<T | undefined>, budgetMs: num
     // reaches it is the last one, so it is followed by exactly one final check.
     if (left <= intervalMs) {
       await pause(left)
-      return await check()
+      return await attempt()
     }
     await pause(intervalMs)
+  }
+}
+
+/**
+ * Run one read again after the Web guest replaces its document mid-read.
+ *
+ * This is the tool-side companion to the Web panel's own document-swap retry: it keeps other
+ * carriers and shorter provider paths from turning a transient old-document acknowledgement
+ * into a failed initial open. Mutating calls must not use this helper.
+ */
+export async function retryDocumentSwap<T>(operation: () => Promise<T>, signal?: AbortSignal, budgetMs = 10_000, intervalMs = 150): Promise<T> {
+  const deadline = Date.now() + budgetMs
+  for (;;) {
+    try { return await operation() } catch (error) {
+      if (!isDocumentSwapRace(error) || signal?.aborted) throw error
+      const left = deadline - Date.now()
+      if (left <= 0) throw error
+      await pause(Math.min(intervalMs, left))
+      signal?.throwIfAborted()
+    }
   }
 }
 

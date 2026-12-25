@@ -74,7 +74,7 @@ test('supported thin host patches leave logical closure ordering to the plugin r
   assert.ok(runtime.indexOf('this.publish(id, native,') < runtime.indexOf('await this.policy.release(renderer, native.reservation)'), 'closure is published before teardown')
   assert.ok(runtime.includes('if (method === "Runtime.terminateExecution") return execute();'), 'termination bypasses the page queue')
   assert.ok(runtime.includes('const documentIndependentMethods = new Set'), 'one authority owns generation-independent commands')
-  for (const name of ['rc3', 'rc5', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4', 'v030-alpha1', 'v030-rc1', 'v030-rc2', 'v030-rc3', 'v030-rc4']) {
+  for (const name of ['rc3', 'rc5', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4', 'v030-alpha1', 'v030-rc1', 'v030-rc2', 'v030-rc3', 'v030-rc4', 'v030-rc5']) {
     const spec = JSON.parse(readFileSync(new URL(`../dsh-host-patch/${name}.json`, import.meta.url), 'utf8'))
     const main = spec.targets.find(target => target.id === 'main')
     const inserted = main.edits.map(edit => edit.after ?? '').join('\n')

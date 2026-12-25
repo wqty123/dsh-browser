@@ -11,6 +11,7 @@ import { carrierTakeoverTarget, hasCarrierTakeover } from './takeover-target.ts'
 import { a11yPage, backPage, checkPageControl, clearPageField, clickPage, clickPageSequence, contentPage, forwardPage, detectPageChallenge, fillPageForm, readPageEpoch, readPageValue, navigatePage, pressPageKey, reloadPage, scrapePage, scrollPage, selectPageOption, setPageValue, snapshotPage, typePageText, waitForPage } from './page-operations.ts'
 import type { PageEpoch } from './invocation.ts'
 import { resolveSessionHandle, resolveTabHandle, tabWireId, type BrowserTabWireId } from './handles.ts'
+import { sameSessionOwner } from './session-owner.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {
@@ -348,7 +349,7 @@ export class BrowserRuntime extends Service {
     try {
       if (provider.bindPage === undefined) throw new BrowserError('sidebar page binding unsupported', 'BROWSER_SURFACE_UNAVAILABLE')
       const scope = resolveSessionHandle(session)
-      if (scope.owner !== owner) throw new Error('browser: source session belongs to another owner')
+      if (!sameSessionOwner(scope.owner, owner)) throw new Error('browser: source session belongs to another owner')
       const handle = pageId.startsWith('dsh-tab:') ? resolveTabHandle(scope, pageId) : { ...scope, tab: `page:${pageId}` }
       await provider.bindPage(session, tabWireId(handle))
       return session

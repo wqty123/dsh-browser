@@ -11,6 +11,8 @@ import { randomUUID } from 'node:crypto'
 import type { BrowserDownloadRequest, BrowserDownloadResult, BrowserExecuteRequest, BrowserExecuteResult, BrowserOpenRequest, BrowserPageOperationRequest, BrowserProvider, BrowserSessionId, BrowserTab, ExportedCookie } from '../browser/types.ts'
 import { BrowserError, WEB_PANEL_AUTOMATION_CAPABILITIES, WEB_PANEL_AUTOMATION_PROVIDER_CAPABILITIES } from '../browser/types.ts'
 import { browserSessionHandle, resolveSessionHandle, sessionWireId, tabWireId, type BrowserTabWireId } from '../browser/handles.ts'
+import { sessionOwnerKey } from '../browser/session-owner.ts'
+import { isDocumentSwapRace } from '../browser/document-swap.ts'
 import { SessionOperationJournal } from '../browser/session-journal.ts'
 import { pageOperationScript } from '../browser/page-probe.ts'
 import { setLastOpen } from './open-slot.ts'
@@ -27,8 +29,7 @@ interface WebPanelSession {
 }
 
 function ownerOf(label: string | undefined): string {
-  const value = (label ?? 'default').trim()
-  return value.startsWith('session-') ? value.slice('session-'.length) : value || 'default'
+  return sessionOwnerKey(label) || 'default'
 }
 
 function evalResult(raw: unknown): BrowserExecuteResult {
@@ -39,6 +40,13 @@ function evalResult(raw: unknown): BrowserExecuteResult {
   }
   return { ok: true, value: raw ?? null }
 }
+
+/** Reads safe to repeat on the replacement document after a Web-sidebar document swap. */
+const DOCUMENT_SWAP_READ_OPERATIONS = new Set([
+  'snapshot', 'a11y', 'waitFor', 'detectChallenge', 'getValue', 'content', 'scrape',
+  'install', 'probe', 'url', 'pulse', 'text',
+])
+const DOCUMENT_SWAP_RETRY_LIMIT = 5
 
 /** One automation carrier for the connected Web sidebar of this conversation. */
 export class WebPanelProvider implements BrowserProvider {
@@ -100,6 +108,52 @@ export class WebPanelProvider implements BrowserProvider {
       return evalResult(raw)
     } catch (error) {
       return { ok: false, exception: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  /**
+   * Retry a read across the Web sidebar's document-swap races.
+   *
+   * The guest can replace its document between the host choosing a page snapshot and the
+   * command reply: the old command acknowledges with another document (identity mismatch), or
+   * the new document is still between load phases (not ready). Wait for the replacement page
+   * the hub reports, then run the same read against it. Mutating operations are never retried.
+   */
+  private async evaluateReadAcrossDocumentSwap(session: BrowserSessionId, operation: string, script: string, timeoutMs: number, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    const s = this.session(session)
+    const deadline = Date.now() + timeoutMs
+    for (let attempt = 0; ; attempt += 1) {
+      signal?.throwIfAborted()
+      const page = this.pageFor(s)
+      const remaining = Math.max(1, deadline - Date.now())
+      const result = await this.evaluateAutomation(session, script, undefined, Math.min(timeoutMs, remaining), signal)
+      if (result.ok || attempt >= DOCUMENT_SWAP_RETRY_LIMIT - 1 || Date.now() >= deadline
+        || !DOCUMENT_SWAP_READ_OPERATIONS.has(operation) || !isDocumentSwapRace(result.exception)) return result
+      const next = await this.waitForRetryablePage(s, page.documentId, page.ready, deadline, signal)
+      if (next === undefined) return result
+      s.pageId = next.pageId
+      s.documentId = next.documentId
+      s.url = next.url
+    }
+  }
+
+  /**
+   * Wait for a ready page that is safe to retry after a document-swap failure.
+   *
+   * A failed attempt can have seen the *same* document before it became ready (documentId and
+   * loadId are already published while `ready` is still false). Waiting only for a different
+   * document then sleeps out the whole command budget. Accept any ready page when the failed
+   * attempt was unready; when it was ready, require a replacement document.
+   */
+  private async waitForRetryablePage(s: WebPanelSession, failedDocumentId: string | undefined, failedWasReady: boolean, deadline: number, signal?: AbortSignal): Promise<WebPanelPageState | undefined> {
+    for (;;) {
+      signal?.throwIfAborted()
+      const pages = this.hub.livePages(s.owner).filter(page => page.ready && page.documentId !== undefined && page.loadId !== undefined)
+      const candidate = pages.find(page => page.pageId === s.pageId) ?? pages[0]
+      if (candidate !== undefined && (!failedWasReady || candidate.documentId !== failedDocumentId)) return candidate
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) return undefined
+      await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)))
     }
   }
 
@@ -220,7 +274,7 @@ export class WebPanelProvider implements BrowserProvider {
           throw new BrowserError(`browser: the Web sidebar carrier cannot execute fixed page operation ${String((request as { operation?: unknown }).operation)}`, 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
       }
     })()
-    const result = await this.evaluateAutomation(session, script, undefined, timeoutMs, signal)
+    const result = await this.evaluateReadAcrossDocumentSwap(session, request.operation, script, timeoutMs, signal)
     const journalAction = ['click', 'type', 'setValue', 'fillForm'].includes(request.operation) ? request.operation : undefined
     if (journalAction !== undefined) {
       this.operationJournal.record(session, journalAction, {}, result.ok, result.ok ? {} : { error: result.exception.slice(0, 500) })

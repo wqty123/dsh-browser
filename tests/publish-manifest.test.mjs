@@ -7,6 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { stagePublishManifest, unresolvedPeerRanges, HOST_PEER_RANGE, INDEPENDENT_PEER_RANGES } from '../scripts/publish-manifest.mjs'
+import { readFileSync } from 'node:fs'
 
 const devManifest = () => ({
   name: 'dsh-builtin-browser',
@@ -16,6 +17,11 @@ const devManifest = () => ({
   peerDependencies: { '@deepseek-ai/cordis': 'workspace:^', '@deepseek-ai/schemastery': 'workspace:^', '@deepseek-ai/dsh-tools': 'workspace:^' },
   devDependencies: { typescript: '1' },
   scripts: { build: 'x' },
+})
+
+test('the host peer range stays aligned with engines.dsh', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(HOST_PEER_RANGE, manifest.engines.dsh)
 })
 
 test('the staged manifest carries the publish-form exports, not the sources', () => {

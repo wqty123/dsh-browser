@@ -4,6 +4,8 @@
  * @module dsh-browser/tool-browser/handoff-plan
  */
 
+import { sameSessionOwner } from '../browser/session-owner.ts'
+
 /** Carriers a handoff may target (the explicit, visible external ones). */
 export const HANDOFF_CARRIERS = ['chrome', 'edge', 'electron'] as const
 export type HandoffCarrier = typeof HANDOFF_CARRIERS[number]
@@ -50,7 +52,7 @@ export function planHandoff(input: HandoffInput): HandoffPlan {
     throw new Error(`dsh_browser_handoff: carrier must be one of ${HANDOFF_CARRIERS.join(', ')}.`)
   }
   const fromArgs = typeof input.url === 'string' && input.url !== '' ? input.url : undefined
-  const fromLast = input.last !== undefined && input.last.owner === input.owner && input.last.url !== '' ? input.last.url : undefined
+  const fromLast = input.last !== undefined && input.last.owner !== undefined && sameSessionOwner(input.last.owner, input.owner) && input.last.url !== '' ? input.last.url : undefined
   const url = fromArgs ?? fromLast
   if (url === undefined) throw new Error('dsh_browser_handoff: pass the url to hand off (no page was opened by this task).')
   let parsed: URL

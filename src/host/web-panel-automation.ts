@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { WEB_PANEL_AUTOMATION_ROUTE } from '../../assets/browser-policy.mjs'
 import { readJsonBody } from './http-body.ts'
 import { replyJson } from './json-reply.ts'
+import { sessionOwnerKey } from '../browser/session-owner.ts'
 
 const PAGE_STALE_MS = 10_000
 const COMMAND_MAX_BYTES = 2 * 1024 * 1024
@@ -41,8 +42,7 @@ interface AutomationCommand {
 }
 
 function normalizedOwner(owner: string): string {
-  const value = owner.trim()
-  return value.startsWith('session-') ? value.slice('session-'.length) : value
+  return sessionOwnerKey(owner)
 }
 
 function sameDocument(command: AutomationCommand, page: WebPanelPageState): boolean {
@@ -218,8 +218,21 @@ export class WebPanelAutomationHub {
           if (typeof row.id !== 'string') continue
           const command = this.commands.get(row.id)
           if (command === undefined || command.owner !== owner || command.pageId !== pageId) continue
+          if (!sameDocument(command, state)) {
+            command.reject(new Error('source iframe document changed'))
+            continue
+          }
           if (row.ok === true) command.resolve(row.value)
           else command.reject(new Error(typeof row.error === 'string' ? row.error : 'web sidebar command failed'))
+        }
+      }
+
+      // A command bound to a replaced document cannot be delivered to the new one, and waiting
+      // for its old-document reply would burn the whole command timeout. Reject it as the
+      // document-swap race it is so a read can wait for the replacement document and retry.
+      for (const command of [...this.commands.values()]) {
+        if (command.owner === owner && command.pageId === pageId && !sameDocument(command, state)) {
+          command.reject(new Error('source iframe document changed'))
         }
       }
 

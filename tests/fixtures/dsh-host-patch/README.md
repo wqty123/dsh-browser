@@ -2,7 +2,7 @@
 
 The `.js.gz` files contain complete, losslessly compressed source-build bundles
 for rc.3 (this directory) and rc.5 (`rc5/`), plus the embedded Windows Desktop
-artifacts for 0.3.0-rc.1 through 0.3.0-rc.4 (`v030-rc1/` … `v030-rc4/`). Keeping generated bundles compressed
+artifacts for 0.3.0-rc.1 through 0.3.0-rc.5 (`v030-rc1/` … `v030-rc5/`). Keeping generated bundles compressed
 avoids overwhelming source review with generated JavaScript. Tests decompress
 them in memory; all runtime-patch, migration, rollback and exact-restore assertions
 still compare the complete bundles.
@@ -19,6 +19,7 @@ and the 0.3.0-rc.2 fixtures from `deepseek-harness-0.3.0-rc.2-win-x64.exe` at th
 The 0.3.0-rc.3 and 0.3.0-rc.4 fixtures come from the same location
 (SHA-512 `opX24EjsIhQxqQ1itNY2ICHNgUv4G1HCIW4IghYnkUYDsqrClusLOLfJeFDLTR2t7r0Gj8QrEhuNiUVScV0WkA==`
 and `v17xQYa8xEJT+McY7D4PJmrMO/Rz+R2h447gAtECY1OVO8AWh10tzFqEKc9I43Xhi7uU5r9MXpazyGZEAhls2A==`).
+The 0.3.0-rc.5 fixtures come from the installed Windows Desktop `resources/app.asar` (Desktop `0.3.0-rc.5`); its embedded sidebar client and preload bundles are byte-identical to rc.4, and `main.js` differs only in the embedded version string.
 The sidebar fixture is the Desktop-embedded package artifact, not the separate npm tarball.
 
 These fixtures are test-only and are not published. The independent
