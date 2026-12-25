@@ -2,7 +2,7 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
-## 1.3.1 (2026-12-24) — DSH 0.3.0-rc.5 compatibility and #528/#530 fixes
+## 1.3.1 (2026-12-25) — DSH 0.3.0-rc.5 compatibility and #528/#530 fixes
 
 ### DSH 0.3.0-rc.5 and Web/Desktop compatibility
 
@@ -10,12 +10,13 @@
 - Add exact `dsh-host-patch/v030-rc5.json` and `tests/fixtures/dsh-host-patch/v030-rc5/` from the installed Windows Desktop `0.3.0-rc.5` `resources/app.asar` (the archive wins over any unpacked leftover; the fixture's main, sidebar client and preload bytes all match archive entries and their SHA-256 anchors). Host-patch status read through the packed archive snapshot returns `absent` for the installed build, and apply/restore regressions pass. README and limitation docs now list `0.3.0-rc.3` / `rc.4` / `rc.5` as supported Desktop builds.
 - Real DSH `0.3.0-rc.5` Web validation: install the local 1.3.1 tarball into an isolated Web profile, load the Web client (`window.__dshBuiltinBrowser` present, no runtime exceptions), then `dsh_browser_open` on `https://example.com` succeeds with a verified navigation; `dsh_browser_state` returns a complete state and `dsh_browser_content` returns page text. The Desktop rc.3/rc.4 host-patch specs and fixtures, including the real Windows rc.4 unpack/apply/restart validation, remain covered.
 
-### Web 0.3.0-rc.5 real-world acceptance fixes
+### Web 0.3.0-rc.5 real-world acceptance fixes & Desktop race fix
 
-- **Web panel owner identity**: one shared `sessionOwnerKey` normalizes the DSH `session-` prefix for the Web panel provider, sidebar hub, session/tab handle checks, runtime panel binding and last-open lookups. `dsh_browser_tabs { action: 'list' | 'switch' }` now works for session-prefixed agent ids; Desktop and bare-id Web sessions keep their existing handles.
-- **Document-swap races**: read-only Web panel page operations retry on the replacement document after `GUEST_REFERENCE_IDENTITY_MISMATCH` or the `source iframe document is not ready` preflight error; mutating operations are not replayed. Tool polling (`wait_idle`) and the initial `dsh_browser_open` snapshot also retry transient document-swap errors, covering a ref-first link tap plus `wait_idle` batch and a multi-hop Weibo redirect.
-- **Web retest follow-up**: read retries now accept the same replacement document once it becomes ready (its `documentId` can already be published while `ready` is false), and the Web hub rejects commands/results bound to the replaced document immediately instead of waiting out the command timeout. A ref-first `tap` + `wait_idle` batch on Runoob now completes 2/2 on the new page (quiet check 374ms) rather than timing out after 30s or reporting `source iframe document changed`.
-- **Desktop rc.5 document acknowledgement**: settling a Desktop navigation now treats a transient native-host `BROWSER_DOCUMENT_UNACKNOWLEDGED` while the guest moves from `attached` to its acknowledged `document` stage as a phase to retry; this removes the first `open` and immediate `state` race without quarantining the guest.
+- **BUG-1 PASS — Web panel owner identity**: one shared `sessionOwnerKey`/`sameSessionOwner` normalizes the DSH `session-` prefix for the Web panel provider, sidebar hub, session/tab handle checks, runtime panel binding and last-open lookups. `dsh_browser_tabs { action: 'list' | 'switch' }` now works for session-prefixed agent ids; Desktop and bare-id Web sessions keep their existing handles. Covered by `tests/web-panel-tabs-owner.test.mjs`.
+- **BUG-2 PASS — `tap + wait_idle` settlement on rc.5 Web (commit `3a9f457f`)**: read-only Web panel page operations retry on the replacement document after `GUEST_REFERENCE_IDENTITY_MISMATCH` or `source iframe document is not ready`, including once the same replacement document transitions to `ready: true` (its `documentId` can already be published while `ready` is false). The Web automation hub immediately rejects pending commands/results bound to a replaced document (`source iframe document changed`) instead of waiting out the 30s timeout, and `poll`/`wait_idle` retries that transient error. Mutating operations are not replayed. Real Runoob ref-first `tap ref 12` + `wait_idle` completes 2/2 on the new page (quiet 439ms, final URL `https://www.runoob.com/html/html-images.html`). Covered by `tests/web-panel-document-swap.test.mjs`.
+- **BUG-3 PASS — multi-hop redirect retry on `weibo.com`**: `dsh_browser_open` initial snapshot and read-only Web page operations retry transient document-swap errors across multi-hop redirects; real first `dsh_browser_open` to `https://weibo.com` succeeds without identity mismatch.
+- **Desktop `BROWSER_DOCUMENT_UNACKNOWLEDGED` race fix**: `settleDocument` treats transient native-host `BROWSER_DOCUMENT_UNACKNOWLEDGED` responses during the `attached -> document` stage as a phase to retry instead of immediately quarantining the guest, removing the first `open` and immediate `state` race. Covered by regression test `tests/desktop-document-ack.test.mjs`.
+- **CI & community testing**: all 10 CI version lanes (`0.2.2-rc.3` through `0.3.0-rc.5`), `static`, and `compatibility matrix` pass. Further community testing across diverse environments and host builds is welcome; please report issues with your DSH version and carrier details.
 
 ### Fixes from #528
 
