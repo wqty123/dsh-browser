@@ -16,7 +16,7 @@ import { escalateHumanChallenge } from './challenge-escalation.ts'
 import { formatSnapshot } from './observation-format.ts'
 import { blockRetryDelayMs } from '../browser/anti-bot.ts'
 import { referenceOwnerKey } from '../reference-owner.ts'
-import { effectProperties, effectText, mutationReceipt, receiptUrl, pageFingerprint } from './probe-client.ts'
+import { effectProperties, effectText, mutationReceipt, receiptUrl, pageFingerprint, retryDocumentSwap } from './probe-client.ts'
 import { interactionEffect } from './interaction-effect.ts'
 import { rememberObservationRefs } from './refs.ts'
 
@@ -256,7 +256,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
           }
           await browser.openUrl(session, { url: args.url, ...args.newTab === true ? { newTab: true } : {}, presentation }, exec.signal)
           state.presentationByTask.set(key, presentation)
-          const snapshot = await browser.snapshot(session, exec.signal)
+          const snapshot = await retryDocumentSwap(() => browser.snapshot(session!, exec.signal), exec.signal)
           exec.signal?.throwIfAborted()
           rememberSession(browser, state, key, agentOf(exec), session, args.url)
           const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
@@ -311,7 +311,7 @@ export function navigationTools(scope: ToolScope): ToolDefinition[] {
       }
       let snapshot: Awaited<ReturnType<typeof browser.snapshot>>
       try {
-        snapshot = await browser.snapshot(session, exec.signal)
+        snapshot = await retryDocumentSwap(() => browser.snapshot(session, exec.signal), exec.signal)
       } catch (error) {
         // The human's browser is ALREADY running on its own profile, so a launch hands the request over
         // and the launcher exits with code 0. That is not a failure: a new window opened inside THEIR

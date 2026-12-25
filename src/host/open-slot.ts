@@ -8,6 +8,8 @@
  * @module dsh-builtin-browser/host/open-slot
  */
 
+import { sessionOwnerKey } from '../browser/session-owner.ts'
+
 /**
  * The slot lives on \`globalThis\`: the plugin's lib can be imported by more than one module instance in the
  * same process (tools and the HTTP surface), and module-level state is per instance — which read back as
@@ -57,8 +59,7 @@ interface PanelHostEntry {
 }
 
 function panelOwner(owner: string | undefined): string {
-  const value = (owner ?? '').trim()
-  return value.startsWith('session-') ? value.slice('session-'.length) : value
+  return sessionOwnerKey(owner)
 }
 
 /** Remember the Host a connected Web sidebar is actually using, keyed by its conversation. */

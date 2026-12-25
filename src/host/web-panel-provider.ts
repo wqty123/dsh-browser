@@ -11,6 +11,8 @@ import { randomUUID } from 'node:crypto'
 import type { BrowserDownloadRequest, BrowserDownloadResult, BrowserExecuteRequest, BrowserExecuteResult, BrowserOpenRequest, BrowserPageOperationRequest, BrowserProvider, BrowserSessionId, BrowserTab, ExportedCookie } from '../browser/types.ts'
 import { BrowserError, WEB_PANEL_AUTOMATION_CAPABILITIES, WEB_PANEL_AUTOMATION_PROVIDER_CAPABILITIES } from '../browser/types.ts'
 import { browserSessionHandle, resolveSessionHandle, sessionWireId, tabWireId, type BrowserTabWireId } from '../browser/handles.ts'
+import { sessionOwnerKey } from '../browser/session-owner.ts'
+import { isDocumentSwapRace } from '../browser/document-swap.ts'
 import { SessionOperationJournal } from '../browser/session-journal.ts'
 import { pageOperationScript } from '../browser/page-probe.ts'
 import { setLastOpen } from './open-slot.ts'
@@ -27,8 +29,7 @@ interface WebPanelSession {
 }
 
 function ownerOf(label: string | undefined): string {
-  const value = (label ?? 'default').trim()
-  return value.startsWith('session-') ? value.slice('session-'.length) : value || 'default'
+  return sessionOwnerKey(label) || 'default'
 }
 
 function evalResult(raw: unknown): BrowserExecuteResult {
@@ -39,6 +40,13 @@ function evalResult(raw: unknown): BrowserExecuteResult {
   }
   return { ok: true, value: raw ?? null }
 }
+
+/** Reads safe to repeat on the replacement document after a Web-sidebar document swap. */
+const DOCUMENT_SWAP_READ_OPERATIONS = new Set([
+  'snapshot', 'a11y', 'waitFor', 'detectChallenge', 'getValue', 'content', 'scrape',
+  'install', 'probe', 'url', 'pulse', 'text',
+])
+const DOCUMENT_SWAP_RETRY_LIMIT = 5
 
 /** One automation carrier for the connected Web sidebar of this conversation. */
 export class WebPanelProvider implements BrowserProvider {
@@ -100,6 +108,41 @@ export class WebPanelProvider implements BrowserProvider {
       return evalResult(raw)
     } catch (error) {
       return { ok: false, exception: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  /**
+   * Retry a read across the Web sidebar's document-swap races.
+   *
+   * The guest can replace its document between the host choosing a page snapshot and the
+   * command reply: the old command acknowledges with another document (identity mismatch), or
+   * the new document is still between load phases (not ready). Wait for the replacement page
+   * the hub reports, then run the same read against it. Mutating operations are never retried.
+   */
+  private async evaluateReadAcrossDocumentSwap(session: BrowserSessionId, operation: string, script: string, timeoutMs: number, signal?: AbortSignal): Promise<BrowserExecuteResult> {
+    const s = this.session(session)
+    const deadline = Date.now() + timeoutMs
+    let page = this.pageFor(s)
+    for (let attempt = 0; ; attempt += 1) {
+      signal?.throwIfAborted()
+      const remaining = Math.max(1, deadline - Date.now())
+      const result = await this.evaluateAutomation(session, script, undefined, Math.min(timeoutMs, remaining), signal)
+      if (result.ok || attempt >= DOCUMENT_SWAP_RETRY_LIMIT - 1 || Date.now() >= deadline
+        || !DOCUMENT_SWAP_READ_OPERATIONS.has(operation) || !isDocumentSwapRace(result.exception)) return result
+      let next = this.hub.page(s.owner)
+      if (next === undefined || next.documentId === page.documentId) {
+        try {
+          next = await this.hub.waitForPage(s.owner, { previousDocumentId: page.documentId, timeoutMs: Math.max(1, deadline - Date.now()), signal })
+        } catch (error) {
+          if (signal?.aborted) throw error
+          return result
+        }
+      }
+      if (next.documentId === page.documentId) return result
+      page = next
+      s.pageId = next.pageId
+      s.documentId = next.documentId
+      s.url = next.url
     }
   }
 
@@ -220,7 +263,7 @@ export class WebPanelProvider implements BrowserProvider {
           throw new BrowserError(`browser: the Web sidebar carrier cannot execute fixed page operation ${String((request as { operation?: unknown }).operation)}`, 'BROWSER_CARRIER_CAPABILITY_UNAVAILABLE')
       }
     })()
-    const result = await this.evaluateAutomation(session, script, undefined, timeoutMs, signal)
+    const result = await this.evaluateReadAcrossDocumentSwap(session, request.operation, script, timeoutMs, signal)
     const journalAction = ['click', 'type', 'setValue', 'fillForm'].includes(request.operation) ? request.operation : undefined
     if (journalAction !== undefined) {
       this.operationJournal.record(session, journalAction, {}, result.ok, result.ok ? {} : { error: result.exception.slice(0, 500) })

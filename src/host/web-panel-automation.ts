@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { WEB_PANEL_AUTOMATION_ROUTE } from '../../assets/browser-policy.mjs'
 import { readJsonBody } from './http-body.ts'
 import { replyJson } from './json-reply.ts'
+import { sessionOwnerKey } from '../browser/session-owner.ts'
 
 const PAGE_STALE_MS = 10_000
 const COMMAND_MAX_BYTES = 2 * 1024 * 1024
@@ -41,8 +42,7 @@ interface AutomationCommand {
 }
 
 function normalizedOwner(owner: string): string {
-  const value = owner.trim()
-  return value.startsWith('session-') ? value.slice('session-'.length) : value
+  return sessionOwnerKey(owner)
 }
 
 function sameDocument(command: AutomationCommand, page: WebPanelPageState): boolean {

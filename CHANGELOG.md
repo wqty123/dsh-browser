@@ -10,6 +10,11 @@
 - Add exact `dsh-host-patch/v030-rc5.json` and `tests/fixtures/dsh-host-patch/v030-rc5/` from the installed Windows Desktop `0.3.0-rc.5` `resources/app.asar` (the archive wins over any unpacked leftover; the fixture's main, sidebar client and preload bytes all match archive entries and their SHA-256 anchors). Host-patch status read through the packed archive snapshot returns `absent` for the installed build, and apply/restore regressions pass. README and limitation docs now list `0.3.0-rc.3` / `rc.4` / `rc.5` as supported Desktop builds.
 - Real DSH `0.3.0-rc.5` Web validation: install the local 1.3.1 tarball into an isolated Web profile, load the Web client (`window.__dshBuiltinBrowser` present, no runtime exceptions), then `dsh_browser_open` on `https://example.com` succeeds with a verified navigation; `dsh_browser_state` returns a complete state and `dsh_browser_content` returns page text. The Desktop rc.3/rc.4 host-patch specs and fixtures, including the real Windows rc.4 unpack/apply/restart validation, remain covered.
 
+### Web 0.3.0-rc.5 real-world acceptance fixes
+
+- **Web panel owner identity**: one shared `sessionOwnerKey` normalizes the DSH `session-` prefix for the Web panel provider, sidebar hub, session/tab handle checks, runtime panel binding and last-open lookups. `dsh_browser_tabs { action: 'list' | 'switch' }` now works for session-prefixed agent ids; Desktop and bare-id Web sessions keep their existing handles.
+- **Document-swap races**: read-only Web panel page operations retry on the replacement document after `GUEST_REFERENCE_IDENTITY_MISMATCH` or the `source iframe document is not ready` preflight error; mutating operations are not replayed. Tool polling (`wait_idle`) and the initial `dsh_browser_open` snapshot also retry transient document-swap errors, covering a ref-first link tap plus `wait_idle` batch and a multi-hop Weibo redirect.
+
 ### Fixes from #528
 
 - **Click outside the viewport no longer reports success** (`src/browser-electron/provider-interaction.ts`): `document.elementFromPoint` returns `null` for an off-viewport target; the null case now returns `not_visible` instead of `ok:true`.

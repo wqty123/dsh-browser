@@ -10,6 +10,7 @@ import { taskKey, type ToolScope, type ToolDefinition } from './state.ts'
 import { effectProperties, mutationReceipt } from './probe-client.ts'
 import type { JsonValue } from './download-handoff.ts'
 import { formatSnapshot } from './observation-format.ts'
+import { sameSessionOwner } from '../browser/session-owner.ts'
 
 const { outcome: _receiptOutcome, ...effectPropertiesWithoutOutcome } = effectProperties
 
@@ -39,9 +40,9 @@ export function takeoverTool(scope: ToolScope, approvalZh: (reason: string, inst
       const opening = state.pendingPanelOpens.get(owner)
       if (opening) await opening
       const open = getLastOpen()
-      const navigationUrl = open?.owner === owner && Date.now() - open.at < 10000 ? open.url : undefined
+      const navigationUrl = open !== undefined && sameSessionOwner(open.owner, owner) && Date.now() - open.at < 10000 ? open.url : undefined
       const page = await takeovers.adopt(owner, exec.signal, navigationUrl)
-      if (navigationUrl !== undefined && getLastOpen()?.owner === owner) clearLastOpen(open!.at)
+      if (navigationUrl !== undefined && getLastOpen() !== undefined && sameSessionOwner(getLastOpen()!.owner, owner)) clearLastOpen(open!.at)
       const takeoverEnded = new AbortController()
       await page.reveal?.(takeoverEnded.signal).catch(() => false)
       return takeovers.run(page, args.reason.trim(), args.instructions, exec.signal, async (pending): Promise<{ outcome: TakeoverOutcome; page: TakeoverSummary; ok: boolean; action: string; target: JsonValue; dispatch: string; next: string }> => {
