@@ -529,9 +529,10 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
   if (surface === 'core') {
     const grouped = new Set(Object.values(TOOL_GROUPS).flat())
-    const members = (group: string): string[] => group === 'more'
-      ? [...new Set([...(TOOL_GROUPS.more ?? []), ...[...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name)).sort()])].filter(name => catalog.has(name))
-      : (TOOL_GROUPS[group] ?? []).filter(name => catalog.has(name))
+    const members = (group: string): string[] => (group === 'more'
+      ? [...new Set([...(TOOL_GROUPS.more ?? []), ...[...catalog.keys()].filter(name => !CORE_TOOLS.has(name) && !grouped.has(name)).sort()])]
+      : (TOOL_GROUPS[group] ?? []))
+      .filter(name => catalog.has(name) && !WORKER_ONLY_TOOLS.has(name))
     try {
       const loader = defineTool({
         name: LOAD_TOOL,

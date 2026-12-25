@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply } from '../lib/tool-browser/index.js'
+import { apply, WORKER_ONLY_TOOLS } from '../lib/tool-browser/index.js'
 
 const root = await mkdtemp(join(tmpdir(), 'dsh-dynamic-tools-'))
 process.env.DSH_HOME = root
@@ -143,6 +143,28 @@ test('the worker-only task question gate never registers on either agent surface
     await mounted.tools.get('dsh_browser_load_tools').execute({ groups: ['interaction', 'forms', 'navigation', 'debug', 'auth', 'reference', 'tasks', 'session', 'more'] }, exec)
     await waitFor(() => mounted.tools.has('dsh_browser_task_start'), 'dsh_browser_task_start registration after loading tasks')
     assert.equal(mounted.tools.has('dsh_browser_task_question'), false, 'a loaded tasks group must not expose the worker-only gate')
+  } finally {
+    mounted.dispose()
+  }
+})
+
+test("the more group filters worker-only tools out of its members and result", async () => {
+  await mkdir(join(root, 'dsh-builtin-browser-host'), { recursive: true })
+  await writeFile(settingsFile, JSON.stringify({ actions: { allowCredentialWrite: true } }))
+  const mounted = mount('core')
+  try {
+    const exec = { agent: { id: 'more-worker-only-filter-task' } }
+    const result = await mounted.tools.get('dsh_browser_load_tools').execute({ groups: ['more'] }, exec)
+    assert.ok(result.loaded.includes('dsh_browser_history'), 'more still loads its normal tools')
+    const exposed = [
+      ...result.loaded,
+      ...result.available,
+      ...result.unavailable.map(row => row.name),
+    ]
+    assert.deepEqual(exposed.filter(name => WORKER_ONLY_TOOLS.has(name)), [], 'members(\'more\') must filter WORKER_ONLY_TOOLS')
+    for (const name of WORKER_ONLY_TOOLS) {
+      assert.equal(mounted.tools.has(name), false, `${name} must never leak through more`)
+    }
   } finally {
     mounted.dispose()
   }
