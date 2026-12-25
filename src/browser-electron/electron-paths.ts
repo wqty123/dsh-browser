@@ -237,42 +237,152 @@ function pickNewest(candidates: Array<{ version: string; path: string }>): strin
   return best?.path
 }
 
+/** One process lookup abstraction: the default reads /proc on POSIX and the cached CIM snapshot on Windows. */
+interface ProcessAncestryReader {
+  readonly executable: (pid: number) => string | undefined
+  readonly parent: (pid: number) => number | undefined
+}
+
+/** One row of a bulk Win32_Process snapshot. */
+interface WindowsCimProcess {
+  readonly pid: number
+  readonly parentPid: number | undefined
+  readonly name: string
+  readonly executablePath: string | undefined
+  readonly commandLine: string
+}
+
+type WindowsCimProcessSnapshot = ReadonlyMap<number, WindowsCimProcess>
+
+/** How long a single bulk CIM snapshot serves plain-Node Windows ancestry walks. */
+const WINDOWS_CIM_SNAPSHOT_TTL_MS = 10_000
+
+/** One PowerShell call returns every process row the whole multi-hop walk can read. */
+const WINDOWS_CIM_PROCESS_QUERY = "$ErrorActionPreference='Stop'; "
+  + '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); '
+  + 'Get-CimInstance Win32_Process -ErrorAction Stop | '
+  + 'Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress'
+
+/** Normalize PowerShell ConvertTo-Json's single-object-or-array output into a PID index. */
+function parseWindowsCimProcessSnapshot(text: string): WindowsCimProcessSnapshot {
+  const json = text.replace(/^\uFEFF/u, '').trim()
+  if (json === '') return new Map()
+  const parsed: unknown = JSON.parse(json)
+  if (parsed === null) return new Map()
+  const rows: readonly unknown[] = Array.isArray(parsed) ? parsed : [parsed]
+  const snapshot = new Map<number, WindowsCimProcess>()
+  for (const row of rows) {
+    if (row === null || typeof row !== 'object') throw new Error('invalid Win32_Process snapshot row')
+    const record = row as Record<string, unknown>
+    const pid = record.ProcessId
+    if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid < 0) {
+      throw new Error('invalid Win32_Process snapshot ProcessId')
+    }
+    const rawParent = record.ParentProcessId
+    const parentPid = typeof rawParent === 'number' && Number.isSafeInteger(rawParent) && rawParent > 1
+      ? rawParent
+      : undefined
+    snapshot.set(pid, {
+      pid,
+      parentPid,
+      name: typeof record.Name === 'string' ? record.Name : '',
+      executablePath: typeof record.ExecutablePath === 'string' && record.ExecutablePath.length > 0
+        ? record.ExecutablePath
+        : undefined,
+      commandLine: typeof record.CommandLine === 'string' ? record.CommandLine : '',
+    })
+  }
+  return snapshot
+}
+
+/** The one bulk plain-Node Windows query; failures are handled by the snapshot cache. */
+function queryWindowsCimProcessSnapshot(): string {
+  return execFileSync('powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-Command',
+    WINDOWS_CIM_PROCESS_QUERY,
+  ], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 10_000,
+    maxBuffer: 16 * 1024 * 1024,
+  })
+}
+
+interface WindowsCimProcessCache {
+  readonly snapshot: () => WindowsCimProcessSnapshot
+  readonly clear: () => void
+}
+
+/**
+ * Short-lived cache over one bulk query. A failed or malformed query is cached as an empty
+ * snapshot too, so one walk cannot fall back to one PowerShell spawn per PID and per hop.
+ * @param options - injectable query/clock/TTL (tests only; production uses the defaults).
+ */
+function createWindowsCimProcessCache(options: {
+  readonly now?: () => number
+  readonly ttlMs?: number
+  readonly query?: () => string
+} = {}): WindowsCimProcessCache {
+  const now = options.now ?? Date.now
+  const ttlMs = options.ttlMs ?? WINDOWS_CIM_SNAPSHOT_TTL_MS
+  const query = options.query ?? queryWindowsCimProcessSnapshot
+  let cached: { readonly expiresAt: number; readonly snapshot: WindowsCimProcessSnapshot } | undefined
+  return {
+    snapshot() {
+      const at = now()
+      if (cached !== undefined && at < cached.expiresAt) return cached.snapshot
+      let snapshot: WindowsCimProcessSnapshot = new Map()
+      try {
+        snapshot = parseWindowsCimProcessSnapshot(query())
+      } catch {
+        // Missing/blocked PowerShell or bad JSON simply leaves ancestry unknown.
+      }
+      cached = { expiresAt: now() + ttlMs, snapshot }
+      return snapshot
+    },
+    clear() { cached = undefined },
+  }
+}
+
+const windowsCimProcessCache = createWindowsCimProcessCache()
+
+/** Read a PID's executable and parent from the same cached snapshot. */
+function windowsCimProcessAncestry(cache: WindowsCimProcessCache): ProcessAncestryReader {
+  return {
+    executable: pid => cache.snapshot().get(pid)?.executablePath,
+    parent: pid => cache.snapshot().get(pid)?.parentPid,
+  }
+}
+
 /**
  * Last-resort Electron discovery: walk this process's ancestry looking for a
  * parent process whose executable is a BARE Electron binary (only bare
  * electron can be spawned with a script argument). Covers hosts that run the
  * plugin in a child Node process of their own Electron main process: the host
  * binary is already on disk and running, so reusing it needs no extra
- * install. Filesystem-only on POSIX (/proc); on Windows a best-effort
- * PowerShell CIM query is used — this path only runs when every other lookup
- * failed, so its latency never touches the happy path, and a
- * missing/blocked powershell simply yields nothing.
+ * install. Filesystem-only on POSIX (/proc); on Windows the plain-Node path
+ * uses one cached bulk PowerShell CIM snapshot for the whole walk — this path
+ * only runs when every other lookup failed, so its latency never touches the
+ * happy path, and a missing/blocked powershell simply yields nothing.
  */
-function hostElectronViaProcessTree(): string | undefined {
-  let pid: number | undefined = process.ppid
+function hostElectronViaProcessTree(
+  reader: ProcessAncestryReader = { executable: processExecutable, parent: processParent },
+  startPid: number = process.ppid,
+): string | undefined {
+  let pid: number | undefined = startPid
   for (let depth = 0; depth < 6 && pid !== undefined && pid > 1; depth++) {
-    const exe = processExecutable(pid)
+    const exe = reader.executable(pid)
     if (exe !== undefined && isBareElectron(exe)) return exe
-    pid = processParent(pid)
+    pid = reader.parent(pid)
   }
   return undefined
-}
-
-/** One scalar property of a Windows process, read through CIM. */
-function cimQuery(pid: number, property: 'ExecutablePath' | 'ParentProcessId'): string {
-  const out = execFileSync('powershell.exe', [
-    '-NoProfile', '-NonInteractive', '-Command',
-    `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").${property}`,
-  ], { encoding: 'utf8', windowsHide: true, timeout: 3000 })
-  return out.trim().split(/\r?\n/)[0] ?? ''
 }
 
 /** The executable path of a running process, or undefined when unknown. */
 function processExecutable(pid: number): string | undefined {
   try {
     if (process.platform === 'win32') {
-      const line = cimQuery(pid, 'ExecutablePath')
-      return line.length > 0 ? line : undefined
+      return windowsCimProcessCache.snapshot().get(pid)?.executablePath
     }
     const exe = readlinkSync(`/proc/${pid}/exe`)
     return exe.length > 0 ? exe : undefined
@@ -285,8 +395,7 @@ function processExecutable(pid: number): string | undefined {
 function processParent(pid: number): number | undefined {
   try {
     if (process.platform === 'win32') {
-      const n = Number(cimQuery(pid, 'ParentProcessId'))
-      return Number.isInteger(n) && n > 1 ? n : undefined
+      return windowsCimProcessCache.snapshot().get(pid)?.parentPid
     }
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
     // Format: pid (comm) state ppid ... — comm is parenthesized and may
@@ -392,12 +501,17 @@ function electronDistExe(pkgRoot: string, platform: NodeJS.Platform = process.pl
 /** One RPC round-trip with the child. */
 
 export const electronPathInternals = {
+  WINDOWS_CIM_SNAPSHOT_TTL_MS,
+  WINDOWS_CIM_PROCESS_QUERY,
+  createWindowsCimProcessCache,
   electronDistCandidates,
   electronDistExe,
   electronExeBeside,
+  hostElectronViaProcessTree,
   isBareElectron,
   managedElectronBinary,
+  parseWindowsCimProcessSnapshot,
   resolveElectronPath,
   resolveElectronPathImpl,
+  windowsCimProcessAncestry,
 }
-
