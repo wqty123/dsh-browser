@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-const RANGE = /(?:>=|\^|~)\s*\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\s*<\s*\d+\.\d+\.\d+/gu
+const RANGE = /(?:>=|\^|~)\s*\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\s*<\s*\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?/gu
 
 function* docs(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -50,6 +50,6 @@ test('the changelog is history and is not rewritten by this guard', () => {
 })
 
 test('the manifest range keeps the verified lower bound', () => {
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.3 <0.3.1',
+  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.3 <0.4.0-alpha.2',
     'rc.3 is the oldest line CI assembles; raising it drops the official desktop, lowering it claims an unverified host')
 })

@@ -2,6 +2,12 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
+## Unreleased — DSH 0.4.0-alpha.1 compatibility
+
+- Add the exact `dsh-host-patch/v040-alpha1.json` runtime spec and its `resources/app.asar` Desktop fixtures from the official Windows installer `deepseek-harness-0.4.0-alpha.1-win-x64.exe` (SHA-256 `22f5e2bba7cfb66138c731dcbe562c17058a3f6a91b8bfa5953fb06479e8d06d`). The Web sidebar client from `@deepseek-ai/dsh-client-ui-sidebar-right@0.4.0-alpha.1` shares the same anchors after normalizing its three CSS-module build prefixes.
+- Extend `engines.dsh` (and the published host peer range) to `>=0.2.2-rc.3 <0.4.0-alpha.2`, keep all ten previous lanes, and add the `0.4.0-alpha.1` CI lane with Cordis `~4.2.2-alpha.3` and Schemastery `~3.20.2-alpha.3`.
+- Adapt three client anchors to upstream `syncPresentation(sessionId, …)` / `reportAutoFullscreen` changes and the main `node:fs/promises` import (`readlink`, `symlink`); all four preload anchors are unchanged. All prior host-patch specs and fixtures remain covered.
+
 ## 1.3.1 (2026-12-25) — DSH 0.3.0-rc.5 compatibility and #528/#530 fixes
 
 ### DSH 0.3.0-rc.5 and Web/Desktop compatibility

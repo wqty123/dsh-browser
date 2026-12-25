@@ -11,7 +11,7 @@
     <text x="38" y="69" fill="#60A5FA" font-size="10.5" font-weight="600" letter-spacing="0.6">DEFAULT · SIDEBAR</text>
     <text x="38" y="96" fill="#F8FAFC" font-size="17" font-weight="700">Desktop &amp; Tauri</text>
     <text x="38" y="118" fill="#CBD5E1" font-size="12">Live shared view + full CDP</text>
-    <text x="38" y="136" fill="#8293AB" font-size="11">0.2.2-rc.3 – 0.3.0-rc.5 · Tauri 0.37.2</text>
+    <text x="38" y="136" fill="#8293AB" font-size="11">0.2.2-rc.3 – 0.4.0-alpha.1 · Tauri 0.37.2</text>
 
     <!-- Card 2: Web Sidebar -->
     <rect x="256" y="46" width="218" height="108" rx="10" fill="#151D29" stroke="#334155" stroke-width="1"/>
