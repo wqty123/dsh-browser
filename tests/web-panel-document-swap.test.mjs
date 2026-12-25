@@ -131,3 +131,92 @@ test('dsh_browser_open retries its initial snapshot after a document swap', asyn
   assert.equal(opened.title, 'Final')
   assert.equal(snapshotCalls, 2)
 })
+
+// A failed read can have seen the same replacement document just before it became ready. Waiting
+// for yet another document then burns the command budget; accept that document once ready.
+test('web panel probe read waits for the same document to become ready after a not-ready failure', async () => {
+  const hub = new WebPanelAutomationHub()
+  const page = installPage(hub, { documentId: 'doc-2', loadId: 2, ready: false, url: 'https://example.test/final' })
+  const provider = new WebPanelProvider(hub)
+  const session = await provider.open('owner')
+  provider.sessions.get(session).pageId = 'iframe:one'
+  let calls = 0
+  hub.command = async (_owner, requested) => {
+    calls += 1
+    if (!hub.pages.get('owneriframe:one').ready) throw new Error('source iframe document is not ready')
+    assert.equal(requested.documentId, 'doc-2')
+    return { value: JSON.stringify({ pending: 0, quietMs: 400, readyState: 'complete' }) }
+  }
+  const makeReady = setTimeout(() => {
+    hub.pages.set('owneriframe:one', { ...hub.pages.get('owneriframe:one'), ready: true, seenAt: Date.now() })
+  }, 40)
+  try {
+    const result = await provider.pageOperation(session, { operation: 'probe', method: 'settle', args: [], timeoutMs: 1000 })
+    assert.equal(result.ok, true, result.ok ? '' : result.exception)
+    assert.equal(calls, 2)
+  } finally { clearTimeout(makeReady) }
+})
+
+// The client reports a pending command as belonging to the old document when invalidation runs.
+// The Web provider must adopt a replacement read rather than let the stale reply end the batch.
+test('web panel snapshot read retries after the replaced document reports source iframe document changed', async () => {
+  const hub = new WebPanelAutomationHub()
+  const page = installPage(hub)
+  const provider = new WebPanelProvider(hub)
+  const session = await pageSession(provider)
+  let calls = 0
+  hub.command = async (_owner, requested) => {
+    calls += 1
+    if (calls === 1) {
+      replaceDocument(hub, page)
+      throw new Error('source iframe document changed')
+    }
+    assert.equal(requested.documentId, 'doc-2')
+    return { value: JSON.stringify({ url: 'https://example.test/final', title: 'Final', elements: [], truncated: false }) }
+  }
+  const result = await provider.pageOperation(session, { operation: 'snapshot' })
+  assert.equal(result.ok, true, result.ok ? '' : result.exception)
+  assert.equal(calls, 2)
+})
+
+// A command bound to the old document must be rejected promptly when the hub observes the new
+// document, not left waiting for its full timeout and wedging wait_idle behind it.
+test('the Web automation hub rejects an undelivered old-document command on a document swap', async () => {
+  const hub = new WebPanelAutomationHub()
+  const page = installPage(hub)
+  const oldCommand = hub.command('owner', page, { kind: 'evaluate', script: '1' }, 5000)
+  const oldRejected = assert.rejects(oldCommand, /source iframe document changed/)
+  const next = replaceDocument(hub, page)
+  const nextCommand = hub.command('owner', next, { kind: 'evaluate', script: '2' }, 5000)
+  const body = JSON.stringify({ operation: 'poll', owner: 'owner', pageId: 'iframe:one', url: next.url, documentId: next.documentId, loadId: next.loadId, ready: false, results: [] })
+  let status = 0, answer
+  await hub.route({ method: 'POST', async *[Symbol.asyncIterator]() { yield Buffer.from(body) } }, {
+    writeHead(value) { status = value }, end(text) { answer = JSON.parse(text) },
+  })
+  await oldRejected
+  assert.equal(status, 200)
+  assert.equal(answer.commands.length, 1)
+  assert.equal(answer.commands[0].spec.script, '2')
+  void nextCommand.catch(() => {})
+})
+
+// An old document can still deliver its successful-looking result together with the new state.
+// It must not be accepted as the answer for the replacement document.
+test('the Web automation hub rejects a stale result from the replaced document', async () => {
+  const hub = new WebPanelAutomationHub()
+  const page = installPage(hub)
+  const oldCommand = hub.command('owner', page, { kind: 'evaluate', script: 'old' }, 5000)
+  const oldId = [...hub.commands.entries()].find(([, command]) => command.spec.script === 'old')[0]
+  const oldRejected = assert.rejects(oldCommand, /source iframe document changed/)
+  const next = replaceDocument(hub, page)
+  const nextCommand = hub.command('owner', next, { kind: 'evaluate', script: 'new' }, 5000)
+  const body = JSON.stringify({ operation: 'poll', owner: 'owner', pageId: 'iframe:one', url: next.url, documentId: next.documentId, loadId: next.loadId, ready: true, results: [{ id: oldId, ok: true, value: { stale: true } }] })
+  let answer
+  await hub.route({ method: 'POST', async *[Symbol.asyncIterator]() { yield Buffer.from(body) } }, {
+    writeHead() {}, end(text) { answer = JSON.parse(text) },
+  })
+  await oldRejected
+  assert.equal(answer.commands.length, 1)
+  assert.equal(answer.commands[0].spec.script, 'new')
+  void nextCommand.catch(() => {})
+})

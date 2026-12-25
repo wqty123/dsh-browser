@@ -225,28 +225,39 @@ export abstract class ProviderNavigation extends ProviderTabs {
         throw new BrowserError('browser: the navigation document was not ready within its deadline', 'BROWSER_DOCUMENT_TIMEOUT')
       }
       const ready = await withTimeout((async () => {
-        if (historyEntry !== undefined) {
-          const history = await handle.sendCommand('Page.getNavigationHistory') as { entries?: Array<{ id?: number }>; currentIndex?: number }
-          if (history.entries?.[history.currentIndex ?? -1]?.id !== historyEntry) return false
-        }
-        const current = await this.documentIdentity(handle, signal, checkCurrent, deadline, allowErrorDocument)
-        if (acknowledgement?.frameId !== undefined && current.id !== acknowledgement.frameId) {
-          throw new BrowserError('browser: navigation frame was superseded', 'BROWSER_NAVIGATION_SUPERSEDED')
-        }
-        const loader = acknowledgement?.loaderId ?? (acknowledgement === undefined ? undefined : before?.loaderId)
-        if (loader !== undefined && current.loaderId !== loader) {
-          if (current.loaderId === before?.loaderId) return false
-          throw new BrowserError('browser: navigation document was superseded', 'BROWSER_NAVIGATION_SUPERSEDED')
-        }
-        if (acknowledgement === undefined && current.loaderId === before?.loaderId) return false
-        return documentReady(handle, current, () => {
-          signal?.throwIfAborted()
-          checkCurrent?.()
-          if (Date.now() >= deadline) {
-            this.quarantine(handle)
-            throw new BrowserError('browser: document readiness deadline expired', 'BROWSER_DOCUMENT_TIMEOUT')
+        try {
+          if (historyEntry !== undefined) {
+            const history = await handle.sendCommand('Page.getNavigationHistory') as { entries?: Array<{ id?: number }>; currentIndex?: number }
+            if (history.entries?.[history.currentIndex ?? -1]?.id !== historyEntry) return false
           }
-        }, Math.min(1_000, Math.max(0, deadline - Date.now())))
+          const current = await this.documentIdentity(handle, signal, checkCurrent, deadline, allowErrorDocument)
+          if (acknowledgement?.frameId !== undefined && current.id !== acknowledgement.frameId) {
+            throw new BrowserError('browser: navigation frame was superseded', 'BROWSER_NAVIGATION_SUPERSEDED')
+          }
+          const loader = acknowledgement?.loaderId ?? (acknowledgement === undefined ? undefined : before?.loaderId)
+          if (loader !== undefined && current.loaderId !== loader) {
+            if (current.loaderId === before?.loaderId) return false
+            throw new BrowserError('browser: navigation document was superseded', 'BROWSER_NAVIGATION_SUPERSEDED')
+          }
+          if (acknowledgement === undefined && current.loaderId === before?.loaderId) return false
+          return await documentReady(handle, current, () => {
+            signal?.throwIfAborted()
+            checkCurrent?.()
+            if (Date.now() >= deadline) {
+              this.quarantine(handle)
+              throw new BrowserError('browser: document readiness deadline expired', 'BROWSER_DOCUMENT_TIMEOUT')
+            }
+          }, Math.min(1_000, Math.max(0, deadline - Date.now())))
+        } catch (error) {
+          // On the native Desktop host the replacement document moves through `attached`
+          // (CDP navigation committed) to `document` (did-navigate acknowledged). Commands such
+          // as Page.createIsolatedWorld sent in that short window are refused with
+          // BROWSER_DOCUMENT_UNACKNOWLEDGED. That is a phase of the same navigation, not a
+          // failed load: keep settling until the host publishes the document stage (or the
+          // deadline above expires).
+          if ((error as { code?: unknown } | null)?.code === 'BROWSER_DOCUMENT_UNACKNOWLEDGED') return false
+          throw error
+        }
       })(), remaining, signal, 'browser: document readiness timed out', timedOut => {
         try { checkCurrent?.() } catch { return }
         this.interrupt(handle, timedOut)

@@ -122,27 +122,38 @@ export class WebPanelProvider implements BrowserProvider {
   private async evaluateReadAcrossDocumentSwap(session: BrowserSessionId, operation: string, script: string, timeoutMs: number, signal?: AbortSignal): Promise<BrowserExecuteResult> {
     const s = this.session(session)
     const deadline = Date.now() + timeoutMs
-    let page = this.pageFor(s)
     for (let attempt = 0; ; attempt += 1) {
       signal?.throwIfAborted()
+      const page = this.pageFor(s)
       const remaining = Math.max(1, deadline - Date.now())
       const result = await this.evaluateAutomation(session, script, undefined, Math.min(timeoutMs, remaining), signal)
       if (result.ok || attempt >= DOCUMENT_SWAP_RETRY_LIMIT - 1 || Date.now() >= deadline
         || !DOCUMENT_SWAP_READ_OPERATIONS.has(operation) || !isDocumentSwapRace(result.exception)) return result
-      let next = this.hub.page(s.owner)
-      if (next === undefined || next.documentId === page.documentId) {
-        try {
-          next = await this.hub.waitForPage(s.owner, { previousDocumentId: page.documentId, timeoutMs: Math.max(1, deadline - Date.now()), signal })
-        } catch (error) {
-          if (signal?.aborted) throw error
-          return result
-        }
-      }
-      if (next.documentId === page.documentId) return result
-      page = next
+      const next = await this.waitForRetryablePage(s, page.documentId, page.ready, deadline, signal)
+      if (next === undefined) return result
       s.pageId = next.pageId
       s.documentId = next.documentId
       s.url = next.url
+    }
+  }
+
+  /**
+   * Wait for a ready page that is safe to retry after a document-swap failure.
+   *
+   * A failed attempt can have seen the *same* document before it became ready (documentId and
+   * loadId are already published while `ready` is still false). Waiting only for a different
+   * document then sleeps out the whole command budget. Accept any ready page when the failed
+   * attempt was unready; when it was ready, require a replacement document.
+   */
+  private async waitForRetryablePage(s: WebPanelSession, failedDocumentId: string | undefined, failedWasReady: boolean, deadline: number, signal?: AbortSignal): Promise<WebPanelPageState | undefined> {
+    for (;;) {
+      signal?.throwIfAborted()
+      const pages = this.hub.livePages(s.owner).filter(page => page.ready && page.documentId !== undefined && page.loadId !== undefined)
+      const candidate = pages.find(page => page.pageId === s.pageId) ?? pages[0]
+      if (candidate !== undefined && (!failedWasReady || candidate.documentId !== failedDocumentId)) return candidate
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) return undefined
+      await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)))
     }
   }
 

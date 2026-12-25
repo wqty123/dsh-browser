@@ -14,6 +14,8 @@
 
 - **Web panel owner identity**: one shared `sessionOwnerKey` normalizes the DSH `session-` prefix for the Web panel provider, sidebar hub, session/tab handle checks, runtime panel binding and last-open lookups. `dsh_browser_tabs { action: 'list' | 'switch' }` now works for session-prefixed agent ids; Desktop and bare-id Web sessions keep their existing handles.
 - **Document-swap races**: read-only Web panel page operations retry on the replacement document after `GUEST_REFERENCE_IDENTITY_MISMATCH` or the `source iframe document is not ready` preflight error; mutating operations are not replayed. Tool polling (`wait_idle`) and the initial `dsh_browser_open` snapshot also retry transient document-swap errors, covering a ref-first link tap plus `wait_idle` batch and a multi-hop Weibo redirect.
+- **Web retest follow-up**: read retries now accept the same replacement document once it becomes ready (its `documentId` can already be published while `ready` is false), and the Web hub rejects commands/results bound to the replaced document immediately instead of waiting out the command timeout. A ref-first `tap` + `wait_idle` batch on Runoob now completes 2/2 on the new page (quiet check 374ms) rather than timing out after 30s or reporting `source iframe document changed`.
+- **Desktop rc.5 document acknowledgement**: settling a Desktop navigation now treats a transient native-host `BROWSER_DOCUMENT_UNACKNOWLEDGED` while the guest moves from `attached` to its acknowledged `document` stage as a phase to retry; this removes the first `open` and immediate `state` race without quarantining the guest.
 
 ### Fixes from #528
 

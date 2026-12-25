@@ -12,6 +12,7 @@ const SWAP_MESSAGES = [
   /GUEST_REFERENCE_IDENTITY_MISMATCH/u,
   /source iframe acknowledgement belongs to another document/u,
   /GUEST_DOCUMENT_IDENTITY_UNAVAILABLE/u,
+  /source iframe document changed/u,
 ]
 
 /** Whether an error is a transient identity race while the Web sidebar swaps documents. */
