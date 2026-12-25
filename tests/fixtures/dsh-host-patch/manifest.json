@@ -172,8 +172,8 @@
     "sha256": "fddff5f96372c55091b1b198174cd496e5b1e40d177f69536f1c77b86dec25f5"
   },
   "v040-alpha1/client.after.js": {
-    "bytes": 152319,
-    "sha256": "b12bbf95760cc1c00c6d5c1921476d3d4d6e9ee3220b6ea8cc75747a8bf88519"
+    "bytes": 152268,
+    "sha256": "11066615952de0fa1d44eb0641365dc7c80a4aa18948248273b00213906b5c47"
   },
   "v040-alpha1/main.before.js": {
     "bytes": 1108187,
