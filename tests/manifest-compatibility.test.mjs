@@ -30,10 +30,10 @@ test('the DSH range is declared where DSH reads it', () => {
 
 test('engines.dsh covers every DSH line this plugin verifies', () => {
   // 0.2.2-rc.3 is the oldest line CI assembles a workspace for, and the official desktop ships
-  // 0.2.2-rc.5; 0.3.0-rc.5 is the current prerelease line. All ten must install, and nothing older may:
-  // the authentication path below rc.3 has no evidence behind it. `<0.3.1` holds the 0.3.0 line so
-  // an imminent 0.4.0 prerelease is not silently claimed before it has been verified.
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.3 <0.3.1', 'engines.dsh covers the verified DSH lines')
+  // 0.2.2-rc.5; 0.4.0-alpha.1 is the current prerelease line. All eleven must install, and nothing
+  // older may: the authentication path below rc.3 has no evidence behind it. The upper bound stops
+  // at the verified alpha.1 so an untested 0.4.0-alpha.2 or stable release is not silently claimed.
+  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.3 <0.4.0-alpha.2', 'engines.dsh covers the verified DSH lines')
 
   const ranges = new Set(dshPeerRanges())
   assert.ok(ranges.size > 0, 'the peer fallback ranges exist')
@@ -64,11 +64,11 @@ test('DSH itself agrees, when the checkout is available', async () => {
   }
   const { evaluatePluginCompatibility } = await import(`file:///${checker}`)
 
-  for (const supported of ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5']) {
+  for (const supported of ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.1']) {
     assert.equal(evaluatePluginCompatibility(manifest, {}, supported), undefined,
       `${supported} must be accepted`)
   }
-  for (const unsupported of ['0.4.0-alpha.1', '0.4.0', '0.2.2-rc.1', '0.1.0-rc.8']) {
+  for (const unsupported of ['0.4.0-alpha.2', '0.4.0-beta.1', '0.4.0', '0.2.2-rc.1', '0.1.0-rc.8']) {
     const verdict = evaluatePluginCompatibility(manifest, {}, unsupported)
     assert.notEqual(verdict, undefined, `${unsupported} must be refused`)
     assert.deepEqual(verdict.requirements, { 'engines.dsh': manifest.engines.dsh },

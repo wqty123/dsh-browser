@@ -6,7 +6,7 @@ test('compatibility matrix puts coverage on the newest host line', () => {
   const matrix = compatibilityMatrix()
   const covered = matrix.include.filter(lane => lane.coverage)
   assert.equal(covered.length, 1)
-  assert.equal(covered[0].dsh, '0.3.0-rc.5')
+  assert.equal(covered[0].dsh, '0.4.0-alpha.1')
 })
 
 test('adding a newer prerelease moves coverage without editing the gate', () => {
@@ -25,5 +25,7 @@ test('version precedence follows semver release and prerelease ordering', () => 
   assert.ok(compareVersions('0.2.3-alpha.3', '0.2.2-rc.5') > 0)
   assert.ok(compareVersions('0.3.0-alpha.1', '0.2.3-alpha.10') > 0)
   assert.ok(compareVersions('0.3.0-rc.1', '0.3.0-alpha.1') > 0)
+  assert.ok(compareVersions('0.4.0-alpha.1', '0.3.0-rc.5') > 0)
+  assert.ok(compareVersions('0.4.0-alpha.2', '0.4.0-alpha.1') > 0)
   assert.equal(compareVersions('0.2.3-alpha.3+build.1', '0.2.3-alpha.3'), 0)
 })

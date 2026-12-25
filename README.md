@@ -10,7 +10,7 @@
   <a href="https://github.com/wqty123/dsh-browser/stargazers"><img src="https://img.shields.io/github/stars/wqty123/dsh-browser?style=flat-square&amp;label=Stars&amp;color=2563EB" alt="GitHub stars"></a>
   <a href="https://www.npmjs.com/package/dsh-builtin-browser"><img src="https://img.shields.io/npm/v/dsh-builtin-browser?style=flat-square&amp;label=npm&amp;color=CB3837" alt="npm version"></a>
   <a href="https://github.com/wqty123/dsh-browser/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wqty123/dsh-browser/ci.yml?branch=master&amp;style=flat-square&amp;label=CI" alt="CI status"></a>
-  <a href="docs/limitations.md"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.3%20%3C0.3.1-47848F?style=flat-square" alt="DSH compatibility"></a>
+  <a href="docs/limitations.md"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.3%20%3C0.4.0--alpha.2-47848F?style=flat-square" alt="DSH compatibility"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -52,7 +52,7 @@ dsh plugin --profile web add dsh-builtin-browser
 
 | Capability | What it gives you |
 | --- | --- |
-| **Shared Sidebar Browsing** | Watch the agent click, scroll, and navigate the exact page in front of you — across DSH Desktop (`0.2.2-rc.3` through `0.3.0-rc.5`), DSH Tauri `0.37.2`, and DSH Web. Tabs and action history stay scoped to each task. |
+| **Shared Sidebar Browsing** | Watch the agent click, scroll, and navigate the exact page in front of you — across DSH Desktop (`0.2.2-rc.3` through `0.4.0-alpha.1`), DSH Tauri `0.37.2`, and DSH Web. Tabs and action history stay scoped to each task. |
 | **Rich Web References** | Highlight paragraphs, links, tables, or math formulas in the sidebar and drop them into chat via the floating bar. Sent quotes collapse into clean reference capsules with hover previews and one-click jump-back. |
 | **Zero-Config Autofill & Vault** | Encrypted local credential vault backed by your OS keychain, with built-in TOTP 2FA codes, weak/reused password audits, trash recovery, and non-sensitive form profiles. Plaintext secrets never enter prompts or tool outputs. |
 | **Clean 4-Tab Settings** | Unified health banner that stays quiet when everything is healthy, segmented permission presets, searchable password vault, and validated delivery rules. |
@@ -113,7 +113,7 @@ Example template for the official [Baidu Netdisk stdio MCP](https://github.com/b
 <details>
 <summary><strong>DSH Host Patch & Automatic Maintenance (Desktop / Tauri)</strong></summary>
 
-Supported Desktop builds (`0.2.2-rc.3` / `rc.5`, `0.2.3-alpha.3` / `alpha.4`, `0.3.0-alpha.1` / `rc.1` / `rc.2` / `rc.3` / `rc.4` / `rc.5`) and **DSH Tauri `0.37.2`** can apply or repair the bundled thin host patch from **Settings → Browser → Uninstall and reinstall**:
+Supported Desktop builds (`0.2.2-rc.3` / `rc.5`, `0.2.3-alpha.3` / `alpha.4`, `0.3.0-alpha.1` / `rc.1` / `rc.2` / `rc.3` / `rc.4` / `rc.5`, `0.4.0-alpha.1`) and **DSH Tauri `0.37.2`** can apply or repair the bundled thin host patch from **Settings → Browser → Uninstall and reinstall**:
 
 - Preflight verifies Desktop identity, exact host file hashes, and restore backups; unrecognized builds or backup conflicts refuse safely without modifying files.
 - Maintenance runs from an independent worker outside the plugin directory, waits for a normal user-confirmed exit, restores original host files, applies the matching patch, and verifies live bridge health after restart.
@@ -136,7 +136,7 @@ Supported Desktop builds (`0.2.2-rc.3` / `rc.5`, `0.2.3-alpha.3` / `alpha.4`, `0
 | [User Guide](docs/user-guide.md) | Installation, two-step upgrades, settings walkthrough, and troubleshooting |
 | [Tool Reference](docs/tool-reference.md) | Complete `dsh_browser_*` and `web_fetch` parameters and examples |
 | [Agent Skill](skills/dsh-builtin-browser/SKILL.md) | Tool selection, ref-first targeting, and step-by-step agent playbook |
-| [Compatibility & Limitations](docs/limitations.md) | Supported DSH versions (`>=0.2.2-rc.3 <0.3.1`), carrier boundaries, and known caveats |
+| [Compatibility & Limitations](docs/limitations.md) | Supported DSH versions (`>=0.2.2-rc.3 <0.4.0-alpha.2`), carrier boundaries, and known caveats |
 | [Host Patch Guide](dsh-host-patch/README.md) | Desktop & Tauri patch specs, CLI install/verify/restore commands |
 | [Changelog](CHANGELOG.md) | Release history and migration notes |
 | [Architecture](dev-docs/architecture.md) · [Development](dev-docs/development.md) | Internal design, build pipeline, and test suite |

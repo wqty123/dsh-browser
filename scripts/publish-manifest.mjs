@@ -13,7 +13,7 @@
  */
 
 /** The oldest DSH this plugin is verified against (single source for host-line peer ranges). */
-export const HOST_PEER_RANGE = '>=0.2.2-rc.3 <0.3.1'
+export const HOST_PEER_RANGE = '>=0.2.2-rc.3 <0.4.0-alpha.2'
 
 /**
  * Core packages whose versions do not follow the DSH release number. Rewriting these to the DSH
