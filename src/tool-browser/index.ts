@@ -30,8 +30,10 @@ import { browserTaskTools } from './tools-tasks.ts'
 import { createToolRuntime, registerTool, type ToolProjectionEntry } from '../compat/tool-runtime.ts'
 import { browserInvocations, invocationErrorCode } from '../browser/invocation.ts'
 import { sanitizeRenderBlocks } from './unicode-text.ts'
+import { dualSurfaceAllows, dualSurfaceMode, PTC_SURFACE_TOOLS, STANDARD_SURFACE_TOOLS } from './surface-projection.ts'
 
 export { READ_ONLY_TOOLS, isReadOnlyToolCall, internals } from './state.ts'
+export * from './surface-projection.ts'
 
 // One line at registration: tool handlers are registered once per host start, and a recomposition does
 // not re-register them. Printing the resolved surface here is the only reliable way to tell WHICH build a
@@ -120,11 +122,12 @@ export interface Config {
   /** Optional initial allow-list of browser tool names; other tools are refused. */
   readonly allowedActions?: readonly string[]
   /**
-   * What the model sees. "core" (default): core browser tools, dsh_browser_load_tools and
-   * dsh_browser_code. "code": one dsh_browser_code tool whose script calls every browser action
-   * as a helper, plus dsh_browser_request_takeover. "tools": every action as its own tool.
+   * What the model sees. "dual" (default): the 2.0 minimal surface chosen by ptcRuntimeActive() —
+   * standard mode is dsh_browser_code plus a few non-REPL shells; PTC mode is seven flat
+   * primitives plus dsh_browser_code. "core" is the legacy grouped surface; "code" is the
+   * code-only surface; "tools" registers every single-action tool.
    */
-  readonly surface?: 'core' | 'code' | 'tools'
+  readonly surface?: 'dual' | 'core' | 'code' | 'tools'
   /** Allow browser-outside web_fetch to reach private/local network addresses. Default true through settings; legacy plugin config can still force it. */
   readonly webFetchAllowPrivateNetwork?: boolean
   /** Optional operator-configured static HTTP/HTTPS egress proxy for browser-outside web_fetch; empty inherits environment/OS proxy settings. */
@@ -189,12 +192,21 @@ const CORE_PROMPT = 'Use DSH search/fetch for ordinary reads; load browser fetch
 /** Minimal static routing hint for the `tools` surface. */
 const TOOLS_PROMPT = 'Use DSH search/fetch first; use dsh_browser_* for live pages. Locate with a11y/snapshot, fill with dsh_browser_input, list with dsh_browser_scrape, batch with dsh_browser_do, verify with dsh_browser_assert/console/network; reuse state.refs; follow CHALLENGE banners.'
 
+/** Minimal routing hint for the 2.0 dual surface. */
+const DUAL_PROMPT = 'Browser: use dsh_browser_code as the persistent raw-CDP JS REPL. Standard shells: open, screenshot, web_fetch, request_takeover. PTC mode also exposes tabs, snapshot and do (act). Follow CHALLENGE banners.'
+
 /** Register all browser tools with `ctx.tools`. */
 export function apply(ctx: Context, config: Config = {}): void {
   const timeoutMs = config.timeoutMs ?? TOOL_DEFAULT_TIMEOUT_MS
-  const surface = config.surface ?? 'core'
+  const surface = config.surface ?? 'dual'
   const maxWaitMs = maxWaitFor(timeoutMs)
   const maxFillFields = MAX_FILL_FIELDS
+  // A scoped registry selects an executor per agent; older hosts expose that through
+  // selectExecutor and accept conditional `when` predicates. Hosts with a root registry
+  // (setRoot) already route registrations to their selected root and have no per-tool filter.
+  const scopedDual = surface === 'dual' && typeof (ctx.tools as { readonly selectExecutor?: unknown }).selectExecutor === 'function'
+    && typeof (ctx.tools as { readonly setRoot?: unknown }).setRoot !== 'function'
+  const dualMode = surface === 'dual' ? dualSurfaceMode(ctx) : undefined
   // Per-context state: sessions, in-flight opens, and the restriction are
   // scoped to THIS plugin apply, so parallel contexts never share sessions
   // or leak restrictions into each other.
@@ -221,6 +233,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       ? CODE_PROMPT
       : surface === 'core'
       ? CORE_PROMPT
+      : surface === 'dual'
+      ? DUAL_PROMPT
       : TOOLS_PROMPT,
   })
 
@@ -249,9 +263,15 @@ export function apply(ctx: Context, config: Config = {}): void {
   // Worker-only tools (the worker-side question gate) stay in the catalog so a background
   // worker cell can call them through `tools.dsh_browser_*`, but they are never registered on
   // either agent surface: the main agent cannot call them, so their schemas are pure noise.
-  const surfaceVisible = (name: string): boolean => !WORKER_ONLY_TOOLS.has(name) && (surface === 'tools'
-    || name === TAKEOVER_TOOL
-    || (surface === 'core' && (CORE_TOOLS.has(name) || manuallyLoaded.has(name))))
+  const surfaceVisible = (name: string): boolean => {
+    if (WORKER_ONLY_TOOLS.has(name)) return false
+    if (surface === 'tools') return true
+    if (name === TAKEOVER_TOOL) return true
+    if (surface === 'core') return CORE_TOOLS.has(name) || manuallyLoaded.has(name)
+    if (surface !== 'dual') return false
+    if (scopedDual) return STANDARD_SURFACE_TOOLS.has(name) || PTC_SURFACE_TOOLS.has(name)
+    return (dualMode === 'ptc' ? PTC_SURFACE_TOOLS : STANDARD_SURFACE_TOOLS).has(name)
+  }
   const projectionKey = (name: string): string => JSON.stringify({
     auth: name === 'dsh_browser_auth' ? runtime.authEverUseful : undefined,
     projection: projectionFor(name),
@@ -267,7 +287,12 @@ export function apply(ctx: Context, config: Config = {}): void {
     const definition = catalog.get(name)
     if (definition === undefined || registrations.has(name)) return
     try {
-      const dispose = ctx.tools.register(definition as unknown as ReturnType<typeof defineTool>)
+      const when = scopedDual
+        ? (context?: { readonly agent?: unknown }): boolean => dualSurfaceAllows(name, ctx, context)
+        : undefined
+      const dispose = when === undefined
+        ? ctx.tools.register(definition as unknown as ReturnType<typeof defineTool>)
+        : registerTool(ctx.tools, definition as unknown, when)
       registrations.set(name, typeof dispose === 'function' ? dispose as () => void : () => {})
       registrationSignatures.set(name, projectionKey(name))
     } catch (error) {

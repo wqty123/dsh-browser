@@ -584,6 +584,8 @@ export interface BrowserSnapshotResult {
   readonly truncated: boolean
   /** Probe mutation generation captured atomically with these rows, when available. */
   readonly mutationGeneration?: number
+  /** Layout generation for the viewport footprint these coordinates were read in. */
+  readonly layoutEpoch?: number
   /** Human-verification challenge blocking the page, when one is detected. */
   readonly challenge?: BrowserChallenge
   /**
@@ -686,6 +688,8 @@ export interface BrowserA11yResult {
   readonly truncated: boolean
   /** Probe mutation generation captured atomically with these nodes, when available. */
   readonly mutationGeneration?: number
+  /** Layout generation for the viewport footprint these coordinates were read in. */
+  readonly layoutEpoch?: number
   /** Landmark-region counts of nodes left out when the tree was truncated. */
   readonly omittedRegions?: readonly BrowserOmittedRegion[]
 }

@@ -27,7 +27,7 @@ export interface ActionReceipt {
   readonly tab?: string
   readonly carrier?: string
   /** Fixed tool-surface label, useful for metadata-only quality telemetry. */
-  readonly surface?: 'core' | 'code' | 'tools'
+  readonly surface?: 'dual' | 'core' | 'code' | 'tools'
   readonly policyRevision?: string
   readonly executionRevision?: string
   readonly pageBefore?: PageEpoch

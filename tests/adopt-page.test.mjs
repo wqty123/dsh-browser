@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
+import { urlKey } from '../lib/browser/url-key.js'
 
 // The provider is split across provider*.ts modules; these checks read all of them.
 const source = ['provider.ts', 'provider-core.ts', 'provider-types.ts', 'provider-tabs.ts', 'provider-navigation.ts', 'provider-observation.ts', 'provider-interaction.ts', 'provider-media.ts']
@@ -27,19 +28,19 @@ test('opening a URL that is already open binds that page instead of creating ano
   assert.match(block, /return false/, 'and says so, so the caller navigates as before')
 })
 
-test('only an exact match reuses a page, so a deliberate navigation is never redirected', () => {
-  const comparableUrl = url => ElectronBrowserProvider.prototype.comparableUrl(url)
-  const wanted = comparableUrl('https://example.test/page?q=one')
+test('hash-preserving urlKey deduplicates spelling without merging SPA routes', () => {
+  const wanted = urlKey('https://example.test/page?q=one')
   assert.equal(wanted, 'https://example.test/page?q=one')
-  for (const url of ['https://example.test/page/?q=one', 'https://example.test/page?q=one#section']) {
-    assert.equal(comparableUrl(url), wanted, url)
-  }
+  assert.equal(urlKey('https://example.test/page/?q=one'), wanted, 'a trailing slash is spelling')
+  assert.equal(urlKey('https://example.test/page?q=one#section'), 'https://example.test/page?q=one#section')
+  assert.notEqual(urlKey('https://example.test/page?q=one#section'), wanted, 'a hash route is a different page')
+  assert.notEqual(urlKey('https://example.test/page?q=one#/settings'), urlKey('https://example.test/page?q=one#/profile'))
   for (const url of ['https://example.test/page?q=two', 'https://example.test/other?q=one',
     'https://other.test/page?q=one', 'http://example.test/page?q=one']) {
-    assert.notEqual(comparableUrl(url), wanted, url)
+    assert.notEqual(urlKey(url), wanted, url)
   }
   for (const url of ['', 'about:blank', 'not a URL', 'http://[invalid']) {
-    assert.equal(comparableUrl(url), undefined, JSON.stringify(url))
+    assert.equal(urlKey(url), undefined, JSON.stringify(url))
   }
 })
 

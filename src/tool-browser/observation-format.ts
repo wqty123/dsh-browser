@@ -53,6 +53,7 @@ export function formatSnapshot(snapshot: {
   title?: string
   elements: readonly { ref: number; kind: string; label: string; x: number; y: number; frame?: boolean; selector?: string }[]
   truncated?: boolean
+  layoutEpoch?: number
   omittedRegions?: readonly OmittedRegionRow[]
   challenge?: ChallengeReport
   blank?: boolean
@@ -62,7 +63,7 @@ export function formatSnapshot(snapshot: {
   const showCoords = options.coords === true
   const showSelectors = options.selectors === true
   const lines = snapshot.elements.map(el => `[${el.ref}] ${el.kind}: ${el.label}${showSelectors && el.selector !== undefined && el.selector !== '' ? ` {${el.selector}}` : ''}${el.frame === true ? ' (iframe)' : ''}${showCoords ? ` (${el.x},${el.y})` : ''}`)
-  const header = `URL: ${snapshot.url}${snapshot.title !== undefined ? `\nTitle: ${snapshot.title}` : ''}`
+  const header = `URL: ${snapshot.url}${snapshot.title !== undefined ? `\nTitle: ${snapshot.title}` : ''}${snapshot.layoutEpoch !== undefined ? `\nLayout epoch: ${snapshot.layoutEpoch}` : ''}`
   // A blank page, a canvas page and a page with nothing interactive are three different facts; the old
   // wording reported all of them as "no interactive elements found". Each now says what it is and what to do next.
   const inventory = lines.length > 0 ? lines.join('\n') : '(no interactive elements found)'

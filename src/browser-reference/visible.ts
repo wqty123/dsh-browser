@@ -144,6 +144,50 @@ export function visibleFactsScript(): string {
 }
 
 /**
+ * Facts for a region screenshot or an element annotation. With a selector, the element is
+ * scrolled into view and its client rects become the region; with a viewport rect, that region
+ * is used directly. Output has the same validated shape as the selection path.
+ */
+export function annotationFactsScript(selector?: string, rect?: VisibleRect): string {
+  const body = [
+    'var selector = ' + JSON.stringify(selector ?? null),
+    'var requested = ' + JSON.stringify(rect ?? null),
+    'var rects = []',
+    'if (selector !== null) {',
+    '  var el = null',
+    '  try { el = document.querySelector(selector) } catch (error) { el = null }',
+    '  if (!el) return JSON.stringify({ ok: false, reason: "selector-no-match" })',
+    '  try { if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }) } catch (error) {}',
+    '  var list = typeof el.getClientRects === "function" ? el.getClientRects() : []',
+    '  for (var i = 0; i < list.length && rects.length < 48; i += 1) {',
+    '    var r = list[i]',
+    '    if (r.width >= 1 && r.height >= 1) rects.push({ x: r.left, y: r.top, width: r.width, height: r.height })',
+    '  }',
+    '  if (rects.length === 0 && typeof el.getBoundingClientRect === "function") {',
+    '    var box = el.getBoundingClientRect()',
+    '    if (box.width >= 1 && box.height >= 1) rects.push({ x: box.left, y: box.top, width: box.width, height: box.height })',
+    '  }',
+    '  if (rects.length === 0) return JSON.stringify({ ok: false, reason: "selector-not-visible" })',
+    '} else if (requested !== null) {',
+    '  rects.push(requested)',
+    '}',
+    'var vv = window.visualViewport',
+    'var frameRoute = "main"',
+    'try { if (window.top !== window) frameRoute = "frame" } catch (error) { frameRoute = "frame" }',
+    'return JSON.stringify({ ok: true, probe: "dsh-visible-facts",',
+    '  url: String(location.href), title: String(document.title || ""),',
+    '  frameUrl: String(location.href), frameRoute: frameRoute,',
+    '  dpr: Number(window.devicePixelRatio || 1),',
+    '  scrollX: Number(window.scrollX || window.pageXOffset || 0),',
+    '  scrollY: Number(window.scrollY || window.pageYOffset || 0),',
+    '  viewportWidth: Number(window.innerWidth || 0), viewportHeight: Number(window.innerHeight || 0),',
+    '  visualScale: Number(vv && vv.scale ? vv.scale : 1),',
+    '  rects: rects, multipleRanges: false })',
+  ].join('\n')
+  return pageEval(body)
+}
+
+/**
  * Ask the page session for a digest of the bytes it can still reach at `url`.
  * A plain `fetch` in the page keeps the page's cookies and partitioning; when
  * it is blocked (cross origin, login, signed URL) the result is honest
@@ -257,7 +301,7 @@ function finiteOf(value: unknown, fallback: number, min: number, max: number): n
   return Math.min(max, Math.max(min, n))
 }
 
-function rectOf(value: unknown): VisibleRect | undefined {
+export function rectOf(value: unknown): VisibleRect | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const row = value as Record<string, unknown>
   const x = finiteOf(row.x, 0, -MAX_REGION_EDGE, MAX_REGION_EDGE)

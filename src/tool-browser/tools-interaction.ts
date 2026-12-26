@@ -5,7 +5,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { assertAllowed, type ExecAgent, agentOf, taskKey, ensureSession, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
-import { effectProperties, pageFingerprint, effectText, mutationReceipt, receiptUrl, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
+import { assertLayoutEpoch, effectProperties, pageFingerprint, effectText, mutationReceipt, receiptUrl, pageOperationValue, installProbe, probe, pause, type ProbeRow } from './probe-client.ts'
 import { executeDownloadHandoff, planDownloadHandoff } from './download-handoff.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { resolveTargetRef, targetInternalFields } from './refs.ts'
@@ -157,6 +157,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       },
       x: { type: 'number', description: 'Viewport x coordinate (CSS px), taken from a dsh_browser_screenshot read by a vision model. Prefer a ref or role target — it works without image input.' },
       y: { type: 'number', description: 'Viewport y coordinate (CSS px), taken from the same screenshot as x.' },
+      layoutEpoch: { type: 'number', description: 'Optional layoutEpoch printed by the latest dsh_browser_snapshot. When supplied, resize, scroll or reflow since that snapshot makes a coordinate click fail closed instead of landing on stale coordinates.' },
     },
     output: {
       schema: { type: 'object', additionalProperties: false, properties: { clicked: { type: 'boolean', required: true }, ...effectProperties } },
@@ -173,6 +174,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const key = taskKey(exec)
       const session = await ensureSession(browser, state, key, agentOf(exec))
+      if (args.layoutEpoch !== undefined) await assertLayoutEpoch(browser, session, args.layoutEpoch, exec.signal, 'dsh_browser_click')
       const target = await resolveTargetRef(browser as never, state, key, session, args.target as { by?: unknown; value?: unknown; index?: unknown; ref?: unknown } | undefined, exec.signal, 'dsh_browser_click')
       // A target whose value is empty is a caller mistake, not a request to fall back.
       // Degrading silently sent typed text to whatever held focus — possibly a password
@@ -377,6 +379,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       toX: { type: 'number', required: true, description: 'End x.' },
       toY: { type: 'number', required: true, description: 'End y.' },
       steps: { type: 'number', description: 'Intermediate moves (default 12, max 60); more steps make a slider follow the path.' },
+      layoutEpoch: { type: 'number', description: 'Optional layoutEpoch from the latest dsh_browser_snapshot; a changed viewport layout makes this coordinate drag fail closed.' },
     },
     output: {
       schema: {
@@ -396,6 +399,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      if (args.layoutEpoch !== undefined) await assertLayoutEpoch(browser, session, args.layoutEpoch, exec.signal, 'dsh_browser_drag')
       const before = await pageFingerprint(browser, session)
       const text = await pageOperationValue(browser, session, {
         operation: 'drag',
@@ -415,6 +419,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       action: { type: 'string', required: true, enum: ['down', 'move', 'up'], description: 'Pointer phase: press/hold, drag while held, or release.' },
       x: { type: 'number', description: 'Viewport x in CSS pixels. Required for down/move; optional for up (defaults to the held position).' },
       y: { type: 'number', description: 'Viewport y in CSS pixels. Required for down/move; optional for up (defaults to the held position).' },
+      layoutEpoch: { type: 'number', description: 'Optional layoutEpoch from the latest dsh_browser_snapshot; a changed viewport layout makes this coordinate pointer move fail closed.' },
     },
     output: {
       schema: {
@@ -438,6 +443,7 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
+      if (args.layoutEpoch !== undefined) await assertLayoutEpoch(browser, session, args.layoutEpoch, exec.signal, 'dsh_browser_pointer')
       const before = await pageFingerprint(browser, session)
       const text = await pageOperationValue(browser, session, {
         operation: 'pointer',
