@@ -52,7 +52,7 @@ dsh plugin --profile web add dsh-builtin-browser
 
 | Capability | What it gives you |
 | --- | --- |
-| **Shared Sidebar Browsing** | Watch the agent click, scroll, and navigate the exact page in front of you — across DSH Desktop (`0.2.2-rc.3` through `0.4.0-alpha.1`), DSH Tauri `0.37.2`, and DSH Web. Tabs and action history stay scoped to each task. |
+| **Shared Sidebar Browsing** | Watch the agent click, scroll, and navigate the exact page in front of you — across DSH Desktop (`0.2.2-rc.3` through `0.4.0-alpha.3`), DSH Tauri `0.37.2`, and DSH Web. Tabs and action history stay scoped to each task. |
 | **Rich Web References** | Highlight paragraphs, links, tables, or math formulas in the sidebar and drop them into chat via the floating bar. Sent quotes collapse into clean reference capsules with hover previews and one-click jump-back. |
 | **Zero-Config Autofill & Vault** | Encrypted local credential vault backed by your OS keychain, with built-in TOTP 2FA codes, weak/reused password audits, trash recovery, and non-sensitive form profiles. Plaintext secrets never enter prompts or tool outputs. |
 | **Clean 4-Tab Settings** | Unified health banner that stays quiet when everything is healthy, segmented permission presets, searchable password vault, and validated delivery rules. |
@@ -119,6 +119,8 @@ Supported Desktop builds (`0.2.2-rc.3` / `rc.5`, `0.2.3-alpha.3` / `alpha.4`, `0
 - Maintenance runs from an independent worker outside the plugin directory, waits for a normal user-confirmed exit, restores original host files, applies the matching patch, and verifies live bridge health after restart.
 - Web/npm installs can also run the standalone CLI directly. Full patch specs, verification, and restore commands live in [dsh-host-patch/README.md](dsh-host-patch/README.md).
 
+0.4.0-alpha.2 and alpha.3 are covered by npm/runtime CI lanes. Their Desktop host-patch specs await official installer fixtures, so the host-patch build list above stops at 0.4.0-alpha.1.
+
 </details>
 
 <details>
@@ -136,7 +138,7 @@ Supported Desktop builds (`0.2.2-rc.3` / `rc.5`, `0.2.3-alpha.3` / `alpha.4`, `0
 | [User Guide](docs/user-guide.md) | Installation, two-step upgrades, settings walkthrough, and troubleshooting |
 | [Tool Reference](docs/tool-reference.md) | Complete `dsh_browser_*` and `web_fetch` parameters and examples |
 | [Agent Skill](skills/dsh-builtin-browser/SKILL.md) | Tool selection, ref-first targeting, and step-by-step agent playbook |
-| [Compatibility & Limitations](docs/limitations.md) | Supported DSH versions (`>=0.2.2-rc.3 <0.4.0-alpha.2`), carrier boundaries, and known caveats |
+| [Compatibility & Limitations](docs/limitations.md) | Supported DSH versions (`>=0.2.2-rc.3 <0.4.0-alpha.4`), carrier boundaries, and known caveats |
 | [Host Patch Guide](dsh-host-patch/README.md) | Desktop & Tauri patch specs, CLI install/verify/restore commands |
 | [Changelog](CHANGELOG.md) | Release history and migration notes |
 | [Architecture](dev-docs/architecture.md) · [Development](dev-docs/development.md) | Internal design, build pipeline, and test suite |

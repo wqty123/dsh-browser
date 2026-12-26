@@ -52,7 +52,7 @@ dsh plugin --profile web add dsh-builtin-browser
 
 | 能力 | 实际体验 |
 | --- | --- |
-| **侧边栏人机共视** | 支持 DSH Desktop（`0.2.2-rc.3` ~ `0.4.0-alpha.1`）、DSH Tauri `0.37.2` 与 DSH Web，Agent 操作的就是你眼前正在看的页面，标签页与历史按任务隔离。 |
+| **侧边栏人机共视** | 支持 DSH Desktop（`0.2.2-rc.3` ~ `0.4.0-alpha.3`）、DSH Tauri `0.37.2` 与 DSH Web，Agent 操作的就是你眼前正在看的页面，标签页与历史按任务隔离。 |
 | **富格式网页引用** | 在侧栏划选段落、链接、表格或数学公式，点一下浮条即可带进对话；发送后收拢为简洁引用胶囊，支持悬停预览与一键跳回原页。 |
 | **零配置自动填充与密码库** | 本地加密密码库优先接入系统钥匙串，自带 TOTP 两步验证码、弱密码/复用密码审计、回收站恢复与常用表单资料自动填充；明文密码绝不传给模型。 |
 | **全新 4-Tab 设置页** | 顶部统一健康状态栏（一切正常时自动收起）、一键切换的权限档位、可搜索密码库与带格式校验的下载交付配置，清晰顺手。 |
@@ -119,6 +119,8 @@ dsh plugin --profile web add dsh-builtin-browser
 - 维护由插件目录外的独立进程执行，按正常流程退出并重启，重启后自动复核桥接状态。
 - Web / npm 安装也可以在包目录运行独立命令行工具；完整规格与恢复命令见 [dsh-host-patch/README.md](dsh-host-patch/README.md)。
 
+0.4.0-alpha.2 与 alpha.3 已进入 npm/运行时 CI 通道；官方 Desktop 安装包尚不可得，因此上方 host-patch 构建清单暂不声称这两版的 Desktop 基线。
+
 </details>
 
 <details>
@@ -136,7 +138,7 @@ dsh plugin --profile web add dsh-builtin-browser
 | [用户指南](docs/user-guide.md) | 安装、两步升级、设置项说明与常见问题 |
 | [工具参数与示例](docs/tool-reference.md) | 全部 `dsh_browser_*` 与 `web_fetch` 参数手册 |
 | [Agent Skill](skills/dsh-builtin-browser/SKILL.md) | 工具选择、页面定位与操作规范 |
-| [兼容性与限制](docs/limitations.md) | 支持的 DSH 版本（`>=0.2.2-rc.3 <0.4.0-alpha.2`）、载体边界与已知限制 |
+| [兼容性与限制](docs/limitations.md) | 支持的 DSH 版本（`>=0.2.2-rc.3 <0.4.0-alpha.4`）、载体边界与已知限制 |
 | [宿主补丁说明](dsh-host-patch/README.md) | Desktop / Tauri 补丁规格与命令行安装、校验、恢复 |
 | [更新日志](CHANGELOG.md) | 历次发版记录与变更说明 |
 | [架构说明](dev-docs/architecture.md) · [开发与测试](dev-docs/development.md) | 内部架构、构建流程与测试套件 |
