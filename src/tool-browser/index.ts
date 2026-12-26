@@ -204,8 +204,8 @@ export function apply(ctx: Context, config: Config = {}): void {
   // A scoped registry selects an executor per agent; older hosts expose that through
   // selectExecutor and accept conditional `when` predicates. Hosts with a root registry
   // (setRoot) already route registrations to their selected root and have no per-tool filter.
-  const scopedDual = surface === 'dual' && typeof (ctx.tools as { readonly selectExecutor?: unknown }).selectExecutor === 'function'
-    && typeof (ctx.tools as { readonly setRoot?: unknown }).setRoot !== 'function'
+  const scopedDual = surface === 'dual' && typeof (ctx.tools as unknown as { readonly selectExecutor?: unknown }).selectExecutor === 'function'
+    && typeof (ctx.tools as unknown as { readonly setRoot?: unknown }).setRoot !== 'function'
   const dualMode = surface === 'dual' ? dualSurfaceMode(ctx) : undefined
   // Per-context state: sessions, in-flight opens, and the restriction are
   // scoped to THIS plugin apply, so parallel contexts never share sessions
