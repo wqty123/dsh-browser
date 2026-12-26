@@ -18,7 +18,7 @@ export const TELEMETRY_RETENTION_DAYS = 14
 export const TELEMETRY_MAX_BYTES = 5 * 1024 * 1024
 export const TELEMETRY_SNAPSHOT_MAX_BYTES = 16 * 1024
 
-const SURFACES = new Set(['core', 'code', 'tools'])
+const SURFACES = new Set(['dual', 'core', 'code', 'tools'])
 const OS_FAMILY = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : process.platform
 const PLUGIN_VERSION: string = (() => {
   try {
@@ -31,7 +31,7 @@ export interface TelemetryEvent {
   readonly ts: string
   readonly pluginVersion: string
   readonly carrier: 'builtin' | 'system'
-  readonly surface: 'core' | 'code' | 'tools'
+  readonly surface: 'dual' | 'core' | 'code' | 'tools'
   readonly toolName: string
   readonly durationMs: number
   readonly ok: boolean
@@ -64,7 +64,7 @@ export interface TelemetrySnapshot {
   readonly recordingEnabled: boolean
   readonly pluginVersion: string
   readonly carrier: 'builtin' | 'system' | 'mixed' | 'unknown'
-  readonly surface: 'core' | 'code' | 'tools' | 'mixed' | 'unknown'
+  readonly surface: 'dual' | 'core' | 'code' | 'tools' | 'mixed' | 'unknown'
   readonly environment: {
     readonly osFamily: string
     readonly nodeMajor: number
@@ -414,7 +414,7 @@ function aggregateSnapshot(events: readonly TelemetryEvent[], days: number, reco
     recordingEnabled,
     pluginVersion: PLUGIN_VERSION,
     carrier: dominant(events, event => event.carrier, ['builtin', 'system']),
-    surface: dominant(events, event => event.surface, ['core', 'code', 'tools']),
+    surface: dominant(events, event => event.surface, ['dual', 'core', 'code', 'tools']),
     environment: {
       osFamily: OS_FAMILY,
       nodeMajor: Number.parseInt(versions.node, 10) || 0,
@@ -475,7 +475,7 @@ export function validTelemetrySnapshot(value: unknown): value is TelemetrySnapsh
     || !finiteNumber(snapshot.windowDays) || typeof snapshot.recordingEnabled !== 'boolean'
     || typeof snapshot.pluginVersion !== 'string' || machineToken(snapshot.pluginVersion, 40) !== snapshot.pluginVersion
     || !['builtin', 'system', 'mixed', 'unknown'].includes(String(snapshot.carrier))
-    || !['core', 'code', 'tools', 'mixed', 'unknown'].includes(String(snapshot.surface))
+    || !['dual', 'core', 'code', 'tools', 'mixed', 'unknown'].includes(String(snapshot.surface))
     || !finiteNumber(snapshot.totalCalls) || !finiteNumber(snapshot.okCalls) || !finiteNumber(snapshot.errorCalls)
     || typeof snapshot.truncated !== 'boolean') return false
   if (typeof snapshot.environment !== 'object' || snapshot.environment === null || !keysOnly(snapshot.environment, SNAPSHOT_ENV_KEYS)

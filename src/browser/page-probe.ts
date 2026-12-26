@@ -32,6 +32,7 @@ import { UNICODE_TEXT_SOURCE } from './unicode-text-source.ts'
 import { fetchScript } from './page-probe-fetch.ts'
 import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
 import { BODY_REDACTION_SOURCE } from './body-redaction.ts'
+import { HUMAN_ACTIVITY_SOURCE, LAYOUT_EPOCH_SOURCE } from './page-probe-activity.ts'
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
 export const PROBE_VERSION = 24
 /** Where the probe keeps itself, and the only global it adds. */
@@ -83,12 +84,12 @@ ${TARGET_RESOLUTION_SOURCE}${UNICODE_TEXT_SOURCE}
     pendingStarts: [],
     lastNetworkAt: Date.now(),
     lastMutationAt: 0,
-    mutationGeneration: 0,
-    human: { generation: 0, kind: '', at: 0 },
+    mutationGeneration: 0, layoutEpoch: Date.now(),
+    human: { generation: 0, kind: '', at: 0, events: [] },
     agentMouseAt: 0,
     agentKeyAt: 0,
   }
-  const cap = (list, item, limit) => { list.push(item); if (list.length > limit) list.splice(0, list.length - limit) }
+${LAYOUT_EPOCH_SOURCE}  const cap = (list, item, limit) => { list.push(item); if (list.length > limit) list.splice(0, list.length - limit) }
   const asText = (value) => {
     try { return typeof value === 'string' ? value : JSON.stringify(value) } catch (error) { return String(value) }
   }
@@ -136,7 +137,7 @@ ${BODY_REDACTION_SOURCE}
         } catch (error) { /* body capture is optional evidence */ }
       })()
     } catch (error) { /* a locked/consumed response still has metadata */ } }
-  const humanEvent = (event) => {
+${HUMAN_ACTIVITY_SOURCE}  const humanEvent = (event) => {
     if (!event || event.isTrusted !== true) return
     // CDP Input.* is trusted too. Carrier actions mark the probe immediately before dispatch;
     // without this short suppression window every agent click/type would look like the human.
@@ -154,7 +155,7 @@ ${BODY_REDACTION_SOURCE}
     if ((type === 'scroll' && (mouseMs < 300 || keyMs < 1500)) || (mouseEvent && type !== 'scroll' && mouseMs < 300) || (keyEvent && keyMs < 300) || mouseCascade || keyCascade) return
     state.human.generation += 1
     state.human.kind = String(event.type || 'input')
-    state.human.at = Date.now()
+    state.human.at = Date.now(); recordHumanActivityShape(event, type, target)
   }
   const humanTypes = ['click', 'keydown', 'input', 'change', 'wheel', 'scroll']
   const humanDocs = []
@@ -250,7 +251,7 @@ ${BODY_REDACTION_SOURCE}
     }
     const observer = new MutationObserver((mutations) => {
       if (!mutations.some(relevantMutation)) return
-      state.lastMutationAt = Date.now(); state.mutationGeneration += 1; scanHumanDocuments(); scanMutationRoots()
+      state.lastMutationAt = Date.now(); state.mutationGeneration += 1; bumpLayoutEpoch(); scanHumanDocuments(); scanMutationRoots()
     })
     const observedRoots = []
     const rootIds = new WeakMap()
@@ -268,7 +269,7 @@ ${BODY_REDACTION_SOURCE}
       const signature = roots.map(idForRoot).join('.')
       if (rootSignature !== '' && signature !== rootSignature) {
         state.lastMutationAt = Date.now()
-        state.mutationGeneration += 1
+        state.mutationGeneration += 1; bumpLayoutEpoch()
       }
       rootSignature = signature
       const active = new Set(roots)
@@ -501,7 +502,7 @@ ${BODY_REDACTION_SOURCE}
 
   state.scanRoots = function () {
     scanMutationRoots()
-    return { lastMutationAt: Number(state.lastMutationAt) || 0, mutationGeneration: Number(state.mutationGeneration) || 0 }
+    return { lastMutationAt: Number(state.lastMutationAt) || 0, mutationGeneration: Number(state.mutationGeneration) || 0, layoutEpoch: Number(state.layoutEpoch) || 0, humanGeneration: state.human.generation, humanEvents: state.human.events.slice(-12) }
   }
 
   state.summary = function () {
@@ -529,11 +530,10 @@ ${BODY_REDACTION_SOURCE}
       winWidth: Math.round(globalThis.outerWidth || 0),
       winHeight: Math.round(globalThis.outerHeight || 0),
       probeStartedAt: Number(state.startedAt) || 0,
-      lastMutationAt: Number(state.lastMutationAt) || 0,
-      mutationGeneration: Number(state.mutationGeneration) || 0,
+      lastMutationAt: Number(state.lastMutationAt) || 0, mutationGeneration: Number(state.mutationGeneration) || 0, layoutEpoch: Number(state.layoutEpoch) || 0,
       humanGeneration: state.human.generation,
       humanKind: state.human.kind,
-      humanMs: state.human.at > 0 ? Date.now() - state.human.at : 0,
+      humanMs: state.human.at > 0 ? Date.now() - state.human.at : 0, humanEvents: state.human.events.slice(-12),
       selection: short(globalThis.getSelection ? String(globalThis.getSelection()) : '', 120),
       text: short(String(body || '').replace(/\\s+/g, ' ').trim(), 400),
     }
