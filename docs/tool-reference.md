@@ -16,7 +16,7 @@ The browser tool catalog follows; a default installation does not expose every t
 
 | Configuration / mode | Behavior |
 | --- | --- |
-| `surface: dual` (default) | Minimal 2.0 surface chosen by `ptcRuntimeActive()`. Standard mode: `dsh_browser_code` plus the non-REPL shells open, screenshot, web_fetch and request_takeover. PTC mode: the seven flat primitives open, tabs, snapshot, do (act), web_fetch (fetch), screenshot and request_takeover, plus `dsh_browser_code` as the raw-CDP escape hatch; the code tool never steps aside. |
+| `surface: dual` (default) | Minimal 2.0 surface chosen by `ptcRuntimeActive()`. Standard mode: `dsh_browser_code` plus the non-REPL shells open, screenshot, web_fetch and request_takeover. PTC mode: the seven flat primitives open, tabs, snapshot, do (act), web_fetch (fetch), screenshot and request_takeover, plus `dsh_browser_code` as the raw-CDP escape hatch; the code tool never steps aside.  On dual, other tools including `dsh_browser_reference_capture` and `dsh_browser_handoff` are not top-level: reach them inside `dsh_browser_code` via `tools.dsh_browser_reference_capture({...})` or `refs.capture({...})`. `dsh_browser_load_tools` is a legacy grouped-core tool. |
 | `surface: core` | Legacy grouped core: common tools are immediately available; `dsh_browser_load_tools` expands the list on demand, and `dsh_browser_code` is also provided. |
 | `surface: code` | Exposes only `dsh_browser_code` and takeover tools; the code tool is retained under PTC as well. |
 | `surface: tools` | Registers all single-action tools at once and does not use the plugin code tool. |
@@ -126,6 +126,8 @@ Reference data is stored in `$DSH_HOME/dsh-builtin-browser-host/references.jsonl
 | `reference/asset?key=&encoding=` | GET | Real image bytes (`base64` form returns JSON), used for card thumbnails and model image blocks |
 | `reference/status` | GET | Diagnostics: which session this process recognizes, how many pages sidebar scan found, last failure reason |
 
+The JSON diagnostics endpoints are `/dsh-builtin-browser/runtime-status`, `/dsh-builtin-browser/bridge-status` and `/dsh-builtin-browser/reference/status`; `/dsh-builtin-browser/status` is not a route.
+
 Sidebar selection interaction here is separate from browser-extension connection settings; when an external browser is explicitly selected, actual tool capability depends on the carrier.
 
 ## Start-page shortcuts
@@ -173,7 +175,7 @@ Corresponding HTTP API (writes likewise require same-origin and direct loopback)
 
 | Tool | Parameters | Output | Guard | Notes |
 | --- | --- | --- | --- | --- |
-| `dsh_browser_screenshot` | `fullPage?`, `savePath?`, `format?` (png/jpeg), `quality?`, `maxWidth?`, `maxHeight?` | `{ dataUrl, path?, width?, height? }` | – | PNG by default; carriers without JPEG support may return PNG. Full-page screenshots depend on the compositing environment. `savePath` follows download-directory restrictions and never overwrites existing files. |
+| `dsh_browser_screenshot` | `fullPage?`, `savePath?`, `format?` (png/jpeg), `quality?`, `maxWidth?`, `maxHeight?` | `{ dataUrl, path?, width?, height?, viewportWidth?, viewportHeight?, coordinateScale? }` | – | PNG by default; carriers without JPEG support may return PNG. Full-page screenshots depend on the compositing environment. `savePath` follows download-directory restrictions and never overwrites existing files.  `width`/`height` are bitmap pixels. When the capture is capped (max 1280x960), compare them with `viewportWidth`/`viewportHeight` (CSS pixels) and multiply screenshot pixel coordinates by `coordinateScale.x`/`.y` for `dsh_browser_click` x/y. Annotated element x/y values are already CSS coordinates. |
 
 ## Common combinations
 

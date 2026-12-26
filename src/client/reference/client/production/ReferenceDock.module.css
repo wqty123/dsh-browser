@@ -8,6 +8,20 @@
      inside the composer instead of forcing the card wider. */
   min-width: 0;
   max-width: 100%;
+  /* The dock slot (conversation.input.dock) is a sibling of the input card in the
+     full-width composerStack, not inside the card's centered max-width. Match the
+     card's own host geometry so this row stays directly above it and aligned with
+     its left edge at every window width and sidebar toggle. No pixel offsets. */
+  align-self: center;
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--dsh-composer-side-clearance, 16px));
+  max-width: var(--dsh-composer-card-max-width, 912px);
+  /* composerStack's 6px gap plus this 2px leaves the intended 8px gap. */
+  margin: 0 auto 2px;
+  /* The composerSeat fades in over its first 36px; without its own background the transcript
+     table remains visible through this now-in-flow row. Paint the same base behind the rail. */
+  background: var(--dsw-alias-bg-base);
+  border-radius: var(--dsw-radius-md);
 }
 .dock:empty { display: none; }
 .rail {
@@ -18,7 +32,7 @@
   min-width: 0;
   /* Separate row: the capsules previously covered the input placeholder text. */
   width: 100%;
-  margin: 0 0 4px;
+  margin: 0;
 }
 .rail[data-pending='yes'] .chip { opacity: 0.72; }
 .sentRail { display: inline-flex; max-width: 100%; vertical-align: middle; margin: 0 2px; }

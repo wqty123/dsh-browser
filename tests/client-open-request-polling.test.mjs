@@ -164,3 +164,28 @@ test('open-request polling pauses while hidden and catches up on visibility', as
   await flush()
   assert.equal(requests, 2, 'visibility returns trigger an immediate catch-up poll')
 })
+
+test('an open for an off-screen conversation claims it instead of waiting for the 20s sidebar timeout', async t => {
+  const timers = fakeTimers()
+  const doc = fakeDocument()
+  const sessions = sidebar('session-a')
+  const claimed = [], opened = []
+  const uiWorkspace = { openSession(id) { claimed.push(id); sessions.set('session-b') } }
+  const fetch = url => Promise.resolve({
+    ok: true, status: 200,
+    json: async () => ({
+      surface: 'panel',
+      open: { url: 'https://offscreen.example/', at: 100, owner: 'session-b' },
+    }),
+  })
+  const mounted = await mount({ fetch, render: false, document: doc.document, timers, sidebarRight: sessions.service, uiWorkspace })
+  t.after(() => mounted.dispose())
+  mounted.panel.openPanel = (...args) => { opened.push(args) }
+  timers.tickIntervals()
+  await flush()
+  assert.deepEqual(claimed, ['session-b'], 'the window switches to the conversation that owns the open request')
+  assert.deepEqual(opened, [], 'nothing is placed until that conversation is on screen')
+  doc.dispatch('visibilitychange')
+  await flush()
+  assert.deepEqual(opened, [['session-b', 'https://offscreen.example/']], 'the next poll places the pending page normally')
+})

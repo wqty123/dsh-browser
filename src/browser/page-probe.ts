@@ -34,7 +34,7 @@ import { NETWORK_INSTRUMENTATION_SOURCE } from './probe-network.ts'
 import { BODY_REDACTION_SOURCE } from './body-redaction.ts'
 import { HUMAN_ACTIVITY_SOURCE, LAYOUT_EPOCH_SOURCE } from './page-probe-activity.ts'
 /** Bumped when the probe's shape changes; an older probe is replaced rather than trusted. */
-export const PROBE_VERSION = 24
+export const PROBE_VERSION = 25
 /** Where the probe keeps itself, and the only global it adds. */
 const PROBE_KEY = '__dshProbe'
 /**

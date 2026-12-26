@@ -155,8 +155,8 @@ export function interactionTools(scope: ToolScope): ToolDefinition[] {
         },
         description: 'Element to click, preferably as a ref from the latest snapshot/a11y/find; css/text/xpath are explicit fallbacks.',
       },
-      x: { type: 'number', description: 'Viewport x coordinate (CSS px), taken from a dsh_browser_screenshot read by a vision model. Prefer a ref or role target — it works without image input.' },
-      y: { type: 'number', description: 'Viewport y coordinate (CSS px), taken from the same screenshot as x.' },
+      x: { type: 'number', description: 'Viewport x coordinate in CSS pixels (what the page uses). If measured from a screenshot bitmap, convert screenshot pixels with the dsh_browser_screenshot coordinateScale.x; annotated element x/y are already CSS pixels. Prefer a ref or role target.' },
+      y: { type: 'number', description: 'Viewport y coordinate in CSS pixels, from the same observation as x (convert screenshot bitmap y with coordinateScale.y).' },
       layoutEpoch: { type: 'number', description: 'Optional layoutEpoch printed by the latest dsh_browser_snapshot. When supplied, resize, scroll or reflow since that snapshot makes a coordinate click fail closed instead of landing on stale coordinates.' },
     },
     output: {

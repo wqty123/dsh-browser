@@ -352,6 +352,9 @@ export interface BrowserScreenshotResult {
    * also what an unscaled capture reports. */
   readonly width?: number
   readonly height?: number
+  /** CSS-pixel size of the viewport the capture came from, when measured. */
+  readonly viewportWidth?: number
+  readonly viewportHeight?: number
   /** File path the capture was also saved to, when the request asked for it. */
   readonly path?: string
 }

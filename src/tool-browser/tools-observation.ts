@@ -569,6 +569,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           },
           width: { type: 'number', description: 'Pixel width of the returned image, when the capture was measured (present with maxWidth/maxHeight).' },
           height: { type: 'number', description: 'Pixel height of the returned image, when the capture was measured.' },
+          viewportWidth: { type: 'number', description: 'CSS-pixel width of the layout viewport the screenshot came from, when measured.' },
+          viewportHeight: { type: 'number', description: 'CSS-pixel height of that viewport.' },
+          coordinateScale: {
+            type: 'object', additionalProperties: false,
+            description: 'Multiply screenshot bitmap pixel coordinates by x and y to get the viewport CSS coordinates dsh_browser_click takes.',
+            properties: { x: { type: 'number', required: true }, y: { type: 'number', required: true } },
+          },
           path: { type: 'string', description: 'The file path the screenshot was saved to, when savePath was given.' },
           elements: {
             type: 'array',
@@ -587,7 +594,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         },
       },
       render: (_args, value) => [
-        { type: 'text', text: [`Screenshot captured (${Math.round(value.bytes / 1024)} KiB${value.width !== undefined && value.height !== undefined ? `, ${value.width}x${value.height}` : ''})${value.path !== undefined ? ` saved to ${value.path}` : ''}.`, ...value.elements === undefined ? [] : [`${value.elements.length} annotated element(s):`, ...annotationLines(value.elements as ScreenshotAnnotation[])]].join('\n') },
+        { type: 'text', text: [`Screenshot captured (${Math.round(value.bytes / 1024)} KiB${value.width !== undefined && value.height !== undefined ? `, ${value.width}x${value.height}` : ''})${value.path !== undefined ? ` saved to ${value.path}` : ''}.`, ...value.coordinateScale === undefined ? [] : [`Image is ${String(value.width)}x${String(value.height)} bitmap pixels for a ${String(value.viewportWidth)}x${String(value.viewportHeight)} CSS viewport. Multiply screenshot pixel coordinates by ${value.coordinateScale.x} (x) and ${value.coordinateScale.y} (y) for click x/y; annotated element x/y values are already CSS coordinates.`], ...value.elements === undefined ? [] : [`${value.elements.length} annotated element(s):`, ...annotationLines(value.elements as ScreenshotAnnotation[])]].join('\n') },
         ...value.attachment === undefined ? [] : [{ type: 'image' as const, attachment: value.attachment as ImageBlock['attachment'] }],
       ],
     },
@@ -617,6 +624,12 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }, exec.signal).finally(() => elements !== undefined ? clearAnnotations(browser, session) : undefined)
       exec.signal?.throwIfAborted()
       const image = screenshotBytes(shot.dataUrl)
+      const viewportWidth = shot.viewportWidth
+      const viewportHeight = shot.viewportHeight
+      const coordinateScale = args.fullPage !== true && viewportWidth !== undefined && viewportHeight !== undefined
+        && typeof shot.width === 'number' && shot.width > 0 && typeof shot.height === 'number' && shot.height > 0
+        ? { x: Math.round((viewportWidth / shot.width) * 10_000) / 10_000, y: Math.round((viewportHeight / shot.height) * 10_000) / 10_000 }
+        : undefined
       const attachment = vision ? await saveScreenshotImage(ctx, image, maxWidth, maxHeight) : undefined
       exec.signal?.throwIfAborted()
       return {
@@ -625,6 +638,9 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...shot.path !== undefined ? { path: shot.path } : {},
         ...shot.width !== undefined ? { width: shot.width } : {},
         ...shot.height !== undefined ? { height: shot.height } : {},
+        ...viewportWidth !== undefined ? { viewportWidth } : {},
+        ...viewportHeight !== undefined ? { viewportHeight } : {},
+        ...coordinateScale === undefined ? {} : { coordinateScale },
         ...elements !== undefined ? { elements: elements.map(row => ({ ...row })) } : {},
       }
     },

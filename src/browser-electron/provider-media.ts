@@ -590,6 +590,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
     const { handle } = this.activeTab(s)
     signal?.throwIfAborted()
     const format = request?.format ?? 'png'
+    let viewport: { width: number; height: number } | undefined
     // Native capturePage path (self-hosted): CDP Page.captureScreenshot can
     // hang indefinitely on a view once another (hidden) WebContentsView exists
     // in the window; capturePage is fast for visible views and resolves
@@ -625,17 +626,18 @@ export abstract class ProviderMedia extends ProviderInteraction {
       // 231×960 image while the page itself was 1254×707 (issue #140). A capture whose aspect ratio
       // disagrees with the page's layout viewport was taken from another surface, so it is replaced
       // by a CDP clip of the viewport below instead of being handed to the caller.
-      const nativeShape = await this.captureMatchesViewport(handle, shot.width, shot.height)
-      if (nativeShape) return this.saveScreenshot(
+      const nativeCapture = await this.captureMatchesViewport(handle, shot.width, shot.height)
+      if (nativeCapture.matches) return this.saveScreenshot(
         shot.base64,
         request?.savePath,
         shot.mime ?? 'image/png',
         // The child measured these after applying any downscale, and they describe the image
         // the caller receives. Without them this path — the default self-hosted one — could
         // never answer the width/height its own tool schema declares.
-        shot.width !== undefined && shot.height !== undefined
-          ? { width: shot.width, height: shot.height }
-          : undefined,
+        {
+          ...shot.width !== undefined && shot.height !== undefined ? { width: shot.width, height: shot.height } : {},
+          ...nativeCapture.viewport === undefined ? {} : { viewportWidth: nativeCapture.viewport.width, viewportHeight: nativeCapture.viewport.height },
+        },
       )
     }
     // Fallback: a handle without a native capture() (the sidebar, or an installed Chrome
@@ -677,6 +679,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
       const metrics = await withTimeout(handle.sendCommand('Page.getLayoutMetrics', {}), timeoutMs, signal, `browser: screenshot timed out after ${timeoutMs}ms`)
       const size = layoutSize(metrics as Record<string, unknown>)
       if (size !== undefined && size.viewportWidth > 0 && size.viewportHeight > 0) {
+        viewport = { width: size.viewportWidth, height: size.viewportHeight }
         const zoom = layoutCssZoom(metrics as Record<string, unknown>)
         params.clip = { x: 0, y: 0, width: size.viewportWidth * zoom, height: size.viewportHeight * zoom, scale: 1 }
         params.fromSurface = true
@@ -703,6 +706,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
       )
       const size = layoutSize(metrics)
       if (size !== undefined) {
+        viewport = { width: size.viewportWidth, height: size.viewportHeight }
         const width = request.fullPage === true ? size.width : size.viewportWidth
         const height = request.fullPage === true ? size.height : size.viewportHeight
         // `maxWidth`/`maxHeight` bound the bitmap the caller receives, and Chromium writes
@@ -747,7 +751,10 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // hardcoding the PNG mime announced a JPEG body as a PNG — the data URL then carried a
     // mislabelled image, and a caller that decodes by mime wrote the wrong file.
     const mime = params.format === 'jpeg' ? 'image/jpeg' : 'image/png'
-    return this.saveScreenshot(data, request?.savePath, mime, rendered)
+    return this.saveScreenshot(data, request?.savePath, mime, {
+      ...(rendered ?? {}),
+      ...viewport === undefined ? {} : { viewportWidth: viewport.width, viewportHeight: viewport.height },
+    })
   }
 
   /**
@@ -762,15 +769,18 @@ export abstract class ProviderMedia extends ProviderInteraction {
     handle: { sendCommand(method: string, params: Record<string, unknown>, options?: { present?: boolean }): Promise<unknown> },
     width: number | undefined,
     height: number | undefined,
-  ): Promise<boolean> {
-    if (width === undefined || height === undefined || width <= 0 || height <= 0) return true
+  ): Promise<{ readonly matches: boolean; readonly viewport?: { readonly width: number; readonly height: number } }> {
+    if (width === undefined || height === undefined || width <= 0 || height <= 0) return { matches: true }
     try {
       const size = layoutSize(await handle.sendCommand('Page.getLayoutMetrics', {}) as Record<string, unknown>)
-      if (size === undefined || size.viewportWidth <= 0 || size.viewportHeight <= 0) return true
+      if (size === undefined || size.viewportWidth <= 0 || size.viewportHeight <= 0) return { matches: true }
       const captured = width / height
       const viewport = size.viewportWidth / size.viewportHeight
-      return Math.abs(captured - viewport) / viewport <= 0.05
-    } catch { return true }
+      return {
+        matches: Math.abs(captured - viewport) / viewport <= 0.05,
+        viewport: { width: size.viewportWidth, height: size.viewportHeight },
+      }
+    } catch { return { matches: true } }
   }
 
   /**
@@ -784,8 +794,8 @@ export abstract class ProviderMedia extends ProviderInteraction {
     base64: string,
     savePath: string | undefined,
     mime: string,
-    rendered?: { width: number; height: number },
-  ): { dataUrl: string; path?: string; width?: number; height?: number } {
+    rendered?: { readonly width?: number; readonly height?: number; readonly viewportWidth?: number; readonly viewportHeight?: number },
+  ): { dataUrl: string; path?: string; width?: number; height?: number; viewportWidth?: number; viewportHeight?: number } {
     if (savePath !== undefined) {
       // Admission failures propagate unchanged: they describe the caller's
       // path, not a disk problem.

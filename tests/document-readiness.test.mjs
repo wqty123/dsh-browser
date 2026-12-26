@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { documentReady, mainDocument } from '../lib/browser-electron/document-readiness.js'
+import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
+import { makeHost } from './helpers/provider-host.mjs'
 
 const frame = { id: 'main', loaderId: 'document-one', url: 'https://example.com/' }
 
@@ -68,4 +70,36 @@ test('missing execution contexts and evaluation exceptions fail explicitly', asy
   failed.sendCommand = (method, params, options) => method === 'Runtime.evaluate'
     ? { exceptionDetails: { text: 'execution context destroyed' } } : send(method, params, options)
   await assert.rejects(documentReady(failed, frame), { code: 'BROWSER_DOCUMENT_UNACKNOWLEDGED' })
+})
+
+test('a caller deadline reaches every readiness command instead of the bridge 15s fallback', async () => {
+  const deadlines = []
+  const bounded = { async sendCommand(method, params, options) {
+    deadlines.push([method, options?.deadline])
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: 42 }
+    if (method === 'Runtime.evaluate') return { result: { value: 'complete' } }
+    if (method === 'Page.getFrameTree') return { frameTree: { frame } }
+    throw new Error(method)
+  } }
+  const deadline = Date.now() + 28_000
+  assert.equal(await documentReady(bounded, frame, undefined, 0, deadline), true)
+  assert.deepEqual(deadlines.map(([method]) => method).sort(), ['Page.createIsolatedWorld', 'Page.getFrameTree', 'Runtime.evaluate'])
+  assert.ok(deadlines.every(([, value]) => value === deadline), 'all three commands carry the operation deadline')
+})
+
+test('an initial navigation supplies the operation deadline to all readiness commands', async () => {
+  const seen = []
+  const host = makeHost({ command(method, params, options) {
+    const readiness = method === 'Page.getFrameTree' || method === 'Page.createIsolatedWorld'
+      || (method === 'Runtime.evaluate' && String(params?.expression ?? '').includes('readyState'))
+    if (readiness) seen.push([method, options?.deadline])
+    return undefined
+  } })
+  const provider = new ElectronBrowserProvider(host)
+  const session = await provider.open()
+  seen.length = 0
+  await provider.openUrl(session, { url: 'https://deadline.example/' })
+  assert.ok(seen.length >= 4, 'frame tree, isolated world and readiness evaluate all ran')
+  for (const [method, deadline] of seen) assert.equal(typeof deadline, 'number', `${method} carries the navigation deadline`)
+  provider.dispose()
 })
