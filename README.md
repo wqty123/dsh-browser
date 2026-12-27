@@ -136,7 +136,7 @@ Supported Desktop builds (`0.2.2-rc.3` / `rc.5`, `0.2.3-alpha.3` / `alpha.4`, `0
 | [User Guide](docs/user-guide.md) | Installation, two-step upgrades, settings walkthrough, and troubleshooting |
 | [Tool Reference](docs/tool-reference.md) | Complete `dsh_browser_*` and `web_fetch` parameters and examples |
 | [Agent Skill](skills/dsh-builtin-browser/SKILL.md) | Tool selection, ref-first targeting, and step-by-step agent playbook |
-| [Compatibility & Limitations](docs/limitations.md) | Supported DSH versions (`>=0.2.2-rc.3 <0.4.0-alpha.2`), carrier boundaries, and known caveats |
+| [Compatibility & Limitations](docs/limitations.md) | Supported DSH versions (`>=0.2.2-rc.3 <0.4.0-rc.2`), carrier boundaries, and known caveats |
 | [Host Patch Guide](dsh-host-patch/README.md) | Desktop & Tauri patch specs, CLI install/verify/restore commands |
 | [Changelog](CHANGELOG.md) | Release history and migration notes |
 | [Architecture](dev-docs/architecture.md) · [Development](dev-docs/development.md) | Internal design, build pipeline, and test suite |
