@@ -37,6 +37,7 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_HANDLE_STALE', 'handle-stale', 'compat.error.handleStale', 'retry'),
   entry('BROWSER_SESSION_UNKNOWN', 'session-unknown', 'compat.error.sessionUnknown', 'retry'),
   entry('BROWSER_TAB_UNKNOWN', 'tab-unknown', 'compat.error.tabUnknown', 'retry'),
+  entry('BROWSER_TAB_UNSUPPORTED', 'tab-unsupported', 'compat.error.tabUnsupported', 'choose-chrome'),
   entry('BROWSER_A11Y_FAILED', 'a11y-failed', 'compat.error.a11yFailed', 'retry'),
   entry('BROWSER_A11Y_TIMEOUT', 'a11y-timeout', 'compat.error.a11yTimeout', 'retry'),
   entry('BROWSER_AUTH_SCOPE_UNKNOWN', 'auth-scope-unknown', 'compat.error.authScopeUnknown', 'retry'),

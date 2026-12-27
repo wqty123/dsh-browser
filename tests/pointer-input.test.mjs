@@ -191,12 +191,14 @@ test('click settles cursor paint before mouseMoved/mousePressed/mouseReleased an
   assert.match(locateExpr, /frameElement/, 'click converts same-origin iframe rects to top-viewport coordinates')
 })
 
-test('a submit control uses native activation without a second pointer click', async () => {
-  const check = await recordingProvider(undefined, async () => ({ ok: true, x: 54, y: 653, submit: true }))
+test('click presents the active view before locating so a just-shown tab cannot move after measurement', async () => {
+  let check
+  check = await recordingProvider(undefined, async () => check.presentations.length === 0
+    ? { ok: true, x: 1, y: 1, __point: { x: 1, y: 1 } }
+    : { ok: true, x: 54, y: 653, __point: { x: 54, y: 653 } })
   await check.provider.click(check.session, { target: { by: 'text', value: 'Submit order' } })
-  assert.deepEqual(check.mouse(), [], 'submit activation does not double-click the page')
-  assert.equal(check.commands.filter(command => String(command.params?.expression).includes('scrollIntoView')).length, 1)
-  assert.ok(check.provider.operationJournal.entries(check.session).some(entry => entry.action === 'click' && entry.ok === true))
+  assert.equal(check.presentations.length, 1)
+  assert.deepEqual(check.mouse().slice(0, 3).map(event => [event.x, event.y]), [[54, 653], [54, 653], [54, 653]])
 })
 test('a target whose center is outside the viewport reports not_visible instead of clicking', async () => {
   const target = {
@@ -229,5 +231,5 @@ test('a target whose center is outside the viewport reports not_visible instead 
     },
   )
   assert.deepEqual(check.mouse(), [], 'no native input is dispatched outside the viewport')
-  assert.deepEqual(check.presentations, [], 'the click fails before presenting the view')
+  assert.deepEqual(check.presentations, [{ quiet: true }], 'the view is presented before the target is measured')
 })

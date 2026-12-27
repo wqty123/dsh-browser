@@ -349,9 +349,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
     signal?: AbortSignal,
   ): Promise<void> {
     const s = this.session(session)
-    // The locate view can change while waiting; dispatch below re-reads the live one.
-    const locateHandle = this.activeTab(s).handle
     signal?.throwIfAborted()
+    // Present before locating: selecting a tab (especially a newly opened one) can resize or
+    // rescroll its view. A coordinate measured before that selection is stale by the time the
+    // pointer lands, while Chromium still answers dispatched=true. Present first, then locate
+    // and hit-test in the exact viewport the pointer will use.
+    const handle = await this.present(s, signal)
+    const locateHandle = handle
     let x = 0
     let y = 0
     if ('target' in request) {
@@ -446,18 +450,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
           const hitName = hit.tagName + (hit.id ? '#' + hit.id : '') + (hit.className && typeof hit.className === 'string' ? '.' + hit.className.trim().split(/\s+/)[0] : '')
           return { ok: false, error: 'covered: ' + hitName + ' receives the click at the target center; dismiss the overlay or choose the visible control', errorClass: 'covered' }
         }
-        // Chromium/Electron can acknowledge the pointer press/release for a submit control
-        // without running an implicit form submission when the sidebar view was just switched.
-        // Use the element's native activation step for submit controls (the same path input
-        // submit:true uses) so a confirmed hit is not reported as dispatched while nothing happens.
-        const tagName = String(el.tagName || '').toLowerCase()
-        const type = String(el.getAttribute('type') || '').toLowerCase()
-        const submitControl = (tagName === 'button' && (type === '' || type === 'submit'))
-          || (tagName === 'input' && (type === 'submit' || type === 'image'))
-        if (submitControl && typeof el.click === 'function') {
-          el.click()
-          return { ok: true, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), submit: true }
-        }
         return { ok: true, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
       `
       const script = this.buildTargetScript(request.target, locateMs, body)
@@ -465,12 +457,6 @@ export abstract class ProviderInteraction extends ProviderObservation {
       const out = await this.runTargetScript(this.activeTab(s), script, locateMs, signal, 'BROWSER_CLICK_FAILED', 'browser: click')
       x = Number(out.x)
       y = Number(out.y)
-      if (out.submit === true) {
-        // el.click() already ran the native submit activation. Do not send a second pointer
-        // click: that would submit the form twice if the pointer path also reached the page.
-        this.record(s, 'click', { target: request.target }, true)
-        return
-      }
       if (request.target.frameTargetId !== undefined) {
         const tab = this.activeTab(s)
         await assertCdpFrameClickUncovered(this.frameInputHost(), tab, request.target.frameTargetId, x, y)
@@ -489,10 +475,8 @@ export abstract class ProviderInteraction extends ProviderObservation {
       x = request.x
       y = request.y
     }
-    // Input.* requires a current display surface; present returns the handle receiving input after any renderer replacement.
-    const handle = await this.present(s, signal)
     // Refuse cross-tab dispatch: Chromium can report success even when coordinates belong to another page.
-    if ('target' in request) this.assertSameView(session, locateHandle, handle)
+    if ('target' in request) this.assertSameView(session, locateHandle, this.activeTab(s).handle)
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
       await this.markAgentInput(handle, 'mouse', signal)

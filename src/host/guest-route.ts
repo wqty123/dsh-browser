@@ -873,12 +873,19 @@ export async function handleGuest(
     const xmlDocument = /^application\/xhtml\+xml(?:;|$)/iu.test(type)
     const redirect = upstream.status >= 300 && upstream.status < 400
     const rewriteCandidate = !subRequest && htmlDocument && !redirect && REWRITABLE.test(type)
-    const navigationDocument = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
-    // A form can POST to a JSON/text endpoint. Without the guest runtime that document can never
-    // report its document identity, so every later read fails with 'source iframe document is not
-    // ready'. Keep non-HTML navigation bodies readable in a small shell so normal navigation
-    // and form submission use the same runtime/document/identity path as HTML pages.
-    const plainNavigation = !subRequest && !htmlDocument && !redirect && navigationDocument && REWRITABLE.test(type)
+    // A form can POST to JSON/text; wrap it in a small HTML shell so the guest runtime reports its document identity.
+    const plainNavigation = !subRequest && !htmlDocument && !redirect && REWRITABLE.test(type)
+      && (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
+    // Capture before writeHead: oversized responses stay an unmodified passthrough, not wrapped HTML.
+    if (plainNavigation) {
+      upstreamCapture ??= await captureBody(upstream, MAX_REWRITE_BYTES, response)
+      if (upstreamCapture.oversized) {
+        out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, sniffMs }))
+        writeHead(upstream.status, Object.fromEntries(out))
+        await pipeCapturedBody(upstreamCapture, response)
+        return
+      }
+    }
     if (!rewriteCandidate && !plainNavigation) {
       upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
       out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, sniffMs }))
@@ -900,6 +907,7 @@ export async function handleGuest(
       ? `<script${attribute}><![CDATA[${content.replaceAll(']]>', ']]]]><![CDATA[>')}]]></script>`
       : `<script${attribute}>${content}</script>`
     const unwrapScript = (tag: string): string => tag.replace(/^<script\b[^>]*>/iu, '').replace(/<\/script>\s*$/iu, '')
+    const navigationDocument = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
     const documentId = navigationDocument ? registerGuestDocument(target.href) : ''
     const runtime = script(guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken, documentId), ' data-dsh-guest-runtime="1"')
     const overlay = xmlDocument ? script(unwrapScript(overlayScript)) : overlayScript
@@ -916,14 +924,7 @@ export async function handleGuest(
     // Documents of any size stream through the rewriter: sniffed bytes go first, the live reader
     // follows, and byte one leaves as soon as the (small) classification window is in.
     if (plainNavigation) {
-      upstreamCapture ??= await captureBody(upstream, MAX_REWRITE_BYTES, response)
-      if (upstreamCapture.oversized) {
-        out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, sniffMs }))
-        writeHead(upstream.status, Object.fromEntries(out))
-        await pipeCapturedBody(upstreamCapture, response)
-        return
-      }
-      const wrapped = plainNavigationDocument(Buffer.concat(upstreamCapture.chunks), type, target.pathname === '' ? target.href : target.pathname)
+      const wrapped = plainNavigationDocument(Buffer.concat(upstreamCapture!.chunks), type, target.pathname === '' ? target.href : target.pathname)
       upstreamCapture = { chunks: [Buffer.from(wrapped, 'utf8')], oversized: false }
     }
     upstreamCapture ??= { chunks: [], oversized: true, reader: upstream.body.getReader() }

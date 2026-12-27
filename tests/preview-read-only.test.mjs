@@ -80,7 +80,8 @@ test('an ordinary tool command still presents', async () => {
   host.sent.length = 0
   await provider.screenshot(session)
   const tool = host.sent.find(entry => entry.method === 'Page.captureScreenshot')
-  assert.equal(tool.options, undefined, 'a screenshot the agent asked for is not read-only')
+  assert.notEqual(tool.options?.present, false, 'a screenshot the agent asked for is not explicitly non-presenting')
+  assert.equal(typeof tool.options?.deadline, 'number', 'the screenshot carries the operation deadline')
 })
 
 /** A fake bridge that records every op and answers `list` from `answers.sidebar`. */
