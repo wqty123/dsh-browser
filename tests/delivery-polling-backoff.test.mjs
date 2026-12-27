@@ -118,3 +118,25 @@ test('delivery polling backs off on empty responses, resets on work, pauses hidd
   poller.dispose()
   assert.equal(scheduler.active, 0, 'dispose clears the interval')
 })
+
+test('a hidden delivery poller does not poll for a session switch until it becomes visible again', async t => {
+  let hidden = true
+  let session = 'session-a'
+  const calls = []
+  const scheduler = manualScheduler()
+  const poller = createDeliveryPoller({
+    http: { deliveries: async sessionId => { calls.push(sessionId); return { ok: true, sequence: 0, deliveries: [] } } },
+    scheduler, intervalMs: 1000, isHidden: () => hidden, getSessionId: () => session, getSince: () => 0, onCycle: () => {},
+  })
+  t.after(() => poller.dispose())
+  poller.start()
+  await flush()
+  assert.equal(calls.length, 0, 'starting hidden schedules nothing until visible')
+  session = 'session-b'
+  poller.setSession('session-b')
+  await flush()
+  assert.deepEqual(calls, [], 'a hidden session switch must not break the visibility pause')
+  hidden = false
+  await poller.pollOnce()
+  assert.deepEqual(calls, ['session-b'], 'the visibility wake fetches the new session immediately')
+})
