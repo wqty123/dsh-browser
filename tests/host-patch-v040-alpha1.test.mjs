@@ -89,6 +89,7 @@ test('0.4.0-alpha.1 is an exact-version boundary and every older supported spec 
   // alpha.2/alpha.3 have runtime CI lanes, but no Desktop host-patch fixture until official installers exist.
   assert.equal(status('0.4.0-alpha.2').status, 'unsupported version', 'alpha.2 has no Desktop host-patch spec yet')
   assert.equal(status('0.4.0-alpha.3').status, 'unsupported version', 'alpha.3 has no Desktop host-patch spec yet')
+  assert.equal(status('0.4.0-rc.1').status, 'anchors mismatch', 'rc.1 has its own exact Desktop host-patch spec')
   assert.equal(status('0.4.0').status, 'unsupported version', 'stable 0.4.0 is not silently claimed')
   for (const version of ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5']) {
     assert.equal(status(version).status, 'anchors mismatch', `${version} keeps its exact spec`)
