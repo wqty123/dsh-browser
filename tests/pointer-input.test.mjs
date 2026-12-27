@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { makeHost } from './helpers/provider-host.mjs'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 
@@ -177,6 +178,7 @@ test('click settles cursor paint before mouseMoved/mousePressed/mouseReleased an
   await check.provider.click(check.session, { target: { by: 'text', value: 'Submit order' } })
   const sequence = check.commands.map(command => {
     if (command.method === 'Input.dispatchMouseEvent') return command.params.type
+    if (command.method === 'Page.getLayoutMetrics') return undefined
     if (command.method === 'Runtime.evaluate' && String(command.params?.expression).includes('__dsh_agent_cursor__')) return 'cursor'
     if (command.method === 'Runtime.evaluate' && String(command.params?.expression).includes('scrollIntoView')) return 'locate'
     // Probe bookkeeping is input metadata, not page feedback; ordering matters among the
@@ -186,7 +188,7 @@ test('click settles cursor paint before mouseMoved/mousePressed/mouseReleased an
   }).filter(step => step !== undefined)
   assert.deepEqual(sequence, ['locate', 'cursor', 'mouseMoved', 'mousePressed', 'mouseReleased'],
     'cursor paint must settle before mouse events so it never interleaves between move and press')
-  const locateExpr = String(check.commands[0].params.expression)
+  const locateExpr = String(check.commands.find(command => String(command.params?.expression).includes('scrollIntoView')).params.expression)
   assert.match(locateExpr, /requestAnimationFrame/, 'click waits for compositor frames after scrolling')
   assert.match(locateExpr, /frameElement/, 'click converts same-origin iframe rects to top-viewport coordinates')
 })
@@ -232,4 +234,29 @@ test('a target whose center is outside the viewport reports not_visible instead 
   )
   assert.deepEqual(check.mouse(), [], 'no native input is dispatched outside the viewport')
   assert.deepEqual(check.presentations, [{ quiet: true }], 'the view is presented before the target is measured')
+})
+
+test('click waits for a zero-width layout viewport to settle before dispatching input', async () => {
+  let layouts = 0
+  let ready = false
+  let premature = false
+  const host = makeHost({ command(method) {
+    if (method === 'Page.getLayoutMetrics') {
+      layouts += 1
+      const width = layouts < 3 ? 0 : 576
+      if (width > 0) ready = true
+      return { cssLayoutViewport: { clientWidth: width, clientHeight: 706 } }
+    }
+    if (method === 'Input.dispatchMouseEvent' && !ready) premature = true
+    if (method === 'Page.bringToFront') host.events.order.push('activate')
+    return undefined
+  } })
+  const p = new ElectronBrowserProvider(host)
+  const sid = await p.open()
+  await p.click(sid, { x: 5, y: 6 })
+  assert.equal(layouts, 5, 'a zero-width view is rechecked until two matching non-zero layout readings')
+  assert.equal(premature, false, 'no pointer input is dispatched while the viewport is empty')
+  assert.equal(host.events.move, 1)
+  assert.ok(host.events.order.includes('activate'), 'waiting nudges Page.bringToFront before measuring again')
+  await p.close(sid)
 })

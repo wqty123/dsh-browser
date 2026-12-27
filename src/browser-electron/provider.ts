@@ -31,6 +31,27 @@ const DEAD_REFERENCE_TAB_MISSES = 5
 /** How long a tab that stopped answering waits before the pump tries it again. */
 const DEAD_REFERENCE_TAB_RETRY_MS = 15_000
 
+/** Minimum viewport that the locate script's hit-test can use after a sidebar tab is shown. */
+const MIN_USABLE_VIEWPORT_WIDTH = 200
+const VIEWPORT_SETTLE_POLL_MS = 100
+const VIEWPORT_SETTLE_TIMEOUT_MS = 20_000
+
+function layoutViewportBox(metrics: unknown): { width: number; height: number } | undefined {
+  if (metrics === null || typeof metrics !== 'object') return undefined
+  const raw = metrics as Record<string, unknown>
+  for (const key of ['cssLayoutViewport', 'layoutViewport', 'cssVisualViewport', 'visualViewport']) {
+    const box = raw[key]
+    if (box === null || typeof box !== 'object') continue
+    const candidate = box as Record<string, unknown>
+    const width = typeof candidate.clientWidth === 'number' ? candidate.clientWidth : candidate.width
+    const height = typeof candidate.clientHeight === 'number' ? candidate.clientHeight : candidate.height
+    if (typeof width === 'number' && Number.isFinite(width) && typeof height === 'number' && Number.isFinite(height)) {
+      return { width, height }
+    }
+  }
+  return undefined
+}
+
 /**
  * Best-effort interrupt of a wedged page-script evaluation. `Runtime.evaluate`
  * with `awaitPromise` can hold the renderer (and the target's debugger queue)
@@ -284,7 +305,9 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
     const present = this.host.presentView?.bind(this.host)
     if (present === undefined) {
       this.showActive(s)
-      return this.activeTab(s).handle
+      const handle = this.activeTab(s).handle
+      await this.waitForUsableLayoutViewport(s, handle, signal)
+      return handle
     }
     signal?.throwIfAborted()
     const timeoutMs = PROVIDER_TIMEOUTS.lookup
@@ -303,6 +326,7 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
         { cause: error },
       )
     }
+    await this.waitForUsableLayoutViewport(s, handle, signal)
     // Read the active tab AGAIN. `present` is a round-trip that can take up to the budget
     // above, and the human is invited to drive the same window (a toolbar tab switch, a
     // closed window) while the agent waits. Chromium answers `Input.*` with success even
@@ -323,6 +347,68 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
       )
     }
     return handle
+  }
+
+  /**
+   * Wait for the layout viewport that the locate script's `elementFromPoint` hit-test actually uses.
+   *
+   * A `showTab` acknowledgement only means the shell selected the tab; a freshly shown / re-opened
+   * sidebar can still expose a zero (or transitionally tiny) viewport for a while. Clicking then fails
+   * as `not_visible` even though the page is healthy. Nudge presentation while waiting and fail with a
+   * presentation diagnostic instead of the misleading target-not-visible error if the view stays empty.
+   */
+  protected async waitForUsableLayoutViewport(s: Session, handle: ElectronViewHandle, signal?: AbortSignal): Promise<void> {
+    const deadline = Date.now() + VIEWPORT_SETTLE_TIMEOUT_MS
+    let lastNudge = 0, previous, stableReads = 0
+    for (;;) {
+      signal?.throwIfAborted()
+      let measured: { width: number; height: number } | undefined
+      try {
+        const metrics = await withTimeout(
+          handle.sendCommand('Page.getLayoutMetrics', {}, { present: false, initialize: false, deadline: Math.min(deadline, Date.now() + 1000) }),
+          1000, signal, 'browser: viewport readiness check timed out',
+        )
+        measured = layoutViewportBox(metrics)
+      } catch (error) {
+        if (signal?.aborted === true) throw error
+      }
+      // Hosts that do not report a CSS layout viewport keep their historical presentation path.
+      if (measured === undefined) return
+      if (measured.width >= MIN_USABLE_VIEWPORT_WIDTH && measured.height > 0) {
+        if (previous !== undefined && Math.abs(measured.width - previous.width) <= 1 && Math.abs(measured.height - previous.height) <= 1) {
+          stableReads += 1
+          if (stableReads >= 2) return
+        } else {
+          stableReads = 0
+        }
+        previous = measured
+        if (Date.now() >= deadline) {
+          throw new BrowserError(
+            `browser: the page view was presented but its layout viewport did not settle at ${measured.width}×${measured.height}; restore or resize the sidebar, then retry`,
+            'BROWSER_VIEW_NOT_PRESENTED',
+          )
+        }
+        await new Promise(resolve => setTimeout(resolve, VIEWPORT_SETTLE_POLL_MS))
+        continue
+      }
+      previous = undefined
+      if (Date.now() >= deadline) {
+        throw new BrowserError(
+          `browser: the page view was presented but its layout viewport is still ${measured.width}×${measured.height}; restore or resize the sidebar, then retry`,
+          'BROWSER_VIEW_NOT_PRESENTED',
+        )
+      }
+      if (Date.now() - lastNudge >= 400) {
+        lastNudge = Date.now()
+        this.showActive(s, true)
+        try {
+          await withTimeout(handle.sendCommand('Page.bringToFront', undefined, { present: false, initialize: false }), 1000, signal, 'browser: page activation timed out')
+        } catch (error) {
+          if (signal?.aborted === true) throw error
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, VIEWPORT_SETTLE_POLL_MS))
+    }
   }
 
   /** Append one operation to the session's history. */

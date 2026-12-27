@@ -131,8 +131,8 @@ export class WebPanelAutomationHub {
       if (page !== undefined) return page
       if (Date.now() >= deadline) {
         throw new Error(options.url === undefined
-          ? 'the Web sidebar did not report a ready browser page'
-          : `the Web sidebar did not finish loading ${options.url}`)
+          ? 'the Web sidebar did not report a ready browser page within its deadline; if the window is hidden or minimized, restore it and retry'
+          : `the Web sidebar did not finish loading ${options.url} within its deadline; if the window is hidden or minimized, restore it and retry`)
       }
       await new Promise((resolve, reject) => {
         const timer = setTimeout(resolve, 150)

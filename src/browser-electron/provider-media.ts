@@ -605,7 +605,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
       // There, presenting the view is exactly what the user asked to avoid (it restores and
       // raises the window); the host switches the visible tab inside the window and, if the
       // window has no surface to capture, falls through to CDP.
-      if (!this.isQuiet()) this.showActive(s)
+      if (!this.isQuiet()) await this.present(s, signal)
       const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
       const shot = await withTimeout(
         capturable.capture({

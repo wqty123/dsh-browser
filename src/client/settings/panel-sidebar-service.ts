@@ -204,8 +204,10 @@ export function installPanelService(ctx) {
     return request
   }
 
-  // Poll only while visible, catch up immediately when the page returns, back off while idle,
-  // and own every timer/listener on an effect so plugin unload and remounts leave one loop.
+  // An open record is explicit host work, not background housekeeping: unlike takeover/delivery
+  // polls it must stay reachable while the window is hidden or minimized. Chrome can run a page
+  // with no visible window; skipping hidden ticks there left every tool open waiting 20 s. Back off
+  // while idle, catch up immediately when visible, and own every timer/listener on an effect.
   function startOpenRequestPolling() {
     if (typeof setInterval !== "function") return () => {}
     const abort = new AbortController()
@@ -227,7 +229,7 @@ export function installPanelService(ctx) {
       } finally { pollInFlight = false }
     }
     const timer = setInterval(() => {
-      if (stopped || hidden()) return
+      if (stopped) return
       if (Date.now() < nextPollAt) return
       void poll(false)
     }, OPEN_REQUEST_POLL_MS)
