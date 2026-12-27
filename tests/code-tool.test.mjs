@@ -111,6 +111,7 @@ test('a cell stops at the browser-call limit', async () => {
   assert.equal(value.ok, false)
   assert.equal(value.calls, 128)
   assert.match(value.output, /128 browser-call limit/)
+  assert.match(value.output, /dsh_browser_state/)
 })
 
 test('a detected challenge hard-stops browser automation after a mutation', async () => {
