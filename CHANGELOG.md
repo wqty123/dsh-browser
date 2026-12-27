@@ -2,7 +2,14 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
-## Unreleased — DSH 0.4.0-alpha.1 compatibility
+## 2.0.0-alpha.1 (2026-12-27) — DSH 0.4.0-alpha.1 compatibility & dual-mode tool surface
+
+Pre-release published under npm dist-tag `alpha` (`>=0.2.2-rc.3 <0.4.0-alpha.2`, through `0.4.0-alpha.1` only).
+
+- **Dual-mode tool surface & #527 carry-over (#535)**: land the 2.0 dual-mode tool surface and carry-over enhancements.
+- **Polling visibility & wakeups (#529, #540)**: pause takeover polling on hidden documents and poll immediately (400 ms active cadence) when visible again; keep delivery polling paused for hidden session switches and wake delivery polling immediately after a new reference is accepted.
+- **Bulk CIM ancestry cache & tool registry fixes (#374, #533)**: add bulk CIM ancestry caching and fix tool registry issues.
+- **Native-host POSIX launcher (#487, #538)**: lock in POSIX Electron node launcher tests.
 
 - Add the exact `dsh-host-patch/v040-alpha1.json` runtime spec and its `resources/app.asar` Desktop fixtures from the official Windows installer `deepseek-harness-0.4.0-alpha.1-win-x64.exe` (SHA-256 `22f5e2bba7cfb66138c731dcbe562c17058a3f6a91b8bfa5953fb06479e8d06d`). The Web sidebar client from `@deepseek-ai/dsh-client-ui-sidebar-right@0.4.0-alpha.1` shares the same anchors after normalizing its three CSS-module build prefixes.
 - Extend `engines.dsh` (and the published host peer range) to `>=0.2.2-rc.3 <0.4.0-alpha.2`, keep all ten previous lanes, and add the `0.4.0-alpha.1` CI lane with Cordis `~4.2.2-alpha.3` and Schemastery `~3.20.2-alpha.3`.
