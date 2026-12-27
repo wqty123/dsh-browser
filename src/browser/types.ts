@@ -996,7 +996,7 @@ export const WEB_PANEL_AUTOMATION_CAPABILITIES: CarrierCapabilities = Object.fre
 export const WEB_PANEL_AUTOMATION_PROVIDER_CAPABILITIES: BrowserCarrierCapabilities = Object.freeze({
   carrier: WEB_PANEL_AUTOMATION_CAPABILITIES,
   features: Object.freeze(['browser.navigate', 'browser.observe', 'browser.interaction', 'browser.execute', 'browser.session', 'reference.capture']),
-  limitations: Object.freeze(['no-cdp', 'synthetic-dom-input-not-trusted-input', 'no-screenshot', 'no-native-tabs', 'no-downloads', 'no-cookie-export']),
+  limitations: Object.freeze(['no-cdp', 'synthetic-dom-input-not-trusted-input', 'no-screenshot', 'no-native-tabs', 'single-tab', 'no-downloads', 'no-cookie-export']),
 })
 
 /** A tool needed a capability the current carrier lacks. */

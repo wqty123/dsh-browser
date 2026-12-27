@@ -659,7 +659,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
       // clip is in device-independent pixels. They differ whenever browser zoom is not 100%.
       let zoom = 1
       try {
-        zoom = layoutCssZoom(await withTimeout(handle.sendCommand('Page.getLayoutMetrics', {}), timeoutMs, signal, `browser: screenshot timed out after ${timeoutMs}ms`) as Record<string, unknown>)
+      zoom = layoutCssZoom(await withTimeout(handle.sendCommand('Page.getLayoutMetrics', {}, operationCommandOptions(timeoutMs, signal)), timeoutMs, signal, `browser: screenshot timed out after ${timeoutMs}ms`) as Record<string, unknown>)
       } catch (error) {
         if (signal?.aborted === true) throw error
         // Without metrics the units are unknowable; keep the historical 100% behaviour.
@@ -676,7 +676,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // A viewport capture is defined by the PAGE's layout viewport, never by whatever surface the
     // window happens to have when the screenshot is taken (issue #140).
     if (region === undefined && request?.fullPage !== true && params.clip === undefined) {
-      const metrics = await withTimeout(handle.sendCommand('Page.getLayoutMetrics', {}), timeoutMs, signal, `browser: screenshot timed out after ${timeoutMs}ms`)
+      const metrics = await withTimeout(handle.sendCommand('Page.getLayoutMetrics', {}, operationCommandOptions(timeoutMs, signal)), timeoutMs, signal, `browser: screenshot timed out after ${timeoutMs}ms`)
       const size = layoutSize(metrics as Record<string, unknown>)
       if (size !== undefined && size.viewportWidth > 0 && size.viewportHeight > 0) {
         viewport = { width: size.viewportWidth, height: size.viewportHeight }
@@ -699,7 +699,7 @@ export abstract class ProviderMedia extends ProviderInteraction {
     let rendered: { width: number; height: number } | undefined
     if (region === undefined && (request?.maxWidth !== undefined || request?.maxHeight !== undefined)) {
       const metrics = await withTimeout(
-        handle.sendCommand('Page.getLayoutMetrics', {}),
+        handle.sendCommand('Page.getLayoutMetrics', {}, operationCommandOptions(timeoutMs, signal)),
         timeoutMs,
         signal,
         `browser: screenshot timed out after ${timeoutMs}ms`,
@@ -736,8 +736,8 @@ export abstract class ProviderMedia extends ProviderInteraction {
     // raise a window. Every other screenshot keeps the original call shape.
     const result = await withTimeout(
       region === undefined
-        ? handle.sendCommand(CDP_PAGE_CAPTURE_SCREENSHOT, params)
-        : handle.sendCommand(CDP_PAGE_CAPTURE_SCREENSHOT, params, { present: false }),
+        ? handle.sendCommand(CDP_PAGE_CAPTURE_SCREENSHOT, params, operationCommandOptions(timeoutMs, signal))
+        : handle.sendCommand(CDP_PAGE_CAPTURE_SCREENSHOT, params, { present: false, ...operationCommandOptions(timeoutMs, signal) }),
       timeoutMs,
       signal,
       `browser: screenshot timed out after ${timeoutMs}ms`,
@@ -766,13 +766,13 @@ export abstract class ProviderMedia extends ProviderInteraction {
    * repair for a wrong surface, not a second guess at a right one.
    */
   private async captureMatchesViewport(
-    handle: { sendCommand(method: string, params: Record<string, unknown>, options?: { present?: boolean }): Promise<unknown> },
+    handle: { sendCommand(method: string, params: Record<string, unknown>, options?: { present?: boolean; deadline?: number }): Promise<unknown> },
     width: number | undefined,
     height: number | undefined,
   ): Promise<{ readonly matches: boolean; readonly viewport?: { readonly width: number; readonly height: number } }> {
     if (width === undefined || height === undefined || width <= 0 || height <= 0) return { matches: true }
     try {
-      const size = layoutSize(await handle.sendCommand('Page.getLayoutMetrics', {}) as Record<string, unknown>)
+      const size = layoutSize(await handle.sendCommand('Page.getLayoutMetrics', {}, { deadline: Date.now() + 5_000 }) as Record<string, unknown>)
       if (size === undefined || size.viewportWidth <= 0 || size.viewportHeight <= 0) return { matches: true }
       const captured = width / height
       const viewport = size.viewportWidth / size.viewportHeight

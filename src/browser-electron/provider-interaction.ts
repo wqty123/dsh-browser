@@ -4,7 +4,7 @@ import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { paintCursor, type CursorAction } from './virtual-cursor.ts'
 import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserScrapeRequest, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
-import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Session, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
+import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, withTimeout, operationCommandOptions, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Session, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
 import { ProviderObservation } from './provider-observation.ts'
 import { fillFormScript } from './fill-form-script.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
@@ -446,6 +446,18 @@ export abstract class ProviderInteraction extends ProviderObservation {
           const hitName = hit.tagName + (hit.id ? '#' + hit.id : '') + (hit.className && typeof hit.className === 'string' ? '.' + hit.className.trim().split(/\s+/)[0] : '')
           return { ok: false, error: 'covered: ' + hitName + ' receives the click at the target center; dismiss the overlay or choose the visible control', errorClass: 'covered' }
         }
+        // Chromium/Electron can acknowledge the pointer press/release for a submit control
+        // without running an implicit form submission when the sidebar view was just switched.
+        // Use the element's native activation step for submit controls (the same path input
+        // submit:true uses) so a confirmed hit is not reported as dispatched while nothing happens.
+        const tagName = String(el.tagName || '').toLowerCase()
+        const type = String(el.getAttribute('type') || '').toLowerCase()
+        const submitControl = (tagName === 'button' && (type === '' || type === 'submit'))
+          || (tagName === 'input' && (type === 'submit' || type === 'image'))
+        if (submitControl && typeof el.click === 'function') {
+          el.click()
+          return { ok: true, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), submit: true }
+        }
         return { ok: true, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
       `
       const script = this.buildTargetScript(request.target, locateMs, body)
@@ -453,6 +465,12 @@ export abstract class ProviderInteraction extends ProviderObservation {
       const out = await this.runTargetScript(this.activeTab(s), script, locateMs, signal, 'BROWSER_CLICK_FAILED', 'browser: click')
       x = Number(out.x)
       y = Number(out.y)
+      if (out.submit === true) {
+        // el.click() already ran the native submit activation. Do not send a second pointer
+        // click: that would submit the form twice if the pointer path also reached the page.
+        this.record(s, 'click', { target: request.target }, true)
+        return
+      }
       if (request.target.frameTargetId !== undefined) {
         const tab = this.activeTab(s)
         await assertCdpFrameClickUncovered(this.frameInputHost(), tab, request.target.frameTargetId, x, y)
@@ -480,7 +498,7 @@ export abstract class ProviderInteraction extends ProviderObservation {
       await this.markAgentInput(handle, 'mouse', signal)
       signal?.throwIfAborted()
       return withTimeout(
-        handle.sendCommand('Input.dispatchMouseEvent', params),
+        handle.sendCommand('Input.dispatchMouseEvent', params, operationCommandOptions(timeoutMs, signal)),
         timeoutMs,
         signal,
         `browser: click ${label} timed out after ${timeoutMs}ms`,

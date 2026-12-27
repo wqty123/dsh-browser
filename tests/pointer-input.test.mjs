@@ -191,6 +191,13 @@ test('click settles cursor paint before mouseMoved/mousePressed/mouseReleased an
   assert.match(locateExpr, /frameElement/, 'click converts same-origin iframe rects to top-viewport coordinates')
 })
 
+test('a submit control uses native activation without a second pointer click', async () => {
+  const check = await recordingProvider(undefined, async () => ({ ok: true, x: 54, y: 653, submit: true }))
+  await check.provider.click(check.session, { target: { by: 'text', value: 'Submit order' } })
+  assert.deepEqual(check.mouse(), [], 'submit activation does not double-click the page')
+  assert.equal(check.commands.filter(command => String(command.params?.expression).includes('scrollIntoView')).length, 1)
+  assert.ok(check.provider.operationJournal.entries(check.session).some(entry => entry.action === 'click' && entry.ok === true))
+})
 test('a target whose center is outside the viewport reports not_visible instead of clicking', async () => {
   const target = {
     tagName: 'BUTTON',

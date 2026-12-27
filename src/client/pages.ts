@@ -16,7 +16,13 @@ export function createIframePage(options: BrowserPageOptions, sessionId?: string
     loaded: (revision) => { frame.handleLoaded(revision) },
     observed: (revision, observedUrl) => { frame.handleObserved(revision, observedUrl) },
     reference: (intent: object) => capture(intent, sessionId),
-    childRequested: options.openRequested,
+    // The Web sidebar owns one iframe. Refuse target=_blank explicitly: allowing it to
+    // look like a successful open would create a second DOM page the automation hub
+    // cannot address and the tool would keep reporting a single tab.
+    childRequested: url => {
+      announceBrowserPopup({ tabId: options.tabId, url })
+      frame.handleCapabilityFailure('BROWSER_TAB_UNSUPPORTED: the Web sidebar has one browsing tab; target="_blank" was blocked. Open the URL in this tab without newTab, or use the Desktop sidebar for multiple tabs.')
+    },
     popupRequested: url => { announceBrowserPopup({ tabId: options.tabId, url }) },
     capabilityFailed: description => { frame.handleCapabilityFailure(description) },
     guestReady: (revision, pageId) => { frame.handleGuestReady(revision, pageId) },

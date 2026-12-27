@@ -20,6 +20,7 @@ import { localGuestCookies } from './guest-cookie-store.ts'
 import { rewriteCss } from './guest-css.ts'
 import { rewriteJavaScriptNavigation } from './guest-js.ts'
 import { GuestStorage, localGuestStorage } from './guest-storage.ts'
+import { plainNavigationDocument } from './plain-document.ts'
 import { captureBody, pipeCapturedBody, type CapturedBody } from './guest-body.ts'
 import { DocumentPolicyStripStream } from './guest-html-stream.ts'
 
@@ -872,7 +873,13 @@ export async function handleGuest(
     const xmlDocument = /^application\/xhtml\+xml(?:;|$)/iu.test(type)
     const redirect = upstream.status >= 300 && upstream.status < 400
     const rewriteCandidate = !subRequest && htmlDocument && !redirect && REWRITABLE.test(type)
-    if (!rewriteCandidate) {
+    const navigationDocument = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
+    // A form can POST to a JSON/text endpoint. Without the guest runtime that document can never
+    // report its document identity, so every later read fails with 'source iframe document is not
+    // ready'. Keep non-HTML navigation bodies readable in a small shell so normal navigation
+    // and form submission use the same runtime/document/identity path as HTML pages.
+    const plainNavigation = !subRequest && !htmlDocument && !redirect && navigationDocument && REWRITABLE.test(type)
+    if (!rewriteCandidate && !plainNavigation) {
       upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
       out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, sniffMs }))
       if (!htmlDocument && !redirect && !upstreamCapture.oversized && assetLookup.eligible) {
@@ -893,7 +900,6 @@ export async function handleGuest(
       ? `<script${attribute}><![CDATA[${content.replaceAll(']]>', ']]]]><![CDATA[>')}]]></script>`
       : `<script${attribute}>${content}</script>`
     const unwrapScript = (tag: string): string => tag.replace(/^<script\b[^>]*>/iu, '').replace(/<\/script>\s*$/iu, '')
-    const navigationDocument = (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
     const documentId = navigationDocument ? registerGuestDocument(target.href) : ''
     const runtime = script(guestRuntimeScript(target.href, storageConfig, upstream.headers.get('referrer-policy') ?? '', accessToken, documentId), ' data-dsh-guest-runtime="1"')
     const overlay = xmlDocument ? script(unwrapScript(overlayScript)) : overlayScript
@@ -901,13 +907,25 @@ export async function handleGuest(
     const tail = '\n' + overlay + '\n' + relay
     out.delete('etag')
     out.delete('content-md5')
-    out.set('content-type', type)
+    out.set('content-type', plainNavigation ? 'text/html; charset=utf-8' : type)
     out.delete('last-modified')
+    if (plainNavigation) out.delete('content-length')
     out.set('cache-control', 'no-store')
     out.set('server-timing', formatServerTiming({ cache: 'bypass', upstreamMs, sniffMs }))
     writeHead(upstream.status, Object.fromEntries(out))
     // Documents of any size stream through the rewriter: sniffed bytes go first, the live reader
     // follows, and byte one leaves as soon as the (small) classification window is in.
+    if (plainNavigation) {
+      upstreamCapture ??= await captureBody(upstream, MAX_REWRITE_BYTES, response)
+      if (upstreamCapture.oversized) {
+        out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, sniffMs }))
+        writeHead(upstream.status, Object.fromEntries(out))
+        await pipeCapturedBody(upstreamCapture, response)
+        return
+      }
+      const wrapped = plainNavigationDocument(Buffer.concat(upstreamCapture.chunks), type, target.pathname === '' ? target.href : target.pathname)
+      upstreamCapture = { chunks: [Buffer.from(wrapped, 'utf8')], oversized: false }
+    }
     upstreamCapture ??= { chunks: [], oversized: true, reader: upstream.body.getReader() }
     const documentExtraQuery = validContext ? extraQuery + '&storage-context=' + encodeURIComponent(context) : extraQuery
     const transform = new DocumentRewriteStream({ base: target, accessToken, extraQuery: documentExtraQuery, xml: xmlDocument, headInsert: runtime + '\n' + NARROW_OVERFLOW_GUARD, bodyTail: tail })
