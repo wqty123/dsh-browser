@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { encode, decoder, MAX_FRAME, MAX_MESSAGE, chunkMessage, Reassembler, send } from '../native-host/protocol.mjs'
 import { createLeadingBomFilter, serve, pair, saveConfiguration } from '../native-host/host.mjs'
 import { NativeBrowserClient, proof } from '../native-host/client.mjs'
-import { install, registration, secureWindowsDirectory } from '../native-host/install.mjs'
+import { install, posixLauncherSource, registration, secureWindowsDirectory } from '../native-host/install.mjs'
 import { AUTH_TIMEOUT_MS, NATIVE_FILES } from '../browser-extension/constants.mjs'
 
 const extensionId = 'a'.repeat(32)
@@ -249,4 +249,15 @@ test('POSIX native host launcher sets ELECTRON_RUN_AS_NODE=1', { skip: process.p
   install({ browser: 'chrome', directory, register: false })
   const launcher = readFileSync(join(directory, 'dsh-browser-native'), 'utf8')
   assert.match(launcher, /^#!\/bin\/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec /)
+})
+
+/** Platform-independent #487 regression: the exporter is deterministic even where install() picks a Windows launcher. */
+test('POSIX launcher source exports ELECTRON_RUN_AS_NODE and preserves quoted paths and arguments', () => {
+  const nodePath = '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness'
+  const hostScript = '/Users/test user/dsh-builtin-browser/native-host/host.mjs'
+  const configPath = "/Users/test user/Library/Application Support/Chrome/a'b/config.json"
+  const script = posixLauncherSource(nodePath, hostScript, configPath)
+  assert.match(script, /^#!\/bin\/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec /u)
+  assert.ok(script.includes(`exec '${nodePath}' '${hostScript}' --config `), 'spaced node and host paths remain single-quoted')
+  assert.ok(script.includes("a'\\''b/config.json' \"$@\"\n"), 'single quotes in config paths are escaped for sh and arguments pass through')
 })
