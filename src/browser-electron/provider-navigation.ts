@@ -43,7 +43,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
       if (this.host.viewMaterialized?.(tab.handle) === false) return undefined
       // Receipts are observational, so this probe must not use documentIdentity()'s timeout
       // interrupt/quarantine path. A frame-tree read failure simply means no epoch was available.
-      const tree = await tab.handle.sendCommand('Page.getFrameTree', undefined, { present: false, initialize: false })
+      const tree = await tab.handle.sendCommand('Page.getFrameTree', undefined, { present: false, initialize: false, deadline: Date.now() + PROVIDER_TIMEOUTS.evaluation })
       const document = mainDocument(tree, { allowErrorDocument: true })
       return { frameId: document.id, loaderId: document.loaderId, url: epochUrl(document.url) }
     } catch {
@@ -189,7 +189,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
     signal?.throwIfAborted()
     checkCurrent?.()
     return mainDocument(await withTimeout(
-      handle.sendCommand('Page.getFrameTree', undefined, { present: false, initialize: false }),
+      handle.sendCommand('Page.getFrameTree', undefined, { present: false, initialize: false, deadline }),
       Math.max(1, Math.min(PROVIDER_TIMEOUTS.evaluation, deadline - Date.now())), signal, 'browser: document identity timed out', timedOut => {
         try { checkCurrent?.() } catch { return }
         this.interrupt(handle, timedOut)
@@ -227,7 +227,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
       const ready = await withTimeout((async () => {
         try {
           if (historyEntry !== undefined) {
-            const history = await handle.sendCommand('Page.getNavigationHistory') as { entries?: Array<{ id?: number }>; currentIndex?: number }
+            const history = await handle.sendCommand('Page.getNavigationHistory', undefined, { deadline }) as { entries?: Array<{ id?: number }>; currentIndex?: number }
             if (history.entries?.[history.currentIndex ?? -1]?.id !== historyEntry) return false
           }
           const current = await this.documentIdentity(handle, signal, checkCurrent, deadline, allowErrorDocument)
@@ -247,7 +247,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
               this.quarantine(handle)
               throw new BrowserError('browser: document readiness deadline expired', 'BROWSER_DOCUMENT_TIMEOUT')
             }
-          }, Math.min(1_000, Math.max(0, deadline - Date.now())))
+          }, Math.min(1_000, Math.max(0, deadline - Date.now())), deadline)
         } catch (error) {
           // On the native Desktop host the replacement document moves through `attached`
           // (CDP navigation committed) to `document` (did-navigate acknowledged). Commands such
@@ -281,7 +281,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     const deadline = Date.now() + timeoutMs
     const hist = await withTimeout(
-      handle.sendCommand('Page.getNavigationHistory'),
+      handle.sendCommand('Page.getNavigationHistory', undefined, { deadline }),
       timeoutMs,
       signal,
       `browser: history read timed out after ${timeoutMs}ms`,
@@ -305,11 +305,11 @@ export abstract class ProviderNavigation extends ProviderTabs {
       if (typeof navigation === 'undefined') return false;
       const entry = navigation.entries().find(entry => entry.index === navigation.currentEntry.index + ${direction});
       return entry?.url === ${JSON.stringify(entry.url)} && entry.sameDocument === true;
-    })()`), Math.max(1, deadline - Date.now()), signal, 'browser: history document identity timed out', timedOut => { this.interrupt(handle, timedOut) })
+    })`, signal, { deadline }), Math.max(1, deadline - Date.now()), signal, 'browser: history document identity timed out', timedOut => { this.interrupt(handle, timedOut) })
     this.checkNavigation(tab, navigation)
     signal?.throwIfAborted()
     await withTimeout(
-      handle.sendCommand('Page.navigateToHistoryEntry', { entryId: entry.id }),
+      handle.sendCommand('Page.navigateToHistoryEntry', { entryId: entry.id }, { deadline }),
       Math.max(1, deadline - Date.now()),
       signal,
       `browser: history navigation timed out after ${timeoutMs}ms`,
@@ -350,7 +350,7 @@ export abstract class ProviderNavigation extends ProviderTabs {
     this.checkNavigation(tab, navigation)
     signal?.throwIfAborted()
     await withTimeout(
-      handle.sendCommand('Page.reload', { ignoreCache: false }),
+      handle.sendCommand('Page.reload', { ignoreCache: false }, { deadline }),
       Math.max(1, deadline - Date.now()),
       signal,
       `browser: reload timed out after ${timeoutMs}ms`,

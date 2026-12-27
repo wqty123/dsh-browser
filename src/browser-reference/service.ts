@@ -119,6 +119,8 @@ import type {
   TextReferencePart,
   BrowserReferenceTarget,
 } from './types.ts'
+
+import { captureAnnotation, type AnnotationCaptureRequest } from './annotation-capture.ts'
 import type {
   RawCaptureEvent,
   RawCaptureResult,
@@ -389,6 +391,19 @@ export class BrowserReferenceService {
       return { failures: [...failures, { kind: 'reference', reason: `store-refused: ${messageOf(error)}` }] }
     }
     return { reference, failures }
+  }
+
+  /**
+   * Capture a screenshot annotation (element or viewport region) into the same
+   * immutable reference store. Delegated so the service stays under the line cap.
+   * @param request - owner session, target rectangle/selector, optional note.
+   * @param signal - cancels the page read and screenshot.
+   */
+  async captureAnnotation(request: AnnotationCaptureRequest, signal?: AbortSignal): Promise<CaptureOutcome> {
+    return captureAnnotation({
+      host: this.host, options: this.options, store: this.store,
+      run: this.run.bind(this), saveAsset: this.saveAsset.bind(this),
+    }, request, signal)
   }
 
   /**

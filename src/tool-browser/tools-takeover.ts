@@ -7,7 +7,8 @@ import { type ToolRunContext, defineTool } from '@deepseek-ai/dsh-tools'
 import { TAKEOVER_TOOL, type TakeoverDecision, type TakeoverOutcome, type TakeoverSummary } from '../takeover-protocol.ts'
 import { clearLastOpen, getLastOpen } from '../host/open-slot.ts'
 import { taskKey, type ToolScope, type ToolDefinition } from './state.ts'
-import { effectProperties, mutationReceipt } from './probe-client.ts'
+import { effectProperties, installProbe, mutationReceipt, probe } from './probe-client.ts'
+import { humanActivityMessage, humanActivityNotice, readHumanActivitySnapshot, type HumanActivitySnapshot } from './takeover-awareness.ts'
 import type { JsonValue } from './download-handoff.ts'
 import { formatSnapshot } from './observation-format.ts'
 import { sameSessionOwner } from '../browser/session-owner.ts'
@@ -45,7 +46,27 @@ export function takeoverTool(scope: ToolScope, approvalZh: (reason: string, inst
       if (navigationUrl !== undefined && getLastOpen() !== undefined && sameSessionOwner(getLastOpen()!.owner, owner)) clearLastOpen(open!.at)
       const takeoverEnded = new AbortController()
       await page.reveal?.(takeoverEnded.signal).catch(() => false)
-      return takeovers.run(page, args.reason.trim(), args.instructions, exec.signal, async (pending): Promise<{ outcome: TakeoverOutcome; page: TakeoverSummary; ok: boolean; action: string; target: JsonValue; dispatch: string; next: string }> => {
+      // Watch only the page's own trusted, de-identified event shapes while the human works.
+      // The baseline is captured before the approval request; a password field is never recorded.
+      const browserForAwareness = ctx.get('browser')
+      const activitySession = state.authority.sessionFor(owner)
+      let humanBefore: HumanActivitySnapshot | undefined
+      if (browserForAwareness !== undefined && activitySession !== undefined) {
+        try {
+          await installProbe(browserForAwareness, activitySession, exec.signal)
+          humanBefore = readHumanActivitySnapshot(await probe<Record<string, unknown>>(browserForAwareness, activitySession, 'scanRoots', [], exec.signal))
+        } catch { /* carriers without a probe simply cannot report human activity */ }
+      }
+      const awareness = async (): Promise<void> => {
+        if (browserForAwareness === undefined || activitySession === undefined || humanBefore === undefined) return
+        try {
+          const after = readHumanActivitySnapshot(await probe<Record<string, unknown>>(browserForAwareness, activitySession, 'scanRoots', [], exec.signal))
+          const notice = humanActivityNotice(humanBefore, after)
+          const agent = exec.agent as { inject?: (message: unknown) => void } | undefined
+          if (notice !== undefined && typeof agent?.inject === 'function') agent.inject(humanActivityMessage(notice))
+        } catch { /* a probe lost to navigation must not mask the takeover result */ }
+      }
+      const result = await takeovers.run(page, args.reason.trim(), args.instructions, exec.signal, async (pending): Promise<{ outcome: TakeoverOutcome; page: TakeoverSummary; ok: boolean; action: string; target: JsonValue; dispatch: string; next: string }> => {
         const approval = ctx.get('approval' as never) as unknown as { request(request: {
           agent: ToolRunContext['agent']; toolName: string; reason: string; displayReason: { en: string; zh: string };
           callId: ToolRunContext['callId']; signal: AbortSignal;
@@ -97,6 +118,8 @@ export function takeoverTool(scope: ToolScope, approvalZh: (reason: string, inst
         const finalOutcome: TakeoverOutcome = exec.signal.aborted ? 'cancelled' : outcome
         return withReceipt(finalOutcome, fresh)
       }).finally(() => takeoverEnded.abort())
+      await awareness()
+      return result
     },
   })
 }

@@ -171,6 +171,12 @@ export class WebPanelProvider implements BrowserProvider {
 
   async openUrl(session: BrowserSessionId, request: BrowserOpenRequest, signal?: AbortSignal): Promise<void> {
     const s = this.session(session)
+    if (request.newTab === true) {
+      throw new BrowserError(
+        'browser: the Web sidebar has one browsing tab; newTab is unsupported. Omit newTab to navigate the current page, or use the Desktop sidebar / surface: "builtin" for multiple tabs.',
+        'BROWSER_TAB_UNSUPPORTED',
+      )
+    }
     if (!/^https?:\/\//iu.test(request.url)) throw new BrowserError('browser: panel requires an HTTP/HTTPS URL', 'BROWSER_URL_INVALID')
     const before = this.hub.page(s.owner)
     const already = before !== undefined && before.url === request.url && before.ready

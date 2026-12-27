@@ -113,11 +113,11 @@ test('the prompt section coexists with another browser plugin in either registra
   }
 })
 
-test('default core and tools system prompts stay minimal while tool descriptions retain key behaviours', async () => {
+test('legacy core and tools system prompts stay minimal while tool descriptions retain key behaviours', async () => {
   const { ctx, tools } = makeContext()
   const sections = []
   ctx.systemPrompt.section = section => { sections.push(section) }
-  apply(ctx, {})
+  apply(ctx, { surface: 'core' })
   assert.deepEqual(sections.map(s => s.name).sort(), ['tool:dsh-browser-reference-presentation', 'tool:dsh-builtin-browser'])
   const guide = sections.find(s => s.name === 'tool:dsh-builtin-browser')
   assert.ok(guide.text.length < 400, `core routing guide should stay compact (got ${guide.text.length} chars)`)
@@ -164,7 +164,7 @@ test('dsh_browser_wait forwards its conditions and renders met/missing evidence'
     },
   })
   const { ctx, tools } = makeContext({ browser })
-  apply(ctx, {})
+  apply(ctx, { surface: 'core' })
   await open(tools)
   const value = await tools.get('dsh_browser_wait').execute({
     text: 'Done', textGone: 'Loading', url: 'https://example.com/', selector: '#done', timeMs: 500, match: 'any', loaded: false, timeoutMs: 1000,

@@ -38,7 +38,7 @@ export function mountCodeTools(overrides = {}, config = {}, services = {}) {
     systemPrompt: { section: section => { sections.push(section) } },
     effect: fn => { disposers.push(fn()) },
     get: name => name === 'browser' ? browser : services[name],
-  }, config)
+  }, { surface: 'core', ...config })
   const exec = { agent: { id: 'code-owner' } }
   const run = code => tools.get('dsh_browser_code').execute({ code }, exec)
   return { tools, options, calls, sections, run, exec }

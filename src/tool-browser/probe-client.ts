@@ -209,6 +209,40 @@ export async function probe<T = unknown>(
 }
 
 /**
+ * Refuse a coordinate action whose caller observed a different layout generation.
+ * The guard is opt-in (the parameter is optional) so semantic target/ref actions and
+ * existing callers keep working; a supplied value fails closed after any resize, scroll
+ * or reflow, because the page's viewport-relative coordinates moved.
+ * @param browser - the browser seam.
+ * @param session - the browser session whose probe holds the layout epoch.
+ * @param expected - the `layoutEpoch` printed by the snapshot that produced the coordinates.
+ * @param signal - cancellation for the lightweight probe read.
+ * @param toolName - the calling tool, for an actionable error.
+ */
+export async function assertLayoutEpoch(
+  browser: NonNullable<Context['browser']>,
+  session: BrowserSessionId,
+  expected: unknown,
+  signal: AbortSignal | undefined,
+  toolName: string,
+): Promise<void> {
+  if (expected === undefined) return
+  if (typeof expected !== 'number' || !Number.isSafeInteger(expected) || expected < 0) {
+    throw new Error(`${toolName}: layoutEpoch must be the non-negative integer returned by dsh_browser_snapshot`)
+  }
+  let row: { readonly layoutEpoch?: unknown }
+  try {
+    row = await probe<{ readonly layoutEpoch?: unknown }>(browser, session, 'scanRoots', [], signal)
+  } catch (error) {
+    throw new Error(`${toolName}: stale_layout_epoch: the page layout epoch could not be verified — capture a fresh dsh_browser_snapshot before using coordinates (${error instanceof Error ? error.message : String(error)})`)
+  }
+  const current = Number(row.layoutEpoch)
+  if (!Number.isFinite(current) || current !== expected) {
+    throw new Error(`${toolName}: stale_layout_epoch: the viewport layout changed since the snapshot (expected layoutEpoch ${expected}, current ${Number.isFinite(current) ? String(current) : 'unavailable'}). Capture a fresh dsh_browser_snapshot and derive coordinates again; the previous coordinates may now point at a different element.`)
+  }
+}
+
+/**
  * A probe call that survives a navigation inside a batch.
  *
  * Submitting a form replaces the document, and the probe with it, so a later step in the same

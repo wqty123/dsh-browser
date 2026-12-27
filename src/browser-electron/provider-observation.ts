@@ -218,7 +218,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
       // inside iframes carry a frame flag so the model knows DOM selectors
       // are frame-scoped; coordinates below are always top-document.
       const probeMutationGeneration = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.mutationGeneration === 'number' ? value.mutationGeneration : null } catch { return null } }
+      const probeLayoutEpoch = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.layoutEpoch === 'number' ? value.layoutEpoch : null } catch { return null } }
       const beforeMutationGeneration = probeMutationGeneration()
+      const beforeLayoutEpoch = probeLayoutEpoch()
       const SELECTOR = 'input, textarea, select, button, a[href], [role="button"], [role="searchbox"], [contenteditable="true"]'
       const roots = __dshRoots()
       const rootIndexes = new Map(roots.map((root, index) => [root, index]))
@@ -424,11 +426,14 @@ export abstract class ProviderObservation extends ProviderNavigation {
       }
       const afterMutationGeneration = probeMutationGeneration()
       if (beforeMutationGeneration !== null && afterMutationGeneration !== null && beforeMutationGeneration !== afterMutationGeneration) throw new Error('stale_observation: the DOM changed while the snapshot was captured; retry observation')
+      const afterLayoutEpoch = probeLayoutEpoch()
+      if (beforeLayoutEpoch !== null && afterLayoutEpoch !== null && beforeLayoutEpoch !== afterLayoutEpoch) throw new Error('stale_observation: the layout changed while the snapshot was captured; retry observation')
       return {
         url,
         title,
         elements: out,
         ...afterMutationGeneration !== null ? { mutationGeneration: afterMutationGeneration } : {},
+        ...afterLayoutEpoch !== null ? { layoutEpoch: afterLayoutEpoch } : {},
         truncated: budgeted.omitted.length > 0 || scanHalted === true,
         ...omittedRegions.length > 0 ? { omittedRegions } : {},
         challenge,
@@ -508,7 +513,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const scopeRootIndex = ${JSON.stringify(request.rootIndex ?? null)}
       const depthLimit = ${JSON.stringify(request.depth ?? null)}
       const probeMutationGeneration = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.mutationGeneration === 'number' ? value.mutationGeneration : null } catch { return null } }
+      const probeLayoutEpoch = () => { try { const probe = globalThis.__dshProbe; const value = probe && typeof probe.scanRoots === 'function' ? probe.scanRoots() : null; return value && typeof value.layoutEpoch === 'number' ? value.layoutEpoch : null } catch { return null } }
       const beforeMutationGeneration = probeMutationGeneration()
+      const beforeLayoutEpoch = probeLayoutEpoch()
       const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE'])
       const ACTIONABLE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'slider', 'spinbutton', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'switch', 'option', 'summary', 'treeitem', 'scrollbar'])
       const CONTENT_NAMED = new Set(['button', 'link', 'heading', 'summary', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'treeitem', 'option', 'listitem', 'switch', 'checkbox', 'radio', 'searchbox', 'textbox'])
@@ -843,7 +850,9 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const omittedRegions = __dshObsOmitted(budgeted.omitted)
       const afterMutationGeneration = probeMutationGeneration()
       if (beforeMutationGeneration !== null && afterMutationGeneration !== null && beforeMutationGeneration !== afterMutationGeneration) throw new Error('stale_observation: the DOM changed while accessibility capture ran; retry observation')
-      return { url: location.href, title: document.title || undefined, count: out.length, nodes: out, truncated: budgeted.omitted.length > 0 || scanHalted === true, ...omittedRegions.length > 0 ? { omittedRegions } : {}, ...afterMutationGeneration !== null ? { mutationGeneration: afterMutationGeneration } : {} }
+      const afterLayoutEpoch = probeLayoutEpoch()
+      if (beforeLayoutEpoch !== null && afterLayoutEpoch !== null && beforeLayoutEpoch !== afterLayoutEpoch) throw new Error('stale_observation: the layout changed while accessibility capture ran; retry observation')
+      return { url: location.href, title: document.title || undefined, count: out.length, nodes: out, truncated: budgeted.omitted.length > 0 || scanHalted === true, ...omittedRegions.length > 0 ? { omittedRegions } : {}, ...afterMutationGeneration !== null ? { mutationGeneration: afterMutationGeneration } : {}, ...afterLayoutEpoch !== null ? { layoutEpoch: afterLayoutEpoch } : {} }
     })()`
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     let result: { ok: true; value: unknown } | { ok: false; exception: string }

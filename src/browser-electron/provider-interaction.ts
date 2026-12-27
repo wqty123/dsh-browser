@@ -4,7 +4,7 @@ import { DEEP_DOM_SOURCE } from '../browser/deep-dom.ts'
 import { paintCursor, type CursorAction } from './virtual-cursor.ts'
 import type { BrowserCheckRequest, BrowserClearRequest, BrowserClickRequest, BrowserClickSequenceRequest, BrowserClickSequenceResult, BrowserElementTarget, BrowserPageOperationRequest, BrowserExecuteResult, BrowserFillRequest, BrowserFillResult, BrowserGetValueRequest, BrowserGetValueResult, BrowserScrapeRequest, BrowserSelectRequest, BrowserSelectResult, BrowserSessionId, BrowserSetValueRequest, BrowserSetValueResult, BrowserTypeRequest, BrowserTypeResult, BrowserScrollRequest, BrowserKeyRequest } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
-import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, withTimeout, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Session, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
+import { PROVIDER_TIMEOUTS, KEY_SPECS, BROWSER_KEY_NAMES, withTimeout, operationCommandOptions, scriptPoint, handleSendEvaluate, type ElectronViewHandle, type Session, type Tab, type CdpMouseParams, type CdpInsertTextParams } from './provider-core.ts'
 import { ProviderObservation } from './provider-observation.ts'
 import { fillFormScript } from './fill-form-script.ts'
 import { EDITABLE_RETARGET_SOURCE } from './editable-retarget.ts'
@@ -349,9 +349,13 @@ export abstract class ProviderInteraction extends ProviderObservation {
     signal?: AbortSignal,
   ): Promise<void> {
     const s = this.session(session)
-    // The locate view can change while waiting; dispatch below re-reads the live one.
-    const locateHandle = this.activeTab(s).handle
     signal?.throwIfAborted()
+    // Present before locating: selecting a tab (especially a newly opened one) can resize or
+    // rescroll its view. A coordinate measured before that selection is stale by the time the
+    // pointer lands, while Chromium still answers dispatched=true. Present first, then locate
+    // and hit-test in the exact viewport the pointer will use.
+    const handle = await this.present(s, signal)
+    const locateHandle = handle
     let x = 0
     let y = 0
     if ('target' in request) {
@@ -471,16 +475,14 @@ export abstract class ProviderInteraction extends ProviderObservation {
       x = request.x
       y = request.y
     }
-    // Input.* requires a current display surface; present returns the handle receiving input after any renderer replacement.
-    const handle = await this.present(s, signal)
     // Refuse cross-tab dispatch: Chromium can report success even when coordinates belong to another page.
-    if ('target' in request) this.assertSameView(session, locateHandle, handle)
+    if ('target' in request) this.assertSameView(session, locateHandle, this.activeTab(s).handle)
     const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
     const send = async (params: Record<string, unknown>, label: string): Promise<unknown> => {
       await this.markAgentInput(handle, 'mouse', signal)
       signal?.throwIfAborted()
       return withTimeout(
-        handle.sendCommand('Input.dispatchMouseEvent', params),
+        handle.sendCommand('Input.dispatchMouseEvent', params, operationCommandOptions(timeoutMs, signal)),
         timeoutMs,
         signal,
         `browser: click ${label} timed out after ${timeoutMs}ms`,

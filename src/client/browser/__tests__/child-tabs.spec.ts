@@ -57,7 +57,7 @@ it.each([true, false])('binds Desktop child requests to the guest lifetime (stru
   expect(open).toHaveBeenCalledTimes(1)
 })
 
-it('authenticates Web URL-only tab requests and exposes unsupported opener errors without navigating the current page', async () => {
+it('rejects Web URL-only tab requests and exposes the single-tab limitation without navigating the current page', async () => {
   const open = vi.fn()
   const page = createIframePage({ initial: undefined, persist() {}, openRequested: open })
   const host = document.createElement('div'); host.id = 'child-tabs'; document.body.append(host)
@@ -74,13 +74,14 @@ it('authenticates Web URL-only tab requests and exposes unsupported opener error
   emit({ loadId: loadId + 1 })
   expect(open).not.toHaveBeenCalled()
   emit({})
-  emit({})
-  expect(open).toHaveBeenCalledExactlyOnceWith('https://example.test/child')
+  expect(open).not.toHaveBeenCalled()
+  expect(page.frame.getSnapshot().error?.code).toBe('browser-capability-unavailable')
+  expect(page.frame.getSnapshot().error?.description).toMatch(/BROWSER_TAB_UNSUPPORTED: .*one browsing tab/)
   emit({ requestId: 2, mode: 'native-opener' })
   expect(page.frame.getSnapshot().error?.description).toBe('BROWSER_NATIVE_CHILD_UNAVAILABLE')
   expect(page.frame.getSnapshot().target?.url).toBe('https://example.test/source')
   expect(host.querySelector('iframe')).toBe(frame)
   await page.frame.dispose()
   emit({ requestId: 3 })
-  expect(open).toHaveBeenCalledTimes(1)
+  expect(open).not.toHaveBeenCalled()
 })

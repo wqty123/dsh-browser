@@ -176,6 +176,13 @@ export interface BrowserReference {
    * does not invalidate the capture.
    */
   readonly comment?: string
+  /** Optional element/region annotation kept beside the immutable capture; value-free shape only. */
+  readonly annotation?: {
+    readonly selector?: string
+    readonly ref?: string
+    readonly rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+    readonly note?: string
+  }
   /** SHA-256 over the canonical snapshot fields; detects tampering and duplicate conflicts. */
   readonly manifestHash: string
 }

@@ -648,7 +648,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                   return
                 }
                 if (name === WRITE_ARTIFACT) {
-                  if (trace.length >= MAX_BROWSER_CALLS_PER_CELL) throw new Error(`cell reached the ${MAX_BROWSER_CALLS_PER_CELL} browser-call limit; return control and inspect before continuing`)
+                  if (trace.length >= MAX_BROWSER_CALLS_PER_CELL) throw new Error(`cell reached the ${MAX_BROWSER_CALLS_PER_CELL} browser-call limit; stop polling, return control, and inspect with dsh_browser_state before continuing`)
                   entry = { tool: 'write_artifact', status: 'interrupted' }
                   trace.push(entry)
                   emitProgress({ type: 'call', tool: 'write_artifact', status: 'started' })
@@ -660,7 +660,7 @@ export function createCodeTool(catalog: ReadonlyMap<string, CatalogTool>, pulse?
                   return
                 }
                 const target = resolve(name)
-                if (trace.length >= MAX_BROWSER_CALLS_PER_CELL) throw new Error(`cell reached the ${MAX_BROWSER_CALLS_PER_CELL} browser-call limit; return control and inspect before continuing`)
+                if (trace.length >= MAX_BROWSER_CALLS_PER_CELL) throw new Error(`cell reached the ${MAX_BROWSER_CALLS_PER_CELL} browser-call limit; stop polling, return control, and inspect with dsh_browser_state before continuing`)
                 entry = { tool: target.name, status: 'interrupted' }
                 trace.push(entry)
                 emitProgress({ type: 'call', tool: target.name, status: 'started' })

@@ -708,6 +708,7 @@ test('non-HTML bodies remain byte-for-byte unchanged', async () => {
   assert.equal(result.headers['content-type'], 'application/javascript')
 })
 
+test('a JSON navigation document is wrapped with the guest runtime and escaped text', async () => { const w = await call(guestPath('https://ordinary.example/echo'), { method: 'POST', body: 'q=hello&raw=<img src=x onerror=alert(1)>', headers: { 'content-type': 'application/x-www-form-urlencoded', 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate' } }); assert.equal(w.status, 200); assert.match(w.headers['content-type'], /^text\/html; charset=utf-8/); assert.match(w.body, /data-dsh-guest-runtime="1"/); assert.match(w.body, /<pre>/); assert.match(w.body, /q=hello/); assert.match(w.body, /&lt;img src=x onerror=alert\(1\)&gt;/); assert.doesNotMatch(w.body, /<img src=x onerror/) })
 test('stylesheet imports, images and fonts resolve against each original resource URL', async () => {
   const sheet = await call(guestPath('https://ordinary.example/styles/site.css'), {
     headers: { 'sec-fetch-dest': 'style', cookie: 'DSH_SESSION=private' },
@@ -997,4 +998,3 @@ test('rewritten HTML, CSS, redirects and the runtime propagate mobile layout and
   assert.equal(redirect.status, 303)
   assert.ok(String(redirect.headers.location).includes('access-token=' + encodeURIComponent(token)))
 })
-

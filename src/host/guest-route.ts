@@ -20,6 +20,7 @@ import { localGuestCookies } from './guest-cookie-store.ts'
 import { rewriteCss } from './guest-css.ts'
 import { rewriteJavaScriptNavigation } from './guest-js.ts'
 import { GuestStorage, localGuestStorage } from './guest-storage.ts'
+import { plainNavigationDocument } from './plain-document.ts'
 import { captureBody, pipeCapturedBody, type CapturedBody } from './guest-body.ts'
 import { DocumentPolicyStripStream } from './guest-html-stream.ts'
 
@@ -872,7 +873,20 @@ export async function handleGuest(
     const xmlDocument = /^application\/xhtml\+xml(?:;|$)/iu.test(type)
     const redirect = upstream.status >= 300 && upstream.status < 400
     const rewriteCandidate = !subRequest && htmlDocument && !redirect && REWRITABLE.test(type)
-    if (!rewriteCandidate) {
+    // A form can POST to JSON/text; wrap it in a small HTML shell so the guest runtime reports its document identity.
+    const plainNavigation = !subRequest && !htmlDocument && !redirect && REWRITABLE.test(type)
+      && (destination === 'iframe' || destination === 'document') && request.headers['sec-fetch-mode'] === 'navigate'
+    // Capture before writeHead: oversized responses stay an unmodified passthrough, not wrapped HTML.
+    if (plainNavigation) {
+      upstreamCapture ??= await captureBody(upstream, MAX_REWRITE_BYTES, response)
+      if (upstreamCapture.oversized) {
+        out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, sniffMs }))
+        writeHead(upstream.status, Object.fromEntries(out))
+        await pipeCapturedBody(upstreamCapture, response)
+        return
+      }
+    }
+    if (!rewriteCandidate && !plainNavigation) {
       upstreamCapture ??= await captureBody(upstream, MAX_PASSTHROUGH_PREFETCH_BYTES, response)
       out.set('server-timing', formatServerTiming({ cache: assetLookup.cacheStatus, upstreamMs, sniffMs }))
       if (!htmlDocument && !redirect && !upstreamCapture.oversized && assetLookup.eligible) {
@@ -901,13 +915,18 @@ export async function handleGuest(
     const tail = '\n' + overlay + '\n' + relay
     out.delete('etag')
     out.delete('content-md5')
-    out.set('content-type', type)
+    out.set('content-type', plainNavigation ? 'text/html; charset=utf-8' : type)
     out.delete('last-modified')
+    if (plainNavigation) out.delete('content-length')
     out.set('cache-control', 'no-store')
     out.set('server-timing', formatServerTiming({ cache: 'bypass', upstreamMs, sniffMs }))
     writeHead(upstream.status, Object.fromEntries(out))
     // Documents of any size stream through the rewriter: sniffed bytes go first, the live reader
     // follows, and byte one leaves as soon as the (small) classification window is in.
+    if (plainNavigation) {
+      const wrapped = plainNavigationDocument(Buffer.concat(upstreamCapture!.chunks), type, target.pathname === '' ? target.href : target.pathname)
+      upstreamCapture = { chunks: [Buffer.from(wrapped, 'utf8')], oversized: false }
+    }
     upstreamCapture ??= { chunks: [], oversized: true, reader: upstream.body.getReader() }
     const documentExtraQuery = validContext ? extraQuery + '&storage-context=' + encodeURIComponent(context) : extraQuery
     const transform = new DocumentRewriteStream({ base: target, accessToken, extraQuery: documentExtraQuery, xml: xmlDocument, headInsert: runtime + '\n' + NARROW_OVERFLOW_GUARD, bodyTail: tail })

@@ -9,6 +9,8 @@ import type { BrowserReferenceCarrier } from '../browser-reference/types.ts'
 import { resolveSessionHandle, sessionWireId } from '../browser/handles.ts'
 import { agentOf, taskKey, ensureSession, panelBound, executionSnapshotFor, type ToolScope, type ToolDefinition } from './state.ts'
 import { effectProperties, mutationReceipt } from './probe-client.ts'
+import { resolveTargetRef } from './refs.ts'
+import { createDeliveryQueue } from '../browser-reference/delivery.ts'
 
 const { note: _receiptNote, ...effectPropertiesWithoutNote } = effectProperties
 
@@ -20,6 +22,9 @@ const { note: _receiptNote, ...effectPropertiesWithoutNote } = effectProperties
 export function referenceTools(scope: ToolScope): ToolDefinition[] {
   const { ctx, state, execution, timeoutMs } = scope
   const tools: ToolDefinition[] = []
+  let deliveryQueue: ReturnType<typeof createDeliveryQueue> | undefined
+  const deliveries = (): ReturnType<typeof createDeliveryQueue> => (deliveryQueue ??= createDeliveryQueue())
+  ctx.effect(() => () => { deliveryQueue?.dispose(); deliveryQueue = undefined })
 
   // Built on first use, not at apply time: the provider is registered by another plugin's apply,
   // and a tool registered before the browser exists must still work once it does.
@@ -46,11 +51,16 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
 
   tools.push(defineTool({
     name: 'dsh_browser_reference_capture',
-    description: 'Capture what the human has selected in the current page as a durable reference, so it can be quoted and found again later. The reference keeps the selected text with enough surrounding context to relocate it, any images selected with their real bytes, and any table as a structural snapshot. Tool-only captures are stored for later dsh_browser_reference_reveal or export and do not create a chat capsule; do not emit dsh-browser-ref: URIs, reference markers, or synthetic source links in the reply. Re-capturing the same region creates a NEW reference, because a stored reference is an immutable snapshot.',
+    description: 'Capture what the human has selected in the current page as a durable reference, so it can be quoted and found again later. The reference keeps the selected text with enough surrounding context to relocate it, any images selected with their real bytes, and any table as a structural snapshot. A selector/ref or viewport region takes a screenshot with an optional comment and queues it for the conversation composer draft (toDraft:true also sends a selection capture to the draft). Tool-only captures are stored for later dsh_browser_reference_reveal or export and do not create a chat capsule; do not emit dsh-browser-ref: URIs, reference markers, or synthetic source links in the reply. Re-capturing the same region creates a NEW reference, because a stored reference is an immutable snapshot.',
     parameters: {
       allowPartial: { type: 'boolean', description: 'Commit the fragments that succeeded when another fragment failed (default false: a group with a broken image or oversized table is refused as a whole).' },
       tableSelector: { type: 'string', description: 'Capture this table whole (CSS selector) even when the selection does not touch it.' },
       excerptText: { type: 'string', description: 'With no live selection, register the first occurrence of this exact page text as an agent excerpt. Two occurrences make it ambiguous and are refused.' },
+      comment: { type: 'string', description: 'Optional note stored with the capture and shown beside the reference in the composer draft.' },
+      selector: { type: 'string', description: 'Annotate one element: scroll it into view, screenshot its visible rect and attach the optional comment. Do not combine with region, ref or selection-only options.' },
+      ref: { type: 'json', description: 'Annotate the element cited by a snapshot/a11y ref (must resolve to a CSS selector). Do not combine with selector or region.' },
+      region: { type: 'object', additionalProperties: false, properties: { x: { type: 'number', required: true }, y: { type: 'number', required: true }, width: { type: 'number', required: true }, height: { type: 'number', required: true } }, description: 'Annotate a viewport region (CSS pixels, top-left origin). Screenshots the visible part and queues it for the composer draft.' },
+      toDraft: { type: 'boolean', description: 'Also enqueue a selection capture for the composer draft. Element/region annotations are enqueued automatically.' },
     },
     output: {
       schema: {
@@ -74,6 +84,8 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
             },
           },
           ...effectProperties,
+          draftEnqueued: { type: 'boolean' },
+          draftError: { type: 'string' },
           failures: {
             type: 'array',
             required: true,
@@ -99,6 +111,8 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
           ...value.parts.map(part => `  ${part.partId} (${part.type}): ${part.preview}`),
         ]
         if (value.failures.length > 0) lines.push(`(${value.failures.length} fragment(s) failed and were left out: ${value.failures.map(failure => failure.reason).join('; ')})`)
+        if (value.draftEnqueued === true) lines.push('Queued for the composer draft; it is inserted into the input, not sent automatically.')
+        if (typeof value.draftError === 'string') lines.push(`Draft enqueue failed: ${value.draftError}`)
         return [{ type: 'text', text: lines.join('\n') }]
       },
     },
@@ -108,20 +122,60 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
       const browser = ctx.get('browser')
       if (browser === undefined) throw new Error('tool-browser: browser service unavailable')
       const session = await ensureSession(browser, state, taskKey(exec), agentOf(exec))
-      const outcome = await references().capture({
-        // The DSH session owns the reference; the provider session holds the page. They are
-        // different ids, and reveal needs the second one even after the first is long gone.
-        sessionId: taskKey(exec),
-        browserSessionId: session,
-        origin: args.excerptText !== undefined ? 'agent-excerpt' : 'user-selection',
-        entry: 'agent-tool',
-        carrier: panelBound(state, taskKey(exec)) ? 'sidebar' : referenceCarrier(exec),
-        ...args.allowPartial !== undefined ? { allowPartial: args.allowPartial } : {},
-        ...args.tableSelector !== undefined ? { tableSelector: args.tableSelector } : {},
-        ...args.excerptText !== undefined ? { excerptText: args.excerptText } : {},
-      }, exec.signal)
+      const key = taskKey(exec)
+      const carrier = panelBound(state, key) ? 'sidebar' : referenceCarrier(exec)
+      const isAnnotation = args.region !== undefined || args.selector !== undefined || args.ref !== undefined
+      let outcome
+      if (isAnnotation) {
+        if (args.region !== undefined && (args.selector !== undefined || args.ref !== undefined)) throw new Error('dsh_browser_reference_capture: choose region or selector/ref, not both')
+        if (args.tableSelector !== undefined || args.excerptText !== undefined) throw new Error('dsh_browser_reference_capture: tableSelector/excerptText capture a text selection and do not combine with an element/region annotation')
+        let selector = typeof args.selector === 'string' && args.selector.trim() !== '' ? args.selector : undefined
+        let refText: string | undefined
+        if (args.ref !== undefined) {
+          if (selector !== undefined) throw new Error('dsh_browser_reference_capture: pass selector or ref, not both')
+          const resolved = await resolveTargetRef(browser as never, state, key, session, { ref: args.ref }, exec.signal, 'dsh_browser_reference_capture')
+          if (resolved === undefined || resolved.by !== 'css' || resolved.value === '') throw new Error('dsh_browser_reference_capture: ref must resolve to a CSS selector for an element annotation; pass selector explicitly for text-only targets')
+          selector = resolved.value
+          refText = String(args.ref)
+        }
+        outcome = await references().captureAnnotation({
+          sessionId: key, browserSessionId: session, carrier, entry: 'agent-tool',
+          ...args.comment !== undefined ? { comment: args.comment } : {},
+          ...selector !== undefined ? { selector } : {},
+          ...refText !== undefined ? { ref: refText } : {},
+          ...args.region !== undefined ? { rect: args.region } : {},
+        }, exec.signal)
+      } else {
+        outcome = await references().capture({
+          // The DSH session owns the reference; the provider session holds the page. They are
+          // different ids, and reveal needs the second one even after the first is long gone.
+          sessionId: key,
+          browserSessionId: session,
+          origin: args.excerptText !== undefined ? 'agent-excerpt' : 'user-selection',
+          entry: 'agent-tool',
+          carrier,
+          ...args.allowPartial !== undefined ? { allowPartial: args.allowPartial } : {},
+          ...args.tableSelector !== undefined ? { tableSelector: args.tableSelector } : {},
+          ...args.excerptText !== undefined ? { excerptText: args.excerptText } : {},
+          ...args.comment !== undefined ? { comment: args.comment } : {},
+        }, exec.signal)
+      }
       const failures = outcome.failures.map(failure => ({ kind: failure.kind, reason: failure.reason }))
       if (outcome.reference === undefined) return { parts: [], failures, ...mutationReceipt('reference_capture', 'reference-library', false) }
+      let draftEnqueued: boolean | undefined
+      let draftError: string | undefined
+      if (args.toDraft === true || isAnnotation) {
+        try {
+          deliveries().prepare(outcome.reference, { failures: outcome.failures.map(failure => ({
+            kind: (failure.kind === 'text' || failure.kind === 'image' || failure.kind === 'table' ? failure.kind : 'reference') as 'text' | 'image' | 'table' | 'reference',
+            reason: failure.reason,
+          })) })
+          draftEnqueued = true
+        } catch (error) {
+          draftEnqueued = false
+          draftError = error instanceof Error ? error.message : String(error)
+        }
+      }
       const summary = summarizeReference(outcome.reference)
       return {
         referenceId: summary.referenceId,
@@ -131,6 +185,8 @@ export function referenceTools(scope: ToolScope): ToolDefinition[] {
         // so the parts are projected into plain objects rather than cast away.
         parts: summary.parts.map(part => ({ partId: part.partId, type: part.type, preview: part.preview })),
         failures,
+        ...draftEnqueued !== undefined ? { draftEnqueued } : {},
+        ...draftError !== undefined ? { draftError } : {},
         ...mutationReceipt('reference_capture', { referenceId: summary.referenceId }),
       }
     },

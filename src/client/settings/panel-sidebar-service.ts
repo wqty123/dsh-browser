@@ -176,11 +176,19 @@ export function installPanelService(ctx) {
       .then(body => {
         const open = body && body.open
         if (!open || typeof open.url !== "string" || typeof open.at !== "number") return false
-        if (typeof open.owner === "string" && open.owner.replace(/^session-/, "") !== sessionId) return false
         // Only act when the HOST says it is in panel mode. A host that predates the single-surface
         // switch still opens its own browser for every call, so placing a tab here as well produced TWO
         // live views of one page (the reported double-open). No echo, no tab.
         if (body.surface !== "panel") return false
+        // A tool can run in a conversation other than the one currently on screen. The host's
+        // open slot is global, but only the visible conversation's poller reads that slot.
+        // Claim the owning conversation instead of dropping the record: its next poll will place
+        // the tab. Without this, an off-screen open sits unhandled until waitForPage times out at 20s.
+        const owner = typeof open.owner === "string" ? open.owner.replace(/^session-/, "") : sessionId
+        if (owner !== sessionId) {
+          if (owner !== "") claimConversation("session-" + owner)
+          return false
+        }
         if (open.at <= lastOpenHandledFor(sessionId)) return false
         const frame = document.querySelector('iframe[data-sidebar-browser-frame]')
         const already = frame !== null && decodeURIComponent(frame.getAttribute("src") || "").includes(encodeURIComponent(open.url).slice(0, 24))
@@ -196,8 +204,10 @@ export function installPanelService(ctx) {
     return request
   }
 
-  // Poll only while visible, catch up immediately when the page returns, back off while idle,
-  // and own every timer/listener on an effect so plugin unload and remounts leave one loop.
+  // An open record is explicit host work, not background housekeeping: unlike takeover/delivery
+  // polls it must stay reachable while the window is hidden or minimized. Chrome can run a page
+  // with no visible window; skipping hidden ticks there left every tool open waiting 20 s. Back off
+  // while idle, catch up immediately when visible, and own every timer/listener on an effect.
   function startOpenRequestPolling() {
     if (typeof setInterval !== "function") return () => {}
     const abort = new AbortController()
@@ -219,7 +229,7 @@ export function installPanelService(ctx) {
       } finally { pollInFlight = false }
     }
     const timer = setInterval(() => {
-      if (stopped || hidden()) return
+      if (stopped) return
       if (Date.now() < nextPollAt) return
       void poll(false)
     }, OPEN_REQUEST_POLL_MS)

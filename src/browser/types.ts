@@ -352,6 +352,9 @@ export interface BrowserScreenshotResult {
    * also what an unscaled capture reports. */
   readonly width?: number
   readonly height?: number
+  /** CSS-pixel size of the viewport the capture came from, when measured. */
+  readonly viewportWidth?: number
+  readonly viewportHeight?: number
   /** File path the capture was also saved to, when the request asked for it. */
   readonly path?: string
 }
@@ -584,6 +587,8 @@ export interface BrowserSnapshotResult {
   readonly truncated: boolean
   /** Probe mutation generation captured atomically with these rows, when available. */
   readonly mutationGeneration?: number
+  /** Layout generation for the viewport footprint these coordinates were read in. */
+  readonly layoutEpoch?: number
   /** Human-verification challenge blocking the page, when one is detected. */
   readonly challenge?: BrowserChallenge
   /**
@@ -686,6 +691,8 @@ export interface BrowserA11yResult {
   readonly truncated: boolean
   /** Probe mutation generation captured atomically with these nodes, when available. */
   readonly mutationGeneration?: number
+  /** Layout generation for the viewport footprint these coordinates were read in. */
+  readonly layoutEpoch?: number
   /** Landmark-region counts of nodes left out when the tree was truncated. */
   readonly omittedRegions?: readonly BrowserOmittedRegion[]
 }
@@ -989,7 +996,7 @@ export const WEB_PANEL_AUTOMATION_CAPABILITIES: CarrierCapabilities = Object.fre
 export const WEB_PANEL_AUTOMATION_PROVIDER_CAPABILITIES: BrowserCarrierCapabilities = Object.freeze({
   carrier: WEB_PANEL_AUTOMATION_CAPABILITIES,
   features: Object.freeze(['browser.navigate', 'browser.observe', 'browser.interaction', 'browser.execute', 'browser.session', 'reference.capture']),
-  limitations: Object.freeze(['no-cdp', 'synthetic-dom-input-not-trusted-input', 'no-screenshot', 'no-native-tabs', 'no-downloads', 'no-cookie-export']),
+  limitations: Object.freeze(['no-cdp', 'synthetic-dom-input-not-trusted-input', 'no-screenshot', 'no-native-tabs', 'single-tab', 'no-downloads', 'no-cookie-export']),
 })
 
 /** A tool needed a capability the current carrier lacks. */

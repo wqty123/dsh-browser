@@ -130,6 +130,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           url: { type: 'string', required: true },
           title: { type: 'string' },
           truncated: { type: 'boolean' },
+          layoutEpoch: { type: 'number', description: 'Layout generation these viewport coordinates belong to. Pass it back as layoutEpoch with coordinate-based click/drag/pointer calls; a resize, scroll or reflow after this snapshot makes those stale coordinates fail closed.' },
           omittedRegions: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { region: { type: 'string', required: true }, count: { type: 'number', required: true }, position: { type: 'string' } } } },
           elements: {
             type: 'array',
@@ -189,6 +190,8 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...args.viewportOnly === true ? { viewportOnly: true } : {},
       }, exec.signal)
       const epoch = browser.pageEpoch === undefined ? undefined : await browser.pageEpoch(session, exec.signal).catch(() => undefined)
+      let layoutEpoch: number | undefined = typeof snapshot.layoutEpoch === 'number' && Number.isFinite(snapshot.layoutEpoch)
+        ? snapshot.layoutEpoch : undefined
       await escalateHumanChallenge(browser, state, key, snapshot.challenge)
       const queryText = typeof args.query === 'string' && args.query.trim() !== '' ? args.query : undefined
       const pruned = queryText !== undefined && args.diff !== true ? pruneSnapshotElements(snapshot.elements, queryText) : undefined
@@ -196,6 +199,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const fullProjected = {
         url: snapshot.url,
         ...snapshot.title !== undefined ? { title: snapshot.title } : {},
+        ...layoutEpoch !== undefined ? { layoutEpoch } : {},
         elements: snapshot.elements.map(el => projectElement(el)),
       }
       const projected = {
@@ -206,18 +210,22 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       let humanGeneration: number | undefined
       if (snapshot.blank !== true) try {
           await installProbe(browser, session, exec.signal)
-          const summary = await probe<{ humanGeneration?: number }>(browser, session, 'summary', [], exec.signal)
+          const summary = await probe<{ humanGeneration?: number; layoutEpoch?: number }>(browser, session, 'summary', [], exec.signal)
           humanGeneration = Number(summary.humanGeneration) || 0
+          if (layoutEpoch === undefined && typeof summary.layoutEpoch === 'number' && Number.isFinite(summary.layoutEpoch)) layoutEpoch = summary.layoutEpoch
       } catch {
         // Diffing remains available on carriers that cannot install the page probe; the warning
         // simply cannot be generated there. Snapshot observation itself must not fail for it.
       }
+      if (layoutEpoch !== undefined && fullProjected.layoutEpoch === undefined) Object.assign(fullProjected, { layoutEpoch })
       const baselineKey = `${key}\0${String(session)}`
-      const previous = state.snapshotBaselines.get(baselineKey) as { url: string; title?: string; elements: readonly SnapshotRow[]; humanGeneration?: number } | undefined
+      const previous = state.snapshotBaselines.get(baselineKey) as { url: string; title?: string; elements: readonly SnapshotRow[]; humanGeneration?: number; layoutEpoch?: number } | undefined
       let diff: string | undefined
       if (args.diff === true && previous !== undefined) {
         diff = snapshotDiffReport(previous, fullProjected, { coords: args.coords === true, selectors: args.selectors === true })
         if (previous.humanGeneration !== undefined && humanGeneration !== undefined && previous.humanGeneration !== humanGeneration) diff += '\n(human input observed since the previous snapshot; verify the current state before acting on unchanged elements)'
+        if (previous.layoutEpoch !== undefined && layoutEpoch !== undefined && previous.layoutEpoch !== layoutEpoch) diff += '\n(layout changed since the previous snapshot; coordinates from that snapshot are stale — re-observe with coords)'
+        if (layoutEpoch !== undefined) diff += `\nLayout epoch: ${layoutEpoch}`
       }
       if (!state.snapshotBaselines.has(baselineKey) && state.snapshotBaselines.size >= 64) {
         const oldest = state.snapshotBaselines.keys().next()
@@ -229,6 +237,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       const displayed = {
         ...projected,
         truncated: snapshot.truncated,
+        ...layoutEpoch !== undefined ? { layoutEpoch } : {},
         ...snapshot.omittedRegions !== undefined ? { omittedRegions: projectOmittedRegions(snapshot.omittedRegions) } : {},
         ...snapshot.blank !== undefined ? { blank: snapshot.blank } : {},
         ...mergedNote !== '' ? { note: mergedNote } : {},
@@ -560,6 +569,13 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
           },
           width: { type: 'number', description: 'Pixel width of the returned image, when the capture was measured (present with maxWidth/maxHeight).' },
           height: { type: 'number', description: 'Pixel height of the returned image, when the capture was measured.' },
+          viewportWidth: { type: 'number', description: 'CSS-pixel width of the layout viewport the screenshot came from, when measured.' },
+          viewportHeight: { type: 'number', description: 'CSS-pixel height of that viewport.' },
+          coordinateScale: {
+            type: 'object', additionalProperties: false,
+            description: 'Multiply screenshot bitmap pixel coordinates by x and y to get the viewport CSS coordinates dsh_browser_click takes.',
+            properties: { x: { type: 'number', required: true }, y: { type: 'number', required: true } },
+          },
           path: { type: 'string', description: 'The file path the screenshot was saved to, when savePath was given.' },
           elements: {
             type: 'array',
@@ -578,7 +594,7 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         },
       },
       render: (_args, value) => [
-        { type: 'text', text: [`Screenshot captured (${Math.round(value.bytes / 1024)} KiB${value.width !== undefined && value.height !== undefined ? `, ${value.width}x${value.height}` : ''})${value.path !== undefined ? ` saved to ${value.path}` : ''}.`, ...value.elements === undefined ? [] : [`${value.elements.length} annotated element(s):`, ...annotationLines(value.elements as ScreenshotAnnotation[])]].join('\n') },
+        { type: 'text', text: [`Screenshot captured (${Math.round(value.bytes / 1024)} KiB${value.width !== undefined && value.height !== undefined ? `, ${value.width}x${value.height}` : ''})${value.path !== undefined ? ` saved to ${value.path}` : ''}.`, ...value.coordinateScale === undefined ? [] : [`Image is ${String(value.width)}x${String(value.height)} bitmap pixels for a ${String(value.viewportWidth)}x${String(value.viewportHeight)} CSS viewport. Multiply screenshot pixel coordinates by ${value.coordinateScale.x} (x) and ${value.coordinateScale.y} (y) for click x/y; annotated element x/y values are already CSS coordinates.`], ...value.elements === undefined ? [] : [`${value.elements.length} annotated element(s):`, ...annotationLines(value.elements as ScreenshotAnnotation[])]].join('\n') },
         ...value.attachment === undefined ? [] : [{ type: 'image' as const, attachment: value.attachment as ImageBlock['attachment'] }],
       ],
     },
@@ -608,6 +624,12 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
       }, exec.signal).finally(() => elements !== undefined ? clearAnnotations(browser, session) : undefined)
       exec.signal?.throwIfAborted()
       const image = screenshotBytes(shot.dataUrl)
+      const viewportWidth = shot.viewportWidth
+      const viewportHeight = shot.viewportHeight
+      const coordinateScale = args.fullPage !== true && viewportWidth !== undefined && viewportHeight !== undefined
+        && typeof shot.width === 'number' && shot.width > 0 && typeof shot.height === 'number' && shot.height > 0
+        ? { x: Math.round((viewportWidth / shot.width) * 10_000) / 10_000, y: Math.round((viewportHeight / shot.height) * 10_000) / 10_000 }
+        : undefined
       const attachment = vision ? await saveScreenshotImage(ctx, image, maxWidth, maxHeight) : undefined
       exec.signal?.throwIfAborted()
       return {
@@ -616,6 +638,9 @@ export function observationTools(scope: ToolScope): ToolDefinition[] {
         ...shot.path !== undefined ? { path: shot.path } : {},
         ...shot.width !== undefined ? { width: shot.width } : {},
         ...shot.height !== undefined ? { height: shot.height } : {},
+        ...viewportWidth !== undefined ? { viewportWidth } : {},
+        ...viewportHeight !== undefined ? { viewportHeight } : {},
+        ...coordinateScale === undefined ? {} : { coordinateScale },
         ...elements !== undefined ? { elements: elements.map(row => ({ ...row })) } : {},
       }
     },

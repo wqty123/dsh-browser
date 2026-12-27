@@ -128,6 +128,23 @@ test('a high-DPI viewport is downscaled to the bitmap caps', async () => {
   assert.deepEqual({ width: shot.width, height: shot.height }, { width: 1280, height: 957 })
 })
 
+test('a capped screenshot reports the CSS viewport that its bitmap pixels must be mapped back to', async () => {
+  const host = makeCdpHost({
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 980, clientHeight: 1119 },
+    layoutViewport: { pageX: 0, pageY: 0, clientWidth: 1225, clientHeight: 1398.75 },
+    cssContentSize: { width: 980, height: 4000 },
+    contentSize: { width: 1225, height: 5000 },
+  })
+  const provider = new ElectronBrowserProvider(host, { execution: executionAuthorityForSettings(() => DEFAULT_SETTINGS) })
+  const session = await provider.open()
+  host.sent.length = 0
+  const shot = await provider.screenshot(session, { maxWidth: 1280, maxHeight: 960 })
+  assert.deepEqual({ width: shot.width, height: shot.height }, { width: 841, height: 960 })
+  assert.equal(shot.viewportWidth, 980)
+  assert.equal(shot.viewportHeight, 1119)
+  assert.ok(Math.abs(980 / shot.width - 1.1653) < 0.0001)
+})
+
 test('browser zoom converts the viewport clip to DIPs before applying bitmap caps', async () => {
   const host = makeCdpHost({
     cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 500 },

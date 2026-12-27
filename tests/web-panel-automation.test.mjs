@@ -70,3 +70,15 @@ test('web panel observations use implicit wrapping label text for controls', () 
     assert.ok(script.includes('labelText || el.name'), 'the wrapping label is considered before the control name fallback')
   }
 })
+
+test('web panel provider explicitly refuses newTab instead of silently reusing its single tab', async () => {
+  const provider = new WebPanelProvider(new WebPanelAutomationHub())
+  const session = await provider.open('owner')
+  await assert.rejects(provider.openUrl(session, { url: 'https://example.test/next', newTab: true }), error => {
+    assert.equal(error.code, 'BROWSER_TAB_UNSUPPORTED')
+    assert.match(error.message, /one browsing tab/)
+    return true
+  })
+  assert.equal(provider.capabilities.carrier.nativeTabs, false)
+  assert.ok(provider.capabilities.limitations.includes('single-tab'))
+})

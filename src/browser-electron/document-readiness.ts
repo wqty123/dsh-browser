@@ -26,9 +26,11 @@ export async function documentReady(
   expected: DocumentIdentity,
   checkCurrent = (): void => {},
   waitMs = 0,
+  deadline?: number,
 ): Promise<boolean> {
   checkCurrent()
-  const world = await handle.sendCommand('Page.createIsolatedWorld', { frameId: expected.id, worldName: 'dsh-browser-readiness' }, { present: false, initialize: false }) as { executionContextId?: number }
+  const options = { present: false, initialize: false, ...deadline === undefined ? {} : { deadline } }
+  const world = await handle.sendCommand('Page.createIsolatedWorld', { frameId: expected.id, worldName: 'dsh-browser-readiness' }, options) as { executionContextId?: number }
   checkCurrent()
   if (!Number.isSafeInteger(world?.executionContextId) || world.executionContextId! <= 0) {
     throw new BrowserError('browser: the guest did not acknowledge a document execution context', 'BROWSER_DOCUMENT_UNACKNOWLEDGED')
@@ -49,9 +51,9 @@ export async function documentReady(
     contextId: world.executionContextId,
     returnByValue: true,
     ...boundedWaitMs > 0 ? { awaitPromise: true } : {},
-  }, { present: false, initialize: false }) as { result?: { value?: unknown }; exceptionDetails?: unknown }
+  }, options) as { result?: { value?: unknown }; exceptionDetails?: unknown }
   checkCurrent()
-  const after = mainDocument(await handle.sendCommand('Page.getFrameTree', undefined, { present: false, initialize: false }),
+  const after = mainDocument(await handle.sendCommand('Page.getFrameTree', undefined, options),
     { allowErrorDocument: !!expected.unreachableUrl })
   checkCurrent()
   if (after.id !== expected.id || after.loaderId !== expected.loaderId) {

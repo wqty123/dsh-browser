@@ -3,6 +3,7 @@ import type { BrowserSessionId, BrowserTab } from '../browser/types.ts'
 import { BrowserError } from '../browser/types.ts'
 import { browserSessionHandle, resolveSessionHandle, resolveTabHandle, sessionWireId, tabWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import type { CarrierPage } from '../browser/types.ts'
+import { urlKey } from '../browser/url-key.ts'
 import { ProviderCore, type ElectronViewHandle, type Tab, type Session } from './provider-core.ts'
 
 export abstract class ProviderTabs extends ProviderCore {
@@ -99,15 +100,15 @@ export abstract class ProviderTabs extends ProviderCore {
   /**
    * Bind the carrier page that already shows this URL, if there is one.
    *
-   * Compare the part of a URL that says WHICH page it is: scheme, host, path and query. A hash is a
-   * position inside a document, and a trailing slash is spelling, so neither makes a different page.
+   * Compare the URL identity that says WHICH page it is: scheme, host, path, query AND hash.
+   * The hash is an SPA route (not merely a scroll position), and a trailing slash is spelling.
    * @param s - the session to bind the page into.
    * @param url - the URL being opened.
    * @returns whether an existing page was taken over.
    */
   protected async adoptMatchingPage(s: Session, url: string, target: Tab, navigation: symbol, signal?: AbortSignal, user = false): Promise<boolean> {
     if (this.host.adoptPage === undefined || this.host.listPages === undefined) return false
-    const wanted = this.comparableUrl(url)
+    const wanted = urlKey(url)
     if (wanted === undefined) return false
     let pages: readonly CarrierPage[]
     try {
@@ -117,7 +118,7 @@ export abstract class ProviderTabs extends ProviderCore {
       return false
     }
     this.checkNavigation(target, navigation)
-    const match = pages.find(page => this.comparableUrl(page.url) === wanted)
+    const match = pages.find(page => urlKey(page.url) === wanted)
     if (match === undefined) return false
     let handle: ElectronViewHandle
     try {
@@ -139,17 +140,6 @@ export abstract class ProviderTabs extends ProviderCore {
       () => { this.checkNavigation(tab, navigation) })
     this.showActive(s, true, user)
     return true
-  }
-
-  /** The parts of a URL that decide identity, or undefined when it cannot be parsed. */
-  private comparableUrl(url: string): string | undefined {
-    if (url === '' || url === 'about:blank') return undefined
-    try {
-      const parsed = new URL(url)
-      return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}`
-    } catch {
-      return undefined
-    }
   }
 
   /** List the session's tabs with their titles. */

@@ -1005,10 +1005,11 @@ async function dispatch(request, checkCurrent, hooks) {
   }
   if (op === 'adoptPage') {
     if (!handles.has(request.handle)) {
-      const match = /^page:([1-9]\d*)$/.exec(scope.tab)
+      const raw = scope.tab.startsWith('page:') ? scope.tab.slice('page:'.length) : undefined
       const ids = shell === undefined ? [] : await panelGuestIds(shell, owner)
-      const guest = match && ids.includes(Number(match[1])) ? guestById(Number(match[1])) : undefined
-      if (!guest || guest.isDestroyed() || guest.getType() !== 'webview') throw codedError('BROWSER_HANDLE_STALE', 'the source page is not in this conversation panel')
+      const id = raw === undefined ? undefined : ids.find(value => String(value) === raw)
+      const guest = id === undefined ? undefined : guestById(id)
+      if (!guest || guest.isDestroyed() || !['webview', 'native'].includes(guest.getType())) throw codedError('BROWSER_HANDLE_STALE', 'the source page is not in this conversation panel')
       bindGuest(request.handle, guest)
     }
     boundGuest(request.handle)

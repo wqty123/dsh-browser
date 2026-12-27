@@ -28,6 +28,7 @@ test('a guest follows the conversation panel that currently shows it', () => {
 
 test('driving a guest still re-registers it when the ledger is cold', () => {
   const bridge = readFileSync(bridgePath, 'utf8')
-  assert.match(bridge, /ids\.includes\(Number\(match\[1\]\)\)/u)
+  assert.match(bridge, /ids\.find\(value => String\(value\) === raw\)/u)
+  assert.match(bridge, /\['webview', 'native'\]\.includes\(guest\.getType\(\)\)/u)
   assert.match(bridge, /bindGuest\(request\.handle, guest\)/u)
 })
