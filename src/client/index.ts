@@ -169,9 +169,11 @@ export function apply(ctx: Context): void {
   // Each registration is isolated: one failure loses only one capability and must not break the other
   // registrations in the same apply.
   let activateReferenceSession: (sessionId: string) => void = () => {}
+  let wakeReferenceDelivery: () => void = () => {}
   try {
     const referenceRuntime = applyReference(ctx as never)
     activateReferenceSession = sessionId => { referenceRuntime.setSession(sessionId) }
+    wakeReferenceDelivery = () => { void referenceRuntime.pollOnce().catch(() => undefined) }
   } catch (error) { console.warn('[dsh-builtin-browser] reference dock failed to mount', error) }
   // Then install the settings-page section: the legacy plugin settings panel (the UI for host /dsh-builtin-browser/settings).
   try { applySettingsSection(ctx) } catch (error) { console.warn('[dsh-builtin-browser] settings section failed to mount', error) }
@@ -310,7 +312,7 @@ export function apply(ctx: Context): void {
   }
   const lifetime = new AbortController()
   ctx.effect(() => () => { lifetime.abort() }, 'dsh-builtin-browser: reference capture')
-  const capture = createReferenceCapture(ctx as unknown as ReferenceCaptureContext, lifetime.signal, activateReferenceSession)
+  const capture = createReferenceCapture(ctx as unknown as ReferenceCaptureContext, lifetime.signal, activateReferenceSession, wakeReferenceDelivery)
   if (desktop === undefined) {
     installFrames(ctx, sessionId => options => createIframePage(options, sessionId, capture))
   }

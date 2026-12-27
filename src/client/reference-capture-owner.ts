@@ -101,10 +101,14 @@ function waitFor<T, R>(source: Source<T>, read: (value: T) => R | undefined, sig
  * Resolve quote ownership from the host selection, creating a Session through Workspace navigation when absent.
  * `activate` marks the resolved owner as the conversation that may receive reference deliveries. An unsent
  * composer can have no materialized host Session key yet, so selection alone cannot recover this ownership.
+ * `captured` runs only after the host accepts the new reference, so polling can wake immediately instead of
+ * serving out an idle-backoff interval.
  */
 export function createReferenceCapture(ctx: ReferenceCaptureContext, signal: AbortSignal,
-  activate: (sessionId: string) => void = () => {}):
+  activate: (sessionId: string) => void = () => {},
+  captured: (sessionId: string) => void = () => {}):
   (intent: object, owner?: string) => Promise<void> {
+  const accepted = (sessionId: string): void => { try { captured(sessionId) } catch {} }
   let opening: Promise<string> | undefined
   return (intent, owner) => captureTransaction(signal, async signal => {
     signal.throwIfAborted()
@@ -118,6 +122,7 @@ export function createReferenceCapture(ctx: ReferenceCaptureContext, signal: Abo
     if (selected !== undefined) {
       activate(selected)
       await captureReferenceIntent(intent, selected, signal)
+      accepted(selected)
       return
     }
     if (current === undefined) throw new Error('reference capture requires the host Session selection service')
@@ -165,5 +170,6 @@ export function createReferenceCapture(ctx: ReferenceCaptureContext, signal: Abo
     if (current.getSnapshot().key !== sessionId) throw new Error('reference Session selection was superseded')
     activate(sessionId ?? '')
     await captureReferenceIntent(intent, sessionId ?? '', signal)
+    accepted(sessionId ?? '')
   })
 }

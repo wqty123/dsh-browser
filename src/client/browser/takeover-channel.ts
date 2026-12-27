@@ -16,6 +16,21 @@ const liveTimers: TakeoverTimers = {
   clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
 }
 
+/** Visibility seam for pausing the poller while the sidebar is hidden. */
+export interface TakeoverVisibility {
+  hidden(): boolean
+  subscribe(listener: () => void): () => void
+}
+
+const liveVisibility: TakeoverVisibility = {
+  hidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+  subscribe(listener) {
+    if (typeof document === 'undefined') return () => {}
+    document.addEventListener('visibilitychange', listener)
+    return () => document.removeEventListener('visibilitychange', listener)
+  },
+}
+
 /** Delay before the next poll after `idlePolls` consecutive polls without a notice. */
 export function takeoverPollDelay(idlePolls: number): number {
   if (idlePolls <= 0) return TAKEOVER_POLL_MS
@@ -69,10 +84,14 @@ export function connectBrowserTakeover(options: {
   readonly changed: (notice?: TakeoverNotice, error?: boolean) => void
   /** Test seam for deterministic polling; production uses the global timers. */
   readonly timers?: TakeoverTimers
+  /** Test seam for hidden-page pausing; production follows document.visibilityState. */
+  readonly visibility?: TakeoverVisibility
 }, signal: AbortSignal): { answer(outcome: 'done' | 'skipped'): Promise<void> } {
   const timers = options.timers ?? liveTimers
+  const visibility = options.visibility ?? liveVisibility
   let lease: string | undefined, notice: TakeoverNotice | undefined, timer: unknown
-  let answering = false, stopped = false, idlePolls = 0
+  let answering = false, stopped = false, checking = false, idlePolls = 0
+  let stopVisibility: () => void = () => {}
   let emitted: TakeoverState = {}
   const emit = (activeNotice?: TakeoverNotice, error?: boolean): void => {
     const next: TakeoverState = {
@@ -93,49 +112,66 @@ export function connectBrowserTakeover(options: {
     return response.json()
   }
   const schedule = (delay: number): void => {
-    if (stopped || signal.aborted) return
+    if (stopped || signal.aborted || visibility.hidden()) return
     timer = timers.setTimeout(() => {
       timer = undefined
       if (!stopped && !signal.aborted) void poll()
     }, delay)
   }
   const poll = async (): Promise<void> => {
-    let returnedNotice: TakeoverNotice | undefined
+    if (stopped || signal.aborted || checking || visibility.hidden()) return
+    checking = true
     try {
-      if (!lease) {
-        const registered = await post({ operation: 'register', owner: options.owner, tabId: options.tabId, pageId: options.pageId, ...options.current() })
-        lease = registered.lease
-        if (!lease) throw new Error('browser takeover lease missing')
-      }
-      const result = await post({ operation: 'poll', lease, ...options.current() })
-      if (stopped || signal.aborted) return
-      returnedNotice = result.notice
-      notice = result.notice
-      emit(notice?.phase === 'waiting' && !answering ? notice : undefined)
-      if (notice?.phase === 'summary' && options.pageId.startsWith('iframe:')) {
-        const summary = await readTakeoverSummary(options.pageId, options.owner, AbortSignal.any([signal, AbortSignal.timeout(5000)]))
+      let returnedNotice: TakeoverNotice | undefined
+      try {
+        if (!lease) {
+          const registered = await post({ operation: 'register', owner: options.owner, tabId: options.tabId, pageId: options.pageId, ...options.current() })
+          lease = registered.lease
+          if (!lease) throw new Error('browser takeover lease missing')
+        }
+        const result = await post({ operation: 'poll', lease, ...options.current() })
         if (stopped || signal.aborted) return
-        await post({ operation: 'summary', lease, id: notice.id, summary })
+        returnedNotice = result.notice
+        notice = result.notice
+        emit(notice?.phase === 'waiting' && !answering ? notice : undefined)
+        if (notice?.phase === 'summary' && options.pageId.startsWith('iframe:')) {
+          const summary = await readTakeoverSummary(options.pageId, options.owner, AbortSignal.any([signal, AbortSignal.timeout(5000)]))
+          if (stopped || signal.aborted) return
+          await post({ operation: 'summary', lease, id: notice.id, summary })
+        }
+      } catch {
+        if (!stopped && !signal.aborted) {
+          returnedNotice = undefined
+          emit(undefined)
+        }
       }
-    } catch {
-      if (!stopped && !signal.aborted) {
-        returnedNotice = undefined
-        emit(undefined)
-      }
-    }
+      if (stopped || signal.aborted) return
+      idlePolls = returnedNotice === undefined ? Math.min(idlePolls + 1, 8) : 0
+      schedule(takeoverPollDelay(idlePolls))
+    } finally { checking = false }
+  }
+  const onVisibilityChange = (): void => {
     if (stopped || signal.aborted) return
-    idlePolls = returnedNotice === undefined ? Math.min(idlePolls + 1, 8) : 0
-    schedule(takeoverPollDelay(idlePolls))
+    if (visibility.hidden()) {
+      if (timer !== undefined) { timers.clearTimeout(timer); timer = undefined }
+      return
+    }
+    if (timer !== undefined) { timers.clearTimeout(timer); timer = undefined }
+    if (checking) return
+    idlePolls = 0
+    void poll()
   }
   const stop = (): void => {
     if (stopped) return
     stopped = true
+    stopVisibility()
     if (timer !== undefined) { timers.clearTimeout(timer); timer = undefined }
     emit(undefined)
     if (lease) void fetch(TAKEOVER_ROUTE, { method: 'POST', credentials: 'include', keepalive: true,
       headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operation: 'remove', lease }) }).catch(() => {})
   }
   signal.addEventListener('abort', stop, { once: true })
+  stopVisibility = visibility.subscribe(onVisibilityChange)
   if (signal.aborted) stop()
   else void poll()
   return { async answer(outcome) {

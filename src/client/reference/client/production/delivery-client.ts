@@ -236,9 +236,10 @@ export function createDeliveryPoller(options: DeliveryPollerOptions): DeliveryPo
       cancellation.reset()
       inFlight = undefined
       resetBackoff()
-      // While polling is active, fetch the NEW session's cards immediately
-      // instead of making the user wait a whole interval (up to 1500 ms).
-      if (polling && !disposed) void pollOnce()
+      // While polling is active and the page is visible, fetch the NEW session's cards
+      // immediately instead of making the user wait a whole interval (up to 1500 ms).
+      // Hidden pages stay paused; the runtime's visibility wake performs this check on return.
+      if (polling && !disposed && !isHidden()) void pollOnce()
     },
     dispose() {
       if (disposed) return

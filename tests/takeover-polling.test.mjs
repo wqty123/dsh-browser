@@ -110,3 +110,49 @@ test('a pending takeover polls every 400 ms; idle polls back off and stop clears
   assert.equal(timers.size, 0, 'abort clears the scheduled poll')
   assert.ok(operations.includes('remove'), 'abort releases the host lease')
 })
+
+test('hidden pages pause takeover polling and become visible again with an immediate active poll', async t => {
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  const notice = { id: 'n2', reason: 'login', phase: 'waiting' }
+  let polls = 0
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    if (body.operation === 'register') return { ok: true, status: 200, json: async () => ({ lease: 'lease-2' }) }
+    if (body.operation === 'poll') polls += 1
+    return { ok: true, status: 200, json: async () => ({ notice: body.operation === 'poll' ? { ...notice } : undefined }) }
+  }
+  let hidden = true
+  const listeners = new Set()
+  const visibility = {
+    hidden: () => hidden,
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
+  }
+  const timers = manualTimers()
+  const controller = new AbortController()
+  connectBrowserTakeover({
+    owner: 'owner', tabId: 'tab', pageId: 'page', timers, visibility,
+    current: () => ({ url: 'https://example.test/', active: true }),
+    changed: () => {},
+  }, controller.signal)
+  await flush()
+  assert.equal(polls, 0, 'opening in a hidden page does not poll')
+  assert.equal(timers.size, 0)
+  hidden = false
+  for (const listener of [...listeners]) listener()
+  await flush()
+  assert.equal(polls, 1, 'showing the page checks immediately')
+  assert.deepEqual(timers.delays(), [TAKEOVER_POLL_MS], 'an active takeover keeps 400 ms low latency')
+  hidden = true
+  for (const listener of [...listeners]) listener()
+  assert.equal(timers.size, 0, 'hiding cancels the scheduled poll')
+  assert.equal(polls, 1, 'no poll runs while hidden')
+  hidden = false
+  for (const listener of [...listeners]) listener()
+  await flush()
+  assert.equal(polls, 2, 'returning to visible checks immediately')
+  assert.deepEqual(timers.delays(), [TAKEOVER_POLL_MS])
+  controller.abort()
+  await flush()
+  assert.equal(listeners.size, 0, 'stopping removes the visibility listener')
+})
