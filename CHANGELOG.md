@@ -2,6 +2,25 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
+## 2.0.0 (2026-12-28) ? DSH 0.4.0-rc.1 compatibility & 3-surface verification
+
+Stable release published under npm dist-tag `latest` (`>=0.2.2-rc.3 <0.4.0-rc.2`, covering DSH `0.2.2-rc.3` through `0.4.0-rc.1`).
+
+- **DSH 0.4.0-alpha.2, 0.4.0-alpha.3, and 0.4.0-rc.1 compatibility (#537)**:
+  - Extend `engines.dsh` and `HOST_PEER_RANGE` to the strict prerelease-bounded range `>=0.2.2-rc.3 <0.4.0-rc.2` and expand the CI compatibility matrix to **14 lanes**.
+  - Add the exact `dsh-host-patch/v040-rc1.json` 3-target Desktop host-patch spec (`sidebar-right`, `main`, `preload`) and compressed fixtures derived from the official signed Windows installer (313304568 bytes, SHA-256 `7c958eaca7f116af43b3a22cfefa0f432dbddcbb7db39c7ac277cfe906792a24`).
+  - Keep `0.4.0-alpha.2` / `0.4.0-alpha.3` host-patch claims honest (no official Desktop installers were available, so their exact-version boundary remains unsupported).
+- **Web Electron CDP timeout & quarantine recovery fix (#537)**:
+  - Propagate caller `deadline` through `native-guests` -> `DesktopNativeViews` instead of using a fixed 15s timer; stop destroying leases from inside the runtime on timeout so provider quarantine owns recovery.
+  - Prevent read-only `Page.getFrameTree` probes from wedging the queue and reset the queue after successful `Runtime.terminateExecution` while preserving ordering for mutating commands.
+  - Add large-DOM observation scan-budget truncation, per-tab stale-handle invalidation (preserving sibling tabs), `BROWSER_GUEST_QUARANTINED.userAction = 'retry'`, Chrome Web `waitForPage` visibility/focus wakeup and listener cleanup, and plugin-owned 401 JSON `content-type` handling.
+- **Chrome Web Gzip `drain` listener leak fix (#542)**:
+  - Share a single pending drain wait per `ServerResponse` via `WeakMap` and remove forwarded listeners from the emitter returned by `response.on('drain', ...)`, eliminating `[Gzip] MaxListenersExceededWarning` under `compression` middleware.
+- **Windows standalone test fixture fixes (#541)**:
+  - Make `electron-automation-probe`, `electron-install`, and `main-extension-bridge` tests portable on Windows (boundary spy for `spawnSync`, unprivileged directory junctions instead of privileged symlinks).
+- **Turn 30 isolated `0.4.0-rc.1` 3-surface verification**:
+  - **132** top-level `dsh_browser_code` calls, **0** top-level errors across **Chrome Web**, **Web Electron 44.10.0**, and **Desktop `0.4.0-rc.1`**.
+
 ## 2.0.0-alpha.1 (2026-12-27) — DSH 0.4.0-alpha.1 compatibility & dual-mode tool surface
 
 Pre-release published under npm dist-tag `alpha` (`>=0.2.2-rc.3 <0.4.0-alpha.2`, through `0.4.0-alpha.1` only).
