@@ -67,24 +67,26 @@ export class WebPanelAutomationHub {
       .slice(0, 4)
   }
 
-  private async waitForDelivery(owner: string, pageId: string, timeoutMs: number): Promise<void> {
-    if (timeoutMs <= 0) return
+  private async waitForDelivery(owner: string, pageId: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    if (timeoutMs <= 0 || signal?.aborted) return
     const key = normalizedOwner(owner) + ' ' + pageId
     await new Promise<void>(resolve => {
-      let wake = (): void => {}
-      const timer = setTimeout(() => {
-        const waiters = this.deliveryWaiters.get(key)
-        waiters?.delete(wake)
-        if (waiters !== undefined && waiters.size === 0) this.deliveryWaiters.delete(key)
-        resolve()
-      }, timeoutMs)
-      wake = () => {
-        clearTimeout(timer)
-        resolve()
-      }
       const waiters = this.deliveryWaiters.get(key) ?? new Set<() => void>()
       if (!this.deliveryWaiters.has(key)) this.deliveryWaiters.set(key, waiters)
-      waiters.add(wake)
+      let settled = false
+      let timer: NodeJS.Timeout
+      const finish = (): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', finish)
+        waiters.delete(finish)
+        if (this.deliveryWaiters.get(key) === waiters && waiters.size === 0) this.deliveryWaiters.delete(key)
+        resolve()
+      }
+      timer = setTimeout(finish, timeoutMs)
+      waiters.add(finish)
+      signal?.addEventListener('abort', finish, { once: true })
     })
   }
 
@@ -182,13 +184,24 @@ export class WebPanelAutomationHub {
   }
 
   /** Handle the trusted client poll. */
-  async route(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  async route(request: IncomingMessage, response: ServerResponse, signal?: AbortSignal): Promise<void> {
     if ((request.method ?? '').toUpperCase() !== 'POST') {
       replyJson(response, 405, { ok: false, error: 'method-not-allowed' })
       return
     }
+    // Chrome parks hidden tabs and throttles their timers. The polling client may abort a
+    // long-poll on a state change or resume; stop waiting for delivery as soon as that happens
+    // instead of holding an orphaned waiter (and a browser connection) for the remaining budget.
+    const disconnected = new AbortController()
+    const onDisconnect = (): void => { if (!disconnected.signal.aborted) disconnected.abort() }
+    const onResponseClose = (): void => { if (!response.writableEnded) onDisconnect() }
+    const onSignal = (): void => onDisconnect()
+    if (signal?.aborted === true) onDisconnect()
+    else signal?.addEventListener('abort', onSignal, { once: true })
+    response.once?.('close', onResponseClose)
     try {
       const body = await readJsonBody<Record<string, unknown>>(request, COMMAND_MAX_BYTES)
+      if (disconnected.signal.aborted) return
       if (body.operation !== 'poll' || typeof body.owner !== 'string' || typeof body.pageId !== 'string') {
         replyJson(response, 400, { ok: false, error: 'invalid-poll' })
         return
@@ -238,18 +251,23 @@ export class WebPanelAutomationHub {
 
       let commands = this.commandsFor(owner, pageId, state)
       const deadline = Date.now() + 8_000
-      while (commands.length === 0) {
+      while (commands.length === 0 && !disconnected.signal.aborted) {
         const remaining = deadline - Date.now()
         if (remaining <= 0) break
-        await this.waitForDelivery(owner, pageId, remaining)
+        await this.waitForDelivery(owner, pageId, remaining, disconnected.signal)
         commands = this.commandsFor(owner, pageId, state)
       }
+      if (disconnected.signal.aborted) return
       replyJson(response, 200, {
         ok: true,
         commands: commands.map(command => ({ id: command.id, spec: command.spec })),
       })
     } catch (error) {
-      replyJson(response, 400, { ok: false, error: error instanceof Error ? error.message : String(error) })
+      if (!disconnected.signal.aborted) replyJson(response, 400, { ok: false, error: error instanceof Error ? error.message : String(error) })
+    }
+    finally {
+      response.off?.('close', onResponseClose)
+      signal?.removeEventListener('abort', onSignal)
     }
   }
 

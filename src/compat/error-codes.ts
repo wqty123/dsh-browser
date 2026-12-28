@@ -58,7 +58,7 @@ export const BROWSER_ERROR_TAXONOMY = Object.freeze([
   entry('BROWSER_FILL_FAILED', 'fill-failed', 'compat.error.fillFailed', 'retry'),
   entry('BROWSER_GET_VALUE_FAILED', 'get-value-failed', 'compat.error.getValueFailed', 'retry'),
   entry('BROWSER_GUEST_CLOSED', 'guest-closed', 'compat.error.guestClosed', 'retry'),
-  entry('BROWSER_GUEST_QUARANTINED', 'guest-quarantined', 'compat.error.guestQuarantined', 'install-bridge'),
+  entry('BROWSER_GUEST_QUARANTINED', 'guest-quarantined', 'compat.error.guestQuarantined', 'retry'),
   entry('BROWSER_GUEST_TARGET_UNAVAILABLE', 'guest-target-unavailable', 'compat.error.guestTargetUnavailable', 'retry'),
   entry('BROWSER_HISTORY_INVALID', 'history-invalid', 'compat.error.historyInvalid', 'retry'),
   entry('BROWSER_HISTORY_NOT_REPLAYABLE', 'history-not-replayable', 'compat.error.historyNotReplayable', 'retry'),

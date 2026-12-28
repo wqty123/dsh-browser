@@ -912,7 +912,7 @@ var DesktopNativeViews = class {
 					result = this.attach(renderer, request.lease, request.slot);
 					break;
 				case "command":
-					result = await this.command(renderer, request.lease, request.method, request.params);
+					result = await this.command(renderer, request.lease, request.method, request.params, request.deadline);
 					break;
 				case "release":
 					result = await this.release(renderer, request.lease);
@@ -1069,9 +1069,9 @@ var DesktopNativeViews = class {
 			if (mainFrame && !inPlace && this.views.get(lease) === native) {
 				native.generation = randomUUID();
 				clearTimeout(native.documentTimer);
-				native.documentTimer = setTimeout(() => {
-					this.fail(lease, native, "BROWSER_DOCUMENT_TIMEOUT");
-				}, 15e3);
+				// Do not arm a fixed 15s document timer here: Page.getFrameTree may be queued
+				// behind a slow observation on a large DOM. The caller deadline and provider
+				// settle loop own that timeout; the lease must survive until quarantine probes it.
 				this.publish(lease, native, {
 					stage: "attached",
 					generation: native.generation
@@ -1099,7 +1099,8 @@ var DesktopNativeViews = class {
 					console.error("Sidebar cookie reconciliation failed");
 				});
 			}).catch((_error) => {
-				if (this.views.get(lease) === native) this.fail(lease, native, "BROWSER_DOCUMENT_UNACKNOWLEDGED");
+				// A queued frame-tree probe timing out is not proof the guest is gone. Keep the
+				// lease so the provider can quarantine, terminate, and probe without a stale handle.
 			});
 		};
 		native.acknowledge = committed;
@@ -1325,7 +1326,7 @@ var DesktopNativeViews = class {
 		window.contentView.addChildView(native.container, placement.background ? 0 : void 0);
 		native.container.setVisible(width > 0 && height > 0 && (placement.visible || placement.background));
 	}
-	async command(renderer, id, method, params) {
+	async command(renderer, id, method, params, deadline) {
 		const native = this.native(renderer, id);
 		if (native.slot === void 0) return refuse("BROWSER_SLOT_UNAVAILABLE");
 		this.slot(renderer, native.slot);
@@ -1349,14 +1350,17 @@ var DesktopNativeViews = class {
 		if (native.state.stage !== "document" && !documentIndependentMethods.has(method)) return refuse("BROWSER_DOCUMENT_UNACKNOWLEDGED");
 		const expectedGeneration = documentIndependentMethods.has(method) ? void 0 : native.generation;
 		try {
-			const result = await this.send(native, method === "Storage.setCookies" ? "Network.setCookies" : method, input, expectedGeneration);
+			const result = await this.send(native, method === "Storage.setCookies" ? "Network.setCookies" : method, input, expectedGeneration, deadline);
 			if (method === "Storage.setCookies") await this.policy.reconcilePersistent();
 			else if (method === "Runtime.evaluate") void this.policy.reconcilePersistent().catch(() => {
 				console.error("Sidebar cookie reconciliation failed");
 			});
 			return result;
 		} catch (error) {
-			if (error instanceof DesktopNativeViewError && error.code === "BROWSER_DOCUMENT_TIMEOUT") this.fail(id, native, "BROWSER_DOCUMENT_TIMEOUT");
+			// A caller-budget timeout is recoverable quarantine material, not proof that the
+			// guest is gone. The provider owns termination, probe, and tab failure state;
+			// destroying the native lease here races that recovery and turns the next command
+			// into a stale handle. Re-throw the original coded error to the caller.
 			throw error;
 		}
 	}
@@ -1622,30 +1626,44 @@ var DesktopNativeViews = class {
 		capture.candidate = void 0;
 		return candidate === undefined ? {} : { candidate };
 	}
-	send(native, method, params = {}, expectedGeneration) {
+	send(native, method, params = {}, expectedGeneration, deadline) {
 		let effect;
 		const execute = async () => {
 			if (![...this.views.values()].includes(native) || native.view.webContents.isDestroyed()) return refuse("BROWSER_GUEST_CLOSED");
 			if (expectedGeneration !== void 0 && (native.generation !== expectedGeneration || native.state.stage !== "document")) return refuse("BROWSER_DOCUMENT_UNACKNOWLEDGED");
+			if (Number.isFinite(deadline) && Date.now() >= deadline) throw new DesktopNativeViewError("BROWSER_DOCUMENT_TIMEOUT");
 			if (native.rendererPrime !== undefined) await native.rendererPrime;
 			const debugger_ = native.view.webContents.debugger;
 			if (!debugger_.isAttached()) debugger_.attach("1.3");
 			const running = debugger_.sendCommand(method, params);
 			effect = running.catch(() => {});
+			const timeoutMs = Number.isFinite(deadline) ? Math.max(1, deadline - Date.now() + 1000) : 15e3;
 			let timer;
 			try {
 				return await Promise.race([running, new Promise((_resolve, reject) => {
 					timer = setTimeout(() => {
 						reject(new DesktopNativeViewError("BROWSER_DOCUMENT_TIMEOUT"));
-					}, 15e3);
+					}, timeoutMs);
 				})]);
 			} finally {
 				clearTimeout(timer);
 			}
 		};
-		if (method === "Runtime.terminateExecution") return execute();
+		if (method === "Runtime.terminateExecution") {
+			return execute().then((result) => {
+				native.queue = Promise.resolve();
+				return result;
+			});
+		}
 		const pending = native.queue.then(execute);
-		native.queue = pending.catch(() => effect);
+		// Preserve command ordering for mutating commands after a timeout. The exception is a
+		// read-only frame-tree probe: an orphaned Page.getFrameTree is optional receipt data and
+		// must not block every later action on the page. Quarantine clears the queue explicitly
+		// by successfully sending Runtime.terminateExecution (which bypasses this queue).
+		native.queue = pending.catch((error) => {
+			if (method === "Page.getFrameTree" && error instanceof DesktopNativeViewError && error.code === "BROWSER_DOCUMENT_TIMEOUT") return;
+			return effect;
+		});
 		return pending;
 	}
 	async release(renderer, id) {
@@ -1718,11 +1736,11 @@ var DesktopNativeViews = class {
 		return response;
 	}
 	/** Resolve the scoped binding again at dispatch, rather than exposing Electron guests. */
-	async scopedCommand(scope, lease, method, params) {
+	async scopedCommand(scope, lease, method, params, deadline) {
 		const renderer = this.window()?.webContents;
 		if (renderer === void 0) return refuse("BROWSER_NATIVE_SURFACE_UNAVAILABLE");
 		if (this.native(renderer, lease).scope !== tab(scope).wire) return refuse("BROWSER_OWNER_UNKNOWN");
-		return this.command(renderer, lease, method, params);
+		return this.command(renderer, lease, method, params, deadline);
 	}
 	detach(native) {
 		const window = this.window();
@@ -1861,7 +1879,7 @@ export function startNativeHostRuntime(api) {
 	const capability = {
 		protocolVersion: 1,
 		snapshot: () => (bind(), nativeViews.snapshot()),
-		command: (scope, lease, method, params) => nativeViews.scopedCommand(scope, lease, method, params),
+		command: (scope, lease, method, params, deadline) => nativeViews.scopedCommand(scope, lease, method, params, deadline),
 		release: (scope, lease) => nativeViews.scopedRelease(scope, lease),
 		fetch: (scope, lease, url, signal) => nativeViews.scopedFetch(scope, lease, url, signal)
 	};

@@ -110,6 +110,26 @@ test('the host owns an authentication redirect or denial response', async () => 
   })
 })
 
+test('legacy host 401 for compat-report keeps its auth challenge and JSON response headers intact', async () => {
+  await withServer(() => ({
+    authorizeIndex(_request, response) {
+      response.writeHead(401, {
+        'content-type': 'application/json; charset=utf-8',
+        'www-authenticate': 'DSH-Session realm="compat-report"',
+        'cache-control': 'no-store',
+      })
+      response.end(JSON.stringify({ error: 'unauthorized' }))
+      return false
+    },
+  }), () => assert.fail('must not call compat-report without authorization'), async base => {
+    const response = await fetch(base + '/compat-report')
+    assert.equal(response.status, 401)
+    assert.equal(response.headers.get('www-authenticate'), 'DSH-Session realm="compat-report"')
+    assert.match(response.headers.get('content-type') ?? '', /^application\/json(?:\s*;|$)/u)
+    assert.deepEqual(await response.json(), { error: 'unauthorized' })
+  })
+})
+
 test('DSH 0.2.3 host-admitted live peer bypasses legacy connection lookup on authenticatedRoute and pairedRoute', async () => {
   for (const wrap of [authenticatedRoute, pairedRoute]) {
     const controller = new AbortController()
@@ -146,6 +166,7 @@ test('DSH 0.2.3 aborted peer returns 401 without calling handler or legacy conne
     await withPeerServer(route, { signal: controller.signal }, async base => {
       const response = await fetch(base + '/settings')
       assert.equal(response.status, 401)
+      assert.match(response.headers.get('content-type') ?? '', /^application\/json(?:\s*;|$)/u, 'plugin-owned 401 is JSON even when the host asks for compat-report JSON')
       assert.deepEqual(await response.json(), { error: 'unauthorized' })
     })
     assert.equal(calls, 0)

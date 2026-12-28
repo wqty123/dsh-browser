@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { WebPanelAutomationHub } from '../src/host/web-panel-automation.ts'
 import { WebPanelProvider } from '../src/host/web-panel-provider.ts'
 import { a11yScript, snapshotScript } from '../src/host/web-panel-page-scripts.ts'
+import { connectWebPanelAutomation } from '../src/client/browser/web-panel-automation.ts'
 
 function installPage(hub, over = {}) {
   const page = {
@@ -81,4 +82,59 @@ test('web panel provider explicitly refuses newTab instead of silently reusing i
   })
   assert.equal(provider.capabilities.carrier.nativeTabs, false)
   assert.ok(provider.capabilities.limitations.includes('single-tab'))
+})
+
+test('an aborted automation poll cancels its delivery waiter promptly without replying', async () => {
+  const hub = new WebPanelAutomationHub()
+  const controller = new AbortController()
+  const body = JSON.stringify({ operation: 'poll', owner: 'owner', pageId: 'iframe:one', url: 'https://example.test/', documentId: 'doc-1', loadId: 1, ready: true, results: [] })
+  let writes = 0
+  const request = { method: 'POST', async *[Symbol.asyncIterator]() { yield Buffer.from(body) } }
+  const response = { writeHead() { writes += 1 }, end() { writes += 1 } }
+  const pending = hub.route(request, response, controller.signal)
+  for (let i = 0; i < 100 && hub.deliveryWaiters.size === 0; i += 1) await new Promise(resolve => setTimeout(resolve, 1))
+  assert.equal(hub.deliveryWaiters.size, 1, 'route is waiting for a delivery')
+  controller.abort()
+  const settled = await Promise.race([pending.then(() => 'settled'), new Promise(resolve => setTimeout(() => resolve('timeout'), 100))])
+  assert.equal(settled, 'settled', 'abort resolves the long poll instead of waiting its 8s budget')
+  assert.equal(writes, 0, 'an aborted poll never writes a response')
+  assert.equal(hub.deliveryWaiters.size, 0, 'the aborted waiter is removed')
+})
+
+test('waitForPage rejects a stale page but recovers on a fresh heartbeat without sticky timeout', async () => {
+  const hub = new WebPanelAutomationHub()
+  hub.pages.set('owneriframe:one', { owner: 'owner', pageId: 'iframe:one', url: 'https://example.test/', documentId: 'doc-1', loadId: 1, ready: true, seenAt: Date.now() - 11_000 })
+  await assert.rejects(hub.waitForPage('owner', { timeoutMs: 20 }), /within its deadline/)
+  hub.pages.set('owneriframe:one', { owner: 'owner', pageId: 'iframe:one', url: 'https://example.test/', documentId: 'doc-1', loadId: 1, ready: true, seenAt: Date.now() })
+  const page = await hub.waitForPage('owner', { timeoutMs: 50 })
+  assert.equal(page.documentId, 'doc-1', 'a later fresh heartbeat is accepted after a deadline')
+})
+
+test('the Web automation client wakes a throttled poll on visibilitychange without waiting for timers', async t => {
+  const docListeners = new Map()
+  const handlers = {
+    addEventListener(type, listener) { docListeners.set(type, listener) },
+    removeEventListener(type) { docListeners.delete(type) },
+  }
+  const previous = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch }
+  let calls = 0, aborts = 0
+  const fakeFetch = (_url, init) => new Promise((_resolve, reject) => {
+    calls += 1
+    init.signal.addEventListener('abort', () => { aborts += 1; reject(Object.assign(new Error('aborted'), { name: 'AbortError' })) }, { once: true })
+  })
+  globalThis.document = { visibilityState: 'hidden', ...handlers }
+  globalThis.window = { addEventListener() {}, removeEventListener() {} }
+  globalThis.fetch = fakeFetch
+  const controller = new AbortController()
+  t.after(() => { controller.abort(); for (const [key, value] of Object.entries(previous)) if (value === undefined) delete globalThis[key]; else globalThis[key] = value })
+  connectWebPanelAutomation({ owner: 'owner', pageId: 'iframe:one', state: () => ({ url: 'https://example.test/', documentId: 'doc-1', loadId: 1, ready: true }), run: async () => ({}) }, controller.signal)
+  assert.equal(calls, 1, 'initial long poll started while hidden')
+  assert.equal(docListeners.has('visibilitychange'), true, 'client subscribes to visibility changes')
+  globalThis.document.visibilityState = 'visible'
+  docListeners.get('visibilitychange')()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(aborts, 1, 'the held long poll is aborted immediately')
+  assert.equal(calls, 2, 'a fresh poll starts without waiting for the throttled timer')
+  controller.abort()
+  assert.equal(docListeners.has('visibilitychange'), false, 'visibility listener is removed on dispose')
 })
