@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme-hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/readme-hero-light.svg">
-    <img alt="dsh-builtin-browser：内置在 DeepSeek Harness 侧边栏里的实时浏览器" src="assets/readme-hero-light.svg" width="960">
+    <img alt="dsh-builtin-browser：把 DSH 原生侧栏浏览器变成你和 Agent 共用的真实浏览器" src="assets/readme-hero-light.svg" width="960">
   </picture>
 </p>
 
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="#它能做什么">它能做什么</a> ·
+  <a href="#相比原生侧栏浏览器多做了什么">对比原生</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#支持的环境">支持的环境</a> ·
   <a href="#如何配合-dsh-工作">工作原理</a> ·
@@ -29,16 +29,19 @@
 
 ---
 
-**`dsh-builtin-browser`** 把真实浏览器直接装进了 **DeepSeek Harness（DSH）** 的侧边栏。你和 Agent 共用同一个页面——随时看着它操作，遇到登录或验证码顺手接管，密码只加密存在你自己的电脑里。
+DSH 自带的侧栏浏览器只是让你在聊天旁**看网页**。**`dsh-builtin-browser`** 把它变成了**你和 Agent 共用的真实浏览器**——Agent 能看到、操作、记住状态，遇到登录或验证码时再稳稳交还给你，密码全程不离开你的电脑。
 
-## 它能做什么
+## 相比原生侧栏浏览器，多做了什么？
 
-- **和 Agent 并排浏览网页**：在 DSH 侧边栏里直接打开真实页面，导航、点击、填表全程可见。
-- **需要时顺手接管**：遇到登录、两步验证或验证码，会自动把控制权交给你；完成后无缝继续。
-- **密码留在本地**：账号密码和 TOTP 动态码加密保存在本地保险库中。仅在你确认且域名完全匹配时自动填充，明文密码不会进入对话或模型上下文。
-- **连贯、高效的 JS 自动化**：持久化 JavaScript REPL 会在多步操作间保留变量和状态，跑复杂流程更快、更省上下文。
-- **把网页内容顺手引用进对话**：在页面上选中段落、表格、链接或数学公式，就能以整洁的引用卡片带进聊天。
-- **安心抓页面和下载文件**：直接提取网页或 PDF 正文，带登录态下载文件时自动避开覆盖已有文件。
+| | DSH 原生侧栏浏览器 | `dsh-builtin-browser` |
+| --- | --- | --- |
+| **谁能用这个页面** | 只能你自己手动看、手动点 | **你和 Agent 共用同一个页面**，不同会话互不串标签 |
+| **多步自动化** | 不支持 | **持久化 JS REPL（`dsh_browser_code`）** 在多步间保留变量和状态，PTC 模式下也提供简洁的原子工具 |
+| **登录与验证码** | 全程靠你自己处理 | **一键人工接管**当前这一页——你登录完，Agent 接着往下跑 |
+| **密码与两步验证** | 无面向 Agent 的保险库 | **本地加密保险库 + TOTP**，仅在域名完全匹配并经你确认后自动填充，明文绝不进对话 |
+| **引用网页进对话** | 复制粘贴文本或裸链接 | **结构化网页引用**，选中段落、表格、链接或数学公式直接生成带回跳链接的引用卡片 |
+| **多标签、截图与下载** | 仅基础页面展示 | 桌面版与 Web Electron 支持**多标签、截图、Cookie 管理与带登录态下载** |
+| **遇到环境限制时** | — | 在单标签 Chrome 网页版上**明确告知限制**，不会悄悄跳去操作别的窗口 |
 
 ## 快速开始
 
@@ -77,11 +80,9 @@ dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
 | **Web Electron** | 网页模式下的完整自动化 | 独立的 Electron 浏览器，同样支持多标签、截图、下载和 Cookie。 |
 | **Chrome 网页版（`dsh web`）** | 轻量查资料、读文章 | 轻量的单标签侧边栏视图，支持浏览、阅读、点击、输入和引用；需要截图、下载或多标签时，切到桌面版、Web Electron 或本地 Chrome/Edge 即可。 |
 
-如果某个操作在当前窗口不支持（比如在网页版单标签视图里截图），插件会直接告诉你，不会悄悄跳去操作别的窗口。
-
 ## 如何配合 DSH 工作
 
-DeepSeek Harness 提供聊天工作区、侧边栏和插件运行时，`dsh-builtin-browser` 负责把真实浏览器接进来，并按你使用的工具模式自动切换形态：
+DeepSeek Harness 提供聊天工作区、侧边栏和插件运行时，`dsh-builtin-browser` 直接嵌入其中，并按你使用的工具模式自动切换形态：
 
 - **默认模式（Code REPL）**：提供一个持久化的 JavaScript REPL（`dsh_browser_code`），外加 4 个常用快捷工具（打开页面、截图、抓取内容、请求人工接管）。多步操作间能复用变量，也比堆一堆原子工具更省上下文。
 - **PTC 模式**：在启用 DSH 程序化工具执行器时，展开为 7 个清晰的原子工具（`open`、`tabs`、`snapshot`、`do`、`web_fetch`、`screenshot`、`request_takeover`），同时保留 `dsh_browser_code` 方便需要底层控制时使用。
