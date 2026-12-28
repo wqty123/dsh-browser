@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme-hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/readme-hero-light.svg">
-    <img alt="dsh-builtin-browser: A live browser inside your DeepSeek Harness sidebar" src="assets/readme-hero-light.svg" width="960">
+    <img alt="dsh-builtin-browser: Turn the DSH sidebar browser into a shared browser for you and your agent" src="assets/readme-hero-light.svg" width="960">
   </picture>
 </p>
 
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="#what-it-does">What it does</a> ·
+  <a href="#why-this-instead-of-the-built-in-sidebar-browser">Why this?</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#supported-environments">Environments</a> ·
   <a href="#how-it-fits-with-dsh">How it works</a> ·
@@ -29,16 +29,19 @@
 
 ---
 
-**`dsh-builtin-browser`** puts a live browser right inside the **DeepSeek Harness (DSH)** sidebar. You and your agent share the same page — watch it browse, step in whenever a login or CAPTCHA pops up, and keep your passwords safe on your own machine.
+DSH's built-in sidebar browser lets **you** view a webpage next to chat. **`dsh-builtin-browser`** turns it into a **shared browser your agent can actually see, drive, remember, and hand back to you** — without leaving DSH or exposing your passwords.
 
-## What it does
+## Why this instead of the built-in sidebar browser?
 
-- **Browse side by side with your agent.** Open real websites in the DSH sidebar and watch every navigation, click, and form fill as it happens.
-- **Step in effortlessly.** When a site asks for a sign-in, 2FA code, or CAPTCHA, control hands over to you and picks right back up when you're done.
-- **Keep passwords private.** Save logins and TOTP codes in a local encrypted vault. Autofill works only on exact matching sites after your confirmation — plaintext passwords never enter the chat or model context.
-- **Run fast, stateful automation.** A persistent JavaScript REPL keeps variables and page context across steps, so multi-step workflows stay quick and predictable.
-- **Quote the web into your chat.** Select paragraphs, tables, links, or math formulas right on the page and drop clean references into your conversation.
-- **Fetch pages and downloads cleanly.** Read HTML or PDF pages directly and save authenticated downloads without overwriting existing files.
+| | Built-in sidebar browser | `dsh-builtin-browser` |
+| --- | --- | --- |
+| **Who can use the page** | You only — view and browse manually | **You and your agent share the same page**, isolated per conversation |
+| **Multi-step automation** | None | **Persistent JS REPL (`dsh_browser_code`)** that keeps state across steps, plus atomic tools in PTC mode |
+| **Logins & CAPTCHAs** | Manual from start to finish | **One-tap human takeover** on that exact page — agent pauses, you sign in, it picks right back up |
+| **Passwords & 2FA** | No agent-safe vault | **Local encrypted vault & TOTP** with exact-origin confirmed autofill (plaintext never enters chat) |
+| **Quoting web content** | Copy-paste text or bare URLs | **Rich web references** for paragraphs, tables, links, and math formulas with jump-back links |
+| **Tabs, screenshots & downloads** | Basic page display | **Multi-tab control, screenshots, cookies, and authenticated downloads** on Desktop & Web Electron |
+| **When a surface is limited** | — | **Honest feedback** on single-tab Chrome Web instead of silently opening another window |
 
 ## Quick start
 
@@ -77,11 +80,9 @@ Works with DeepSeek Harness **`>=0.2.2-rc.3 <0.4.0-rc.2`** (tested on `0.4.0-rc.
 | **Web Electron** | Full automation from Web mode | Isolated Electron browser with full multi-tab, screenshot, download, and cookie support. |
 | **Chrome Web (`dsh web`)** | Quick lookups & reading | Lightweight single-tab sidebar view for navigating, reading, clicking, typing, and quoting pages. Switch to Desktop, Web Electron, or local Chrome/Edge when you need screenshots, downloads, or multiple tabs. |
 
-If a task asks for something your current window can't do (like taking a screenshot in the single-tab web view), the plugin tells you clearly instead of silently falling back to another window.
-
 ## How it fits with DSH
 
-DeepSeek Harness provides the chat workspace, sidebar, and plugin runtime. `dsh-builtin-browser` plugs a real browser into it and adapts automatically to whichever tool mode you use:
+DeepSeek Harness provides the chat workspace, sidebar, and plugin runtime. `dsh-builtin-browser` plugs directly into it and adapts automatically to whichever tool mode you use:
 
 - **Default (Code REPL mode):** Gives your agent a persistent JavaScript REPL (`dsh_browser_code`) plus four everyday shortcuts — open a page, take a screenshot, fetch content, and ask you to take over. It keeps variables between steps and uses far less context than dozens of separate tools.
 - **PTC mode:** When DSH runs with its programmatic tool executor, the plugin exposes seven focused tools (`open`, `tabs`, `snapshot`, `do`, `web_fetch`, `screenshot`, `request_takeover`) while keeping `dsh_browser_code` available when you need lower-level control.
