@@ -163,10 +163,14 @@ test('the managed bootstrap relocates pnpm links and repairs a previously moved 
       writeFileSync(join(real, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
       const link = join(virtual, ...name.split('/'))
       mkdirSync(dirname(link), { recursive: true })
-      symlinkSync(name === '@types/node' ? relative(dirname(link), real) : real, link)
+      // Windows lacks SymlinkPrivilege here (EPERM); an absolute directory junction gives
+      // the same directory-link behavior without requiring elevation. POSIX keeps the
+      // relative-link coverage for @types/node.
+      const target = process.platform === 'win32' ? real : (name === '@types/node' ? relative(dirname(link), real) : real)
+      symlinkSync(target, link, process.platform === 'win32' ? 'junction' : undefined)
     }
     const topLink = join(modules, 'electron')
-    symlinkSync(electronReal, topLink)
+    symlinkSync(electronReal, topLink, process.platform === 'win32' ? 'junction' : undefined)
   `)
   const marker = join(root, 'pnpm managed marker.json')
   const wrapper = join(root, 'plugin with spaces', 'scripts', 'install-electron.mjs')
@@ -202,7 +206,7 @@ test('the managed bootstrap relocates pnpm links and repairs a previously moved 
 
   const topLink = join(managed, 'electron')
   unlinkSync(topLink)
-  symlinkSync(join(home, 'dsh-builtin-browser-host', 'electron-runtime', '.staging-corrupted', 'node_modules', 'electron'), topLink)
+  symlinkSync(join(home, 'dsh-builtin-browser-host', 'electron-runtime', '.staging-corrupted', 'node_modules', 'electron'), topLink, process.platform === 'win32' ? 'junction' : undefined)
   assert.equal(existsSync(join(topLink, 'install.js')), false)
   rmSync(marker)
   const repair = spawnSync(process.execPath, [wrapper], { cwd: root, env, encoding: 'utf8', timeout: 10_000 })

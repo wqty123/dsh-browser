@@ -29,7 +29,7 @@ test('main extension starts once, reports host status, replaces a crash endpoint
   const profile = join(home, 'profiles', 'desktop')
   mkdirSync(join(profile, 'node_modules'), { recursive: true })
   writeFileSync(join(profile, 'package.json'), JSON.stringify({ dependencies: { 'dsh-builtin-browser': 'file:../plugin' } }))
-  symlinkSync(root, join(profile, 'node_modules', 'dsh-builtin-browser'), 'dir')
+  symlinkSync(root, join(profile, 'node_modules', 'dsh-builtin-browser'), process.platform === 'win32' ? 'junction' : 'dir')
   const previousHome = process.env.DSH_HOME
   process.env.DSH_HOME = home
   t.after(() => { if (previousHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previousHome })
