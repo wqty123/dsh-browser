@@ -2,7 +2,7 @@
 
 The `.js.gz` files contain complete, losslessly compressed source-build bundles
 for rc.3 (this directory) and rc.5 (`rc5/`), plus the embedded Windows Desktop
-artifacts for 0.3.0-rc.1 through 0.3.0-rc.5 (`v030-rc1/` … `v030-rc5/`) and 0.4.0-alpha.1 (`v040-alpha1/`). Keeping generated bundles compressed
+artifacts for 0.3.0-rc.1 through 0.3.0-rc.5 (`v030-rc1/` … `v030-rc5/`), 0.4.0-alpha.1 (`v040-alpha1/`) and 0.4.0-rc.1 (`v040-rc1/`). Keeping generated bundles compressed
 avoids overwhelming source review with generated JavaScript. Tests decompress
 them in memory; all runtime-patch, migration, rollback and exact-restore assertions
 still compare the complete bundles.
@@ -22,6 +22,8 @@ and `v17xQYa8xEJT+McY7D4PJmrMO/Rz+R2h447gAtECY1OVO8AWh10tzFqEKc9I43Xhi7uU5r9MXpa
 The 0.3.0-rc.5 fixtures come from the installed Windows Desktop `resources/app.asar` (Desktop `0.3.0-rc.5`); its embedded sidebar client and preload bundles are byte-identical to rc.4, and `main.js` differs only in the embedded version string.
 The sidebar fixture is the Desktop-embedded package artifact, not the separate npm tarball.
 The 0.4.0-alpha.1 fixtures come from the official Windows installer `deepseek-harness-0.4.0-alpha.1-win-x64.exe` (313015320 bytes, SHA-256 `22f5e2bba7cfb66138c731dcbe562c17058a3f6a91b8bfa5953fb06479e8d06d`), `resources/app.asar`; the npm Web sidebar client equals the Desktop client after normalizing its CSS-module build prefixes.
+
+The 0.4.0-rc.1 fixtures come from the official Windows installer `deepseek-harness-0.4.0-rc.1-win-x64.exe` (313304568 bytes, SHA-256 `7c958eaca7f116af43b3a22cfefa0f432dbddcbb7db39c7ac277cfe906792a24`, valid Authenticode signature from Hangzhou DeepSeek Artificial Intelligence Co., Ltd.). `resources/app.asar` carries sidebar `lib/client.js` (150300 bytes), Desktop `lib/main.js` (1108952 bytes) and `lib/preload-app.cjs` (171673 bytes); these official before-bundles are kept in `v040-rc1/`, and the after-bundles are exactly the specification’s patch output.
 
 These fixtures are test-only and are not published. The independent
 `tools/check-host-patch-source.mjs` comparator checks runtime output against actual

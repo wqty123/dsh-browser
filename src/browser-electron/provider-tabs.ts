@@ -368,6 +368,33 @@ export abstract class ProviderTabs extends ProviderCore {
     for (const tab of existing.tabs) this.destroyTab(tab, { keepPage: true })
   }
 
+  /**
+   * Drop one tab whose carrier handle was retired (guest closed/stale) without evicting
+   * healthy siblings. Without this the old tab stays active: its next click goes through
+   * present(), whose bridge answer is stale, and gets reported as 'view is not presented'.
+   */
+  protected evictStaleTab(viewId: string): void {
+    for (const session of this.sessions.values()) {
+      const index = session.tabs.findIndex(tab => tab.handle.id === viewId)
+      if (index === -1) continue
+      const [tab] = session.tabs.splice(index, 1)
+      tab?.navigationAbort?.abort(new BrowserError('browser: the browser tab handle was retired; retry with the current tab', 'BROWSER_HANDLE_STALE'))
+      if (tab !== undefined) {
+        this.forgetHeldPointerForHandle(tab.handle)
+        this.host.destroyView(tab.handle, { keepPage: true })
+      }
+      if (session.tabs.length === 0) {
+        this.newTab(session)
+      } else if (index < session.activeIndex) {
+        session.activeIndex -= 1
+      } else if (index === session.activeIndex) {
+        session.activeIndex = Math.min(index, session.tabs.length - 1)
+      }
+      this.showActive(session)
+      return
+    }
+  }
+
   exists(session: BrowserSessionId): boolean {
     return this.sessions.has(session)
   }

@@ -199,7 +199,7 @@ test('terminateExecution bypasses a hung page command so quarantine recovery can
   const probe = sendCdp(76, 'Runtime.evaluate', { expression: 'probe-after-recovery' })
   await Promise.resolve()
   await Promise.resolve()
-  assert.deepEqual(seen.cdp.map(entry => entry.method), ['Runtime.evaluate', 'Runtime.terminateExecution'])
+  assert.deepEqual(seen.cdp.map(entry => entry.method), ['Runtime.evaluate', 'Runtime.terminateExecution', 'Runtime.evaluate'])
   finishHung()
   await probe
   assert.deepEqual(seen.cdp.map(entry => entry.method), ['Runtime.evaluate', 'Runtime.terminateExecution', 'Runtime.evaluate'])

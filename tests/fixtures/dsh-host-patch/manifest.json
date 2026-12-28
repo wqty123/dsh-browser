@@ -190,5 +190,29 @@
   "v040-alpha1/preload.after.js": {
     "bytes": 175293,
     "sha256": "43e2eb24043595b7de303978fa17e8f64a4419388f3f71a620358e0c450c30c7"
+  },
+  "v040-rc1/client.before.js": {
+    "bytes": 150300,
+    "sha256": "eaf1ddc32746848d404eee7d7ffd37523b046ccdf880f3ff96e651c24d226b36"
+  },
+  "v040-rc1/client.after.js": {
+    "bytes": 158071,
+    "sha256": "b718e3aaf7c55a89ec3f66018c68e75c71d11d060a9dfa91b41b20416013d242"
+  },
+  "v040-rc1/main.before.js": {
+    "bytes": 1108952,
+    "sha256": "980a9c33a88355ff92a39787dbd85f7c89676ff7abdc1d49887c732527ff5fd6"
+  },
+  "v040-rc1/main.after.js": {
+    "bytes": 1114234,
+    "sha256": "4b08469fb8fbbb7d0ed5f970dec91cf1cc9e4d987d152c6fa6b3d131b1f1163d"
+  },
+  "v040-rc1/preload.before.js": {
+    "bytes": 171673,
+    "sha256": "e5e5ac2916ff556ad53de4eb0000d82b58a3af85f0368c6b2585187d56f05ff0"
+  },
+  "v040-rc1/preload.after.js": {
+    "bytes": 175293,
+    "sha256": "43e2eb24043595b7de303978fa17e8f64a4419388f3f71a620358e0c450c30c7"
   }
 }

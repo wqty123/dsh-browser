@@ -487,6 +487,7 @@ export abstract class ProviderCore {
     // is evicted so the next browser call opens a clean session instead of
     // permanently failing against the dead handle.
     this.host.onStaleSession?.(scope => { if (!this.disposed) this.evictStaleSession(scope) })
+    this.host.onStaleTab?.(viewId => { if (!this.disposed) this.evictStaleTab(viewId) })
     this.startReferenceEntryPump()
   }
 
@@ -500,6 +501,9 @@ export abstract class ProviderCore {
   protected async cdpFrameContexts(tab: Tab): Promise<readonly CdpFrameContext[]> {
     let treeAnswer: Record<string, unknown>
     let targetsAnswer: Record<string, unknown>
+    const deadline = Date.now() + PROVIDER_TIMEOUTS.lookup
+    const options = { present: false, initialize: false, deadline }
+    const remaining = (): number => Math.max(1, deadline - Date.now())
     if (!this.cdpFrameAutoAttachConfigured.has(tab.handle)) {
       // Flattened auto-attach makes OOPIF lifecycles visible to the browser target. Explicit
       // `Target.attachToTarget` below remains the command channel: it is idempotent enough for
@@ -507,12 +511,14 @@ export abstract class ProviderCore {
       // transport-specific event delivery. The tab is marked configured only once the command
       // lands: a debugger that is not ready yet must not silence retries for the tab's whole
       // lifetime, and a concurrent second call simply re-sends an idempotent command.
-      void tab.handle.sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, { present: false, initialize: false })
+      void tab.handle.sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, options)
         .then(() => { this.cdpFrameAutoAttachConfigured.add(tab.handle) }, () => undefined)
     }
     try {
-      treeAnswer = await tab.handle.sendCommand('Page.getFrameTree', {}, { present: false, initialize: false })
-      targetsAnswer = await tab.handle.sendCommand('Target.getTargets', {}, { present: false, initialize: false })
+      // This is an optional extra-frames probe, not this action's deadline. Bound it locally
+      // so a host that ignores CommandOptions.deadline can never hold the operation open.
+      treeAnswer = await withTimeout(tab.handle.sendCommand('Page.getFrameTree', {}, options), remaining(), undefined, 'browser: frame context probe timed out')
+      targetsAnswer = await withTimeout(tab.handle.sendCommand('Target.getTargets', {}, options), remaining(), undefined, 'browser: frame context probe timed out')
     } catch {
       return []
     }
@@ -920,6 +926,7 @@ export abstract class ProviderCore {
   protected abstract quarantine(handle: ElectronViewHandle): void
   protected abstract handleViewClosed(windowId: string): Promise<void>
   protected abstract evictStaleSession(scope: BrowserSessionId): void
+  protected abstract evictStaleTab(viewId: string): void
   protected abstract handleUserAction(action: BrowserUserAction, propagate?: boolean): Promise<void>
   protected abstract isQuiet(): boolean
   protected abstract showActive(s: Session, select?: boolean, user?: boolean): void

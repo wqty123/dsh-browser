@@ -62,6 +62,7 @@ class RemoteView implements ElectronViewHandle {
       method,
       params: params ?? {},
       ...options?.sessionId !== undefined ? { sessionId: options.sessionId } : {},
+      ...typeof options?.deadline === 'number' ? { deadline: options.deadline } : {},
     })
   }
 

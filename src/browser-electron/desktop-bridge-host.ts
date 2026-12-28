@@ -43,6 +43,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
   private readonly retiredSessions = new Set<BrowserSessionWireId>()
   private lostListener: ((reason: CarrierLossReason) => void) | undefined
   private staleSessionListener: ((scope: BrowserSessionWireId) => void) | undefined
+  private staleTabListener: ((viewId: string) => void) | undefined
   private static refuseIframe = false
   private static versionError: string | undefined
   private readonly isQuiet: () => boolean
@@ -53,15 +54,30 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
 
   onLost(listener: (reason: CarrierLossReason) => void): void { this.lostListener = listener }
   onStaleSession(listener: (scope: BrowserSessionWireId) => void): void { this.staleSessionListener = listener }
+  onStaleTab(listener: (viewId: string) => void): void { this.staleTabListener = listener }
 
   private handleStaleAnswer(answer: Record<string, unknown>, handle: BrowserSessionWireId | BrowserTabWireId): void {
     const code = typeof answer.code === 'string' ? answer.code : ''
-    if (!STALE_SESSION_CODES.has(code) && !(code === 'BROWSER_HANDLE_STALE' && answer.staleSession === true)) return
+    // A retired tab handle is per-tab state, not a reason to evict healthy sibling tabs.
+    // BROWSER_GUEST_CLOSED is the pre-retirement spelling from the same guest loss path.
+    const tabHandle = typeof handle === 'string' && handle.startsWith('dsh-tab:') ? handle as BrowserTabWireId : undefined
+    const tabLoss = tabHandle !== undefined && (code === 'BROWSER_HANDLE_STALE' || code === 'BROWSER_GUEST_CLOSED')
+    const sessionLoss = STALE_SESSION_CODES.has(code) || (code === 'BROWSER_HANDLE_STALE' && answer.staleSession === true)
+    if (!tabLoss && !sessionLoss) return
     let scope: BrowserSessionWireId
     try {
       scope = sessionWireId(readTabHandle(handle as BrowserTabWireId))
     } catch {
       scope = handle as BrowserSessionWireId
+    }
+    if (tabHandle !== undefined && (tabLoss || sessionLoss)) {
+      this.views.delete(tabHandle)
+      this.orphaned.delete(tabHandle)
+    }
+    if (tabLoss && !sessionLoss) {
+      if (this.activeScope === scope && ![...this.views.values()].some(entry => entry.scope === scope)) this.activeScope = undefined
+      this.staleTabListener?.(tabHandle!)
+      return
     }
     for (const [id, entry] of this.views) if (entry.scope === scope) this.views.delete(id)
     for (const [id, held] of this.orphaned) if (held === scope) this.orphaned.delete(id)
@@ -118,7 +134,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
   async adoptPage(id: BrowserTabWireId, scope = sessionWireId(readTabHandle(id))): Promise<ElectronViewHandle> {
     const identity = tabWireId(resolveTabHandle(resolveSessionHandle(scope), id))
     const answer = await this.connection.call({ op: 'adoptPage', handle: identity })
-    if (answer.ok !== true || answer.id !== id) { this.handleStaleAnswer(answer, scope); throw Object.assign(new Error(String(answer.error ?? 'sidebar page adoption failed')), { code: answer.code }) }
+    if (answer.ok !== true || answer.id !== id) { this.handleStaleAnswer(answer, identity); throw Object.assign(new Error(String(answer.error ?? 'sidebar page adoption failed')), { code: answer.code }) }
     const handle = this.createView(identity)
     const entry = this.views.get(handle.id)!
     entry.bound = true
@@ -130,7 +146,7 @@ export class DesktopBridgeViewHost implements ElectronBrowserViewHost {
     const identity = tabWireId(resolveTabHandle(resolveSessionHandle(scope), id))
     const blank = this.views.get(id)?.bound === false
     const answer = await this.connection.call({ op: blank ? 'releaseTab' : 'closePage', handle: identity }, 10_000)
-    if (answer.ok !== true || (!blank && answer.closed !== 1)) { this.handleStaleAnswer(answer, scope); throw Object.assign(new Error(`dsh-builtin-browser: could not close sidebar page: ${String(answer.error ?? 'close not acknowledged')}`), { code: answer.code }) }
+    if (answer.ok !== true || (!blank && answer.closed !== 1)) { this.handleStaleAnswer(answer, identity); throw Object.assign(new Error(`dsh-builtin-browser: could not close sidebar page: ${String(answer.error ?? 'close not acknowledged')}`), { code: answer.code }) }
     this.views.delete(id)
     this.orphaned.delete(id)
   }

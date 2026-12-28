@@ -320,6 +320,12 @@ export class ElectronBrowserProvider extends ProviderMedia implements BrowserPro
       )
       this.showActive(s)
     } catch (error) {
+      if (error instanceof BrowserError) throw error
+      const code = error !== null && typeof error === 'object' ? (error as { code?: unknown }).code : undefined
+      // A panel attachment refusal still means the view is not presented. A carrier/transport
+      // code is different: wrapping BROWSER_HANDLE_STALE or BROWSER_GUEST_CLOSED as
+      // VIEW_NOT_PRESENTED hid the real cause and sent callers to a resize remedy that cannot work.
+      if (typeof code === 'string' && code !== 'panel-not-displayed' && code !== 'panel-initializing') throw error
       throw new BrowserError(
         `browser: the page view is not presented, so synthesized input would be silently dropped (${String(error)})`,
         'BROWSER_VIEW_NOT_PRESENTED',

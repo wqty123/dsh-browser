@@ -206,6 +206,13 @@ export interface ElectronBrowserViewHost {
    */
   onStaleSession?(listener: (scope: BrowserSessionId) => void): void
   /**
+   * Report that the carrier retired one tab handle (its guest closed or went stale),
+   * without evicting sibling tabs in the same session. The provider removes just that tab
+   * so an old handle cannot flow into presentation as a misleading 'view is not presented'.
+   * @param viewId - the `ElectronViewHandle.id` whose backing handle was retired.
+   */
+  onStaleTab?(listener: (viewId: string) => void): void
+  /**
    * Fold the carrier's presentation away while keeping the page alive.
    *
    * The desktop sidebar keeps running regardless of the plugin, so "do not take

@@ -234,7 +234,7 @@ if (stdinLines !== undefined) {
 }
 
 /** Handle one command. */
-async function handle(op: string, msg: { id: number; viewId?: string; windowId?: string; method?: string; params?: Record<string, unknown>; sessionId?: string; url?: string; savePath?: string; cookies?: unknown[]; label?: string; format?: string; quality?: number; maxWidth?: number; maxHeight?: number; message?: string; quiet?: boolean; needSurface?: boolean }): Promise<void> {
+async function handle(op: string, msg: { id: number; viewId?: string; windowId?: string; method?: string; params?: Record<string, unknown>; sessionId?: string; url?: string; savePath?: string; cookies?: unknown[]; label?: string; format?: string; quality?: number; maxWidth?: number; maxHeight?: number; message?: string; quiet?: boolean; needSurface?: boolean; deadline?: number }, onRuntimeTerminate?: () => void): Promise<void> {
   try {
     switch (op) {
       case 'ping':
@@ -432,12 +432,14 @@ async function handle(op: string, msg: { id: number; viewId?: string; windowId?:
         if (win === undefined || entry === undefined) throw new Error(`command: unknown view ${viewId}`)
         const method = msg.method
         if (typeof method !== 'string') throw new Error('command missing method')
+        // A short margin lets the provider timeout enter quarantine before this fallback fires.
+        const timeoutMs = typeof msg.deadline === 'number' && Number.isFinite(msg.deadline) ? Math.max(1, msg.deadline - Date.now() + 1_000) : COMMAND_TIMEOUT_MS
         const result = await withTimeout(
           (entry.webContentsView.webContents.debugger as { sendCommand(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown> }).sendCommand(method, msg.params ?? {}, typeof msg.sessionId === 'string' ? msg.sessionId : undefined),
-          COMMAND_TIMEOUT_MS,
+          timeoutMs,
           `CDP ${method}`,
         )
-        reply(msg.id, { ok: true, result })
+        reply(msg.id, { ok: true, result }); if (method === 'Runtime.terminateExecution') onRuntimeTerminate?.()
         return
       }
       case 'focus': {
@@ -955,7 +957,7 @@ void app.whenReady().then(() => {
   rl.on('line', line => {
     const text = line.trim()
     if (text === '') return
-    let msg: { id: number; op?: string; viewId?: string; windowId?: string; method?: string; params?: Record<string, unknown>; sessionId?: string; url?: string; savePath?: string; cookies?: unknown[]; label?: string; format?: string; quality?: number; maxWidth?: number; maxHeight?: number; message?: string; quiet?: boolean; needSurface?: boolean }
+    let msg: { id: number; op?: string; viewId?: string; windowId?: string; method?: string; params?: Record<string, unknown>; sessionId?: string; url?: string; savePath?: string; cookies?: unknown[]; label?: string; format?: string; quality?: number; maxWidth?: number; maxHeight?: number; message?: string; quiet?: boolean; needSurface?: boolean; deadline?: number }
     try {
       msg = JSON.parse(text) as typeof msg
     } catch {
@@ -965,6 +967,11 @@ void app.whenReady().then(() => {
     // Bind the narrowed op now: the check above does not survive into the
     // deferred callback (msg is a mutable binding).
     const op = msg.op
+    // Recovery control plane: run termination now; once it succeeds, drop the hung queue tail.
+    if (op === 'command' && msg.method === 'Runtime.terminateExecution') {
+      void handle(op, msg, () => { queue = Promise.resolve() }).catch(() => { /* reply is sent inside handle */ })
+      return
+    }
     queue = queue.then(() => handle(op, msg)).catch(() => { /* reply already sent inside handle */ })
   })
   // The parent owns our lifetime: when it closes the socket (dispose) or dies

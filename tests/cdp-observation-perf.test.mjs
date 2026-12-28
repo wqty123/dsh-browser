@@ -9,6 +9,7 @@
 // - cdpFrameOffset reads the frame tree once per measurement, not once per nesting level.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import { closedShadowRows, mergeSnapshotObservation, mergeA11yObservation } from '../lib/browser-electron/provider-cdp-observation.js'
 import { ElectronBrowserProvider } from '../lib/browser-electron/provider.js'
@@ -233,5 +234,37 @@ test('Target.setAutoAttach success is not re-sent for the tab', async () => {
   await provider.cdpFrameContexts(tab)
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(counts['Target.setAutoAttach'], 1, `configured once (got ${counts['Target.setAutoAttach']})`)
+  provider.dispose()
+})
+
+test('snapshot and a11y candidate classification are bounded by elapsed scan budget', () => {
+  const source = readFileSync(new URL('../src/browser-electron/provider-observation.ts', import.meta.url), 'utf8')
+  assert.equal((source.match(/const classifyStart = Date\.now\(\)/g) ?? []).length, 2, 'both candidate classification passes own an elapsed budget')
+  assert.match(source, /\(scanIndex & 31\) === 0 && Date\.now\(\) - classifyStart > SCAN_MS/)
+  assert.match(source, /\(index & 31\) === 0 && Date\.now\(\) - classifyStart > SCAN_MS/)
+  assert.equal((source.match(/scanHalted = true; candidates\.length = index; break/g) ?? []).length, 1, 'a partly classified a11y list is trimmed instead of ranking unclassified rows')
+})
+
+test('frame-context discovery sends a finite deadline instead of relying on the bridge 15s default', async () => {
+  const host = makeHost()
+  const provider = new ElectronBrowserProvider(host)
+  const seen = []
+  const tab = {
+    handle: {
+      sendCommand: async (method, params, options) => {
+        seen.push([method, options?.deadline])
+        if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'root', url: 'https://example.test/' } } }
+        if (method === 'Target.getTargets') return { targetInfos: [] }
+        return {}
+      },
+    },
+  }
+  const started = Date.now()
+  await provider.cdpFrameContexts(tab)
+  for (const method of ['Page.getFrameTree', 'Target.getTargets']) {
+    const entry = seen.find(row => row[0] === method)
+    assert.ok(entry, `${method} was sent`)
+    assert.ok(Number.isFinite(entry[1]) && entry[1] > started && entry[1] - started <= 10_000, `${method} gets a bounded deadline`)
+  }
   provider.dispose()
 })

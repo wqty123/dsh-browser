@@ -129,8 +129,11 @@ export abstract class ProviderNavigation extends ProviderTabs {
         .catch((error: unknown) => {
           // The identity probe is best-effort for ordinary page failures, but a host
           // that failed to load must reach the caller with its diagnostic rather than
-          // being masked by the navigation timeout/quarantine path.
-          if ((error as { code?: unknown } | null)?.code === 'BROWSER_HOST_START_FAILED') throw error
+          // being masked by the navigation timeout/quarantine path. A stale/closed
+          // lease is likewise terminal for this transaction: swallowing it here made the
+          // next checkNavigation report GUEST_CLOSED and hide the real handle-stale cause.
+          const code = (error as { code?: unknown } | null)?.code
+          if (code === 'BROWSER_HOST_START_FAILED' || code === 'BROWSER_HANDLE_STALE' || code === 'BROWSER_GUEST_CLOSED' || code === 'BROWSER_GUEST_QUARANTINED') throw error
           return undefined
         })
       this.checkNavigation(tab, navigation)

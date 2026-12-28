@@ -56,6 +56,13 @@ test('fetch-lane coded errors keep their stable machine code through tool conver
   assert.equal(converted.cause, original)
 })
 
+test('a quarantined guest points at transient recovery, never a bridge reinstall', () => {
+  const entry = browserErrorTaxonomy('BROWSER_GUEST_QUARANTINED')
+  assert.equal(entry?.reasonCode, 'guest-quarantined')
+  assert.equal(entry?.userAction, 'retry', 'quarantine is transient: retry, close the tab, or reset the session')
+  assert.equal(new BrowserToolError('quarantined', 'BROWSER_GUEST_QUARANTINED').userAction, 'retry')
+})
+
 test('taxonomy codes are unique and include every tool-thrown compatibility gate', () => {
   const codes = BROWSER_ERROR_TAXONOMY.map(entry => entry.code)
   assert.equal(new Set(codes).size, codes.length)

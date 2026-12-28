@@ -72,9 +72,10 @@ test('supported thin host patches leave logical closure ordering to the plugin r
   const marker = 'Logical closure must not wait for renderer teardown'
   assert.ok(runtime.includes(marker), 'the plugin runtime marks the lifecycle revision')
   assert.ok(runtime.indexOf('this.publish(id, native,') < runtime.indexOf('await this.policy.release(renderer, native.reservation)'), 'closure is published before teardown')
-  assert.ok(runtime.includes('if (method === "Runtime.terminateExecution") return execute();'), 'termination bypasses the page queue')
+  assert.match(runtime, /if \(method === "Runtime\.terminateExecution"\) \{/, 'termination bypasses the page queue')
+  assert.ok(runtime.includes('native.queue = Promise.resolve();'), 'successful terminate resets the queue for the quarantine probe')
   assert.ok(runtime.includes('const documentIndependentMethods = new Set'), 'one authority owns generation-independent commands')
-  for (const name of ['rc3', 'rc5', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4', 'v030-alpha1', 'v030-rc1', 'v030-rc2', 'v030-rc3', 'v030-rc4', 'v030-rc5', 'v040-alpha1']) {
+  for (const name of ['rc3', 'rc5', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4', 'v030-alpha1', 'v030-rc1', 'v030-rc2', 'v030-rc3', 'v030-rc4', 'v030-rc5', 'v040-alpha1', 'v040-rc1']) {
     const spec = JSON.parse(readFileSync(new URL(`../dsh-host-patch/${name}.json`, import.meta.url), 'utf8'))
     const main = spec.targets.find(target => target.id === 'main')
     const inserted = main.edits.map(edit => edit.after ?? '').join('\n')
@@ -363,6 +364,136 @@ test('a native command timeout does not free the page queue before its effect se
   await probe
 })
 
+test('a timed-out read-only frame-tree probe cannot wedge later page actions', async () => {
+  const timers = []
+  const DesktopNativeViews = nativeViewsClass({
+    setTimeout: callback => { timers.push({ callback }); return timers.length },
+    clearTimeout: id => { if (id !== undefined) timers[id - 1].cleared = true },
+  })
+  const service = new DesktopNativeViews(() => undefined, {})
+  const sent = []
+  let finishHung
+  const debugger_ = {
+    isAttached: () => true,
+    attach: () => {},
+    sendCommand(method) {
+      sent.push(method)
+      if (sent.length === 1) return new Promise(resolve => { finishHung = () => resolve({}) })
+      return Promise.resolve({})
+    },
+  }
+  const native = {
+    view: { webContents: { isDestroyed: () => false, debugger: debugger_ } },
+    state: { stage: 'document', generation: 'generation' },
+    generation: 'generation',
+    queue: Promise.resolve(),
+  }
+  service.views.set('lease', native)
+  const timedOut = service.send(native, 'Page.getFrameTree')
+  for (let index = 0; index < 4; index++) await new Promise(resolve => setImmediate(resolve))
+  timers[0].callback()
+  await assert.rejects(timedOut, /BROWSER_DOCUMENT_TIMEOUT/)
+  const action = service.send(native, 'Runtime.evaluate', { expression: '1' })
+  for (let index = 0; index < 6; index++) await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(sent, ['Page.getFrameTree', 'Runtime.evaluate'], 'a read-only orphan no longer blocks the next action')
+  await action
+  finishHung()
+})
+
+test('native terminateExecution resets the timed-out queue for its quarantine probe', async () => {
+  const timers = []
+  const DesktopNativeViews = nativeViewsClass({
+    setTimeout: callback => { timers.push({ callback }); return timers.length },
+    clearTimeout: id => { if (id !== undefined) timers[id - 1].cleared = true },
+  })
+  const service = new DesktopNativeViews(() => undefined, {})
+  const sent = []
+  let finishHung
+  const debugger_ = {
+    isAttached: () => true,
+    attach: () => {},
+    sendCommand(method, params) {
+      sent.push(method)
+      if (method === 'Runtime.evaluate' && params?.expression === 'hang') return new Promise(resolve => { finishHung = () => resolve({}) })
+      return Promise.resolve({})
+    },
+  }
+  const native = {
+    view: { webContents: { isDestroyed: () => false, debugger: debugger_ } },
+    state: { stage: 'document', generation: 'generation' },
+    generation: 'generation',
+    queue: Promise.resolve(),
+  }
+  service.views.set('lease', native)
+  const hung = service.send(native, 'Runtime.evaluate', { expression: 'hang' })
+  for (let index = 0; index < 4; index++) await new Promise(resolve => setImmediate(resolve))
+  timers[0].callback()
+  await assert.rejects(hung, /BROWSER_DOCUMENT_TIMEOUT/)
+  await service.send(native, 'Runtime.terminateExecution')
+  const probe = service.send(native, 'Runtime.evaluate', { expression: 'probe' })
+  for (let index = 0; index < 6; index++) await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(sent, ['Runtime.evaluate', 'Runtime.terminateExecution', 'Runtime.evaluate'])
+  await probe
+  finishHung()
+})
+
+test('a native command uses its caller deadline instead of the fixed 15s timeout', async () => {
+  const timers = []
+  const DesktopNativeViews = nativeViewsClass({
+    setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length },
+    clearTimeout: id => { if (id !== undefined) timers[id - 1].cleared = true },
+  })
+  const service = new DesktopNativeViews(() => undefined, {})
+  const native = {
+    view: { webContents: { isDestroyed: () => false, debugger: { isAttached: () => true, attach: () => {}, sendCommand: () => new Promise(() => {}) } } },
+    state: { stage: 'document', generation: 'generation' }, generation: 'generation', queue: Promise.resolve(),
+  }
+  service.views.set('lease', native)
+  const pending = service.send(native, 'Runtime.evaluate', { expression: '1' }, undefined, Date.now() + 30_000)
+  for (let index = 0; index < 4; index++) await new Promise(resolve => setImmediate(resolve))
+  assert.equal(timers.length, 1)
+  assert.ok(timers[0].delay > 15_000 && timers[0].delay <= 31_000, `deadline governs the native timeout (got ${timers[0].delay}ms)`)
+  timers[0].callback()
+  await assert.rejects(pending, /BROWSER_DOCUMENT_TIMEOUT/)
+})
+
+test('a native caller-budget timeout leaves the lease available for provider quarantine probes', async () => {
+  const timers = []
+  const DesktopNativeViews = nativeViewsClass({
+    setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length },
+    clearTimeout: id => { if (id !== undefined) timers[id - 1].cleared = true },
+  })
+  const service = new DesktopNativeViews(() => undefined, {})
+  const renderer = { isDestroyed: () => false, send: () => {} }
+  const native = {
+    renderer, scope: 'scope', slot: 'slot', container: {},
+    view: { webContents: { isDestroyed: () => false, debugger: { isAttached: () => true, attach: () => {}, sendCommand: () => new Promise(() => {}) } } },
+    state: { stage: 'document', generation: 'generation' }, generation: 'generation', queue: Promise.resolve(),
+  }
+  service.views.set('lease', native)
+  service.slots.set('slot', { renderer, scope: 'scope', lease: 'lease' })
+  const pending = service.command(renderer, 'lease', 'Runtime.evaluate', { expression: '1' }, Date.now() + 30_000)
+  for (let index = 0; index < 4; index++) await new Promise(resolve => setImmediate(resolve))
+  timers[0].callback()
+  await assert.rejects(pending, /BROWSER_DOCUMENT_TIMEOUT/)
+  assert.equal(service.views.has('lease'), true, 'the provider quarantine path still owns this lease')
+  assert.equal(service.slots.has('slot'), true)
+  assert.equal(native.state.stage, 'document')
+})
+
+test('native guest registry forwards the bridge deadline to the native command', async () => {
+  let received
+  const { nativeGuestRegistry } = await import('../desktop-bridge/native-guests.mjs')
+  const registry = nativeGuestRegistry(() => ({
+    snapshot: () => [{ lease: 'lease', scope: 'scope', state: {} }],
+    command: (...args) => { received = args; return {} },
+    release: async () => {}, fetch: async () => ({}),
+  }))
+  const guest = registry.get('lease')
+  await guest.debugger.sendCommand('Page.getFrameTree', {}, 'session?', 12345)
+  assert.deepEqual(received.slice(0, 3), ['scope', 'lease', 'Page.getFrameTree'])
+  assert.equal(received[4], 12345, 'native command receives the explicit request deadline')
+})
 test('an autofill arm on a new native view primes the renderer before its first CDP command', async () => {
   const DesktopNativeViews = nativeViewsClass()
   const service = new DesktopNativeViews(() => undefined, {})

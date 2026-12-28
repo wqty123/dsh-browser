@@ -71,6 +71,6 @@ export function installWebPanelAutomationRoute(host: WebServerHost, ctx: Context
     kind: 'exact',
     path: WEB_PANEL_AUTOMATION_ROUTE,
     auth: 'required',
-    handler: authenticated(ctx, (request, response) => hub.route(request, response)),
+    handler: authenticated(ctx, (request, response, peer) => hub.route(request, response, peer?.signal)),
   }, 'dsh-builtin-browser: web sidebar automation'))
 }

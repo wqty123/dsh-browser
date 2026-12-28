@@ -8,7 +8,9 @@ export function nativeGuestRegistry(capability) {
     let guest = guests.get(lease)
     if (guest !== undefined) return guest
     const current = () => snapshot().find(value => value.lease === lease && value.scope === entry.scope)
-    const command = (method, params) => capability().command(entry.scope, lease, method, params)
+    const command = (method, params, _sessionId, deadline) => deadline === undefined
+      ? capability().command(entry.scope, lease, method, params)
+      : capability().command(entry.scope, lease, method, params, deadline)
     guest = {
       id: lease,
       scope: entry.scope,

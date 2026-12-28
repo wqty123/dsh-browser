@@ -316,8 +316,14 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const classifyNeeded = !hasScope || viewportOnly
       const candidates = []
       let scanIndex = 0
+      const classifyStart = Date.now()
       for (const { el, inFrame } of els) {
         scanIndex += 1
+        // The collection loop has a budget, but measuring, clipping and classifying each
+        // candidate can itself outlast it on a large link-heavy page. Stop this pass too and
+        // return a truncated observation instead of holding one Runtime.evaluate past the
+        // bridge's command deadline and killing an otherwise healthy guest.
+        if ((scanIndex & 31) === 0 && Date.now() - classifyStart > SCAN_MS) { scanHalted = true; break }
         if (hasScope && !inScope(el)) continue
         if (hasDepthLimit) {
           const scope = hasScope ? scopes.find(root => root === document ? true : root === el || root.contains(el) || (root.contentDocument && el.ownerDocument === root.contentDocument)) : document
@@ -807,7 +813,10 @@ export abstract class ProviderObservation extends ProviderNavigation {
       const vw = window.innerWidth
       const vh = window.innerHeight
       if (scopeSelector === '' || viewportOnly) {
-        for (const c of candidates) {
+        const classifyStart = Date.now()
+        for (let index = 0; index < candidates.length; index += 1) {
+          if ((index & 31) === 0 && Date.now() - classifyStart > SCAN_MS) { scanHalted = true; candidates.length = index; break }
+          const c = candidates[index]
           const vp = __dshObsViewport(c.a, vw, vh)
           c.inView = vp.inView
           c.near = vp.near

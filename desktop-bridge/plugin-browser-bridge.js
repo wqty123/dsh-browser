@@ -329,7 +329,7 @@ const CDP_COMMAND_TIMEOUT_MS = 15_000
 /** The operation deadline belongs to the caller; the bridge only adds time for its own error reply. */
 const CDP_COMMAND_REPLY_GRACE_MS = 1_000
 
-async function dispatchCdp(guest, method, params, sessionId) {
+async function dispatchCdp(guest, method, params, sessionId, deadline) {
   // Chromium's CDP keyboard handler can redirect a webview command to the embedder's
   // focused guest. Send text and keys to this exact guest instead, preserving OS focus.
   if (guest.getType() === 'webview') {
@@ -348,6 +348,7 @@ async function dispatchCdp(guest, method, params, sessionId) {
     }
   }
   if (!guest.debugger.isAttached()) guest.debugger.attach('1.3')
+  if (guest.getType() === 'native') return await guest.debugger.sendCommand(method, params ?? {}, sessionId, deadline)
   return await guest.debugger.sendCommand(method, params ?? {}, sessionId)
 }
 
@@ -378,7 +379,12 @@ async function sendCdp(id, method, params, checkCurrent, deadline, sessionId) {
   // Queueing it behind the execution it is meant to interrupt makes recovery impossible.
   if (method === 'Runtime.terminateExecution') {
     checkCurrent?.()
-    return await answerCdp(id, method, dispatchCdp(guest, method, params, sessionId), deadline)
+    const result = await answerCdp(id, method, dispatchCdp(guest, method, params, sessionId, deadline), deadline)
+    // The control-plane interrupt is the point where an uncertain page command may be
+    // abandoned. Let quarantine's follow-up probe run now even if the old debugger promise
+    // never settles; queued mutating commands still retain their ordering until then.
+    queues.set(id, Promise.resolve())
+    return result
   }
   let effect
   const execute = async () => {
@@ -388,7 +394,7 @@ async function sendCdp(id, method, params, checkCurrent, deadline, sessionId) {
     if (Number.isFinite(deadline) && Date.now() >= deadline) {
       throw codedError('BROWSER_CDP_TIMEOUT', `cdp command ${method} on guest ${id} expired while queued and was not dispatched`)
     }
-    const running = dispatchCdp(current, method, params, sessionId)
+    const running = dispatchCdp(current, method, params, sessionId, deadline)
     effect = running.catch(() => undefined)
     return await answerCdp(id, method, running, deadline)
   }
@@ -396,7 +402,12 @@ async function sendCdp(id, method, params, checkCurrent, deadline, sessionId) {
   const guarded = previous.then(execute)
   // A caller-visible timeout does not mean Chromium stopped applying the command. Keep later
   // operations behind the underlying effect so recovery, not wall time, decides page order.
-  queues.set(id, guarded.catch(() => effect))
+  // A read-only frame-tree probe is the exception: it is optional receipt/observation data,
+  // and leaving its orphaned effect at the queue head blocks every later action forever.
+  queues.set(id, guarded.catch(error => {
+    if (method === 'Page.getFrameTree' && (error?.code === 'BROWSER_CDP_TIMEOUT' || error?.code === 'BROWSER_DOCUMENT_TIMEOUT')) return
+    return effect
+  }))
   return await guarded
 }
 
@@ -563,13 +574,13 @@ function guestShows(id, url) {
 
 // A new native sidebar tab starts its own loadURL before it exposes a guest. Confirm the
 // committed main frame (including HTTP redirects) without interrupting that load with CDP.
-async function committedSidebarNavigation(id, url) {
-  const history = await sendCdp(id, 'Page.getNavigationHistory', {})
+async function committedSidebarNavigation(id, url, deadline) {
+  const history = await sendCdp(id, 'Page.getNavigationHistory', {}, undefined, deadline)
   const entry = history.entries?.[history.currentIndex]
   if (!entry) return undefined
   const wanted = new URL(url).href
   if (entry.userTypedURL !== wanted && entry.url !== wanted) return undefined
-  const { frameTree } = await sendCdp(id, 'Page.getFrameTree', {})
+  const { frameTree } = await sendCdp(id, 'Page.getFrameTree', {}, undefined, deadline)
   const frame = frameTree?.frame
   if (!frame || typeof frame.id !== 'string' || frame.id === '' || typeof frame.loaderId !== 'string' || frame.loaderId === '') return undefined
   if (frame.unreachableUrl) throw codedError('panel-navigation-failed', 'the sidebar could not load ' + frame.unreachableUrl)
@@ -969,7 +980,7 @@ async function dispatch(request, checkCurrent, hooks) {
         if (first.initialization?.stage !== 'attached' || first.initialization.guestId !== String(first.guestId)) {
           throw codedError('BROWSER_DOCUMENT_UNACKNOWLEDGED', 'the native guest does not match its initialization receipt')
         }
-        navigation = await committedSidebarNavigation(first.guestId, url)
+        navigation = await committedSidebarNavigation(first.guestId, url, request.deadline)
         checkCurrent?.()
         if (!navigation) throw codedError('BROWSER_DOCUMENT_UNACKNOWLEDGED', 'the native guest did not acknowledge the requested document')
       }

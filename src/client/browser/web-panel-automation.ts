@@ -38,6 +38,8 @@ export function connectWebPanelAutomation(options: {
   let queue: Promise<void> = Promise.resolve()
   let stopped = false
   let wakeCurrentPoll: (() => void) | undefined
+  let wakeCurrentSleep: (() => void) | undefined
+  let resumeRequested = false
 
   const enqueue = (command: AutomationCommand): void => {
     queue = queue.then(async () => {
@@ -55,15 +57,25 @@ export function connectWebPanelAutomation(options: {
     }).catch(() => {})
   }
 
-  const sleep = async (ms: number): Promise<void> => {
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(resolve, ms)
-      signal.addEventListener('abort', () => {
-        clearTimeout(timer)
-        reject(new Error('aborted'))
-      }, { once: true })
-    })
-  }
+  const sleep = async (ms: number): Promise<void> => await new Promise<void>((resolve, reject) => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onAbort = (): void => finish(true)
+    const wake = (): void => { finish(false) }
+    const finish = (aborted: boolean): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal.removeEventListener('abort', onAbort)
+      if (wakeCurrentSleep === wake) wakeCurrentSleep = undefined
+      if (aborted) reject(new Error('aborted'))
+      else resolve()
+    }
+    timer = setTimeout(() => { finish(false) }, ms)
+    wakeCurrentSleep = wake
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) finish(true)
+  })
 
   const poll = async (): Promise<boolean> => {
     const state = options.state()
@@ -120,10 +132,36 @@ export function connectWebPanelAutomation(options: {
     while (!stopped && !signal.aborted) {
       let immediate = false
       try { immediate = await poll() } catch { immediate = completed.length > 0 }
-      if (!immediate) {
+      if (!immediate && !resumeRequested) {
         try { await sleep(100) } catch { break }
       }
+      resumeRequested = false
     }
   })()
-  signal.addEventListener('abort', () => { stopped = true }, { once: true })
+
+  // Chrome can throttle timers in hidden/minimized tabs. The automation poll is a long-poll
+  // (up to 8s) while the host's liveness lease is 10s, so a throttled sleep can let the page
+  // go stale and every waitForPage call then burns its full deadline until a client reload
+  // recreates this loop. A visibility/focus wake is immediate and does not depend on timers.
+  const wakeForActivity = (): void => {
+    resumeRequested = true
+    wakeCurrentPoll?.()
+    wakeCurrentSleep?.()
+  }
+  const onVisibilityChange = (): void => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') wakeForActivity()
+  }
+  const onFocus = (): void => { wakeForActivity() }
+  const documentSource = typeof document === 'undefined' ? undefined : document
+  const windowSource = typeof window === 'undefined' ? undefined : window
+  documentSource?.addEventListener('visibilitychange', onVisibilityChange)
+  windowSource?.addEventListener('focus', onFocus)
+  const stop = (): void => {
+    stopped = true
+    documentSource?.removeEventListener('visibilitychange', onVisibilityChange)
+    windowSource?.removeEventListener('focus', onFocus)
+    wakeForActivity()
+  }
+  signal.addEventListener('abort', stop, { once: true })
+  if (signal.aborted) stop()
 }
