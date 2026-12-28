@@ -45,19 +45,52 @@ export async function captureBody(response: Response, maxBytes: number, guestRes
   }
 }
 
+/**
+ * One pending drain wait for a response. Compression middleware forwards
+ * `response.on('drain', ...)` to its Gzip/Brotli stream but does not forward
+ * `response.off('drain', ...)`: a listener added per write can therefore
+ * never be removed and exhausts the stream's ten-listener warning budget.
+ * Share one wait per backpressure cycle instead, and detach it from the
+ * emitter that actually owns it when drain or close settles the wait.
+ */
+const pendingDrains = new WeakMap<ServerResponse, Promise<boolean>>()
+
+function waitForDrain(response: ServerResponse): Promise<boolean> {
+  const existing = pendingDrains.get(response)
+  if (existing !== undefined) return existing
+  const waiting = new Promise<boolean>(resolve => {
+    let drainEmitter: ServerResponse | undefined
+    let settled = false
+    const settle = (open: boolean): void => {
+      if (settled) return
+      settled = true
+      pendingDrains.delete(response)
+      response.off('close', onClose)
+      drainEmitter?.off('drain', onDrain)
+      resolve(open)
+    }
+    const onDrain = (): void => settle(true)
+    const onClose = (): void => settle(false)
+    response.once('close', onClose)
+    // `on` can return a different emitter (the compression stream). Its
+    // return value is the only handle that can remove the forwarded listener.
+    // Plain test doubles may expose only the legacy `once` shape.
+    const withOn = response as Partial<ServerResponse>
+    if (typeof withOn.on === 'function') {
+      drainEmitter = withOn.on('drain', onDrain) as ServerResponse
+    } else {
+      response.once('drain', onDrain)
+    }
+  })
+  pendingDrains.set(response, waiting)
+  return waiting
+}
+
 async function writeResponseChunk(response: ServerResponse, chunk: Uint8Array): Promise<boolean> {
   if (response.destroyed) return false
   if (chunk.byteLength === 0 || response.write(chunk)) return true
   if (response.destroyed) return false
-  return await new Promise(resolve => {
-    const done = (open: boolean): void => {
-      response.off('drain', openDrain).off('close', closed)
-      resolve(open)
-    }
-    const openDrain = (): void => done(true)
-    const closed = (): void => done(false)
-    response.once('drain', openDrain).once('close', closed)
-  })
+  return await waitForDrain(response)
 }
 
 async function writeBodyChunk(response: ServerResponse, chunk: Uint8Array, transform?: BodyTransform): Promise<boolean> {
