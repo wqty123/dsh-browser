@@ -1,143 +1,120 @@
-# dsh-builtin-browser
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme-hero-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme-hero-light.svg">
+    <img alt="dsh-builtin-browser：内置在 DeepSeek Harness 侧边栏里的实时浏览器" src="assets/readme-hero-light.svg" width="960">
+  </picture>
+</p>
 
-[![npm version](https://img.shields.io/npm/v/dsh-builtin-browser)](https://www.npmjs.com/package/dsh-builtin-browser)
-[![DSH Compatibility](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.3%20%3C0.4.0--rc.2-blue)](docs/compatibility-matrix.md)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/wqty123/dsh-browser/stargazers"><img src="https://img.shields.io/github/stars/wqty123/dsh-browser?style=flat-square&amp;label=Stars&amp;color=2563EB" alt="GitHub stars"></a>
+  <a href="https://www.npmjs.com/package/dsh-builtin-browser"><img src="https://img.shields.io/npm/v/dsh-builtin-browser?style=flat-square&amp;label=npm&amp;color=CB3837" alt="npm version"></a>
+  <a href="https://github.com/wqty123/dsh-browser/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wqty123/dsh-browser/ci.yml?branch=master&amp;style=flat-square&amp;label=CI" alt="CI status"></a>
+  <a href="docs/compatibility-matrix.md"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.3%20%3C0.4.0--rc.2-47848F?style=flat-square" alt="DSH compatibility"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square" alt="MIT License"></a>
+</p>
 
-面向 **DeepSeek Harness (`@deepseek-ai/dsh`)** 的内置侧边栏浏览器插件（当前版本：`dsh-builtin-browser@2.0.0`）。在 Chrome Web、Web Electron 与 Desktop 三个端上提供可控的网页浏览、结构化交互、持久化 JS REPL（`dsh_browser_code`）、人工接管与本地凭据保险库能力。
+<p align="center">
+  <a href="README.md">English</a> · <strong>中文</strong>
+</p>
 
-[English](README.md) · [兼容性矩阵](docs/compatibility-matrix.md) · [已知限制](docs/limitations.md) · [使用指南](docs/user-guide.md) · [Host Patch 说明](dsh-host-patch/README.md) · [更新日志](CHANGELOG.md)
+<p align="center">
+  <a href="#它能做什么">它能做什么</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#支持的环境">支持的环境</a> ·
+  <a href="#如何配合-dsh-工作">工作原理</a> ·
+  <a href="#隐私与安全">隐私与安全</a> ·
+  <a href="#文档与链接">文档</a>
+</p>
 
 ---
 
-## 与上游 `@deepseek-ai/dsh` 的能力对比
+**`dsh-builtin-browser`** 把真实浏览器直接装进了 **DeepSeek Harness（DSH）** 的侧边栏。你和 Agent 共用同一个页面——随时看着它操作，遇到登录或验证码顺手接管，密码只加密存在你自己的电脑里。
 
-上游 `@deepseek-ai/dsh`（`0.2.2-rc.3` 至 `0.4.0-rc.1`）提供宿主运行时、侧边栏框架与插件/工具执行机制；`dsh-builtin-browser@2.0.0` 在此基础上补充并桥接浏览器侧的具体能力：
+## 它能做什么
 
-| 能力维度 | 上游 `@deepseek-ai/dsh` | `dsh-builtin-browser@2.0.0` |
+- **和 Agent 并排浏览网页**：在 DSH 侧边栏里直接打开真实页面，导航、点击、填表全程可见。
+- **需要时顺手接管**：遇到登录、两步验证或验证码，会自动把控制权交给你；完成后无缝继续。
+- **密码留在本地**：账号密码和 TOTP 动态码加密保存在本地保险库中。仅在你确认且域名完全匹配时自动填充，明文密码不会进入对话或模型上下文。
+- **连贯、高效的 JS 自动化**：持久化 JavaScript REPL 会在多步操作间保留变量和状态，跑复杂流程更快、更省上下文。
+- **把网页内容顺手引用进对话**：在页面上选中段落、表格、链接或数学公式，就能以整洁的引用卡片带进聊天。
+- **安心抓页面和下载文件**：直接提取网页或 PDF 正文，带登录态下载文件时自动避开覆盖已有文件。
+
+## 快速开始
+
+桌面版和网页版使用独立的 DSH profile。按你的使用环境安装 **`dsh-builtin-browser@2.0.0`**：
+
+```sh
+# DSH 桌面版 / DSH Tauri
+dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
+
+# DSH 网页版
+dsh plugin --profile web add dsh-builtin-browser@2.0.0
+```
+
+> **环境要求**：DeepSeek Harness **`>=0.2.2-rc.3 <0.4.0-rc.2`**，Node.js **`^24.22.3 || >=26.13.1`**。
+
+**之前装过旧版本？** 先卸载再安装 `2.0.0`：
+
+```sh
+dsh plugin --profile desktop remove dsh-builtin-browser   # 网页版请换成 --profile web
+dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
+```
+
+**DSH 桌面版提示**：如果想启用原生侧边栏视图、多标签页和截图功能，保存好当前工作后，在 **设置 → 浏览器 → 卸载并重新安装** 中应用内置的轻量宿主补丁即可（也可以按 [Host Patch 说明](dsh-host-patch/README.md) 用命令行操作）。不想打补丁的话，直接在设置里切换到本地 Chrome 或 Edge 也能正常用。
+
+## 支持的环境
+
+<p align="center">
+  <img src="assets/browser-carriers.svg" alt="浏览器运行环境：桌面版侧边栏、Web Electron、Chrome 网页版以及本地 Chrome/Edge" width="960">
+</p>
+
+支持 DeepSeek Harness **`>=0.2.2-rc.3 <0.4.0-rc.2`**（已在 `0.4.0-rc.1` 上完成验证）。
+
+| 环境 | 适合场景 | 使用体验 |
 | --- | --- | --- |
-| 宿主框架与侧边栏 | 提供 `dsh web`、Electron/Desktop 宿主、右侧栏容器（`sidebar-right`）及插件加载机制 | 注入内置浏览器面板（WebPanel / Electron Native Guest），并将宿主差异收敛到统一的 carrier 契约 |
-| 浏览器工具面 | 提供工具注册与执行器（含 Standard 与 PTC 两种模式） | 提供双模式工具面：默认 `dsh_browser_code` 持久化 REPL + 4 个快捷工具；PTC 模式下展开 7 个扁平原子工具并保留 `dsh_browser_code` 作为 raw CDP escape hatch |
-| 载体差异与错误语义 | 不内置跨载体浏览器能力声明 | 显式声明载体能力矩阵；在单标签 WebPanel 上对不支持的能力返回 `carrier-capability-unavailable`（`BROWSER_CARRIER_CAPABILITY_UNAVAILABLE` / `web-panel-carrier-limit`） |
-| 稳定性与超时恢复 | 提供通用宿主 IPC/HTTP 通道 | 原生 CDP 命令按调用方 `deadline` 透传（不再使用固定 15s 定时器），引入 provider quarantine 恢复机制（[PR #537](https://github.com/wqty123/dsh-browser/pull/537)）及 Gzip `drain` 监听器泄漏修复（[PR #542](https://github.com/wqty123/dsh-browser/pull/542)） |
-| 人工接管与凭据 | 不内置浏览器登录接管与凭据保险库 | 支持 `dsh_browser_request_takeover`、本地 AES-GCM 加密凭据保险库（AAD 绑定 origin 与用户名、可选系统钥匙串）、TOTP 与精确来源确认后的自动填充 |
-| 隐私与遥测 | 宿主侧默认行为 | 插件侧遥测/诊断存储严格仅本地保存（默认不自动上传，仅显式开启后按 fail-closed 脱敏规则导出） |
+| **DSH 桌面版** | 日常浏览与复杂任务 | 原生侧边栏浏览器，支持多标签、截图、下载和 Cookie（需应用桌面版宿主补丁）。 |
+| **Web Electron** | 网页模式下的完整自动化 | 独立的 Electron 浏览器，同样支持多标签、截图、下载和 Cookie。 |
+| **Chrome 网页版（`dsh web`）** | 轻量查资料、读文章 | 轻量的单标签侧边栏视图，支持浏览、阅读、点击、输入和引用；需要截图、下载或多标签时，切到桌面版、Web Electron 或本地 Chrome/Edge 即可。 |
 
----
+如果某个操作在当前窗口不支持（比如在网页版单标签视图里截图），插件会直接告诉你，不会悄悄跳去操作别的窗口。
 
-## 版本兼容性矩阵
+## 如何配合 DSH 工作
 
-- **支持范围（`engines.dsh` / `HOST_PEER_RANGE`）**：`>=0.2.2-rc.3 <0.4.0-rc.2`
-- **Node.js**：`^24.22.3 || >=26.13.1`
-- **包管理器**：`pnpm@11.7.0`
-- **独立 peer 依赖范围**：
-  - `@deepseek-ai/cordis`: `>=4.1.0 <5.0.0`
-  - `@deepseek-ai/schemastery`: `>=3.19.0 <4.0.0`
+DeepSeek Harness 提供聊天工作区、侧边栏和插件运行时，`dsh-builtin-browser` 负责把真实浏览器接进来，并按你使用的工具模式自动切换形态：
 
-**14 条 CI 兼容通道**：`0.2.2-rc.3`、`0.2.2-rc.5`、`0.2.3-alpha.3`、`0.2.3-alpha.4`、`0.3.0-alpha.1`、`0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-alpha.1`、`0.4.0-alpha.2`、`0.4.0-alpha.3`、`0.4.0-rc.1`。
+- **默认模式（Code REPL）**：提供一个持久化的 JavaScript REPL（`dsh_browser_code`），外加 4 个常用快捷工具（打开页面、截图、抓取内容、请求人工接管）。多步操作间能复用变量，也比堆一堆原子工具更省上下文。
+- **PTC 模式**：在启用 DSH 程序化工具执行器时，展开为 7 个清晰的原子工具（`open`、`tabs`、`snapshot`、`do`、`web_fetch`、`screenshot`、`request_takeover`），同时保留 `dsh_browser_code` 方便需要底层控制时使用。
 
-> 注意：`0.4.0-alpha.2` 与 `0.4.0-alpha.3` 仅由 npm/runtime CI 通道覆盖，因官方安装包不可用，暂未提供对应的 Desktop host-patch 规格。
+表单、Cookie、网页引用等专项工具组只在需要时通过 `dsh_browser_load_tools` 按需加载。
 
----
+## 隐私与安全
 
-## 三端载体能力矩阵
+- **遥测仅存本地**：诊断和使用记录只保存在你的设备上，不会自动上传。
+- **本地加密保险库**：密码和两步验证码采用本地加密保存（支持接入系统钥匙串），仅在域名完全匹配并经你确认后填充。
+- **关键步骤由你掌控**：遇到登录、两步验证和验证码都会交给你处理。任意页面脚本执行和仅含元数据的审计记录默认均处于**关闭**状态。
 
-| 能力 | Chrome Web（`dsh web` WebPanel） | Web Electron（44.10.0） | Desktop（`0.4.0-rc.1`） |
-| --- | --- | --- | --- |
-| 底层载体 | 受鉴权的 iframe guest proxy（非 CDP） | Native Guest + 完整 CDP | Native Guest + 完整 CDP（需 3-target host patch） |
-| 输入语义 | 合成 DOM 输入 | Trusted 输入 | Trusted 输入 |
-| 导航 / 快照 / 交互 / 引用抓取 | 支持（经 guest 命令通道） | 支持 | 支持 |
-| 多标签管理（`tabs`） | `unavailable`（单标签限制） | 支持 | 支持 |
-| 页面截图（`screenshot`） | `unavailable` | 支持 | 支持 |
-| 文件下载（`download`） | `unavailable` | 支持（上限 256 MB，原子非覆盖写入） | 支持（上限 256 MB，原子非覆盖写入） |
-| Cookie 导入导出（`cookies`） | `unavailable` | 支持 | 支持 |
+也可以在本地从 Chromium 或 Firefox 导出的 CSV 预览并导入密码：
 
-在 WebPanel 上调用不可用能力时，插件不会静默降级或伪造成功，而是显式返回 `BROWSER_CARRIER_CAPABILITY_UNAVAILABLE`（reason: `carrier-capability-unavailable`，limit: `web-panel-carrier-limit`）。
-
-### `0.4.0-rc.1` 三端隔离验证结果
-
-在 `dsh-builtin-browser@2.0.0` 发布验证（Turn 30）中，对 **Chrome Web**、**Web Electron `44.10.0`** 与 **Desktop `0.4.0-rc.1`** 三个独立端完成了端到端验证：共执行 **132** 次顶层 `dsh_browser_code` 调用，顶层错误数为 **0**。
-
----
-
-## 安装与 Host Patch
-
-### 1. 安装插件
-
-```bash
-dsh plugins install dsh-builtin-browser@2.0.0
+```sh
+node tools/import-password-csv.mjs <passwords.csv> --dry-run
 ```
 
-如需固定在特定项目或通过 pnpm 安装：
+## 文档与链接
 
-```bash
-pnpm add dsh-builtin-browser@2.0.0
-```
-
-### 2. Desktop Host Patch（仅 Desktop 端需要）
-
-针对 `0.4.0-rc.1`，仓库内置了精确哈希校验的 3-target patch 规格（`dsh-host-patch/v040-rc1.json`，revision `10`），基于官方签名安装包 `deepseek-harness-0.4.0-rc.1-win-x64.exe`（SHA-256: `7c958eaca7f116af43b3a22cfefa0f432dbddcbb7db39c7ac277cfe906792a24`，杭州深度求索人工智能基础技术研究有限公司 Authenticode 签名）生成：
-
-- `client`：`@deepseek-ai/dsh-client-ui-sidebar-right` `lib/client.js`（原始 SHA-256：`eaf1ddc32746848d404eee7d7ffd37523b046ccdf880f3ff96e651c24d226b36`）
-- `main`：`@deepseek-ai/dsh-desktop` `lib/main.js`（原始 SHA-256：`980a9c33a88355ff92a39787dbd85f7c89676ff7abdc1d49887c732527ff5fd6`）
-- `preload`：`@deepseek-ai/dsh-desktop` `lib/preload-app.cjs`（原始 SHA-256：`e5e5ac2916ff556ad53de4eb0000d82b58a3af85f0368c6b2585187d56f05ff0`）
-
-请按 [dsh-host-patch/README.md](dsh-host-patch/README.md) 的步骤应用并校验 patch。针对 `0.2.2-rc.3`/`rc.5`、`0.2.3-alpha.3`/`alpha.4`、`0.3.0-alpha.1`/`rc.1`/`rc.2`/`rc.3`/`rc.4`/`rc.5`、`0.4.0-alpha.1` 以及 DSH Tauri（`tauri.json`）的历史精确规格均保留在 `dsh-host-patch/` 中。
+| 链接 | 内容 |
+| --- | --- |
+| [使用指南](docs/user-guide.md) | 安装、升级、设置说明与常见问题 |
+| [工具参考](docs/tool-reference.md) | 全部浏览器工具的参数与示例 |
+| [兼容性矩阵](docs/compatibility-matrix.md) | 各版本与运行环境的详细支持情况 |
+| [已知限制](docs/limitations.md) | 当前边界、注意事项与替代方案 |
+| [Host Patch 说明](dsh-host-patch/README.md) | 桌面版补丁的应用、检查与还原方法 |
+| [更新日志](CHANGELOG.md) | 版本历史与技术变更细节 |
+| [Issues](https://github.com/wqty123/dsh-browser/issues) | 问题反馈与功能建议 |
 
 ---
 
-## 双模式工具面
-
-工具投影逻辑位于 `src/tool-browser/surface-projection.ts`：
-
-- **Standard 模式（默认）**：
-  - `dsh_browser_code`：任务级持久化 JS REPL，保留跨调用变量，在超时或中止时仍返回已打印输出与调用 `trace`。
-  - 4 个常用壳工具：`dsh_browser_open`、`dsh_browser_screenshot`、`dsh_browser_web_fetch`、`dsh_browser_request_takeover`。
-- **PTC 模式**（当宿主启用 `tool-executor-ptc` / `ptcRuntimeActive` 时）：
-  - 展开为 7 个扁平原子工具：`dsh_browser_open`、`dsh_browser_tabs`、`dsh_browser_snapshot`、`dsh_browser_do`、`dsh_browser_web_fetch`、`dsh_browser_screenshot`、`dsh_browser_request_takeover`。
-  - 保留 `dsh_browser_code` 作为 raw CDP escape hatch。
-- **按需加载**：其他专项工具组通过 `dsh_browser_load_tools` 按需载入，减少默认上下文占用。
-
----
-
-## 稳定性与近期关键修复
-
-- **CDP 超时/截止时间透传与 Quarantine 恢复（[PR #537](https://github.com/wqty123/dsh-browser/pull/537)）**：
-  - 原生 CDP 命令将调用方 `deadline` 经 `native-guests` 透传至 `DesktopNativeViews`，移除固定 15s 定时器。
-  - 由 provider quarantine 负责故障隔离与恢复（`BROWSER_GUEST_QUARANTINED.userAction = 'retry'`）。
-  - 使用不会卡死的只读 `Page.getFrameTree` 探针，并在 `Runtime.terminateExecution` 后重置队列。
-  - 对超大 DOM 观测增加扫描预算截断；句柄失效按单标签粒度清理，避免误伤其他标签页。
-  - 修复 Chrome Web 下 `waitForPage` 的 visibility/focus 唤醒与监听器清理；插件自身返回的 401 JSON 显式设置 `Content-Type: application/json; charset=utf-8`。
-- **Gzip `drain` 监听器泄漏修复（[PR #542](https://github.com/wqty123/dsh-browser/pull/542)）**：
-  - 通过按 `ServerResponse` 维度的 `WeakMap` 共享单次挂起的 `drain` 等待，并在完成后从 `response.on('drain', ...)` 返回的 emitter 上正确移除转发监听器，修复 `compression` 中间件下的 `[Gzip] MaxListenersExceededWarning`。
-
----
-
-## 隐私与安全设计
-
-- **仅本地遥测存储**：诊断与遥测数据仅保存在本地，不自动上传；仅在显式开启时按 fail-closed 脱敏规则导出。
-- **本地加密凭据保险库**：采用 AES-GCM 加密，AAD 绑定 origin 与用户名，支持接入系统钥匙串；明文凭据绝不进入 prompt 或工具输出。
-- **精确来源填充与 CSV 导入**：支持 TOTP 与精确来源确认后的自动填充，提供本地导入脚本：
-  ```bash
-  node tools/import-password-csv.mjs <passwords.csv> --dry-run
-  ```
-- **高风险能力默认关闭**：任意页面脚本执行（`execute`）默认关闭；审计日志 `audit-receipts.jsonl` 默认关闭（开启后也仅记录元数据）。
-- **下载交付约束**：单文件上限 256 MB，采用原子非覆盖写入，支持可选的 MCP 上传交接。
-
----
-
-## 已知限制
-
-完整说明见 [docs/limitations.md](docs/limitations.md)：
-
-1. **WebPanel 单标签/非 CDP 限制**：`dsh web` 下的 Chrome WebPanel 通过 iframe guest proxy 通信，不支持 `tabs`、`screenshot`、`download` 与 `cookies`，调用时会返回 `carrier-capability-unavailable`。
-2. **宿主 `dsh-host-webserver` 401 `Content-Type`**：插件自身拥有的 401 响应已显式返回 `application/json; charset=utf-8`；宿主内核 `dsh-host-webserver` 直接返回的 401 响应不在插件修改范围内。
-3. **`0.4.0-alpha.2` / `alpha.3` 缺少 Desktop host-patch 规格**：官方安装包不可用，当前仅覆盖 npm/runtime CI 通道。
-4. **软护栏与本地设置端点边界**：`dsh_browser_restrict` 属于软护栏（guardrail），本地 HTTP 设置端点不是独立凭据系统。
-5. **渲染进程内存问题（`#148` / `#216`）**：相关渲染进程内存问题仍未宣称彻底解决。
-
----
-
-## 许可证
-
-本项目基于 [MIT License](LICENSE) 开源。
+<p align="center">
+  为 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> 与 <a href="https://github.com/cordiverse/cordis">Cordis</a> 打造。<br>
+  作者微信：<strong>hui13866591135</strong> · <a href="LICENSE">MIT License</a>
+</p>
