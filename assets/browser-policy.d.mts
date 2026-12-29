@@ -5,6 +5,7 @@ export const SETTINGS_ROUTE: string
 export const CREDENTIALS_ROUTE: string
 export const AUTOFILL_PROFILE_ROUTE: string
 export const COOKIE_STATUS_ROUTE: string
+export const DISPLAY_PREFERENCES_ROUTE: string
 export const EXTENSION_INSTALL_ROUTE: string
 export const DEFAULT_OPERATION_TIMEOUT_MS: number
 export const CDP_DEFAULT_ATTACH_PORT: number

@@ -34,7 +34,7 @@ import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
 import type { TakeoverNotice } from '../../takeover-protocol.ts'
 import css from './Browser.module.css'
-import { originDisplayPreference, originOf, writeOriginDisplayPreference, zoomBy } from '../browser/display-preferences.ts'
+import { originDisplayPreference, originOf, watchDisplayPreferences, writeOriginDisplayPreference, zoomBy } from '../browser/display-preferences.ts'
 import { BROWSER_POPUP_EVENT, BROWSER_SHORTCUT_EVENT, type BrowserPopupEventDetail, type BrowserShortcutEventDetail } from '../browser/chrome-events.ts'
 
 const EMPTY_FRAME = emptyBrowserFrame()
@@ -700,11 +700,11 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
 
   const [displayPreference, setDisplayPreference] = useState(() => originDisplayPreference(displayUrl))
   const displayConfigurable = originOf(displayUrl) !== undefined
-  useEffect(() => {
-    const next = originDisplayPreference(displayUrl)
-    setDisplayPreference(next)
-    setZoom(tab.id, next.zoom)
-  }, [displayUrl, tab.id, setZoom])
+  // Host-held preferences can arrive after the first render; watch applies them for this origin.
+  useEffect(() => watchDisplayPreferences(displayUrl, preference => {
+    setDisplayPreference(preference)
+    setZoom(tab.id, preference.zoom)
+  }), [displayUrl, tab.id, setZoom])
   const applyDisplayPreference = (patch: { zoom?: number; mobileUa?: boolean }): { zoom: number; mobileUa: boolean } => {
     const next = writeOriginDisplayPreference(displayUrl, patch)
     setDisplayPreference(next)

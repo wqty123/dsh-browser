@@ -3,9 +3,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { BROWSER_PROFILE_DIR, AUTOFILL_PROFILE_ROUTE, COOKIE_STATUS_ROUTE, CREDENTIALS_ROUTE, SETTINGS_ROUTE, TELEMETRY_PREVIEW_ROUTE, TELEMETRY_UPLOAD_ROUTE } from '../../assets/browser-policy.mjs'
+import { BROWSER_PROFILE_DIR, AUTOFILL_PROFILE_ROUTE, COOKIE_STATUS_ROUTE, CREDENTIALS_ROUTE, DISPLAY_PREFERENCES_ROUTE, SETTINGS_ROUTE, TELEMETRY_PREVIEW_ROUTE, TELEMETRY_UPLOAD_ROUTE } from '../../assets/browser-policy.mjs'
 import { carrierSettingsKey } from './entry-support.ts'
 import type { SettingsStore } from '../host/settings-store.ts'
+import { DisplayPreferencesStore } from '../host/display-preferences-store.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
 import {
   authenticatedRoute,
@@ -21,6 +22,7 @@ import { handleCredentialsRequest } from './credential-vault-route.ts'
 import { handleAutofillProfileRequest } from './autofill-profile-route.ts'
 import { openCredentialVault } from '../host/credential-vault.ts'
 import { handleCookieStatusRequest } from './cookie-status-route.ts'
+import { handleDisplayPreferencesRequest } from './display-preferences-route.ts'
 import { handleTelemetryPreview, handleTelemetryUpload } from './telemetry-route.ts'
 
 export { TELEMETRY_PREVIEW_ROUTE, TELEMETRY_UPLOAD_ROUTE }
@@ -116,6 +118,7 @@ export function installSettingsRoute(
     inject?: (deps: readonly string[], callback: (host: WebServerHost) => void) => void
   }).inject
   if (typeof inject !== 'function') return
+  const displayPreferences = new DisplayPreferencesStore()
   try {
     inject(['webServer'], (host) => {
       host.effect(() => host.webServer.register({
@@ -142,6 +145,12 @@ export function installSettingsRoute(
         auth: 'required',
         handler: authenticated(ctx, (request, response) => handleCookieStatusRequest(request, response, undefined, inspectCarrierCookies)),
       }, 'dsh-builtin-browser: cookie status'))
+      host.effect(() => host.webServer.register({
+        kind: 'exact',
+        path: DISPLAY_PREFERENCES_ROUTE,
+        auth: 'required',
+        handler: authenticated(ctx, (request, response) => handleDisplayPreferencesRequest(request, response, displayPreferences)),
+      }, 'dsh-builtin-browser: display preferences'))
       host.effect(() => host.webServer.register({
         kind: 'exact',
         path: TELEMETRY_PREVIEW_ROUTE,

@@ -5,6 +5,7 @@ export const SETTINGS_ROUTE = '/dsh-builtin-browser/settings'
 export const CREDENTIALS_ROUTE = '/dsh-builtin-browser/credentials'
 export const AUTOFILL_PROFILE_ROUTE = '/dsh-builtin-browser/autofill-profile'
 export const COOKIE_STATUS_ROUTE = '/dsh-builtin-browser/cookie-status'
+export const DISPLAY_PREFERENCES_ROUTE = '/dsh-builtin-browser/display-preferences'
 export const EXTENSION_INSTALL_ROUTE = '/dsh-builtin-browser/extension/install'
 export const DEFAULT_OPERATION_TIMEOUT_MS = 30_000
 export const CDP_DEFAULT_ATTACH_PORT = 9222

@@ -82,7 +82,11 @@ export async function runContenteditableCdpInput(
     await press('a', 'KeyA', 65, modifierKey, { commands: ['selectAll'] }, 'select-all')
   }
   const evaluate = async (script: string, label: string): Promise<{ ok: boolean; value?: unknown; exception?: string }> => {
-    const pending = frame.evaluate === undefined ? handleSendEvaluate(handle, script, signal) : frame.evaluate(script)
+    // One loose result shape: the CDP reply is a discriminated union while a frame-local
+    // evaluate answers the untyped shape; annotating here keeps the two branches assignable.
+    const pending: Promise<{ ok: boolean; value?: unknown; exception?: string }> = frame.evaluate === undefined
+      ? handleSendEvaluate(handle, script, signal)
+      : frame.evaluate(script)
     return await withTimeout(pending, PROVIDER_TIMEOUTS.interaction, signal, `browser: contenteditable ${label} timed out`)
   }
   const readback = async (unstamp: boolean, expected?: string): Promise<{ ok: boolean; text?: string; matches?: boolean; submitted?: boolean; error?: string }> => {
