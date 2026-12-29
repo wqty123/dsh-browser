@@ -600,8 +600,105 @@ function authenticodeOverlay(file) {
 }
 
 /**
+ * The embedded code signature of a thin 64-bit Mach-O, or undefined.
+ *
+ * WHY THE MACOS HEADER SIZE IS NOT AN ANCHOR
+ * The official macOS build signs the natives in `app.asar.unpacked` after packing too, but the
+ * size the header keeps is not a boundary of the final image: the packaging pipeline can sign once
+ * before packing and again while packaging, and the second signature may start before the first
+ * image ended — measured on DSH 0.3.0-rc.5, `frame-forwarding.node` records 173664 while its
+ * signature segment starts at 173024. Windows can anchor on the image size because the Authenticode
+ * table provably starts where the unsigned image ends; macOS has no such anchor, so integrity
+ * leans on Apple's verifier instead (`appleSignatureVerifies` below). This parse only refuses what
+ * is structurally impossible: not a thin 64-bit Mach-O, more than one signature segment, or a
+ * segment that does not reach the end of the file. Fat binaries and 32-bit slices are refused
+ * rather than guessed at — DSH ships one thin slice per platform directory.
+ * @param file - an unpacked entry on disk.
+ * @returns `{ signatureOffset, signatureSize, fileSize }`, or undefined when this is not a
+ *   Mach-O whose single LC_CODE_SIGNATURE segment covers the tail of the file.
+ */
+const LC_CODE_SIGNATURE = 0x1d
+// A SuperBlob is a 12-byte header plus 8-byte index entries; fewer bytes cannot hold one.
+const CS_SUPERBLOB_MIN = 20
+function machoCodeSignature(file) {
+  let fileSize
+  try {
+    fileSize = archiveFs.statSync(file).size
+  } catch {
+    return undefined
+  }
+  if (fileSize < 32) return undefined
+  let fd
+  try {
+    fd = archiveFs.openSync(file, 'r')
+    const read = (length, offset) => {
+      const buffer = Buffer.alloc(length)
+      return archiveFs.readSync(fd, buffer, 0, length, offset) === length ? buffer : undefined
+    }
+    const head = read(32, 0)
+    if (head === undefined) return undefined
+    const magic = head.readUInt32LE(0)
+    let littleEndian
+    if (magic === 0xfeedfacf) littleEndian = true
+    else if (magic === 0xcffaedfe) littleEndian = false
+    else return undefined
+    const u32 = (buffer, at) => (littleEndian ? buffer.readUInt32LE(at) : buffer.readUInt32BE(at))
+    const ncmds = u32(head, 16)
+    const sizeofcmds = u32(head, 20)
+    if (ncmds < 1 || ncmds > 4096 || sizeofcmds < 8 || 32 + sizeofcmds > fileSize) return undefined
+    const commands = read(sizeofcmds, 32)
+    if (commands === undefined) return undefined
+    let signature
+    let cursor = 0
+    for (let index = 0; index < ncmds; index += 1) {
+      if (cursor + 8 > sizeofcmds) return undefined
+      const command = u32(commands, cursor)
+      const cmdsize = u32(commands, cursor + 4)
+      if (cmdsize < 8 || cursor + cmdsize > sizeofcmds) return undefined
+      if (command === LC_CODE_SIGNATURE) {
+        if (signature !== undefined) return undefined
+        signature = { signatureOffset: u32(commands, cursor + 8), signatureSize: u32(commands, cursor + 12) }
+      }
+      cursor += cmdsize
+    }
+    if (signature === undefined || signature.signatureSize < CS_SUPERBLOB_MIN) return undefined
+    if (signature.signatureOffset < 32 + sizeofcmds) return undefined
+    if (signature.signatureOffset + signature.signatureSize !== fileSize) return undefined
+    return { ...signature, fileSize }
+  } catch {
+    return undefined
+  } finally {
+    if (fd !== undefined) {
+      try { archiveFs.closeSync(fd) } catch { /* already closed */ }
+    }
+  }
+}
+
+/**
+ * Whether Apple's own signature verifier accepts the file — the macOS gate's integrity anchor.
+ *
+ * `codesign --verify --strict` cryptographically proves every byte of the file is the one that was
+ * signed, which the structural parse alone cannot: a byte flipped inside an intact signature
+ * segment still parses. Any verifier failure — bad signature, tampered bytes, not a Mach-O at all —
+ * or an unavailable verifier refuses the entry.
+ * @param file - an unpacked entry on disk.
+ * @returns true only when the verifier exits 0.
+ */
+function appleSignatureVerifies(file) {
+  try {
+    execFileSync('/usr/bin/codesign', ['--verify', '--strict', file], { stdio: 'pipe', timeout: 30_000, windowsHide: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * Whether an unpacked entry's size on disk is one the header is allowed to mean: exactly the
- * declared size, or the declared size plus the Authenticode signature appended after packing.
+ * declared size, or the declared size plus a signature appended after packing — an Authenticode
+ * certificate table on Windows, where the table provably starts at the declared image size, or an
+ * embedded code signature on macOS, where no size anchor exists and Apple's verifier carries the
+ * integrity instead.
  * @param source - the entry under `app.asar.unpacked`.
  * @param declared - the size the archive header records.
  * @returns the size on disk when it is acceptable, or undefined.
@@ -612,6 +709,7 @@ function unpackedEntrySize(source, declared) {
   if (actual > declared) {
     const signed = authenticodeOverlay(source)
     if (signed !== undefined && signed.imageSize === declared) return actual
+    if (machoCodeSignature(source) !== undefined && appleSignatureVerifies(source)) return actual
   }
   return undefined
 }

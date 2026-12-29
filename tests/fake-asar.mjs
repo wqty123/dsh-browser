@@ -4,7 +4,8 @@
 // Electron app, and the archive is what Electron loads when both are present. So these helpers build
 // the three things the tests need — a real (minimal) asar, an unpacked tree, and the same tree
 // claiming somebody else's package name — and the tests compare bytes before and after.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -126,4 +127,51 @@ export function makePackedInstall({ name = '@deepseek-ai/dsh-desktop', withMain 
   if (withMain) files['lib/main.js'] = MAIN_BODY
   writeAsar(join(root, 'resources', 'app.asar'), files)
   return root
+}
+
+/**
+ * A minimal arm64 Mach-O that Apple's codesign will sign — the macOS counterpart of `signedPeImage`.
+ *
+ * The official macOS build signs the natives in `app.asar.unpacked` after packing as well, so the
+ * header keeps the pre-signing size while the file on disk carries an appended LC_CODE_SIGNATURE
+ * segment. `codesign` refuses images that are not structurally real, so the fixture is a genuine
+ * (if minimal) arm64 dylib — header, __TEXT and __LINKEDIT segments, page-padded — signed ad-hoc
+ * in place and read back.
+ * @returns `{ bytes, imageSize }` — the signed file, and the size the asar header records.
+ */
+export function signedMachoImage() {
+  const header = Buffer.alloc(32)
+  header.writeUInt32LE(0xfeedfacf, 0) // MH_MAGIC_64
+  header.writeUInt32LE(0x0100000c, 4) // CPU_TYPE_ARM64
+  header.writeUInt32LE(0, 8) // CPU_SUBTYPE_ARM64_ALL
+  header.writeUInt32LE(6, 12) // MH_DYLIB
+  header.writeUInt32LE(2, 16) // ncmds
+  header.writeUInt32LE(144, 20) // sizeofcmds — two 72-byte segment commands
+  // codesign's strict validation wants real segment geometry, so each segment is one page at a
+  // distinct file offset — the smallest layout it signs without complaint. The field layout is the
+  // one the toolchain emits: protections at 56/60, nsects and flags at 64/68, no sections.
+  const segment = (name, vmaddr, fileoff, maxprot, minprot) => {
+    const command = Buffer.alloc(72)
+    command.writeUInt32LE(0x19, 0) // LC_SEGMENT_64
+    command.writeUInt32LE(72, 4) // cmdsize
+    Buffer.from(name.padEnd(16, '\0'), 'ascii').copy(command, 8)
+    command.writeBigUInt64LE(BigInt(vmaddr), 24) // vmaddr
+    command.writeBigUInt64LE(0x1000n, 32) // vmsize
+    command.writeBigUInt64LE(BigInt(fileoff), 40) // fileoff
+    command.writeBigUInt64LE(0x1000n, 48) // filesize
+    command.writeUInt32LE(maxprot, 56) // maxprot
+    command.writeUInt32LE(minprot, 60) // minprot
+    return command // nsects and flags stay zero
+  }
+  const unsigned = Buffer.alloc(0x2000)
+  unsigned.set(header, 0)
+  unsigned.set(segment('__TEXT', 0x1000, 0, 7, 5), 32)
+  unsigned.set(segment('__LINKEDIT', 0x2000, 0x1000, 3, 1), 104)
+  unsigned.fill(0xc3, 176) // code filler; codesign only needs a real segment layout
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-macho-fixture-'))
+  const path = join(dir, 'fixture.node')
+  writeFileSync(path, unsigned)
+  execFileSync('/usr/bin/codesign', ['-s', '-', '--force', path], { stdio: 'pipe', windowsHide: true })
+  const bytes = readFileSync(path)
+  return { bytes, imageSize: unsigned.length }
 }
