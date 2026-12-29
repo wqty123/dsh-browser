@@ -18,6 +18,7 @@ import { reportReferenceCaptureFailure } from '../reference-intents.ts'
 import type { BrowserChildTabRequest } from '../../types.ts'
 import { isGuestProxyUrl } from '../browser/guest-proxy-url.ts'
 import { originDisplayPreference } from '../browser/display-preferences.ts'
+import { clampZoom } from '../../browser/zoom-range.ts'
 import { announceBrowserShortcut } from '../browser/chrome-events.ts'
 import { IframeDragSuppression } from './iframe-drag-suppression.ts'
 
@@ -476,7 +477,7 @@ export class IframePresentation implements BrowserPresentation {
   setZoomFactor(factor: number): void {
     const element = this.element
     if (element === undefined) return
-    const zoom = Math.min(2, Math.max(0.5, factor))
+    const zoom = clampZoom(factor)
     if (Math.abs(zoom - 1) < 0.001) {
       element.style.width = ''
       element.style.height = ''

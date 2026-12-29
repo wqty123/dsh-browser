@@ -3,6 +3,7 @@ import type { DesktopBrowserReservation } from '../../types.ts'
 import type { BrowserPresentation } from '../view/BrowserPresentation.ts'
 import css from '../view/Browser.module.css'
 import { occlusionSamplePoints, webviewOccluded } from './webview-occlusion.ts'
+import { clampZoom } from '../../browser/zoom-range.ts'
 
 /** The Electron tag API used by its navigation provider. */
 export interface WebviewElement extends HTMLElement {
@@ -127,7 +128,7 @@ export class ElectronWebviewPresentation implements BrowserPresentation {
 
   /** Set the user-controlled zoom multiplier, preserving the device-pixel-ratio correction. */
   setUserZoomFactor(factor: number): void {
-    this.userZoomFactor = Math.min(2, Math.max(0.5, factor))
+    this.userZoomFactor = clampZoom(factor)
     const element = this.element
     if (element !== undefined && Math.abs(this.appliedUserZoomFactor - this.userZoomFactor) > 0.001) {
       try {

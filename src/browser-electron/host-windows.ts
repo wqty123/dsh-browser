@@ -5,7 +5,7 @@ import { ensureToolbarFiles, TOOLBAR_DIR, TOOLBAR_HTML, TOOLBAR_PRELOAD } from '
 import { popClosedTab, pushClosedTab } from './closed-tab-stack.ts'
 import { closeFind, EMPTY_FIND_STATE, findInPageOptions, findResult, openFind, queryFind, type FindBarState } from './find-state.ts'
 import { clampWindowBounds, loadWindowBounds, saveWindowBounds, type WindowBoundsState } from './window-bounds.ts'
-import { isFindShortcut, isReopenClosedTab, zoomLevelAfter, zoomShortcut, type ZoomAction } from './zoom-policy.ts'
+import { isFindShortcut, isReopenClosedTab, zoomFactorAfter, zoomShortcut, type ZoomAction } from './zoom-policy.ts'
 
 export { TOOLBAR_DIR, TOOLBAR_HTML, TOOLBAR_PRELOAD } from './toolbar-page.ts'
 
@@ -276,7 +276,7 @@ function applyZoom(win: HostWindow, action: ZoomAction): void {
   const contents = activeContents(win)
   if (contents === undefined) return
   try {
-    contents.setZoomLevel(zoomLevelAfter(contents.getZoomLevel(), action))
+    contents.setZoomFactor(zoomFactorAfter(contents.getZoomFactor(), action))
   } catch { /* page gone */ }
 }
 

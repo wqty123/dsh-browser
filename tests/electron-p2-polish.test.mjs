@@ -8,7 +8,7 @@ import { CLOSED_TAB_LIMIT, popClosedTab, pushClosedTab } from '../lib/browser-el
 import { closeFind, EMPTY_FIND_STATE, findInPageOptions, findResult, openFind, queryFind } from '../lib/browser-electron/find-state.js'
 import { permissionDecision } from '../lib/browser-electron/permission-policy.js'
 import { clampWindowBounds, loadWindowBounds, parseWindowBounds, saveWindowBounds, windowBoundsPath } from '../lib/browser-electron/window-bounds.js'
-import { isReopenClosedTab, zoomLevelAfter, zoomShortcut } from '../lib/browser-electron/zoom-policy.js'
+import { isReopenClosedTab, zoomFactorAfter, zoomShortcut } from '../lib/browser-electron/zoom-policy.js'
 
 test('closed-tab stack is bounded, deduplicated and restores newest first', () => {
   let stack = []
@@ -77,8 +77,10 @@ test('zoom and reopen chords match browser muscle memory', () => {
   assert.equal(zoomShortcut({ type: 'keyDown', key: '=', control: true }), 'in')
   assert.equal(zoomShortcut({ type: 'keyDown', key: '-', meta: true }), 'out')
   assert.equal(zoomShortcut({ type: 'keyDown', key: '0', control: true }), 'reset')
-  assert.equal(zoomLevelAfter(0, 'in'), 1)
-  assert.equal(zoomLevelAfter(0, 'reset'), 0)
+  assert.equal(zoomFactorAfter(1, 'in'), 1.1)
+  assert.equal(zoomFactorAfter(2, 'in'), 2)
+  assert.equal(zoomFactorAfter(0.5, 'out'), 0.5)
+  assert.equal(zoomFactorAfter(1.7, 'reset'), 1)
   assert.equal(isReopenClosedTab({ type: 'keyDown', key: 'T', control: true, shift: true }), true)
   assert.equal(isReopenClosedTab({ type: 'keyDown', key: 't', control: true }), false)
 })
@@ -90,7 +92,7 @@ test('the host wires the built-in Electron P2 surface', () => {
   const menuSource = readFileSync(new URL('../src/browser-electron/host-context-menu.ts', import.meta.url), 'utf8')
   for (const needle of [
     'findInPage', 'stopFindInPage', 'app-command', 'browser-backward', 'browser-forward',
-    'reopen-closed-tab', 'setZoomLevel', 'loadWindowBounds', 'saveWindowBounds', 'page-favicon-updated', 'dsh-browser-zoom',
+    'reopen-closed-tab', 'setZoomFactor', 'loadWindowBounds', 'saveWindowBounds', 'page-favicon-updated', 'dsh-browser-zoom',
   ]) {
     assert.ok(windowsSource.includes(needle) || mainSource.includes(needle), `missing host wiring: ${needle}`)
   }
