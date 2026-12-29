@@ -48,3 +48,10 @@ Screenshots and sizing depend on the selected carrier. The Desktop sidebar may r
 ## Local-browser window mode
 
 `browser.headless` applies only to standalone Chrome / Edge profiles launched by DSH. Default `auto` chooses windowed or headless from the display environment; `headless` forces headless, and `windowed` requires a display. It does not change Desktop or Web sidebars and does not control personal browsers connected through the extension.
+
+## Browser chrome and display
+
+- **Sidebar zoom is capped at 200%.** Zoom applies to page content in 10-point steps from 50% to 200%, remembered per exact `http(s)` origin in local storage; Reset returns to 100%. The 300% ceiling in the older shared-browser feature table is not implemented. If local storage is unavailable or refuses writes, the preference is not persisted.
+- **Carrier capability gates the chrome.** Stop, in-page find, zoom and the mobile-layout toggle appear only when the carrier reports them. The Web sidebar, Electron-backed sidebar view and Desktop native sidebar support navigation plus stop, find and zoom. The Desktop native sidebar still does not expose the mobile-layout toggle.
+- **Deferred to 2.1:** device-emulation presets beyond the mobile-layout toggle, a full history/bookmark management page, and a site-permission settings UI. The 2.0 sidebar has only the mobile-layout toggle, basic history and visited lists, and the existing cookie/permission operations.
+- **Not planned for 2.x:** a React-drawn simplified DevTools panel (Desktop uses native CDP directly) and a flat 31-tool `bb_*` surface. The 2.0 tool surface is dual-mode instead.

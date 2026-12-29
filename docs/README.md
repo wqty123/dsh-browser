@@ -2,7 +2,7 @@
 
 | What do you want to do? | Entry |
 | --- | --- |
-| Install, update, repair the bridge, or use web references | [User guide](user-guide.md) |
+| Install, update, repair the bridge, use browser controls and shortcuts, or use web references | [User guide](user-guide.md) |
 | Decide which operations Desktop, Web, and local browsers support | [Compatibility and boundaries](limitations.md) |
 | Look up parameters, load tools on demand, or write batch programs | [Tool reference](tool-reference.md) |
 | Understand carrier ownership, native views, and Web isolation | [Architecture](https://github.com/wqty123/dsh-browser/blob/master/dev-docs/architecture.md) |
