@@ -625,13 +625,19 @@ const methods = new Set([
 	"DshBrowser.disarmCredentialCapture",
 	"DshBrowser.armAutofill",
 	"DshBrowser.pollAutofill",
-	"DshBrowser.disarmAutofill"
+	"DshBrowser.disarmAutofill",
+	"DshBrowser.setZoomFactor",
+	"DshBrowser.findInPage",
+	"DshBrowser.stopFindInPage"
 ]);
 const documentIndependentMethods = new Set([
 	"Page.navigate",
 	"Page.stopLoading",
 	"Page.getFrameTree",
-	"Runtime.terminateExecution"
+	"Runtime.terminateExecution",
+	"DshBrowser.setZoomFactor",
+	"DshBrowser.findInPage",
+	"DshBrowser.stopFindInPage"
 ]);
 const AUTOFILL_WORLD = "dsh-browser-autofill";
 const AUTOFILL_GESTURE_WINDOW_MS = 2000;
@@ -1065,6 +1071,9 @@ var DesktopNativeViews = class {
 		view.webContents.on("before-input-event", (_event, input) => {
 			if (["keyDown", "rawKeyDown"].includes(input?.type)) native.userGestureAt = Date.now();
 		});
+		view.webContents.on("found-in-page", (_event, result) => {
+			this.noteFindResult(native, result);
+		});
 		view.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
 			if (mainFrame && !inPlace && this.views.get(lease) === native) {
 				native.generation = randomUUID();
@@ -1116,6 +1125,7 @@ var DesktopNativeViews = class {
 		});
 		view.webContents.once("destroyed", () => {
 			this.clearCredentialCapture(native);
+			this.clearFindRequests(native);
 			this.endChild(lease, "BROWSER_GUEST_CLOSED");
 			this.closeChildren(renderer, lease).catch((error) => console.error(error));
 			clearTimeout(native.documentTimer);
@@ -1332,6 +1342,16 @@ var DesktopNativeViews = class {
 		this.slot(renderer, native.slot);
 		if (typeof method !== "string" || !methods.has(method)) return refuse("BROWSER_COMMAND_DENIED");
 		const input = params === void 0 ? {} : record$5(params);
+		if (method === "DshBrowser.setZoomFactor") {
+			if (typeof input.factor !== "number" || !Number.isFinite(input.factor) || input.factor < 0.5 || input.factor > 2) return refuse("BROWSER_COMMAND_DENIED");
+			native.view.webContents.setZoomFactor(input.factor);
+			return { factor: input.factor };
+		}
+		if (method === "DshBrowser.findInPage") return this.findInPage(native, input);
+		if (method === "DshBrowser.stopFindInPage") {
+			native.view.webContents.stopFindInPage("clearSelection");
+			return {};
+		}
 		if (method === "DshBrowser.armCredentialCapture") return this.armCredentialCapture(native, input);
 		if (method === "DshBrowser.pollCredentialCapture") return this.pollCredentialCapture(native);
 		if (method === "DshBrowser.disarmCredentialCapture") {
@@ -1666,6 +1686,55 @@ var DesktopNativeViews = class {
 		});
 		return pending;
 	}
+	/** Run one Electron find session and resolve with its final match counts. */
+	findInPage(native, input) {
+		const query = input.query;
+		if (typeof query !== "string" || query.length === 0 || query.length > 500) return refuse("BROWSER_COMMAND_DENIED");
+		const forward = input.forward !== false;
+		const findNext = input.findNext === true;
+		const options = { forward, ...findNext ? { findNext: true } : {} };
+		return new Promise((resolve) => {
+			let requestId = 0;
+			let timer;
+			const pending = {
+				latest: { matches: 0, active: 0 },
+				finish: (value) => {
+					clearTimeout(timer);
+					if (native.findRequests?.get(requestId) === pending) native.findRequests.delete(requestId);
+					resolve(value);
+				}
+			};
+			timer = setTimeout(() => pending.finish(pending.latest), 3000);
+			if (typeof timer?.unref === "function") timer.unref();
+			native.findRequests ??= new Map();
+			try {
+				requestId = native.view.webContents.findInPage(query, options);
+			} catch {
+				pending.finish({ matches: 0, active: 0 });
+				return;
+			}
+			if (!Number.isFinite(requestId) || requestId <= 0) {
+				pending.finish({ matches: 0, active: 0 });
+				return;
+			}
+			native.findRequests.set(requestId, pending);
+		});
+	}
+	/** Fold one Electron found-in-page event into the owning command. */
+	noteFindResult(native, result) {
+		const pending = native.findRequests?.get(result?.requestId);
+		if (pending === void 0) return;
+		const matches = typeof result.matches === "number" && Number.isFinite(result.matches) ? Math.max(0, Math.floor(result.matches)) : pending.latest.matches;
+		const activeRaw = typeof result.activeMatchOrdinal === "number" && Number.isFinite(result.activeMatchOrdinal) ? Math.max(0, Math.floor(result.activeMatchOrdinal)) : pending.latest.active;
+		pending.latest = { matches, active: Math.min(activeRaw, matches) };
+		if (result.finalUpdate !== false) pending.finish(pending.latest);
+	}
+	clearFindRequests(native) {
+		const requests = native.findRequests;
+		if (requests === void 0) return;
+		native.findRequests = void 0;
+		for (const pending of requests.values()) pending.finish({ matches: 0, active: 0 });
+	}
 	async release(renderer, id) {
 		if (typeof id !== "string") return refuse("BROWSER_GUEST_CLOSED");
 		const native = this.views.get(id);
@@ -1678,6 +1747,7 @@ var DesktopNativeViews = class {
 		this.views.delete(id);
 		this.clearCredentialCapture(native);
 		this.clearAutofill(native);
+		this.clearFindRequests(native);
 		this.endChild(id, "BROWSER_GUEST_CLOSED");
 		const children = this.closeChildren(renderer, id);
 		clearTimeout(native.documentTimer);
