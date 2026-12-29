@@ -108,6 +108,8 @@ for (const [release, version, mainHash, preloadHash = '2e6c749ec60ff7109dcd344f6
   ['v030-rc5', '0.3.0-rc.5', '70bd4320625b0237c1842e571d10aedfa1cd174e07c5a97555c345916e5ba5ab'],
   ['v040-alpha1', '0.4.0-alpha.1', '80057f5168328e6307017d57c21632b899a7a1a5bfb91b419038a3662af16440', 'e5e5ac2916ff556ad53de4eb0000d82b58a3af85f0368c6b2585187d56f05ff0'],
   ['v040-rc1', '0.4.0-rc.1', '980a9c33a88355ff92a39787dbd85f7c89676ff7abdc1d49887c732527ff5fd6', 'e5e5ac2916ff556ad53de4eb0000d82b58a3af85f0368c6b2585187d56f05ff0'],
+  ['v040-rc2', '0.4.0-rc.2', 'beacb2c0c036802ffb4f16fdd10e899bde4e55c48cffdfb82a92c7a3eb693c23', 'e5e5ac2916ff556ad53de4eb0000d82b58a3af85f0368c6b2585187d56f05ff0'],
+  ['v041-alpha1', '0.4.1-alpha.1', 'fd3da833e150c6db3f2fb92ae2710e2c4f7b5f86c5d8840328922f8c1cc57dc1', 'e5e5ac2916ff556ad53de4eb0000d82b58a3af85f0368c6b2585187d56f05ff0'],
 ]) test(`${version} spec keeps exact native targets and release hashes`, () => {
   const spec = JSON.parse(readFileSync(new URL(`../dsh-host-patch/${release}.json`, import.meta.url), 'utf8'))
   assert.equal(spec.version, version)

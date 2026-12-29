@@ -50,6 +50,6 @@ test('the changelog is history and is not rewritten by this guard', () => {
 })
 
 test('the manifest range keeps the verified lower bound', () => {
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.3 <0.4.0-rc.2',
-    'rc.3 is the oldest line CI assembles; raising it drops the official desktop, lowering it claims an unverified host')
+  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.3 <0.4.1-alpha.2',
+    'rc.3 is the oldest line CI assembles; the upper bound is the next unverified alpha, not a broad minor bound')
 })

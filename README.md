@@ -55,7 +55,7 @@ dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
 dsh plugin --profile web add dsh-builtin-browser@2.0.0
 ```
 
-> **Requirements:** DeepSeek Harness **`>=0.2.2-rc.3 <0.4.0-rc.2`** and Node.js **`^24.22.3 || >=26.13.1`**.
+> **Requirements:** DeepSeek Harness **`>=0.2.2-rc.3 <0.4.1-alpha.2`** and Node.js **`^24.22.3 || >=26.13.1`**.
 
 **Already have an older version installed?** Remove it first, then install `2.0.0`:
 
@@ -72,7 +72,7 @@ dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
   <img src="assets/browser-carriers.svg" alt="Browser environments: Desktop sidebar, Web Electron, Chrome Web, and local Chrome or Edge" width="960">
 </p>
 
-Works with DeepSeek Harness **`>=0.2.2-rc.3 <0.4.0-rc.2`** (tested on `0.4.0-rc.1`).
+Works with DeepSeek Harness **`>=0.2.2-rc.3 <0.4.1-alpha.2`** (tested on `0.4.0-rc.2` and `0.4.1-alpha.1`).
 
 | Environment | Best for | What to expect |
 | --- | --- | --- |
