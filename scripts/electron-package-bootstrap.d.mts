@@ -22,3 +22,6 @@ export function bundledPnpmScript(env?: NodeJS.ProcessEnv, execPath?: string): s
 export function resolvePackageManager(env?: NodeJS.ProcessEnv, execPath?: string, platform?: NodeJS.Platform): PackageManager | undefined
 export function dependencyClosureComplete(packageDir: string, runtimeDir: string, seen?: ReadonlySet<string>): boolean
 export function ensureElectronWrapperPackage(options: EnsureElectronWrapperPackageOptions): Promise<string>
+export function moveStagedModules(stagingDir: string, runtimeDir: string): void
+export function rewriteMovedLinks(directory: string, oldRoot: string, newRoot: string): void
+export function createWindowsDirectoryJunction(target: string, linkPath: string, useSystemCommand?: boolean): void
