@@ -242,11 +242,7 @@ export function createWindowsDirectoryJunction(target, linkPath, useSystemComman
  * A junction Node's lstat/Dirent failed to classify as a symlink is still a reparse point. Use the
  * native final path to notice the difference, then let fsutil confirm it and report its target.
  */
-function undetectedWindowsJunction(path) {
-  if (process.platform !== 'win32') return undefined
-  let finalPath
-  try { finalPath = realpathSync.native(path) } catch { return undefined }
-  if (sameWindowsPath(finalPath, path)) return undefined
+function windowsReparsePointTarget(path) {
   const result = spawnSync('fsutil.exe', ['reparsepoint', 'query', path], { encoding: 'utf8', windowsHide: true })
   if (result.status !== 0 || typeof result.stdout !== 'string') return undefined
   for (const marker of ['\\??\\', '\\\\?\\']) {
@@ -259,6 +255,18 @@ function undetectedWindowsJunction(path) {
   return undefined
 }
 
+function undetectedWindowsJunction(path) {
+  if (process.platform !== 'win32') return undefined
+  let finalPath
+  try { finalPath = realpathSync.native(path) } catch {
+    // After the move a staging-absolute junction dangles, so the native final path throws; the
+    // reparse point still reports the old substitute name this rewrite needs.
+    return windowsReparsePointTarget(path)
+  }
+  if (sameWindowsPath(finalPath, path)) return undefined
+  return windowsReparsePointTarget(path)
+}
+
 /**
  * Remove a tree without ever recursing through a Windows directory reparse point. Node's rmSync
  * treats a junction it misclassified as an ordinary directory as a directory, which would delete
@@ -266,7 +274,17 @@ function undetectedWindowsJunction(path) {
  */
 function removeTreeSafely(path) {
   let info
-  try { info = lstatSync(path) } catch (error) { if (error !== null && typeof error === 'object' && error.code === 'ENOENT') return; throw error }
+  try {
+    info = lstatSync(path)
+  } catch (error) {
+    if (error !== null && typeof error === 'object' && error.code === 'ENOENT') {
+      // A dangling Global-namespaced junction is invisible to lstat but still occupies its
+      // directory entry. Drop the reparse point so its parent can be removed.
+      if (process.platform === 'win32' && windowsReparsePointTarget(path) !== undefined) removeLinkOnly(path)
+      return
+    }
+    throw error
+  }
   if (info.isSymbolicLink()) { removeLinkOnly(path); return }
   if (info.isDirectory()) {
     if (undetectedWindowsJunction(path) !== undefined) { removeLinkOnly(path); return }
@@ -282,7 +300,14 @@ function collectMovedLinks(directory, oldRoot, newRoot, links = []) {
     const path = join(directory, entry.name)
     let rawTarget
     if (entry.isSymbolicLink()) {
-      rawTarget = readlinkSync(path)
+      try {
+        rawTarget = readlinkSync(path)
+      } catch (error) {
+        // A Global-namespaced junction can look like a symlink to Dirent while readlink throws
+        // EINVAL. Recover its target from the reparse point before giving up.
+        rawTarget = undetectedWindowsJunction(path)
+        if (rawTarget === undefined) throw error
+      }
       if (!isAbsolute(rawTarget)) continue
     } else if (entry.isDirectory()) {
       const target = undetectedWindowsJunction(path)
