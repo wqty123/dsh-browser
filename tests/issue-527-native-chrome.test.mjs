@@ -66,7 +66,7 @@ test('native zoom clamps a stored preference, applies it on attach and only zoom
     assert.ok(f.calls.indexOf(zoomCall) < f.calls.findIndex(call => call.method === 'Page.navigate'), 'zoom is applied before navigation')
     f.page.zoom.setFactor(9)
     await flush()
-    assert.deepEqual(f.calls.at(-1).params, { factor: 2 }, 'zoom-in cannot exceed 200%')
+    assert.deepEqual(f.calls.at(-1).params, { factor: 3 }, 'zoom-in cannot exceed 300%')
     f.page.zoom.setFactor(0.1)
     await flush()
     assert.deepEqual(f.calls.at(-1).params, { factor: 0.5 }, 'zoom-out cannot go below 50%')
@@ -185,7 +185,7 @@ test('the native host validates and applies guest zoom without touching the owne
   const f = hostFixture()
   assert.deepEqual(plain(await f.call('DshBrowser.setZoomFactor', { factor: 1.5 })), { factor: 1.5 })
   assert.equal(f.zoom(), 1.5)
-  for (const factor of [0.49, 0.1, 2.01, 3, '1.5', null, NaN, Infinity]) {
+  for (const factor of [0.49, 0.1, 3.01, 4, '1.5', null, NaN, Infinity]) {
     await assert.rejects(f.call('DshBrowser.setZoomFactor', { factor }), error => error.code === 'BROWSER_COMMAND_DENIED')
   }
   assert.equal(f.zoom(), 1.5, 'invalid factors do not reach webContents')

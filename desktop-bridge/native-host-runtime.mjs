@@ -1343,7 +1343,7 @@ var DesktopNativeViews = class {
 		if (typeof method !== "string" || !methods.has(method)) return refuse("BROWSER_COMMAND_DENIED");
 		const input = params === void 0 ? {} : record$5(params);
 		if (method === "DshBrowser.setZoomFactor") {
-			if (typeof input.factor !== "number" || !Number.isFinite(input.factor) || input.factor < 0.5 || input.factor > 2) return refuse("BROWSER_COMMAND_DENIED");
+			if (typeof input.factor !== "number" || !Number.isFinite(input.factor) || input.factor < 0.5 || input.factor > 3) return refuse("BROWSER_COMMAND_DENIED");
 			native.view.webContents.setZoomFactor(input.factor);
 			return { factor: input.factor };
 		}

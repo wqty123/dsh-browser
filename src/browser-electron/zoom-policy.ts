@@ -24,7 +24,7 @@ export function zoomShortcut(input: ShortcutInput): ZoomAction | undefined {
   return undefined
 }
 
-/** Apply one zoom action as a factor in the same 50%–200%, 10-point range as the sidebar chrome. */
+/** Apply one zoom action as a factor in the same 50%–300%, 10-point range as the sidebar chrome. */
 export function zoomFactorAfter(current: number, action: ZoomAction): number {
   if (action === 'reset') return 1
   return clampZoom(clampZoom(current) + (action === 'in' ? ZOOM_STEP : -ZOOM_STEP))

@@ -1,4 +1,4 @@
-// #527: the sidebar chrome zoom range is one canonical 50%-200% contract shared by the
+// #527: the sidebar chrome zoom range is one canonical 50%-300% contract shared by the
 // web sidebar, the Electron sidebar view and the standalone Electron window shortcuts.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -17,16 +17,17 @@ function storageMock() {
   return values
 }
 
-test('the canonical zoom range is 50%-200% in 10-point steps', () => {
+test('the canonical zoom range is 50%-300% in 10-point steps', () => {
   assert.equal(MIN_ZOOM, 0.5)
-  assert.equal(MAX_ZOOM, 2)
+  assert.equal(MAX_ZOOM, 3)
   assert.equal(ZOOM_STEP, 0.1)
   assert.equal(clampZoom(0.01), 0.5)
   assert.equal(clampZoom(0.49), 0.5)
   assert.equal(clampZoom(1.11), 1.11, 'stored factors round to whole percent')
   assert.equal(clampZoom(1.999), 2)
-  assert.equal(clampZoom(2.5), 2)
-  assert.equal(clampZoom(99), 2, 'the older shared-browser 300% ceiling is not implemented')
+  assert.equal(clampZoom(2.5), 2.5)
+  assert.equal(clampZoom(2.999), 3)
+  assert.equal(clampZoom(99), 3, 'the shared-browser 300% ceiling is implemented')
   for (const invalid of [NaN, Infinity, -Infinity, undefined, null, '2']) {
     assert.equal(clampZoom(invalid), 1)
   }
@@ -37,8 +38,8 @@ test('zoom steps clamp at both ends and stay per exact origin', () => {
   const url = 'https://example.com/path'
   assert.deepEqual(zoomBy(url, 1), { zoom: 1.1, mobileUa: false })
   for (let i = 0; i < 20; i += 1) zoomBy(url, 1)
-  assert.equal(originDisplayPreference(url).zoom, 2, 'zoom-in stops at 200%')
-  assert.deepEqual(originDisplayPreference('https://example.com/elsewhere'), { zoom: 2, mobileUa: false }, 'origin memory ignores the path')
+  assert.equal(originDisplayPreference(url).zoom, 3, 'zoom-in stops at 300%')
+  assert.deepEqual(originDisplayPreference('https://example.com/elsewhere'), { zoom: 3, mobileUa: false }, 'origin memory ignores the path')
   assert.deepEqual(originDisplayPreference('https://other.example/'), { zoom: 1, mobileUa: false }, 'another origin keeps its own factor')
   writeOriginDisplayPreference('https://saved.example/', { zoom: 1.5 })
   for (let i = 0; i < 20; i += 1) zoomBy('https://saved.example/', -1)
@@ -46,10 +47,11 @@ test('zoom steps clamp at both ends and stay per exact origin', () => {
   assert.deepEqual(writeOriginDisplayPreference('https://saved.example/', { zoom: 1 }), { zoom: 1, mobileUa: false }, 'reset returns to 100%')
 })
 
-test('standalone Electron zoom shortcuts use the same 50%-200% range', () => {
+test('standalone Electron zoom shortcuts use the same 50%-300% range', () => {
   assert.equal(zoomFactorAfter(1, 'in'), 1.1)
-  assert.equal(zoomFactorAfter(1.95, 'in'), 2)
-  assert.equal(zoomFactorAfter(2, 'in'), 2)
+  assert.equal(zoomFactorAfter(1.95, 'in'), 2.05)
+  assert.equal(zoomFactorAfter(2.95, 'in'), 3)
+  assert.equal(zoomFactorAfter(3, 'in'), 3)
   assert.equal(zoomFactorAfter(0.55, 'out'), 0.5)
   assert.equal(zoomFactorAfter(0.5, 'out'), 0.5)
   assert.equal(zoomFactorAfter(1.7, 'reset'), 1)
