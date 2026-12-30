@@ -10,7 +10,7 @@
   <a href="https://github.com/wqty123/dsh-browser/stargazers"><img src="https://img.shields.io/github/stars/wqty123/dsh-browser?style=flat-square&amp;label=Stars&amp;color=2563EB" alt="GitHub stars"></a>
   <a href="https://www.npmjs.com/package/dsh-builtin-browser"><img src="https://img.shields.io/npm/v/dsh-builtin-browser?style=flat-square&amp;label=npm&amp;color=CB3837" alt="npm version"></a>
   <a href="https://github.com/wqty123/dsh-browser/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wqty123/dsh-browser/ci.yml?branch=master&amp;style=flat-square&amp;label=CI" alt="CI status"></a>
-  <a href="docs/compatibility-matrix.md"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.3%20%3C0.4.0--rc.2-47848F?style=flat-square" alt="DSH compatibility"></a>
+  <a href="docs/compatibility-matrix.md"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.3%20%3C0.4.1--alpha.2-47848F?style=flat-square" alt="DSH compatibility"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -45,23 +45,23 @@ DSH 自带的侧栏浏览器只是让你在聊天旁**看网页**。**`dsh-built
 
 ## 快速开始
 
-桌面版和网页版使用独立的 DSH profile。按你的使用环境安装 **`dsh-builtin-browser@2.0.0`**：
+桌面版和网页版使用独立的 DSH profile。按你的使用环境安装 **`dsh-builtin-browser@2.0.1`**：
 
 ```sh
 # DSH 桌面版 / DSH Tauri
-dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
+dsh plugin --profile desktop add dsh-builtin-browser@2.0.1
 
 # DSH 网页版
-dsh plugin --profile web add dsh-builtin-browser@2.0.0
+dsh plugin --profile web add dsh-builtin-browser@2.0.1
 ```
 
 > **环境要求**：DeepSeek Harness **`>=0.2.2-rc.3 <0.4.1-alpha.2`**，Node.js **`^24.22.3 || >=26.13.1`**。
 
-**之前装过旧版本？** 先卸载再安装 `2.0.0`：
+**之前装过旧版本？** 先卸载再安装 `2.0.1`：
 
 ```sh
 dsh plugin --profile desktop remove dsh-builtin-browser   # 网页版请换成 --profile web
-dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
+dsh plugin --profile desktop add dsh-builtin-browser@2.0.1
 ```
 
 **DSH 桌面版提示**：如果想启用原生侧边栏视图、多标签页和截图功能，保存好当前工作后，在 **设置 → 浏览器 → 卸载并重新安装** 中应用内置的轻量宿主补丁即可（也可以按 [Host Patch 说明](dsh-host-patch/README.md) 用命令行操作）。不想打补丁的话，直接在设置里切换到本地 Chrome 或 Edge 也能正常用。
