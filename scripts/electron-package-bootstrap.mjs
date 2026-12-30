@@ -6,9 +6,9 @@
  * that layout, not part of the contract. DSH Desktop installations commonly ship Node and pnpm but
  * no npm/npx, so this module treats the package manager as a replaceable transport.
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 function pathValue(env) {
@@ -107,11 +107,24 @@ function spawnPackageManager(manager, argv, options) {
   })
 }
 
+/**
+ * Resolve a path without assuming Node can classify every Windows junction as a symlink.
+ *
+ * Node's JavaScript realpath walks lstat/readlink, which does not follow the `\??\Global\...`
+ * junction substitute names Node 24.22.3's fs.symlinkSync can write on some machines. The native
+ * binding uses GetFinalPathNameByHandleW and still resolves them; keep the JavaScript fallback for
+ * platforms without a native implementation.
+ */
+function resolvedPath(path) {
+  try { return realpathSync.native(path) } catch { /* fall through */ }
+  try { return realpathSync(path) } catch { /* fall through */ }
+  return undefined
+}
+
 /** Node module directories searched from a real package location upward. */
 function moduleParents(packageDir) {
   const found = []
-  let current = packageDir
-  try { current = realpathSync(packageDir) } catch {}
+  let current = resolvedPath(packageDir) ?? packageDir
   for (let directory = dirname(current); directory !== dirname(directory); directory = dirname(directory)) {
     if (basename(directory) === 'node_modules') found.push(directory)
   }
@@ -120,19 +133,18 @@ function moduleParents(packageDir) {
 
 function dependencyDirectory(name, packageDir, runtimeDir) {
   const candidates = [join(packageDir, 'node_modules', name)]
-  try {
-    const realPackage = realpathSync(packageDir)
+  const realPackage = resolvedPath(packageDir)
+  if (realPackage !== undefined) {
     candidates.push(join(realPackage, 'node_modules', name))
     for (const parent of moduleParents(realPackage)) candidates.push(join(parent, name))
-  } catch {}
+  }
   candidates.push(join(runtimeDir, 'node_modules', name))
   return candidates.find(path => existsSync(join(path, 'package.json')))
 }
 
 /** Whether the dependency closure Node will resolve from `install.js` is intact. */
 export function dependencyClosureComplete(packageDir, runtimeDir, seen = new Set()) {
-  let key = packageDir
-  try { key = realpathSync(packageDir) } catch {}
+  const key = resolvedPath(packageDir) ?? packageDir
   if (seen.has(key)) return true
   const nextSeen = new Set(seen)
   nextSeen.add(key)
@@ -157,57 +169,205 @@ function pathInside(root, candidate) {
 }
 
 function normalizeWindowsLinkTarget(target) {
-  if (!target.startsWith('\\\\?\\')) return target
-  if (target.slice(0, 8).toLowerCase() === '\\\\?\\unc\\') return `\\\\${target.slice(8)}`
-  return target.slice(4)
+  if (target.startsWith('\\\\?\\UNC\\')) return `\\\\${target.slice(8)}`
+  if (target.startsWith('\\\\?\\')) return target.slice(4)
+  if (target.startsWith('\\??\\UNC\\')) return `\\\\${target.slice(8)}`
+  if (target.startsWith('\\??\\Global\\')) return target.slice(11)
+  if (target.startsWith('\\??\\')) return target.slice(4)
+  if (/^Global\\[A-Za-z]:\\/.test(target)) return target.slice(7)
+  return target
+}
+
+/** Windows paths are case-insensitive and accept either separator. */
+function sameWindowsPath(left, right) {
+  return resolve(left).toLowerCase() === resolve(right).toLowerCase()
+}
+
+/** Whether a Windows link can be read back by Node as the junction it is meant to be. */
+function windowsJunctionUsable(linkPath, target) {
+  try {
+    if (!lstatSync(linkPath).isSymbolicLink()) return false
+    const rawTarget = normalizeWindowsLinkTarget(readlinkSync(linkPath))
+    if (!isAbsolute(rawTarget) || !sameWindowsPath(resolve(rawTarget), target)) return false
+    const actual = resolvedPath(linkPath)
+    return actual !== undefined && sameWindowsPath(actual, resolvedPath(target) ?? resolve(target))
+  } catch {
+    return false
+  }
+}
+
+function linkEntryExists(path) {
+  try { lstatSync(path); return true } catch { return false }
+}
+
+function removeLinkOnly(path) {
+  try { unlinkSync(path); return } catch { /* a Windows junction can require rmdir */ }
+  rmdirSync(path)
+}
+
+/**
+ * Create a Windows junction and verify Node can read it back.
+ *
+ * `fs.symlinkSync(..., 'junction')` is the fast path. On some Node 24.22.3 Windows installations it
+ * writes a `\??\Global\...` substitute name instead of `\??\...`; lstat() then does not report a
+ * symlink, readlink() fails with EINVAL and realpath() does not follow it. Replace such a link
+ * with one made by the OS `mklink /J`, which produces the form Node reads, and verify that too.
+ */
+export function createWindowsDirectoryJunction(target, linkPath, useSystemCommand = false) {
+  if (!useSystemCommand) {
+    try {
+      symlinkSync(target, linkPath, 'junction')
+      if (windowsJunctionUsable(linkPath, target)) return
+    } catch { /* fall through to the OS command */ }
+    if (linkEntryExists(linkPath)) removeLinkOnly(linkPath)
+  }
+  const command = 'mklink /J "%DSH_BROWSER_JUNCTION_LINK%" "%DSH_BROWSER_JUNCTION_TARGET%"'
+  const result = spawnSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', command], {
+    env: { ...process.env, DSH_BROWSER_JUNCTION_LINK: linkPath, DSH_BROWSER_JUNCTION_TARGET: target },
+    encoding: 'utf8',
+    windowsHide: true,
+    windowsVerbatimArguments: true,
+  })
+  if (result.error !== undefined) throw result.error
+  if (result.status !== 0) {
+    const detail = `${result.stderr ?? ''}${result.stdout ?? ''}`.trim()
+    throw new Error(`cannot create directory junction ${linkPath} -> ${target}${detail === '' ? '' : `: ${detail.slice(-512)}`}`)
+  }
+  if (!windowsJunctionUsable(linkPath, target)) {
+    throw new Error(`the directory junction ${linkPath} -> ${target} is not readable as a link by Node`)
+  }
+}
+
+/**
+ * A junction Node's lstat/Dirent failed to classify as a symlink is still a reparse point. Use the
+ * native final path to notice the difference, then let fsutil confirm it and report its target.
+ */
+function windowsReparsePointTarget(path) {
+  const result = spawnSync('fsutil.exe', ['reparsepoint', 'query', path], { encoding: 'utf8', windowsHide: true })
+  if (result.status !== 0 || typeof result.stdout !== 'string') return undefined
+  for (const marker of ['\\??\\', '\\\\?\\']) {
+    const start = result.stdout.indexOf(marker)
+    if (start === -1) continue
+    const raw = result.stdout.slice(start).split(/\r?\n/, 1)[0].trim()
+    const target = normalizeWindowsLinkTarget(raw)
+    if (isAbsolute(target)) return target
+  }
+  return undefined
+}
+
+function undetectedWindowsJunction(path) {
+  if (process.platform !== 'win32') return undefined
+  let finalPath
+  try { finalPath = realpathSync.native(path) } catch {
+    // After the move a staging-absolute junction dangles, so the native final path throws; the
+    // reparse point still reports the old substitute name this rewrite needs.
+    return windowsReparsePointTarget(path)
+  }
+  if (sameWindowsPath(finalPath, path)) return undefined
+  return windowsReparsePointTarget(path)
+}
+
+/**
+ * Remove a tree without ever recursing through a Windows directory reparse point. Node's rmSync
+ * treats a junction it misclassified as an ordinary directory as a directory, which would delete
+ * the junction's target; non-recursive removal drops the link only.
+ */
+function removeTreeSafely(path) {
+  let info
+  try {
+    info = lstatSync(path)
+  } catch (error) {
+    if (error !== null && typeof error === 'object' && error.code === 'ENOENT') {
+      // A dangling Global-namespaced junction is invisible to lstat but still occupies its
+      // directory entry. Drop the reparse point so its parent can be removed.
+      if (process.platform === 'win32' && windowsReparsePointTarget(path) !== undefined) removeLinkOnly(path)
+      return
+    }
+    throw error
+  }
+  if (info.isSymbolicLink()) { removeLinkOnly(path); return }
+  if (info.isDirectory()) {
+    if (undetectedWindowsJunction(path) !== undefined) { removeLinkOnly(path); return }
+    for (const name of readdirSync(path)) removeTreeSafely(join(path, name))
+    rmdirSync(path)
+    return
+  }
+  unlinkSync(path)
 }
 
 function collectMovedLinks(directory, oldRoot, newRoot, links = []) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name)
+    let rawTarget
     if (entry.isSymbolicLink()) {
-      const rawTarget = readlinkSync(path)
+      try {
+        rawTarget = readlinkSync(path)
+      } catch (error) {
+        // A Global-namespaced junction can look like a symlink to Dirent while readlink throws
+        // EINVAL. Recover its target from the reparse point before giving up.
+        rawTarget = undetectedWindowsJunction(path)
+        if (rawTarget === undefined) throw error
+      }
       if (!isAbsolute(rawTarget)) continue
-      const target = resolve(normalizeWindowsLinkTarget(rawTarget))
-      if (!pathInside(oldRoot, target)) continue
-      const movedTarget = join(newRoot, relative(oldRoot, target))
-      const type = process.platform === 'win32' && statSync(target).isDirectory() ? 'junction' : undefined
-      // Windows junctions require an absolute target; POSIX links can stay location-independent.
-      const finalLinkPath = join(newRoot, relative(oldRoot, path))
-      const rewrittenTarget = process.platform === 'win32' ? movedTarget : (relative(dirname(finalLinkPath), movedTarget) || '.')
-      links.push({ path, target: rewrittenTarget, type })
     } else if (entry.isDirectory()) {
-      collectMovedLinks(path, oldRoot, newRoot, links)
+      const target = undetectedWindowsJunction(path)
+      if (target === undefined) {
+        collectMovedLinks(path, oldRoot, newRoot, links)
+        continue
+      }
+      rawTarget = target
+    } else {
+      continue
     }
+    const target = resolve(normalizeWindowsLinkTarget(rawTarget))
+    if (!pathInside(oldRoot, target)) continue
+    const movedTarget = join(newRoot, relative(oldRoot, target))
+    // The move happened first: `path` is already the link's final location and the target's
+    // directory type must be read at its new (existing) location, not the removed staging path.
+    const type = process.platform === 'win32' && statSync(movedTarget).isDirectory() ? 'junction' : undefined
+    // Windows junctions require an absolute target; POSIX links can stay location-independent.
+    const rewrittenTarget = process.platform === 'win32' ? movedTarget : (relative(dirname(path), movedTarget) || '.')
+    links.push({ path, target: rewrittenTarget, type })
   }
   return links
 }
 
-function rewriteMovedLinks(directory, oldRoot, newRoot) {
+export function rewriteMovedLinks(directory, oldRoot, newRoot) {
   for (const link of collectMovedLinks(directory, oldRoot, newRoot)) {
-    unlinkSync(link.path)
-    symlinkSync(link.target, link.path, link.type)
+    removeLinkOnly(link.path)
+    if (link.type === 'junction') createWindowsDirectoryJunction(link.target, link.path)
+    else symlinkSync(link.target, link.path, link.type)
   }
 }
 
-function moveStagedModules(stagingDir, runtimeDir) {
+export function moveStagedModules(stagingDir, runtimeDir) {
   const stagedModules = join(stagingDir, 'node_modules')
   const modulesDir = join(runtimeDir, 'node_modules')
+  const targetPkg = join(modulesDir, 'electron')
   const backupDir = join(runtimeDir, `.node_modules-previous-${process.pid}-${randomUUID()}`)
-  rewriteMovedLinks(stagedModules, stagedModules, modulesDir)
   let backedUp = false
+  let moved = false
   try {
     if (existsSync(modulesDir)) {
       renameSync(modulesDir, backupDir)
       backedUp = true
     }
     renameSync(stagedModules, modulesDir)
-    rmSync(backupDir, { recursive: true, force: true })
+    moved = true
+    // Windows junctions require their target to exist, so rewrite only after the move. The old
+    // staging paths no longer exist; every final link now lives under modulesDir.
+    rewriteMovedLinks(modulesDir, stagedModules, modulesDir)
+    if (!dependencyClosureComplete(targetPkg, runtimeDir)) {
+      throw new Error(`the moved Electron package at ${targetPkg} has an incomplete dependency closure`)
+    }
   } catch (error) {
-    rmSync(modulesDir, { recursive: true, force: true })
+    if (moved) removeTreeSafely(modulesDir)
     if (backedUp && existsSync(backupDir)) renameSync(backupDir, modulesDir)
     throw error
   }
+  // The replacement is installed and verified. Backup cleanup is best-effort and must not
+  // roll back a good runtime when a leftover file is locked.
+  try { removeTreeSafely(backupDir) } catch { /* best-effort cleanup */ }
 }
 
 /**
