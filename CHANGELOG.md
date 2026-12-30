@@ -2,6 +2,13 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
+## Unreleased — DSH 0.4.0-rc.2 and 0.4.1-alpha.1 compatibility
+
+- **DSH 0.4.0-rc.2 and 0.4.1-alpha.1 compatibility**:
+  - Extend `engines.dsh` and `HOST_PEER_RANGE` to the strict prerelease-bounded range `>=0.2.2-rc.3 <0.4.1-alpha.2`, keep all previous lanes, and add `0.4.0-rc.2` and `0.4.1-alpha.1` to the CI compatibility matrix (**16 lanes**). Map the verified ranges: `@deepseek-ai/cordis` `~4.3.0` / `@deepseek-ai/schemastery` `~3.21.0` for rc.2; `~4.3.1-alpha.1` / `~3.21.1-alpha.1` for alpha.1.
+  - Add exact Desktop host-patch specs `dsh-host-patch/v040-rc2.json` and `dsh-host-patch/v041-alpha1.json` with compressed fixtures and manifest hashes, derived from the official Authenticode-signed Windows installers `deepseek-harness-0.4.0-rc.2-win-x64.exe` (313306880 bytes, SHA-256 `59ef176c0375c5527088efef75194fc6426e96b679c2b5e5ed1639406bdd9065`) and `deepseek-harness-0.4.1-alpha.1-win-x64.exe` (313638304 bytes, SHA-256 `2edc076601cde46588ee3ddee66a95a4ffee922c6024e30209a08cfb4434fc61`). Both specs use the existing 29-anchor shape; alpha.1 carries its own main hash because its main bundle differs from rc.2.
+  - Validate Web/CLI runtime compatibility for both target lines from the npm packages, including the npm sidebar-right Web client parity after the three CSS-module prefix substitutions. No runtime source change was required for these two lines.
+
 ## 2.0.0 (2026-12-28) ? DSH 0.4.0-rc.1 compatibility & 3-surface verification
 
 Stable release published under npm dist-tag `latest` (`>=0.2.2-rc.3 <0.4.0-rc.2`, covering DSH `0.2.2-rc.3` through `0.4.0-rc.1`).

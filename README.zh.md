@@ -55,7 +55,7 @@ dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
 dsh plugin --profile web add dsh-builtin-browser@2.0.0
 ```
 
-> **环境要求**：DeepSeek Harness **`>=0.2.2-rc.3 <0.4.0-rc.2`**，Node.js **`^24.22.3 || >=26.13.1`**。
+> **环境要求**：DeepSeek Harness **`>=0.2.2-rc.3 <0.4.1-alpha.2`**，Node.js **`^24.22.3 || >=26.13.1`**。
 
 **之前装过旧版本？** 先卸载再安装 `2.0.0`：
 
@@ -72,7 +72,7 @@ dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
   <img src="assets/browser-carriers.svg" alt="浏览器运行环境：桌面版侧边栏、Web Electron、Chrome 网页版以及本地 Chrome/Edge" width="960">
 </p>
 
-支持 DeepSeek Harness **`>=0.2.2-rc.3 <0.4.0-rc.2`**（已在 `0.4.0-rc.1` 上完成验证）。
+支持 DeepSeek Harness **`>=0.2.2-rc.3 <0.4.1-alpha.2`**（已在 `0.4.0-rc.2` 与 `0.4.1-alpha.1` 上完成验证）。
 
 | 环境 | 适合场景 | 使用体验 |
 | --- | --- | --- |
