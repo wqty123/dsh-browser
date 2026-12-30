@@ -1,7 +1,5 @@
 /** Keyboard and wheel zoom policy for the built-in Electron browser. */
-
-export const MIN_ZOOM_LEVEL = -5
-export const MAX_ZOOM_LEVEL = 5
+import { clampZoom, ZOOM_STEP } from '../browser/zoom-range.ts'
 
 export type ZoomAction = 'in' | 'out' | 'reset'
 
@@ -26,10 +24,10 @@ export function zoomShortcut(input: ShortcutInput): ZoomAction | undefined {
   return undefined
 }
 
-/** Apply one zoom action, clamped to Chromium's useful built-in range. */
-export function zoomLevelAfter(current: number, action: ZoomAction): number {
-  const next = action === 'reset' ? 0 : current + (action === 'in' ? 1 : -1)
-  return Math.max(MIN_ZOOM_LEVEL, Math.min(MAX_ZOOM_LEVEL, next))
+/** Apply one zoom action as a factor in the same 50%–300%, 10-point range as the sidebar chrome. */
+export function zoomFactorAfter(current: number, action: ZoomAction): number {
+  if (action === 'reset') return 1
+  return clampZoom(clampZoom(current) + (action === 'in' ? ZOOM_STEP : -ZOOM_STEP))
 }
 
 /** Whether the key event is the reopen-closed-tab chord. */

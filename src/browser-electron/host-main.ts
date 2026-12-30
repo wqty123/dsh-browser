@@ -101,7 +101,7 @@ import { HistoryStore, visitedHistoryPath } from '../host/history-store.ts'
 import { SettingsStore, settingsPath } from '../host/settings-store.ts'
 import { attachDownloadToast } from './host-downloads.ts'
 import { permissionDecision } from './permission-policy.ts'
-import { zoomLevelAfter } from './zoom-policy.ts'
+import { zoomFactorAfter } from './zoom-policy.ts'
 import { attachBrowserContextMenu } from './host-context-menu.ts'
 
 const networkHistory = new CdpNetworkBuffer()
@@ -796,7 +796,7 @@ function attachReferenceEntry(contents: import('electron').WebContents): void {
       const payload = args[0] as { deltaY?: unknown } | undefined
       if (typeof payload?.deltaY !== 'number' || payload.deltaY === 0) return
       try {
-        contents.setZoomLevel(zoomLevelAfter(contents.getZoomLevel(), payload.deltaY < 0 ? 'in' : 'out'))
+        contents.setZoomFactor(zoomFactorAfter(contents.getZoomFactor(), payload.deltaY < 0 ? 'in' : 'out'))
       } catch { /* contents gone */ }
       return
     }

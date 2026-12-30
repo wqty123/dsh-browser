@@ -125,7 +125,11 @@ export abstract class ProviderNavigation extends ProviderTabs {
       const timeoutMs = DEFAULT_OPERATION_TIMEOUT_MS
       const deadline = Date.now() + timeoutMs
       // Document identity of the page we are leaving (see settleDocument).
-      const before = await this.documentIdentity(handle, signal, () => { this.checkNavigation(tab, navigation) }, deadline)
+      // The first frame-tree probe immediately after a cold host spawn can take longer
+      // than an ordinary evaluation. A fixed 3s evaluation budget quarantined a healthy
+      // guest before navigation was even sent; give this bootstrap probe the lookup
+      // budget instead, while the whole navigation still stays bounded by its deadline.
+      const before = await this.documentIdentity(handle, signal, () => { this.checkNavigation(tab, navigation) }, deadline, false, PROVIDER_TIMEOUTS.lookup)
         .catch((error: unknown) => {
           // The identity probe is best-effort for ordinary page failures, but a host
           // that failed to load must reach the caller with its diagnostic rather than
@@ -188,12 +192,13 @@ export abstract class ProviderNavigation extends ProviderTabs {
   }
 
   protected async documentIdentity(handle: ElectronViewHandle, signal?: AbortSignal, checkCurrent?: () => void,
-    deadline = Date.now() + PROVIDER_TIMEOUTS.evaluation, allowErrorDocument = false): Promise<DocumentIdentity> {
+    deadline = Date.now() + PROVIDER_TIMEOUTS.evaluation, allowErrorDocument = false,
+    probeTimeoutMs: number = PROVIDER_TIMEOUTS.evaluation): Promise<DocumentIdentity> {
     signal?.throwIfAborted()
     checkCurrent?.()
     return mainDocument(await withTimeout(
       handle.sendCommand('Page.getFrameTree', undefined, { present: false, initialize: false, deadline }),
-      Math.max(1, Math.min(PROVIDER_TIMEOUTS.evaluation, deadline - Date.now())), signal, 'browser: document identity timed out', timedOut => {
+      Math.max(1, Math.min(probeTimeoutMs, deadline - Date.now())), signal, 'browser: document identity timed out', timedOut => {
         try { checkCurrent?.() } catch { return }
         this.interrupt(handle, timedOut)
       },

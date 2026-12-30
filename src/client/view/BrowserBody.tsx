@@ -34,7 +34,7 @@ import { CREDENTIALS_ROUTE } from '../../../assets/browser-policy.mjs'
 import { nativeViews } from '../../compat/host-features.ts'
 import type { TakeoverNotice } from '../../takeover-protocol.ts'
 import css from './Browser.module.css'
-import { originDisplayPreference, originOf, writeOriginDisplayPreference } from '../browser/display-preferences.ts'
+import { originDisplayPreference, originOf, writeOriginDisplayPreference, zoomBy } from '../browser/display-preferences.ts'
 import { BROWSER_POPUP_EVENT, BROWSER_SHORTCUT_EVENT, type BrowserPopupEventDetail, type BrowserShortcutEventDetail } from '../browser/chrome-events.ts'
 
 const EMPTY_FRAME = emptyBrowserFrame()
@@ -712,9 +712,9 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
     return next
   }
   const changeZoom = (direction: 1 | -1 | 0): void => {
-    const current = originDisplayPreference(displayUrl)
-    const zoom = direction === 0 ? 1 : Math.min(2, Math.max(0.5, Math.round((current.zoom + direction * 0.1) * 10) / 10))
-    applyDisplayPreference({ zoom })
+    const next = direction === 0 ? writeOriginDisplayPreference(displayUrl, { zoom: 1 }) : zoomBy(displayUrl, direction)
+    setDisplayPreference(next)
+    setZoom(tab.id, next.zoom)
   }
 
   const [overflowOpen, setOverflowOpen] = useState(false)

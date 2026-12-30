@@ -1,13 +1,15 @@
 /** Main-owned native presentation; a DOM viewport is an address, never a guest. */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
-import type { DesktopNativeViews, DesktopNativeLease, DesktopNativeState, SidebarNativeSlot } from '../../types.ts'
+import type { DesktopNativeViews, DesktopNativeLease, DesktopNativeState, DesktopBrowserPluginBridge, SidebarNativeSlot } from '../../types.ts'
 import { tabWireId } from '../../browser/handles.ts'
 import type { BrowserPageOptions, BrowserPage } from '../browser/BrowserPage.ts'
 import { emptyBrowserFrame, type BrowserFrame, type BrowserFrameState, type BrowserCarrierState } from '../browser/BrowserFrame.ts'
 import type { BrowserPresentation } from '../view/BrowserPresentation.ts'
 import type { BrowserTarget } from '../browser/url.ts'
 import { parseBrowserAddress } from '../browser/url.ts'
+import { clampZoom } from '../../browser/zoom-range.ts'
+import { announceBrowserShortcut } from '../browser/chrome-events.ts'
 import { browserAddressCheckpoint } from '../browser/BrowserPersistence.ts'
 import { installReferenceOverlay } from './reference-overlay.ts'
 import type { NativeChildPresentation } from './NativeChildPresentation.ts'
@@ -41,6 +43,12 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
   private documentLifetime: AbortController | undefined
   private releaseChildOwner: (() => void) | undefined
   private unsubscribeChildren: (() => void) | undefined
+  private zoomFactor = 1
+  private zoomPinned = false
+  private lastFindQuery = ''
+  /** Revision of the navigation whose user clicked Stop; its late abort is not a page error. */
+  private stoppedRevision: number | undefined
+  private unsubscribeShortcut: (() => void) | undefined
   private readonly options: BrowserPageOptions
   private readonly native: DesktopNativeViews
   private readonly register: NativeSlotRegistrar
@@ -51,7 +59,7 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
   constructor(options: BrowserPageOptions, native: DesktopNativeViews,
     register: NativeSlotRegistrar, workspace: (signal: AbortSignal) => Promise<string>,
     owner: string, capture?: (intent: object, owner?: string) => Promise<void>,
-    children?: NativeChildPresentation) {
+    children?: NativeChildPresentation, pluginBridge?: DesktopBrowserPluginBridge) {
     this.options = options
     this.native = native
     this.register = register
@@ -59,12 +67,28 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
     this.owner = owner
     this.capture = capture
     this.children = children
+    const tabId = options.tabId
+    if (pluginBridge !== undefined && tabId !== undefined) {
+      this.unsubscribeShortcut = pluginBridge.on('dsh-browser:browser-chrome-shortcut', payload => {
+        if (typeof payload !== 'object' || payload === null) return
+        const request = payload as { lease?: unknown; shortcut?: unknown }
+        if (request.lease !== this.lease) return
+        const shortcut = request.shortcut
+        if (shortcut !== 'find' && shortcut !== 'zoom-in' && shortcut !== 'zoom-out' && shortcut !== 'zoom-reset') return
+        announceBrowserShortcut({ tabId, shortcut, ...this.lease === undefined ? {} : { sourcePageId: this.lease } })
+      })
+    }
   }
 
   readonly lifecycle = { getSnapshot: (): BrowserCarrierState => this.carrier.getSnapshot(),
     subscribe: (listener: () => void): (() => void) => this.carrier.subscribe(listener) }
   getSnapshot = (): BrowserFrameState => this.state.getSnapshot()
   subscribe = (listener: () => void): (() => void) => this.state.subscribe(listener)
+  readonly zoom = { setFactor: (factor: number) => { this.setZoom(factor) } }
+  readonly find = {
+    find: (query: string, direction: 'forward' | 'backward', restart?: boolean) => this.findInPage(query, direction, restart),
+    stop: () => { this.stopFind() },
+  }
 
   acknowledge(requestId: string): void { this.state.set({ ...this.state.getSnapshot(), navigationId: requestId }) }
 
@@ -108,12 +132,28 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
       if (current.target !== undefined) this.loadUrl(current.target, current.navigationId)
       return
     }
-    void this.command('Page.reload').catch(error => this.fail(error))
+    this.stoppedRevision = undefined
+    void this.command('Page.reload').catch(error => {
+      if (this.stoppedRevision === this.revision) return
+      this.fail(error)
+    })
+  }
+  /** Stop the current document load without discarding the committed page. */
+  stop(): void {
+    if (this.disposed || this.lease === undefined || !this.attached) return
+    this.stoppedRevision = this.revision
+    void this.command('Page.stopLoading').then(() => {
+      if (this.disposed) return
+      const current = this.state.getSnapshot()
+      if (current.loading) this.state.set({ ...current, loading: false })
+    }).catch(error => this.fail(error))
   }
 
   dispose(): Promise<void> {
     if (this.disposal !== undefined) return this.disposal
     this.disposed = true
+    this.unsubscribeShortcut?.()
+    this.unsubscribeShortcut = undefined
     this.detach()
     this.disposal = (async () => { await this.initialization; await Promise.all(this.releases) })()
     return this.disposal
@@ -183,6 +223,7 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
       }
       signal.throwIfAborted()
       this.attached = true
+      this.applyZoom()
       if (this.children !== undefined) {
         this.unsubscribeChildren = this.children.listen(scope)
         const release = await this.children.api.registerOwner(scope, slot)
@@ -236,11 +277,18 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
     const target = this.pending
     if (target === undefined) return
     this.pending = undefined
-    void this.command('Page.navigate', { url: target.url }).catch(error => this.fail(error))
+    void this.command('Page.navigate', { url: target.url }).catch(error => {
+      // A user Stop aborts the outstanding Page.navigate; Chromium reports that as
+      // an aborted navigation. The Stop path owns the resulting loading state, so
+      // do not turn the expected cancellation into a page error or drop the view.
+      if (this.stoppedRevision === this.revision) return
+      this.fail(error)
+    })
   }
 
   private observe(lease: DesktopNativeLease, event: DesktopNativeState): void {
     if (this.lease !== lease || this.disposed) return
+    this.lastFindQuery = ''
     this.documentLifetime?.abort()
     if (event.stage === 'failed' || event.stage === 'closed') { this.fail(failure(event.code ?? 'BROWSER_GUEST_CLOSED')); return }
     this.carrier.set({ stage: 'guest', guestId: lease, generation: event.generation })
@@ -287,6 +335,34 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
   private command(method: string, params?: object): Promise<object> {
     if (this.lease === undefined) return Promise.reject(failure('BROWSER_GUEST_CLOSED'))
     return this.native.command(this.lease, method, params)
+  }
+  private setZoom(factor: number): void {
+    if (this.disposed) return
+    this.zoomFactor = clampZoom(factor)
+    this.zoomPinned = true
+    this.applyZoom()
+  }
+  private applyZoom(): void {
+    if (this.disposed || !this.zoomPinned || this.lease === undefined || !this.attached) return
+    void this.command('DshBrowser.setZoomFactor', { factor: this.zoomFactor }).catch(() => { /* A replaced guest re-applies zoom on attach. */ })
+  }
+  private async findInPage(query: string, direction: 'forward' | 'backward', restart = false): Promise<{ matches: number; active: number }> {
+    if (this.disposed || this.lease === undefined || !this.attached || query === '') return { matches: 0, active: 0 }
+    const findNext = restart === true || this.lastFindQuery !== query
+    this.lastFindQuery = query
+    try {
+      const result = await this.command('DshBrowser.findInPage', { query, forward: direction === 'forward', findNext }) as { matches?: unknown; active?: unknown }
+      const matches = typeof result.matches === 'number' && Number.isFinite(result.matches) ? Math.max(0, Math.floor(result.matches)) : 0
+      const active = typeof result.active === 'number' && Number.isFinite(result.active) ? Math.min(Math.max(0, Math.floor(result.active)), matches) : 0
+      return { matches, active }
+    } catch {
+      return { matches: 0, active: 0 }
+    }
+  }
+  private stopFind(): void {
+    this.lastFindQuery = ''
+    if (this.disposed || this.lease === undefined || !this.attached) return
+    void this.command('DshBrowser.stopFindInPage').catch(() => {})
   }
 
   private async history(delta: number): Promise<void> {

@@ -96,6 +96,8 @@ declare module 'electron' {
     stopFindInPage(action: 'clearSelection' | 'keepSelection' | 'activateSelection'): void
     getZoomLevel(): number
     setZoomLevel(level: number): void
+    getZoomFactor(): number
+    setZoomFactor(factor: number): void
     copyImageAt(x: number, y: number): void
     on(event: 'ipc-message', listener: (event: unknown, channel: string, ...args: unknown[]) => void): this
     on(event: 'context-menu', listener: (event: unknown, params: { selectionText: string; mediaType: string; srcURL: string; linkURL: string; x: number; y: number; frame?: WebFrameMain | null }) => void): this

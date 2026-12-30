@@ -21,7 +21,7 @@ test('display preferences persist zoom and mobile layout by exact origin', () =>
   assert.deepEqual(originDisplayPreference('https://other.example/'), { zoom: 0.5, mobileUa: false })
   assert.equal(values.size, 1)
   writeOriginDisplayPreference('https://example.com/', { zoom: 99 })
-  assert.equal(originDisplayPreference('https://example.com/').zoom, 2)
+  assert.equal(originDisplayPreference('https://example.com/').zoom, 3)
   writeOriginDisplayPreference('https://example.com/', { zoom: 0 })
   assert.equal(originDisplayPreference('https://example.com/').zoom, 0.5)
 })

@@ -1,9 +1,9 @@
 /** Per-origin display preferences for the sidebar browser chrome and guest carriers. */
+import { clampZoom, ZOOM_STEP } from '../../browser/zoom-range.ts'
+
+export { MIN_ZOOM, MAX_ZOOM, ZOOM_STEP, clampZoom } from '../../browser/zoom-range.ts'
 
 const STORAGE_KEY = 'dsh-builtin-browser.display-preferences.v1'
-const MIN_ZOOM = 0.5
-const MAX_ZOOM = 2
-const ZOOM_STEP = 0.1
 
 export interface OriginDisplayPreference {
   readonly zoom: number
@@ -11,11 +11,6 @@ export interface OriginDisplayPreference {
 }
 
 const DEFAULT_PREFERENCE: OriginDisplayPreference = { zoom: 1, mobileUa: false }
-
-function clampZoom(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return 1
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100))
-}
 
 function readPreferences(): Record<string, OriginDisplayPreference> {
   try {
