@@ -2,12 +2,21 @@
 
 本文件记录各轮功能开发与问题修复(由仓库外独立文档迁移,随仓库管理)。
 
-## Unreleased — DSH 0.4.0-rc.2 and 0.4.1-alpha.1 compatibility
+## 2.0.1 (2026-12-30)
 
-- **DSH 0.4.0-rc.2 and 0.4.1-alpha.1 compatibility**:
+- **Fresh Electron install: staged modules before Windows junction rewrite (#545, Refs #544)**:
+  - Move staged `node_modules` into `runtime/node_modules` before rewriting staging-absolute Windows junctions. Rewriting first hit `ENOENT` on a clean install because the destination did not exist, so the first pnpm install never reached `install.js`.
+  - Handle Node 24.22.3 `\??\Global\...` junction names through native-realpath/readback checks and `mklink /J` fallback; keep recursive cleanup off reparse-point targets; add fresh-install, dependency-closure, rollback and junction tests.
+  - **#544 remains open**: the clean install that deletes the whole `electron-runtime`, starts from zero with pnpm, and validates the dependency-closure check under Node 24.22.3 still needs confirmation. This entry records the #545 change and its tests only, not a verified closure of #544.
+- **DSH 0.4.0-rc.2 and 0.4.1-alpha.1 compatibility (#547, Refs #549, #550, #551)**:
   - Extend `engines.dsh` and `HOST_PEER_RANGE` to the strict prerelease-bounded range `>=0.2.2-rc.3 <0.4.1-alpha.2`, keep all previous lanes, and add `0.4.0-rc.2` and `0.4.1-alpha.1` to the CI compatibility matrix (**16 lanes**). Map the verified ranges: `@deepseek-ai/cordis` `~4.3.0` / `@deepseek-ai/schemastery` `~3.21.0` for rc.2; `~4.3.1-alpha.1` / `~3.21.1-alpha.1` for alpha.1.
   - Add exact Desktop host-patch specs `dsh-host-patch/v040-rc2.json` and `dsh-host-patch/v041-alpha1.json` with compressed fixtures and manifest hashes, derived from the official Authenticode-signed Windows installers `deepseek-harness-0.4.0-rc.2-win-x64.exe` (313306880 bytes, SHA-256 `59ef176c0375c5527088efef75194fc6426e96b679c2b5e5ed1639406bdd9065`) and `deepseek-harness-0.4.1-alpha.1-win-x64.exe` (313638304 bytes, SHA-256 `2edc076601cde46588ee3ddee66a95a4ffee922c6024e30209a08cfb4434fc61`). Both specs use the existing 29-anchor shape; alpha.1 carries its own main hash because its main bundle differs from rc.2.
   - Validate Web/CLI runtime compatibility for both target lines from the npm packages, including the npm sidebar-right Web client parity after the three CSS-module prefix substitutions. No runtime source change was required for these two lines.
+- **#527 promised zoom, native sidebar chrome and docs (#548, Refs #527)**:
+  - Unify page zoom across the sidebar chrome, iframe, Electron webview, standalone Electron window and Desktop native host validation to one canonical **50%–300%** ladder in 10-point steps, with per-origin memory and `Ctrl+=` / `Ctrl+-` / `Ctrl+0` shortcuts.
+  - Add Desktop native sidebar Stop, guest-only zoom and in-page find (`findInPage` counts), host shortcut forwarding, and honest `chromeCapabilities`. Native `Page.stopLoading` bypasses the pending-navigation queue; the cold-spawn Web Electron pre-navigation document identity probe uses the lookup budget instead of the 3s evaluation cap.
+  - Document sidebar controls, zoom limits and deferred scope in the user guide and limitations; add `issue-527-zoom`, `issue-527-native-chrome`, `issue-527-docs` and `issue-527-web-electron-cold-start` regression coverage.
+  - Live 3-surface acceptance on DSH `0.4.0-rc.2` passed with 8 browser calls per surface (24 total) and zero tool errors; Desktop Native Stop on `httpbin.org/delay/10` cleared loading and the delayed response did not load.
 
 ## 2.0.0 (2026-12-28) ? DSH 0.4.0-rc.1 compatibility & 3-surface verification
 

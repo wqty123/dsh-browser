@@ -10,7 +10,7 @@
   <a href="https://github.com/wqty123/dsh-browser/stargazers"><img src="https://img.shields.io/github/stars/wqty123/dsh-browser?style=flat-square&amp;label=Stars&amp;color=2563EB" alt="GitHub stars"></a>
   <a href="https://www.npmjs.com/package/dsh-builtin-browser"><img src="https://img.shields.io/npm/v/dsh-builtin-browser?style=flat-square&amp;label=npm&amp;color=CB3837" alt="npm version"></a>
   <a href="https://github.com/wqty123/dsh-browser/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wqty123/dsh-browser/ci.yml?branch=master&amp;style=flat-square&amp;label=CI" alt="CI status"></a>
-  <a href="docs/compatibility-matrix.md"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.3%20%3C0.4.0--rc.2-47848F?style=flat-square" alt="DSH compatibility"></a>
+  <a href="docs/compatibility-matrix.md"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.3%20%3C0.4.1--alpha.2-47848F?style=flat-square" alt="DSH compatibility"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -45,23 +45,23 @@ DSH's built-in sidebar browser lets **you** view a webpage next to chat. **`dsh-
 
 ## Quick start
 
-Desktop and Web use separate DSH profiles. Install **`dsh-builtin-browser@2.0.0`** for the one you use:
+Desktop and Web use separate DSH profiles. Install **`dsh-builtin-browser@2.0.1`** for the one you use:
 
 ```sh
 # DSH Desktop / DSH Tauri
-dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
+dsh plugin --profile desktop add dsh-builtin-browser@2.0.1
 
 # DSH Web
-dsh plugin --profile web add dsh-builtin-browser@2.0.0
+dsh plugin --profile web add dsh-builtin-browser@2.0.1
 ```
 
 > **Requirements:** DeepSeek Harness **`>=0.2.2-rc.3 <0.4.1-alpha.2`** and Node.js **`^24.22.3 || >=26.13.1`**.
 
-**Already have an older version installed?** Remove it first, then install `2.0.0`:
+**Already have an older version installed?** Remove it first, then install `2.0.1`:
 
 ```sh
 dsh plugin --profile desktop remove dsh-builtin-browser   # or --profile web
-dsh plugin --profile desktop add dsh-builtin-browser@2.0.0
+dsh plugin --profile desktop add dsh-builtin-browser@2.0.1
 ```
 
 **On DSH Desktop:** To turn on native sidebar views, multiple tabs, and screenshots, save your work and apply the bundled host patch from **Settings → Browser → Uninstall and reinstall** (see the [Host Patch Guide](dsh-host-patch/README.md) if you prefer the CLI). Prefer not to patch Desktop? You can point the plugin at your local Chrome or Edge instead.
