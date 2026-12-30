@@ -907,7 +907,7 @@ export abstract class ProviderCore {
   protected abstract prepareCarrier(signal?: AbortSignal, scope?: BrowserSessionId): Promise<void>
   protected abstract checkNavigation(tab: Tab, navigation: symbol): void
   protected abstract documentIdentity(handle: ElectronViewHandle, signal?: AbortSignal, checkCurrent?: () => void,
-    deadline?: number, allowErrorDocument?: boolean): Promise<DocumentIdentity>
+    deadline?: number, allowErrorDocument?: boolean, probeTimeoutMs?: number): Promise<DocumentIdentity>
   protected abstract settleDocument(handle: ElectronViewHandle, before: DocumentIdentity | undefined, signal?: AbortSignal,
     acknowledgement?: { readonly frameId?: string; readonly loaderId?: string }, checkCurrent?: () => void,
     historyEntry?: number, deadline?: number, allowErrorDocument?: boolean): Promise<void>

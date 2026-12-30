@@ -46,6 +46,8 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
   private zoomFactor = 1
   private zoomPinned = false
   private lastFindQuery = ''
+  /** Revision of the navigation whose user clicked Stop; its late abort is not a page error. */
+  private stoppedRevision: number | undefined
   private unsubscribeShortcut: (() => void) | undefined
   private readonly options: BrowserPageOptions
   private readonly native: DesktopNativeViews
@@ -130,11 +132,16 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
       if (current.target !== undefined) this.loadUrl(current.target, current.navigationId)
       return
     }
-    void this.command('Page.reload').catch(error => this.fail(error))
+    this.stoppedRevision = undefined
+    void this.command('Page.reload').catch(error => {
+      if (this.stoppedRevision === this.revision) return
+      this.fail(error)
+    })
   }
   /** Stop the current document load without discarding the committed page. */
   stop(): void {
     if (this.disposed || this.lease === undefined || !this.attached) return
+    this.stoppedRevision = this.revision
     void this.command('Page.stopLoading').then(() => {
       if (this.disposed) return
       const current = this.state.getSnapshot()
@@ -270,7 +277,13 @@ export class NativeViewPage implements BrowserFrame, BrowserPresentation {
     const target = this.pending
     if (target === undefined) return
     this.pending = undefined
-    void this.command('Page.navigate', { url: target.url }).catch(error => this.fail(error))
+    void this.command('Page.navigate', { url: target.url }).catch(error => {
+      // A user Stop aborts the outstanding Page.navigate; Chromium reports that as
+      // an aborted navigation. The Stop path owns the resulting loading state, so
+      // do not turn the expected cancellation into a page error or drop the view.
+      if (this.stoppedRevision === this.revision) return
+      this.fail(error)
+    })
   }
 
   private observe(lease: DesktopNativeLease, event: DesktopNativeState): void {

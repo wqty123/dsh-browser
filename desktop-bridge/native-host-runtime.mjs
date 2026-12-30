@@ -1669,7 +1669,12 @@ var DesktopNativeViews = class {
 				clearTimeout(timer);
 			}
 		};
-		if (method === "Runtime.terminateExecution") {
+		if (method === "Runtime.terminateExecution" || method === "Page.stopLoading") {
+			// Page.stopLoading must reach Chromium even while Page.navigate is still
+			// waiting on a slow document response. Normal commands are ordered behind
+			// that pending navigation, so a Stop click could never cancel the request
+			// that is holding the queue. Send the stop directly, then release the queue
+			// so work issued after the cancel is not blocked by the abandoned navigate.
 			return execute().then((result) => {
 				native.queue = Promise.resolve();
 				return result;

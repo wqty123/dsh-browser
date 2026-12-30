@@ -72,7 +72,7 @@ test('supported thin host patches leave logical closure ordering to the plugin r
   const marker = 'Logical closure must not wait for renderer teardown'
   assert.ok(runtime.includes(marker), 'the plugin runtime marks the lifecycle revision')
   assert.ok(runtime.indexOf('this.publish(id, native,') < runtime.indexOf('await this.policy.release(renderer, native.reservation)'), 'closure is published before teardown')
-  assert.match(runtime, /if \(method === "Runtime\.terminateExecution"\) \{/, 'termination bypasses the page queue')
+  assert.match(runtime, /if \(method === "Runtime\.terminateExecution" \|\| method === "Page\.stopLoading"\) \{/, 'termination and Stop bypass the page queue')
   assert.ok(runtime.includes('native.queue = Promise.resolve();'), 'successful terminate resets the queue for the quarantine probe')
   assert.ok(runtime.includes('const documentIndependentMethods = new Set'), 'one authority owns generation-independent commands')
   for (const name of ['rc3', 'rc5', 'v023-alpha2', 'v023-alpha3', 'v023-alpha4', 'v030-alpha1', 'v030-rc1', 'v030-rc2', 'v030-rc3', 'v030-rc4', 'v030-rc5', 'v040-alpha1', 'v040-rc1', 'v040-rc2', 'v041-alpha1']) {

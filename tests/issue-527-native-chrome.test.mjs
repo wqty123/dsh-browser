@@ -54,6 +54,33 @@ test('native stop calls Page.stopLoading and clears loading after the command se
   } finally { globalThis.document = previous }
 })
 
+test('native stop ignores the aborted navigation error for that revision', async () => {
+  const previous = globalThis.document
+  globalThis.document = { getElementById: () => ({ dataset: {} }) }
+  let rejectNavigation
+  const calls = []
+  const f = clientFixture({ command: async (_lease, method, params) => {
+    calls.push({ method, params })
+    if (method === 'Page.navigate') return new Promise((_resolve, reject) => { rejectNavigation = reject })
+    if (method === 'Runtime.evaluate') return { result: { value: { url: target.url, title: 'Native page' } } }
+    if (method === 'Page.getNavigationHistory') return { currentIndex: 0, entries: [{ id: 1 }] }
+    return {}
+  } })
+  try {
+    await attached(f)
+    assert.equal(f.page.getSnapshot().loading, true)
+    f.page.stop()
+    await flush(); await flush()
+    assert.ok(calls.some(call => call.method === 'Page.stopLoading'))
+    assert.equal(f.page.getSnapshot().loading, false)
+    rejectNavigation(Object.assign(new Error('net::ERR_ABORTED'), { code: 'BROWSER_NAVIGATION_ABORTED' }))
+    await flush(); await flush()
+    assert.equal(f.page.getSnapshot().error, undefined, 'the expected abort must not surface as a page error')
+    assert.notEqual(f.page.lifecycle.getSnapshot().stage, 'failed')
+    await f.page.dispose()
+  } finally { globalThis.document = previous }
+})
+
 test('native zoom clamps a stored preference, applies it on attach and only zooms the guest', async () => {
   const previous = globalThis.document
   globalThis.document = { getElementById: () => ({ dataset: {} }) }
@@ -162,7 +189,7 @@ function hostFixture() {
   renderer.send = () => {}
   renderer.setZoomFactor = () => { throw new Error('the browser chrome must never zoom') }
   const window = { webContents: renderer, isDestroyed: () => false, contentView: { removeChildView() {} } }
-  const service = new DesktopNativeViews(() => window, { release: async () => {}, reconcilePersistent: async () => {} })
+  const service = new DesktopNativeViews(() => window, { release: async () => {}, reconcilePersistent: async () => {}, allowedNavigation: () => true })
   const webContents = new EventEmitter()
   let zoom = 1, requestId = 0
   const finds = [], stops = []
@@ -212,4 +239,37 @@ test('the native host resolves a find only on the final result and clears select
   assert.deepEqual(f.stops, ['clearSelection'])
   await assert.rejects(f.call('DshBrowser.findInPage', { query: '', forward: true, findNext: true }), error => error.code === 'BROWSER_COMMAND_DENIED')
   await assert.rejects(f.call('DshBrowser.findInPage', { query: 'x'.repeat(501), forward: true, findNext: true }), error => error.code === 'BROWSER_COMMAND_DENIED')
+})
+
+test('native host Page.stopLoading bypasses a pending Page.navigate queue', async () => {
+  const f = hostFixture()
+  const sent = []
+  let releaseNavigation
+  Object.assign(f.webContents, { debugger: {
+    isAttached: () => true,
+    attach() {},
+    sendCommand: (method, params) => {
+      sent.push({ method, params })
+      if (method === 'Page.navigate') return new Promise(resolve => { releaseNavigation = resolve })
+      return Promise.resolve({})
+    },
+  } })
+  const navigation = f.call('Page.navigate', { url: 'https://example.test/delay/10' })
+  await flush()
+  assert.equal(sent.at(-1)?.method, 'Page.navigate')
+  assert.equal(typeof releaseNavigation, 'function', 'navigation is still waiting on the slow response')
+  const stopped = await Promise.race([
+    f.call('Page.stopLoading', {}),
+    new Promise((_resolve, reject) => setTimeout(() => reject(new Error('Stop waited behind the pending navigation')), 500)),
+  ])
+  assert.deepEqual(plain(stopped), {})
+  assert.equal(sent.at(-1)?.method, 'Page.stopLoading', 'Stop reaches Chromium while navigate is outstanding')
+  const next = await Promise.race([
+    f.call('Page.getFrameTree'),
+    new Promise((_resolve, reject) => setTimeout(() => reject(new Error('queue stayed blocked after Stop')), 500)),
+  ])
+  assert.deepEqual(plain(next), {})
+  assert.equal(sent.at(-1)?.method, 'Page.getFrameTree')
+  releaseNavigation({ frameId: 'frame-1', loaderId: 'loader-1' })
+  assert.equal((await navigation).frameId, 'frame-1')
 })
