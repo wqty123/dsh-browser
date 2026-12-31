@@ -30,6 +30,7 @@ import type { BrowserPageFactory } from './browser/BrowserPage.ts'
 import { BROWSER_ID, BROWSER_KIND, browserDefinition } from './definition.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, SIDEBAR_BROWSER_LOCALE_NS } from './locales.ts'
 import { createBrowserStore } from './browser/store.ts'
+import { hydrateDisplayPreferences } from './browser/display-preferences.ts'
 import { watchGuestAccess } from './browser/guest-access.ts'
 import { StartPageBinding } from './startpage/binding.ts'
 import { openShortcutTarget } from './shortcut-open.ts'
@@ -165,6 +166,9 @@ export function apply(ctx: Context): void {
   // missing altogether).
   try { watchClientVersion(ctx) } catch (error) { console.warn('[dsh-builtin-browser] client version watch failed to start', error) }
   try { watchGuestAccess(ctx) } catch (error) { console.warn('[dsh-builtin-browser] guest access lifecycle failed to start', error) }
+  // Read the host-held per-origin display preferences early; readers fall back to the
+  // localStorage mirror until the route answers (and when a surface has no web server).
+  try { void hydrateDisplayPreferences() } catch (error) { console.warn('[dsh-builtin-browser] display preferences hydration failed to start', error) }
   // Install the reference block first: it is the registration on the input side and is independent of the sidebar title.
   // Each registration is isolated: one failure loses only one capability and must not break the other
   // registrations in the same apply.
