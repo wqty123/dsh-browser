@@ -1,19 +1,23 @@
-# Browser extension and automatic CDP fallback
+# Browser extension and personal-profile mode
 
 The plugin needs no token pairing or manual native-host configuration. On startup it registers the Edge and Chrome native hosts asynchronously for the current OS user. Registration results appear in `nativeHostRegistration` in runtime status, even in sidebar/plugin modes; failures are also shown in Settings and never prevent plugin loading.
 
 ## Modes
 
-- Defaults are unchanged. `systemProfile: plugin` uses DSH's separate, persistent managed browser profile.
-- With channel `edge` or `chrome`, `systemProfile: user` means **prefer my browser if available**. The first operation of each new browser session waits at most 2.5 seconds for the extension. Otherwise it uses managed CDP with a **DSH-owned profile**, never personal-profile CDP.
-- A live CDP session stays on CDP, including its additional tabs. If the extension connects later, the next new session can use it. Status reports the most recently selected carrier, controlled profile and fallback reason. The fallback is still the plugin profile even if the personal browser has different logins.
-- Cleanup retains PID/creation/executable/exact-profile verification. Extension cleanup only detaches; only explicit close can close an agent-owned tab. Personal tabs/windows are never closed by cleanup.
+With no settings file, Desktop checks for Edge first, then Chrome. If it finds either browser, it saves that choice in personal mode. If neither is installed, the sidebar remains available. Existing settings files are preserved.
 
-## Optional extension
+- **Use a separate DSH browser profile** (`systemProfile: plugin`, opt-in) launches a managed profile on demand. The cookie persistence setting determines whether that profile survives a restart.
+- **Use my own browser** (`systemProfile: user`, the default) requires the DSH Browser Bridge extension. DSH leaves any existing managed profile untouched. It also skips managed browser discovery and profile creation.
 
-Click **Install extension** in Settings, next to the bridge reinstall button. Web and Desktop use the same authenticated, same-origin POST route: `/dsh-builtin-browser/extension/install`.
+The first operation waits up to 2.5 seconds for the extension. If the connection fails, the operation returns `BROWSER_PROVIDER_CONFIGURED_UNAVAILABLE`. Connect the extension and retry in the same session. A disconnect after a tab was attached invalidates its handle. Explicitly reopen or reacquire that tab after reconnecting.
 
-The button registers both native hosts immediately. If already connected, it reports **Connected** without opening anything. Otherwise it opens the chosen browser's extensions page and reveals the bundled folder in Explorer/Finder (or the Linux file manager): **click “Load unpacked” and choose the opened folder**. Enable Developer mode if the browser requires it. Browser policies may prohibit unpacked extensions; CDP fallback still works. Loading an extension cannot legitimately be silently bypassed by a plugin. No terminal commands, copied IDs, tokens or configuration are needed.
+In personal mode, runtime status reports `resolvedCarrier: extension` and `controlledProfile: user`. Readiness stays `blocked` until the extension connects. The old managed fallback and its `fallbackReason` field have been removed.
+
+## Set up the extension
+
+In Desktop, select **Use my own browser**, expand the status details in Settings and click **Install extension**. The button registers both native hosts. If the extension is connected, the button reports **Connected** and leaves the browser unchanged.
+
+Otherwise, DSH opens the selected browser's extensions page and the bundled extension folder. Enable Developer mode if required, click **Load unpacked** and select that folder. The bundled extension needs no pairing token or terminal command. If browser policy prevents installation, choose **Use a separate DSH browser profile** to continue in an isolated profile.
 
 The fixed manifest public key gives ID **`ljobhenplklfnkbmhamljjnpgalgcjgc`** independent of folder location. Only a public key is shipped. `assets/browser-extension-identity.mjs` exports the shared ID and the currently empty `EXTENSION_STORE_URL`; setting the latter makes the button open the store instead of the extensions page/folder.
 
@@ -41,4 +45,10 @@ For the bundled ID, the browser-enforced native-host `allowed_origins` plus the 
 
 DSH agent operations do not activate tabs/windows or move the OS mouse. Tabs are inactive; screenshots and input use `chrome.debugger` CDP. Opener-scoped popups, JS dialogs and permissions are contained where browser APIs permit. Debugging infobars, downloads and browser/site-owned UI remain exceptions. The explicit install button deliberately opens only the requested browser page and folder, outside an agent quiet-mode run.
 
-On Windows test as a normal, non-admin user: install/start DSH with Edge open; verify both HKCU manifests use the fixed ID, then click the button and load the folder. Verify automatic connection without Options/token entry. Click again and require **Connected**, no opened page/folder. Restart while Edge's native launcher is running; require successful idempotent registration. Check extension snapshot/input/background screenshot/reference/takeover, then disconnect and start a new session: require `resolvedCarrier: cdp`, `controlledProfile: plugin`, and a fallback reason. Reconnect and start another session: require extension/user, with the older CDP session unchanged. Revoke and restart: disabled must persist. Throughout cleanup, original personal browser processes/windows/tabs must survive; measure foreground window and cursor before/after agent work (excluding the install button) and require no changes.
+On Windows, use a standard account and run these checks with Edge open.
+
+1. Start DSH and verify both HKCU manifests use the fixed ID. Load the bundled extension and verify it connects automatically. Clicking **Install extension** again should report **Connected** without opening a page or folder.
+2. Restart DSH while the native launcher is running and verify registration succeeds. Check snapshots, input, background screenshots, references and takeover.
+3. Disconnect and start a new personal-mode session. Expect `extension`, `user` and `blocked`. A browser command should fail with setup guidance. Verify that DSH neither creates nor launches a managed profile.
+4. Reconnect and retry in the same session. Expect `ready` and a working extension tab. Switch to the separate profile and verify that only this mode launches managed Edge.
+5. Revoke access and restart. Verify that access remains disabled. Cleanup must preserve personal browser processes, windows and tabs. Check that agent work leaves the foreground window and pointer unchanged.

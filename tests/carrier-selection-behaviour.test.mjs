@@ -35,7 +35,7 @@ function harness(t, channel, discover = () => new Promise(() => {})) {
   process.env.DSH_HOME = folder
   process.env.DSH_BROWSER_CHROME_PATH = process.execPath
   mkdirSync(join(folder, 'dsh-builtin-browser-host'))
-  let settings = { ...DEFAULT_SETTINGS, browser: { ...DEFAULT_SETTINGS.browser, channel } }
+  let settings = { ...DEFAULT_SETTINGS, browser: { ...DEFAULT_SETTINGS.browser, channel, systemProfile: 'plugin' } }
   t.mock.method(SettingsStore.prototype, 'get', () => settings)
   t.mock.method(SettingsStore.prototype, 'update', patch => {
     settings = { ...settings, browser: { ...settings.browser, ...patch.browser },
@@ -172,9 +172,10 @@ test('the installed runtime route reads the selected system carrier connection a
   assert.equal((await h.status()).readiness, 'blocked')
   assert.equal((await h.status()).systemBrowser.detail, state.detail)
   await h.patch({ browser: { systemProfile: 'user' } })
-  assert.equal((await h.status()).readiness, 'blocked')
-  assert.equal((await h.status()).resolvedCarrier, 'cdp')
-  assert.equal((await h.status()).controlledProfile, 'plugin')
+  const personal = await h.status()
+  assert.equal(personal.readiness, 'blocked')
+  assert.equal(personal.resolvedCarrier, 'extension')
+  assert.equal(personal.controlledProfile, 'user')
   assert.ok(h.current instanceof PreferredBrowserViewHost)
   assert.equal((await h.panelFactory()).host, h.current, 'Web panel operations use the selected extension, not iframe/desktop discovery')
 })
@@ -199,7 +200,7 @@ test('a headless Installed Chrome tab refuses takeover explicitly instead of fal
   assert.throws(() => carrierTakeoverTarget(h.browser, 'owner'), /running headless/i)
 })
 
-test('extension status reports a connected personal profile or the managed CDP fallback', async t => {
+test('extension status reports a connected personal profile and never falls back to a managed profile', async t => {
   let state = { connected: false, state: 'not-paired', browser: 'chrome', detail: 'Pair this profile' }
   t.mock.method(ExtensionBrowserViewHost.prototype, 'connectionStatus', () => state)
   t.mock.method(ExtensionBrowserViewHost.prototype, 'refreshStatus', async () => {})

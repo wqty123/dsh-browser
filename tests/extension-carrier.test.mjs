@@ -85,9 +85,28 @@ test('disconnect invalidates old views and epoch page handles, with no replay or
   h.host.dispose()
 })
 
+test('personal mode rechecks a lost connection without replaying commands on old tabs', async t => {
+  const h = fixture(), scope = testScope('owner')
+  const host = new PreferredBrowserViewHost('edge', h.client, 10)
+  t.after(() => host.dispose())
+  const old = host.createView(tabIn(scope, 'old'))
+  await old.sendCommand('Runtime.evaluate', { expression: '1' })
+  h.disconnect()
+  const count = h.calls.length
+  assert.deepEqual(await host.listPages(scope, { requireRunning: true }), [])
+  await assert.rejects(host.prepare(scope), { code: 'BROWSER_PROVIDER_CONFIGURED_UNAVAILABLE' })
+  h.reconnect()
+  await host.prepare(scope)
+  await assert.rejects(old.sendCommand('Runtime.evaluate', {}), /released/)
+  assert.equal(h.calls.length, count)
+  const next = host.createView(tabIn(scope, 'new'))
+  await next.sendCommand('Runtime.evaluate', { expression: '2' })
+  assert.equal(host.connectedView(next.id), true)
+})
+
 for (const preferred of [false, true]) test(`session close awaits actual scoped detach through ${preferred ? 'preferred' : 'direct'} extension carrier`, async () => {
   const h = fixture()
-  const host = preferred ? new PreferredBrowserViewHost('edge', { createView() { throw Error('unexpected fallback') }, destroyView() {} }, h.client) : h.host
+  const host = preferred ? new PreferredBrowserViewHost('edge', h.client) : h.host
   const provider = new ElectronBrowserProvider(host, {})
   const session = await provider.open('owner')
   const tab = provider.sessions.get(session).tabs[0]
@@ -160,8 +179,8 @@ test('uninstalled and unpaired carrier errors precede navigation/quarantine, wit
   const host = new ExtensionBrowserViewHost('edge', new NativeBrowserClient(directory, 'edge'))
   const provider = new ElectronBrowserProvider(host, {})
   const session = await provider.open('owner')
-  await assert.rejects(provider.openUrl(session, { url: 'https://example.test/' }), /Extension is not connected.*CDP/)
-  await assert.rejects(snapshotPage(provider, session), /Extension is not connected.*CDP/)
+  await assert.rejects(provider.openUrl(session, { url: 'https://example.test/' }), /Extension is not connected.*does not start a separate DSH browser profile/)
+  await assert.rejects(snapshotPage(provider, session), /Extension is not connected.*does not start a separate DSH browser profile/)
   writeFileSync(join(directory, 'config.json'), JSON.stringify({ browser: 'edge', label: 'Personal' }))
   assert.equal(host.connectionStatus().state, 'not-paired')
   await assert.rejects(provider.openUrl(session, { url: 'https://example.test/' }), /not paired/)
@@ -174,7 +193,7 @@ for (const state of ['extension-missing', 'not-paired', 'connected']) test(`runt
     provision: () => ({ state: 'idle', detail: 'Idle', at: '' }), bridge: () => undefined, endpoint: () => undefined,
     detectBrowser: () => undefined,
     extensionConnection: () => ({ state, connected: state === 'connected', browser: 'edge', profile: 'Personal', detail: state }) })
-  assert.equal(report.resolvedCarrier, state === 'connected' ? 'extension' : 'cdp'); assert.equal(report.controlledProfile, state === 'connected' ? 'user' : 'plugin')
+  assert.equal(report.resolvedCarrier, 'extension'); assert.equal(report.controlledProfile, 'user')
   assert.equal(report.readiness, state === 'connected' ? 'ready' : 'blocked')
   assert.equal(report.extension.profile, 'Personal')
 })
@@ -257,7 +276,7 @@ test('real page through extension controller/carrier: navigation, a11y, vision a
 
 test('preferred carrier cookie inspection never creates an unopened extension tab', async () => {
   const h = fixture()
-  const host = new PreferredBrowserViewHost('edge', { createView() { throw Error('unexpected fallback') }, destroyView() {} }, h.client)
+  const host = new PreferredBrowserViewHost('edge', h.client)
   const provider = new ElectronBrowserProvider(host, {})
   await provider.open('owner')
   const result = await provider.inspectCookiesForOrigin('https://example.test/')

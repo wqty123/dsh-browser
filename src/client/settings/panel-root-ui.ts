@@ -642,7 +642,7 @@ export function createPanelRoot({
 
     const systemBrowser = ["chrome", "edge"].includes(settings.browser.channel)
     const pluginOwnedProfile = settings.browser.channel === "electron"
-      || (systemBrowser && settings.browser.systemProfile !== "user")
+      || (systemBrowser && settings.browser.systemProfile === "plugin")
     const activePreset = detectActivePreset(settings)
 
     const confirmApplyPreset = preset => {
@@ -712,11 +712,11 @@ export function createPanelRoot({
         ),
         systemBrowser ? selector(
           "browser.systemProfile",
-          settings.browser.systemProfile ?? "plugin",
-          options("browser.mode.", ["plugin", "user"]),
+          settings.browser.systemProfile ?? "user",
+          options("browser.mode.", ["user", "plugin"]),
           systemProfile => patch({ browser: { systemProfile } }),
         ) : null,
-        systemBrowser && settings.browser.systemProfile !== "user" ? selector(
+        systemBrowser && settings.browser.systemProfile === "plugin" ? selector(
           "browser.headless",
           settings.browser.headless ?? "auto",
           options("browser.headless.", ["auto", "windowed", "headless"]),
@@ -865,7 +865,7 @@ export function createPanelRoot({
       h(HealthBanner, {
         key: "health",
         channel: settings.browser.channel,
-        systemProfile: settings.browser.systemProfile ?? "plugin",
+        systemProfile: settings.browser.systemProfile ?? "user",
         onChooseCarrier: channel => patch({ browser: { channel } }),
         onPatch: patch,
       }),

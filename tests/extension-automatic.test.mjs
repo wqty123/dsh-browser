@@ -151,19 +151,19 @@ test('registration status, including failures, is visible even when no extension
   }
 })
 
-for (const state of ['extension-missing', 'not-connected', 'disabled']) test(`CDP fallback status retains the reason and never claims the personal profile: ${state}`, () => {
-  const report = readRuntimeStatus({ channel: () => 'edge', systemProfile: () => 'user', selectedCarrier: () => 'cdp',
-    fallbackReason: () => state === 'extension-missing' ? 'extension-not-installed' : state,
+for (const state of ['extension-missing', 'not-connected', 'disabled']) test(`personal-profile status stays blocked without a managed-profile fallback: ${state}`, () => {
+  const report = readRuntimeStatus({ channel: () => 'edge', systemProfile: () => 'user',
     hasBinary: () => false, provision: () => ({ state: 'idle', detail: '', at: '' }), bridge: () => undefined, endpoint: () => undefined,
-    detectBrowser: () => ({ kind: 'edge', path: 'edge.exe' }), systemConnection: () => ({ connected: true, detail: 'Managed CDP ready' }),
+    detectBrowser: () => assert.fail('unexpected browser discovery'), systemConnection: () => assert.fail('unexpected managed probe'),
     extensionConnection: () => ({ state, connected: false, browser: 'edge', detail: state }) })
-  assert.equal(report.resolvedCarrier, 'cdp')
-  assert.equal(report.controlledProfile, 'plugin')
-  assert.equal(report.readiness, 'ready')
-  assert.equal(report.fallbackReason, state === 'extension-missing' ? 'extension-not-installed' : state)
+  assert.equal(report.resolvedCarrier, 'extension')
+  assert.equal(report.controlledProfile, 'user')
+  assert.equal(report.readiness, 'blocked')
+  assert.equal(report.extension.state, state)
+  assert.equal(report.systemBrowser.checked, false, 'personal mode never probes the separate profile')
 })
 
-test('session routing pins a live CDP session and selects a later extension for the next session', async t => {
+test('personal-profile routing refuses while the extension is disconnected and recovers once it connects', async t => {
   let connected = false
   const client = {
     status: () => ({ connected, state: connected ? 'connected' : 'not-connected', browser: 'edge', epoch: 'epoch', detail: 'test' }),
@@ -171,36 +171,31 @@ test('session routing pins a live CDP session and selects a later extension for 
     onEvent: () => () => {}, dispose() {},
     request: async operation => operation.kind === 'create' ? { lease: operation.view, tabId: 1 } : { carrier: 'extension' },
   }
-  const fallbackDownloads = []
-  const fallback = { createView: id => ({ id, sendCommand: async () => ({ carrier: 'cdp' }), download: async (url, savePath) => fallbackDownloads.push({ url, savePath }) }), destroyView() {}, dispose() {} }
-    const host = new PreferredBrowserViewHost('edge', fallback, client, 10); t.after(() => host.dispose())
+  const host = new PreferredBrowserViewHost('edge', client, 10); t.after(() => host.dispose())
   const first = host.createView(testTab('first'))
-  assert.equal((await first.sendCommand('Runtime.evaluate', {})).carrier, 'cdp')
-  await first.download('https://example.com/report.txt', '/tmp/report.txt')
-  assert.deepEqual(fallbackDownloads, [{ url: 'https://example.com/report.txt', savePath: '/tmp/report.txt' }])
-  assert.equal(host.fallbackReason, 'not-connected')
-  assert.equal(host.referenceOverlayOwnerFor(testScope('first')), undefined)
+  const unavailable = {
+    code: 'BROWSER_PROVIDER_CONFIGURED_UNAVAILABLE',
+    message: /Microsoft Edge.*not connected.*Enable the extension.*separate DSH browser profile/i,
+  }
+  await assert.rejects(first.sendCommand('Runtime.evaluate', {}), unavailable)
+  await assert.rejects(first.download('https://example.com/report.txt', '/tmp/report.txt'), unavailable)
   connected = true
-  assert.equal((await first.sendCommand('Runtime.evaluate', {})).carrier, 'cdp')
-  const sameSession = host.createView(testTab('first'))
-  assert.equal((await sameSession.sendCommand('Runtime.evaluate', {})).carrier, 'cdp')
+  assert.equal((await first.sendCommand('Runtime.evaluate', {})).carrier, 'extension', 'a later attempt after connecting uses the personal browser')
   const second = host.createView(testTab('second'))
   assert.equal((await second.sendCommand('Runtime.evaluate', {})).carrier, 'extension')
-  assert.equal(host.activeCarrier(), 'extension')
-  assert.equal(host.fallbackReason, undefined)
   assert.equal(host.referenceOverlayOwnerFor(testScope('second')), 'client')
 })
 
 test('preferred download preserves the unsupported-carrier taxonomy when extension backing lacks downloads', async t => {
   const client = {
-    status: () => ({ connected: false, state: 'not-connected', browser: 'edge', epoch: 'epoch', detail: 'test' }),
-    connect: async () => { throw Error('not connected') },
+    status: () => ({ connected: true, state: 'connected', browser: 'edge', epoch: 'epoch', detail: 'test' }),
+    connect: async () => {},
     onEvent: () => () => {}, dispose() {},
     request: async () => ({ carrier: 'extension' }),
   }
-  const fallback = { createView: id => ({ id, sendCommand: async () => ({}) }), destroyView() {}, dispose() {} }
-  const host = new PreferredBrowserViewHost('edge', fallback, client, 10); t.after(() => host.dispose())
+  const host = new PreferredBrowserViewHost('edge', client, 10); t.after(() => host.dispose())
   const view = host.createView(testTab('unsupported-download'))
+  await assert.rejects(view.getNetworkHistory(), /does not expose a CDP Network event stream/, 'extension-backed views have no CDP Network event stream')
   await assert.rejects(view.download('https://example.com/report.txt', '/tmp/report.txt'), error => error?.code === 'BROWSER_DOWNLOAD_UNSUPPORTED')
 })
 

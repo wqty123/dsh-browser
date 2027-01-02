@@ -66,6 +66,8 @@ dsh plugin --profile desktop add dsh-builtin-browser@2.0.1
 
 **DSH 桌面版提示**：如果想启用原生侧边栏视图、多标签页和截图功能，保存好当前工作后，在 **设置 → 浏览器 → 卸载并重新安装** 中应用内置的轻量宿主补丁即可（也可以按 [Host Patch 说明](dsh-host-patch/README.md) 用命令行操作）。不想打补丁的话，直接在设置里切换到本地 Chrome 或 Edge 也能正常用。
 
+桌面版初次安装时优先选择本机 Edge，其次是 Chrome。两者都没有时使用侧栏。启用[浏览器扩展](docs/extension-browser.md)即可沿用日常浏览器的登录状态。扩展未连接时，DSH 会提示重连。只有手动选择「用 DSH 自己的浏览器配置」，才会启动独立配置。已有选择保持不变。
+
 ## 支持的环境
 
 <p align="center">

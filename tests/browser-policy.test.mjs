@@ -27,7 +27,7 @@ test('Windows PowerShell discovery uses the running system and fails closed with
   assert.throws(() => windowsPowerShellPath({ SystemRoot: 'Z:\\OS' }, () => false), /PowerShell is unavailable/)
 })
 
-test('missing extension status and both panel locales describe automatic CDP fallback', t => {
+test('missing extension status and both panel locales describe personal-profile mode without a managed fallback', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-policy-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const status = new NativeBrowserClient(dir, 'edge').status()
@@ -41,7 +41,8 @@ test('missing extension status and both panel locales describe automatic CDP fal
   assert.equal(en['extension.notConnected'], extensionMessages.en.notConnected)
   assert.equal(zh['extension.notConnected'], extensionMessages.zh.notConnected)
   for (const locale of [en, zh]) {
-    assert.match(locale['extension.notConnected'], /CDP/)
+    assert.doesNotMatch(locale['extension.notConnected'], /CDP/, 'personal mode no longer mentions a CDP fallback')
     assert.equal(Object.keys(locale).length, Object.keys(en).length)
   }
+  assert.match(en['extension.notConnected'], /separate DSH browser profile/, 'English says no separate DSH profile is started')
 })

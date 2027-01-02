@@ -25,7 +25,7 @@ function setup(t, launcher, profileError) {
     else process.env.DSH_BROWSER_ATTACH_PORT = previous
   })
   const status = () => readRuntimeStatus({
-    channel: () => 'edge', hasBinary: () => false, provision: () => ({ state: 'idle' }),
+    channel: () => 'edge', systemProfile: () => 'plugin', hasBinary: () => false, provision: () => ({ state: 'idle' }),
     bridge: () => undefined, endpoint: () => undefined,
     detectBrowser: () => ({ kind: 'edge', path: 'fake-edge' }),
     systemConnection: () => host.connectionStatus(),

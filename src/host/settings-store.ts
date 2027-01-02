@@ -3,7 +3,7 @@
  * @module dsh-browser/host/settings-store
  */
 
-import { mkdirSync, readFileSync, statSync } from 'node:fs'
+import { lstatSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { writeFileAtomic } from './atomic-file.ts'
 import { settingsPath } from '../browser/settings.ts'
@@ -54,6 +54,23 @@ export class SettingsStore {
   /** Path this store reads and writes. */
   path(): string {
     return this.file
+  }
+
+  /** Seed a fresh Desktop install without replacing a saved choice or a concurrent edit. */
+  initializeDesktopBrowser(installed: (channel: 'edge' | 'chrome') => boolean): void {
+    try {
+      if (lstatSync(this.file, { throwIfNoEntry: false })) return
+      const channel = (['edge', 'chrome'] as const).find(installed)
+      if (!channel) return
+      withSharedFileLockSync(this.file, () => {
+        if (lstatSync(this.file, { throwIfNoEntry: false })) return
+        const browser = { channel, systemProfile: 'user' }
+        writeFileAtomic(this.file, JSON.stringify({ schema: SETTINGS_SCHEMA, browser }, null, 2) + '\n')
+        this.invalidate()
+      })
+    } catch (error) {
+      this.log?.(`dsh-builtin-browser: could not save the initial browser choice (${String(error)})`)
+    }
   }
 
   /** Drop the cached document so the next read reflects the file committed by another store instance. */

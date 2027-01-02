@@ -47,9 +47,23 @@ test('the bundle loads and registers the settings section', async () => {
   assert.equal(registration.spec.locale, 'settings.dsh-builtin-browser')
 })
 
-test('explicit system browsers expose profile and window controls', async () => {
+test('Chrome and Edge start in personal mode and offer an explicit separate profile', async () => {
   for (const channel of ['chrome', 'edge']) {
-    const mounted = await mount({ settings: { ...DEFAULT_SETTINGS, browser: { channel, headless: 'headless' } } })
+    const mounted = await mount({ settings: { ...DEFAULT_SETTINGS, browser: { channel } } })
+    const controls = elements(mounted.tree)
+    const profile = controls.find(node => node.props?.label === 'browser.systemProfile')
+    assert.equal(profile?.props.value, 'user')
+    assert.equal(controls.some(node => node.props?.labelKey === 'browser.profile' || node.props?.label === 'browser.headless'), false)
+    profile.props.onChange('plugin')
+    await tick()
+    const writes = mounted.host.calls.filter(call => call.init?.method === 'PUT')
+    assert.deepEqual(writes.map(call => JSON.parse(call.init.body)), [{ browser: { systemProfile: 'plugin' } }])
+  }
+})
+
+test('separate profiles expose persistence and window controls', async () => {
+  for (const channel of ['chrome', 'edge']) {
+    const mounted = await mount({ settings: { ...DEFAULT_SETTINGS, browser: { channel, systemProfile: 'plugin', headless: 'headless' } } })
     const controls = elements(mounted.tree)
     assert.equal(controls.find(node => node.props?.labelKey === 'browser.profile')?.props.checked, DEFAULT_SETTINGS.cookies.persist, `${channel}: sign-in persistence remains configurable`)
     assert.equal(controls.find(node => node.props?.label === 'browser.headless')?.props.value, 'headless', `${channel}: window mode remains configurable`)
@@ -62,7 +76,7 @@ test('explicit system browsers expose profile and window controls', async () => 
 })
 
 test('system browser profile and window changes save their existing settings fields', async () => {
-  const settings = { ...DEFAULT_SETTINGS, browser: { channel: 'chrome', headless: 'auto' } }
+  const settings = { ...DEFAULT_SETTINGS, browser: { channel: 'chrome', systemProfile: 'plugin', headless: 'auto' } }
   for (const [name, find, value, expected] of [
     ['profile', node => node.props?.labelKey === 'browser.profile', false, { cookies: { persist: false } }],
     ['window mode', node => node.props?.label === 'browser.headless', 'headless', { browser: { headless: 'headless' } }],

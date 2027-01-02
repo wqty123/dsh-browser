@@ -229,7 +229,7 @@ function HostPatchControls() {
   ])
 }
 
-function Readiness({ channel, systemProfile = "plugin", experimental = false } = {}) {
+function Readiness({ channel, systemProfile = "user", experimental = false } = {}) {
   useLocaleVersion()
   const t = translateNow
   const [runtime, setRuntime] = useState(null)
@@ -526,7 +526,6 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
       h("span", { key: "state", role: "status", style: { ...styles.badge, ...tone } }, stateLabel),
     ]),
     showExtensionSetup && runtime.extension ? h("div", { key: "extension" }, [
-      resolvedCarrier !== 'extension' && extensionDisconnected ? h('p', { key: 'fallback-hint', role: 'status', style: styles.hint }, t('extension.notConnected')) : null,
       h("p", { key: "profile", role: "status", style: styles.hint }, [runtime.extension.browser, runtime.extension.profile, runtime.extension.connectionId, runtime.extension.state].filter(Boolean).join(" · ")),
       h("p", { key: "quiet", style: styles.hint }, t("extension.quiet")),
       h('p', { key: 'hint', style: styles.hint }, t('extension.loadHint')),
@@ -558,7 +557,7 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
       h("span", { key: "state", role: "status", style: styles.hint }, t(runtime.shell?.hostPatch?.status === "applied" ? "readiness.hostPatch.applied" : "readiness.hostPatch.absent")),
     ]) : null,
     showExtensionSetup && extensionMessage ? h('p', { key: 'extension-message', role: 'status', style: styles.hint }, extensionMessage) : null,
-    h('p', { key: 'active-carrier', role: 'status', style: styles.hint }, [runtime.resolvedCarrier, runtime.controlledProfile, runtime.fallbackReason, runtime.extension?.registration?.detail].filter(Boolean).join(' · ')),
+    h('p', { key: 'active-carrier', role: 'status', style: styles.hint }, [runtime.resolvedCarrier, runtime.controlledProfile, runtime.extension?.registration?.detail].filter(Boolean).join(' · ')),
     // A failed native-host registration is not the user's fault and not a raw command dump: on
     // Windows it is usually EPERM (the registry write needs elevation). Say what it means and
     // keep the exact command in the diagnostics block below.

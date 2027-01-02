@@ -33,7 +33,7 @@ import { SessionOperationJournal } from '../browser/session-journal.ts'
 import { setTimeout as wait } from 'node:timers/promises'
 import { DesktopBridgeViewHost } from './desktop-bridge-host.ts'
 import { SidebarOnlyHost } from './sidebar-only-host.ts'
-import { ExtensionBrowserViewHost, extensionInstallHelp } from './extension-browser.ts'
+import { extensionInstallHelp } from './extension-browser.ts'
 import { PreferredBrowserViewHost } from './preferred-browser.ts'
 import { nativeRegistration, installExtension, registrationStatus, probeExtension } from './extension-setup.ts'
 import { registerCarrierTakeover } from '../browser/takeover-target.ts'
@@ -41,7 +41,7 @@ import { detectBrowser, searchSummary, SystemBrowserViewHost } from './system-br
 import { browserExecutionSurface, oneShotHeadlessCli } from './execution-scene.ts'
 import { claimEphemeralProfile, ephemeralProfileName, sweepAbandonedEphemeralProfiles } from './ephemeral-profile.ts'
 import { MissingSystemBrowserHost } from './missing-system-browser.ts'
-import { SettingsStore, settingsPath } from '../host/settings-store.ts'
+import { SettingsStore } from '../host/settings-store.ts'
 import { sameOrigin } from '../host/origin-admission.ts'
 import { authenticatedRoute, pairedRoute, isDirectLoopback, type BrowserConnection, type BrowserPairingConnection, type BrowserHttpHandler } from '../host/authenticated-route.ts'
 import { WebPanelAutomationHub } from '../host/web-panel-automation.ts'
@@ -193,6 +193,9 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   // discarded value (a mistyped channel, most of all) is reported instead of being silently
   // replaced by the default — "my setting did nothing" and "I misspelled it" must not look alike.
   const settings = new SettingsStore(undefined, message => ctx.logger?.warn?.(message))
+  if (!config.viewHost && !oneShotHeadlessCli() && (process.versions.electron || runningTauriRuntime())) {
+    settings.initializeDesktopBrowser(channel => detectBrowser(channel) !== undefined)
+  }
   const persistentAudit = new PersistentAuditStore()
   persistentAudit.updateLimits(settings.get().audit)
   const telemetry = sharedTelemetryStore()
@@ -500,8 +503,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
   chosenSettingsKey = carrierSettingsKey(settings.get())
   const choice = ++carrierChoice
   // A browser the user explicitly asked for outranks every automatic choice: the
-  // whole point of the setting is that they know which browser they want. It is
-  // launched with a plugin-owned profile, so their own windows are untouched.
+  // profile choice determines whether to connect to the extension or launch a separate profile.
   //
   // Registration is INERT: constructing the host starts nothing. The browser only
   // launches when a command actually needs a page, so merely running DSH never
@@ -561,11 +563,16 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     } else if (!(adoptedCarrier instanceof SidebarOnlyHost)) adopt(requiredSidebar(), 'using only the selected DSH sidebar', choice)
     return
   }
+    // Decide before discovery and profile maintenance, including ephemeral profile cleanup.
+    if (!headlessDefaultCarrier && settings.get().browser.systemProfile === 'user') {
+      ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'extension'
+      adopt(new PreferredBrowserViewHost(channel), `personal ${channel} via extension only`, choice)
+      return
+    }
     const detected = detectBrowser(channel)
     if (detected === undefined) {
-        const missing = new MissingSystemBrowserHost(channel, searchSummary(channel))
-        adopt(settings.get().browser.systemProfile === 'user' ? new PreferredBrowserViewHost(channel, missing) : missing,
-          `the selected ${channel} is not installed — commands will explain how to fix it`)
+      adopt(new MissingSystemBrowserHost(channel, searchSummary(channel)),
+        `the selected ${channel} is not installed — commands will explain how to fix it`)
     } else {
       // Same profile root as settings-store, history-store and desktop-bridge-host: the
       // `?.dsh` component used to be missing HERE only, so a desktop launched from a
@@ -604,7 +611,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       const managed = new SystemBrowserViewHost(detected, profileDir, [], !persist ? profileDir : undefined,
         undefined, settings.get().browser.headless, quiet,
         undefined, { managed: true })
-      adopt(settings.get().browser.systemProfile === 'user' ? new PreferredBrowserViewHost(channel, managed) : managed,
+      adopt(managed,
         `will drive the installed ${detected.kind} (${detected.path}${persist ? '' : ', ephemeral profile'})`)
     }
   }
@@ -823,14 +830,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
             ...adoptedCarrier.connectionStatus(), install: extensionInstallHelp(adoptedCarrier.browser), registration: registrationStatus.get(adoptedCarrier.browser),
           } : undefined,
           carrierHistory: () => carrierHistory.map(entry => entry.reason),
-          selectedCarrier: () => adoptedCarrier instanceof DesktopBridgeViewHost || adoptedCarrier instanceof SidebarOnlyHost ? 'sidebar'
-            : adoptedCarrier instanceof PreferredBrowserViewHost ? adoptedCarrier.activeCarrier()
-            : adoptedCarrier instanceof ExtensionBrowserViewHost ? 'extension'
-            : adoptedCarrier instanceof SystemBrowserViewHost ? 'system'
-            : adoptedCarrier instanceof RemoteElectronViewHost ? 'bundled'
-            : 'bundled',
-          fallbackReason: () => adoptedCarrier instanceof PreferredBrowserViewHost ? adoptedCarrier.fallbackReason : undefined,
-          systemConnection: () => adoptedCarrier instanceof PreferredBrowserViewHost ? adoptedCarrier.fallback.connectionStatus?.() : adoptedCarrier instanceof SystemBrowserViewHost ? adoptedCarrier.connectionStatus() : undefined,
+          systemConnection: () => adoptedCarrier instanceof SystemBrowserViewHost ? adoptedCarrier.connectionStatus() : undefined,
           webSidebar: () => process.versions.electron === undefined && runningTauriRuntime() === undefined,
           hasBinary: hasElectronRuntime,
           provision: provisionSnapshot,

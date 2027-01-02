@@ -58,7 +58,7 @@ function report(channel, {
   resolvePeer,
 } = {}) {
   return readRuntimeStatus({
-    channel: () => channel,
+    channel: () => channel, systemProfile: () => 'plugin',
     hasBinary: () => binary,
     provision: () => provisioning,
     bridge: bridgeReader,
@@ -316,7 +316,7 @@ test('the default reader detects a real file through the launch path detector wi
     writeFileSync(path, 'this fixture is not an executable')
     process.env.DSH_BROWSER_CHROME_PATH = path
     const status = readRuntimeStatus({
-      channel: () => 'chrome',
+      channel: () => 'chrome', systemProfile: () => 'plugin',
       hasBinary: () => false,
       provision: () => provision('idle'),
       bridge: noDesktop,
@@ -369,7 +369,7 @@ test('the state vocabulary the panel localizes matches what the host can emit', 
   assert.ok(snapshot, 'the provisioning state union is the one this test enumerates')
   const readiness = /export type Readiness = 'ready' \| 'blocked'/.test(source)
   assert.ok(readiness, 'and so is the readiness union')
-  const carrier = /export type CarrierKind = 'sidebar' \| 'bundled' \| 'system' \| 'extension' \| 'cdp' \| 'auto'/.test(source)
+  const carrier = /export type CarrierKind = 'sidebar' \| 'bundled' \| 'system' \| 'extension' \| 'auto'/.test(source)
   assert.ok(carrier, 'and the carrier union')
 })
 
