@@ -547,14 +547,10 @@ test('the health extension installer requires a personal Chrome or Edge profile'
     ['DSH sidebar', 'sidebar', 'plugin', false],
   ]) {
     const runtime = {
-      ...failedRuntime,
-      channel: runtimeChannel,
-      carrier: runtimeChannel,
+      ...failedRuntime, channel: runtimeChannel, carrier: runtimeChannel,
       resolvedCarrier: runtimeChannel === 'edge' ? 'extension' : runtimeChannel,
-      readiness: 'ready',
-      electron: { state: 'ready' },
+      readiness: 'ready', electron: { state: 'ready' }, canProvision: false,
       bridge: { present: true, state: 'installed', running: true, code: 'DESKTOP_MAIN_EXTENSION_UNSUPPORTED' },
-      canProvision: false,
       extension: { browser: runtimeChannel, profile: systemProfile, connectionId: 'c1', state: runtimeChannel === 'edge' ? 'connected' : 'not-connected' },
     }
     const fetchMock = readinessFetch({ runtime })
@@ -562,10 +558,9 @@ test('the health extension installer requires a personal Chrome or Edge profile'
     const Readiness = readinessComponent(mounted.exports)
     const tones = []
     const tree = await renderPanel(() => Readiness({ channel: runtimeChannel, systemProfile, experimental: true, onTone: tone => tones.push(tone) }), mounted.host, fetchMock)
-    if (runtimeChannel === 'edge') {
-      assert.equal(tones.at(-1), 'ok')
-      assert.doesNotMatch(textOf(tree).join(' '), /DESKTOP_MAIN_EXTENSION_UNSUPPORTED|加载解压缩|extension.loadHint/)
-    }
+    assert.equal(tones.at(-1), 'ok')
+    if (runtimeChannel === 'edge')
+      assert.doesNotMatch(textOf(tree).join(' '), /DESKTOP_MAIN_EXTENSION_UNSUPPORTED|extension.loadHint/)
     assert.equal(elements(tree).some(node => node.type === 'button' && node.props.key === 'install-extension'), expected, name)
   }
 })

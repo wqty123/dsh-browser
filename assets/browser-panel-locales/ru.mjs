@@ -1,6 +1,19 @@
 import { extensionMessages } from '../browser-messages.mjs'
 
 export const ru = {
+  "storage.title": "Размер профиля DSH",
+  "storage.total": "Всего",
+  "storage.cache": "Очищаемый кеш",
+  "storage.limit": "Ориентир для дискового кеша — 512 МБ. Остальные данные профиля не ограничены.",
+  "storage.question": "Очистить кеш страниц, кода и GPU? Файлы cookie, закладки и данные сайтов сохранятся.",
+  "storage.loading": "Обработка…",
+  "storage.blocked": "Безопасная очистка невозможна. Закройте браузер DSH и повторите попытку.",
+  "storage.failed": "Не удалось определить размер. Обновите данные.",
+  "storage.done": "Кеш очищен.",
+  "storage.cancel": "Отмена",
+  "storage.confirm": "Подтвердить",
+  "storage.refresh": "Обновить",
+  "storage.clear": "Очистить кеш",
   "readiness.bridge.extensionUnsupported": "DESKTOP_MAIN_EXTENSION_UNSUPPORTED: сначала явно установите исправление хоста. Существующий устаревший мост продолжает работать.",
   "readiness.bridge.extension.not-installed": "Основное расширение не установлено",
   "readiness.bridge.extension.pending-restart": "Основное расширение ожидает перезапуска",

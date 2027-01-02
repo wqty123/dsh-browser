@@ -1,5 +1,6 @@
 import { referenceCaptureMessages, referenceCaptureErrors } from '../../assets/browser-messages.mjs'
-import { BROWSER_PROFILE_DIR, SETTINGS_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE, EXTENSION_INSTALL_ROUTE, BRIDGE_ACTION_ROUTE } from '../../assets/browser-policy.mjs'
+import { profileStorageHandler } from './profile-cache.ts'
+import { PROFILE_STORAGE_ROUTE, BROWSER_PROFILE_DIR, SETTINGS_ROUTE, CREDENTIALS_ROUTE, COOKIE_STATUS_ROUTE, EXTENSION_INSTALL_ROUTE, BRIDGE_ACTION_ROUTE } from '../../assets/browser-policy.mjs'
 /**
  * Electron browser provider plugin entry: registers the Electron-backed
  * `BrowserProvider` with `ctx.browser`. The provider needs a view host (real
@@ -603,10 +604,7 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       // The headless mode rides along so a display-less host (systemd, container, SSH-only server)
       // still gets a working browser instead of "exited immediately after launch" — issue #32.
       ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'launched-plugin-profile'
-      // Quiet is a live user setting, not a property of the external-browser carrier. The host
-      // reads it at launch/page-creation time: quiet mode parks windows off-screen, while turning
-      // it off makes the next windowed open visible. `browser.headless` alone decides whether the
-      // process has a window at all.
+      // Read quiet at launch and page creation. Only browser.headless controls whether a window exists.
       const quiet = () => settings.get().ui.quiet
       const managed = new SystemBrowserViewHost(detected, profileDir, [], !persist ? profileDir : undefined,
         undefined, settings.get().browser.headless, quiet,
@@ -863,6 +861,8 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
     }
     try {
       injectRuntime(['webServer'], (host) => {
+        host.effect(() => host.webServer.register({ kind: 'exact', path: PROFILE_STORAGE_ROUTE, auth: 'required',
+          handler: authenticated(ctx, profileStorageHandler(() => settings.get())) }, 'dsh-builtin-browser: profile storage'))
         host.effect(() => host.webServer.register({ kind: 'exact', path: EXTENSION_INSTALL_ROUTE, auth: 'required', handler: authenticated(ctx, async (request, response) => {
           if (request.method !== 'POST') { response.writeHead(405); response.end(); return }
           if (!sameOrigin(request, true)) { response.writeHead(403); response.end(); return }

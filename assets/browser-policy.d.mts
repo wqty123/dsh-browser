@@ -74,6 +74,7 @@ export const AUDIT_ROUTE: string
 export const TELEMETRY_PREVIEW_ROUTE: string
 export const TELEMETRY_UPLOAD_ROUTE: string
 export const RUNTIME_STATUS_ROUTE: string
+export const PROFILE_STORAGE_ROUTE: string
 export const RUNTIME_PROVISION_ROUTE: string
 export const SHORTCUTS_ROUTE: string
 export const SHORTCUT_ADD_ROUTE: string

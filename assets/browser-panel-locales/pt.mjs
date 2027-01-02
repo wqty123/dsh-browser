@@ -1,6 +1,19 @@
 import { extensionMessages } from '../browser-messages.mjs'
 
 export const pt = {
+  "storage.title": "Espaço do perfil DSH",
+  "storage.total": "Total",
+  "storage.cache": "Cache removível",
+  "storage.limit": "Meta de 512 MB para o cache em disco, sem incluir outros dados do perfil.",
+  "storage.question": "Limpar os caches da web, de código e de GPU? Cookies, favoritos e dados de sites serão mantidos.",
+  "storage.loading": "Processando…",
+  "storage.blocked": "Não foi possível limpar com segurança. Feche o navegador DSH e tente novamente.",
+  "storage.failed": "Falha ao ler o espaço usado. Atualize a página.",
+  "storage.done": "Cache limpo.",
+  "storage.cancel": "Cancelar",
+  "storage.confirm": "Confirmar",
+  "storage.refresh": "Atualizar",
+  "storage.clear": "Limpar cache",
   "readiness.bridge.extensionUnsupported": "DESKTOP_MAIN_EXTENSION_UNSUPPORTED: instale explicitamente o patch do host primeiro. Uma ponte legada existente continua funcionando.",
   "readiness.bridge.extension.not-installed": "Extensão principal não instalada",
   "readiness.bridge.extension.pending-restart": "Extensão principal com reinicialização pendente",

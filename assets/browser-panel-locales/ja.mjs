@@ -1,6 +1,19 @@
 import { extensionMessages } from '../browser-messages.mjs'
 
 export const ja = {
+  "storage.title": "DSH 専用プロファイルの使用量",
+  "storage.total": "合計",
+  "storage.cache": "削除可能なキャッシュ",
+  "storage.limit": "ディスクキャッシュの目安は 512 MB です。プロファイル全体の制限ではありません。",
+  "storage.question": "ウェブ、コード、GPU キャッシュを削除しますか？Cookie、ブックマーク、サイトデータは保持されます。",
+  "storage.loading": "処理中…",
+  "storage.blocked": "安全に削除できません。DSH ブラウザを閉じて再試行してください。",
+  "storage.failed": "使用量を取得できません。更新してください。",
+  "storage.done": "削除しました。",
+  "storage.cancel": "キャンセル",
+  "storage.confirm": "削除する",
+  "storage.refresh": "更新",
+  "storage.clear": "キャッシュを削除",
   "readiness.bridge.extensionUnsupported": "DESKTOP_MAIN_EXTENSION_UNSUPPORTED: 最初にホスト パッチを明示的にインストールします。既存の従来のブリッジは引き続き機能します。",
   "readiness.bridge.extension.not-installed": "メイン拡張機能がインストールされていません",
   "readiness.bridge.extension.pending-restart": "メイン拡張機能は再起動待ちです",

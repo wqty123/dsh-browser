@@ -1,6 +1,19 @@
 import { extensionMessages } from '../browser-messages.mjs'
 
 export const fr = {
+  "storage.title": "Stockage du profil DSH",
+  "storage.total": "Total",
+  "storage.cache": "Cache effaçable",
+  "storage.limit": "Cible du cache disque de 512 Mo, hors autres données du profil.",
+  "storage.question": "Effacer les caches web, code et GPU ? Les cookies, favoris et données des sites seront conservés.",
+  "storage.loading": "Traitement…",
+  "storage.blocked": "Nettoyage impossible en toute sécurité. Fermez le navigateur DSH et réessayez.",
+  "storage.failed": "Lecture impossible. Actualisez la page.",
+  "storage.done": "Cache effacé.",
+  "storage.cancel": "Annuler",
+  "storage.confirm": "Confirmer",
+  "storage.refresh": "Actualiser",
+  "storage.clear": "Vider le cache",
   "readiness.bridge.extensionUnsupported": "DESKTOP_MAIN_EXTENSION_UNSUPPORTED : installez d'abord explicitement le correctif hôte. Un pont existant continue de fonctionner.",
   "readiness.bridge.extension.not-installed": "Extension principale non installée",
   "readiness.bridge.extension.pending-restart": "Extension principale en attente de redémarrage",

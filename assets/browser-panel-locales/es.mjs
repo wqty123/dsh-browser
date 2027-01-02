@@ -1,6 +1,19 @@
 import { extensionMessages } from '../browser-messages.mjs'
 
 export const es = {
+  "storage.title": "Espacio del perfil DSH",
+  "storage.total": "Total",
+  "storage.cache": "Caché eliminable",
+  "storage.limit": "Objetivo de 512 MB para la caché de disco, sin incluir otros datos del perfil.",
+  "storage.question": "¿Borrar las cachés web, de código y de GPU? Se conservarán las cookies, los marcadores y los datos de sitios.",
+  "storage.loading": "Procesando…",
+  "storage.blocked": "No se puede borrar con seguridad. Cierra el navegador DSH y vuelve a intentarlo.",
+  "storage.failed": "No se pudo leer el espacio usado. Actualiza la página.",
+  "storage.done": "Caché borrada.",
+  "storage.cancel": "Cancelar",
+  "storage.confirm": "Confirmar",
+  "storage.refresh": "Actualizar",
+  "storage.clear": "Borrar caché",
   "readiness.bridge.extensionUnsupported": "DESKTOP_MAIN_EXTENSION_UNSUPPORTED: primero instale explícitamente el parche del host. Un puente heredado existente continúa funcionando.",
   "readiness.bridge.extension.not-installed": "Extensión principal no instalada",
   "readiness.bridge.extension.pending-restart": "Extensión principal pendiente de reinicio",

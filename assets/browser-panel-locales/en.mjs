@@ -1,6 +1,19 @@
 import { extensionMessages } from '../browser-messages.mjs'
 
 export const en = {
+  "storage.title": "DSH profile storage",
+  "storage.total": "Total",
+  "storage.cache": "Clearable cache",
+  "storage.limit": "512 MB disk cache target. Other profile data is excluded.",
+  "storage.question": "Clear web, code and GPU caches? Cookies, bookmarks and site data will be kept.",
+  "storage.loading": "Working…",
+  "storage.blocked": "Could not clear safely. Close the DSH browser and retry.",
+  "storage.failed": "Unable to read storage. Refresh to retry.",
+  "storage.done": "Cache cleared.",
+  "storage.cancel": "Cancel",
+  "storage.confirm": "Confirm clear",
+  "storage.refresh": "Refresh",
+  "storage.clear": "Clear cache",
   "readiness.bridge.extensionUnsupported": "DESKTOP_MAIN_EXTENSION_UNSUPPORTED: explicitly install the host patch first. An existing legacy bridge continues to work.",
   "readiness.bridge.extension.not-installed": "Main extension not installed",
   "readiness.bridge.extension.pending-restart": "Main extension pending restart",

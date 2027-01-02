@@ -1,6 +1,19 @@
 import { extensionMessages } from '../browser-messages.mjs'
 
 export const de = {
+  "storage.title": "DSH-Profilspeicher",
+  "storage.total": "Gesamt",
+  "storage.cache": "Löschbarer Cache",
+  "storage.limit": "Richtwert für den Festplattencache: 512 MB. Andere Profildaten sind ausgenommen.",
+  "storage.question": "Web-, Code- und GPU-Cache löschen? Cookies, Lesezeichen und Websitedaten bleiben erhalten.",
+  "storage.loading": "In Bearbeitung…",
+  "storage.blocked": "Sicheres Löschen nicht möglich. DSH-Browser schließen und erneut versuchen.",
+  "storage.failed": "Speicherplatz nicht abrufbar. Bitte aktualisieren.",
+  "storage.done": "Cache gelöscht.",
+  "storage.cancel": "Abbrechen",
+  "storage.confirm": "Löschen bestätigen",
+  "storage.refresh": "Aktualisieren",
+  "storage.clear": "Cache löschen",
   "readiness.bridge.extensionUnsupported": "DESKTOP_MAIN_EXTENSION_UNSUPPORTED: Installieren Sie zuerst explizit den Host-Patch. Eine bestehende Legacy-Brücke funktioniert weiterhin.",
   "readiness.bridge.extension.not-installed": "Haupterweiterung nicht installiert",
   "readiness.bridge.extension.pending-restart": "Haupterweiterung wartet auf Neustart",

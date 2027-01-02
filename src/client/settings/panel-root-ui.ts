@@ -2,11 +2,15 @@ import { compatUserAction } from '../../compat/user-actions.ts'
 import {
   AUTOMATIC_MAINTENANCE_ROUTE,
   COMPAT_REPORT_ROUTE,
+  PROFILE_STORAGE_ROUTE,
   TELEMETRY_PREVIEW_ROUTE,
   TELEMETRY_UPLOAD_ROUTE,
 } from '../../../assets/browser-policy.mjs'
 
 const ICON_PATHS = {
+  refresh: [
+    { tag: "path", d: "M21 11a9 9 0 1 0-2.64 7.36M21 4v7h-7" },
+  ],
   gear: [
     { tag: "circle", cx: 12, cy: 12, r: 3 },
     { tag: "path", d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" },
@@ -251,6 +255,64 @@ export function createPanelRoot({
       })(),
       h("p", { key: "registration", style: styles.hint }, tt("compat.registrationNotice", "Tool registration updates automatically after Agent permission or browser carrier settings change. Rechecking still refreshes host/carrier facts that settings do not control.")),
       h("button", { key: "refresh", type: "button", style: styles.button, onClick: () => void read() }, tt("compat.recheck", "Recheck")),
+    ])
+  }
+
+  function ProfileStorage({ channel }) {
+    useLocaleVersion()
+    const [usage, setUsage] = useState(null)
+    const [state, setState] = useState("loading")
+    const [confirm, setConfirm] = useState(false)
+    const load = useCallback(async (clear = false) => {
+      setConfirm(false)
+      setState("loading")
+      try {
+        const response = await fetch(PROFILE_STORAGE_ROUTE, {
+          method: clear ? "POST" : "GET", headers: { "x-dsh-profile": channel, accept: "application/json" },
+        })
+        const result = await response.json()
+        if (!response.ok || !result.ok) throw new Error()
+        setUsage(result)
+        setState(clear ? "done" : "ready")
+      } catch { setState(clear ? "blocked" : "failed") }
+    }, [channel])
+    useEffect(() => { void load() }, [load])
+    const size = bytes => bytes < 1024 ? bytes + " B" : bytes < 1048576 ? Math.ceil(bytes / 1024) + " KB" : (bytes / 1048576).toFixed(1) + " MB"
+    const button = (key, fallback, action, disabled = false) => {
+      const label = tt("storage." + key, fallback)
+      const inactive = disabled || state === "loading"
+      const refresh = key === "refresh"
+      return h("button", {
+        key, type: "button", title: label, "aria-label": label, disabled: inactive, onClick: action,
+        style: { ...styles.button, display: "inline-flex", alignItems: "center", justifyContent: "center",
+          ...(refresh ? { border: "none", background: "transparent", padding: 0, width: 32 } : {}),
+          ...(inactive ? { opacity: .5, cursor: "default" } : {}) },
+      }, refresh ? icon("refresh", 16) : label)
+    }
+    const notice = confirm
+        ? tt("storage.question", "Clear web, code and GPU caches? Cookies, bookmarks and site data will be kept.")
+        : state === "loading" ? tt("storage.loading", "Checking…")
+        : state === "blocked" ? tt("storage.blocked", "Could not clear safely. Close the DSH browser and retry.")
+        : state === "failed" ? tt("storage.failed", "Could not read storage. Refresh to retry.")
+        : state === "done" ? tt("storage.done", "Cache cleared.") : ""
+    return h("div", { className: "dsh-bb-row dsh-bb-storage", style: { ...styles.row, flexWrap: "wrap", rowGap: 8 } }, [
+      h("div", { key: "info", style: { ...styles.label, cursor: "auto", flex: "1 1 245px", overflowWrap: "anywhere" } }, [
+        h("span", { key: "title" }, [
+          tt("storage.title", "DSH profile storage"),
+          usage ? h("span", { key: "total", title: tt("storage.total", "Total"), style: { marginInlineStart: 8, fontVariantNumeric: "tabular-nums" } }, size(usage.total)) : null,
+        ]),
+        h("span", { key: "detail", role: "status", style: styles.hint }, notice || [
+          usage ? tt("storage.cache", "Clearable cache") + " " + size(usage.cache) : "",
+          tt("storage.limit", "512 MB disk cache target"),
+        ].filter(Boolean).join(" · ")),
+      ]),
+      h("div", { key: "actions", style: { display: "flex", gap: 6, flexWrap: "wrap", marginInlineStart: "auto" } }, confirm ? [
+        button("cancel", "Cancel", () => setConfirm(false)),
+        button("confirm", "Confirm clear", () => void load(true)),
+      ] : [
+        button("refresh", "Refresh", () => void load()),
+        button("clear", "Clear cache", () => setConfirm(true), !usage?.cache || state === "failed"),
+      ]),
     ])
   }
 
@@ -703,6 +765,8 @@ export function createPanelRoot({
           headless => patch({ browser: { headless } }),
           "browser.headless.hint",
         ) : null,
+        systemBrowser && settings.browser.systemProfile === "plugin" && settings.cookies.persist
+          ? h(ProfileStorage, { key: "storage-" + settings.browser.channel, channel: settings.browser.channel }) : null,
         // Issue #503: opt-in challenge handoff (dsh_browser_handoff), off by default.
         toggle("browser", "allowHandoff", "browser.allowHandoff", "browser.allowHandoff.hint"),
       ]),
