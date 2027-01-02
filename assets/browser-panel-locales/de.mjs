@@ -4,7 +4,7 @@ export const de = {
   "storage.title": "DSH-Profilspeicher",
   "storage.total": "Gesamt",
   "storage.cache": "Löschbarer Cache",
-  "storage.limit": "Richtwert für den Festplattencache: 512 MB. Andere Profildaten sind ausgenommen.",
+  "storage.limit": "Richtwert für Festplattencache",
   "storage.question": "Web-, Code- und GPU-Cache löschen? Cookies, Lesezeichen und Websitedaten bleiben erhalten.",
   "storage.loading": "In Bearbeitung…",
   "storage.blocked": "Sicheres Löschen nicht möglich. DSH-Browser schließen und erneut versuchen.",

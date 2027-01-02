@@ -4,7 +4,7 @@ export const ja = {
   "storage.title": "DSH 専用プロファイルの使用量",
   "storage.total": "合計",
   "storage.cache": "削除可能なキャッシュ",
-  "storage.limit": "ディスクキャッシュの目安は 512 MB です。プロファイル全体の制限ではありません。",
+  "storage.limit": "ディスクキャッシュの目安",
   "storage.question": "ウェブ、コード、GPU キャッシュを削除しますか？Cookie、ブックマーク、サイトデータは保持されます。",
   "storage.loading": "処理中…",
   "storage.blocked": "安全に削除できません。DSH ブラウザを閉じて再試行してください。",

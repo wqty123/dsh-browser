@@ -129,6 +129,7 @@ export interface BrowserSettings {
      * `user` connects through the extension. `plugin` opts into a separate profile.
      */
     readonly systemProfile: SystemProfile
+    readonly cacheLimitMB?: number
     /**
      * Opt-in for `dsh_browser_handoff` (issue #503): allow the agent to move a page that needs a
      * human verification to another carrier (chrome / edge / electron) when this one cannot show
@@ -467,6 +468,8 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
     vision: { strategy: vision?.strategy === 'nonVisual' ? 'nonVisual' : DEFAULT_SETTINGS.vision.strategy },
     browser: {
       channel: invalidProfile ? 'sidebar' : channel,
+      ...(typeof browser?.cacheLimitMB === 'number' && Number.isInteger(browser.cacheLimitMB)
+        && browser.cacheLimitMB >= 1 && browser.cacheLimitMB <= 2047 ? { cacheLimitMB: browser.cacheLimitMB } : {}),
       headless: resolveHeadless(browser?.headless, warn),
       systemProfile: browser?.systemProfile === 'plugin' ? 'plugin' : DEFAULT_SETTINGS.browser.systemProfile,
       // Opt-in (issue #503): only an explicit `true` enables the handoff tool; anything else

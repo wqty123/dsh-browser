@@ -4,7 +4,7 @@ export const en = {
   "storage.title": "DSH profile storage",
   "storage.total": "Total",
   "storage.cache": "Clearable cache",
-  "storage.limit": "512 MB disk cache target. Other profile data is excluded.",
+  "storage.limit": "Disk cache target",
   "storage.question": "Clear web, code and GPU caches? Cookies, bookmarks and site data will be kept.",
   "storage.loading": "Working…",
   "storage.blocked": "Could not clear safely. Close the DSH browser and retry.",

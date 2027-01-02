@@ -303,7 +303,6 @@ export function createPanelRoot({
         ]),
         h("span", { key: "detail", role: "status", style: styles.hint }, notice || [
           usage ? tt("storage.cache", "Clearable cache") + " " + size(usage.cache) : "",
-          tt("storage.limit", "512 MB disk cache target"),
         ].filter(Boolean).join(" · ")),
       ]),
       h("div", { key: "actions", style: { display: "flex", gap: 6, flexWrap: "wrap", marginInlineStart: "auto" } }, confirm ? [
@@ -765,6 +764,30 @@ export function createPanelRoot({
           headless => patch({ browser: { headless } }),
           "browser.headless.hint",
         ) : null,
+        systemBrowser && settings.browser.systemProfile === "plugin" ? h("label", {
+          key: "cacheLimit", className: "dsh-bb-row", style: { ...styles.row, flexWrap: "wrap" },
+        }, [
+          h("span", { key: "text", style: styles.label }, [
+            tt("storage.limit", "Disk cache target"),
+            h("span", { key: "hint", style: styles.hint }, "1–2047 MB · " + t("browser.headless.hint")),
+          ]),
+          h("span", { key: "value", style: { ...styles.row, gap: 6, marginInlineStart: "auto" } }, [
+            h("input", {
+              key: settings.browser.cacheLimitMB ?? 512, type: "number", min: 1, max: 2047, step: 1, required: true,
+              defaultValue: settings.browser.cacheLimitMB ?? 512, disabled: busy,
+              style: { ...styles.button, width: 90, textAlign: "end", cursor: "text" },
+              onKeyDown: event => {
+                if (event.key === "Escape") event.currentTarget.value = String(settings.browser.cacheLimitMB ?? 512)
+                if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.currentTarget.blur() }
+              },
+              onBlur: event => {
+                const input = event.currentTarget
+                if (!input.checkValidity()) { input.value = String(settings.browser.cacheLimitMB ?? 512); return }
+                if (input.valueAsNumber !== (settings.browser.cacheLimitMB ?? 512)) patch({ browser: { cacheLimitMB: input.valueAsNumber } })
+              },
+            }), "MB",
+          ]),
+        ]) : null,
         systemBrowser && settings.browser.systemProfile === "plugin" && settings.cookies.persist
           ? h(ProfileStorage, { key: "storage-" + settings.browser.channel, channel: settings.browser.channel }) : null,
         // Issue #503: opt-in challenge handoff (dsh_browser_handoff), off by default.

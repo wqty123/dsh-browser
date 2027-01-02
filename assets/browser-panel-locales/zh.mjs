@@ -4,7 +4,7 @@ export const zh = {
   "storage.title": "DSH 配置占用",
   "storage.total": "配置总计",
   "storage.cache": "可清理缓存",
-  "storage.limit": "磁盘缓存软限制 512 MB",
+  "storage.limit": "磁盘缓存软限制",
   "storage.question": "清理网页、代码和 GPU 缓存？将保留 Cookie、书签和网站数据。",
   "storage.loading": "正在处理…",
   "storage.blocked": "无法安全清理，请关闭 DSH 独立浏览器后重试。",

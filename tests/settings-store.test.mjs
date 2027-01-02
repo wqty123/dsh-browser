@@ -291,3 +291,12 @@ test('an unsupported settings schema is never overwritten by a later settings ed
   assert.throws(() => new SettingsStore(file).update({ ui: { quiet: true } }), /schema is not supported|settings could not be saved/)
   assert.equal(readFileSync(file, 'utf8'), original)
 })
+
+test('managed disk cache targets persist within the signed byte switch range', () => {
+  const store = new SettingsStore(settingsFile())
+  store.update({ browser: { channel: 'edge', systemProfile: 'plugin', cacheLimitMB: 320 } })
+  assert.equal(new SettingsStore(store.path()).get().browser.cacheLimitMB, 320)
+  for (const invalid of [-1, 0, 1.5, 2048, '128']) {
+    assert.equal(resolveSettings({ browser: { cacheLimitMB: invalid } }).browser.cacheLimitMB, undefined)
+  }
+})

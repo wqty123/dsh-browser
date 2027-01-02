@@ -431,7 +431,6 @@ export abstract class SystemBrowserLifecycle {
     const args = [
       '--remote-debugging-port=0',
       `--user-data-dir=${this.profileDir}`,
-      "--disk-cache-size=536870912",
       // Behave like a fresh, unattended browser: no first-run UI, no default-browser
       // prompt, no restore bubble, and no "Chrome is being controlled" infobar.
       '--no-first-run',

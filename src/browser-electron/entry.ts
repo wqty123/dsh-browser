@@ -606,7 +606,8 @@ export function apply(ctx: Context & { browser: BrowserRuntime }, config: Config
       ;(globalThis as unknown as Record<string, unknown>).__dshBrowserCarrier = 'launched-plugin-profile'
       // Read quiet at launch and page creation. Only browser.headless controls whether a window exists.
       const quiet = () => settings.get().ui.quiet
-      const managed = new SystemBrowserViewHost(detected, profileDir, [], !persist ? profileDir : undefined,
+      const cacheBytes = (settings.get().browser.cacheLimitMB ?? 512) * 1024 * 1024
+      const managed = new SystemBrowserViewHost(detected, profileDir, [`--disk-cache-size=${cacheBytes}`], !persist ? profileDir : undefined,
         undefined, settings.get().browser.headless, quiet,
         undefined, { managed: true })
       adopt(managed,

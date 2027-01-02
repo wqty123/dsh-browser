@@ -4,7 +4,7 @@ export const pt = {
   "storage.title": "Espaço do perfil DSH",
   "storage.total": "Total",
   "storage.cache": "Cache removível",
-  "storage.limit": "Meta de 512 MB para o cache em disco, sem incluir outros dados do perfil.",
+  "storage.limit": "Meta de cache em disco",
   "storage.question": "Limpar os caches da web, de código e de GPU? Cookies, favoritos e dados de sites serão mantidos.",
   "storage.loading": "Processando…",
   "storage.blocked": "Não foi possível limpar com segurança. Feche o navegador DSH e tente novamente.",
