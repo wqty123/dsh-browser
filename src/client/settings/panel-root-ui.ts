@@ -2,7 +2,6 @@ import { compatUserAction } from '../../compat/user-actions.ts'
 import {
   AUTOMATIC_MAINTENANCE_ROUTE,
   COMPAT_REPORT_ROUTE,
-  RUNTIME_STATUS_ROUTE,
   TELEMETRY_PREVIEW_ROUTE,
   TELEMETRY_UPLOAD_ROUTE,
 } from '../../../assets/browser-policy.mjs'
@@ -261,24 +260,6 @@ export function createPanelRoot({
     const [userToggled, setUserToggled] = useState(false)
     const [runtimeTone, setRuntimeTone] = useState("unknown")
     const [compatSummary, setCompatSummary] = useState({ unsupported: false, issues: 0, error: "" })
-    const alive = useRef(true)
-
-    useEffect(() => {
-      alive.current = true
-      fetch(RUNTIME_STATUS_ROUTE, { headers: { accept: "application/json" } })
-        .then(r => r.ok ? r.json() : null)
-        .then(data => {
-          if (!alive.current || !data?.runtime) return
-          const readiness = data.runtime.readiness
-          if (readiness === "ready") setRuntimeTone("ok")
-          else if (readiness === "error" || readiness === "failed") setRuntimeTone("error")
-          else if (readiness) setRuntimeTone("warn")
-          else setRuntimeTone("ok")
-        })
-        .catch(() => { if (alive.current) setRuntimeTone("unknown") })
-      return () => { alive.current = false }
-    }, [channel, systemProfile])
-
     const handleCompatSummary = useCallback(summary => {
       setCompatSummary(summary)
     }, [])
@@ -298,7 +279,7 @@ export function createPanelRoot({
     const normalizedChannel = channel === "bundled" || channel === "auto" ? "sidebar" : channel
     const channelLabel = tt(`browser.${normalizedChannel}`, normalizedChannel)
     const headline = tone === "ok"
-      ? `${tt("settings.health.ready", "Ready")} · ${channelLabel} · ${tt("settings.health.allPassed", "All checks passed")}`
+      ? `${tt("settings.health.ready", "Ready")} · ${channelLabel}`
       : tone === "unknown"
         ? `${tt("compat.loading", "Checking status…")} · ${channelLabel}`
         : `${tt("settings.health.attention", "Attention needed")} · ${channelLabel}${compatSummary.issues > 0 ? ` · ${compatSummary.issues}` : ""}`
@@ -317,16 +298,15 @@ export function createPanelRoot({
           onClick: () => { setUserToggled(true); setExpanded(value => !value) },
         }, expanded ? tt("settings.health.hide", "Hide details") : tt("settings.health.details", "Details")),
       ]),
-      expanded ? h("div", { key: "body", className: "dsh-bb-health-body" }, [
+      h("div", { hidden: !expanded, style: expanded ? undefined : { display: "none" }, key: "body", className: "dsh-bb-health-body" }, [
         h(Readiness, {
           key: "readiness-" + channel + "-" + systemProfile,
+          onTone: setRuntimeTone,
           channel,
           systemProfile,
           experimental: (channel === "chrome" || channel === "edge") && systemProfile === "user",
         }),
         h(CompatibilityReport, { key: "compatibility", onChooseCarrier, onPatch, onSummary: handleCompatSummary }),
-      ]) : h("div", { key: "probe", hidden: true }, [
-        h(CompatibilityReport, { key: "compatibility-probe", onChooseCarrier, onPatch, onSummary: handleCompatSummary }),
       ]),
     ])
   }

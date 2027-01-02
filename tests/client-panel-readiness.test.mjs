@@ -542,6 +542,7 @@ test('compatibility health still counts proven non-policy degradation and unavai
 test('the health extension installer requires a personal Chrome or Edge profile', async () => {
   for (const [name, runtimeChannel, systemProfile, expected] of [
     ['personal Chrome profile', 'chrome', 'user', true],
+    ['connected Edge', 'edge', 'user', false],
     ['plugin-owned Chrome profile', 'chrome', 'plugin', false],
     ['DSH sidebar', 'sidebar', 'plugin', false],
   ]) {
@@ -549,17 +550,22 @@ test('the health extension installer requires a personal Chrome or Edge profile'
       ...failedRuntime,
       channel: runtimeChannel,
       carrier: runtimeChannel,
-      resolvedCarrier: runtimeChannel,
+      resolvedCarrier: runtimeChannel === 'edge' ? 'extension' : runtimeChannel,
       readiness: 'ready',
       electron: { state: 'ready' },
-      bridge: { present: true, state: 'installed', running: true },
+      bridge: { present: true, state: 'installed', running: true, code: 'DESKTOP_MAIN_EXTENSION_UNSUPPORTED' },
       canProvision: false,
-      extension: { browser: runtimeChannel, profile: systemProfile, connectionId: 'c1', state: 'connected' },
+      extension: { browser: runtimeChannel, profile: systemProfile, connectionId: 'c1', state: runtimeChannel === 'edge' ? 'connected' : 'not-connected' },
     }
     const fetchMock = readinessFetch({ runtime })
     const mounted = await mount({ fetch: fetchMock, render: false })
     const Readiness = readinessComponent(mounted.exports)
-    const tree = await renderPanel(() => Readiness({ channel: runtimeChannel, systemProfile, experimental: true }), mounted.host, fetchMock)
+    const tones = []
+    const tree = await renderPanel(() => Readiness({ channel: runtimeChannel, systemProfile, experimental: true, onTone: tone => tones.push(tone) }), mounted.host, fetchMock)
+    if (runtimeChannel === 'edge') {
+      assert.equal(tones.at(-1), 'ok')
+      assert.doesNotMatch(textOf(tree).join(' '), /DESKTOP_MAIN_EXTENSION_UNSUPPORTED|加载解压缩|extension.loadHint/)
+    }
     assert.equal(elements(tree).some(node => node.type === 'button' && node.props.key === 'install-extension'), expected, name)
   }
 })
