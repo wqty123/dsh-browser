@@ -75,6 +75,47 @@ test('a missing file resolves to the documented defaults', () => {
   assert.equal(store.get().bridge.autoInstall, false, 'bridge maintenance is explicit by default')
 })
 
+for (const [installed, expected] of [
+  [['edge', 'chrome'], 'edge'], [['edge'], 'edge'], [['chrome'], 'chrome'], [[], 'sidebar'],
+]) test(`fresh Desktop selects ${expected} with ${installed.join(', ') || 'no browser'} installed`, () => {
+  const file = settingsFile()
+  const store = new SettingsStore(file)
+  store.initializeDesktopBrowser(channel => installed.includes(channel))
+  const saved = new SettingsStore(file).get().browser
+  assert.equal(saved.channel, expected)
+  assert.equal(saved.systemProfile, 'user')
+  if (!installed.length) assert.equal(readHistory(file), '')
+})
+
+test('Desktop preserves saved settings, concurrent changes and unreadable documents', () => {
+  const file = settingsFile()
+  const store = new SettingsStore(file)
+  store.initializeDesktopBrowser(() => {
+    store.update({ browser: { channel: 'chrome', systemProfile: 'plugin' } })
+    return true
+  })
+  assert.equal(store.get().browser.systemProfile, 'plugin')
+  assert.equal(store.get().browser.channel, 'chrome')
+  for (const content of ['{"browser":{"channel":"sidebar"}}', '{invalid']) {
+    writeFileSync(file, content)
+    const probes = []
+    store.initializeDesktopBrowser(channel => { probes.push(channel); return true })
+    assert.deepEqual(probes, [])
+    assert.equal(readHistory(file), content)
+  }
+})
+
+test('Edge and Chrome default to the extension and keep a deliberate separate-profile choice', () => {
+  for (const channel of ['chrome', 'edge']) {
+    assert.equal(resolveSettings({ browser: { channel } }).browser.systemProfile, 'user')
+    const store = new SettingsStore(settingsFile())
+    assert.equal(store.update({ browser: { channel } }).browser.systemProfile, 'user')
+    store.update({ browser: { systemProfile: 'plugin' } })
+    assert.equal(new SettingsStore(store.path()).get().browser.systemProfile, 'plugin')
+    assert.equal(resolveSettings({ browser: { channel, systemProfile: 'typo' } }).browser.channel, 'sidebar')
+  }
+})
+
 test('persistent audit is opt-in and malformed sections cannot enable it', () => {
   assert.equal(resolveSettings({}).audit.persist, false)
   assert.equal(resolveSettings({ audit: { persist: true } }).audit.persist, true)
@@ -249,4 +290,13 @@ test('an unsupported settings schema is never overwritten by a later settings ed
   writeFileSync(file, original)
   assert.throws(() => new SettingsStore(file).update({ ui: { quiet: true } }), /schema is not supported|settings could not be saved/)
   assert.equal(readFileSync(file, 'utf8'), original)
+})
+
+test('managed disk cache targets persist within the signed byte switch range', () => {
+  const store = new SettingsStore(settingsFile())
+  store.update({ browser: { channel: 'edge', systemProfile: 'plugin', cacheLimitMB: 320 } })
+  assert.equal(new SettingsStore(store.path()).get().browser.cacheLimitMB, 320)
+  for (const invalid of [-1, 0, 1.5, 2048, '128']) {
+    assert.equal(resolveSettings({ browser: { cacheLimitMB: invalid } }).browser.cacheLimitMB, undefined)
+  }
 })

@@ -63,11 +63,12 @@ This window has its own toolbar: Back, Forward, Reload (Stop while a page is loa
 
 ## Chrome / Edge: separate profile or your own browser
 
-Explicitly choose Chrome or Edge in Settings. By default it uses a DSH-managed separate profile, independent of your everyday browser login state.
+On a fresh install, Desktop selects Edge if installed, then Chrome, then the sidebar. You can change this under **Settings → Browser**. Existing choices are preserved.
 
-To use an already signed-in browser, choose the personal-profile preference and click **Install extension** when needed. If the extension is not loaded yet, follow the browser prompt to enable Developer mode, choose **Load unpacked**, and select the folder opened by Settings; when already connected, no repeated action is needed. No pairing token copying or terminal command is required. When organizational policy blocks extension loading, you can continue using the separate profile.
+- **Use a separate DSH browser profile** is optional. DSH launches it when a command needs a browser. Its sign-ins are independent of your everyday browser.
+- **Use my own browser** is the default. It works through the [DSH Browser Bridge extension](extension-browser.md#set-up-the-extension) and uses your current browser sign-ins. If the extension is unavailable, DSH stops and explains how to connect it. Retry the command after connecting. You can stay in the same session.
 
-Each new session chooses its carrier only at the start: when the extension is unavailable it uses CDP on the separate profile rather than directly debugging the personal profile; if the extension connects later, the already running CDP session is not switched away. Session cleanup never closes your personal browser windows or pre-existing tabs.
+Personal mode leaves existing `edge-profile` and `chrome-profile` directories untouched and creates neither directory. Their size depends on browser usage. Session cleanup detaches the extension and leaves your personal windows and tabs open.
 
 ## Selecting and referencing web content
 
@@ -93,7 +94,7 @@ One-click filling matches the complete current origin exactly and does not submi
 | Local-browser window mode | Controls only Chrome / Edge launched with the DSH separate profile; it is not a headless switch for the sidebar. |
 | Download delivery | Hands saved files to upload tools configured in DSH, following the original task permissions. |
 
-`browser.channel` defaults to `sidebar`; legacy `bundled` and `auto` also mean sidebar only. External browsers are explicitly selected with `chrome` or `edge`, and the standalone window with `electron`. Tabs in different sessions are independent; sidebar site login state can be shared inside the same `DSH_HOME`, while Desktop and Web persist separately and never copy each other.
+Web and Desktop without an installed Edge or Chrome use the sidebar on first run. The legacy `bundled` and `auto` values also select the sidebar in interactive sessions. Select `electron` for a standalone window.
 
 ## Examples for the Agent
 
@@ -108,7 +109,7 @@ Common browser tools are available by default. Load more actions by group when n
 | Bridge too old or disconnected after Desktop upgrade | Check bridge and patch status in Settings; save tasks and reinstall on a compatible host. |
 | Page opens manually, but the Agent reports native carrier unavailable | The manual Web sidebar is not a CDP tool carrier. Use Desktop with native-control support, or explicitly choose Chrome / Edge. |
 | After switching conversations, a prompt says the panel is not displayed | On hosts without background rendering support, first display the conversation that initiated the operation. |
-| Local browser opens without the previous login state | Check whether the current mode is extension/personal profile or CDP/separate profile; an extension connecting later affects only the next new session. |
+| Local browser opens without the previous login state | Check whether the current mode is extension/personal profile or CDP/separate profile. A separate profile never shares the personal browser's logins; switch to the personal profile with the extension connected to reuse them. |
 | A site cannot sign in or open a kind of child tab | Web sandbox capabilities are limited; use supported Desktop or a local browser, and leave CAPTCHA to the user. |
 
 More: [Tool reference](tool-reference.md) · [Compatibility and boundaries](limitations.md) · [Build and test](https://github.com/wqty123/dsh-browser/blob/master/dev-docs/development.md)

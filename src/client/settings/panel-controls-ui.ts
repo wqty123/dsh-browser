@@ -229,7 +229,7 @@ function HostPatchControls() {
   ])
 }
 
-function Readiness({ channel, systemProfile = "plugin", experimental = false } = {}) {
+function Readiness({ onTone, channel, systemProfile = "user", experimental = false } = {}) {
   useLocaleVersion()
   const t = translateNow
   const [runtime, setRuntime] = useState(null)
@@ -411,6 +411,13 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
     }
   }
 
+  const sidebarNow = runtime?.resolvedCarrier === "sidebar" || runtime?.carrier === "sidebar" || runtime?.carrier === "bundled"
+  const usable = runtime?.readiness === "ready" || (!globalThis.dshDesktop && sidebarNow)
+    || (runtime?.resolvedCarrier !== "extension" && runtime?.systemBrowser?.present === true)
+  const statusTone = error || ["error", "failed"].includes(runtime?.readiness) ? "error"
+    : usable ? "ok" : runtime?.readiness === "blocked" ? "warn" : "unknown"
+  useEffect(() => { onTone?.(statusTone) }, [statusTone, onTone])
+
   if (unsupported) return null
   if (runtime === null) {
     return h("div", { style: styles.wrap }, [
@@ -418,17 +425,6 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
     ])
   }
 
-  // Usable is one colour. CDP readiness, a detected browser that has not been launched yet, and the
-  // Web sidebar all mean "this works"; amber stays for genuinely unusable states.
-  // `isDesktop`/`carrierIsSidebar` are declared below; inline those two facts here. Usable is one
-  // colour: CDP readiness, a detected-but-not-yet-launched browser, and the Web sidebar all mean
-  // "this works"; amber stays for genuinely unusable states.
-  const desktopNow = typeof globalThis.dshDesktop === "object" && globalThis.dshDesktop !== null
-  const sidebarNow = runtime.resolvedCarrier === "sidebar" || runtime.carrier === "sidebar" || runtime.carrier === "bundled"
-  const usable = runtime.readiness === "ready" || (!desktopNow && sidebarNow)
-    // A detected browser is usable: the plugin launches it over CDP on the first command, so
-    // "found but not connected yet" is not a warning — that was the amber badge the user kept seeing.
-    || runtime.systemBrowser?.present === true
   const tone = usable ? styles.badgeOk
     : runtime.readiness === "blocked" ? styles.badgeWarn : styles.badgeUnknown
   const row = (key, label, value) => [
@@ -505,7 +501,8 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
     } catch (failure) { setExtensionMessage(String(failure.message ?? failure)) }
     finally { setBusy(false); void read() }
   }
-  const extensionButton = h("button", { key: "install-extension", type: "button", style: styles.button, disabled: controlsBusy, onClick: extensionAction }, t('extension.button'))
+  const connected = showExtensionSetup && runtime.extension?.state === "connected" && runtime.extension.connected !== false
+  const extensionButton = connected ? null : h("button", { key: "install-extension", type: "button", style: styles.button, disabled: controlsBusy, onClick: extensionAction }, t('extension.button'))
   // `unsupported-layout`: the desktop is recognized, but this build has no host-patch spec for its
   // main entry. Offering the install would only produce a failure, so the panel explains the state
   // and points at the web sidebar instead (issue #112).
@@ -526,13 +523,12 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
       h("span", { key: "state", role: "status", style: { ...styles.badge, ...tone } }, stateLabel),
     ]),
     showExtensionSetup && runtime.extension ? h("div", { key: "extension" }, [
-      resolvedCarrier !== 'extension' && extensionDisconnected ? h('p', { key: 'fallback-hint', role: 'status', style: styles.hint }, t('extension.notConnected')) : null,
       h("p", { key: "profile", role: "status", style: styles.hint }, [runtime.extension.browser, runtime.extension.profile, runtime.extension.connectionId, runtime.extension.state].filter(Boolean).join(" · ")),
       h("p", { key: "quiet", style: styles.hint }, t("extension.quiet")),
-      h('p', { key: 'hint', style: styles.hint }, t('extension.loadHint')),
+      connected ? null : h('p', { key: 'hint', style: styles.hint }, t('extension.loadHint')),
     ]) : null,
     canManageBridge ? h("div", { key: "bridge-controls" }, [
-      extensionUnsupported ? h("p", { key: "extension-unsupported", role: "status", style: styles.hint }, t("readiness.bridge.extensionUnsupported"))
+      showExtensionSetup ? null : extensionUnsupported ? h("p", { key: "extension-unsupported", role: "status", style: styles.hint }, t("readiness.bridge.extensionUnsupported"))
         : runtime.bridge.mainExtension ? h("p", { key: "extension-status", role: "status", style: styles.hint },
           `${t("readiness.bridge.extension." + runtime.bridge.mainExtension.state)}${runtime.bridge.mainExtension.version ? " · " + runtime.bridge.mainExtension.version : ""}${runtime.bridge.mainExtension.code ? " · " + runtime.bridge.mainExtension.code : ""}`) : null,
       h("div", { key: "row", className: "dsh-bb-row", style: styles.row }, [
@@ -557,8 +553,8 @@ function Readiness({ channel, systemProfile = "plugin", experimental = false } =
       h("span", { key: "title" }, t("readiness.hostPatch")),
       h("span", { key: "state", role: "status", style: styles.hint }, t(runtime.shell?.hostPatch?.status === "applied" ? "readiness.hostPatch.applied" : "readiness.hostPatch.absent")),
     ]) : null,
-    showExtensionSetup && extensionMessage ? h('p', { key: 'extension-message', role: 'status', style: styles.hint }, extensionMessage) : null,
-    h('p', { key: 'active-carrier', role: 'status', style: styles.hint }, [runtime.resolvedCarrier, runtime.controlledProfile, runtime.fallbackReason, runtime.extension?.registration?.detail].filter(Boolean).join(' · ')),
+    showExtensionSetup && !connected && extensionMessage ? h('p', { key: 'extension-message', role: 'status', style: styles.hint }, extensionMessage) : null,
+    h('p', { key: 'active-carrier', role: 'status', style: styles.hint }, [runtime.resolvedCarrier, runtime.controlledProfile, runtime.extension?.registration?.detail].filter(Boolean).join(' · ')),
     // A failed native-host registration is not the user's fault and not a raw command dump: on
     // Windows it is usually EPERM (the registry write needs elevation). Say what it means and
     // keep the exact command in the diagnostics block below.

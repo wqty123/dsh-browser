@@ -2,12 +2,15 @@ import { compatUserAction } from '../../compat/user-actions.ts'
 import {
   AUTOMATIC_MAINTENANCE_ROUTE,
   COMPAT_REPORT_ROUTE,
-  RUNTIME_STATUS_ROUTE,
+  PROFILE_STORAGE_ROUTE,
   TELEMETRY_PREVIEW_ROUTE,
   TELEMETRY_UPLOAD_ROUTE,
 } from '../../../assets/browser-policy.mjs'
 
 const ICON_PATHS = {
+  refresh: [
+    { tag: "path", d: "M21 11a9 9 0 1 0-2.64 7.36M21 4v7h-7" },
+  ],
   gear: [
     { tag: "circle", cx: 12, cy: 12, r: 3 },
     { tag: "path", d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" },
@@ -255,30 +258,69 @@ export function createPanelRoot({
     ])
   }
 
+  function ProfileStorage({ channel }) {
+    useLocaleVersion()
+    const [usage, setUsage] = useState(null)
+    const [state, setState] = useState("loading")
+    const [confirm, setConfirm] = useState(false)
+    const load = useCallback(async (clear = false) => {
+      setConfirm(false)
+      setState("loading")
+      try {
+        const response = await fetch(PROFILE_STORAGE_ROUTE, {
+          method: clear ? "POST" : "GET", headers: { "x-dsh-profile": channel, accept: "application/json" },
+        })
+        const result = await response.json()
+        if (!response.ok || !result.ok) throw new Error()
+        setUsage(result)
+        setState(clear ? "done" : "ready")
+      } catch { setState(clear ? "blocked" : "failed") }
+    }, [channel])
+    useEffect(() => { void load() }, [load])
+    const size = bytes => bytes < 1024 ? bytes + " B" : bytes < 1048576 ? Math.ceil(bytes / 1024) + " KB" : (bytes / 1048576).toFixed(1) + " MB"
+    const button = (key, fallback, action, disabled = false) => {
+      const label = tt("storage." + key, fallback)
+      const inactive = disabled || state === "loading"
+      const refresh = key === "refresh"
+      return h("button", {
+        key, type: "button", title: label, "aria-label": label, disabled: inactive, onClick: action,
+        style: { ...styles.button, display: "inline-flex", alignItems: "center", justifyContent: "center",
+          ...(refresh ? { border: "none", background: "transparent", padding: 0, width: 32 } : {}),
+          ...(inactive ? { opacity: .5, cursor: "default" } : {}) },
+      }, refresh ? icon("refresh", 16) : label)
+    }
+    const notice = confirm
+        ? tt("storage.question", "Clear web, code and GPU caches? Cookies, bookmarks and site data will be kept.")
+        : state === "loading" ? tt("storage.loading", "Checking…")
+        : state === "blocked" ? tt("storage.blocked", "Could not clear safely. Close the DSH browser and retry.")
+        : state === "failed" ? tt("storage.failed", "Could not read storage. Refresh to retry.")
+        : state === "done" ? tt("storage.done", "Cache cleared.") : ""
+    return h("div", { className: "dsh-bb-row dsh-bb-storage", style: { ...styles.row, flexWrap: "wrap", rowGap: 8 } }, [
+      h("div", { key: "info", style: { ...styles.label, cursor: "auto", flex: "1 1 245px", overflowWrap: "anywhere" } }, [
+        h("span", { key: "title" }, [
+          tt("storage.title", "DSH profile storage"),
+          usage ? h("span", { key: "total", title: tt("storage.total", "Total"), style: { marginInlineStart: 8, fontVariantNumeric: "tabular-nums" } }, size(usage.total)) : null,
+        ]),
+        h("span", { key: "detail", role: "status", style: styles.hint }, notice || [
+          usage ? tt("storage.cache", "Clearable cache") + " " + size(usage.cache) : "",
+        ].filter(Boolean).join(" · ")),
+      ]),
+      h("div", { key: "actions", style: { display: "flex", gap: 6, flexWrap: "wrap", marginInlineStart: "auto" } }, confirm ? [
+        button("cancel", "Cancel", () => setConfirm(false)),
+        button("confirm", "Confirm clear", () => void load(true)),
+      ] : [
+        button("refresh", "Refresh", () => void load()),
+        button("clear", "Clear cache", () => setConfirm(true), !usage?.cache || state === "failed"),
+      ]),
+    ])
+  }
+
   function HealthBanner({ channel, systemProfile, onChooseCarrier, onPatch }) {
     useLocaleVersion()
     const [expanded, setExpanded] = useState(false)
     const [userToggled, setUserToggled] = useState(false)
     const [runtimeTone, setRuntimeTone] = useState("unknown")
     const [compatSummary, setCompatSummary] = useState({ unsupported: false, issues: 0, error: "" })
-    const alive = useRef(true)
-
-    useEffect(() => {
-      alive.current = true
-      fetch(RUNTIME_STATUS_ROUTE, { headers: { accept: "application/json" } })
-        .then(r => r.ok ? r.json() : null)
-        .then(data => {
-          if (!alive.current || !data?.runtime) return
-          const readiness = data.runtime.readiness
-          if (readiness === "ready") setRuntimeTone("ok")
-          else if (readiness === "error" || readiness === "failed") setRuntimeTone("error")
-          else if (readiness) setRuntimeTone("warn")
-          else setRuntimeTone("ok")
-        })
-        .catch(() => { if (alive.current) setRuntimeTone("unknown") })
-      return () => { alive.current = false }
-    }, [channel, systemProfile])
-
     const handleCompatSummary = useCallback(summary => {
       setCompatSummary(summary)
     }, [])
@@ -298,7 +340,7 @@ export function createPanelRoot({
     const normalizedChannel = channel === "bundled" || channel === "auto" ? "sidebar" : channel
     const channelLabel = tt(`browser.${normalizedChannel}`, normalizedChannel)
     const headline = tone === "ok"
-      ? `${tt("settings.health.ready", "Ready")} · ${channelLabel} · ${tt("settings.health.allPassed", "All checks passed")}`
+      ? `${tt("settings.health.ready", "Ready")} · ${channelLabel}`
       : tone === "unknown"
         ? `${tt("compat.loading", "Checking status…")} · ${channelLabel}`
         : `${tt("settings.health.attention", "Attention needed")} · ${channelLabel}${compatSummary.issues > 0 ? ` · ${compatSummary.issues}` : ""}`
@@ -317,16 +359,15 @@ export function createPanelRoot({
           onClick: () => { setUserToggled(true); setExpanded(value => !value) },
         }, expanded ? tt("settings.health.hide", "Hide details") : tt("settings.health.details", "Details")),
       ]),
-      expanded ? h("div", { key: "body", className: "dsh-bb-health-body" }, [
+      h("div", { hidden: !expanded, style: expanded ? undefined : { display: "none" }, key: "body", className: "dsh-bb-health-body" }, [
         h(Readiness, {
           key: "readiness-" + channel + "-" + systemProfile,
+          onTone: setRuntimeTone,
           channel,
           systemProfile,
           experimental: (channel === "chrome" || channel === "edge") && systemProfile === "user",
         }),
         h(CompatibilityReport, { key: "compatibility", onChooseCarrier, onPatch, onSummary: handleCompatSummary }),
-      ]) : h("div", { key: "probe", hidden: true }, [
-        h(CompatibilityReport, { key: "compatibility-probe", onChooseCarrier, onPatch, onSummary: handleCompatSummary }),
       ]),
     ])
   }
@@ -642,7 +683,7 @@ export function createPanelRoot({
 
     const systemBrowser = ["chrome", "edge"].includes(settings.browser.channel)
     const pluginOwnedProfile = settings.browser.channel === "electron"
-      || (systemBrowser && settings.browser.systemProfile !== "user")
+      || (systemBrowser && settings.browser.systemProfile === "plugin")
     const activePreset = detectActivePreset(settings)
 
     const confirmApplyPreset = preset => {
@@ -712,17 +753,43 @@ export function createPanelRoot({
         ),
         systemBrowser ? selector(
           "browser.systemProfile",
-          settings.browser.systemProfile ?? "plugin",
-          options("browser.mode.", ["plugin", "user"]),
+          settings.browser.systemProfile ?? "user",
+          options("browser.mode.", ["user", "plugin"]),
           systemProfile => patch({ browser: { systemProfile } }),
         ) : null,
-        systemBrowser && settings.browser.systemProfile !== "user" ? selector(
+        systemBrowser && settings.browser.systemProfile === "plugin" ? selector(
           "browser.headless",
           settings.browser.headless ?? "auto",
           options("browser.headless.", ["auto", "windowed", "headless"]),
           headless => patch({ browser: { headless } }),
           "browser.headless.hint",
         ) : null,
+        systemBrowser && settings.browser.systemProfile === "plugin" ? h("label", {
+          key: "cacheLimit", className: "dsh-bb-row", style: { ...styles.row, flexWrap: "wrap" },
+        }, [
+          h("span", { key: "text", style: styles.label }, [
+            tt("storage.limit", "Disk cache target"),
+            h("span", { key: "hint", style: styles.hint }, "1–2047 MB · " + t("browser.headless.hint")),
+          ]),
+          h("span", { key: "value", style: { ...styles.row, gap: 6, marginInlineStart: "auto" } }, [
+            h("input", {
+              key: settings.browser.cacheLimitMB ?? 512, type: "number", min: 1, max: 2047, step: 1, required: true,
+              defaultValue: settings.browser.cacheLimitMB ?? 512, disabled: busy,
+              style: { ...styles.button, width: 90, textAlign: "end", cursor: "text" },
+              onKeyDown: event => {
+                if (event.key === "Escape") event.currentTarget.value = String(settings.browser.cacheLimitMB ?? 512)
+                if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.currentTarget.blur() }
+              },
+              onBlur: event => {
+                const input = event.currentTarget
+                if (!input.checkValidity()) { input.value = String(settings.browser.cacheLimitMB ?? 512); return }
+                if (input.valueAsNumber !== (settings.browser.cacheLimitMB ?? 512)) patch({ browser: { cacheLimitMB: input.valueAsNumber } })
+              },
+            }), "MB",
+          ]),
+        ]) : null,
+        systemBrowser && settings.browser.systemProfile === "plugin" && settings.cookies.persist
+          ? h(ProfileStorage, { key: "storage-" + settings.browser.channel, channel: settings.browser.channel }) : null,
         // Issue #503: opt-in challenge handoff (dsh_browser_handoff), off by default.
         toggle("browser", "allowHandoff", "browser.allowHandoff", "browser.allowHandoff.hint"),
       ]),
@@ -865,7 +932,7 @@ export function createPanelRoot({
       h(HealthBanner, {
         key: "health",
         channel: settings.browser.channel,
-        systemProfile: settings.browser.systemProfile ?? "plugin",
+        systemProfile: settings.browser.systemProfile ?? "user",
         onChooseCarrier: channel => patch({ browser: { channel } }),
         onPatch: patch,
       }),

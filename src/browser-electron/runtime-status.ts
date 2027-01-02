@@ -41,7 +41,7 @@ const HOST_PEERS: readonly string[] = (() => {
 })()
 
 /** The part of the carrier the channel names, in the terms the panel has to explain. */
-export type CarrierKind = 'sidebar' | 'bundled' | 'system' | 'extension' | 'cdp' | 'auto'
+export type CarrierKind = 'sidebar' | 'bundled' | 'system' | 'extension' | 'auto'
 
 /** Whether the chosen carrier's required files or running bridge are available. */
 export type Readiness = 'ready' | 'blocked'
@@ -98,7 +98,6 @@ export interface RuntimeStatusReport {
   readonly nativeHostRegistration?: Record<string, { registered: boolean; detail: string }>
   readonly controlledProfile: 'plugin' | 'user' | 'sidebar'
   readonly extension?: ExtensionConnectionStatus & { readonly install?: ReturnType<typeof extensionInstallHelp>; readonly registration?: { registered: boolean; detail: string } }
-  readonly fallbackReason?: string
   /** What the settings document says, verbatim: the panel shows the switch it is honouring. */
   readonly channel: BrowserChannel
   /** What that channel resolves to, in panel terms. */
@@ -143,7 +142,6 @@ export interface PeerResolution {
 /** Everything the report reads, so a test can answer without any of the real machinery. */
 export interface RuntimeStatusDeps {
   readonly nativeHostRegistration?: () => NonNullable<RuntimeStatusReport['nativeHostRegistration']>
-  readonly fallbackReason?: () => string | undefined
   readonly systemProfile?: () => 'user' | 'plugin'
   readonly extensionConnection?: () => RuntimeStatusReport['extension']
   /** The stored `browser.channel`. */
@@ -161,8 +159,6 @@ export interface RuntimeStatusDeps {
   readonly endpoint: () => BridgeEndpointState | undefined
   /** The launch path's filesystem-only browser discovery; defaults to the production reader. */
   readonly detectBrowser?: (channel: BrowserChannel) => DetectedBrowser | undefined
-  /** The provider's current carrier, including a fallback selected after sidebar loss. */
-  readonly selectedCarrier?: () => Exclude<CarrierKind, 'auto'> | undefined
   /** Whether this process is the DSH Web surface whose iframe sidebar is itself the expected sidebar carrier. */
   readonly webSidebar?: () => boolean
   readonly systemConnection?: () => { connected: boolean; detail: string; launch?: SystemBrowserLaunchDiagnostic } | undefined
@@ -191,10 +187,10 @@ function carrierOf(channel: BrowserChannel): CarrierKind {
  */
 export function readRuntimeStatus(deps: RuntimeStatusDeps): RuntimeStatusReport {
   const channel = deps.channel()
-  const preferExtension = (channel === 'edge' || channel === 'chrome') && deps.systemProfile?.() === 'user'
-  const carrier = preferExtension ? 'extension' : carrierOf(channel)
+  const personalProfile = (channel === 'edge' || channel === 'chrome') && deps.systemProfile?.() !== 'plugin'
+  const carrier = personalProfile ? 'extension' : carrierOf(channel)
   const extension = carrier === 'extension' ? deps.extensionConnection?.() ?? {
-    state: 'extension-missing' as const, connected: false, browser: channel as 'edge' | 'chrome', detail: 'Optional extension is not connected; managed CDP is available as fallback.',
+    state: 'extension-missing' as const, connected: false, browser: channel as 'edge' | 'chrome', detail: 'Extension is not connected. Personal-profile mode does not start a separate DSH browser profile.',
   } : undefined
 
   // The binary check comes first and wins: a runtime that is on disk is ready whatever the
@@ -247,8 +243,7 @@ export function readRuntimeStatus(deps: RuntimeStatusDeps): RuntimeStatusReport 
   const sidebarReady = webSidebar || (bridge.running && (bridge.state === 'installed'
     || (shell?.kind === 'tauri' && shell.running === true && shell.hostPatch?.status === 'applied')))
 
-  const selected = preferExtension ? deps.selectedCarrier?.() ?? (extension?.connected ? 'extension' : 'cdp') : undefined
-  const checkSystemBrowser = carrier === 'system' || selected === 'cdp'
+  const checkSystemBrowser = carrier === 'system'
   const detected = checkSystemBrowser ? (deps.detectBrowser ?? detectBrowser)(channel) : undefined
   const connection = checkSystemBrowser ? deps.systemConnection?.() : undefined
   const systemBrowser: SystemBrowserReadiness = {
@@ -269,9 +264,6 @@ export function readRuntimeStatus(deps: RuntimeStatusDeps): RuntimeStatusReport 
   } else if (carrier === 'bundled') {
     resolvedCarrier = 'bundled'
     readiness = runnable ? 'ready' : 'blocked'
-  } else if (selected === 'cdp') {
-    resolvedCarrier = 'cdp'
-    readiness = detected !== undefined && connection?.connected === true ? 'ready' : 'blocked'
   } else if (carrier === 'extension') {
     resolvedCarrier = 'extension'
     readiness = extension?.state === 'connected' && extension.connected ? 'ready' : 'blocked'
@@ -282,8 +274,7 @@ export function readRuntimeStatus(deps: RuntimeStatusDeps): RuntimeStatusReport 
 
   return {
     ...deps.nativeHostRegistration ? { nativeHostRegistration: deps.nativeHostRegistration() } : {},
-    controlledProfile: resolvedCarrier === 'extension' ? 'user' : resolvedCarrier === 'system' || resolvedCarrier === 'cdp' || resolvedCarrier === 'bundled' ? 'plugin' : 'sidebar',
-    ...(preferExtension && resolvedCarrier === 'cdp' ? { fallbackReason: deps.fallbackReason?.() ?? (extension?.state === 'disabled' ? 'disabled' : 'not-connected') } : {}),
+    controlledProfile: resolvedCarrier === 'extension' ? 'user' : resolvedCarrier === 'system' || resolvedCarrier === 'bundled' ? 'plugin' : 'sidebar',
     ...extension === undefined ? {} : { extension },
     channel,
     carrier,

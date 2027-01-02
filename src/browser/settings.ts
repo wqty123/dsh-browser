@@ -30,12 +30,8 @@ export type HeadlessMode = 'auto' | 'headless' | 'windowed'
 export const HEADLESS_MODES = ['auto', 'headless', 'windowed'] as const
 
 /**
- * Which profile the browser runs on.
- *
- * `plugin` is the plugin-owned directory (default): it does not touch the user's windows, bookmarks,
- * or login state, and startup does not fail merely because the user's browser is open.
- * `user` reuses the user's own profile, so login state is naturally available, but the user's browser
- * must be closed first — otherwise Chromium exits with exit 21 (`PROFILE_IN_USE`).
+ * Chrome and Edge use the extension in the running personal browser by default.
+ * Only the separate profile mode launches a DSH-owned browser.
  */
 export type SystemProfile = 'user' | 'plugin'
 
@@ -130,10 +126,10 @@ export interface BrowserSettings {
      */
     readonly headless: HeadlessMode
     /**
-     * `plugin` (default) launches a separate DSH-owned persistent profile.
-     * Explicit `user` attaches to the running, paired extension profile; never launches it.
+     * `user` connects through the extension. `plugin` opts into a separate profile.
      */
     readonly systemProfile: SystemProfile
+    readonly cacheLimitMB?: number
     /**
      * Opt-in for `dsh_browser_handoff` (issue #503): allow the agent to move a page that needs a
      * human verification to another carrier (chrome / edge / electron) when this one cannot show
@@ -243,8 +239,8 @@ export const DEFAULT_SETTINGS: BrowserSettings = {
   cookies: { persist: true },
   ui: { autoExpandOnce: true, closeWithSession: false, virtualCursor: true, quiet: false },
   vision: { strategy: 'auto' },
-  // External browsers require an explicit choice; automatic modes never open native windows.
-  browser: { channel: 'sidebar', headless: 'auto', systemProfile: 'plugin', allowHandoff: false },
+  // Desktop chooses an installed extension carrier on first run. Web keeps its sidebar.
+  browser: { channel: 'sidebar', headless: 'auto', systemProfile: 'user', allowHandoff: false },
   credentials: { allowRead: true, agentPasswordFill: 'off', keyProtection: 'auto' },
   // Off unless the host turns it on. A frame can show a CAPTCHA, an account name, or logged-in
   // content, so watching is an explicit decision rather than something a remote client can arrange.
@@ -417,6 +413,10 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
   const vision = section(source, 'vision')
   const credentials = section(source, 'credentials')
   const browser = section(source, 'browser')
+  const channel = resolveChannel(browser?.channel, warn)
+  const invalidProfile = (channel === 'edge' || channel === 'chrome') && browser?.systemProfile !== undefined
+    && browser.systemProfile !== 'plugin' && browser.systemProfile !== 'user'
+  if (invalidProfile) warn?.('dsh-builtin-browser: unknown browser.systemProfile. Using the sidebar until a valid profile is selected.')
   const actions = section(source, 'actions')
   const network = section(source, 'network')
   const downloads = section(source, 'downloads')
@@ -467,14 +467,11 @@ export function resolveSettings(raw: unknown, warn?: (message: string) => void):
     },
     vision: { strategy: vision?.strategy === 'nonVisual' ? 'nonVisual' : DEFAULT_SETTINGS.vision.strategy },
     browser: {
-      channel: resolveChannel(browser?.channel, warn),
+      channel: invalidProfile ? 'sidebar' : channel,
+      ...(typeof browser?.cacheLimitMB === 'number' && Number.isInteger(browser.cacheLimitMB)
+        && browser.cacheLimitMB >= 1 && browser.cacheLimitMB <= 2047 ? { cacheLimitMB: browser.cacheLimitMB } : {}),
       headless: resolveHeadless(browser?.headless, warn),
-      // Unknown values fall back to `plugin`: this side does not compete for the profile of a browser
-      // the user is already running, which is the prerequisite for working immediately after install.
-      // Previously this layer did not produce the field, so `systemProfile !== 'plugin'` in `entry.ts`
-      // was always true and the browser always ran on the user profile — with Edge open, Chromium exited
-      // with exit 21 and the plugin reported that the engine could not start.
-      systemProfile: (browser as { systemProfile?: unknown } | undefined)?.systemProfile === 'user' ? 'user' : 'plugin',
+      systemProfile: browser?.systemProfile === 'plugin' ? 'plugin' : DEFAULT_SETTINGS.browser.systemProfile,
       // Opt-in (issue #503): only an explicit `true` enables the handoff tool; anything else
       // (missing, malformed, another type) stays off so a bad edit can never move a page to a
       // different carrier by accident.

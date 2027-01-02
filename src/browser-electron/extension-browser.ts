@@ -21,7 +21,7 @@ class LazyNativeBrowserClient implements NativeBrowserClient {
   private client?: NativeBrowserClient
   private loading?: Promise<void>
   private disposed = false
-  private detail = 'Optional browser extension is not connected; managed CDP fallback is available.'
+  private detail = 'Extension is not connected. Personal-profile mode does not start a separate DSH browser profile.'
   private readonly listeners = new Set<Parameters<NativeBrowserClient['onEvent']>[0]>()
   private readonly directory: string
   private readonly browser: 'edge' | 'chrome'
@@ -42,7 +42,7 @@ class LazyNativeBrowserClient implements NativeBrowserClient {
       this.client = new NativeBrowserClient(this.directory, this.browser)
       this.client.onEvent(event => { for (const listener of this.listeners) listener(event) })
     } catch (error) {
-      this.detail = `Extension carrier unavailable: ${String(error)}. Managed CDP fallback is available.`
+      this.detail = `Extension carrier unavailable: ${String(error)}. No separate DSH browser profile will be started.`
       throw new Error(this.detail, { cause: error })
     }
   }

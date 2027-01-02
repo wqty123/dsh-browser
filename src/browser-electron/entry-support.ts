@@ -50,7 +50,8 @@ export function carrierSettingsKey(settings: ReturnType<SettingsStore['get']>): 
   const usesPluginProfile = settings.browser.channel === 'electron'
     || ((settings.browser.channel === 'chrome' || settings.browser.channel === 'edge') && settings.browser.systemProfile === 'plugin')
   return JSON.stringify([settings.browser.channel, settings.browser.systemProfile, settings.browser.headless,
-    usesPluginProfile ? settings.cookies.persist : undefined])
+    usesPluginProfile ? settings.cookies.persist : undefined,
+    usesPluginProfile && settings.browser.channel !== 'electron' ? settings.browser.cacheLimitMB ?? 512 : undefined])
 }
 
 /**

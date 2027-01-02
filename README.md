@@ -66,6 +66,8 @@ dsh plugin --profile desktop add dsh-builtin-browser@2.0.1
 
 **On DSH Desktop:** To turn on native sidebar views, multiple tabs, and screenshots, save your work and apply the bundled host patch from **Settings → Browser → Uninstall and reinstall** (see the [Host Patch Guide](dsh-host-patch/README.md) if you prefer the CLI). Prefer not to patch Desktop? You can point the plugin at your local Chrome or Edge instead.
 
+On a fresh Desktop install, DSH selects Edge first, then Chrome. Enable the [browser extension](docs/extension-browser.md) to use your everyday sign-ins. If neither browser is installed, DSH keeps the sidebar. A disconnected extension stops browser commands until you reconnect or choose a separate profile.
+
 ## Supported environments
 
 <p align="center">

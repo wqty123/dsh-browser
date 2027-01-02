@@ -5,6 +5,19 @@ import type { ElectronBrowserViewHost, ElectronViewHandle, PresentOptions, Quiet
 import { readTabHandle, sessionWireId, type BrowserTabWireId } from '../browser/handles.ts'
 import { BrowserError, type BrowserSessionId } from '../browser/types.ts'
 
+/** User-facing failure when the personal browser's extension is not connected. */
+function personalExtensionUnavailableMessage(browser: 'edge' | 'chrome', state: string): string {
+  const product = browser === 'edge' ? 'Microsoft Edge' : 'Google Chrome'
+  const reason = state === 'disabled'
+    ? 'the DSH Browser Bridge extension is disabled'
+    : state === 'not-paired'
+      ? 'the DSH Browser Bridge extension is not paired'
+      : 'the DSH Browser Bridge extension is not connected'
+  return `dsh-builtin-browser: ${product} personal-profile mode is selected, but ${reason}. `
+    + `Enable the extension in ${product}, or switch Browser mode to "Use a separate DSH browser profile". `
+    + 'No separate DSH browser profile was started.'
+}
+
 export async function extensionReady(connect: () => Promise<void>, milliseconds = EXTENSION_READY_TIMEOUT_MS): Promise<boolean> {
   const deadline = Date.now() + milliseconds
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -20,45 +33,30 @@ export async function extensionReady(connect: () => Promise<void>, milliseconds 
 }
 
 export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
-  private readonly routes = new Map<BrowserSessionId, Promise<ElectronBrowserViewHost>>()
-  private readonly decisions = new Map<BrowserSessionId, ElectronBrowserViewHost>()
+  private readonly routes = new Map<BrowserSessionId, 'ready' | Promise<ElectronBrowserViewHost>>()
   private readonly mapped = new Map<string, { handle: ElectronViewHandle; real?: Promise<{ host: ElectronBrowserViewHost; handle: ElectronViewHandle }>; ready?: { host: ElectronBrowserViewHost; handle: ElectronViewHandle }; dead: boolean }>()
   private released = false
-  private selected?: 'extension' | 'cdp'
-  fallbackReason?: string
   private readonly extension: ExtensionBrowserViewHost
   readonly browser: 'edge' | 'chrome'
-  readonly fallback: ElectronBrowserViewHost & { connectionStatus?: () => { connected: boolean; detail: string } }
   private readonly bound = EXTENSION_READY_TIMEOUT_MS
-  constructor(browser: 'edge' | 'chrome', fallback: ElectronBrowserViewHost & { connectionStatus?: () => { connected: boolean; detail: string } }, client?: NativeBrowserClient, bound = EXTENSION_READY_TIMEOUT_MS) {
+  constructor(browser: 'edge' | 'chrome', client?: NativeBrowserClient, bound = EXTENSION_READY_TIMEOUT_MS) {
     this.browser = browser
-    this.fallback = fallback
     this.bound = bound
     this.extension = new ExtensionBrowserViewHost(browser, client)
   }
 
-  activeCarrier(): 'extension' | 'cdp' { return this.selected ?? (this.extension.connectionStatus().connected ? 'extension' : 'cdp') }
   get disposed(): boolean { return this.released }
   connectionStatus() { return this.extension.connectionStatus() }
   async refreshStatus() { await this.extension.refreshStatus() }
-  async prepare(scope?: BrowserSessionId) { if (scope) await (await this.route(scope)).prepare?.(scope) }
-  referenceOverlayOwnerFor(scope: BrowserSessionId): 'client' | undefined {
-    const host = this.decisions.get(scope)
-    return host ? host.referenceOverlayOwner : 'client'
-  }
-  connectedView(id: string) {
-    const view = this.mapped.get(id)
-    return !!view && !view.dead && (this.decisions.get(sessionWireId(readTabHandle(id))) === this.fallback
-      ? this.fallback.connectionStatus?.().connected === true : this.extension.connectedView(id))
-  }
-
+  async prepare(scope?: BrowserSessionId) { if (scope) await this.route(scope) }
+  referenceOverlayOwnerFor(_scope: BrowserSessionId) { return this.extension.referenceOverlayOwner }
+  connectedView(id: string) { return this.extension.connectedView(id) }
 
   viewMaterialized(handle: ElectronViewHandle): boolean {
     const view = this.mapped.get(handle.id)
     if (view === undefined || view.dead || view.ready === undefined) return false
     return view.ready.host.viewMaterialized?.(view.ready.handle) ?? true
   }
-
 
   showView(handle: ElectronViewHandle, label?: string, options?: PresentOptions): void {
     const view = this.mapped.get(handle.id)
@@ -83,20 +81,23 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
 
   private route(scope: BrowserSessionId): Promise<ElectronBrowserViewHost> {
     if (this.released) return Promise.reject(new Error('browser carrier was released'))
-    let route = this.routes.get(scope)
-    if (!route) {
-      route = (async () => {
-        const ready = await extensionReady(() => this.extension.prepare(), this.bound)
-        if (this.released) throw new Error('browser carrier was released')
-        this.selected = ready ? 'extension' : 'cdp'
+    const existing = this.routes.get(scope)
+    if (existing === 'ready') {
+      if (this.extension.connectionStatus().connected) return Promise.resolve(this.extension)
+    } else if (existing) return existing
+
+    // Share one bounded connection attempt per session. Only a successful connection sticks.
+    const route = extensionReady(() => this.extension.prepare(), this.bound).then(ready => {
+      if (this.released) throw new Error('browser carrier was released')
+      if (!ready) {
         const state = this.extension.connectionStatus().state
-        this.fallbackReason = ready ? undefined : state === 'disabled' ? 'disabled' : state === 'extension-missing' ? 'extension-not-installed' : 'not-connected'
-        const host = ready ? this.extension : this.fallback
-        this.decisions.set(scope, host)
-        return host
-      })()
-      this.routes.set(scope, route)
-    }
+        throw new BrowserError(personalExtensionUnavailableMessage(this.browser, state), 'BROWSER_PROVIDER_CONFIGURED_UNAVAILABLE')
+      }
+      this.routes.set(scope, 'ready')
+      return this.extension
+    })
+    this.routes.set(scope, route)
+    route.catch(() => { if (this.routes.get(scope) === route) this.routes.delete(scope) })
     return route
   }
 
@@ -122,12 +123,17 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
     }
     const realHandle = async (): Promise<ElectronViewHandle> => {
       if (view.dead || this.released) throw new Error('browser view was released')
-      view.real ??= this.route(sessionWireId(readTabHandle(id))).then(host => {
-        if (view.dead || this.released) throw new Error('browser view was released')
-        const real = { host, handle: host.createView(id) }
-        view.ready = real
-        return real
-      })
+      if (view.real === undefined) {
+        const pending = this.route(sessionWireId(readTabHandle(id))).then(host => {
+          if (view.dead || this.released) throw new Error('browser view was released')
+          const real = { host, handle: host.createView(id) }
+          view.ready = real
+          return real
+        })
+        view.real = pending
+        // A later explicit operation can retry this same placeholder after setup.
+        pending.catch(() => { if (view.real === pending) view.real = undefined })
+      }
       return (await view.real).handle
     }
     this.mapped.set(id, view)
@@ -141,7 +147,7 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
     void view.real?.then(real => real.host.destroyView(real.handle)).catch(() => {})
   }
   async listPages(scope: BrowserSessionId, options: { requireRunning?: boolean } = {}) {
-    if (options.requireRunning && !this.routes.has(scope)) return []
+    if (options.requireRunning && (this.routes.get(scope) !== 'ready' || !this.connectionStatus().connected)) return []
     return (await this.route(scope)).listPages?.(scope, options) ?? []
   }
   async adoptPage(id: BrowserTabWireId, scope = sessionWireId(readTabHandle(id))) {
@@ -159,8 +165,10 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
     if (view) this.destroyView(view.handle)
   }
   async retireSession(scope: BrowserSessionId) {
-    try { await (await this.routes.get(scope))?.retireSession?.(scope) }
-    finally { this.routes.delete(scope); this.decisions.delete(scope) }
+    const route = this.routes.get(scope)
+    if (route && route !== 'ready') await route.catch(() => {})
+    this.routes.delete(scope)
+    await this.extension.retireSession(scope)
   }
   private disposal: Promise<void> | undefined
 
@@ -168,9 +176,9 @@ export class PreferredBrowserViewHost implements ElectronBrowserViewHost {
     if (this.disposal !== undefined) return this.disposal
     this.released = true
     for (const view of [...this.mapped.values()]) this.destroyView(view.handle)
-    this.disposal = (async () => {
-      try { this.extension.dispose() } finally { await this.fallback.dispose?.() }
-    })()
+    this.routes.clear()
+    this.extension.dispose()
+    this.disposal = Promise.resolve()
     return this.disposal
   }
 }

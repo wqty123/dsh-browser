@@ -438,6 +438,8 @@ export const SETTINGS_PANEL_CSS = `
 }
 .dsh-bb-settings summary { cursor: pointer; padding: 5px 0; }
 .dsh-bb-settings .dsh-bb-dd { flex: 0 1 auto; margin: 0; }
+.dsh-bb-settings .dsh-bb-row > .dsh-bb-dd { min-width: 0; max-width: 72%; }
+.dsh-bb-settings .dsh-bb-storage button:enabled:hover { background: var(--dsw-alias-interactive-bg-hover, light-dark(#f4f4f5, #303136)) !important; }
 .dsh-bb-settings .dsh-bb-dd-btn {
   min-height: 34px;
   padding: 0 12px;
